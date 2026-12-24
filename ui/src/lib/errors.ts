@@ -47,7 +47,7 @@ const JOB_ERRORS: Array<[string[], string]> = [
  */
 export function plainJobError(kind: "proxy" | "sync", _raw: string | null, camera?: string | null): string {
   if (kind === "sync") return camera ? `Couldn't sync ${camera}.` : "Couldn't sync it.";
-  return camera ? `Couldn't make ${camera}'s proxy.` : "Couldn't make the proxy.";
+  return camera ? `Couldn't make ${camera}'s preview.` : "Couldn't make the preview.";
 }
 
 /** Why a proxy or sync job failed, in plain words, and what to do ("The disk is full. Free some space, then Try again."). */

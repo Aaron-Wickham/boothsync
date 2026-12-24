@@ -1,7 +1,9 @@
 import { useId, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 interface TileLook {
-  name: string;
+  name: ReactNode;
+  /** The whole accessible name, when the words on the tile are not enough. */
+  label?: string;
   caption?: string;
   /** An image, a video or an icon. */
   picture?: ReactNode;
@@ -11,6 +13,8 @@ interface TileLook {
   badge?: ReactNode;
   title?: string;
   disabled?: boolean;
+  /** The id of more words about it (why it is off). */
+  describedBy?: string;
   className?: string;
 }
 
@@ -41,8 +45,9 @@ function TileFace({ id, name, caption, picture, badge }: TileLook & { id: string
 
 /** The tile's name is its name; its caption and badge describe it. */
 const naming = (id: string, t: TileLook) => ({
-  "aria-labelledby": `${id}-name`,
-  "aria-describedby": [t.caption && `${id}-caption`, t.badge != null && `${id}-badge`].filter(Boolean).join(" ") || undefined,
+  "aria-label": t.label,
+  "aria-labelledby": t.label ? undefined : `${id}-name`,
+  "aria-describedby": [t.caption && `${id}-caption`, t.badge != null && `${id}-badge`, t.describedBy].filter(Boolean).join(" ") || undefined,
 });
 const tileClass = (t: TileLook) => ["ui-tile", t.shape === "tall" && "tall", t.className].filter(Boolean).join(" ");
 
@@ -72,6 +77,8 @@ export interface TileChoice<T extends string | number> extends TileLook {
 }
 interface GridBase {
   label: string;
+  /** The id of the words that explain it (why it is off). */
+  describedBy?: string;
   /** px: the narrowest a tile gets before the grid drops a column. */
   min?: number;
   className?: string;
@@ -95,12 +102,12 @@ interface PlainGrid extends GridBase {
  * move and choose (left and right one tile, up and down a row). With children it is a named group of `Tile`s.
  */
 export function TileGrid<T extends string | number = string>(props: ChoiceGrid<T> | PlainGrid) {
-  const { label, min = 128, className } = props;
+  const { label, describedBy, min = 128, className } = props;
   const cls = className ? `ui-tiles ${className}` : "ui-tiles";
   const style = { "--tile-min": `${min}px` } as CSSProperties;
   if (props.options === undefined) {
     return (
-      <div className={cls} style={style} role="group" aria-label={label}>
+      <div className={cls} style={style} role="group" aria-label={label} aria-describedby={describedBy}>
         {props.children}
       </div>
     );
@@ -108,7 +115,7 @@ export function TileGrid<T extends string | number = string>(props: ChoiceGrid<T
   return <Choice {...props} cls={cls} style={style} />;
 }
 
-function Choice<T extends string | number>({ label, options, value, onChange, disabled, cls, style }: ChoiceGrid<T> & { cls: string; style: CSSProperties }) {
+function Choice<T extends string | number>({ label, describedBy, options, value, onChange, disabled, cls, style }: ChoiceGrid<T> & { cls: string; style: CSSProperties }) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const none = !options.some((o) => o.value === value);
@@ -131,7 +138,7 @@ function Choice<T extends string | number>({ label, options, value, onChange, di
     tiles[n].focus();
   };
   return (
-    <div ref={ref} className={cls} style={style} role="radiogroup" aria-label={label}>
+    <div ref={ref} className={cls} style={style} role="radiogroup" aria-label={label} aria-describedby={describedBy}>
       {options.map((o, i) => {
         const on = o.value === value;
         const tid = `${id}-${i}`;

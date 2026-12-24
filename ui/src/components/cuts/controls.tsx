@@ -5,7 +5,11 @@ import type { AnalysisData, PartKind } from "../../api/types";
 import { reachable, reachReason } from "../../lib/cutsEdit";
 import { scopeWords, type LadderScope } from "../../lib/ladder";
 import { PART_RATES } from "../../lib/editPanel";
+import { Button, IconButton } from "../../ui/Button";
+import { Row } from "../../ui/Row";
+import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
+import { Note } from "../Note";
 import { MixEditor, Why, type MixCam } from "../EditControls";
 
 /** No option matches: a range whose sections differ ("Mixed"). */
@@ -27,7 +31,7 @@ export function sameAsWords(text: string): string | null {
 }
 
 /**
- * Where a value comes from, said short: "Own setting · ↺ Reset" for a level's own value, "Same as the whole
+ * Where a value comes from, said short: "Own setting" with Reset for a level's own value, "Same as the whole
  * set" for one it follows (`quiet`: nothing shown, the control already says it). The full line
  * ("Cut every 8 beats · from all drops") stays for screen readers and as the tooltip.
  */
@@ -39,13 +43,18 @@ export function Source({ text: raw, note, onReset, disabled, describedBy, quiet 
   const full = note ? `${body} · ${note}` : body;
   const short = custom ? "Own setting" : quiet ? null : sameAsWords(body);
   return (
-    <p className="muted help source row wrap" title={full}>
-      {short && <span aria-hidden="true">{short}</span>}
+    <p className={short ? "source" : "source sr-only"} title={full}>
+      {short && (
+        <span className="t-caption" aria-hidden="true">
+          {short}
+        </span>
+      )}
       <span className="sr-only">{full}</span>
       {custom && onReset && (
-        <button type="button" className="btn ghost inline-btn" disabled={disabled} aria-describedby={describedBy} onClick={onReset}>
-          ↺ Reset
-        </button>
+        <Button variant="ghost" size="sm" disabled={disabled} aria-describedby={describedBy} onClick={onReset}>
+          <Icon name="reset" />
+          Reset
+        </Button>
       )}
     </p>
   );
@@ -54,11 +63,11 @@ export function Source({ text: raw, note, onReset, disabled, describedBy, quiet 
 /** What the rate means since the pace varies: shots run half to twice it, about it on average. */
 export const RATE_HELP = "Shots run ½× to 2× this, about this on average.";
 
-/** The heading over a rate row: "Cut about every" (the setting's name stays "Cut every" for screen readers). */
-export const RateTitle = () => (
-  <h3 className="side-sub" title={RATE_HELP}>
-    Cut about every
-  </h3>
+/** A level's rate under its title, "Cut about every" (the setting's name stays "Cut every" for screen readers). */
+export const RateSection = ({ children }: { children: ReactNode }) => (
+  <Section title="Cut about every" tip={RATE_HELP}>
+    {children}
+  </Section>
 );
 
 /**
@@ -74,13 +83,13 @@ export function RateRow({ label = "Cut every", auto, value, onPick, disabled, de
     ...PART_RATES.map((r) => ({ value: r as RatePick, label: String(r), disabled: !!reach && (r < reach.min || r > reach.max) })),
   ];
   return (
-    <div className="stack-tight">
-      <div className="row wrap">
+    <>
+      <div className="seg-unit">
         <Segmented<RatePick> label={label} options={options} value={value} onChange={onPick} disabled={disabled} describedBy={[describedBy, why && !disabled ? `${id}-reach` : null].filter(Boolean).join(" ") || undefined} />
-        <span className="muted">beats</span>
+        <span className="t-label">beats</span>
       </div>
       {why && !disabled && <Why id={`${id}-reach`}>{why}</Why>}
-    </div>
+    </>
   );
 }
 
@@ -116,86 +125,81 @@ export function MixChoice({
   const uid = useId();
   const one = `${uid}-onecam`;
   return (
-    <div className="stack-tight">
-      <div className="row">
-        <span className="muted term">Cameras</span>
-        <Segmented<boolean | null>
-          label="Camera mix"
-          options={[
-            { value: false, label: "Set mix", title: "The camera mix of the level above" },
-            { value: true, label: "Own mix" },
-          ]}
-          value={custom}
-          onChange={(v) => (v ? onCustom() : onProject())}
-          disabled={disabled || oneCam}
-          describedBy={oneCam ? one : describedBy}
-        />
-      </div>
+    <Section title="Cameras">
+      <Segmented<boolean | null>
+        label="Camera mix"
+        options={[
+          { value: false, label: "Set mix", title: "The camera mix of the level above" },
+          { value: true, label: "Own mix" },
+        ]}
+        value={custom}
+        onChange={(v) => (v ? onCustom() : onProject())}
+        disabled={disabled || oneCam}
+        describedBy={oneCam ? one : describedBy}
+      />
       {oneCam && <Why id={one}>Needs two cameras with footage.</Why>}
       {custom && cams.length > 0 && <MixEditor label="" idBase={uid} cams={cams} values={values} equal={false} disabled={disabled} describedBy={describedBy} scope={scope} getScope={getScope} onCommit={onCommit} />}
       {source}
-    </div>
+    </Section>
   );
 }
 
 /**
- * The section types as small tiles, two across: "Drop  8". Each opens its level; its name for screen readers
- * is the full line ("All drops · every 8 beats · custom"). A type with its own setting has an accent edge.
+ * The section types as rows: "Drop  8 beats". Each opens its level. A type with its own setting has the changed dot
+ * and a Reset beside its value; the others follow the whole set.
  */
-/**
- * "Cut every" as rows, one per section type: a row on Auto reads plainly ("16 · Auto"); a row with its own setting
- * gets the accent dot and a reset button beside it. The row opens that section type's level.
- */
-export function KindTiles({ id, title, tiles, onOpen, onReset, disabled }: { id: string; title: string; tiles: { kind: PartKind; name: string; value: string; label: string; own: boolean }[]; onOpen: (k: PartKind) => void; onReset?: (k: PartKind) => void; disabled?: boolean }) {
+export interface KindRow {
+  kind: PartKind;
+  name: string;
+  value: string;
+  own: boolean;
+}
+
+export function KindRows({ title, rows, onOpen, onReset, disabled }: { title: string; rows: KindRow[]; onOpen: (k: PartKind) => void; onReset?: (k: PartKind) => void; disabled?: boolean }) {
   return (
-    <div className="stack-tight kind-rows-block">
-      <h3 className="side-sub" id={id}>
-        {title}
-      </h3>
-      <ul className="kind-rows" aria-labelledby={id}>
-        {tiles.map((t) => (
-          <li key={t.kind} className={t.own ? "kind-row own" : "kind-row"}>
-            <button type="button" className="kind-tile" aria-label={t.label} title={t.label} onClick={() => onOpen(t.kind)}>
-              <span className="kind-tile-name">
-                {t.name}
-                {t.own && <span className="custom-dot" aria-hidden="true" />}
-              </span>
-              <span className="kind-tile-value mono">{t.own ? t.value : `${t.value} · Auto`}</span>
-              <Icon name="next" size={14} className="kind-tile-go" />
-            </button>
-            {t.own && onReset && (
-              <button type="button" className="btn ghost icon-btn kind-reset" aria-label={`Reset ${t.name} to Auto`} title="Back to Auto" disabled={disabled} onClick={() => onReset(t.kind)}>
-                <Icon name="reset" size={14} />
-              </button>
-            )}
+    <Section title={title}>
+      <ul className="row-list" aria-label={title}>
+        {rows.map((t) => (
+          <li key={t.kind}>
+            <Row
+              label={t.name}
+              dot={t.own}
+              onClick={() => onOpen(t.kind)}
+              action={
+                t.own && onReset ? (
+                  <IconButton label={`Reset ${t.name}`} title="Same as the whole set again" disabled={disabled} onClick={() => onReset(t.kind)}>
+                    <Icon name="reset" />
+                  </IconButton>
+                ) : undefined
+              }
+            >
+              {t.value}
+            </Row>
           </li>
         ))}
       </ul>
-    </div>
+    </Section>
   );
 }
 
-/** A button with its disabled reason as text beside it (never only a tooltip). */
-export function ReasonButton({ label, reason, blockedId, onClick, quiet, icon }: { label: string; reason: string | null; blockedId?: string; onClick: () => void; quiet?: boolean; icon?: IconName }) {
+/** A button with its disabled reason as text under it (never only a tooltip). It sits in a `.btn-row`: the reason takes the whole line. */
+export function ReasonButton({ label, reason, blockedId, onClick, icon }: { label: string; reason: string | null; blockedId?: string; onClick: () => void; icon?: IconName }) {
   const id = useId();
   return (
-    <div className="stack-tight">
-      <button type="button" className={quiet ? "btn ghost" : "btn"} disabled={!!blockedId || !!reason} aria-describedby={blockedId ?? (reason ? id : undefined)} onClick={onClick}>
+    <>
+      <Button disabled={!!blockedId || !!reason} aria-describedby={blockedId ?? (reason ? id : undefined)} onClick={onClick}>
         {icon && <Icon name={icon} />}
         {label}
-      </button>
+      </Button>
       {reason && !blockedId && <Why id={id}>{reason}</Why>}
-    </div>
+    </>
   );
 }
 
 /** An engine refusal under the control that sent it. */
 export const Refused = ({ reason }: { reason: string | null | undefined }) =>
   reason ? (
-    <p className="reason refused" role="alert">
-      <span className="wi warn" aria-hidden="true">
-        ▲
-      </span>
-      <span>{reason}</span>
-    </p>
+    <Note level="warn" role="alert" className="refused">
+      {reason}
+    </Note>
   ) : null;

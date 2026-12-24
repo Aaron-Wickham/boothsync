@@ -1,5 +1,5 @@
 import { useEdgeDrag } from "../lib/edgeDrag";
-import { Icon } from "../ui/Icon";
+import { HeadDot, TrackHead } from "./TrackHead";
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ApiError } from "../api/client";
 import type { EditView, Grid, Project, Shot } from "../api/types";
@@ -529,11 +529,11 @@ interface HeadProps {
   busy?: string | null;
   /** why edit verbs are refused (EditActions.blocked); shown when the engine says the edit is blocked */
   blocked?: string | null;
-  /** the row's name: "Cuts", or "This clip’s cuts" with a clip open */
+  /** the row's name: "Cuts", or "Clip cuts" with a clip open */
   label?: string;
 }
 
-/** Head cell: "Cuts", the state, "{k} locked" and the save state. */
+/** Head cell: "Cuts", how many there are, the ⋯. What the engine is doing is a dot; what went wrong is said beside the head, over the row. */
 export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked, label = "Cuts" }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
@@ -541,34 +541,35 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
   const loadFailed = !!error && (!view || errorKind === "load");
   const failWords = loadFailed ? "Couldn't load the edit. " : genFailed && onRetryGenerate ? "Couldn't generate the edit. " : "Not saved. ";
   const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
-  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? plural(cutCount(edit.shots), "cut") : error && !view ? null : "No edit yet.";
+  const count = edit ? cutCount(edit.shots) : 0;
+  const state = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : null;
+  const dot = saving ? (
+    <HeadDot tone="running" label={busy ?? "Saving…"} />
+  ) : view?.status === "stale" && edit ? (
+    <HeadDot tone="review" label="Out of date" />
+  ) : state ? (
+    <HeadDot tone={checking ? "running" : "review"} label={state} />
+  ) : null;
   return (
-    <div className="tl-head lane-head edit-head" data-testid="edit-head" data-error={error ? "true" : undefined}>
-      <div className="lane-head-top">
-        <Icon name="cuts" className="lane-icon" />
-        <span className="strong">{label}</span>
-        {view?.status === "stale" && edit && <span className="badge review">Out of date</span>}
-        {menu}
-      </div>
-      {(second || error) && (
-        <div className="lane-head-note clamp" title={edit ? `${plural(cutCount(edit.shots), "cut")} · Liveliness ${Math.round(edit.stats.alive)}` : undefined}>
-          <span>{second}</span>
-          {edit && locked > 0 && ` · ${locked} locked`}
-          {(error || saving) && (second ? " · " : "")}
-          <span className="save-state">
-            {error ? (
-              <span className="danger-text">
-                {failWords}
-                <button type="button" className="btn ghost inline-btn danger-text" onClick={retry}>
-                  Try again
-                </button>
-              </span>
-            ) : saving ? (
-              (busy ?? "Saving…")
-            ) : null}
-          </span>
-        </div>
+    <TrackHead icon="cuts" name={label} className="edit-head" testId="edit-head">
+      {dot}
+      {edit ? (
+        <span className="t-data" title={[plural(count, "cut"), locked > 0 ? `${locked} locked` : null, `Liveliness ${Math.round(edit.stats.alive)}`].filter(Boolean).join(" · ")}>
+          {count}
+          <span className="sr-only">{` ${count === 1 ? "cut" : "cuts"}${locked > 0 ? ` · ${locked} locked` : ""}`}</span>
+        </span>
+      ) : error && !view ? null : (
+        !state && <span className="sr-only">No edit yet.</span>
       )}
-    </div>
+      {menu}
+      {error && (
+        <span className="tl-head-msg save-state danger-text">
+          {failWords}
+          <button type="button" className="btn ghost inline-btn danger-text" onClick={retry}>
+            Try again
+          </button>
+        </span>
+      )}
+    </TrackHead>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import type { Job, JobKind, Project } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
 
-export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Render MP4", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
+export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Preview", sync: "Sync", probe: "Probe", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Render MP4", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
 
 export interface EtaSample {
   /** ms timestamp */

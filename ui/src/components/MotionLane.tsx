@@ -1,24 +1,19 @@
-import { Icon } from "../ui/Icon";
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent } from "react";
 import type { AnalysisData, Edit, EffectSettings, Shot } from "../api/types";
 import { selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
 import type { CamZoom } from "../lib/ladder";
 import { motionWedges } from "../lib/motionRow";
 import { xToTime, type View } from "../lib/timeline";
 import { DenseWedges, isDense } from "./DenseCuts";
-import { STYLE_GLYPH, STYLE_WORDS } from "../lib/effects";
+import { TrackHead } from "./TrackHead";
+import { STYLE_WORDS } from "../lib/effects";
 import "../styles/cutfeatures.css";
 
-/** A cut this wide (px) or more shows its Motion style's glyph. */
+/** A cut this wide (px) or more marks that it has a Motion style (a dot; the tooltip names it). */
 const STYLE_MIN_PX = 14;
 
 export function MotionLaneHead({ label = "Motion" }: { label?: string }) {
-  return (
-    <div className="tl-head motion-head" data-testid="motion-head">
-      <Icon name="motion" className="lane-icon" />
-      <span className="strong">{label}</span>
-    </div>
-  );
+  return <TrackHead icon="motion" name={label} className="motion-head" testId="motion-head" />;
 }
 
 interface Props {
@@ -35,8 +30,6 @@ interface Props {
   /** clicking a cut's wedge selects that cut (its Motion level on the Motion step) */
   onSelect: (sel: EditSelection | null) => void;
   onSeek: (t: number) => void;
-  /** drop lines through the row */
-  overlay?: ReactNode;
 }
 
 /**
@@ -44,7 +37,7 @@ interface Props {
  * the cut, zooming out shrinks), its height the zoom size. Hover or focus says what it zooms and where
  * that comes from; a click selects the cut; a cut with its own Motion carries the accent dot.
  */
-function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onSelect, onSeek, overlay }: Props) {
+function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onSelect, onSeek }: Props) {
   const wedges = useMemo(() => motionWedges(shots, view, widthPx, fx, data, edit, cams), [shots, view, widthPx, fx, data, edit, cams]);
   const picked = useMemo(() => new Set(selectedShots(shots, selection)), [shots, selection]);
   const laneRef = useRef<HTMLDivElement>(null);
@@ -132,14 +125,11 @@ function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onS
               : w.height > 0 && <span className={`motion-wedge ${w.dir}`} style={{ height: `${Math.max(8, Math.round(w.height * 100))}%`, minHeight: 3 }} aria-hidden="true" />}
             {w.own && <span className="custom-dot" aria-hidden="true" />}
             {w.styles.length > 0 && w.width >= STYLE_MIN_PX && (
-              <span className="style-mark" data-testid="style-mark" aria-hidden="true">
-                {STYLE_GLYPH[w.styles[0]]}
-              </span>
+              <span className="style-mark" data-testid="style-mark" aria-hidden="true" />
             )}
           </button>
         );
       })}
-      {overlay}
       {tip && (
         <span className="cut-tip" data-testid="motion-tip" aria-hidden="true" style={{ left: `${tip.left}px`, top: `${tip.top}px` }}>
           {tip.text}

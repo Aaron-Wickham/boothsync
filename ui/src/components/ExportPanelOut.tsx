@@ -11,12 +11,14 @@ import { peakLowerDb, warningLine, type SavedFile } from "../lib/exportExtras";
 import { fileName } from "../lib/exportPanel";
 import type { RenderState } from "../lib/useRenders";
 import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
 import { Disclosure } from "../ui/Panel";
+import { Row } from "../ui/Row";
+import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import JobProgress from "./JobProgress";
-
 
 /** Extras: more in the same file (a sequence per song, every camera stacked), poster frames, and the MP4's picture. */
 export function ExportExtras({ songs, multicam, posters, codec, onChange, disabled }: {
@@ -28,17 +30,13 @@ export function ExportExtras({ songs, multicam, posters, codec, onChange, disabl
   disabled?: boolean;
 }) {
   return (
-    <div className="export-section export-extras stack-tight">
+    <Section title="Extras">
       <Switch label="Sequence per song" title="One more sequence for each song, in the same file" checked={songs} disabled={disabled} onChange={() => onChange({ song_sequences: !songs })} />
       <Switch label="Multicam sequence" title="One more sequence with every camera on its own track, over the master" checked={multicam} disabled={disabled} onChange={() => onChange({ multicam_sequence: !multicam })} />
       <Switch label="Poster frames" title="A picture per song, just after its drop, beside the export" checked={posters} disabled={disabled} onChange={() => onChange({ posters: !posters })} />
-      <div className="row">
-        <span className="muted term" title="The picture of a rendered MP4. HEVC is smaller; H.264 plays everywhere.">
-          MP4
-        </span>
+      <Row label="MP4 picture" aligned>
         <Segmented<RenderCodec>
           label="MP4 picture"
-          size="sm"
           value={codec}
           disabled={disabled}
           options={[
@@ -47,12 +45,12 @@ export function ExportExtras({ songs, multicam, posters, codec, onChange, disabl
           ]}
           onChange={(c) => c !== codec && onChange({ render_codec: c })}
         />
-      </div>
-    </div>
+      </Row>
+    </Section>
   );
 }
 
-/** The files written beside an export, folded to one line: "Also saved · 4 files · 12 posters ›", each with Show in Finder. */
+/** The files written beside an export, folded to one line: "Also saved  4 files · 12 posters", each with Show in Finder. */
 export function SavedFiles({ files, onReveal }: { files: SavedFile[]; onReveal: (path: string) => void }) {
   if (!files.length) return null;
   const posters = files.find((f) => f.key === "posters");
@@ -66,9 +64,9 @@ export function SavedFiles({ files, onReveal }: { files: SavedFile[]; onReveal: 
             <span className="saved-files-name" title={f.name}>
               {f.label}
             </span>
-            <button type="button" className="btn ghost sm" aria-label={`Show ${f.label} in Finder`} title={f.name} onClick={() => onReveal(f.path)}>
+            <Button variant="ghost" size="sm" aria-label={`Show ${f.label} in Finder`} title={f.name} onClick={() => onReveal(f.path)}>
               Show in Finder
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -76,13 +74,12 @@ export function SavedFiles({ files, onReveal }: { files: SavedFile[]; onReveal: 
   );
 }
 
-/** The engine's warnings as warning Notices, each one short line; the full wording stays as its title and for screen readers. */
 /** The export's warnings, one short line each. A clipping warning gets its fix as a button ("Lower 3 dB",
  * `onLower`); once the mix is lowered (`lowered`: Loudness is on) it says to export again instead. */
 export function ExportWarnings({ warnings, onLower, lowered, lowering }: { warnings: string[]; onLower?: (db: number) => void; lowered?: boolean; lowering?: boolean }) {
   if (!warnings.length) return null;
   return (
-    <ul className="export-warnings stack-tight" aria-label="Warnings">
+    <ul className="export-warnings group" aria-label="Warnings">
       {warnings.map((w) => {
         const db = peakLowerDb(w);
         if (db !== null && lowered)
@@ -114,7 +111,7 @@ export function ExportWarnings({ warnings, onLower, lowered, lowering }: { warni
   );
 }
 
-/** An MP4 render: its bar and Cancel while it runs; then "✓ Rendered {file}" with Play (it plays here, from the engine) and
+/** An MP4 render: its bar and Cancel while it runs; then "Rendered {file}" with Play (it plays here, from the engine) and
  * Show in Finder; or what went wrong. */
 export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Rendering MP4" }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string }) {
   const { job, result, error } = state;
@@ -147,15 +144,20 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Re
   } else if (job.status === "done") {
     body = result ? (
       <>
-        <p className="render-file" role="status">
-          <span className="ok-text">✓ Rendered </span>
-          <span className="mono">{fileName(result.path)}</span>
+        <p className="done-line render-file" role="status">
+          <span className="ok-text">
+            <Icon name="check" />
+          </span>
+          <span>
+            Rendered <span className="file-name">{fileName(result.path)}</span>
+          </span>
         </p>
-        <div className="row">
-          <Button size="sm" aria-pressed={playing === result.path} onClick={() => setPlaying(playing === result.path ? null : result.path)}>
+        <div className="btn-row">
+          <Button aria-pressed={playing === result.path} onClick={() => setPlaying(playing === result.path ? null : result.path)}>
+            <Icon name="play" />
             Play
           </Button>
-          <Button size="sm" onClick={() => onReveal(result.path)}>
+          <Button onClick={() => onReveal(result.path)}>
             Show in Finder
           </Button>
         </div>
@@ -164,8 +166,11 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Re
         )}
       </>
     ) : (
-      <p className="muted render-file" role="status">
-        ✓ Rendered
+      <p className="done-line render-file" role="status">
+        <span className="ok-text">
+          <Icon name="check" />
+        </span>
+        Rendered
       </p>
     );
   } else if (job.status === "failed") {
@@ -184,13 +189,13 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Re
     );
   } else {
     body = (
-      <p className="muted render-file" role="status">
+      <p className="t-caption render-file" role="status">
         Render stopped.
       </p>
     );
   }
   return (
-    <div className="render-status stack-tight" role="group" aria-label="Render">
+    <div className="render-status group" role="group" aria-label="Render">
       {body}
     </div>
   );

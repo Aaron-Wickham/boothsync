@@ -1,11 +1,12 @@
 /**
  * The timeline steps' workspace pieces: the rails a folded panel or picture leaves behind, the side panel's slot
- * (its collapse button on the divider edge, and dragging its title to the other side), and the Layout picker beside
- * Fit (Edit / Timeline / Watch / My layout tiles, Side: Left / Right, Reset layout).
+ * (its collapse button on the divider edge, and dragging its title to the other side), and the layout choices in the
+ * View menu (Edit / Timeline / Watch / My layout tiles, Panel side: Left / Right, Reset layout).
  */
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect } from "react";
 import type { LayoutPreset, PanelSide, WorkspaceApi } from "../lib/useWorkspaceLayout";
-import { Popover } from "../ui/Popover";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { Segmented } from "../ui/Segmented";
 
 /** The key that folds or opens the side panels (Backslash alone is Zoom to fit). */
@@ -16,7 +17,7 @@ export function SideRail({ name, side, attention, onOpen }: { name: string; side
   return (
     <button type="button" className="ws-rail ws-rail-side" data-side={side} aria-expanded={false} aria-label={`Show ${name}`} title={`Show ${name} (${SIDE_KEY_LABEL})`} onClick={onOpen}>
       <span className="ws-rail-chev" aria-hidden="true">
-        {side === "right" ? "‹" : "›"}
+        <Icon name={side === "right" ? "chevronLeft" : "chevronRight"} size={14} />
       </span>
       <span className="ws-rail-name">{name}</span>
       {attention && <span className="ws-rail-dot" aria-hidden="true" />}
@@ -30,7 +31,7 @@ export function VideoRail({ onOpen }: { onOpen: () => void }) {
   return (
     <button type="button" className="ws-rail ws-rail-video" aria-expanded={false} aria-label="Show video" title="Show video" onClick={onOpen}>
       <span>Video</span>
-      <span aria-hidden="true">›</span>
+      <Icon name="chevronDown" size={14} />
     </button>
   );
 }
@@ -119,7 +120,7 @@ export function SideSlot({ name, side, width, onCollapse, onMove, screenRef, chi
   return (
     <div className={`ws-side-slot${move ? " ws-lifted" : ""}${className ? ` ${className}` : ""}`} data-side={side} data-panel={name} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
       <button type="button" className="ws-collapse" aria-expanded={true} aria-label={`Collapse ${name}`} title={`Collapse ${name} (${SIDE_KEY_LABEL})`} onClick={onCollapse}>
-        <span aria-hidden="true">{side === "right" ? "›" : "‹"}</span>
+        <Icon name={side === "right" ? "chevronRight" : "chevronLeft"} size={14} />
       </button>
       {children}
       {move && (
@@ -201,40 +202,27 @@ function LayoutTiles({ value, hasMine, onPick }: { value: LayoutPreset; hasMine:
   );
 }
 
-/** The grid button beside Fit and its popover. */
-export function LayoutPicker({ ws }: { ws: WorkspaceApi }) {
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+/** The workspace's arrangement, in the View menu: the layout tiles, which side the panel sits on, Reset. */
+export function LayoutChoices({ ws }: { ws: WorkspaceApi }) {
   return (
-    <>
-      <button ref={anchor} type="button" className="btn icon-btn ws-layout-btn" aria-label="Layout" title="Layout" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}>
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-          <rect x="1.5" y="2" width="13" height="12" rx="1.5" />
-          <path d="M10 2v7M1.5 9h13" />
-        </svg>
-      </button>
-      <Popover anchorRef={anchor} open={open} onClose={() => setOpen(false)} label="Layout">
-        <div className="ws-picker stack-tight">
-          <LayoutTiles value={ws.layout.preset} hasMine={!!ws.mine} onPick={ws.applyPreset} />
-          <div className="row ws-picker-foot">
-            <span className="muted term">Side</span>
-            <Segmented<PanelSide>
-              label="Side"
-              size="sm"
-              options={[
-                { value: "left", label: "Left" },
-                { value: "right", label: "Right" },
-              ]}
-              value={ws.layout.side}
-              onChange={ws.setSide}
-            />
-            <span className="grow" />
-            <button type="button" className="btn ghost sm" onClick={ws.reset}>
-              Reset layout
-            </button>
-          </div>
-        </div>
-      </Popover>
-    </>
+    <div className="view-section ws-picker">
+      <LayoutTiles value={ws.layout.preset} hasMine={!!ws.mine} onPick={ws.applyPreset} />
+      <div className="view-row">
+        <span>Panel side</span>
+        <Segmented<PanelSide>
+          label="Panel side"
+          size="sm"
+          options={[
+            { value: "left", label: "Left" },
+            { value: "right", label: "Right" },
+          ]}
+          value={ws.layout.side}
+          onChange={ws.setSide}
+        />
+      </div>
+      <Button size="sm" variant="ghost" onClick={ws.reset}>
+        Reset layout
+      </Button>
+    </div>
   );
 }

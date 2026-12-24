@@ -9,6 +9,7 @@ import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Pointe
 import { barsBetween, BEATS_PER_BAR, dragHandle, dropAtLabel, lengthLabel, moveHandle, type ClipEdge, type ClipSpanTimes, type Stopped } from "../../lib/clipHandles";
 import { timeToX, xToTime, type View } from "../../lib/timeline";
 import { topLayerOpen } from "../../ui/layers";
+import { gripShift } from "../ExportHandles";
 
 interface Props {
   view: View;
@@ -113,8 +114,8 @@ export default function ClipHandles({ view, widthPx, span: shown, beats, downbea
         if (!on(px)) return null;
         return (
           <div key={edge} className={`export-edge ${edge}`} style={{ left: `${px}px` }}>
-            <button type="button" className="export-handle" aria-label={LABEL[edge]} onPointerDown={onDown(edge)} onKeyDown={onKey(edge)}>
-              <span aria-hidden="true">⋮</span>
+            <button type="button" className="export-handle" style={{ marginLeft: `${gripShift(px, widthPx)}px` }} aria-label={LABEL[edge]} onPointerDown={onDown(edge)} onKeyDown={onKey(edge)}>
+              <span className="handle-grip" aria-hidden="true" />
             </button>
             <span className={`export-chip clip-chip ${edge}`} aria-hidden="true">
               {edge === "start" ? "Start" : `End · ${length}`}

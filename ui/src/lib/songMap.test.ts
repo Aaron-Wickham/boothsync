@@ -178,7 +178,7 @@ describe("To check and navigation", () => {
     expect(toCheck(a).map((c) => [c.kind, c.t, c.label])).toEqual([
       ["drop", 410, "Song 1 · Drop 1: not checked yet"],
       ["drop", 810, "Song 1 · Drop 2: time not confirmed"],
-      ["contested", 1700, "Bar start unsure · 0:28:20"],
+      ["contested", 1700, "Bar start unsure at 28:20"],
       ["drop", 1710, "Song 2 · Drop 1: bar start unsure"],
     ]);
   });

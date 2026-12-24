@@ -29,6 +29,8 @@ function colourOf(el: Element, c: string, cache: Map<string, string>): string {
 export const SKYLINE_PX = 3;
 /** One column of the skyline (px). */
 const SKY_COL = 5;
+/** The cameras' colours let the row's ground through: the picture and the playhead stay the brightest things. */
+const SKY_ALPHA = 0.6;
 
 export const isSkyline = (shots: { width: number }[]): boolean => {
   if (shots.length < 2) return false;
@@ -64,10 +66,7 @@ export function skyline(shots: { left: number; width: number; color: string }[],
   });
 }
 
-function drawSkyline(ctx: CanvasRenderingContext2D, shots: DenseShot[], widthPx: number, h: number, colour: (c: string) => string, base: string) {
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, widthPx, h);
+function drawSkyline(ctx: CanvasRenderingContext2D, shots: DenseShot[], widthPx: number, h: number, colour: (c: string) => string, line: string) {
   const floor = Math.min(6, h / 4);
   for (const c of skyline(shots, widthPx)) {
     if (!c.shares.length) continue;
@@ -76,12 +75,15 @@ function drawSkyline(ctx: CanvasRenderingContext2D, shots: DenseShot[], widthPx:
     for (const [col, part] of c.shares.sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       const ph = tall * part;
       ctx.fillStyle = colour(col);
-      ctx.globalAlpha = 0.9;
+      ctx.globalAlpha = SKY_ALPHA;
       ctx.fillRect(c.x, y - ph, SKY_COL - 1, ph);
       y -= ph;
     }
   }
   ctx.globalAlpha = 1;
+  // the ground the columns stand on
+  ctx.fillStyle = line;
+  ctx.fillRect(0, h - 1, widthPx, 1);
 }
 
 export interface DenseShot {
@@ -109,7 +111,7 @@ export function DenseShots({ shots, widthPx }: { shots: DenseShot[]; widthPx: nu
     const edge = Number.parseFloat(token(box, "--shot-edge")) || 3;
     const tint = (Number.parseFloat(token(box, "--shot-tint")) || 22) / 100;
     if (isSkyline(shots)) {
-      drawSkyline(ctx, shots, widthPx, h, (c) => colourOf(box, c, cache), base);
+      drawSkyline(ctx, shots, widthPx, h, (c) => colourOf(box, c, cache), token(box, "--border-strong"));
       return;
     }
     for (const s of shots) {

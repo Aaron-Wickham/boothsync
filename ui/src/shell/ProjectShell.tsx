@@ -8,6 +8,8 @@ import { TimelineStatusProvider } from "../lib/timelineStatus";
 import { stepOfPath } from "../lib/timelineStep";
 import { describeError } from "../lib/errors";
 import { JobsContext, ProjectContext, useProject, type ProjectCoreValue } from "../lib/useProject";
+import { Button } from "../ui/Button";
+import { Notice } from "../ui/Notice";
 import AppFrame from "./AppFrame";
 
 /**
@@ -59,12 +61,9 @@ export default function ProjectShell() {
     if (error) {
       return (
         <main className="workspace">
-          <div className="notice error" role="alert">
-            <span className="grow">{describeError(error, "Couldn't load this project. Try again.")}</span>
-            <button className="btn" onClick={() => void refetch()}>
-              Try again
-            </button>
-          </div>
+          <Notice tone="error" role="alert" action={{ label: "Try again", onClick: () => void refetch() }}>
+            {describeError(error, "Couldn't load this project. Try again.")}
+          </Notice>
           <p>
             <Link to="/">Back to projects</Link>
           </p>
@@ -110,15 +109,15 @@ function ProjectOffline({ folder, onCheck }: { folder: string | null; onCheck: (
       <h1>Project folder is offline</h1>
       {folder ? (
         <p>
-          Connect the drive with <span className="mono">{folder}</span>, then Check again.
+          Connect the drive with <span className="path">{folder}</span>, then Check again.
         </p>
       ) : (
         <p>Connect the project's drive, then Check again.</p>
       )}
       <p className="row">
-        <button className="btn primary" disabled={checking} onClick={() => void check()}>
-          {checking ? "Checking…" : "Check again"}
-        </button>
+        <Button variant="primary" busy={checking} busyLabel="Checking…" onClick={() => void check()}>
+          Check again
+        </Button>
         <Link to="/">Back to projects</Link>
       </p>
     </main>

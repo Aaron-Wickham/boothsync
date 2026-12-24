@@ -1,6 +1,6 @@
 /**
  * The Motion step's panel (Phase 4c Task 5): the editing ladder for Motion, from the whole set down to
- * one cut. Each level: Motion as Off / Low / Medium / High, the zoom line and where the value comes from, ↺ Reset
+ * one cut. Each level: Motion as Off / Low / Medium / High, the zoom line and where the value comes from, Reset
  * where the level has its own; no silent overwrites (Review Focus 3); a cut's Motion locks it (Review
  * Focus 4). The engine is a small fake: settings and shots live in `state`, each answer reads them.
  */
@@ -91,6 +91,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
+    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
+    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }
@@ -134,7 +136,11 @@ afterEach(() => {
 
 type Q = ReturnType<typeof within>;
 const panel = async () => within(await screen.findByRole("region", { name: "Motion controls" }));
-const crumbNames = (p: Q) => within(p.getByRole("navigation", { name: "Editing level" })).getAllByRole("button").map((b) => b.textContent);
+/** The ladder's steps; at the whole set there is nowhere to go back to, so it isn't shown. */
+const crumbNames = (p: Q) => {
+  const nav = p.queryByRole("navigation", { name: "Editing level" });
+  return nav ? within(nav).getAllByRole("button").map((b) => b.textContent) : [];
+};
 const current = (p: Q) => within(p.getByRole("navigation", { name: "Editing level" })).getByRole("button", { current: true });
 const editLane = async () => screen.findByRole("group", { name: "Cuts" });
 const live = () => screen.getByTestId("tl-live");
@@ -164,14 +170,15 @@ describe("Motion panel: whole set", () => {
   it("opens on the whole set: Motion presets, the zoom line, section type tiles, the eye; no new-project button and no accent of its own", async () => {
     renderScreen();
     const p = await panel();
-    expect(crumbNames(p)).toEqual(["Whole set"]);
+    expect(crumbNames(p)).toEqual([]);
     expect(p.getByText("Editing")).toBeInTheDocument();
     expect(opt(p, "Off")).not.toBeChecked();
     expect(opt(p, "Medium")).toBeChecked();
     expect(motionRow(p).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
-    expect(p.getByText("In and out · up to 6% per 8 beats on drops")).toBeInTheDocument();
-    const types = within(p.getByRole("list", { name: "Zoom" })).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(types).toEqual(["All intros · in and out · 3% per 8 beats", "All grooves · in and out · 4% per 8 beats", "All builds · in and out · 5% per 8 beats", "All drops · in and out · 6% per 8 beats", "All mixes · in and out · 3% per 8 beats"]);
+    // plain words on screen, the figures as the tooltip
+    expect(p.getByTitle("In and out · up to 6% per 8 beats on drops")).toHaveTextContent("Bigger zooms on drops");
+    const types = within(p.getByRole("list", { name: "Zoom by section" })).getAllByRole("button").map((b) => b.textContent?.replace(/\s+/g, " ").trim());
+    expect(types).toEqual(["Intro 3%", "Groove 4%", "Build 5%", "Drop 6%", "Mix 3%"]);
     expect(p.getByRole("switch", { name: "Show in preview" })).toBeInTheDocument();
     expect(p.queryByRole("button", { name: "Use these settings for new projects" })).toBeNull();
     expect(p.queryByRole("slider")).toBeNull();
@@ -186,7 +193,7 @@ describe("Motion panel: whole set", () => {
     pick(p, "High");
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: ON(75) }));
     expect(a.patchShots).not.toHaveBeenCalled();
-    await waitFor(() => expect(p.getByText("In and out · up to 9% per 8 beats on drops")).toBeInTheDocument());
+    await waitFor(() => expect(p.getByTitle("In and out · up to 9% per 8 beats on drops")).toBeInTheDocument());
   });
 
   it("no silent overwrites: Keep sends only the whole set; Change it too clears the section; each is one undo step", async () => {
@@ -281,19 +288,19 @@ describe("Motion panel: zoom per camera", () => {
 });
 
 describe("Motion panel: a section type", () => {
-  it("shows the whole set's preset (its zoom × the type's factor) until changed; a change stores the preset; ↺ Reset falls back", async () => {
+  it("shows the whole set's preset (its zoom × the type's factor) until changed; a change stores the preset; Reset falls back", async () => {
     renderScreen();
-    const p = await openKind(/^All builds/);
+    const p = await openKind(/^Build /);
     expect(crumbNames(p)).toEqual(["Whole set", "All builds"]);
     expect(opt(p, "Medium")).toBeChecked();
-    expect(p.getByText("In and out · 5% per 8 beats")).toBeInTheDocument();
+    expect(p.getByTitle("In and out · 5% per 8 beats")).toBeInTheDocument();
     expect(p.getByText("From Whole set: Medium")).toBeInTheDocument();
     pick(p, "Off");
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { kinds: { build: OFF(50) } }));
     expect(await p.findByText("Custom for all builds · Whole set: Medium")).toBeInTheDocument();
     expect(p.getByText("Motion off")).toBeInTheDocument();
     await waitFor(() => expect(live()).toHaveTextContent("All builds: Motion off."));
-    fireEvent.click(p.getByRole("button", { name: "↺ Reset" }));
+    fireEvent.click(p.getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenLastCalledWith("p1", { kinds: {} }));
     expect(await p.findByText("From Whole set: Medium")).toBeInTheDocument();
   });
@@ -302,7 +309,7 @@ describe("Motion panel: a section type", () => {
     const shots = SHOTS.map((s) => (s.start === 500 ? { ...s, motion: ON(20), locked: true } : s));
     begin({ parts: [{ t: 505, effects: { motion: ON(30) } }] }, shots);
     renderScreen();
-    const p = await openKind(/^All drops/);
+    const p = await openKind(/^Drop /);
     pick(p, "High");
     expect(p.getByText("2 settings below have their own Motion.")).toBeInTheDocument();
     fireEvent.click(p.getByRole("button", { name: "Keep theirs" }));
@@ -338,19 +345,19 @@ describe("Motion panel: precedence through the UI (Review Focus 2)", () => {
     p = await panel();
     expect(current(p)).toHaveTextContent("Cut 4");
     expect(opt(p, "Off", "Motion on this cut")).not.toBeChecked();
-    expect(p.getByText("Zoom in 2% per 8 beats")).toBeInTheDocument();
+    expect(p.getByTitle("Zoom in 2% per 8 beats")).toBeInTheDocument();
     expect(p.getByText("Custom for Cut 4 · Drop 1: Off")).toBeInTheDocument();
     // a section without its own: the song's preset (its zoom × the groove's factor)
     fireEvent.click(part(/^Groove, Song 1/));
     p = await panel();
     expect(opt(p, "High")).toBeChecked();
     expect(p.getByText("From Song 1: High")).toBeInTheDocument();
-    expect(p.getByText("In and out · 5% per 8 beats")).toBeInTheDocument();
+    expect(p.getByTitle("In and out · 5% per 8 beats")).toBeInTheDocument();
     // a song with its own
     fireEvent.click(songButton(/^Song 1,/));
     p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set", "Song 1"]);
-    expect(p.getByText("In and out · up to 9% per 8 beats on drops")).toBeInTheDocument();
+    expect(p.getByTitle("In and out · up to 9% per 8 beats on drops")).toBeInTheDocument();
     expect(p.getByText("Custom for Song 1 · Whole set: Medium")).toBeInTheDocument();
   });
 
@@ -376,9 +383,9 @@ describe("Motion panel: a range", () => {
     renderScreen();
     await press(160, { to: 260 }); // the build to the drop's second cut
     const p = await panel();
-    expect(p.getByRole("heading", { name: "Applies to 2 sections" })).toBeInTheDocument();
+    expect(p.getByText("Applies to 2 sections")).toBeInTheDocument();
     expect(opt(p, "Medium")).toBeChecked();
-    expect(p.getByText("In and out · 5–6% per 8 beats")).toBeInTheDocument();
+    expect(p.getByTitle("In and out · 5–6% per 8 beats")).toBeInTheDocument();
     pick(p, "Off");
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
     expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [{ t: 355, effects: { motion: OFF(50) } }, { t: 505, effects: { motion: OFF(50) } }] });
@@ -388,7 +395,7 @@ describe("Motion panel: a range", () => {
     renderScreen();
     await press(575, { to: 750 }); // 1150 s to 1500 s: Cuts 7 and 8, both in the last groove
     const p = await panel();
-    expect(p.getByRole("heading", { name: "Applies to 2 cuts" })).toBeInTheDocument();
+    expect(p.getByText("Applies to 2 cuts")).toBeInTheDocument();
     expect(p.getByText("Changing Motion locks these cuts.")).toBeInTheDocument();
     pick(p, "Off");
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
@@ -406,11 +413,10 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     await press(230); // 460 s: Cut 3
     let p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set", "All drops", "Drop 1 · Song 1", "Cut 3"]);
-    expect(p.getByRole("heading", { name: "Cut 3" })).toBeInTheDocument();
     expect(opt(p, "Off", "Motion on this cut")).not.toBeChecked();
     expect(p.getByText("From Whole set: Medium")).toBeInTheDocument();
     expect(p.getByText("Changing Motion locks the cut.")).toBeInTheDocument();
-    expect(p.queryByRole("button", { name: "↺ Use the section's Motion" })).toBeNull();
+    expect(p.queryByRole("button", { name: "Use the section's Motion" })).toBeNull();
     pick(p, "Low", "Motion on this cut");
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_motion", t: 455, motion: ON(25) }]));
     expect(a.patchEffects).not.toHaveBeenCalled();
@@ -441,7 +447,7 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     expect(await p.findByText("From Whole set: Medium")).toBeInTheDocument();
   });
 
-  it("↺ Use the section's Motion clears the cut's own; the cut stays locked", async () => {
+  it("Use the section's Motion clears the cut's own; the cut stays locked", async () => {
     begin({ parts: [{ t: 505, effects: { motion: ON(25) } }] }, SHOTS.map((s) => (s.start === 410 ? { ...s, motion: OFF(20), locked: true } : s)));
     renderScreen();
     await press(230);
@@ -449,7 +455,7 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     expect(opt(p, "Off", "Motion on this cut")).toBeChecked();
     expect(p.getByText("Custom for Cut 3 · Drop 1: Low")).toBeInTheDocument();
     expect(p.queryByText("A re-cut replaces this cut's Motion.")).toBeNull();
-    fireEvent.click(p.getByRole("button", { name: "↺ Use the section's Motion" }));
+    fireEvent.click(p.getByRole("button", { name: "Use the section's Motion" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_motion", t: 455, motion: null }]));
     expect(await p.findByText("From Drop 1: Low")).toBeInTheDocument();
     expect(state.shots[2].locked).toBe(true);
@@ -474,11 +480,11 @@ describe("Motion panel: the timeline", () => {
     const tracks = screen.getByTestId("tracks");
     fireEvent.pointerDown(tracks, { clientX: 700, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 700, pointerId: 1 });
-    expect(crumbNames(p)).toEqual(["Whole set"]);
-    fireEvent.click(p.getByRole("button", { name: /^All drops/ }));
+    expect(crumbNames(p)).toEqual([]);
+    fireEvent.click(p.getByRole("button", { name: /^Drop / }));
     fireEvent.pointerDown(tracks, { clientX: 700, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 700, pointerId: 1 });
-    expect(crumbNames(p)).toEqual(["Whole set"]);
+    expect(crumbNames(p)).toEqual([]);
   });
 
   it("custom dots show Motion marks on the Motion step (not the Cuts step's)", async () => {
@@ -512,7 +518,6 @@ describe("Motion panel: the timeline", () => {
     fireEvent.click(cut3);
     const p = await panel();
     expect(current(p)).toHaveTextContent("Cut 3");
-    expect(p.getByRole("heading", { name: "Cut 3" })).toBeInTheDocument();
     expect(row.getByRole("button", { name: /^Cut 3:.*, selected\.$/ })).toHaveAttribute("aria-current", "true");
     // the same cut is selected on the Cuts row
     expect(within(await editLane()).getByRole("button", { name: /^Cut 3,.*selected/ })).toBeInTheDocument();
@@ -619,10 +624,10 @@ describe("Motion panel: review follow-ups", () => {
   it("a stored strength that is no preset (an older project) shows as its own option, Custom, checked", async () => {
     begin({ kinds: { build: ON(43) } });
     renderScreen();
-    const p = await openKind(/^All builds/);
+    const p = await openKind(/^Build /);
     expect(motionRow(p).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Custom", "Medium", "High"]);
     expect(opt(p, "Custom")).toBeChecked();
-    expect(p.getByText("In and out · 4% per 8 beats")).toBeInTheDocument();
+    expect(p.getByTitle("In and out · 4% per 8 beats")).toBeInTheDocument();
     // a preset strength adds no option
     fireEvent.click(p.getByRole("button", { name: "Whole set" }));
     expect(motionRow(await panel()).getAllByRole("radio")).toHaveLength(4);

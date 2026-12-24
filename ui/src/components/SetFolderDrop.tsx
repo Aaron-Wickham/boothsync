@@ -5,6 +5,7 @@ import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 import { baseName } from "../lib/mediaWarnings";
 import { formatDuration } from "../lib/timecode";
+import { Icon } from "../ui/Icon";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -167,9 +168,9 @@ export default function SetFolderDrop({
   const chosen = plan ? include.filter((on, i) => on && !added.cams[i]).length : 0;
   const nothing = plan !== null && chosen === 0 && !(useMaster && plan.master && !added.master) && !(useTracks && plan.tracks.length && !added.tracks);
   const addedMark = (
-    <span className="ok-text set-plan-added">
-      {" "}
-      · ✓ Added
+    <span className="row muted set-plan-added">
+      <Icon name="check" />
+      Added
     </span>
   );
   const left = plan ? plan.left_out.long_audio + plan.left_out.unreadable + plan.left_out.over_limit : 0;
@@ -187,9 +188,7 @@ export default function SetFolderDrop({
           onDrop={onDrop}
           aria-busy={reading}
         >
-          <span className="set-drop-icon" aria-hidden="true">
-            ⇣
-          </span>
+          <Icon name="folderOpen" size={20} className="set-drop-icon" />
           <h2 id={titleId} title="BoothSync finds the master audio, each camera's footage and any track files, then syncs everything by itself.">
             {reading ? "Reading the folder…" : "Drop the whole set folder"}
           </h2>

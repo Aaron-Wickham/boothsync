@@ -22,6 +22,7 @@ export function StepTrail({ steps }: { steps: TrailStep[] }) {
         <Link
           key={s.id}
           to={s.href}
+          data-step={s.id}
           className={`trail-step ${s.state}`}
           aria-current={s.state === "current" ? "page" : undefined}
           aria-label={s.name ?? (s.state === "done" ? `${s.label}, done` : s.label)}

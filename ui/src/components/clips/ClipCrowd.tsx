@@ -7,6 +7,10 @@ import { clipCrowdPreviewUrl } from "../../api/client";
 import type { Camera, Clip } from "../../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../../lib/audition";
 import type { ClipsHook } from "../../lib/useClips";
+import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
+import { Section } from "../../ui/Section";
+import { Note } from "../Note";
 import { CameraTiles, type CameraTileOption } from "../CameraTiles";
 import { camerasWithFootage } from "../../lib/timeline";
 import { CrowdLevelControl, crowdNote } from "../CrowdLevel";
@@ -58,31 +62,42 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, hook, r
   const describedBy = [noSound ? `${id}-none` : null, blockedId].filter(Boolean).join(" ") || undefined;
 
   return (
-    <div className="stack-tight clip-section clip-crowd">
-      <h3 className="side-sub" title="A little of a camera's room sound under the master, in every clip.">
-        Crowd sound
-      </h3>
-      {noSound && (
-        <p id={`${id}-none`} className="muted disabled-reason">
-          No camera has sound.
-        </p>
-      )}
-      <CameraTiles
-        label="Crowd camera"
-        projectId={projectId}
-        cameras={allCameras}
-        options={options}
-        value={camId}
-        onChange={(v) => {
-          if (v !== camId) void hook.setCrowd({ camera_id: v });
-        }}
-        disabled={off || noSound}
-        describedBy={describedBy}
-      />
-      <span className="muted term" title="Same in every clip.">
-        Level
-      </span>
-      <div className="row clip-crowd-level">
+    <>
+      <Section
+        title="Crowd sound"
+        tip="A little of a camera's room sound under the master, in every clip."
+        action={
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={hear}
+            disabled={(crowd.level === "off" || noSound) && !hearing}
+            aria-label={hearing ? "Stop" : "Hear the crowd"}
+            title={hearing ? "Stop" : "Hear the crowd"}
+            aria-describedby={`${id}-note`}
+          >
+            <Icon name={hearing ? "stop" : "play"} />
+            {hearing ? "Stop" : "Hear"}
+          </Button>
+        }
+      >
+        {noSound && (
+          <p id={`${id}-none`} className="t-caption disabled-reason">
+            No camera has sound.
+          </p>
+        )}
+        <CameraTiles
+          label="Crowd camera"
+          projectId={projectId}
+          cameras={allCameras}
+          options={options}
+          value={camId}
+          onChange={(v) => {
+            if (v !== camId) void hook.setCrowd({ camera_id: v });
+          }}
+          disabled={off || noSound}
+          describedBy={describedBy}
+        />
         <CrowdLevelControl
           label="Crowd sound"
           level={crowd.level}
@@ -91,49 +106,32 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, hook, r
           disabled={off || noSound}
           describedBy={[describedBy, `${id}-note`].filter(Boolean).join(" ")}
         />
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={hear}
-          disabled={(crowd.level === "off" || noSound) && !hearing}
-          aria-label={hearing ? "Stop" : "Hear the crowd"}
-          title={hearing ? "Stop" : "Hear the crowd"}
-          aria-describedby={`${id}-note`}
-        >
-          {hearing ? "■" : "▶"}
-        </button>
-      </div>
-      {crowd.level !== "off" && (
-        <p className="muted help clip-crowd-note" id={`${id}-note`}>
-          {crowdNote(crowd.level, crowd.custom_db).replace(/^Custom · /, "").replace(/\.$/, "")}
-        </p>
-      )}
-      {crowd.level === "off" && (
         <span className="sr-only" id={`${id}-note`}>
-          {crowdNote("off", crowd.custom_db)}
+          {crowdNote(crowd.level, crowd.custom_db)}
         </span>
-      )}
-      {crowd.level !== "off" && !noSound && (
-        <CrowdShaping
-          removePa={crowd.remove_pa ?? true}
-          method="subtract"
-          ride={crowd.ride ?? true}
-          showMethod={false}
-          disabled={off}
-          onChange={(p) => void hook.setCrowd({ ...(p.removePa !== undefined && { remove_pa: p.removePa }), ...(p.ride !== undefined && { ride: p.ride }) })}
-        />
-      )}
-      {hearError && (
-        <p className="reason refused" role="alert">
-          {hearError}
-        </p>
-      )}
+        <p className="t-caption">Same in every clip</p>
+        {crowd.level !== "off" && !noSound && (
+          <CrowdShaping
+            removePa={crowd.remove_pa ?? true}
+            method="subtract"
+            ride={crowd.ride ?? true}
+            showMethod={false}
+            disabled={off}
+            onChange={(p) => void hook.setCrowd({ ...(p.removePa !== undefined && { remove_pa: p.removePa }), ...(p.ride !== undefined && { ride: p.ride }) })}
+          />
+        )}
+        {hearError && (
+          <Note level="warn" role="alert" className="refused">
+            {hearError}
+          </Note>
+        )}
+      </Section>
       <LoudnessControl
         mode={crowd.loudness ?? "off"}
         custom={crowd.loudness_custom_lufs ?? YOUTUBE_LUFS}
         disabled={off}
         onChange={(p) => void hook.setCrowd({ ...(p.mode && { loudness: p.mode }), ...(p.custom !== undefined && { loudness_custom_lufs: p.custom }) })}
       />
-    </div>
+    </>
   );
 }

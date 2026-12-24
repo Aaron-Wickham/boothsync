@@ -62,10 +62,10 @@ export const sliderToSpan = (pos: number, min: number, max: number): number =>
 /** The true minus sign, as everywhere else in the UI. */
 export const MINUS = "\u2212";
 
-export const TICK_STEPS = [1, 5, 10, 60, 300] as const;
+export const TICK_STEPS = [1, 5, 10, 60, 300, 600, 1800] as const;
 const MIN_TICK_GAP_PX = 72;
 
-/** The finest step whose labels keep at least 72 px apart; 5 min at most. */
+/** The finest step whose labels keep at least 72 px apart; 30 min at most. */
 export function tickStep(span: number, widthPx: number): number {
   const pxPerS = widthPx / span;
   return TICK_STEPS.find((s) => s * pxPerS >= MIN_TICK_GAP_PX) ?? TICK_STEPS[TICK_STEPS.length - 1];
@@ -202,16 +202,10 @@ export function timelineExtent(masterDuration: number, lanes: LaneInfo[]): View 
   return { start, end };
 }
 
-/** A folder suffix alone still fits from this width. */
-export const SUFFIX_MIN_PX = 40;
-
-/** A file name fits in a block from this width. */
-export const NAME_MIN_PX = 80;
-
 export function blockGeometry(b: { start: number; end: number }, v: View, widthPx: number) {
   const left = timeToX(b.start, v, widthPx);
   const width = timeToX(b.end, v, widthPx) - left;
-  return { left, width, showName: width > NAME_MIN_PX };
+  return { left, width };
 }
 
 export const activeBlock = (blocks: CoverageBlock[], t: number): CoverageBlock | null =>
@@ -311,13 +305,13 @@ export function throttle<A extends unknown[]>(fn: (...args: A) => void, ms: numb
 
 /** Frame gridlines appear below this much visible time. */
 export const FRAME_TICKS_BELOW_S = 10;
-const FRAME_LABEL_STEPS = [1, 2, 5, 10, 15, 30];
+const FRAME_LABEL_STEPS = [1, 2, 5, 10, 15];
 /** Draw a line per frame only when frames are at least this far apart. */
 const FRAME_LINE_MIN_PX = 3;
 
 /**
  * Below 10 s of view: a gridline per frame (a one-frame error reads as one cell) and drop-frame
- * `;FF` labels at least 72 px apart. Null above 10 s.
+ * `;FF` labels at least 72 px apart (none when only whole seconds have that room). Null above 10 s.
  */
 export function frameTicks(v: View, widthPx: number, fps: Fps): { lines: number[]; labels: { t: number; text: string }[] } | null {
   const span = v.end - v.start;
@@ -328,9 +322,9 @@ export function frameTicks(v: View, widthPx: number, fps: Fps): { lines: number[
   const last = Math.floor(v.end / frame + 1e-9);
   const lines: number[] = [];
   if (pxPerFrame >= FRAME_LINE_MIN_PX) for (let k = first; k <= last; k++) lines.push(k * frame);
-  const step = FRAME_LABEL_STEPS.find((n) => n * pxPerFrame >= MIN_TICK_GAP_PX) ?? FRAME_LABEL_STEPS[FRAME_LABEL_STEPS.length - 1];
+  const step = FRAME_LABEL_STEPS.find((n) => n * pxPerFrame >= MIN_TICK_GAP_PX); // no room for more than one a second: the frame would read the same on each, so the ruler keeps its M:SS
   const labels: { t: number; text: string }[] = [];
-  for (let k = Math.ceil(first / step) * step; k <= last; k += step) {
+  if (step) for (let k = Math.ceil(first / step) * step; k <= last; k += step) {
     const t = k * frame + 0; // + 0 turns -0 into 0
     labels.push({ t, text: signedTimecode(t + frame / 2, fps).slice(-3) });
   }

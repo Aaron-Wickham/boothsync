@@ -1,11 +1,13 @@
-/** Loading layout for Sync: the bar, five table rows and the inspector (frame and waveform boxes), in their final shape. */
+/** Loading layout for Sync: the header, the recordings and the inspector (picture and waveform), in their final shape. */
 export default function SyncSkeleton() {
   return (
     <div aria-hidden="true">
-      <span className="skeleton sk-bar" />
-      <div className="sync-split sk-split">
-        <div className="panel panel-body stack">
-          {[0, 1, 2, 3, 4].map((i) => (
+      <div className="page-header sync-strip">
+        <span className="skeleton sk-head" />
+      </div>
+      <div className="sync-split">
+        <div className="panel panel-body stack sync-pane">
+          {[0, 1, 2, 3].map((i) => (
             <span key={i} className="skeleton sk-block" />
           ))}
         </div>

@@ -14,8 +14,8 @@ export function mmss(t: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** "0:42 · 24 bars"; the time alone when the bars are unknown. */
-export const clipLengthLine = (c: Clip) => (c.bars === null ? mmss(c.seconds) : `${mmss(c.seconds)} · ${plural(c.bars, "bar")}`);
+/** "0:42": a clip's length on its tile (its bars are in the open clip). */
+export const clipTime = (c: Clip) => mmss(c.seconds);
 
 export type RowTone = "ok" | "warn" | "muted";
 

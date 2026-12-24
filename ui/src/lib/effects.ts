@@ -134,16 +134,6 @@ export const STYLE_WORDS: Record<MotionStyle, string> = {
   flash: "flash",
 };
 
-/** A small mark per style on the Motion row (one meaning each; the words are the name and tooltip). */
-export const STYLE_GLYPH: Record<MotionStyle, string> = {
-  aim: "◎",
-  pan: "↔",
-  snap: "⤢",
-  pulse: "≈",
-  whip: "»",
-  flash: "✦",
-};
-
 /** "Motion (zoom in)", "Motion (zoom in, out from the drop)", "Motion (zoom in, slow pan)": the name the inspector line and the lane's accessible name use. */
 export function effectLabels(shot: Shot | null): string[] {
   const evs = motionEvents(shot);

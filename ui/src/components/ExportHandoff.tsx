@@ -1,5 +1,5 @@
 /**
- * What the Export step shows once a file is written: "✓ Exported", the file's name (wraps, never cut), then the
+ * What the Export step shows once a file is written: "Exported", the file's name (wraps, never cut), then the
  * hand-off to Premiere. With Premiere on this Mac, Open in Premiere is the accent button, Show in Finder plain, and a
  * short list of what the file holds (the sequence, its markers, the YouTube chapters to copy; "each export is a new
  * file" is the Export again button's tip, not a line here). Without it, Show in
@@ -8,6 +8,8 @@
 import type { ExportResult, PremiereInfo } from "../api/types";
 import { fileName, markersText, sequenceText } from "../lib/exportPanel";
 import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { Row } from "../ui/Row";
 
 export interface ExportHandoffProps {
   /** the exported XML */
@@ -27,55 +29,43 @@ export function ExportHandoff({ path, result, premiere, onCopyChapters, onOpen, 
   const installed = !!premiere?.installed;
   const markers = result?.markers ? markersText(result.markers) : null;
   return (
-    <div className="export-handoff stack-tight" role="group" aria-label="Export result">
-      <p className="ok-text export-handoff-done" role="status">
-        ✓ Exported
+    <div className="export-handoff group" role="group" aria-label="Export result">
+      <p className="ok-text done-line" role="status">
+        <Icon name="check" />
+        Exported
       </p>
-      <p className="mono export-handoff-file">{name}</p>
+      <p className="t-caption file-name">{name}</p>
       {installed ? (
         <>
-          <div className="row export-handoff-actions">
+          <div className="btn-row">
             <Button variant="primary" title={premiere?.name ? `Open in ${premiere.name}` : undefined} onClick={onOpen}>
               Open in Premiere
             </Button>
             <Button onClick={onReveal}>Show in Finder</Button>
           </div>
           {(result?.sequence || markers || onCopyChapters) && (
-            <dl className="facts export-facts">
-              {result?.sequence && (
-                <div className="fact">
-                  <dt>Sequence</dt>
-                  <dd>{sequenceText(result.sequence)}</dd>
-                </div>
-              )}
-              {markers && (
-                <div className="fact">
-                  <dt>Markers</dt>
-                  <dd>{markers}</dd>
-                </div>
-              )}
+            <div className="group">
+              {result?.sequence && <Row label="Sequence">{sequenceText(result.sequence)}</Row>}
+              {markers && <Row label="Markers">{markers}</Row>}
               {onCopyChapters && (
-                <div className="fact export-fact-youtube">
-                  <dt>YouTube</dt>
-                  <dd className="grow">Chapters</dd>
-                  <dd>
-                    <Button size="sm" aria-label="Copy YouTube chapters" onClick={onCopyChapters}>
-                      Copy
-                    </Button>
-                  </dd>
-                </div>
+                <Row label="YouTube chapters">
+                  <Button size="sm" aria-label="Copy YouTube chapters" onClick={onCopyChapters}>
+                    <Icon name="copy" />
+                    Copy
+                  </Button>
+                </Row>
               )}
-            </dl>
+            </div>
           )}
         </>
       ) : (
         <>
-          <div className="row export-handoff-actions">
+          <div className="btn-row">
             <Button variant="primary" onClick={onReveal}>
               Show in Finder
             </Button>
           </div>
-          <p className="muted">On the editing Mac: Premiere › File › Import, then pick this file.</p>
+          <p className="t-caption">On the editing Mac, use Import in Premiere's File menu and pick this file.</p>
         </>
       )}
     </div>

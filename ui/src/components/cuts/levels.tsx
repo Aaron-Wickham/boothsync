@@ -1,20 +1,21 @@
 /** The Cuts panel's levels above one cut: the whole set, a section type, a song, a section, a range (spec §5.2). */
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot, ShotPlan } from "../../api/types";
 import { beneathQuestion, type Field } from "../../lib/cutsEdit";
 import { Looks } from "./Looks";
-import { readStored, writeNow } from "../../lib/storage";
 import { ENERGIES, PLANS, equalPercent, kindDefault, kindOverrideIsCustom, planOf, plural, type Energy } from "../../lib/editPanel";
-import { cutCount, effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, sectionName, type Level } from "../../lib/ladder";
-import { kindWord, partSong, songName } from "../../lib/songMap";
+import { cutCount, effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, type Level } from "../../lib/ladder";
+import { kindWord, partSong } from "../../lib/songMap";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions";
+import { Row } from "../../ui/Row";
+import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
 import { MixEditor, Why, type MixCam } from "../EditControls";
 import { Asked, type Asker } from "./Ask";
 import { CutStyle } from "./Style";
 import { ShuffleButton } from "./Shuffle";
-import { KindTiles, MIXED, MixChoice, RateRow, RateTitle, ReasonButton, Source, useLadderScope, type RatePick } from "./controls";
+import { KindRows, MIXED, MixChoice, RateRow, RateSection, ReasonButton, Source, useLadderScope, type RatePick } from "./controls";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 type Ratios = Record<string, number>;
@@ -51,7 +52,7 @@ function rerollReason(shots: Shot[]): string | null {
 }
 const lockedNote = (shots: Shot[]) => {
   const k = shots.filter((s) => s.locked).length;
-  return k > 0 ? <p className="muted help">{`${k} locked ${k === 1 ? "cut stays" : "cuts stay"}.`}</p> : null;
+  return k > 0 ? <p className="t-caption">{`${k} locked ${k === 1 ? "cut stays" : "cuts stay"}.`}</p> : null;
 };
 
 /** the mix a Custom choice starts from: what is in force there now, else the project's */
@@ -76,22 +77,21 @@ export function askResetMix(asker: Asker, settings: EditSettings, data: Data, ac
  * Fine-tune: the detail under a panel's simple choice (Cuts' Looks, Motion's strength). Folded until asked for;
  * whether it is open is remembered on this Mac, per panel. With `on` false the rows just show.
  */
-export function Fold({ on, name, children }: { on: boolean; name: "cuts" | "motion"; children: ReactNode }) {
-  const key = `boothsync:${name}:fine-tune`;
-  const [open, setOpen] = useState(() => readStored(key) === true);
+export function FineTune({ on, name, hold, children }: { on: boolean; name: "cuts" | "motion"; hold?: boolean; children: ReactNode }) {
   if (!on) return <>{children}</>;
-  const toggle = (v: boolean) => {
-    if (v === open) return;
-    setOpen(v);
-    writeNow(key, v);
-  };
   return (
-    <details className="fine-tune" open={open} onToggle={(e) => toggle(e.currentTarget.open)}>
-      <summary>Fine-tune</summary>
-      <div className="stack fine-tune-body">{children}</div>
-    </details>
+    <Section title="Fine-tune" collapsible defaultOpen={false} storageKey={`boothsync:${name}:fine-tune`} hold={hold}>
+      <div className="sections">{children}</div>
+    </Section>
   );
 }
+
+/** What a level holds, when its name (the ladder's last step) doesn't say: "3 drops · 24 cuts". */
+export const LevelFacts = ({ title, children }: { title?: string; children: ReactNode }) => (
+  <p className="t-caption" title={title}>
+    {children}
+  </p>
+);
 
 export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: LevelCtx; shares?: Parameters<typeof MixEditor>[0]["shares"]; notes?: Parameters<typeof MixEditor>[0]["notes"]; coverage: Record<string, number>; energyWhyId: string }) {
   const { settings: s, actions: a, asker, blockedId } = c;
@@ -112,94 +112,91 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
   const mixEqual = pendingMix ? !Object.keys(pendingMix).length : c.mix.equal;
   const sendMix = (v: Ratios) => askAt(c, "mix", level, "ratios", v, Object.keys(v).length ? mixWords(v) : "Equal mix", (cover) => a.setRatios(v, cover));
   return (
-    <div className="stack cuts-level">
+    <>
       {looks && <Looks settings={s} actions={a} disabled={!!blockedId} describedBy={blockedId} />}
-      <Fold on={looks} name="cuts">
-      <Asked id="energy" asker={asker}>
-        <div className="row">
-          <span className="muted term">Energy</span>
-          <Segmented
-            label="Energy"
-            options={ENERGIES.map((e) => ({ value: e.value as number, label: e.label }))}
-            value={energy}
-            onChange={(v) =>
-              // Energy scales the kinds and songs; only a section's own rate stays where it is
-              askAt(c, "energy", level, "rate", v, `${ENERGIES.find((e) => e.value === v)?.label} energy`, (cover) => a.setEnergy(v as Energy, cover), (b) => b.kind === "section")
-            }
-            disabled={c.oneCamera || !!blockedId}
-            describedBy={c.oneCamera ? energyWhyId : blockedId}
-          />
-        </div>
-        {c.oneCamera ? <Why id={energyWhyId}>Needs two cameras with footage.</Why> : null}
-      </Asked>
-      {!c.oneCamera && (
-        <div className="stack-tight">
-          <div className="row">
-            <span className="muted term">Shot plan</span>
-            <Segmented
-              label="Shot plan"
-              options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label, title: p.help }))}
-              value={planOf(s)}
-              onChange={(v) => a.setPlan(v as ShotPlan)}
-              disabled={!!blockedId}
-              describedBy={blockedId ?? `${uid}-plan`}
-            />
-          </div>
+      <FineTune on={looks} name="cuts" hold={asker.pending != null}>
+        <div className="group">
+          <Asked id="energy" asker={asker}>
+            <Row label="Energy" aligned>
+              <Segmented
+                label="Energy"
+                options={ENERGIES.map((e) => ({ value: e.value as number, label: e.label }))}
+                value={energy}
+                onChange={(v) =>
+                  // Energy scales the kinds and songs; only a section's own rate stays where it is
+                  askAt(c, "energy", level, "rate", v, `${ENERGIES.find((e) => e.value === v)?.label} energy`, (cover) => a.setEnergy(v as Energy, cover), (b) => b.kind === "section")
+                }
+                disabled={c.oneCamera || !!blockedId}
+                describedBy={c.oneCamera ? energyWhyId : blockedId}
+              />
+            </Row>
+            {c.oneCamera ? <Why id={energyWhyId}>Needs two cameras with footage.</Why> : null}
+          </Asked>
+          {!c.oneCamera && (
+            <Row label="Shot plan" aligned>
+              <Segmented
+                label="Shot plan"
+                options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label, title: p.help }))}
+                value={planOf(s)}
+                onChange={(v) => a.setPlan(v as ShotPlan)}
+                disabled={!!blockedId}
+                describedBy={blockedId ?? `${uid}-plan`}
+              />
+            </Row>
+          )}
           {/* only when the plan can't do what it says: no camera has a role */}
-          {planOf(s) !== "even" && !c.project.cameras.some((m) => m.role && m.role !== "other") && (
-            <p className="muted plan-note" id={`${uid}-plan`} title="No camera has a role yet, so this works like Even. Set roles on Import.">
-              <span aria-hidden="true">· Works like Even: no roles yet</span>
+          {!c.oneCamera && planOf(s) !== "even" && !c.project.cameras.some((m) => m.role && m.role !== "other") && (
+            <p className="t-caption" id={`${uid}-plan`} title="No camera has a role yet, so this works like Even. Set roles on Import.">
+              <span aria-hidden="true">Works like Even: no roles yet</span>
               <span className="sr-only">No camera has a role yet, so this works like Even. Set roles on Import.</span>
             </p>
           )}
+          {!c.oneCamera && c.cams.length > 0 && (
+            <Asked id="mix" asker={asker}>
+              <MixEditor
+                idBase={uid}
+                cams={c.cams}
+                values={mixValues}
+                equal={mixEqual}
+                shares={shares}
+                notes={notes}
+                coverage={coverage}
+                locks={lockedN > 0}
+                disabled={!!blockedId}
+                describedBy={blockedId}
+                scope={c.project.id}
+                getScope={a.projectId}
+                onCommit={sendMix}
+              />
+            </Asked>
+          )}
         </div>
-      )}
-      {!c.oneCamera && c.cams.length > 0 && (
-        <Asked id="mix" asker={asker}>
-          <MixEditor
-            idBase={uid}
-            cams={c.cams}
-            values={mixValues}
-            equal={mixEqual}
-            shares={shares}
-            notes={notes}
-            coverage={coverage}
-            locks={lockedN > 0}
+        {kinds.length > 0 && (
+          <KindRows
+            title="Cut about every"
+            rows={kinds.map((k) => kindRow(k, c))}
+            onOpen={(k) => c.onLevel({ kind: "kind", part: k })}
+            onReset={(k) => a.setKind(k, { rate: null, ramp: null, ratios: null })}
             disabled={!!blockedId}
-            describedBy={blockedId}
-            scope={c.project.id}
-            getScope={a.projectId}
-            onCommit={sendMix}
           />
-        </Asked>
-      )}
-      {kinds.length > 0 && (
-        <KindTiles
-          id={`${uid}-types`}
-          title="Cut about every (beats)"
-          tiles={kinds.map((k) => kindTile(k, c))}
-          onOpen={(k) => c.onLevel({ kind: "kind", part: k })}
-          onReset={(k) => a.setKind(k, { rate: null, ramp: null, ratios: null })}
-          disabled={!!blockedId}
-        />
-      )}
-      <CutStyle settings={s} actions={a} disabled={!!blockedId} describedBy={blockedId} />
-      </Fold>
-      <div className="stack-tight" data-tour="reroll">
-        <ReasonButton quiet icon="reroll" label="Re-cut all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
+        )}
+        <CutStyle settings={s} actions={a} disabled={!!blockedId} describedBy={blockedId} />
+      </FineTune>
+      <div className="group" data-tour="reroll">
+        <div className="btn-row">
+          <ReasonButton icon="reroll" label="Re-cut all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
+        </div>
         {lockedNote(c.shots)}
       </div>
-    </div>
+    </>
   );
 }
 
-/** A section type's tile: "Drop 8", "Build 16→2"; its full name "All drops · every 8 beats", "All builds · speed up 16 → 2", "· custom" when the kind has its own setting. */
-function kindTile(k: PartKind, c: LevelCtx) {
+/** A section type's row: "Drop  8 beats", "Build  16 to 2 beats"; the changed dot when it has its own setting. */
+function kindRow(k: PartKind, c: LevelCtx) {
   const r = effectiveRate({ kind: "kind", part: k }, c.settings, c.data);
-  const v = typeof r.beats === "number" ? `every ${r.beats} beats` : r.beats === "ramp" && r.ramp ? `speed up ${r.ramp[0]} → ${r.ramp[1]}` : "mixed";
-  const value = typeof r.beats === "number" ? String(r.beats) : r.beats === "ramp" && r.ramp ? `${r.ramp[0]}→${r.ramp[1]}` : "Mixed";
-  const own = kindOverrideIsCustom(k, c.settings.energy, c.settings.kind_overrides[k], c.settings.ratios);
-  return { kind: k, name: kindWord(k), value, own, label: `${kindName(k)} · ${v}${own ? " · custom" : ""}` };
+  const value = typeof r.beats === "number" ? `${r.beats} beats` : r.beats === "ramp" && r.ramp ? `${r.ramp[0]} to ${r.ramp[1]} beats` : "Mixed";
+  return { kind: k, name: kindWord(k), value, own: kindOverrideIsCustom(k, c.settings.energy, c.settings.kind_overrides[k], c.settings.ratios) };
 }
 
 // ---- a section type -----------------------------------------------------------------------------------
@@ -227,27 +224,23 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
     askAt(c, "ramp", level, "rate", next, `${next[0]} → ${next[1]} beats`, (cover) => a.setKind(kind, { ramp: isDefault ? null : next }, cover));
   };
   return (
-    <div className="stack cuts-level">
-      <div className="stack-tight">
-        <h3 className="cuts-title">{kindName(kind)}</h3>
-        <p className="muted" title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(cutCount(inKind), "cut")}`}</p>
-      </div>
+    <>
+      <LevelFacts title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(cutCount(inKind), "cut")}`}</LevelFacts>
       {kind === "build" ? (
         <Asked id="ramp" asker={asker}>
-          <h3 className="side-sub">Speed up into the drop</h3>
-          <div className="row wrap">
-            <span className="muted term">Start</span>
+          <Section title="Speed up into the drop">
+          <Row label="Start" aligned>
             <RateRow label="Start" value={ramp[0]} onPick={(v) => v != null && pickRamp(0, v)} disabled={!!blockedId} describedBy={blockedId} energy={s.energy} />
-          </div>
-          <div className="row wrap">
-            <span className="muted term">End</span>
+          </Row>
+          <Row label="End" aligned>
             <RateRow label="End" value={ramp[1]} onPick={(v) => v != null && pickRamp(1, v)} disabled={!!blockedId} describedBy={blockedId} energy={s.energy} />
-          </div>
+          </Row>
           <Source text={rate.text} note={rate.note} onReset={reset} disabled={!!blockedId} describedBy={blockedId} />
+          </Section>
         </Asked>
       ) : (
         <Asked id="rate" asker={asker}>
-          <RateTitle />
+          <RateSection>
           <RateRow
             value={rateValue}
             onPick={(v) => v != null && askAt(c, "rate", level, "rate", v, rateWords(v), (cover) => a.setKind(kind, { rate: v === def ? null : v }, cover))}
@@ -256,6 +249,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
             energy={s.energy}
           />
           <Source text={rate.text} note={rate.note} onReset={reset} disabled={!!blockedId} describedBy={blockedId} />
+          </RateSection>
         </Asked>
       )}
       <Asked id={asker.pending?.id === "mixpick" ? "mixpick" : "mix"} asker={asker}>
@@ -274,11 +268,13 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
           source={<Source quiet text={mix.text} note={mix.note} onReset={() => a.setKind(kind, { ratios: null })} disabled={!!blockedId} describedBy={blockedId} />}
         />
       </Asked>
-      <div className="stack-tight">
-        <ReasonButton quiet icon="reroll" label={`Re-cut ${kindName(kind).toLowerCase()}`} reason={rerollReason(inKind)} blockedId={blockedId} onClick={() => a.rerollMany(parts.map(span), `Re-cut ${kindName(kind).toLowerCase()}`)} />
+      <div className="group">
+        <div className="btn-row">
+        <ReasonButton icon="reroll" label={`Re-cut ${kindName(kind).toLowerCase()}`} reason={rerollReason(inKind)} blockedId={blockedId} onClick={() => a.rerollMany(parts.map(span), `Re-cut ${kindName(kind).toLowerCase()}`)} />
+        </div>
         {lockedNote(inKind)}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -286,8 +282,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
 
 export function SongLevel({ c, songId }: { c: LevelCtx; songId: string }) {
   const { settings: s, actions: a, asker, blockedId, data } = c;
-  const i = data.songs.findIndex((x) => x.id === songId);
-  const song = data.songs[i];
+  const song = data.songs.find((x) => x.id === songId);
   if (!song) return null;
   const level: Level = { kind: "song", songId };
   const parts = data.parts.filter((p) => partSong(data as AnalysisData, p)?.song.id === songId);
@@ -299,10 +294,10 @@ export function SongLevel({ c, songId }: { c: LevelCtx; songId: string }) {
   const rateValue = asker.shown<RatePick>("rate", ownRate);
   const sendMix = (id: string, v: Ratios) => askAt(c, id, level, "ratios", v, mixWords(v), (cover) => a.setSong(songId, { ratios: v }, cover));
   return (
-    <div className="stack cuts-level">
-      <h3 className="cuts-title">{`${songName(song, i)} · ${plural(parts.length, "section")} · ${plural(cutCount(inSong), "cut")}`}</h3>
+    <>
+      <LevelFacts>{`${plural(parts.length, "section")} · ${plural(cutCount(inSong), "cut")}`}</LevelFacts>
       <Asked id="rate" asker={asker}>
-        <RateTitle />
+        <RateSection>
         <RateRow
           auto
           value={rateValue}
@@ -312,6 +307,7 @@ export function SongLevel({ c, songId }: { c: LevelCtx; songId: string }) {
           energy={s.energy}
         />
         <Source text={rate.text} note={rate.note} onReset={() => a.setSong(songId, { rate: null })} disabled={!!blockedId} describedBy={blockedId} />
+        </RateSection>
       </Asked>
       <Asked id={asker.pending?.id === "mixpick" ? "mixpick" : "mix"} asker={asker}>
         <MixChoice
@@ -329,14 +325,14 @@ export function SongLevel({ c, songId }: { c: LevelCtx; songId: string }) {
           source={<Source quiet text={mix.text} onReset={() => a.setSong(songId, { ratios: null })} disabled={!!blockedId} describedBy={blockedId} />}
         />
       </Asked>
-      <div className="stack-tight">
-        <div className="row wrap">
-          <ReasonButton quiet label="Re-cut this song" reason={rerollReason(inSong)} blockedId={blockedId} onClick={() => a.rerollRange(span(song))} />
+      <div className="group">
+        <div className="btn-row">
+          <ReasonButton icon="reroll" label="Re-cut this song" reason={rerollReason(inSong)} blockedId={blockedId} onClick={() => a.rerollRange(span(song))} />
           <ShuffleButton project={c.project} clipId={c.view.clip?.id ?? null} range={span(song)} actions={a} reason={rerollReason(inSong)} blockedId={blockedId} />
         </div>
         {lockedNote(inSong)}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -354,13 +350,11 @@ export function SectionLevel({ c, partId }: { c: LevelCtx; partId: string }) {
   const own = rate.from === "section" && typeof rate.beats === "number" ? rate.beats : null;
   const ownMix = mix.from === "section";
   return (
-    <div className="stack cuts-level part-controls">
-      <h3 className="cuts-title">{sectionName(p, data, true)}</h3>
-      <div className="stack-tight">
-        <RateTitle />
+    <>
+      <RateSection>
         <RateRow auto value={own} onPick={(v) => a.setRange(range, { rate: v as 2 | 4 | 8 | 16 | 32 | null })} disabled={!!blockedId} describedBy={blockedId} />
         <Source text={rate.text} onReset={() => a.setRange(range, { rate: null })} disabled={!!blockedId} describedBy={blockedId} />
-      </div>
+      </RateSection>
       <MixChoice
         custom={ownMix}
         values={seedMix(mix.ratios, c.mix.values)}
@@ -375,14 +369,14 @@ export function SectionLevel({ c, partId }: { c: LevelCtx; partId: string }) {
         getScope={a.projectId}
         source={<Source quiet text={mix.text} onReset={() => a.setRange(range, { ratios: null })} disabled={!!blockedId} describedBy={blockedId} />}
       />
-      <div className="stack-tight">
-        <div className="row wrap">
-          <ReasonButton quiet label="Re-cut this section" reason={rerollReason(inPart)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+      <div className="group">
+        <div className="btn-row">
+          <ReasonButton icon="reroll" label="Re-cut this section" reason={rerollReason(inPart)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
           <ShuffleButton project={c.project} clipId={c.view.clip?.id ?? null} range={range} actions={a} reason={rerollReason(inPart)} blockedId={blockedId} />
         </div>
         {lockedNote(inPart)}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -408,15 +402,14 @@ export function RangeLevel({ c, range, extra }: { c: LevelCtx; range: EditRange;
   const custom = owns.every((x) => x === owns[0]) ? (owns[0] ?? false) : null;
   const locked = inRange.filter((x) => x.locked).length;
   return (
-    <div className="stack cuts-level">
-      <h3 className="cuts-title">{`Applies to ${plural(parts.length, "section")}`}</h3>
+    <>
       {parts.length > 0 && (
         <>
-          <div className="stack-tight">
-            <RateTitle />
+          <LevelFacts>{`Applies to ${plural(parts.length, "section")}`}</LevelFacts>
+          <RateSection>
             <RateRow auto value={rangeRate(parts, s, data)} onPick={(v) => a.setRange(range, { rate: v as 2 | 4 | 8 | 16 | 32 | null })} disabled={!!blockedId} describedBy={blockedId} />
             <Source text={rate.text} />
-          </div>
+          </RateSection>
           <MixChoice
             custom={custom}
             values={seedMix(mix.ratios, c.mix.values)}
@@ -433,18 +426,18 @@ export function RangeLevel({ c, range, extra }: { c: LevelCtx; range: EditRange;
           />
         </>
       )}
-      <div className="row wrap">
+      <div className="btn-row">
         <ReasonButton label="Lock all" reason={inRange.length && locked === inRange.length ? "Every cut here is already locked." : null} blockedId={blockedId} onClick={() => a.lock(range)} />
         <ReasonButton label="Unlock all" reason={locked === 0 ? "No cuts here are locked." : null} blockedId={blockedId} onClick={() => a.askUnlock(range)} />
       </div>
-      <div className="stack-tight">
-        <div className="row wrap">
-          <ReasonButton quiet label="Re-cut this range" reason={rerollReason(inRange)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+      <div className="group">
+        <div className="btn-row">
+          <ReasonButton icon="reroll" label="Re-cut this range" reason={rerollReason(inRange)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
           <ShuffleButton project={c.project} clipId={c.view.clip?.id ?? null} range={range} actions={a} reason={rerollReason(inRange)} blockedId={blockedId} />
         </div>
         {lockedNote(inRange)}
       </div>
       {extra}
-    </div>
+    </>
   );
 }

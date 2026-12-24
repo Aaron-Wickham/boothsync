@@ -19,7 +19,7 @@ vi.mock("../lib/engine", async (orig) => {
 
 import { api, openProjectFolder, removeProject } from "../api/client";
 import { ToastProvider } from "../ui/Toast";
-import ProjectsHome, { ago, clock } from "./ProjectsHome";
+import ProjectsHome, { ago, lengthWords } from "./ProjectsHome";
 
 const listProjects = vi.mocked(api.listProjects);
 const createProject = vi.mocked(api.createProject);
@@ -81,7 +81,7 @@ const home = (over: Partial<ProjectHome> = {}): ProjectHome => ({
   ...over,
 });
 
-describe("ago and clock", () => {
+describe("ago and lengthWords", () => {
   it("says how long ago, then the date", () => {
     expect(ago("2026-11-19T11:59:30Z", NOW)).toBe("just now");
     expect(ago("2026-11-19T11:48:00Z", NOW)).toBe("12 min ago");
@@ -90,45 +90,47 @@ describe("ago and clock", () => {
     expect(ago("2026-11-14T09:00:00Z", NOW)).toBe("5 days ago");
     expect(ago("2026-10-02T09:00:00Z", NOW)).toBe("2 Oct 2026");
   });
-  it("formats a set's length", () => {
-    expect(clock(1884)).toBe("31:24");
-    expect(clock(3725)).toBe("1:02:05");
+  it("says a set's length in words", () => {
+    expect(lengthWords(1884)).toBe("31 min");
+    expect(lengthWords(3725)).toBe("1 h 2 min");
   });
 });
 
 describe("ProjectsHome", () => {
-  it("puts the newest-edited project in Continue, with one accent button to its next step", async () => {
+  it("puts the newest-edited project in Continue, once, beside the one white New project", async () => {
     listProjects.mockResolvedValue([
       summary({ id: "old", name: "Basement", created_at: "2026-11-18T09:00:00", home: home({ modified_at: "2026-11-01T09:00:00Z" }) }),
       summary({ id: "new", name: "Warehouse set", created_at: "2026-10-01T09:00:00", camera_count: 2, home: home() }),
     ]);
     renderHome();
     const cont = await screen.findByRole("region", { name: "Warehouse set" });
-    expect(cont).toHaveTextContent("8 songs · 13 drops · 2 cameras · edited");
+    expect(cont).toHaveTextContent("31 min · edited");
     expect(within(cont).getByText("Ready to export")).toBeInTheDocument();
-    expect(within(cont).getByText("31:24")).toBeInTheDocument();
     const go = within(cont).getByRole("link", { name: "Continue to Export" });
     expect(go).toHaveAttribute("href", "/p/new/export");
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /New project/ })).not.toHaveClass("primary");
+    expect(screen.getByRole("button", { name: /New project/ })).toHaveClass("primary");
+    expect(go).not.toHaveClass("primary");
+    // it is not a tile as well
+    expect(within(screen.getByRole("region", { name: "Other projects" })).getAllByRole("link").map((l) => l.getAttribute("aria-label"))).toEqual(["Basement"]);
     expect(cont.querySelector("img")).toHaveAttribute("src", "/api/projects/new/thumb?k=k1");
   });
 
-  it("shows every project as a card, newest edit first, each opening at its next step", async () => {
+  it("shows the other projects as tiles, newest edit first, each opening at its next step", async () => {
     listProjects.mockResolvedValue([
+      summary({ id: "z9", name: "Newest set", home: home({ modified_at: "2026-11-30T09:00:00Z" }) }),
       summary({ id: "a", name: "Basement", home: home({ modified_at: "2026-11-01T09:00:00Z", stage: { key: "drops", label: "3 drops to check", tone: "review", step: "drops" } }) }),
       summary({ id: "b", name: "Warehouse set", home: home() }),
     ]);
     renderHome();
-    const all = await screen.findByRole("region", { name: /All projects/ });
+    const all = await screen.findByRole("region", { name: /projects/ });
     const links = within(all).getAllByRole("link");
     expect(links.map((l) => l.getAttribute("aria-label"))).toEqual(["Warehouse set", "Basement"]);
     expect(links[1]).toHaveAttribute("href", "/p/a/drops");
-    expect(within(links[1]).getByText("3 drops to check").closest(".home-status")).toHaveClass("tone-review");
+    expect(within(links[1]).getByText("3 drops to check", { selector: ".badge" })).toHaveClass("review");
     expect(document.getElementById(links[1].getAttribute("aria-describedby")!)).toHaveTextContent(
       "3 drops to check, 8 songs, 13 drops, 3 cameras, edited",
     );
-    expect(all.querySelectorAll(".set-strip .drop")).toHaveLength(4);
   });
 
   it("shows a project without a picture or songs plainly", async () => {
@@ -138,9 +140,9 @@ describe("ProjectsHome", () => {
     renderHome();
     const cont = await screen.findByRole("region", { name: "Warehouse set" });
     expect(cont.querySelector("img")).toBeNull();
-    expect(cont.querySelector(".thumb.none")).not.toBeNull();
+    expect(cont.querySelector(".ui-tile-picture.none")).not.toBeNull();
     expect(within(cont).getByRole("link", { name: "Continue to Import" })).toHaveAttribute("href", "/p/a1/import");
-    expect(cont).toHaveTextContent("3 cameras · edited");
+    expect(cont).toHaveTextContent(/edited/);
   });
 
   it("dims an offline project: no link, the drive to connect", async () => {
@@ -158,14 +160,14 @@ describe("ProjectsHome", () => {
     const many = Array.from({ length: 9 }, (_, i) => summary({ id: `p${i}`, name: `Set ${i}`, home: home({ modified_at: `2026-11-1${i}T09:00:00Z` }) }));
     listProjects.mockResolvedValue(many.slice(0, 8));
     const { unmount } = renderHome();
-    await screen.findByRole("region", { name: /All projects/ });
+    await screen.findByRole("region", { name: /projects/ });
     expect(screen.queryByRole("searchbox", { name: "Find a set" })).toBeNull();
     unmount();
     listProjects.mockResolvedValue(many);
     renderHome();
     const find = await screen.findByRole("searchbox", { name: "Find a set" });
     await userEvent.type(find, "set 3");
-    const all = screen.getByRole("region", { name: /All projects/ });
+    const all = screen.getByRole("region", { name: /projects/ });
     expect(within(all).getAllByRole("link").map((l) => l.getAttribute("aria-label"))).toEqual(["Set 3"]);
     expect(all).toHaveTextContent("1 of 9");
   });
@@ -173,9 +175,9 @@ describe("ProjectsHome", () => {
   it("offers Copy folder path on right-click", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.assign(navigator, { clipboard: { writeText } });
-    listProjects.mockResolvedValue([summary({ home: home() })]);
+    listProjects.mockResolvedValue([summary({ home: home() }), summary({ id: "z9", name: "Newest set", home: home({ modified_at: "2026-11-30T09:00:00Z" }) })]);
     renderHome();
-    const all = await screen.findByRole("region", { name: /All projects/ });
+    const all = await screen.findByRole("region", { name: /projects/ });
     await userEvent.pointer({ keys: "[MouseRight]", target: within(all).getByRole("link") });
     await userEvent.click(screen.getByRole("menuitem", { name: "Copy folder path" }));
     expect(writeText).toHaveBeenCalledWith("/Volumes/T7/Sets/012");
@@ -196,7 +198,7 @@ describe("ProjectsHome", () => {
     expect(document.querySelectorAll(".btn.primary")).toEqual(expect.objectContaining({ length: 1 }));
     expect(document.querySelector(".btn.primary")).toBe(choose);
     expect(within(screen.getByRole("list", { name: "What's in a set folder" })).getAllByRole("listitem").map((li) => li.querySelector(".welcome-part-name")?.textContent)).toEqual([
-      "Master audio", "Cameras", "Tracks · optional",
+      "Master audio", "Cameras", "Tracks (optional)",
     ]);
     expect(screen.queryByRole("navigation", { name: "Projects home" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Start an empty project instead" }));
@@ -262,8 +264,9 @@ describe("ProjectsHome keyboard", () => {
       summary({ id: "old", name: "Basement", home: home({ modified_at: "2026-11-02T09:00:00Z" }) }),
     ]);
     renderHome();
-    const all = await screen.findByRole("region", { name: /All projects/ });
-    const card = (name: string) => within(all).getByRole("link", { name });
+    await screen.findByRole("region", { name: /projects/ });
+    // the newest project's link is its Continue
+    const card = (name: string) => screen.getByRole("link", { name: name === "Warehouse set" ? /^Continue to/ : name });
     await userEvent.keyboard("{ArrowRight}");
     expect(card("Warehouse set")).toHaveFocus();
     await userEvent.keyboard("{ArrowRight}");
@@ -272,10 +275,10 @@ describe("ProjectsHome keyboard", () => {
     expect(card("Warehouse set")).toHaveFocus();
   });
 
-  it("opens the focused card with Enter", async () => {
+  it("opens the focused project with Enter", async () => {
     listProjects.mockResolvedValue([summary({ id: "new", name: "Warehouse set", home: home({ stage: { key: "footage", label: "Add footage", tone: "muted", step: "import" } }) })]);
     renderHome();
-    await screen.findByRole("region", { name: /All projects/ });
+    await screen.findByRole("region", { name: "Warehouse set" });
     await userEvent.keyboard("{ArrowDown}{Enter}");
     expect(await screen.findByText(/import screen/)).toBeInTheDocument();
   });
@@ -306,7 +309,6 @@ describe("New project dialog", () => {
     renderHome();
     const dialog = await openDialog();
     const where = await within(dialog).findByText("~/BoothSync/projects");
-    expect(where).toHaveClass("mono");
     expect(where.closest(".new-project-where")).toHaveAttribute("title", expect.stringContaining("Put it on the drive with your footage."));
     expect(within(dialog).queryByText("Put it on the drive with your footage.")).toBeNull();
     await userEvent.keyboard("{Escape}");
@@ -520,7 +522,7 @@ describe("remove, locate and open a project folder", () => {
     delete window.boothsync;
   });
   const menuOf = async (name: string) => {
-    const card = (await screen.findByText(name, { selector: ".card-name" })).closest(".card") as HTMLElement;
+    const card = await screen.findByText(name, { selector: ".card-name, .continue-name" });
     await userEvent.pointer({ keys: "[MouseRight]", target: card });
     return screen.getByRole("menu");
   };
@@ -541,7 +543,7 @@ describe("remove, locate and open a project folder", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith("a1"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(screen.queryByText("Warehouse set", { selector: ".card-name" })).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Warehouse set", { selector: ".card-name, .continue-name" })).toBeNull());
     expect(screen.getByText("Removed Warehouse set.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(openFolder).toHaveBeenCalledWith("/Volumes/T7/Sets/012"));

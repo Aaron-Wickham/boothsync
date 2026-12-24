@@ -216,7 +216,15 @@ export function fmtMinSec(seconds: number): string {
   const s = Math.round(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
-export const fmtRange = (a: number, b: number) => `${fmtTime(a)} – ${fmtTime(b)}`;
+/** "6:50.0", "1:02:05.5": a cut's edge, to the tenth. */
+const fmtEdge = (t: number) => {
+  const tenths = Math.round(Math.max(0, t) * 10);
+  const s = Math.floor(tenths / 10);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}.${tenths % 10}`;
+};
+export const fmtRange = (a: number, b: number) => `${fmtEdge(a)} – ${fmtEdge(b)}`;
 
 export function dropAccessibleName(a: AnalysisData, d: EffectiveDrop): string {
   const time = fmtTime(d.t);
@@ -456,7 +464,7 @@ export function toCheck(a: AnalysisData): CheckItem[] {
     const why = dropReasons(d).find((r) => r.level === "warn")?.short ?? "not checked yet";
     items.push({ kind: "drop", t: d.t, label: `${songNameAt(a, d.t)} · Drop ${dropNumber(a, d)}: ${why}` });
   }
-  for (const [s, e] of a.grid.contested) items.push({ kind: "contested", t: s, t2: e, label: `Bar start unsure · ${fmtShort(s)}` });
+  for (const [s, e] of a.grid.contested) items.push({ kind: "contested", t: s, t2: e, label: `Bar start unsure at ${fmtShort(s).replace(/^0:0?/, "")}` });
   return items.sort((x, y) => x.t - y.t);
 }
 

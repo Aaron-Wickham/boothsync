@@ -8,19 +8,21 @@ import { presetName } from "../../lib/motionPresets";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { AnalysisData, Camera, Clip, EditNote, EditView } from "../../api/types";
-import { BEATS_PER_BAR, clipOpenLine, tenths, type ClipEdge, type ClipSpanTimes } from "../../lib/clipHandles";
+import { BEATS_PER_BAR, tenths, type ClipEdge, type ClipSpanTimes } from "../../lib/clipHandles";
 import {
   exportThisWhy,
+  mmss,
   FADE_OUT_FLOOR,
 } from "../../lib/clipsStep";
-import { energyWord } from "../../lib/editPanel";
 import { secs } from "../../lib/exportPanel";
-import { effectiveMotion, effectiveRate, inScope, scopeWords, type Level } from "../../lib/ladder";
+import { effectiveMotion, effectiveRate, inScope, type Level } from "../../lib/ladder";
 import type { ClipsHook } from "../../lib/useClips";
-import { Button } from "../../ui/Button";
+import { Button, IconButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { clipAutoName, RenameField } from "../ClipList";
 import { Notice } from "../../ui/Notice";
+import { Disclosure, Panel } from "../../ui/Panel";
+import { Section } from "../../ui/Section";
 import { Segmented, type RadioOption } from "../../ui/Segmented";
 import { Why } from "../EditControls";
 import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
@@ -81,35 +83,21 @@ interface Props {
   roomCameraId?: string | null;
 }
 
-/** where a ladder line says its value comes from, in the clip's words ("whole clip" for the set, a section type or a song) */
-const fromIn = (text: string, data: Data) => /· from ([^·]+?)(?: · |$)/.exec(scopeWords(text, "clip", data))?.[1] ?? null;
-
-/** "every 4 beats · Faster · from whole clip" (at the whole clip, the rate its cuts run at: their median length) */
+/** "Every 4 beats" (at the whole clip, the rate its cuts run at: their median length) */
 export function cutsLine(view: EditView, level: Level, data: Data): string {
   const l = inScope(level, "clip");
   const r = effectiveRate(l, view.settings, data);
   const median = view.edit ? Math.round(view.edit.stats.median_shot_beats) : null;
-  const rate =
-    l.kind === "set" && median
-      ? `every ${median} beats`
-      : typeof r.beats === "number"
-        ? `every ${r.beats} beats`
-        : r.beats === "ramp" && r.ramp
-          ? `speed up ${r.ramp[0]} → ${r.ramp[1]}`
-          : "mixed";
-  const from = l.kind === "cut" ? "this cut" : l.kind === "set" ? "whole clip" : fromIn(r.text, data);
-  return [rate, energyWord(view.settings.energy), from && (from === "this cut" ? from : `from ${from}`)].filter(Boolean).join(" · ");
+  if (l.kind === "set" && median) return `Every ${median} beats`;
+  if (typeof r.beats === "number") return `Every ${r.beats} beats`;
+  return r.beats === "ramp" && r.ramp ? `${r.ramp[0]} to ${r.ramp[1]} beats` : "Mixed";
 }
 
-/** "Medium · from whole clip" (the preset's word; a strength that is none of them reads "Custom") */
+/** "Medium" (the preset's word; a strength that is none of them reads "Custom") */
 export function motionLine(view: EditView, level: Level, data: Data): string {
   const l = inScope(level, "clip");
   const r = effectiveMotion(l, view.effects, data, view.edit);
-  if (r.mixed) return "mixed";
-  const what = presetName(r.setting);
-  // the source line reads "From Whole clip: Medium"
-  const from = l.kind === "set" ? "whole clip" : r.source === "cut" ? null : (/^From (.+?): /.exec(scopeWords(r.text, "clip", data))?.[1] ?? null);
-  return [what, r.source === "cut" ? "this cut" : from ? `from ${from}` : null].filter(Boolean).join(" · ");
+  return r.mixed ? "Mixed" : presetName(r.setting);
 }
 
 /** the Length choices, in bars (the current length joins them when it is none of these) */
@@ -130,12 +118,9 @@ function FadeOut({ clip, hook, blockedId, off }: { clip: Clip; hook: ClipsHook; 
   const values = [...new Set([...FADE_OUT_PRESETS, fade])].sort((x, y) => x - y);
   const options: RadioOption<number>[] = values.map((v) => (v === 0 ? { value: 0, label: "Off", title: FADE_OUT_FLOOR } : { value: v, label: secs(v) }));
   return (
-    <div className="stack-tight clip-section clip-fade" role="group" aria-label="Fade out at the end">
-      <div className="row">
-        <span className="strong grow" title="At the end of the clip">Fade out</span>
+    <Section title="Fade out" tip="At the end of the clip">
         <Segmented
           label="Fade out length"
-          size="sm"
           options={options}
           value={fade}
           onChange={(v) => {
@@ -144,13 +129,12 @@ function FadeOut({ clip, hook, blockedId, off }: { clip: Clip; hook: ClipsHook; 
           disabled={off}
           describedBy={blockedId}
         />
-      </div>
       {failed && (
         <p className="save-state danger-text" role="alert">
           Couldn't change the fade out. Try again.
         </p>
       )}
-    </div>
+    </Section>
   );
 }
 
@@ -173,23 +157,22 @@ export function ClipPanel(p: Props) {
   const clipId = clip?.id;
   useEffect(() => setRenaming(false), [clipId]);
   const back = (
-    <Link className="next-step-link" to={`/p/${p.projectId}/clips`} aria-keyshortcuts="Escape">
-      ‹ All clips
+    <Link className="btn ghost sm panel-back" to={`/p/${p.projectId}/clips`} aria-keyshortcuts="Escape">
+      <Icon name="chevronLeft" />
+      All clips
     </Link>
   );
 
   let body: ReactNode;
+  let foot: ReactNode;
   if (!clip) {
     body =
       p.status === "failed" ? (
-        <div className="notice error">
-          <p className="grow">Couldn't load clips.</p>
-          <button type="button" className="btn" onClick={p.onRetryClips}>
-            Try again
-          </button>
-        </div>
+        <Notice tone="error" action={{ label: "Try again", onClick: p.onRetryClips }}>
+          Couldn't load clips.
+        </Notice>
       ) : p.status === "ready" ? (
-        <p className="muted">This clip is gone. It may have been deleted.</p>
+        <p className="t-label">This clip is gone. It may have been deleted.</p>
       ) : null;
   } else {
     const span = p.span ?? clip;
@@ -205,45 +188,24 @@ export function ClipPanel(p: Props) {
     const waitWhy = edit || p.blocked ? null : p.making ? `${uid}-making` : p.loadFailed ? `${uid}-loadfail` : p.failed ? `${uid}-failed` : `${uid}-loading`;
     const thisIds = [thisWhy ? `${uid}-this` : null, reason && !thisWhy ? `${uid}-stale` : null, waitWhy, blockedId].filter(Boolean).join(" ") || undefined;
     const bars = p.bars ?? clip.bars ?? null;
-    const section = (which: "cuts" | "motion", title: string, line: string | null, ladder: ReactNode) => (
-      <div className="stack-tight">
-        <button type="button" className="btn ghost clip-ladder-toggle" aria-expanded={open === which} aria-controls={`${uid}-${which}`} onClick={() => setOpen((o) => (o === which ? null : which))}>
-          <span className="strong">{`${title} ${open === which ? "⌄" : "›"}`}</span>
-          {line && (
-            <>
-              {" "}
-              <span className="muted">{line}</span>
-            </>
-          )}
-        </button>
-        {open === which && <div id={`${uid}-${which}`}>{ladder}</div>}
-      </div>
+    const section = (which: "cuts" | "motion", title: string, line: string, ladder: ReactNode) => (
+      <Disclosure title={title} summary={line} open={open === which} onOpenChange={(o) => setOpen(o ? which : null)}>
+        {open === which && ladder}
+      </Disclosure>
     );
     body = (
       <>
-        <div className="stack-tight">
-          {renaming ? (
-            <RenameField
-              clip={clip}
-              autoName={clipAutoName(clip)}
-              hook={p.hook}
-              onDone={() => {
-                setRenaming(false);
-                refocusRename.current = true;
-              }}
-            />
-          ) : (
-            <div className="row clip-title-row">
-              <h2 className="side-title grow" tabIndex={-1}>
-                {clip.name}
-              </h2>
-              <button ref={renameBtn} type="button" className="btn ghost icon-btn" aria-label="Rename this clip" title="Rename this clip" disabled={!!p.blocked} aria-describedby={blockedId} onClick={() => setRenaming(true)}>
-                <Icon name="rename" size={14} />
-              </button>
-            </div>
-          )}
-          <p className="muted mono-times">{clipOpenLine(span, p.bars ?? clip.bars, null)}</p>
-        </div>
+        {renaming && (
+          <RenameField
+            clip={clip}
+            autoName={clipAutoName(clip)}
+            hook={p.hook}
+            onDone={() => {
+              setRenaming(false);
+              refocusRename.current = true;
+            }}
+          />
+        )}
         {p.blocked && <Why id={blockedId!}>{p.blocked}</Why>}
         {p.loadFailed && (
           <Notice tone="error" id={`${uid}-loadfail`} action={{ label: "Try again", onClick: p.onRetryEdit }}>
@@ -251,13 +213,13 @@ export function ClipPanel(p: Props) {
           </Notice>
         )}
         {p.making && !edit && (
-          <p id={`${uid}-making`} className="muted" role="status">
+          <p id={`${uid}-making`} className="t-label" role="status">
             Making this clip's cuts from your full set…
           </p>
         )}
         {p.failed && (
           <div className="notice error" role="alert">
-            <div className="grow stack-tight">
+            <div className="grow group">
               <p id={`${uid}-failed`}>{p.failed === "copy" ? "Couldn't make this clip's cuts." : "Couldn't re-cut this clip."}</p>
               {p.failDetail && (
                 <details className="reason-why warn-more">
@@ -266,9 +228,9 @@ export function ClipPanel(p: Props) {
                 </details>
               )}
             </div>
-            <button type="button" className="btn" disabled={!!p.blocked || p.making || p.recutting} aria-describedby={blockedId} onClick={p.onRetry}>
+            <Button disabled={!!p.blocked || p.making || p.recutting} aria-describedby={blockedId} onClick={p.onRetry}>
               Try again
-            </button>
+            </Button>
           </div>
         )}
         {stale && (
@@ -276,9 +238,9 @@ export function ClipPanel(p: Props) {
             <p id={`${uid}-stale`} className="grow">
               {STALE_TEXT}
             </p>
-            <button type="button" className="btn" disabled={!!p.blocked || p.recutting} aria-describedby={blockedId} onClick={p.onRecut}>
+            <Button disabled={!!p.blocked || p.recutting} aria-describedby={blockedId} onClick={p.onRecut}>
               {p.recutting ? "Re-cutting…" : "Re-cut this clip"}
-            </button>
+            </Button>
           </div>
         )}
         {notes.map((n) => (
@@ -286,34 +248,30 @@ export function ClipPanel(p: Props) {
             {n.text}
           </Notice>
         ))}
-        <div className="stack-tight clip-section">
-          <h3 className="side-sub" title="Or drag the clip's ends on the timeline; [ and ] move them a bar">
-            Length
-          </h3>
+        <Section title="Length" tip="Or drag the clip's ends on the timeline; [ and ] move them a bar" action={<span className="t-data">{mmss(span.end - span.start)}</span>}>
           {bars !== null ? (
-            <div className="row clip-length-pick">
+            <div className="seg-unit">
               <Segmented
                 label="Length in bars"
-                size="sm"
                 value={bars}
                 disabled={off}
                 describedBy={blockedId}
                 options={[...new Set([...LENGTH_BARS, bars])].sort((x, y) => x - y).map((n) => ({ value: n, label: String(n), title: `${n} bars` }))}
                 onChange={(n) => p.onLength("end", (n - bars) * BEATS_PER_BAR)}
               />
-              <span className="muted">bars</span>
+              <span className="t-label">bars</span>
             </div>
           ) : (
-            <p className="mono muted">{`${tenths(span.start)} – ${tenths(span.end)}`}</p>
+            <p className="t-data">{`${tenths(span.start)} – ${tenths(span.end)}`}</p>
           )}
           {p.stopNote && (
-            <p className="muted help" role="status">
+            <p className="t-caption" role="status">
               {p.stopNote}
             </p>
           )}
-        </div>
+        </Section>
         {view && edit && p.data && (
-          <div className="stack-tight clip-section">
+          <div className="clip-ladders">
             {section("cuts", "Cuts", cutsLine(view, p.level, p.data), p.cuts)}
             {section("motion", "Motion", motionLine(view, p.level, p.data), p.motion)}
           </div>
@@ -323,44 +281,58 @@ export function ClipPanel(p: Props) {
         {p.cameras && (
           <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} />
         )}
-        <div className="export-foot clips-foot clip-export stack-tight">
+      </>
+    );
+    foot = (
+      <>
+        <div className="export-foot-info group">
           <ClipsExportOutcome projectId={p.projectId} exp={exp} crowdOn={p.hook.crowd.level !== "off"} />
           <RenderStatus projectId={p.projectId} state={renders.state(clip.id)} onCancel={() => renders.cancel(clip.id)} onReveal={reveal} />
           {thisWhy && <Why id={`${uid}-this`}>{thisWhy}</Why>}
           {waitWhy === `${uid}-loading` && <Why id={waitWhy}>Loading this clip's cuts…</Why>}
-          <Button
-            variant={p.quiet ? "secondary" : "primary"}
-            size="lg"
-            className="export-go"
-            busy={exp.exporting === "some"}
-            busyLabel="Exporting…"
-            disabled={!!reason || !edit || !!p.blocked || !!exp.exporting}
-            aria-describedby={thisIds}
-            onClick={() => void exp.run([clip.id])}
-          >
-            Export this clip
-          </Button>
-          <div className="row export-others">
-            <Button
-              busy={renders.state(clip.id).starting || renders.active(clip.id)}
-              busyLabel="Rendering…"
-              disabled={!!reason || !edit || !!p.blocked}
-              aria-describedby={thisIds}
-              title="This clip as a 1080×1920 MP4, from your original files"
-              onClick={() => void renders.start(clip.id)}
-            >
-              Render MP4
-            </Button>
-          </div>
         </div>
+        <Button
+          variant={p.quiet ? "secondary" : "primary"}
+          size="lg"
+          busy={exp.exporting === "some"}
+          busyLabel="Exporting…"
+          disabled={!!reason || !edit || !!p.blocked || !!exp.exporting}
+          aria-describedby={thisIds}
+          onClick={() => void exp.run([clip.id])}
+        >
+          Export this clip
+        </Button>
+        <Button
+          busy={renders.state(clip.id).starting || renders.active(clip.id)}
+          busyLabel="Rendering…"
+          disabled={!!reason || !edit || !!p.blocked}
+          aria-describedby={thisIds}
+          title="This clip as a 1080×1920 MP4, from your original files"
+          onClick={() => void renders.start(clip.id)}
+        >
+          Save as MP4
+        </Button>
       </>
     );
   }
 
   return (
-    <section className="panel edit-panel clips-panel clip-open-panel" aria-label="Clip">
-      <div className="panel-head">{back}</div>
-      <div className="panel-body stack">{body}</div>
-    </section>
+    <Panel
+      className="edit-panel clips-panel"
+      title={clip?.name ?? "Clip"}
+      label="Clip"
+      icon="clips"
+      actions={
+        clip && (
+          <IconButton ref={renameBtn} label="Rename this clip" disabled={!!p.blocked || renaming} aria-describedby={p.blocked ? `${uid}-blocked` : undefined} onClick={() => setRenaming(true)}>
+            <Icon name="rename" />
+          </IconButton>
+        )
+      }
+      foot={foot}
+    >
+      {back}
+      {body}
+    </Panel>
   );
 }

@@ -75,7 +75,7 @@ export function readiness(project: Project, allJobs: Job[]): Readiness {
   else if (usable.length === 0) reason = { ...none, text: "Every recording failed", action: "jobs" };
   else if (!ready) {
     const bits = [];
-    if (waitingProxy.length) bits.push(n(waitingProxy.length, "proxy", "proxies"));
+    if (waitingProxy.length) bits.push(n(waitingProxy.length, "preview", "previews"));
     if (waitingSync.length) bits.push(n(waitingSync.length, "sync", "syncs"));
     if (bits.length && stuck.size === 0) reason = { ...none, text: `Waiting on ${bits.join(" and ")}` };
     else if (failedRecs.length > 0) reason = { ...none, text: `${failedRecs.length} failed`, action: "jobs" };
@@ -162,7 +162,7 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
     const togo = online.filter((x) => !isFailedRecording(x, jobs) && (!x.proxy_path || status(x.id) === "pending")).length;
     const mins = etaMin === null ? null : Math.max(1, Math.round(etaMin));
     // one short fact that fits the header: what is running now, and the slowest job's time left
-    const doing = online.some((x) => !isFailedRecording(x, jobs) && !x.proxy_path) ? "Making proxies" : "Syncing";
+    const doing = online.some((x) => !isFailedRecording(x, jobs) && !x.proxy_path) ? "Making previews" : "Syncing";
     return {
       ...base, action: "continue", enabled: false, reason: r.reason.text,
       secondary: r.reviewable > 0 ? { kind: "review", count: r.reviewable } : null,
@@ -181,5 +181,5 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
         : `${k} failed recordings will be skipped. Try them again or remove them, below.`,
     };
   }
-  return { ...base, action: "continue", title: "Ready: continue to Sync.", body: "Every recording has a proxy and a sync. Next, listen to anything that needs it." };
+  return { ...base, action: "continue", title: "Ready: continue to Sync.", body: "Every recording has a preview and a sync. Next, listen to anything that needs it." };
 }

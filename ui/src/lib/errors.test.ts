@@ -37,9 +37,9 @@ describe("describeError", () => {
 describe("plainJobError", () => {
   it("says what failed, short, naming the camera when it can", () => {
     expect(plainJobError("sync", "encoder busy", "GOPRO 2")).toBe("Couldn't sync GOPRO 2.");
-    expect(plainJobError("proxy", null, "GOPRO 2")).toBe("Couldn't make GOPRO 2's proxy.");
+    expect(plainJobError("proxy", null, "GOPRO 2")).toBe("Couldn't make GOPRO 2's preview.");
     expect(plainJobError("sync", "x")).toBe("Couldn't sync it.");
-    expect(plainJobError("proxy", "x")).toBe("Couldn't make the proxy.");
+    expect(plainJobError("proxy", "x")).toBe("Couldn't make the preview.");
   });
 });
 

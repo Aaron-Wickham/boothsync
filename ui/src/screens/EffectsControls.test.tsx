@@ -71,6 +71,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
+    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
+    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }
@@ -125,7 +127,7 @@ describe("Motion section", () => {
     expect((await motion()).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
     expect(await opt("Medium")).toBeChecked();
     expect(e.getAllByTestId("fx-motion")).toHaveLength(1);
-    expect(e.getByText("In and out · up to 6% per 8 beats on drops")).toBeInTheDocument();
+    expect(e.getByTitle("In and out · up to 6% per 8 beats on drops")).toBeInTheDocument();
     expect(e.queryByRole("slider")).toBeNull();
     expect(e.queryByRole("switch", { name: "Motion" })).toBeNull(); // Motion is presets; the switches are the Style group's
     expect(await eye()).toHaveAttribute("aria-checked", "true");
@@ -321,7 +323,7 @@ describe("Shot inspector: the effects line", () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
     renderScreen("/p/p1/clips");
     const side = await selectShot();
-    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom in)");
+    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Motion (zoom in)");
     expect(within(side).getByTestId("shot-effects")).not.toHaveTextContent("off in preview");
   });
 
@@ -330,20 +332,20 @@ describe("Shot inspector: the effects line", () => {
     renderScreen("/p/p1/clips");
     await selectShot();
     key("KeyE", { key: "E", shiftKey: true });
-    await waitFor(() => expect(screen.getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom in) · off in preview"));
+    await waitFor(() => expect(screen.getByTestId("shot-effects")).toHaveTextContent("Motion (zoom in) · off in preview"));
   });
 
   it("says zoom out for an out shot", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany("out")));
     renderScreen("/p/p1/clips");
     const side = await selectShot();
-    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom out)");
+    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Motion (zoom out)");
   });
 
   it("None for a shot without effects", async () => {
     renderScreen("/p/p1/clips");
     const side = await selectShot();
-    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: None");
+    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("None");
   });
 });
 

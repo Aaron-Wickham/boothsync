@@ -120,12 +120,12 @@ describe("Song map markers: section edges", () => {
 });
 
 describe("Song map markers: section menu and delete", () => {
-  it("right-click a section: Type ▸ shows the kinds as tiles and one sets its kind", async () => {
+  it("right-click a section: Type… shows the kinds as tiles and one sets its kind", async () => {
     renderScreen();
     await loaded();
     fireEvent.contextMenu(parts(), { clientX: 175, clientY: 10 }); // the build, 300..410
     const menu = await screen.findByRole("menu", { name: "Song map item" });
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Type ▸" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Type…" }));
     const tiles = screen.getByRole("group", { name: "Section type" });
     expect(screen.queryByRole("menu", { name: "Song map item" })).toBeNull();
     const build = within(tiles).getByRole("button", { name: "Build" });

@@ -104,9 +104,9 @@ describe("warningsFor", () => {
 
 describe("spec line", () => {
   it("the card's short line: size, frame rate, the colour only when it isn't normal, length", () => {
-    expect(specShort({ ...one({ width: 5312, height: 2988 }), duration_s: 1987.285 })).toBe("5.3K · 29.97 · 33:07");
-    expect(specShort({ ...one({ width: 3840, height: 2160, color_profile: "gp_log", color_confidence: 1 }), duration_s: 100 })).toBe("4K · 29.97 · GP-Log · 1:40");
-    expect(specShort({ ...one({ width: 1920, height: 1080 }), duration_s: 3725 })).toBe("1080p · 29.97 · 1:02:05");
+    expect(specShort({ ...one({ width: 5312, height: 2988 }), duration_s: 1987.285 })).toBe("5.3K · 33:07");
+    expect(specShort({ ...one({ width: 3840, height: 2160, color_profile: "gp_log", color_confidence: 1 }), duration_s: 100 })).toBe("4K · 1:40");
+    expect(specShort({ ...one({ width: 1920, height: 1080 }), duration_s: 3725 })).toBe("1080p · 1:02:05");
   });
 
   it("prints the 8:7 GP-Log line", () => {

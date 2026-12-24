@@ -1,51 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { stepRows } from "./stepRows";
+import { rowAttrs, stepRows, type StepRows } from "./stepRows";
 
-describe("stepRows (parent spec §5.3)", () => {
-  it("Drops: sections and a tall music row lit; cuts and motion dim and short; cameras one line", () => {
-    expect(stepRows("drops")).toEqual({
-      sections: { lit: true, size: "tall" },
-      music: { lit: true, size: "tall" },
-      cuts: { lit: false, size: "short" },
-      motion: { lit: false, size: "short" },
-      cameras: { lit: false, size: "line" },
-    });
+const litRows = (r: StepRows) => Object.entries(r).filter(([, on]) => on).map(([row]) => row);
+
+describe("stepRows", () => {
+  it("each step lights the rows it works on, over the same five rows", () => {
+    expect(litRows(stepRows("drops"))).toEqual(["sections", "music"]);
+    expect(litRows(stepRows("cuts"))).toEqual(["sections", "music", "cuts", "cameras"]);
+    expect(litRows(stepRows("motion"))).toEqual(["sections", "music", "motion"]);
+    expect(litRows(stepRows("export"))).toEqual(["music"]);
+    expect(litRows(stepRows("clips"))).toEqual(["sections", "music"]);
+    for (const s of ["drops", "cuts", "motion", "export", "clips"] as const) expect(Object.keys(stepRows(s))).toEqual(["sections", "music", "cuts", "motion", "cameras"]);
   });
 
-  it("Cuts: cuts tall and lit, cameras lit in full, music short, motion short and dim", () => {
-    expect(stepRows("cuts")).toEqual({
-      sections: { lit: true, size: "tall" },
-      music: { lit: true, size: "short" },
-      cuts: { lit: true, size: "tall" },
-      motion: { lit: false, size: "short" },
-      cameras: { lit: true, size: "tall" },
-    });
+  it("a clip open lights its own cuts and Motion", () => {
+    expect(litRows(stepRows("clips", true))).toEqual(["music", "cuts", "motion"]);
+    expect(stepRows("cuts", true)).toEqual(stepRows("cuts"));
   });
 
-  it("Motion: motion tall and lit, cuts short and dim, cameras one line", () => {
-    expect(stepRows("motion")).toEqual({
-      sections: { lit: true, size: "tall" },
-      music: { lit: true, size: "short" },
-      cuts: { lit: false, size: "short" },
-      motion: { lit: true, size: "tall" },
-      cameras: { lit: false, size: "line" },
-    });
-  });
-
-  it("Export: sections, cuts and motion dim and short, music lit and tall, cameras one line", () => {
-    expect(stepRows("export")).toEqual({
-      sections: { lit: false, size: "short" },
-      music: { lit: true, size: "tall" },
-      cuts: { lit: false, size: "short" },
-      motion: { lit: false, size: "short" },
-      cameras: { lit: false, size: "line" },
-    });
-  });
-
-  it("Clips: sections and music lit, the rest dim, cameras one line", () => {
-    const r = stepRows("clips");
-    expect(r.sections.lit && r.music.lit).toBe(true);
-    expect([r.cuts.lit, r.motion.lit, r.cameras.lit]).toEqual([false, false, false]);
-    expect(r.cameras.size).toBe("line");
+  it("a row says whether it is lit, never a size: no step resizes a row", () => {
+    expect(rowAttrs("cuts", stepRows("drops"))).toEqual({ "data-row": "cuts", "data-lit": "false" });
+    expect(rowAttrs("cuts", undefined)).toEqual({ "data-row": "cuts" });
   });
 });

@@ -2,7 +2,6 @@
  * The Clips step's side panel with no clip open (spec §5.1): the list, "+ Add a clip for every drop", which clips
  * Export all leaves out and why, and the one accent button. With a clip open, `ClipPanel` stands in.
  */
-import { Icon } from "../../ui/Icon";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { readStored, writeNow } from "../../lib/storage";
 import { Link } from "react-router-dom";
@@ -10,6 +9,7 @@ import { addEveryDropError, addEveryDropText, exportableClips, leftOutLine, NO_D
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
 import { MenuButton } from "../../ui/Menu";
+import { Panel } from "../../ui/Panel";
 import { Why } from "../EditControls";
 import { ClipsExportOutcome, RenderAllStatus, useClipsExport } from "./ClipsExport";
 import { useRenders } from "../../lib/useRenders";
@@ -92,89 +92,82 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
     </Button>
   );
 
+  const noteIds = [blockedId, noneId].filter(Boolean).join(" ") || undefined;
+  const foot = ready && clips.length > 0 && (
+    <>
+      <div className="export-foot-info group">
+        {leftOut.length > 0 && (
+          <ul className="group t-caption" aria-label="Left out">
+            {leftOut.map((l) => (
+              <li key={l.id}>{l.line}</li>
+            ))}
+          </ul>
+        )}
+        <ClipsExportOutcome projectId={projectId} exp={exp} named={leftOut.map((l) => l.id)} crowdOn={hook.crowd.level !== "off"} />
+        <RenderAllStatus keys={rendering} renders={renders} onReveal={reveal} />
+        {noneId && <Why id={noneId}>{NOTHING_TO_EXPORT}</Why>}
+      </div>
+      <Button
+        variant={quiet ? "secondary" : "primary"}
+        size="lg"
+        busy={!!exp.exporting}
+        busyLabel="Exporting…"
+        disabled={!goes.length || !!blocked}
+        aria-describedby={noteIds}
+        title="One Premiere file, one 1080×1920 sequence per clip"
+        onClick={() => void exp.run("all")}
+      >
+        Export all to Premiere
+      </Button>
+      <Button
+        busy={rendering.some((k) => renders.active(k) || renders.state(k).starting)}
+        busyLabel="Rendering…"
+        disabled={!goes.length || !!blocked}
+        aria-describedby={noteIds}
+        title="One 1080×1920 MP4 per clip, from your original files"
+        onClick={() => {
+          const ids = goes.map((c) => c.id);
+          setRendering(ids);
+          ids.forEach((k) => void renders.start(k));
+        }}
+      >
+        Save all as MP4
+      </Button>
+    </>
+  );
+
   return (
-    <section className="panel edit-panel clips-panel" aria-label="Clips">
-      <div className="panel-head">
-        <Icon name="clips" className="panel-icon" />
-        <h2 className="grow side-title" tabIndex={-1}>
-          Clips
-        </h2>
-        {clips.length > 0 && <span className="muted">{clips.length}</span>}
-        {ready && clips.length > 0 && (
-          <MenuButton
-            label="Clips actions"
-            trigger="⋯"
-            triggerClass="btn ghost"
-            disabled={!!blocked || adding}
-            items={[{ label: adding ? "Adding…" : "Add a clip for every drop", onSelect: () => void addEvery() }]}
-          />
-        )}
-      </div>
-      <div className="panel-body clips-body">
-        {children}
-        {ready && blocked && <Why id={blockedId!}>{blocked}</Why>}
-        {ready && (!clips.length || addNote) && (
-          <div className="clips-add stack-tight">
-            {!clips.length && addButton}
-            {addNote?.failed && (
-              <p className="save-state danger-text" role="alert">
-                {addNote.text}
-              </p>
-            )}
-            {addNote && !addNote.failed && (
-              <p className="muted clips-note">
-                {addNote.text}{" "}
-                <Link className="next-step-link" to={`/p/${projectId}/drops`}>
-                  Go to Drops
-                </Link>
-              </p>
-            )}
-          </div>
-        )}
-        {ready && clips.length > 0 && (
-          <div className="export-foot clips-foot stack-tight">
-            {leftOut.length > 0 && (
-              <ul className="clips-left-out muted" aria-label="Left out">
-                {leftOut.map((l) => (
-                  <li key={l.id}>{l.line}</li>
-                ))}
-              </ul>
-            )}
-            <ClipsExportOutcome projectId={projectId} exp={exp} named={leftOut.map((l) => l.id)} crowdOn={hook.crowd.level !== "off"} />
-            <RenderAllStatus keys={rendering} renders={renders} onReveal={reveal} />
-            {noneId && <Why id={noneId}>{NOTHING_TO_EXPORT}</Why>}
-            <Button
-              variant={quiet ? "secondary" : "primary"}
-              size="lg"
-              className="export-go"
-              busy={!!exp.exporting}
-              busyLabel="Exporting…"
-              disabled={!goes.length || !!blocked}
-              aria-describedby={[blockedId, noneId].filter(Boolean).join(" ") || undefined}
-              title="One Premiere file, one 1080×1920 sequence per clip"
-              onClick={() => void exp.run("all")}
-            >
-              {`Export all ${goes.length}`}
-            </Button>
-            <div className="row export-others">
-              <Button
-                busy={rendering.some((k) => renders.active(k) || renders.state(k).starting)}
-                busyLabel="Rendering…"
-                disabled={!goes.length || !!blocked}
-                aria-describedby={[blockedId, noneId].filter(Boolean).join(" ") || undefined}
-                title="One 1080×1920 MP4 per clip, from your original files"
-                onClick={() => {
-                  const ids = goes.map((c) => c.id);
-                  setRendering(ids);
-                  ids.forEach((k) => void renders.start(k));
-                }}
-              >
-                {`Render all ${goes.length}`}
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
+    <Panel
+      className="edit-panel clips-panel"
+      title="Clips"
+      icon="clips"
+      count={clips.length > 0 ? clips.length : undefined}
+      actions={
+        ready &&
+        clips.length > 0 && <MenuButton label="Clips actions" trigger="⋯" singleIcon="add" disabled={!!blocked || adding} items={[{ label: adding ? "Adding…" : "Add a clip for every drop", onSelect: () => void addEvery() }]} />
+      }
+      foot={foot}
+    >
+      {children}
+      {ready && blocked && <Why id={blockedId!}>{blocked}</Why>}
+      {ready && (!clips.length || addNote) && (
+        <div className="group">
+          {!clips.length && addButton}
+          {addNote?.failed && (
+            <p className="save-state danger-text" role="alert">
+              {addNote.text}
+            </p>
+          )}
+          {addNote && !addNote.failed && (
+            <p className="t-label">
+              {addNote.text}{" "}
+              <Link className="next-step-link" to={`/p/${projectId}/drops`}>
+                Go to Drops
+              </Link>
+            </p>
+          )}
+        </div>
+      )}
+    </Panel>
   );
 }

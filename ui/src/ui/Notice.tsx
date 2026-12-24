@@ -1,14 +1,27 @@
-import type { ReactNode } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 
-/** `.notice` (error adds `.error`). A warning or an error starts with its status dot. `id` names its words (a disabled control's aria-describedby). */
-export function Notice({ tone, children, action, id }: { tone: "info" | "warning" | "error"; children: ReactNode; action?: { label: string; onClick: () => void }; id?: string }) {
+interface NoticeProps {
+  tone: "info" | "warning" | "error";
+  children: ReactNode;
+  /** Its one way forward: a label and what it does, or a button of your own. */
+  action?: { label: string; onClick: () => void; disabled?: boolean } | ReactElement;
+  /** Names its words (a disabled control's aria-describedby). */
+  id?: string;
+  /** Read out when it appears: "alert" for a failure, "status" for news. */
+  role?: "alert" | "status";
+  /** The full width of the window, under the app bar. */
+  bar?: boolean;
+}
+
+/** `.notice` (error adds `.error`). A warning or an error starts with its status dot. */
+export function Notice({ tone, children, action, id, role, bar }: NoticeProps) {
   return (
-    <div className={`notice${tone === "error" ? " error" : tone === "warning" ? " warning" : ""}`}>
-      <p id={id} className="grow">
+    <div className={["notice", tone !== "info" && tone, bar && "notice-bar"].filter(Boolean).join(" ")} role={role}>
+      <div id={id} className="grow">
         {children}
-      </p>
-      {action && (
-        <button type="button" className="btn" onClick={action.onClick}>
+      </div>
+      {isValidElement(action) ? action : action && (
+        <button type="button" className="btn" disabled={action.disabled} onClick={action.onClick}>
           {action.label}
         </button>
       )}

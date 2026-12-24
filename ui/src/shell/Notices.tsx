@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { Project } from "../api/types";
 import { ENGINE_LOST_COPY } from "../lib/errors";
+import { Notice } from "../ui/Notice";
 
 /** Longest shared directory of the given file paths ("" when they share none). */
 export function commonDir(paths: string[]): string {
@@ -70,27 +71,19 @@ export function OfflineNotice({ project, onCheck }: { project: Project; onCheck:
     ...(project.master_offline && project.master_audio ? [project.master_audio.path] : []),
   ]);
   return (
-    <div className="notice notice-bar" role="status">
-      <span className="wi warn" aria-hidden="true">
-        ▲
-      </span>
-      <span className="grow">
-        {parts.join(". ")}.{where.length > 0 && (where.length > 1 ? " Connect " : " Connect the drive with ")}
-        {where.map((d, i) => (
-          <Fragment key={d}>
-            {i > 0 && (i === where.length - 1 ? " and " : ", ")}
-            <span className="mono path" title={d}>
-              {d}
-            </span>
-          </Fragment>
-        ))}
-        {where.length > 0 && ", then"}
-      </span>
-      {still && <span className="muted">Still offline.</span>}
-      <button className="btn" disabled={checking} onClick={check}>
-        {checking ? "Checking…" : "Check again"}
-      </button>
-    </div>
+    <Notice bar tone="warning" role="status" action={{ label: checking ? "Checking…" : "Check again", disabled: checking, onClick: () => void check() }}>
+      {parts.join(". ")}.{where.length > 0 && (where.length > 1 ? " Connect " : " Connect the drive with ")}
+      {where.map((d, i) => (
+        <Fragment key={d}>
+          {i > 0 && (i === where.length - 1 ? " and " : ", ")}
+          <span className="path" title={d}>
+            {d}
+          </span>
+        </Fragment>
+      ))}
+      {where.length > 0 && ", then"}
+      {still && <span className="muted"> Still offline.</span>}
+    </Notice>
   );
 }
 
@@ -103,21 +96,15 @@ export function EngineLostNotice({ onRetry }: { onRetry: () => Promise<unknown> 
     },
     [],
   );
+  async function retry() {
+    setChecking(true);
+    await onRetry();
+    if (mounted.current) setChecking(false);
+  }
   return (
-    <div className="notice error notice-bar" role="alert">
-      <span className="grow">{ENGINE_LOST_COPY}</span>
-      <button
-        className="btn"
-        disabled={checking}
-        onClick={async () => {
-          setChecking(true);
-          await onRetry();
-          if (mounted.current) setChecking(false);
-        }}
-      >
-        {checking ? "Checking…" : "Try again"}
-      </button>
-    </div>
+    <Notice bar tone="error" role="alert" action={{ label: checking ? "Checking…" : "Try again", disabled: checking, onClick: () => void retry() }}>
+      {ENGINE_LOST_COPY}
+    </Notice>
   );
 }
 

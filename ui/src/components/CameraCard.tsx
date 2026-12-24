@@ -17,6 +17,9 @@ import { Segmented } from "../ui/Segmented";
 import { isFailedRecording } from "../lib/readiness";
 import JobProgress from "./JobProgress";
 import PathInput from "./PathInput";
+import { Notice } from "../ui/Notice";
+import { Disclosure } from "../ui/Panel";
+import { StatusDot, type DotKind } from "../ui/StatusDot";
 import RecordingRow from "./RecordingRow";
 
 
@@ -31,6 +34,7 @@ export function CamPicture({ project, camera }: { project: Project; camera: Came
   const show = ready.length > 0 && broken !== v;
   return (
     <div className={`cam-pic${show ? "" : " none"}${show && loaded !== v ? " pic-loading" : ""}`} aria-hidden="true">
+      {!show && <Icon name="film" size={20} />}
       {show && <img src={`/api/projects/${project.id}/cameras/${camera.id}/thumb?v=${v}`} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(v)} onError={() => setBroken(v)} />}
     </div>
   );
@@ -52,10 +56,12 @@ function cameraStatus(project: Project, camera: Camera, jobs: Job[], importing: 
   if (recs.every((r) => r.offline)) return { label: "Offline", tone: "muted" };
   const st = recs.map((r) => project.sync[r.id]?.status ?? "pending");
   if (st.some((x) => x === "needs_review" || x === "manual_required")) return { label: "Needs a listen", tone: "review" };
-  if (recs.some((r) => !r.proxy_path && !r.offline)) return { label: "Making proxy", tone: "running" };
+  if (recs.some((r) => !r.proxy_path && !r.offline)) return { label: "Making preview", tone: "running" };
   if (st.some((x) => x === "pending")) return { label: "Syncing", tone: "running" };
   return { label: "Synced", tone: "ok" };
 }
+
+const TONE_DOT: Record<ReturnType<typeof cameraStatus>["tone"], DotKind> = { ok: "ok", review: "review", running: "running", failed: "failed", muted: "offline" };
 
 const ROLE_ICONS: Record<string, IconName> = {
   wide: "roleWide",
@@ -90,13 +96,13 @@ export const roleUnset = (projectId: string, camera: Pick<Camera, "id" | "role">
 export const ROLE_PROMPT = "Choose what this camera shows";
 
 /**
- * What the camera shows, as icon tiles on its card, always in view (the shot plans weight cameras by it).
+ * What the camera shows, as chips on its row, always in view (the shot plans weight cameras by it).
  * Nothing is lit until a role is picked: the default "Other" is not a choice.
  */
 function RoleTiles({ value, unset, roles, disabled, onPick, onNew }: { value: string; unset: boolean; roles: [string, string][]; disabled: boolean; onPick: (v: string) => void; onNew: () => void }) {
   const promptId = useId();
   return (
-    <div className="cam-role stack-tight">
+    <div className="cam-role">
       {unset && (
         <p id={promptId} className="muted cam-role-prompt">
           {ROLE_PROMPT}
@@ -104,15 +110,17 @@ function RoleTiles({ value, unset, roles, disabled, onPick, onNew }: { value: st
       )}
       <ChoiceTiles
         label="Camera role"
-        columns={4}
+        className="chips"
+        columns={1}
         value={unset ? null : value}
         onChange={onPick}
         disabled={disabled}
         describedBy={unset ? promptId : undefined}
-        options={roles.map(([v, l]) => ({ value: v, label: l, icon: <Icon name={ROLE_ICONS[v] ?? "roleCustom"} size={20} /> }))}
+        options={roles.map(([v, l]) => ({ value: v, label: l, icon: <Icon name={ROLE_ICONS[v] ?? "roleCustom"} /> }))}
       />
       <button type="button" className="btn ghost sm cam-role-add" disabled={disabled} onClick={onNew}>
-        + New role
+        <Icon name="add" />
+        New role
       </button>
     </div>
   );
@@ -330,6 +338,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
       <div className="cam-pic-wrap">
         <CamPicture project={project} camera={camera} />
       </div>
+      <div className="cam-main">
       <div className="cam-foot">
         {editing ? (
           <input
@@ -357,8 +366,8 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             <h2 id={labelId} className="cam-label" title={view.label}>
               {view.label}
             </h2>
-            <button ref={renameRef} type="button" className="btn ghost cam-rename" aria-label={`Rename ${view.label}`} disabled={readOnly} onClick={startEdit}>
-              ✎
+            <button ref={renameRef} type="button" className="btn ghost icon-btn sm cam-rename" aria-label={`Rename ${view.label}`} disabled={readOnly} onClick={startEdit}>
+              <Icon name="rename" />
             </button>
           </>
         )}
@@ -367,15 +376,15 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             {view.label}
           </span>
         )}
-        {recs.length > 0 && <span className="mono muted">{formatDuration(total)}</span>}
+        {recs.length > 0 && <span className="t-data muted">{formatDuration(total)}</span>}
         <span className="grow" />
         <span className={`cam-status tone-${recStatus.tone}`}>
-          <span className="dot" aria-hidden="true" />
+          <StatusDot kind={TONE_DOT[recStatus.tone]} />
           {recStatus.label}
         </span>
         <MenuButton label={`Actions for ${view.label}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={menuItems} />
       </div>
-      <div className="cam-body cam-role-body">
+      <div className="cam-role-body">
         {newRole === null ? (
           <RoleTiles
             value={view.role}
@@ -411,18 +420,18 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
         )}
       </div>
       {odd && (
-        <div className="cam-body cam-full-set stack-tight">
+        <div className="cam-full-set stack-tight">
           <Switch label="Use in the full set" checked={view.full_set === true} disabled={readOnly} onChange={() => void save({ full_set: view.full_set !== true }, "full set switch")} />
           {view.full_set !== true && <p className="muted hint">Its shape doesn't fit the set. Clips still use it.</p>}
         </div>
       )}
       {saveError && (
-        <p className="field-error cam-body" role="alert">
+        <p className="field-error" role="alert">
           {saveError}
         </p>
       )}
-      {(showRecs || picking || pickError || pathOpen || importing || importFailed) && (
-        <div className="cam-body stack">
+      {(recs.length === 0 || picking || pickError || pathOpen || importing || importFailed) && (
+        <div className="cam-add-footage stack">
           {picking && <p className="hint">The Finder picker may be behind this window.</p>}
           {pickError && (
             <p className="field-error" role="alert">
@@ -462,9 +471,9 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             <JobProgress job={{ ...importJob, message: importJob.message || "Reading files…" }} label={`Import for ${view.label}`} />
           )}
           {brokenOnly && importFailed && (
-            <div className="notice error stack-tight import-broken" role="alert">
+            <Notice tone="error" role="alert">
+              <p>Couldn't read these files.</p>
               <div className="row wrap">
-                <span className="grow">Couldn't read these files.</span>
                 {lastPaths.current.length > 0 && (
                   <button type="button" className="btn" disabled={readOnly} onClick={() => void retryImport()}>
                     Try again
@@ -477,36 +486,34 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
                   </button>
                 )}
               </div>
-              <details className="reason-why">
-                <summary>Details</summary>
+              <Disclosure title="Details">
                 <p>{plainImportError(importFailed.error, lastPaths.current.length > 0)}</p>
                 {importFailed.error && <pre className="mono">{importFailed.error}</pre>}
-              </details>
-            </div>
+              </Disclosure>
+            </Notice>
           )}
           {importFailed && !brokenOnly && (
-            <div className="notice error" role="alert">
-              <div className="grow">
-                <span>
-                  {plainImportError(importFailed.error, lastPaths.current.length > 0)}
-                  {lastPaths.current.length === 0 && " Add the files again."}
-                </span>
-                {importFailed.error && (
-                  <details className="reason-why">
-                    <summary>Details</summary>
-                    <pre className="mono">{importFailed.error}</pre>
-                  </details>
-                )}
-              </div>
-              {lastPaths.current.length > 0 && (
-                <button type="button" className="btn" disabled={readOnly} onClick={() => void retryImport()}>
-                  Try again
-                </button>
+            <Notice
+              tone="error"
+              role="alert"
+              action={lastPaths.current.length > 0 ? { label: "Try again", disabled: readOnly, onClick: () => void retryImport() } : undefined}
+            >
+              <p>
+                {plainImportError(importFailed.error, lastPaths.current.length > 0)}
+                {lastPaths.current.length === 0 && " Add the files again."}
+              </p>
+              {importFailed.error && (
+                <Disclosure title="Details">
+                  <pre className="mono">{importFailed.error}</pre>
+                </Disclosure>
               )}
-            </div>
+            </Notice>
           )}
-          {showRecs && recs.length > 0 && (
-            <>
+        </div>
+      )}
+      </div>
+      {showRecs && recs.length > 0 && (
+        <div className="cam-recs stack">
               <div className="cam-motion">
                 <Segmented
                   label="Mount"
@@ -522,8 +529,6 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
                   <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} env={env} readOnly={readOnly} checkingLut={checkingLut} onChanged={onChanged} upsertJob={upsertJob} onCheckLut={onCheckLut} onRemoved={focusActions} />
                 ))}
               </ul>
-            </>
-          )}
         </div>
       )}
       {removing && (
@@ -536,7 +541,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           onConfirm={() => void remove()}
           onCancel={() => setRemoving(false)}
         >
-          {`Removes ${view.label}${recs.length ? ` and its ${plural(recs.length, "recording", "recordings")}` : ""} from this project. Your footage files and proxies on disk are not touched.${liveJobs ? ` Its ${liveJobs === 1 ? "1 running job stops." : `${liveJobs} running jobs stop.`}` : ""}`}
+          {`Removes ${view.label}${recs.length ? ` and its ${plural(recs.length, "recording", "recordings")}` : ""} from this project. Your footage files on disk are not touched.${liveJobs ? ` Its ${liveJobs === 1 ? "1 running job stops." : `${liveJobs} running jobs stop.`}` : ""}`}
         </ConfirmDialog>
       )}
     </section>

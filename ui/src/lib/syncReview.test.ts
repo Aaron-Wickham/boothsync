@@ -352,17 +352,17 @@ describe("plain words", () => {
   const R = (status: SyncResult["status"], over: Partial<SyncResult> = {}): SyncResult => ({ ...sync(status), ...over });
   const warn = { code: "low_agreement", short: "Low confidence", detail: "d", level: "warn" } as SyncResult["reasons"][number];
   it("startsText", () => {
-    expect(startsText(0.0004)).toBe("With the master");
-    expect(startsText(-64.68)).toBe("1:04.7 before the master");
-    expect(startsText(7.25)).toBe("7.3 s after the master");
-    expect(startsText(-0.5)).toBe("0.5 s before the master");
-    expect(startsSentence(7.25)).toBe("This camera starts 7.3 s after the master");
-    expect(startsSentence(0)).toBe("This camera starts with the master");
+    expect(startsText(0.0004)).toBe("With the music");
+    expect(startsText(-64.68)).toBe("1:05 before the music");
+    expect(startsText(7.25)).toBe("7.3 s after the music");
+    expect(startsText(-0.5)).toBe("0.5 s before the music");
+    expect(startsSentence(7.25)).toBe("This camera starts 7.3 s after the music");
+    expect(startsSentence(0)).toBe("This camera starts with the music");
     // under 0.05 s it would round to "0.0 s": with the master
-    expect(startsText(0.049)).toBe("With the master");
-    expect(startsText(-0.049)).toBe("With the master");
-    expect(startsSentence(-0.03)).toBe("This camera starts with the master");
-    expect(startsText(0.06)).toBe("0.1 s after the master");
+    expect(startsText(0.049)).toBe("With the music");
+    expect(startsText(-0.049)).toBe("With the music");
+    expect(startsSentence(-0.03)).toBe("This camera starts with the music");
+    expect(startsText(0.06)).toBe("0.1 s after the music");
   });
   it("checkText", () => {
     expect(checkText(R("needs_review", { reasons: [warn] }), P.cameras[0].recordings[0], P)).toBe("Low confidence");
@@ -406,7 +406,7 @@ describe("plain words", () => {
   });
   it("syncStrip", () => {
     const z = { attention: 0, needsOffset: 0, failed: 0, running: 0, notSynced: 0, unreachable: 0, noMaster: false, etaMin: null };
-    const body = "Play each one. If the master and the camera sound like one track, accept it.";
+    const body = "Play each one. If the music and the camera sound like one track, accept it.";
     // attention: no primary; Continue goes through the soft gate
     expect(syncStrip({ ...z, attention: 1 })).toEqual({ title: "1 recording needs a listen", body, action: null, enabled: true, reason: "" });
     expect(syncStrip({ ...z, attention: 3 }).title).toBe("3 recordings need a listen");
@@ -441,7 +441,7 @@ describe("plain words", () => {
     });
     // no master: say so first; nothing blocks
     expect(syncStrip({ ...z, noMaster: true, unreachable: 3, attention: 1 })).toEqual({ title: "Set the master audio first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" });
-    expect(syncStrip(z)).toEqual({ title: "Every camera synced", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" });
+    expect(syncStrip(z)).toEqual({ title: "Every camera synced", body: "Every camera lines up with the music. Next, check where the drops land.", action: "continue", enabled: true, reason: "" });
   });
   it("rerunConfirmLines says what a re-run does, one short line each", () => {
     expect(rerunConfirmLines({ count: 2, nudges: 1, manualKept: 1, needsConfirm: true })).toEqual(["2 recordings", "1 recording's moves replaced", "1 offset set by hand kept"]);

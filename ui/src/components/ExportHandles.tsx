@@ -33,6 +33,10 @@ export function chipSide(px: number, text: string, widthPx: number): "" | " to-l
   return "";
 }
 
+/** How far a handle at `px` moves in so its grip is never cut at the timeline's edge. */
+export const gripShift = (px: number, widthPx: number) => Math.min(Math.max(px, GRIP_HALF), widthPx - GRIP_HALF) - px;
+const GRIP_HALF = 6;
+
 export default function ExportHandles({ view, widthPx, plan, limits, onChange, onReveal }: Props) {
   const box = useRef<HTMLDivElement>(null);
   // a value the engine hasn't answered yet (keys) or a drag in progress, per edge
@@ -161,10 +165,11 @@ export default function ExportHandles({ view, widthPx, plan, limits, onChange, o
               className="export-handle"
               aria-label={handleLabel(edge, fromMusic[edge])}
               title={edge === "start" ? "Drag to set where the video starts" : "Drag to set where the video ends"}
+              style={{ marginLeft: `${gripShift(px, widthPx)}px` }}
               onPointerDown={onDown(edge)}
               onKeyDown={onKey(edge)}
             >
-              <span aria-hidden="true">⋮</span>
+              <span className="handle-grip" aria-hidden="true" />
             </button>
             <span className={`export-chip${chipSide(px, handleChip(edge, fromMusic[edge]), widthPx)}`} aria-hidden="true">
               {handleChip(edge, fromMusic[edge])}

@@ -5,8 +5,8 @@
 import { useId } from "react";
 import type { EditSettings } from "../../api/types";
 import type { EditActions } from "../../lib/useEditActions";
+import { Section } from "../../ui/Section";
 import { Switch } from "../../ui/Switch";
-import "../../styles/cutfeatures.css";
 
 interface SwitchSpec {
   key: "hero_drops" | "strobe" | "pace_from_energy" | "role_rules";
@@ -27,15 +27,12 @@ export const STYLE_SWITCHES: SwitchSpec[] = [
 export function CutStyle({ settings: s, actions: a, disabled, describedBy }: { settings: EditSettings; actions: EditActions; disabled: boolean; describedBy?: string }) {
   const uid = useId();
   return (
-    <section className="stack-tight style-group" aria-labelledby={`${uid}-title`}>
-      <h3 className="side-sub" id={`${uid}-title`}>
-        Style
-      </h3>
+    <Section title="Style">
       {STYLE_SWITCHES.map((w) => {
         const on = s[w.key] ?? w.fallback;
         const helpId = `${uid}-${w.key}`;
         return (
-          <div key={w.key} className="stack-tight style-item">
+          <div key={w.key} className="switch-item">
             <Switch
               label={w.label}
               checked={on}
@@ -44,13 +41,13 @@ export function CutStyle({ settings: s, actions: a, disabled, describedBy }: { s
               onChange={() => a.setCutFeature({ [w.key]: !on }, `${w.label} ${on ? "off" : "on"}.`, `${w.label} ${on ? "off" : "on"}`)}
             />
             {w.help && (
-              <p className="muted style-help" id={helpId}>
+              <p className="t-caption" id={helpId}>
                 {w.help}
               </p>
             )}
           </div>
         );
       })}
-    </section>
+    </Section>
   );
 }

@@ -1,5 +1,5 @@
 /**
- * Each camera's share of the Motion zoom (the Motion step's whole set): one row per camera, its picture,
+ * Each camera's share of the Motion zoom (the Motion step's whole set): one row per camera, its
  * number and name, then Full / Half / Off. Until it is picked it follows the camera's mount (Fixed Full,
  * Gimbal Half, Handheld Off). A pick saves to the camera at once; the edit's Motion follows on the next read.
  */
@@ -10,9 +10,10 @@ import { CAMERA_ZOOMS, cameraZoom } from "../../lib/cameraZoom";
 import { cameraColor, cameraReuses } from "../../lib/edit";
 import { describeError } from "../../lib/errors";
 import { ProjectContext } from "../../lib/useProject";
+import { Row } from "../../ui/Row";
+import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
 import CamChip from "../CamChip";
-import { CamPicture } from "../CameraCard";
 
 export function CameraZoomRows({ project, disabled, describedBy, say }: { project: Project; disabled: boolean; describedBy?: string; say: (text: string) => void }) {
   // the project as the shell holds it: fetched again after a pick, so the row never flicks back
@@ -40,29 +41,24 @@ export function CameraZoomRows({ project, disabled, describedBy, say }: { projec
     }
   };
   return (
-    <div className="stack-tight cam-zoom" data-testid="camera-zoom">
-      <span className="muted term">Zoom per camera</span>
-      {project.cameras.map((cam, n) => (
-        <div key={cam.id} className="row cam-zoom-row">
-          <CamPicture project={project} camera={cam} />
-          <span className="row cam-zoom-name">
-            <CamChip n={n + 1} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />
-            <span>{cam.label}</span>
-          </span>
-          <Segmented
-            label={`${cam.label} zoom`}
-            size="sm"
-            options={CAMERA_ZOOMS}
-            value={pending[cam.id] ?? cameraZoom(cam)}
-            // not picked yet: it follows the camera's mount, shown as a quiet mark rather than a choice
-            inherited={!pending[cam.id] && cam.zoom == null}
-            disabled={disabled}
-            describedBy={describedBy}
-            onChange={(z) => void pick(cam.id, cam.label, z)}
-          />
-        </div>
-      ))}
-      {fail && <p className="save-state danger-text">{fail}</p>}
+    <div data-testid="camera-zoom">
+      <Section title="Zoom on each camera">
+        {project.cameras.map((cam, n) => (
+          <Row key={cam.id} aligned label={cam.label} lead={<CamChip n={n + 1} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />}>
+            <Segmented
+              label={`${cam.label} zoom`}
+              options={CAMERA_ZOOMS}
+              value={pending[cam.id] ?? cameraZoom(cam)}
+              // not picked yet: it follows the camera's mount, shown as a quiet mark rather than a choice
+              inherited={!pending[cam.id] && cam.zoom == null}
+              disabled={disabled}
+              describedBy={describedBy}
+              onChange={(z) => void pick(cam.id, cam.label, z)}
+            />
+          </Row>
+        ))}
+        {fail && <p className="save-state danger-text">{fail}</p>}
+      </Section>
     </div>
   );
 }

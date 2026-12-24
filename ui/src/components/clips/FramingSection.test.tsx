@@ -24,14 +24,13 @@ function mount(t: FramingTarget, blocked: string | null = null) {
 }
 
 describe("FramingSection", () => {
-  it("frames the camera: Fixed | Follow the DJ and the strip; no ◀ ▶ (the window is dragged on the video), the note is the heading's tip", () => {
+  it("frames the camera: Fixed | Follow the DJ (the window is dragged on the video), the note is the heading's tip", () => {
     const f = mount(target());
     expect(screen.queryByText("· for every clip")).toBeNull();
     expect(screen.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("radio", { name: "Follow the DJ" }));
     expect(f.onMode).toHaveBeenCalledWith("follow");
     expect(screen.queryByRole("button", { name: /Move the window/ })).toBeNull();
-    expect(screen.getByTestId("strip-window").style.left).toBe("34%");
     expect(screen.queryByText("Dragging the picture frames GOPRO 2 in every clip.")).toBeNull();
     expect(screen.getByRole("heading", { name: "Framing" })).toHaveAttribute("title", "Dragging the picture frames GOPRO 2 in every clip.");
     expect(screen.queryByText(/This cut/)).toBeNull();
@@ -39,7 +38,7 @@ describe("FramingSection", () => {
 
   it("Follow without people data offers to find them and says the clip is framed Fixed", () => {
     const f = mount(target({ framing: { mode: "follow", x: 0.5 }, fallback: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Find people in GOPRO 2's footage · about 40 s" }));
+    fireEvent.click(screen.getByRole("button", { name: "Find people in GOPRO 2's footage, about 40 s" }));
     expect(f.onFindPeople).toHaveBeenCalled();
     expect(screen.getByText(FALLBACK_NOTE)).toBeInTheDocument();
   });
@@ -66,19 +65,19 @@ describe("FramingSection", () => {
     expect(screen.queryByRole("button", { name: /Find people/ })).toBeNull();
   });
 
-  it("at a cut: This cut, and ↺ Back to the camera's once it has its own", () => {
+  it("at a cut: This cut, and Back to the camera's once it has its own", () => {
     const own = { mode: "fixed" as const, x: 0.3 };
     const f = mount(target({ cut: { name: "Cut 5", own }, framing: own }));
     expect(screen.getByText("This cut")).toBeInTheDocument();
     expect(screen.getByRole("radiogroup", { name: "This cut's framing mode" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "↺ Back to GOPRO 2's" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to GOPRO 2's" }));
     expect(f.onBack).toHaveBeenCalled();
   });
 
   it("a cut without its own framing has no Back button", () => {
     mount(target({ cut: { name: "Cut 5", own: null } }));
     expect(screen.queryByRole("button", { name: /Back to/ })).toBeNull();
-    expect(screen.getByText("· GOPRO 2's until you change it")).toBeInTheDocument();
+    expect(screen.getByText("This cut follows it")).toBeInTheDocument();
   });
 
   it("is off with the reason while framing can't change", () => {

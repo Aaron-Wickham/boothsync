@@ -19,7 +19,11 @@ import { continueGateLines, continueGateTitle, type GateNeed, nextToReview, reru
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
 import { EmptyState } from "../ui/EmptyState";
-import { NextStepStrip } from "../ui/NextStepStrip";
+import { Button, IconButton } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { Notice } from "../ui/Notice";
+import { PageHeader } from "../ui/PageHeader";
+import { Panel } from "../ui/Panel";
 import { Tour, useTour } from "../ui/Tour";
 import { SYNC_TOUR } from "./syncTour";
 
@@ -192,6 +196,7 @@ export default function SyncReview() {
             ? "Nothing to sync: every recording is set by hand."
             : "Nothing to sync: no recording is online with media."
           : null;
+  const rerunWhy = rerunReason ?? (anyResult && syncActive && !rerunBusy ? "A sync is running." : null);
   const askRerun = () => {
     setRerunError(null);
     if (plan.needsConfirm) setConfirmRerun(true);
@@ -319,7 +324,7 @@ export default function SyncReview() {
   const continueButton = (
     <>
       {blockedReason && (
-        <span id={reasonId} className="next-step-reason muted">
+        <span id={reasonId} className="sr-only">
           {blockedReason}
         </span>
       )}
@@ -327,6 +332,7 @@ export default function SyncReview() {
         type="button"
         className={continueMode !== "blocked" && step.action === "continue" ? "btn primary" : "btn"}
         disabled={continueMode === "blocked"}
+        title={blockedReason || undefined}
         aria-describedby={blockedReason ? reasonId : undefined}
         onClick={tryContinue}
       >
@@ -337,49 +343,47 @@ export default function SyncReview() {
 
   return (
     <>
-      <div className="sync-head">
-        <h1>Sync</h1>
-        <div className="right">
-          {/* before any result, Sync all is the way forward, so it stays visible; once there are results it is a rare re-run, folded into ⋯ */}
-          {headerSync && !anyResult && rerunReason && <span className="reason muted">{rerunReason}</span>}
-          {headerSync && !anyResult && (
-            <button type="button" className="btn ghost" disabled={syncAllDisabled} onClick={askRerun}>
-              {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : "Sync all"}
-            </button>
-          )}
-          {/* one rare action: a plain quiet button, not a menu of one */}
-          {anyResult && (rerunReason ?? (syncActive && !rerunBusy ? "A sync is running." : null)) && (
-            <span id={rerunWhyId} className="reason muted">
-              {rerunReason ?? "A sync is running."}
-            </span>
-          )}
-          {anyResult && (
-            <button type="button" className="btn ghost" disabled={syncAllDisabled} aria-describedby={syncAllDisabled ? rerunWhyId : undefined} onClick={askRerun}>
-              {rerunBusy ? "Starting…" : "Sync all again…"}
-            </button>
-          )}
-        </div>
-      </div>
+      <h1 className="sr-only">Sync</h1>
       {!noRecordings && (
         <div ref={setStripEl} className="sync-strip">
-          <NextStepStrip title={step.title} secondary={stripAction ? continueButton : undefined} action={stripAction ?? continueButton}>
-            {step.body}
-          </NextStepStrip>
+          <PageHeader
+            status={step.title}
+            detail={step.body}
+            links={
+              headerSync && rerunWhy ? (
+                <span id={rerunWhyId} className="muted">
+                  {rerunWhy}
+                </span>
+              ) : undefined
+            }
+            secondary={
+              <>
+                {/* before any result Sync all is the way forward; once there are results it is a rare re-run, a quiet button */}
+                {headerSync && (
+                  <Button variant="ghost" disabled={syncAllDisabled} aria-describedby={syncAllDisabled && rerunWhy ? rerunWhyId : undefined} onClick={askRerun}>
+                    {rerunBusy ? "Starting…" : anyResult ? "Sync all again…" : syncActive ? "Syncing…" : "Sync all"}
+                  </Button>
+                )}
+                {stripAction ? continueButton : null}
+              </>
+            }
+            action={stripAction ?? continueButton}
+          />
         </div>
       )}
 
       {rerunError && !confirmRerun && (
-        <div className="notice error stack-gap" role="alert">
-          <span className="grow">{rerunError}</span>
-          <button type="button" className="btn" onClick={() => void runAll()}>
-            Try again
-          </button>
+        <div className="stack-gap">
+          <Notice tone="error" role="alert" action={{ label: "Try again", onClick: () => void runAll() }}>
+            {rerunError}
+          </Notice>
         </div>
       )}
       {noRecordings && !project.master_audio && (
-        <div className="notice stack-gap" role="status">
-          <span className="grow">Set the master audio on Import to sync.</span>
-          <Link to={`/p/${project.id}/import`}>Go to Import</Link>
+        <div className="stack-gap">
+          <Notice tone="info" role="status" action={<Link to={`/p/${project.id}/import`}>Go to Import</Link>}>
+            Set the master audio on Import to sync.
+          </Notice>
         </div>
       )}
 
@@ -403,21 +407,22 @@ export default function SyncReview() {
         >
           {listCollapsed ? (
             <button type="button" className="pane-rail" aria-expanded={false} aria-label="Show the recordings" title="Show the recordings" onClick={() => setListCollapsed(false)}>
-              <span className="pane-rail-chev" aria-hidden="true">
-                ›
-              </span>
-              <span className="pane-rail-name">{`Recordings · ${rows.length}`}</span>
+              <Icon name="chevronRight" />
+              <span className="pane-rail-name">{`Recordings ${rows.length}`}</span>
             </button>
           ) : (
-            <div className="panel sync-pane">
-              <div className="row sync-pane-head">
-                <span className="muted grow">Recordings</span>
-                <button type="button" className="btn ghost icon-btn sm" aria-expanded={true} aria-label="Hide the recordings" title="Hide the recordings" onClick={() => setListCollapsed(true)}>
-                  ‹
-                </button>
-              </div>
+            <Panel
+              className="sync-pane"
+              title="Recordings"
+              count={rows.length}
+              actions={
+                <IconButton label="Hide the recordings" aria-expanded={true} onClick={() => setListCollapsed(true)}>
+                  <Icon name="chevronLeft" />
+                </IconButton>
+              }
+            >
               <SyncTable rows={rows} project={project} selected={selected} onSelect={select} onOpen={open} />
-            </div>
+            </Panel>
           )}
           {!listCollapsed && (
             <div

@@ -96,7 +96,8 @@ describe("ruler ticks", () => {
     expect(tickStep(120, 1000)).toBe(10);
     expect(tickStep(600, 1000)).toBe(60);
     expect(tickStep(1900, 1000)).toBe(300);
-    expect(tickStep(100000, 1000)).toBe(300); // never coarser than 5 min
+    expect(tickStep(2500, 344)).toBe(600); // a narrow timeline: 10 min
+    expect(tickStep(1000000, 1000)).toBe(1800); // never coarser than 30 min
   });
 
   it("lists every multiple of the step inside the view", () => {
@@ -221,10 +222,9 @@ describe("lanes and coverage blocks", () => {
     expect(timelineExtent(0, [])).toEqual({ start: 0, end: 60 });
   });
 
-  it("block geometry in px; the name shows only above 80 px", () => {
+  it("block geometry in px", () => {
     const g = blockGeometry({ start: 100, end: 200 }, { start: 0, end: 1000 }, 1000);
-    expect(g).toEqual({ left: 100, width: 100, showName: true });
-    expect(blockGeometry({ start: 100, end: 150 }, { start: 0, end: 1000 }, 1000).showName).toBe(false);
+    expect(g).toEqual({ left: 100, width: 100 });
   });
 
   it("finds the block under the playhead", () => {
@@ -327,6 +327,7 @@ describe("frame ticks at deep zoom", () => {
   it("labels coarser when frames are tight", () => {
     const f = frameTicks({ start: 0, end: 6 }, 1000, FPS)!; // 5.6 px per frame: every 15th frame
     expect(f.labels[1].text).toBe(";15");
+    expect(frameTicks({ start: 0, end: 10 }, 700, FPS)!.labels).toEqual([]); // whole seconds: the ruler's own M:SS
   });
 });
 

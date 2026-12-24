@@ -139,13 +139,10 @@ describe("Booth tokens", () => {
     expect(ratio(get("--text-muted"), get("--bg"))).toBeGreaterThanOrEqual(4.5);
   });
 
-  test("the cameras' summary line grows rather than clip its Set offset link or warnings", () => {
-    const flat = appCss.replace(/\/\*[\s\S]*?\*\//g, "");
-    const rule = [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === '.tl-cam-heads[data-size="line"]');
-    expect(rule).toBeDefined();
-    expect(rule![2]).not.toMatch(/overflow:\s*hidden/);
-    expect(rule![2]).toMatch(/min-height:\s*var\(--cam-line-h\)/);
-    expect(rule![2]).not.toMatch(/(^|[^-])height:/);
+  test("the timeline's rows are one height on every step: nothing sizes a row by step", () => {
+    expect(appCss).not.toMatch(/data-size/);
+    for (const [name, px] of Object.entries({ "--ruler-h": 24, "--song-row-h": 28, "--part-row-h": 24, "--master-lane-h": 56, "--edit-lane-h": 32, "--motion-lane-h": 24, "--lane-h": 28, "--lane-head-w": 148 }))
+      expect(raw[name], name).toBe(`${px}px`);
   });
 
   test("control edges read against every surface they sit on (WCAG 1.4.11: 3:1)", () => {
@@ -203,8 +200,10 @@ describe("Booth tokens", () => {
 
 describe("camera names", () => {
   const css = read("./pickers.css");
-  test("on a cut's camera tiles are never clamped", () => {
-    expect(css).toMatch(/\.cam-tile \.clamp \{[^}]*-webkit-line-clamp: none/);
+  test("on camera tiles are never clamped", () => {
+    expect(read("./ui.css")).toMatch(/\.ui-tile-name \{[^}]*overflow-wrap: anywhere/);
+    expect(read("../components/cuts/CutLevel.tsx")).not.toMatch(/clamp/);
+    expect(read("../components/CameraTiles.tsx")).not.toMatch(/clamp/);
   });
   test("on a timeline cut show whole or drop out of sight, never an ellipsis", () => {
     expect(css).toMatch(/\.shot > \.shot-label \{[^}]*flex-wrap: wrap/);
@@ -216,7 +215,7 @@ describe("camera names", () => {
 describe("clip names on the tiles", () => {
   test("wrap to at most two lines, never cut to one line with …", () => {
     const panelsCss = read("./panels.css");
-    const rule = panelsCss.match(/([^{}]*\.clip-tile \.clip-name\.clamp[^{}]*)\{([^}]*)\}/);
+    const rule = panelsCss.match(/([^{}]*\.clip-main \.clip-name\.clamp[^{}]*)\{([^}]*)\}/);
     expect(rule).not.toBeNull();
     const body = rule![2].replace(/\s+/g, " ");
     expect(body).toContain("white-space: normal");

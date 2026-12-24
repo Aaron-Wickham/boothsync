@@ -47,8 +47,8 @@ describe("Clip panel: crowd sound", () => {
   it("Hear the crowd plays this clip's mix from the engine", async () => {
     crowd = { camera_id: "c1", level: "high", custom_db: -15 };
     mount();
-    expect(screen.getByText("6 dB under the master")).toBeInTheDocument();
-    expect(screen.getByText("Level")).toHaveAttribute("title", "Same in every clip.");
+    expect(screen.getByText("6 dB under the master.")).toBeInTheDocument();
+    expect(screen.getByText("Same in every clip")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
     await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=clip&clip_id=k1", cameraUrl: null, loop: false }));
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));

@@ -1,11 +1,21 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 
-/** Turn a view chip (Suggested drops, Beat warnings) on or off. */
+/** The transport's View menu, opened if it isn't yet. */
+export function openView() {
+  if (!screen.queryByRole("dialog", { name: "View" })) fireEvent.click(screen.getByRole("button", { name: "View" }));
+  return within(screen.getByRole("dialog", { name: "View" }));
+}
+const closeView = () => fireEvent.click(screen.getByRole("button", { name: "View" }));
+
+/** Turns a switch in the View menu on or off, and puts the menu away. */
 export function toggleView(name: RegExp | string) {
-  fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.click(openView().getByRole("switch", { name }));
+  closeView();
 }
 
-/** Whether a view chip is on. */
+/** Whether a switch in the View menu is on. */
 export function viewIsOn(name: RegExp | string): boolean {
-  return screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true";
+  const on = openView().getByRole("switch", { name }).getAttribute("aria-checked") === "true";
+  closeView();
+  return on;
 }

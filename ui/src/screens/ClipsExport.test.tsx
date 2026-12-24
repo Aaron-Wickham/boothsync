@@ -160,9 +160,9 @@ describe("Export this clip", () => {
     fireEvent.click(strip.getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
     // back on the list, its row says Exported
-    fireEvent.click(p.getByRole("link", { name: "‹ All clips" }));
+    fireEvent.click(p.getByRole("link", { name: "All clips" }));
     const l = await listPanel();
-    expect(await within(await l.findByRole("listitem", { name: "Song 1 · Drop 1" })).findByTitle("Exported")).toHaveClass("clip-dot", "ok");
+    expect(await within(await l.findByRole("listitem", { name: "Song 1 · Drop 1" })).findByText("Exported")).toHaveClass("clip-state");
   });
 
   it("is off with the reason shown when the clip is too long", async () => {
@@ -236,7 +236,7 @@ describe("Export all from the list", () => {
     );
     renderAt("/p/p1/clips");
     const p = await listPanel();
-    fireEvent.click(await p.findByRole("button", { name: "Export all 1" }));
+    fireEvent.click(await p.findByRole("button", { name: "Export all to Premiere" }));
     await waitFor(() => expect(a.exportClips).toHaveBeenCalledWith("p1", "all"));
     const res = within(await p.findByRole("status", { name: "Export result" }));
     expect(res.getByText("SET 012 clips 2026-11-18 2141.xml")).toBeInTheDocument();
@@ -250,7 +250,7 @@ describe("Fade out at the end", () => {
   it("is a row of presets, each one undo step", async () => {
     renderAt();
     const p = await clipPanel();
-    const g = within(await p.findByRole("group", { name: "Fade out at the end" }));
+    const g = within(await p.findByRole("region", { name: "Fade out" }));
     expect(g.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "1 s", "2 s", "3 s", "4 s"]);
     expect(g.getByRole("radio", { name: "2 s" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(g.getByRole("radio", { name: "3 s" }));
@@ -266,12 +266,12 @@ describe("Fade out at the end", () => {
   it("a half-second fade in use shows as a choice of its own; Off says what it means", async () => {
     a.getClips.mockResolvedValue({ clips: [clip({ fade_out_s: 2.5 })] });
     const { unmount } = renderAt();
-    let g = within(await (await clipPanel()).findByRole("group", { name: "Fade out at the end" }));
+    let g = within(await (await clipPanel()).findByRole("region", { name: "Fade out" }));
     expect(g.getByRole("radio", { name: "2.5 s" })).toHaveAttribute("aria-checked", "true");
     unmount();
     a.getClips.mockResolvedValue({ clips: [clip({ fade_out_s: 0 })] });
     renderAt();
-    g = within(await (await clipPanel()).findByRole("group", { name: "Fade out at the end" }));
+    g = within(await (await clipPanel()).findByRole("region", { name: "Fade out" }));
     const none = g.getByRole("radio", { name: "Off" });
     expect(none).toHaveAttribute("aria-checked", "true");
     expect(none).toHaveAttribute("title", "No fade: the music runs to the end.");
@@ -287,7 +287,7 @@ describe("the list's export (carried review fixes)", () => {
     a.exportClips.mockResolvedValueOnce(answer({ path: ALL_FILE, exported: ["c", "d"] }));
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "Export all 2" }));
+    fireEvent.click(await l.findByRole("button", { name: "Export all to Premiere" }));
     expect(await l.findByRole("status", { name: "Export result" })).toBeInTheDocument();
     // a second export: the old result goes as it starts
     a.exportClips.mockImplementationOnce(() => new Promise<ClipsExportResult>((r) => (finish = r)));
@@ -307,9 +307,9 @@ describe("the list's export (carried review fixes)", () => {
     renderAt("/p/p1/clips");
     const l = await listPanel();
     a.getClips.mockResolvedValue({ clips: two.map((x) => ({ ...x, export_state: "current" as const, has_edit: true, last_export: { path: ALL_FILE, at: "t", fingerprint: "f" } })) });
-    fireEvent.click(await l.findByRole("button", { name: "Export all 2" }));
+    fireEvent.click(await l.findByRole("button", { name: "Export all to Premiere" }));
     expect(await l.findByRole("status", { name: "Export result" })).toBeInTheDocument();
-    await waitFor(() => expect(within(screen.getByRole("listitem", { name: "Song 2 · Drop 1" })).getByTitle("Exported")).toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole("listitem", { name: "Song 2 · Drop 1" })).getByText("Exported")).toBeInTheDocument());
     expect(l.getByRole("status", { name: "Export result" })).toBeInTheDocument();
   });
 
@@ -317,7 +317,7 @@ describe("the list's export (carried review fixes)", () => {
     a.getClips.mockResolvedValue({ clips: two });
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    const go = await l.findByRole("button", { name: "Export all 2" });
+    const go = await l.findByRole("button", { name: "Export all to Premiere" });
     loseEngine();
     await waitFor(() => expect(go).toBeDisabled());
     expect(go).toHaveAccessibleDescription("Reconnecting to the engine…");
@@ -417,12 +417,12 @@ describe("the Clips tour", () => {
 describe("Clips: MP4 renders and written files", () => {
   const job = (over: Partial<import("../api/types").Job>): import("../api/types").Job => ({ id: "j1", kind: "render", project_id: "p1", target: "c", status: "queued", progress: 0, message: "", error: null, ...over });
 
-  it("Render MP4 on an open clip starts a render job; its progress shows with Cancel, then the file", async () => {
+  it("Save as MP4 on an open clip starts a render job; its progress shows with Cancel, then the file", async () => {
     vi.mocked(startRender).mockResolvedValue(job({}));
     vi.mocked(renderResult).mockResolvedValue({ path: "/x/exports/SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4", seconds: 42, encoder: "h264", frames: 1260, notes: [] });
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Render MP4" });
+    const go = await p.findByRole("button", { name: "Save as MP4" });
     expect(go).not.toHaveClass("primary");
     fireEvent.click(go);
     expect(startRender).toHaveBeenCalledWith("p1", { clip_id: "c" });
@@ -438,20 +438,20 @@ describe("Clips: MP4 renders and written files", () => {
       .toBe(`/api/projects/p1/export/renders/${encodeURIComponent("SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4")}`);
   });
 
-  it("Render all starts one render per clip that can go, and follows them in one bar", async () => {
+  it("Save all as MP4 starts one render per clip that can go, and follows them in one bar", async () => {
     a.getClips.mockResolvedValue({ clips: [clip(), clip({ id: "d", name: "Song 2 · Drop 1", start: 600, end: 640 }), tooLong] });
     vi.mocked(renderResult).mockResolvedValue({ path: "/x/exports/c.mp4", seconds: 40, encoder: "h264", frames: 1200, notes: [] });
     vi.mocked(startRender).mockImplementation(async (_p, what) => job({ id: `j-${"clip_id" in what ? what.clip_id : "set"}`, target: "clip_id" in what ? what.clip_id : "full_set" }));
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "Render all 2" }));
+    fireEvent.click(await l.findByRole("button", { name: "Save all as MP4" }));
     await waitFor(() => expect(vi.mocked(startRender).mock.calls.map(([, w]) => w)).toEqual([{ clip_id: "c" }, { clip_id: "d" }]));
     act(() => emit({ type: "job", job: job({ id: "j-c", status: "done", progress: 1 }) }));
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "running", progress: 0.5 }) }));
     expect(await l.findByRole("progressbar", { name: "Rendering MP4s" })).toHaveAttribute("aria-valuenow", "75");
     expect(l.getByText("Rendering 2 of 2")).toBeInTheDocument();
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "done", progress: 1 }) }));
-    expect(await l.findByText("✓ 2 MP4s rendered")).toBeInTheDocument();
+    expect(await l.findByText("2 MP4s rendered")).toBeInTheDocument();
   });
 
   it("a clip export lists its poster frames and keeps the crowd folder line only with the crowd on", async () => {

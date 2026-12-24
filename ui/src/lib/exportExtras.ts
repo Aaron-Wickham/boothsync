@@ -41,7 +41,13 @@ export function soundSettings(s: ExportSettings) {
 export function micReason(m: RoomMic | undefined): string | null {
   if (!m) return null;
   if (!m.measured) return "Not measured";
-  return m.why[0] ?? "Clean, steady sound";
+  const why = m.why[0];
+  if (!why) return "Clean, steady sound";
+  // the engine's measures, said plainly (its own words are the tile's tooltip)
+  if (/^Clips in/.test(why)) return "Distorts in places";
+  if (/rumble/i.test(why)) return "Some rumble";
+  if (/level swings/i.test(why)) return "Uneven volume";
+  return why;
 }
 
 /** "−18.2 LUFS · peak −0.8 dB": the mix as measured before any trim. */

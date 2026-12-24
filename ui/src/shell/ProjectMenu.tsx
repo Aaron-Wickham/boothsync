@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import type { Project, ProjectSummary } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
-import { ago, clock, RemoveProjectDialog } from "../screens/ProjectsHome";
+import { ago, lengthWords, RemoveProjectDialog } from "../screens/ProjectsHome";
 import { useLayer } from "../ui/layers";
 import { Popover } from "../ui/Popover";
 
@@ -82,7 +82,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
     .sort((a, b) => touched(b).localeCompare(touched(a)))
     .slice(0, RECENT);
   const fact = me?.home
-    ? [me.home.songs ? `${me.home.songs} ${me.home.songs === 1 ? "song" : "songs"}` : null, me.home.duration_s ? clock(me.home.duration_s) : null].filter(Boolean).join(" · ")
+    ? [me.home.songs ? `${me.home.songs} ${me.home.songs === 1 ? "song" : "songs"}` : null, me.home.duration_s ? lengthWords(me.home.duration_s) : null].filter(Boolean).join(" · ")
     : null;
 
   async function save() {
@@ -122,9 +122,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
         onClick={toggle}
       >
         <span className="project-name">{shownName}</span>
-        <span className="caret" aria-hidden="true">
-          ▾
-        </span>
+        <Icon name="chevronDown" className="caret" />
       </button>
       <Popover id={cardId} anchorRef={anchor} open={open} onClose={close} label="Project">
         <div className="project-card">

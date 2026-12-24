@@ -1,53 +1,42 @@
 /**
- * The timeline's lane heights, like Premiere: one size for every lane (S, M, L, or ⌥ + scroll in between), each
- * lane's own height on top (drag its bottom edge; double-click puts it back), and the lane names' column width.
+ * The timeline's lane heights: one size for the lanes with a picture in them (Music, Cuts, Cameras: S, M, L, or
+ * ⌥ + scroll in between), each one's own height on top (drag its bottom edge; double-click puts it back), and the
+ * lane names' column width. Songs, Sections and Motion keep their height at every size, on every step.
  * Kept on this Mac; storage can be missing or throw, and the timeline still works with the defaults.
  */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { TimelineRow } from "./stepRows";
 import { flushStorage, readStored, writeSoon } from "./storage";
 
+/** The lanes S / M / L and their bottom edges change. */
+export type SizedRow = Extract<TimelineRow, "music" | "cuts" | "cameras">;
+
 export interface LaneSizes {
-  /** every lane's height, times its own (1: the design's sizes) */
+  /** the sized lanes' height, times their own (1: the design's sizes) */
   scale: number;
   /** a lane's own factor on top of `scale` (absent: 1) */
-  rows: Partial<Record<TimelineRow, number>>;
+  rows: Partial<Record<SizedRow, number>>;
   /** the lane names' column (px); null: the default */
   headW: number | null;
 }
 
 export const SCALE = { min: 0.6, max: 2.5 };
 export const ROW_FACTOR = { min: 0.5, max: 4 };
-export const HEAD_W = { min: 120, max: 360, def: 180 };
+export const HEAD_W = { min: 148, max: 360, def: 148 };
 export const DENSITY = { S: 0.75, M: 1, L: 1.4 } as const;
 export type Density = keyof typeof DENSITY;
 
 export const DEFAULT_SIZES: LaneSizes = { scale: 1, rows: {}, headW: null };
 
-/** Each row's height tokens and their sizes in the design (tokens.css), tall and short alike. */
-const ROW_VARS: Record<TimelineRow, [string, number][]> = {
-  sections: [
-    ["--song-row-h", 24],
-    ["--part-row-h", 32],
-  ],
-  music: [
-    ["--master-lane-h", 64],
-    ["--master-lane-short-h", 32],
-  ],
-  cuts: [
-    ["--edit-lane-h", 40],
-    ["--edit-lane-short-h", 28],
-  ],
-  motion: [
-    ["--motion-lane-h", 40],
-    ["--motion-lane-short-h", 20],
-  ],
-  cameras: [
-    ["--lane-h", 40],
-    ["--cam-line-h", 40],
-  ],
+/** Each sized lane's height token and its size in the design (tokens.css). */
+const ROW_VARS: Record<SizedRow, [string, number]> = {
+  music: ["--master-lane-h", 56],
+  cuts: ["--edit-lane-h", 32],
+  cameras: ["--lane-h", 28],
 };
-export const LANE_ROWS = Object.keys(ROW_VARS) as TimelineRow[];
+export const LANE_ROWS = Object.keys(ROW_VARS) as SizedRow[];
+/** No lane is so short that its name or its ⋯ is cut off. */
+const LANE_MIN_PX = 24;
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -61,7 +50,8 @@ export function laneVars(s: LaneSizes): CSSProperties {
   for (const row of LANE_ROWS) {
     const f = s.scale * (s.rows[row] ?? 1);
     if (Math.abs(f - 1) < 1e-6) continue;
-    for (const [name, px] of ROW_VARS[row]) out[name] = `${Math.max(12, Math.round(px * f))}px`;
+    const [name, px] = ROW_VARS[row];
+    out[name] = `${Math.max(LANE_MIN_PX, Math.round(px * f))}px`;
   }
   if (s.headW !== null) out["--lane-head-w"] = `${s.headW}px`;
   return out as CSSProperties;
@@ -100,9 +90,9 @@ const save = (s: LaneSizes) => writeSoon(KEY, s);
 export interface LaneSizesApi {
   sizes: LaneSizes;
   setScale: (s: number) => void;
-  /** multiply every lane's height (⌥ + scroll) */
+  /** multiply the sized lanes' height (⌥ + scroll) */
   scaleBy: (k: number) => void;
-  setRow: (row: TimelineRow, factor: number | null) => void;
+  setRow: (row: SizedRow, factor: number | null) => void;
   setHeadW: (w: number | null) => void;
 }
 

@@ -55,10 +55,13 @@ import { dropsProgress, dropsTodo, foundList, openSuggestions } from "../lib/dro
 import { plural } from "../lib/editPanel";
 import { edits, PAUSED, snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
-import { NextStepStrip } from "../ui/NextStepStrip";
+import { Icon } from "../ui/Icon";
+import { PageHeader } from "../ui/PageHeader";
+import { Switch } from "../ui/Switch";
 import { WaitingSync } from "../components/IssueList";
 import Transport, { type VideoView } from "../components/Transport";
-import { LayoutPicker, SideRail, SideSlot, VideoRail } from "../components/Workspace";
+import { LaneHeight, ShowSwitches } from "../components/TransportExtras";
+import { LayoutChoices, SideRail, SideSlot, VideoRail } from "../components/Workspace";
 import { Divider } from "../ui/Divider";
 import { EdgeDragContext } from "../lib/edgeDrag";
 import { DENSITY, densityOf, useLaneSizes } from "../lib/laneSizes";
@@ -242,14 +245,14 @@ function release(el: HTMLMediaElement) {
 /** P with a clip open: the monitor stays vertical */
 export const CLIP_VIEW_NOTE = "With a clip open the monitor shows what Premiere gets. Go back to All clips to see every camera.";
 /** the Framing section's note while the monitor shows no picture to drag */
-const FRAMING_HINT = "Drag the picture, or use ◀ ▶. Set once per camera; nudge single cuts from the cut.";
+const FRAMING_HINT = "Drag the picture, or use the arrows. Set once per camera; nudge single cuts from the cut.";
 
 /** The one Timeline screen; `step` is the route it is shown under (Drops, Cuts, Motion, Export or Clips). */
 export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the project without job progress (audit U2): only the song map's progress bar reads the live jobs, below
   const { project, jobs, readOnly } = useProjectCore();
-  // the workspace: panel width, picture height, folded panels, which side (each step remembers its own)
-  const ws = useWorkspaceLayout(step);
+  // the workspace: panel width, picture height, folded panels, which side (one layout for every step)
+  const ws = useWorkspaceLayout();
   const fps = project.settings.fps ?? DEFAULT_FPS;
   // each camera's Motion zoom (Full / Half / Off): the Motion row and panel read it
   const camZoom = useMemo(() => cameraZoomMap(project.cameras), [project.cameras]);
@@ -1539,8 +1542,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const editSlot = showEditLane
     ? {
         chips,
-        motionLabel: clipOpen ? "This clip’s Motion" : undefined,
-        head: <EditLaneHead label={clipOpen ? "This clip’s cuts" : undefined} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
+        motionLabel: clipOpen ? "Clip Motion" : undefined,
+        head: <EditLaneHead label={clipOpen ? "Clip cuts" : undefined} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -1576,7 +1579,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             selection={editSel}
             onSelect={selectShots}
             onSeek={seekTo}
-            overlay={dropLines}
           />
         ),
       }
@@ -1637,20 +1639,18 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     setSummaryOpen(false);
   }, [setSelection]);
   const dropsStrip = onDrops ? (
-    <div className="drops-strip">
-      <NextStepStrip
-        title={dropsStripTitle(progress)}
-        action={
-          // steps never block: plain while anything is left, the accent once every drop is set
-          // (no drops and no maybes at all: nothing was set, so it stays "Continue to Cuts", in accent)
-          <Button variant={progress?.done ? "primary" : "secondary"} onClick={() => navigate(`/p/${project.id}/cuts`)}>
-            Continue to Cuts
-          </Button>
-        }
-      >
-        {dropsStripBody(progress)}
-      </NextStepStrip>
-    </div>
+    <PageHeader
+      className="drops-strip"
+      status={dropsStripTitle(progress)}
+      detail={dropsStripBody(progress)}
+      action={
+        // steps never block: plain while anything is left (the panel's answer is the accent then), the accent once
+        // every drop is set (no drops and no maybes at all: nothing was set, so it stays "Continue to Cuts", in accent)
+        <Button variant={progress?.done ? "primary" : "secondary"} onClick={() => navigate(`/p/${project.id}/cuts`)}>
+          Continue to Cuts
+        </Button>
+      }
+    />
   ) : null;
   // ---- the Cuts, Motion and Clips strips (one accent per state: none while the panel shows its own) ----
   // Watch Drop {k}: the next found drop at or after the playhead, else Drop 1 again (re-rendered only when k changes)
@@ -1684,17 +1684,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {dropsFirst}
     </Link>
   ) : null;
-  /** "Continue to …": the next step, a plain button beside the strip's own action (audit U20) */
-  const continueTo = (to: "motion" | "export" | "clips", name: string) => (
-    <Button onClick={() => navigate(`/p/${project.id}/${to}`)}>{`Continue to ${name}`}</Button>
-  );
-  const stepLine = (line: string, action?: ReactNode, secondary?: ReactNode) => (
-    <div className={`step-strip ${step}-strip`}>
-      {/* unchecked drops are a quiet link: the cut is already made, checking them only sharpens it */}
-      <NextStepStrip title={line} action={action} secondary={<>{goDrops}{secondary}</>}>
-        {null}
-      </NextStepStrip>
-    </div>
+  /** "Continue to …": the way forward, the screen's one accent unless its panel has one */
+  const continueTo = (to: "motion" | "export" | "clips", name: string, primary = false) => (
+    <Button variant={primary ? "primary" : "secondary"} onClick={() => navigate(`/p/${project.id}/${to}`)}>{`Continue to ${name}`}</Button>
   );
   // the panel's own accent: Generate edit with no edit, Update edit on a stale one
   const panelAmber = !!editView && (!editView.edit || editView.status === "stale");
@@ -1702,38 +1694,50 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const cutsN = cutCount(shots);
   // while the edit loads (or fails to) the panel stands alone; with no edit the panel's Generate edit is the accent
   const cutsStrip =
-    step === "cuts" && master !== "unset" && lanes.length > 0 && editView
-      ? stepLine(
-          !editView.edit ? (actions.generating ? "Making your cut…" : "No cuts yet") : `${plural(cutsN, "cut")} on the beat`,
+    step === "cuts" && master !== "unset" && lanes.length > 0 && editView ? (
+      <PageHeader
+        className="step-strip cuts-strip"
+        status={!editView.edit ? (actions.generating ? "Making your cut…" : "No cuts yet") : `${plural(cutsN, "cut")} on the beat`}
+        links={
+          (goDrops || (editView.waiting_sync ?? 0) > 0) && (
+            <>
+              {/* unchecked drops are a quiet link: the cut is already made, checking them only sharpens it */}
+              {goDrops}
+              <WaitingSync projectId={project.id} n={editView.waiting_sync ?? 0} />
+            </>
+          )
+        }
+        secondary={
           hasEdit && !panelAmber && !sideAmber && watchDrop ? (
-            <Button variant="primary" onClick={() => map.playFrom(watchDrop.t)}>
-              {`▶ Watch drop ${watchK + 1}`}
+            <Button onClick={() => map.playFrom(watchDrop.t)}>
+              <Icon name="play" />
+              {`Watch drop ${watchK + 1}`}
             </Button>
-          ) : undefined,
-          <>
-            <WaitingSync projectId={project.id} n={editView.waiting_sync ?? 0} />
-            {editView.edit ? continueTo("motion", "Motion") : null}
-          </>,
-        )
-      : null;
+          ) : undefined
+        }
+        action={editView.edit ? continueTo("motion", "Motion", !panelAmber && !sideAmber) : undefined}
+      />
+    ) : null;
   const motionStrip =
-    step === "motion" && master !== "unset" && lanes.length > 0
-      ? stepLine(
-          "Zooms on every cut, bigger on drops",
-          undefined,
-          editView && !editView.edit ? (
-            <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
-              Go to Cuts
-            </Link>
-          ) : editView?.edit && editView.status === "stale" ? (
-            <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
-              Update on Cuts
-            </Link>
-          ) : editView?.edit ? (
-            continueTo("export", "Export")
-          ) : null,
-        )
-      : null;
+    step === "motion" && master !== "unset" && lanes.length > 0 ? (
+      <PageHeader
+        className="step-strip motion-strip"
+        status="Zooms on every cut, bigger on drops"
+        links={
+          (goDrops || panelAmber) && (
+            <>
+              {goDrops}
+              {panelAmber && (
+                <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
+                  {editView?.edit ? "Update on Cuts" : "Go to Cuts"}
+                </Link>
+              )}
+            </>
+          )
+        }
+        action={editView?.edit && !panelAmber ? continueTo("export", "Export", !sideAmber) : undefined}
+      />
+    ) : null;
   // the Clips strip never has an accent: the panel's Export all clips (or Add a clip for every drop) is the one
   const clipsOn = onClips && master !== "unset" && lanes.length > 0;
   // after an export: the open clip is exported, or (no clip open) every clip that can go is
@@ -1758,22 +1762,19 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             : { kind: "list", count: clipsHook.clips.length };
   const clipsWords = clipsStripWords(clipsState);
   const clipsStrip = clipsOn ? (
-    <div className="step-strip clips-strip">
-      <NextStepStrip
-        title={clipsWords.title}
-        secondary={
-          clipsWords.link ? (
-            <Link className="next-step-link" to={`/p/${project.id}/drops`}>
-              Go to Drops
-            </Link>
-          ) : clipsExported ? (
-            <Button onClick={() => revealExport(clipsExported)}>Show in Finder</Button>
-          ) : undefined
-        }
-      >
-        {clipsWords.body}
-      </NextStepStrip>
-    </div>
+    <PageHeader
+      className="step-strip clips-strip"
+      status={clipsWords.title}
+      detail={clipsWords.body}
+      links={
+        clipsWords.link && (
+          <Link className="next-step-link" to={`/p/${project.id}/drops`}>
+            Go to Drops
+          </Link>
+        )
+      }
+      secondary={!clipsWords.link && clipsExported ? <Button onClick={() => revealExport(clipsExported)}>Show in Finder</Button> : undefined}
+    />
   ) : null;
   const clipView = clipEdit.view;
   const clipsPanel = !clipsOn ? null : openClipId ? (
@@ -1901,60 +1902,50 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         : null,
     [fading, exportPlan],
   );
-  const clipViews = clipOpen ? (
-    // a chip like Suggestions / Beat warnings (not a native checkbox), named for what it shows
-    <button
-      type="button"
-      className={`chip-toggle${phoneGuide ? " on" : ""}`}
-      aria-pressed={phoneGuide}
-      aria-label="Show phone buttons"
-      aria-keyshortcuts="F"
-      title="Show phone buttons (F)"
-      onClick={() => setPhoneGuide(!phoneGuide)}
-    >
-      Phone buttons
-    </button>
-  ) : undefined;
-  const exportViews =
-    exportOn && exportPlan ? (
-      <>
-        {/* short labels so the transport stays one row at 1024 px; the full names are the buttons' names */}
-        <button type="button" className="btn" aria-label="Show the start" title="Show the start" onClick={() => showFades("intro")}>
-          Start
-        </button>
-        <button type="button" className="btn" aria-label="Show the end" title="Show the end" onClick={() => showFades("outro")}>
-          End
-        </button>
-      </>
-    ) : undefined;
+  /** the View menu: what the rows and the picture show, how tall the lanes are, how the screen is laid out */
+  const viewMenu = (
+    <>
+      <ShowSwitches t={shows} />
+      {clipOpen && <Switch label="Phone buttons" title="Phone buttons (F)" checked={phoneGuide} onChange={() => setPhoneGuide(!phoneGuide)} />}
+      {exportOn && exportPlan && (
+        <div className="view-row">
+          <Button size="sm" onClick={() => showFades("intro")}>
+            Show the start
+          </Button>
+          <Button size="sm" onClick={() => showFades("outro")}>
+            Show the end
+          </Button>
+        </div>
+      )}
+      <LaneHeight value={densityOf(laneSizes.sizes.scale)} onChange={(d) => laneSizes.setScale(DENSITY[d])} />
+      {lanes.length > 0 && <LayoutChoices ws={ws} />}
+    </>
+  );
   const exportBlock = exportView && exportView.status === "blocked" ? blockedText(exportView.blocked_reason) : null;
   const exportedTo = exportView?.done ? exportView.last_export : null;
   const exportStrip = exportOn ? (
-    <div className="step-strip export-strip">
-      {exportBlock ? (
-        <NextStepStrip
-          title={`${exportBlock.title}.`}
-          secondary={
-            exportBlock.link && (
-              <Link className="next-step-link" to={`/p/${project.id}/${exportBlock.link}`}>
-                {exportBlock.link === "cuts" ? "Go to Cuts" : "Go to Sync"}
-              </Link>
-            )
-          }
-        >
-          {exportBlock.body}
-        </NextStepStrip>
-      ) : exportedTo ? (
-        // the panel's hand-off holds Open in Premiere and Show in Finder: the strip only says it's done
-        <NextStepStrip title="Exported to Premiere" secondary={continueTo("clips", "Clips")}>
-          Change anything and export again: each export is a new file.
-        </NextStepStrip>
-      ) : (
-        <NextStepStrip title="Set the start, end and room sound, then export" secondary={continueTo("clips", "Clips")}>
-          The picture fades up from black and the room sound rises, then hands over to your master as the music starts.
-        </NextStepStrip>
-      )}
-    </div>
+    exportBlock ? (
+      <PageHeader
+        className="step-strip export-strip"
+        status={`${exportBlock.title}.`}
+        detail={exportBlock.body}
+        links={
+          exportBlock.link && (
+            <Link className="next-step-link" to={`/p/${project.id}/${exportBlock.link}`}>
+              {exportBlock.link === "cuts" ? "Go to Cuts" : "Go to Sync"}
+            </Link>
+          )
+        }
+      />
+    ) : (
+      // the panel holds Export to Premiere, and after it Open in Premiere and Show in Finder: the header only says where things stand
+      <PageHeader
+        className="step-strip export-strip"
+        status={exportedTo ? "Exported to Premiere" : "Set the start, end and room sound, then export"}
+        detail={exportedTo ? "Change anything and export again: each export is a new file." : "The picture fades up from black and the room sound rises, then hands over to your master as the music starts."}
+        secondary={continueTo("clips", "Clips")}
+      />
+    )
   ) : null;
   // the panel beside the video: on Drops the video stands alone (one accent per state)
   const topPanel = onDrops ? null : onClips ? clipsPanel : onExport ? exportPanel : editPanel;
@@ -1982,18 +1973,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       ) : null,
     [onDrops, mapData, playing, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, clipActions.blocked],
   );
-  /** the song under the playhead's length: the transport's Song zoom */
-  const songLengthAt = useMemo(
-    () =>
-      mapData
-        ? (x: number) => {
-            const sa = songAt(mapData, x);
-            return sa ? sa.song.end - sa.song.start : null;
-          }
-        : null,
-    [mapData],
-  );
-
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
   const maxS = extent.end - extent.start;
   const span = view.end - view.start;
@@ -2028,7 +2007,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           edit={editSlot}
           rows={stepRows(step, clipOpen)}
           onBackground={step === "cuts" || step === "motion" || clipOpen ? onBackground : undefined}
-          clipMarks={master !== "unset" ? clipMarks : undefined}
+          clipMarks={master !== "unset" && onClips ? clipMarks : undefined}
+          rulerLabels={exportHandles && exportPlan ? [{ t: exportPlan.musicStart, text: "Music starts" }, { t: exportPlan.musicEnd, text: "Music ends", before: true }] : undefined}
           overlay={clipHandles ?? exportHandles}
           songMap={{
             head: (
@@ -2061,7 +2041,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
                 onSongMaybe={map.playFrom}
               />
             ),
-            masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,
+            masterOverlay: dropLines,
             grid: mapData?.grid ?? null,
             gridDim: ms.dim,
           }}
@@ -2214,9 +2194,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {exportStrip}
       {master !== "unset" && gate && (
         <div className="notice stack-gap" role="status">
-          <span className="wi warn" aria-hidden="true">
-            ▲
-          </span>
+          <Icon name="warning" className="warn-icon" />
           <span className="grow">
             {`${gate}.`} Spot-check here or <Link to={`/p/${project.id}/sync`}>Go to Sync</Link>
           </span>
@@ -2252,14 +2230,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             onReset={() => ws.setVideoH(null)}
           />
           <button type="button" className="ws-collapse ws-collapse-video" aria-expanded={true} aria-label="Collapse video" title="Collapse video" onClick={() => ws.setVideoCollapsed(true)}>
-            <span aria-hidden="true">⌃</span>
+            <Icon name="chevronUp" size={14} />
           </button>
         </div>
       )}
       <div className="ws-trans">
       <TransportLive
         playhead={playhead}
-        songAt={songLengthAt}
         playing={playing}
         duration={masterDuration}
         fps={fps}
@@ -2277,10 +2254,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         onFollow={following ? null : followNow}
         viewMode={hasEdit && !clipOpen ? { value: videoView, onChange: setVideoView } : null}
         history={history}
-        shows={shows}
-        views={clipOpen ? clipViews : exportViews}
-        layout={lanes.length > 0 ? <LayoutPicker ws={ws} /> : undefined}
-        laneDensity={{ value: densityOf(laneSizes.sizes.scale), onChange: (d) => laneSizes.setScale(DENSITY[d]) }}
+        menu={viewMenu}
       />
       </div>
       <div className="ws-tl">{timelineEl}</div>
@@ -2315,7 +2289,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   return (
     <EdgeDragContext.Provider value={onEdgeDrag}>
-    <div ref={screenRef} className={onDrops ? "tl-screen tight" : "tl-screen"} style={screenStyle} data-side={L.side} data-panels={L.sideCollapsed ? "folded" : "open"} data-video={L.videoCollapsed ? "folded" : "open"}>
+    <div ref={screenRef} className="tl-screen" data-span={exportHandles || clipOpen ? "" : undefined} style={screenStyle} data-side={L.side} data-panels={L.sideCollapsed ? "folded" : "open"} data-video={L.videoCollapsed ? "folded" : "open"}>
       <h1 className="sr-only">Timeline</h1>
       <span className="sr-only" aria-live="polite" data-testid="tl-live">
         {spoken}
@@ -2459,9 +2433,9 @@ function SongMapSide(props: Omit<React.ComponentProps<typeof TimelineSide>, "eta
 }
 
 /** The transport with the playhead's timecode: renders per frame, so it stays small. */
-function TransportLive({ playhead, songAt: songLength, ...rest }: Omit<React.ComponentProps<typeof Transport>, "t" | "songS"> & { playhead: PlayheadStore; songAt: ((t: number) => number | null) | null }) {
+function TransportLive({ playhead, ...rest }: Omit<React.ComponentProps<typeof Transport>, "t"> & { playhead: PlayheadStore }) {
   const t = usePlayhead(playhead);
-  return <Transport {...rest} t={t} songS={songLength ? songLength(t) : null} />;
+  return <Transport {...rest} t={t} />;
 }
 
 /** The right-click "Camera…": the cut's camera as picture tiles in a small popover at the pointer. Esc, a click outside or a pick closes it. */

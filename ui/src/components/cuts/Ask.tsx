@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Question } from "../../lib/cutsEdit";
+import { Button } from "../../ui/Button";
 
 export interface Pending {
   /** the control it belongs to (data-ask): its value shows the pending one */
@@ -87,19 +88,19 @@ export function Asked({ id, asker, children }: { id: string; asker: Asker; child
     p.send(cover);
   };
   return (
-    <div className="stack-tight" data-ask={id}>
+    <div className="group" data-ask={id}>
       {children}
       {p && (
-        <div className="ask stack-tight" role="group" aria-label="Before this changes">
-          <p className="muted">{`${p.preview} · not changed yet`}</p>
+        <div className="ask group" role="group" aria-label="Before this changes">
+          <p className="t-label">{`${p.preview} · not changed yet`}</p>
           <p aria-live="polite">{p.question.text}</p>
-          <div className="row wrap">
-            <button type="button" className="btn" onClick={() => answer(true)}>
+          <div className="ask-answers">
+            <Button onClick={() => answer(true)}>
               {p.question.change}
-            </button>
-            <button type="button" className="btn" onClick={() => answer(false)}>
+            </Button>
+            <Button onClick={() => answer(false)}>
               {p.question.keep}
-            </button>
+            </Button>
           </div>
         </div>
       )}

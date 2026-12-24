@@ -11,6 +11,9 @@ import { ClipAction, clipMenuItem } from "./ClipAction";
 import ConfirmDialog from "./ConfirmDialog";
 import { NameField, type NameFocus } from "./NameField";
 import { useLayer } from "../ui/layers";
+import { Button } from "../ui/Button";
+import { Row } from "../ui/Row";
+import { Section } from "../ui/Section";
 import { ChoiceTiles } from "../ui/ChoiceTiles";
 import { ContextMenu as UiContextMenu, MenuButton, type MenuItem as UiMenuItem } from "../ui/Menu";
 
@@ -60,26 +63,21 @@ export interface MenuItem {
   tiles?: string;
 }
 
-// ---- head line 3 --------------------------------------------------------------------------------------
+// ---- save state ---------------------------------------------------------------------------------------
 
-/** "Saving…" / "Saved" / "Not saved. Retry" (empty until the first edit). `sep`: a " · " before it. */
-export function SaveNote({ save, onRetry, sep }: { save: SaveState; onRetry: () => void; sep: boolean }) {
+/** Saving and Saved for a screen reader; "Not saved. Try again" or why a change was refused, over the row (nothing until the first edit). */
+export function SaveNote({ save, onRetry }: { save: SaveState; onRetry: () => void }) {
   if (save.kind === "idle") return null;
-  const dot = sep ? " · " : "";
-  if (save.kind === "saving") return <span className="save-state">{`${dot}Saving…`}</span>;
-  if (save.kind === "saved") return <span className="save-state">{`${dot}Saved`}</span>;
-  if (save.kind === "rejected")
-    return (
-      <span className="save-state" title={save.text}>
-        {`${dot}${save.text}`}
-      </span>
-    );
+  // saving and saved are said, not shown: the change itself is already on the timeline
+  if (save.kind === "saving") return <span className="save-state sr-only">Saving…</span>;
+  if (save.kind === "saved") return <span className="save-state sr-only">Saved</span>;
+  if (save.kind === "rejected") return <span className="tl-head-msg save-state">{save.text}</span>;
   return (
-    <span className="save-state danger-text">
-      {`${dot}Not saved.`}{" "}
-      <button type="button" className="btn ghost inline-btn danger-text" onClick={onRetry}>
+    <span className="tl-head-msg save-state danger-text">
+      Not saved.{" "}
+      <Button variant="danger" size="sm" onClick={onRetry}>
         Try again
-      </button>
+      </Button>
     </span>
   );
 }
@@ -173,7 +171,7 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
   }
 }
 
-/** A section's verbs: Type ▸, Split here (at `at`, else the playhead), Rename, Delete section. */
+/** A section's verbs: Type…, Split here (at `at`, else the playhead), Rename, Delete section. */
 function partMenu(p: EffectivePart, c: EditCtx, at?: number): MenuItem[] {
   const a = c.data;
   const t = at ?? c.now();
@@ -186,7 +184,7 @@ function partMenu(p: EffectivePart, c: EditCtx, at?: number): MenuItem[] {
       ? []
       : [
           {
-            label: "Type ▸",
+            label: "Type…",
             edit: true,
             tiles: "Section type",
             run: () => {}, // the tiles open instead
@@ -417,16 +415,17 @@ const toStripItem = () => document.querySelector<HTMLElement>('.song-map [aria-c
 
 function MoveBeat({ label, range, c }: { label: string; range: [number, number]; c: EditCtx }) {
   return (
-    <div className="row actions move-beat" role="group" aria-label={label} title={MOVE_HELP}>
-      <h3 className="side-sub move-beat-label">
-        Beat 1<span className="sr-only">{` · ${label}`}</span>
-      </h3>
-      <button type="button" className="btn ghost" aria-label="One beat earlier" title="One beat earlier" onClick={() => c.onEdit(edits.shiftBars(range[0], range[1], -1))}>
-        Earlier
-      </button>
-      <button type="button" className="btn ghost" aria-label="One beat later" title="One beat later" onClick={() => c.onEdit(edits.shiftBars(range[0], range[1], 1))}>
-        Later
-      </button>
+    <div role="group" aria-label={label} title={MOVE_HELP}>
+      <Row label="Beat 1" aligned>
+        <span className="btn-row">
+          <Button aria-label="One beat earlier" title="One beat earlier" onClick={() => c.onEdit(edits.shiftBars(range[0], range[1], -1))}>
+            Earlier
+          </Button>
+          <Button aria-label="One beat later" title="One beat later" onClick={() => c.onEdit(edits.shiftBars(range[0], range[1], 1))}>
+            Later
+          </Button>
+        </span>
+      </Row>
       <span className="sr-only">{MOVE_HELP}</span>
     </div>
   );
@@ -434,14 +433,16 @@ function MoveBeat({ label, range, c }: { label: string; range: [number, number];
 
 function Nudges({ item, c }: { item: Resolved; c: EditCtx }) {
   return (
-    <div className="row wrap nudge">
-      <button type="button" className="btn" aria-label="Move one bar earlier" title="Move one bar earlier (or drag it on the song map)" onClick={() => nudge(c, item, -1)}>
-        Earlier bar
-      </button>
-      <button type="button" className="btn" aria-label="Move one bar later" title="Move one bar later (or drag it on the song map)" onClick={() => nudge(c, item, 1)}>
-        Later bar
-      </button>
-    </div>
+    <Row label="Move a bar" aligned>
+      <span className="btn-row">
+        <Button aria-label="Move one bar earlier" title="Move one bar earlier (or drag it on the song map)" onClick={() => nudge(c, item, -1)}>
+          Earlier
+        </Button>
+        <Button aria-label="Move one bar later" title="Move one bar later (or drag it on the song map)" onClick={() => nudge(c, item, 1)}>
+          Later
+        </Button>
+      </span>
+    </Row>
   );
 }
 
@@ -452,15 +453,15 @@ function DropActions({ d, item, c }: { d: EffectiveDrop; item: Resolved; c: Edit
     <>
       <Nudges item={item} c={c} />
       {c.clip && <ClipAction spec={dropSpec(d)} ui={c.clip} />}
-      <div className="row actions">
+      <div className="btn-row">
         {canConfirmDrop(d) && (
-          <button type="button" className="btn" onClick={() => c.onEdit(edits.confirmDrop(c.data, d))}>
+          <Button onClick={() => c.onEdit(edits.confirmDrop(c.data, d))}>
             Drop time is right
-          </button>
+          </Button>
         )}
-        <button type="button" className="btn" onClick={() => c.onEdit(edits.removeDrop(c.data, d))}>
+        <Button onClick={() => c.onEdit(edits.removeDrop(c.data, d))}>
           Remove drop
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -471,33 +472,34 @@ function PartActions({ p, c, focus }: { p: EffectivePart; c: EditCtx; focus: Nam
     <>
       <NameField key={`part:${p.start}`} name={p.name} placeholder={kindWord(p.kind)} focus={focus} onEscape={toStripItem} onSave={(v) => c.onEdit(edits.renamePart(p, v))} />
       {/* what kind of section it is: tiles in view, one click, in the order the kinds come in a song */}
-      <div className="stack-tight part-type">
-        <h3 className="side-sub">Type</h3>
+      <Section title="Type">
         <ChoiceTiles<PartKind> label="Section type" columns={3} value={p.kind} options={KINDS.map((k) => ({ value: k, label: kindWord(k) }))} onChange={(k) => k !== p.kind && c.onEdit(edits.setPartKind(p, k))} />
-      </div>
+      </Section>
       <MoveBeat label="Move beat 1 in this part" range={[p.start, p.end]} c={c} />
       {p.kind === "mix" && (
-        <button
-          type="button"
-          className="btn"
+        <Button
           onClick={() => {
             const e = edits.splitSong(c.data, p.end);
             if (e) c.onEdit(e);
           }}
         >
           Split song at the end of this mix
-        </button>
+        </Button>
       )}
     </>
   );
 }
 
 /** The edit controls of the selected item (TimelineSide's renderActions). */
-export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; focus: NameFocus }): ReactNode {
+export function ItemActions(p: { item: Resolved; c: EditCtx; focus: NameFocus }) {
+  return p.item.kind === "unsure" ? null : <div className="group">{itemActions(p)}</div>;
+}
+
+function itemActions({ item, c, focus }: { item: Resolved; c: EditCtx; focus: NameFocus }): ReactNode {
   if (c.readOnly)
     return (
       <>
-        <p className="muted">{c.blockedText}</p>
+        <p className="t-label">{c.blockedText}</p>
         {/* saving a clip does not edit the map: it stays (disabled while the engine is away) */}
         {c.clip && item.kind === "drop" && <ClipAction spec={dropSpec(item.drop)} ui={c.clip} />}
         {c.clip && item.kind === "range" && <ClipAction spec={rangeSpec(item.start, item.end)} ui={c.clip} />}
@@ -509,9 +511,9 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
       return <DropActions d={item.drop} item={item} c={c} />;
     case "possible":
       return (
-        <button type="button" className={c.quiet ? "btn" : "btn primary"} onClick={() => c.onEdit(edits.promote(a, item.drop))}>
+        <Button variant={c.quiet ? "secondary" : "primary"} onClick={() => c.onEdit(edits.promote(a, item.drop))}>
           Make it a drop
-        </button>
+        </Button>
       );
     case "song": {
       const i = item.index;
@@ -520,10 +522,8 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
       return (
         <>
           <NameField key={`song:${item.song.start}`} name={item.song.name} placeholder={songName({ ...item.song, name: null }, i)} focus={focus} onEscape={toStripItem} onSave={(v) => c.onEdit(edits.renameSong(a, i, v))} />
-          <div className="stack-tight">
-            <button
-              type="button"
-              className="btn"
+          <div className="btn-row">
+            <Button
               disabled={!inSong}
               onClick={() => {
                 const e = edits.splitSong(a, c.now());
@@ -531,19 +531,19 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
               }}
             >
               Split at playhead
-            </button>
-            {!inSong && <p className="muted disabled-reason">{SPLIT_BLOCKED}</p>}
+            </Button>
+            {!last && (
+              <Button onClick={() => c.onEdit(edits.merge(a.songs[i + 1].start))}>
+                Merge with next
+              </Button>
+            )}
+            {last && i > 0 && (
+              <Button onClick={() => c.onEdit(edits.merge(item.song.start))}>
+                Merge with previous
+              </Button>
+            )}
+            {!inSong && <p className="t-caption disabled-reason">{SPLIT_BLOCKED}</p>}
           </div>
-          {!last && (
-            <button type="button" className="btn" onClick={() => c.onEdit(edits.merge(a.songs[i + 1].start))}>
-              Merge with next
-            </button>
-          )}
-          {last && i > 0 && (
-            <button type="button" className="btn" onClick={() => c.onEdit(edits.merge(item.song.start))}>
-              Merge with previous
-            </button>
-          )}
         </>
       );
     }
@@ -551,9 +551,9 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
       return (
         <>
           <Nudges item={item} c={c} />
-          <button type="button" className="btn" onClick={() => c.onEdit(edits.merge(item.t))}>
+          <Button onClick={() => c.onEdit(edits.merge(item.t))}>
             Merge songs
-          </button>
+          </Button>
         </>
       );
     case "part":
@@ -563,9 +563,9 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
         <>
           <MoveBeat label="Move beat 1 in these parts" range={[item.start, item.end]} c={c} />
           {contestedIn(a, item.start, item.end) && (
-            <button type="button" className="btn" onClick={() => c.onEdit(edits.confirmBars(item.start, item.end))}>
+            <Button onClick={() => c.onEdit(edits.confirmBars(item.start, item.end))}>
               Bar lines are right
-            </button>
+            </Button>
           )}
           {c.clip && <ClipAction spec={rangeSpec(item.start, item.end)} ui={c.clip} />}
         </>
@@ -574,9 +574,9 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
       return (
         <>
           <MoveBeat label="Move beat 1 in this stretch" range={item.span} c={c} />
-          <button type="button" className="btn" onClick={() => c.onEdit(edits.confirmBars(item.span[0], item.span[1]))}>
+          <Button onClick={() => c.onEdit(edits.confirmBars(item.span[0], item.span[1]))}>
             Bar lines are right
-          </button>
+          </Button>
         </>
       );
     case "unsure":

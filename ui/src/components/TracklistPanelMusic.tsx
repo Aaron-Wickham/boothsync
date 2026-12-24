@@ -4,13 +4,15 @@
  * folder, Look up online. Each is a job the card follows like Find tracks. A lookup's names are suggestions, one a
  * song, each with "Use this name" (the song's name on the song map, as a rename there).
  */
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, api, music } from "../api/client";
 import type { Job, MusicSettingsView, MusicTrack, Project } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 import { normalizePath } from "../lib/path";
 import { clock, heardText } from "../lib/musicWords";
+import type { MenuItem } from "../ui/Menu";
+import { StatusDot } from "../ui/StatusDot";
 
 const live = (j: Job | undefined): j is Job => !!j && (j.status === "queued" || j.status === "running");
 /** The newest job of a kind (jobs come oldest first). */
@@ -61,14 +63,14 @@ export function useTrackMatches(projectId: string, key: string): Map<number, Mus
   return byIndex;
 }
 
-/** A row's marker: a filled dot when BoothSync is sure where the track plays, a hollow one when not; the words are its name. */
+/** A row's marker: a green dot when BoothSync is sure where the track plays, an amber one when not; the words are its name. */
 export function SureMark({ match }: { match: MusicTrack | undefined }) {
   if (!match?.sure) return null;
   const sure = match.sure === "high";
   const words = sure ? "Sure where it plays" : "Not sure where it plays";
   return (
-    <span className={`tl-sure${sure ? "" : " unsure"}`} title={words}>
-      <span className="dot" aria-hidden="true" />
+    <span className="tl-sure" title={words}>
+      <StatusDot kind={sure ? "ok" : "review"} />
       <span className="sr-only">{sure ? "sure" : "unsure"}</span>
     </span>
   );
@@ -107,11 +109,11 @@ interface SourcesProps {
 }
 
 /**
- * Import DJ history… (a path, or Choose… in the app), Find in my music folder (off, with the reason, until a
- * folder is set in Settings) and Look up online (only once a key is entered in Settings). One quiet row.
+ * The card's other ways in, as menu items, and what they show under the list while they work: Import DJ history…
+ * (a path, or Choose… in the app), Find in my music folder (off, with the reason, until a folder is set in
+ * Settings) and Look up online (only once a key is entered in Settings).
  */
-export function MusicSources({ project, readOnly, jobs, settings, onChanged }: SourcesProps) {
-  const reasonId = useId();
+export function useMusicSources({ project, readOnly, jobs, settings, onChanged }: SourcesProps): { items: MenuItem[]; panel: ReactNode } {
   const fieldId = useId();
   const errId = useId();
   const app = desktop();
@@ -162,7 +164,7 @@ export function MusicSources({ project, readOnly, jobs, settings, onChanged }: S
     if (lookupKey && hasMaster) void readLookup();
   }, [lookupKey, hasMaster, readLookup]);
 
-  if (!project.master_audio) return null;
+  if (!project.master_audio) return { items: [], panel: null };
   const folder = settings?.library_folder ?? null;
   const lookupReady = !!settings?.lookup.ready;
 
@@ -235,21 +237,24 @@ export function MusicSources({ project, readOnly, jobs, settings, onChanged }: S
       setNaming(null);
     }
   }
-  const openSettings = (e: React.MouseEvent) => {
-    if (app?.openSettings) {
-      e.preventDefault();
-      void app.openSettings();
-    }
-  };
   const off = readOnly || !!busy;
   // the last music job's outcome: a failure in a line, a folder find's count, a lookup's names
   const last = jobs.filter((j) => j.kind === "history" || j.kind === "library" || j.kind === "lookup").at(-1);
   const failed = !running && last?.status === "failed" ? last : null;
   const done = !running && last?.kind === "library" && last.status === "done" && last.message ? last.message : null;
 
-  return (
+  const items: MenuItem[] = [
+    { label: live(history) ? "Importing DJ history…" : "Import DJ history…", disabled: off || live(history), onSelect: () => { setError(null); setHistoryOpen(true); } },
+    { label: live(library) ? "Finding in my music folder…" : "Find in my music folder", disabled: off || !folder || live(library), hint: folder ? undefined : "Set the folder in Settings first", onSelect: () => void findInFolder() },
+    ...(lookupKey
+      ? [{ label: live(lookup) ? "Looking up online…" : "Look up online", disabled: off || !lookupReady || live(lookup), hint: lookupReady ? undefined : (settings?.lookup.detail ?? "Online lookup isn't ready."), onSelect: () => void lookUp() }]
+      : []),
+  ];
+  const lookedUp = !running && last?.kind === "lookup" && lookupNote;
+  if (!historyOpen && !error && !running && !failed && !done && !lookedUp && suggested.length === 0) return { items, panel: null };
+  const panel = (
     <div className="stack-tight tracklist-sources">
-      {historyOpen ? (
+      {historyOpen && (
         <form className="stack-tight tracklist-history" onSubmit={submit}>
           <label className="field-label" htmlFor={fieldId}>
             DJ history file
@@ -257,7 +262,7 @@ export function MusicSources({ project, readOnly, jobs, settings, onChanged }: S
           <div className="row wrap">
             <input
               id={fieldId}
-              className="input mono grow"
+              className="input grow"
               value={path}
               placeholder="~/Music/rekordbox/history.xml"
               title="rekordbox XML or text, Serato CSV, Traktor NML, or a CUE sheet"
@@ -289,54 +294,6 @@ export function MusicSources({ project, readOnly, jobs, settings, onChanged }: S
             </button>
           </div>
         </form>
-      ) : (
-        <div className="row wrap">
-          <button
-            type="button"
-            className="btn sm"
-            disabled={off || live(history)}
-            title="rekordbox, Serato, Traktor or a CUE sheet: the tracks you played, at their times"
-            onClick={() => { setError(null); setHistoryOpen(true); }}
-          >
-            {live(history) ? "Importing…" : "Import DJ history…"}
-          </button>
-          <button
-            type="button"
-            className="btn sm"
-            disabled={off || !folder || live(library)}
-            aria-describedby={!folder ? reasonId : undefined}
-            title={folder ? `Finds which tracks in ${folder} play in this set` : undefined}
-            onClick={() => void findInFolder()}
-          >
-            {live(library) ? "Finding…" : "Find in my music folder"}
-          </button>
-          {lookupKey && (
-            <button
-              type="button"
-              className="btn sm"
-              disabled={off || !lookupReady || live(lookup)}
-              aria-describedby={!lookupReady ? reasonId : undefined}
-              title="Names the unnamed songs from their sound: only fingerprints are sent, never audio"
-              onClick={() => void lookUp()}
-            >
-              {live(lookup) ? "Looking up…" : "Look up online"}
-            </button>
-          )}
-        </div>
-      )}
-      {(!folder || (lookupKey && !lookupReady)) && !historyOpen && settings && (
-        <p id={reasonId} className="muted disabled-reason">
-          {!folder ? (
-            <>
-              No music folder yet ·{" "}
-              <a href="/settings" onClick={openSettings}>
-                Set it in Settings
-              </a>
-            </>
-          ) : (
-            (settings.lookup.detail ?? "Online lookup isn't ready.")
-          )}
-        </p>
       )}
       {error && (
         <p id={errId} className="field-error" role="alert">
@@ -358,7 +315,7 @@ export function MusicSources({ project, readOnly, jobs, settings, onChanged }: S
           {done}
         </p>
       )}
-      {!running && last?.kind === "lookup" && lookupNote && (
+      {lookedUp && (
         <p className="muted" role="status">
           {lookupNote}
         </p>
@@ -387,4 +344,5 @@ export function MusicSources({ project, readOnly, jobs, settings, onChanged }: S
       )}
     </div>
   );
+  return { items, panel };
 }

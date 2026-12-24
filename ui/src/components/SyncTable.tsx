@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 import type { Camera, Job, Project, Recording, SyncResult } from "../api/types";
-import { statusClass, syncStatusLabel } from "../lib/status";
+import { statusDot, syncStatusLabel } from "../lib/status";
 import { placedByClock } from "../lib/reasons";
 import { recordingLabel } from "../lib/recordingLabel";
 import { checkText, rowStatus, startsText } from "../lib/syncReview";
@@ -8,6 +8,9 @@ import RecSuffix from "./RecSuffix";
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import { ProgressBar } from "./JobProgress";
 import { CamPicture } from "./CameraCard";
+import { Badge } from "../ui/Badge";
+import { Icon } from "../ui/Icon";
+import { StatusDot } from "../ui/StatusDot";
 
 export interface SyncRow {
   camera: Camera;
@@ -86,7 +89,7 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
               <td className="sync-card-main">
                 <span className="strong">{camera.label}</span>
                 {many ? (
-                  <span className="mono muted sync-card-file">
+                  <span className="muted sync-card-file">
                     {" "}
                     {label.name}
                     {label.suffix && (
@@ -104,18 +107,26 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
                   </span>
                 )}
                 <span className="sync-card-line">
-                  <span className={`dot ${byClock ? "offline" : statusClass(status)}`} aria-hidden="true" />
-                  <span className="sr-only">{byClock ? "Placed by camera clock" : syncStatusLabel(status)} </span>
-                  <span className="muted" aria-hidden="true">
-                    {[role, status === "ok" || status === "manual" ? (offset !== null ? earlyLate(offset) : null) : syncStatusLabel(status)].filter(Boolean).join(" · ")}
-                  </span>
-                  {offset !== null && <span className="sr-only">{`, ${startsText(offset)}`}</span>}
+                  <StatusDot kind={byClock ? "offline" : statusDot(status)} />
+                  {(status === "ok" || status === "manual") && offset !== null ? (
+                    // the dot says it is synced: the words say where it starts
+                    <>
+                      <span className="sr-only">{byClock ? "Placed by camera clock" : syncStatusLabel(status)} </span>
+                      <span className="muted">{startsText(offset)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="muted">{syncStatusLabel(status)}</span>
+                      {offset !== null && <span className="sr-only">{`, ${startsText(offset)}`}</span>}
+                    </>
+                  )}
+                  <span className="sr-only">{`, ${role}`}</span>
                   {placedByClock(sync) && (
-                    <span className="muted" role="img" aria-label="Note: placed using camera clock" title="Placed using the camera clock">
-                      {" "}ⓘ
+                    <span className="muted rec-clock" role="img" aria-label="Note: placed using camera clock" title="Placed using the camera clock">
+                      <Icon name="info" size={14} />
                     </span>
                   )}
-                  {rec.offline && <span className="badge offline">Offline</span>}
+                  {rec.offline && <Badge tone="offline">Offline</Badge>}
                 </span>
                 {!active && checks[i] && <span className="muted check-cell">{checks[i]}</span>}
                 {active && syncJob && <ProgressBar pct={syncJob.progress * 100} label={`Sync progress for ${camera.label}`} />}
@@ -126,10 +137,4 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
       </tbody>
     </table>
   );
-}
-
-/** "1:04.7 early" / "0:02.0 late" / "With the master": how a synced camera sits, short. */
-function earlyLate(offsetS: number): string {
-  const t = startsText(offsetS);
-  return t.replace(/ before the master$/, " early").replace(/ after the master$/, " late");
 }

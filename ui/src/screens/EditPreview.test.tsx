@@ -322,20 +322,20 @@ describe("EDIT lane states", () => {
     a.getEdit.mockResolvedValue(mkView({ status: "stale" }));
     renderScreen();
     const shots = await shotButtons();
-    expect(within(screen.getByTestId("edit-head")).getByText("Out of date")).toHaveClass("badge", "review");
+    expect(within(screen.getByTestId("edit-head")).getByText("Out of date").parentElement).toHaveClass("lane-dot", "review");
     expect(shots).toHaveLength(SHOTS.length);
     await press(125);
     expect(shots[0]).toHaveAttribute("aria-current", "true");
   });
 
-  it("head: cuts (on the Cuts step) and locked; liveliness in the tooltip; quiet when saved", async () => {
+  it("head: how many cuts, the locked ones read out; liveliness in the tooltip; quiet when saved", async () => {
     renderScreen();
     await editLane();
     const head = screen.getByTestId("edit-head");
-    expect(head).toHaveTextContent("5 cuts · 1 locked");
+    expect(head).toHaveTextContent("Cuts5 cuts · 1 locked");
     expect(head).not.toHaveTextContent("Liveliness");
     expect(head).not.toHaveTextContent("Saved");
-    expect(head.querySelector(".lane-head-note")).toHaveAttribute("title", "5 cuts · Liveliness 64");
+    expect(head.querySelector(".t-data")).toHaveAttribute("title", "5 cuts · 1 locked · Liveliness 64");
   });
 
   it("unreadable edit.json says how to recover", async () => {

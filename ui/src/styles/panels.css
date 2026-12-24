@@ -1,43 +1,57 @@
-/* ---- Cuts and Motion panels (polish) ---- */
-/* camera mix: one % per camera (the ask); what the cut came to only when it is off */
-.mix-now { margin: 0; font-size: var(--fs-xs); }
+/* ---- The five edit steps' side panels: one rhythm inside every one of them (the shell is ui/Panel, ui.css) ---- */
 
-/* ---- Export panel: three groups (Sound, Picture, YouTube) under one title each; Export always in view ---- */
-.export-panel .export-body > .export-group-title {
-  margin: var(--sp-5) 0 0; padding-top: var(--sp-4); border-top: 1px solid var(--border);
-  font: var(--type-title); color: var(--text);
-}
-/* inside a group the sections sit closer, without their own top rule (proximity, not dividers) */
-.export-panel .export-group-title + .export-section { border-top: 0; padding-top: var(--sp-2); }
-.export-panel .export-group-title ~ .export-section { padding-top: var(--sp-3); }
-.export-panel .export-foot {
-  position: sticky; bottom: 0; z-index: var(--z-1);
-  margin: var(--sp-4) calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)); padding: var(--sp-3) var(--sp-4) var(--sp-4);
-  background: var(--surface); border-top: 1px solid var(--border);
-}
-/* the Clips list's one accent button stays in view: the tiles scroll above it (as Export's does) */
-.clips-panel .clips-foot {
-  position: sticky; bottom: 0; z-index: var(--z-1);
-  margin: auto calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)); padding: var(--sp-3);
-  background: var(--surface); border-top: 1px solid var(--border);
-}
+/* the layout gives the panel its size; its body scrolls. sr-only lines (absolute) stay inside it */
+.edit-panel { contain: size; position: relative; min-height: 0; }
+.edit-panel p { margin: 0; }
+.edit-panel [hidden] { display: none; }
+/* sections 24px apart, whatever wraps them; inside one, 8px */
+.edit-panel > .panel-body, .edit-panel .sections { display: flex; flex-direction: column; gap: var(--sp-5); }
+.edit-panel > .panel-body > *, .edit-panel .sections > * { flex: none; min-width: 0; }
+.edit-panel .sections > .ui-section, .edit-panel > .panel-body > .ui-section { margin-top: 0; }
+.edit-panel .group, .edit-panel .ui-section-body, .edit-panel .side-brief { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.edit-panel .group:empty { display: none; }
+.edit-panel .group > * + .ui-section { margin-top: var(--sp-4); }
+/* a small button on its own line starts on the panel's left edge; a full one fills it */
+.edit-panel .ui-section-body > .btn.sm, .edit-panel .group > .btn.sm, .edit-panel > .panel-body > .btn.sm { align-self: flex-start; }
+.edit-panel .btn.sm.ghost:not(.icon-btn) { margin-inline: calc(-1 * var(--sp-2)); padding-inline: var(--sp-2); }
+/* a choice fills its line, so every one ends on the same right edge */
+.edit-panel .segmented { display: flex; width: 100%; max-width: 100%; }
+.edit-panel .segmented [role="radio"] { flex: 1 1 auto; padding-inline: var(--sp-1); white-space: nowrap; }
+/* the choice, then its unit: "2 4 8 16 beats" */
+.seg-unit { display: flex; align-items: center; gap: var(--sp-2); }
+.seg-unit > .segmented { flex: 1; min-width: 0; }
+/* a switch: its words on the left edge, the track on the right */
+.edit-panel .switch { display: flex; flex-direction: row-reverse; justify-content: space-between; width: 100%; min-height: var(--hit-min); }
+.switch-item .t-caption { padding-right: calc(var(--switch-w) + var(--sp-2)); }
+/* buttons side by side, all one width; why one is off takes the line under them */
+.btn-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); width: 100%; }
+.btn-row > .btn { flex: 1 1 0; min-width: max-content; padding-inline: var(--sp-2); }
+.btn-row > .disabled-reason { flex: 1 0 100%; order: 1; }
+.row-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* Import's camera picture inside a tile: the tile's frame gives the shape */
+.ui-tile-picture > .cam-pic { width: 100%; height: 100%; border-radius: 0; }
+/* a camera's number stands before its name in a row */
+.edit-panel .ui-row.aligned > .cam-chip { flex: none; }
+.edit-panel .ui-row.aligned > .cam-chip + .ui-row-label { width: calc(var(--label-w) - var(--sp-4)); margin-inline: calc(-1 * var(--sp-1)); }
+/* back to the list or panel this one stands in for */
+.edit-panel > .panel-body > .panel-back { align-self: flex-start; margin-bottom: calc(-1 * var(--sp-2)); }
+/* "Exported", "All 8 checked": the check, then the words */
+.done-line { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.done-line .icon { flex: none; }
+.file-name { overflow-wrap: anywhere; user-select: text; }
+/* a note's mark sits on its first line */
+.note { align-items: flex-start; gap: var(--sp-2); font: var(--type-caption); }
+.note > .icon { flex: none; }
+.note.warn > .icon { color: var(--st-review); }
+.save-state { font: var(--type-caption); }
 
-/* ---- Drops panel: the tabs and the drop's heading stay on one line each at the new type scale ---- */
-
-/* Export › Start and end: "Music 0:12 – 33:34 · Change ▾" */
-.export-music-span { gap: var(--sp-2); font-size: var(--fs-sm); }
-.export-music-span .term { min-width: 48px; }
-.export-music-span .menu { right: 0; left: auto; }
-
-/* Cuts and Motion: the camera mix bar and the section type tiles */
-.mix-head { align-items: center; }
-.mix-head .term { min-width: 64px; }
+/* ---- Cuts and Motion ---- */
 .mix-bar { position: relative; flex: 1; min-width: 0; display: flex; height: var(--ctl-h-sm); border-radius: var(--r-sm); overflow: hidden; background: var(--surface-2); }
 .mix-bar.disabled { opacity: var(--disabled-opacity); }
 .mix-seg { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; background: color-mix(in srgb, var(--cam) 30%, var(--surface-2)); color: var(--text); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
 .mix-seg + .mix-seg { box-shadow: inset 1px 0 0 var(--bg); }
 /* "2 · 33%" when the segment fits it, "2" when narrow, nothing on a sliver */
-@container (max-width: 64px) { .mix-seg-pct { display: none; } }
+@container (max-width: 56px) { .mix-seg-pct { display: none; } }
 @container (max-width: 16px) { .mix-seg-label { display: none; } }
 .mix-seg-label { font-variant-numeric: tabular-nums; }
 .mix-handle { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; pointer-events: none; }
@@ -48,109 +62,79 @@
 .mix-handle:focus-visible { outline: none; }
 .mix-bar:has(.mix-handle:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mix-handle:focus-visible::-webkit-slider-thumb { background: var(--accent); }
-.kind-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.kind-row { display: flex; align-items: center; gap: var(--sp-1); border-radius: var(--r-sm); }
-.kind-row.own { background: var(--surface-2); }
-.kind-tile { flex: 1; min-width: 0; min-height: var(--ctl-h); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-align: left; }
-.kind-tile:hover { background: var(--surface-3); }
-.kind-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.kind-tile-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-2); overflow-wrap: anywhere; line-height: 1.3; }
-.kind-tile-value { color: var(--text-muted); font-size: var(--fs-xs); flex: none; }
-.kind-row.own .kind-tile-value { color: var(--text); }
-.kind-tile-go { color: var(--text-muted); opacity: 0; transition: opacity var(--t-fast); }
-.kind-tile:hover .kind-tile-go, .kind-tile:focus-visible .kind-tile-go { opacity: 1; }
-.kind-reset { flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); min-height: 0; padding: 0; display: grid; place-items: center; color: var(--text-muted); }
-.kind-reset:hover:not(:disabled) { color: var(--text); }
-/* a closing line of words at the end of a panel's body (a panel's button foot is ui/Panel's: ui.css) */
-.panel-body .panel-foot { font: var(--type-caption); margin: 0; }
-.source { gap: var(--sp-2); }
-.preview-eye { color: var(--text-muted); }
-.preview-eye.on { color: var(--text); }
-.fx-row .term, .cuts-level .row > .term { min-width: 64px; }
-.fx-row.row { flex-direction: row; align-items: center; gap: var(--sp-2); }
-/* Motion: zoom per camera, one compact row each (picture, number and name, Full / Half / Off); a long name wraps, never cut */
-.cam-zoom-row { gap: var(--sp-2); }
-.cam-zoom-row .cam-pic { width: 48px; flex: none; border: 0; border-radius: var(--r-sm); overflow: hidden; }
-.cam-zoom-row .cam-pic.none { height: 27px; }
-/* a long camera name wraps beside its picture and its choice; the row never breaks into three */
-.edit-panel .row.cam-zoom-row { flex-wrap: nowrap; }
-.cam-zoom-name { flex: 1 1 0; min-width: 0; gap: var(--sp-1); overflow-wrap: anywhere; align-items: flex-start; line-height: 1.3; }
-.cam-zoom-row .segmented { flex: none; }
-
-/* One cut: a head with the lock, one fact line, camera pictures, quiet actions */
-.cut-head { align-items: center; gap: var(--sp-2); }
-.cut-head .cuts-title { margin: 0; }
-.cut-lock, .cut-lock-mark { color: var(--text-muted); display: inline-flex; align-items: center; }
-.cut-lock.on, .cut-lock-mark.on { color: var(--accent); }
-.cut-range { margin: 0; font-size: var(--fs-sm); }
-.cut-fact { margin: 0; font-size: var(--fs-sm); }
-.cut-length-pick .term, .cut-level > .stack-tight > .term { min-width: 64px; }
-.cut-cams .cam-tile { padding-top: 0; overflow: hidden; }
-.cut-cams .cam-pic { height: 44px; margin: 0 calc(-1 * var(--sp-2)) var(--sp-1); background: var(--surface-2); overflow: hidden; }
-.cut-cams .cam-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cut-actions { gap: var(--sp-1); }
-/* Cuts before and around an edit */
-.stale-note { align-items: center; gap: var(--sp-2); }
+.mix-now-line { display: flex; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+/* the first crumb's words start on the panel's left edge */
+.edit-panel .ladder { margin-left: calc(-1 * var(--sp-3)); }
+/* where a level's value comes from, with its Reset at the right */
+.source { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+/* one cut: its time and why it cut here, its lock at the right */
+.level-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-2); }
+.level-head > .t-caption { grid-column: 1; }
+.level-head > .cut-lock, .level-head > .cut-lock-mark { grid-column: 2; grid-row: 1 / span 2; }
+.cut-lock-mark { display: inline-flex; color: var(--text-muted); }
+.ask-answers { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* an out-of-date edit's controls */
 .stale-dim { opacity: 0.55; transition: opacity var(--t-fast); }
 .stale-dim:hover, .stale-dim:focus-within { opacity: 1; }
-.footage-check { align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
-.generate-note { font-size: var(--fs-sm); margin: 0; }
 
-/* Song map panel: the span, one line of facts */
-.side-brief { gap: 2px; }
-.side-span { margin: 0; font-size: var(--fs-sm); }
-.side-fact { margin: 0; }
-.move-beat { align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
-.move-beat-label { margin: 0 var(--sp-2) 0 0; }
+/* ---- Song map panel ---- */
+.facts dd { font: var(--type-label); }
+.song-maybe { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row-h); }
 
-/* labels inside buttons and tiles wrap to a second line instead of being cut off (camera, clip, check names can be long) */
-.cam-tile .cam-tile-head { align-items: flex-start; }
-.cam-tile .clamp, .clip-tile .clip-name.clamp, .check-row .clamp {
+/* labels inside tiles and rows wrap to a second line instead of being cut off (clip, check names can be long) */
+.clip-main .clip-name.clamp, .check-row .clamp {
   white-space: normal; text-overflow: clip; overflow: hidden; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3;
 }
-.check-row { align-items: flex-start; }
-/* one-line export result: the file name wraps (never truncates), the line opens Finder */
-.saved-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: var(--sp-1); row-gap: 2px; margin: 0; font-size: var(--fs-sm); }
-.saved-line .btn.saved-file { display: block; min-width: 0; height: auto; white-space: normal; min-height: 0; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; font-size: inherit; color: var(--text); }
-.saved-line .saved-file:hover .mono { text-decoration: underline; }
-/* Export › after an export: ✓ Exported, the file (wraps, never cut), the hand-off buttons, then the facts */
-.export-handoff { font-size: var(--fs-sm); }
-.export-handoff p { margin: 0; }
-.export-handoff .export-handoff-done { font-weight: 600; }
-.export-handoff .export-handoff-file { color: var(--text); overflow-wrap: anywhere; }
-.export-handoff-actions { flex-wrap: wrap; gap: var(--sp-2); }
-.export-handoff-actions .btn { white-space: nowrap; }
-.export-facts dt { min-width: 72px; }
-.export-facts .export-fact-youtube { align-items: center; }
-
-/* the camera bar's one quiet line ("In the cut: 33 · 34 · 33%") and the plan note */
-.mix-now-line { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.plan-note { margin: 0; font-size: var(--fs-xs); }
-
-/* a label + choice row wraps the choice under its label when the panel is narrow (240 px), instead of clipping it */
-.edit-panel .row:has(> .segmented),
-.export-panel .row:has(> .segmented),
-.edit-panel .settings-row { flex-wrap: wrap; row-gap: var(--sp-1); }
-.edit-panel .segmented, .export-panel .segmented { max-width: 100%; }
-.kind-tile-name .custom-dot { position: static; flex: none; }
 
 /* "N things to look at" (the continuity check): one row per issue, its time then one short line; a row jumps the playhead */
-.issue-list { margin: 0; }
-/* after another line in a stack ("Reconnecting to the engine…") the list keeps the stack's gap; margin: 0 above would close it */
-.stack > * + .issue-list { margin-top: var(--sp-3); }
-.stack-tight > * + .issue-list { margin-top: var(--sp-2); }
-.issue-title { margin: 0; font: var(--type-heading); }
-.issue-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .issue-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; width: 100%;
-  padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--text);
-  font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; width: calc(100% + 2 * var(--sp-2));
+  margin-inline: calc(-1 * var(--sp-2)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--text);
+  font: var(--type-label); text-align: left; cursor: pointer;
 }
 .issue-row:hover { background: var(--surface-2); }
 .issue-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .issue-text { overflow-wrap: anywhere; }
-.waiting-sync { font-size: var(--fs-sm); }
-.colour-suggest { align-items: baseline; gap: var(--sp-2); }
-.colour-suggest p { margin: 0; }
+.waiting-sync { font: var(--type-label); }
+/* the line that saved a file: its name wraps (never truncates), a click opens Finder */
+.saved-file { min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: var(--type-label); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.saved-file:hover { text-decoration: underline; }
+.saved-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* what an export wrote scrolls in its own box, so the buttons under it are always in view */
+.export-foot-info { max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; }
+
+/* ---- Drops: one row pattern for a drop and for a suggestion ---- */
+.drops-progress { height: 4px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.drops-progress > span { display: block; height: 100%; background: var(--text); transition: width var(--t-slow); }
+.drops-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.drop-card { border-radius: var(--r-md); background: var(--surface-2); }
+.drop-card.on { background: var(--surface-3); }
+.drop-card.answered { opacity: 0.55; }
+.drop-card-main { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-2); background: none; border: 0; border-radius: var(--r-md); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.drop-card.answered .drop-card-main { cursor: default; }
+.drop-card:not(.on):not(.answered) .drop-card-main:hover { background: var(--surface-3); }
+.drop-card-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.drop-card-song { font: var(--type-control); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.drop-card-meta { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--sp-2); }
+.drop-card-mark { flex: none; display: inline-flex; }
+.drop-card-acts { padding: var(--sp-1) var(--sp-2) var(--sp-2); }
+.drop-card-acts .btn:not(.primary):not(.ghost) { background: var(--surface-2); }
+
+/* ---- Clips ---- */
+.clip-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.clip-row { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.clip-row > .ui-tile-box { flex: 1; }
+.clip-row .clip-main { height: 100%; }
+.clip-thumb { display: block; width: 100%; height: 100%; background: color-mix(in oklab, var(--thumb-cam, var(--text-muted)) 28%, var(--surface-2)); }
+.clip-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.clip-part { display: block; overflow-wrap: anywhere; }
+.clip-state { display: flex; align-items: center; gap: var(--sp-2); }
+/* a tile's menu shows while the tile is pointed at or holds focus, and while it is open */
+.clip-row .ui-tile-tools { opacity: 0; transition: opacity var(--t-fast); }
+.clip-row:hover .ui-tile-tools, .clip-row:focus-within .ui-tile-tools { opacity: 1; }
+@media (hover: none) { .clip-row .ui-tile-tools { opacity: 1; } }
+.clip-ladders { display: flex; flex-direction: column; gap: var(--sp-2); }
+.clip-ladders .disclosure > :not(.disclosure-btn) { padding-block: var(--sp-4); }
 .cam-full-set .hint { margin: 0; }

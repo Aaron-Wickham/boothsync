@@ -1,6 +1,7 @@
 /**
  * Settings (the desktop app's BoothSync › Settings…, its own window; /settings in a browser too):
- * what new projects start from, the SoundCloud connection, where projects live, the engine. One row per setting.
+ * what new projects start from and where they are saved, music, the SoundCloud connection, versions. One list of
+ * sections with one label column; in a browser it stands in the home shell, in the app it is the whole window.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { api, music } from "../api/client";
@@ -11,7 +12,13 @@ import { SoundCloudKey } from "../components/TracklistPanel";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 import { ENERGIES, PLANS, type Energy } from "../lib/editPanel";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { Notice } from "../ui/Notice";
+import { Row } from "../ui/Row";
+import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
+import { StatusDot } from "../ui/StatusDot";
 import { motionChoice, motionPick } from "../lib/motionPresets";
 
 export { motionChoice };
@@ -64,100 +71,90 @@ export default function SettingsScreen() {
   const ready = health?.analysis.ready;
   const ffmpeg = health?.ffmpeg.match(/version (\S+)/)?.[1];
   return (
-    <main className="settings-screen">
-      <h1>Settings</h1>
+    <main className="home-main settings-screen">
+      <div className="home-head">
+        <h1>Settings</h1>
+      </div>
       {error && (
-        <p className="field-error" role="alert">
+        <Notice tone="error" role="alert">
           {error}
-        </p>
+        </Notice>
       )}
 
-      <section className="panel panel-body stack settings-group" aria-labelledby="set-new">
-        <div className="row">
-          <h2 id="set-new" className="grow" title="Each project keeps its own once made. A project's Cuts and Motion panels can also save theirs here.">
-            New projects
-          </h2>
-          <span className="ok-text settings-saved" role="status" aria-live="polite">
-            {saved ? "✓ Saved" : ""}
+      <Section
+        title="New projects"
+        action={
+          <span className="t-caption settings-saved" role="status" aria-live="polite">
+            {saved && (
+              <>
+                <Icon name="check" size={14} /> Saved
+              </>
+            )}
           </span>
-        </div>
+        }
+      >
         {d && (
           <>
-            <div className="settings-row">
-              <span className="term">Energy</span>
+            <Row label="Energy" aligned>
               <Segmented label="Energy" options={ENERGIES.map((e) => ({ value: e.value as number, label: e.label }))} value={d.energy} onChange={(v) => void change({ energy: v as Energy })} />
-            </div>
-            <div className="settings-row">
-              <span className="term">Shot plan</span>
+            </Row>
+            <Row label="Shot plan" aligned>
               <Segmented label="Shot plan" options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label, title: p.help }))} value={d.plan ?? "club"} onChange={(v) => void change({ plan: v as ShotPlan })} />
-            </div>
-            <div className="settings-row">
-              <span className="term">Motion</span>
+            </Row>
+            <Row label="Motion" aligned>
               <Segmented label="Motion" options={mc.options} value={mc.value} onChange={(v) => void change({ motion: motionPick(motion, v) })} />
-            </div>
+            </Row>
           </>
         )}
-      </section>
+        <Row label="Saved in" aligned className="settings-row">
+          {health ? (
+            <span className="path path-tail grow" title={`${health.default_project_dir}\nNew projects are made here unless you pick another folder.`}>
+              {/* a long path gives way at its start: the folder's own name stays in view */}
+              <span dir="ltr">{shortPath(health.default_project_dir)}</span>
+            </span>
+          ) : (
+            <span className="grow muted">{healthFailed ? "Not known yet" : "Checking…"}</span>
+          )}
+          {health && app?.reveal && <Button onClick={() => void app.reveal?.(health.default_project_dir)}>Show in Finder</Button>}
+        </Row>
+      </Section>
 
       <MusicCard />
 
-      <section className="panel panel-body settings-group" aria-label="SoundCloud">
-        <div className="settings-row">
-          <span className="term">SoundCloud</span>
+      <Section title="SoundCloud">
+        <Row label="Account" aligned className="settings-row">
           {sc ? (
-            <div className="grow">
-              <SoundCloudKey status={sc} readOnly={false} onStatus={setSc} compact />
-            </div>
+            <SoundCloudKey status={sc} readOnly={false} onStatus={setSc} compact />
           ) : scFailed ? (
             <CheckFailed what="SoundCloud" onRetry={checkSc} />
           ) : (
             <span className="grow muted">Checking…</span>
           )}
-        </div>
-      </section>
+        </Row>
+      </Section>
 
-      <section className="panel panel-body settings-group" aria-label="Projects">
-        <div className="settings-row">
-          <span className="term">Projects</span>
-          {!health && healthFailed && <span className="grow muted">Not known yet</span>}
-          {health && (
-            <span className="mono path path-tail grow" title={`${health.default_project_dir}\nNew projects are made here unless you pick another folder.`}>
-              {/* a long path gives way at its start: the folder's own name stays in view */}
-              <span dir="ltr">{shortPath(health.default_project_dir)}</span>
-            </span>
-          )}
-          {health && app?.reveal && (
-            <button type="button" className="btn ghost" onClick={() => void app.reveal?.(health.default_project_dir)}>
-              Show in Finder
-            </button>
-          )}
-        </div>
-      </section>
-
-      <section className="panel panel-body settings-group" aria-label="Engine">
-        <div className="settings-row">
-          <span className="term">Engine</span>
+      <Section title="About">
+        <Row label="Analysis" aligned className="settings-row">
           {health ? (
-            <span className={`grow settings-state ${ready ? "tone-ok" : "tone-review"}`}>
-              <span className="dot" aria-hidden="true" />
-              {ready ? `Ready · ${health.analysis.device === "mps" ? "Apple GPU" : "CPU"}` : health.analysis.detail}
+            <span className="grow settings-state">
+              <StatusDot kind={ready ? "ok" : "review"} />
+              {ready ? "Ready" : health.analysis.detail}
             </span>
           ) : healthFailed ? (
             <CheckFailed what="the engine" onRetry={checkHealth} />
           ) : (
             <span className="grow muted">Checking…</span>
           )}
-          {app?.showLogs && (
-            <button type="button" className="btn ghost" onClick={() => void app.showLogs?.()}>
-              Show logs
-            </button>
-          )}
-        </div>
-      </section>
-
-      {(version || ffmpeg) && (
-        <p className="muted settings-foot">{[version && `BoothSync ${version}`, ffmpeg && `ffmpeg ${ffmpeg}`].filter(Boolean).join(" · ")}</p>
-      )}
+          {app?.showLogs && <Button onClick={() => void app.showLogs?.()}>Show logs</Button>}
+        </Row>
+        {(version || ffmpeg) && (
+          <ul className="plain settings-versions t-caption" aria-label="Versions">
+            {version && <li>BoothSync {version}</li>}
+            {ffmpeg && <li>ffmpeg {ffmpeg}</li>}
+            {ready && <li>Runs on {health.analysis.device === "mps" ? "the Apple GPU" : "the CPU"}</li>}
+          </ul>
+        )}
+      </Section>
     </main>
   );
 }
@@ -166,13 +163,11 @@ export default function SettingsScreen() {
 function CheckFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
   return (
     <>
-      <span className="grow settings-state tone-failed" role="alert">
-        <span className="dot" aria-hidden="true" />
+      <span className="grow settings-state" role="alert">
+        <StatusDot kind="failed" />
         {`Couldn't reach ${what}`}
       </span>
-      <button type="button" className="btn" onClick={onRetry}>
-        Try again
-      </button>
+      <Button onClick={onRetry}>Try again</Button>
     </>
   );
 }
@@ -252,12 +247,11 @@ export function MusicCard() {
 
   if (!m)
     return (
-      <section className="panel panel-body settings-group" aria-label="Music">
-        <div className="settings-row">
-          <span className="term">Music</span>
+      <Section title="Music">
+        <Row label="Music folder" aligned className="settings-row">
           {failed ? <CheckFailed what="the music settings" onRetry={read} /> : <span className="grow muted">Checking…</span>}
-        </div>
-      </section>
+        </Row>
+      </Section>
     );
 
   const n = m.learning.answers;
@@ -268,84 +262,81 @@ export function MusicCard() {
     : `Used once there are ${m.learning.needed} answers. Your Keep and Not a drop answers tune which possible drops are offered first.`;
   const typing = !app && (!m.library_folder || editFolder);
   return (
-    <section className="panel panel-body settings-group music-settings" aria-label="Music">
-      <div className="settings-row">
-        <span className="term">Music folder</span>
+    <Section title="Music">
+      <Row label="Music folder" aligned className="settings-row">
         {typing ? (
           <form className="row grow" onSubmit={typedFolder}>
             <label htmlFor={folderField} className="sr-only">
               Music folder
             </label>
-            <input id={folderField} className="input mono grow" placeholder="~/Music" value={folderText} disabled={busy} spellCheck={false} autoComplete="off" onChange={(e) => setFolderText(e.target.value)} />
-            <button type="submit" className="btn" disabled={busy || !folderText.trim()}>
+            <input id={folderField} className="input grow" placeholder="~/Music" value={folderText} disabled={busy} spellCheck={false} autoComplete="off" onChange={(e) => setFolderText(e.target.value)} />
+            <Button type="submit" disabled={busy || !folderText.trim()}>
               Use
-            </button>
+            </Button>
             {editFolder && (
-              <button type="button" className="btn ghost" disabled={busy} onClick={() => setEditFolder(false)}>
+              <Button variant="ghost" disabled={busy} onClick={() => setEditFolder(false)}>
                 Cancel
-              </button>
+              </Button>
             )}
           </form>
         ) : (
           <>
             {m.library_folder ? (
-              <span className="mono path path-tail grow" title={`${m.library_folder}\n${m.library.indexed} tracks read so far`}>
+              <span className="path path-tail grow" title={`${m.library_folder}\n${m.library.indexed} tracks read so far`}>
                 <span dir="ltr">{shortPath(m.library_folder)}</span>
               </span>
             ) : (
               <span className="grow muted">None yet</span>
             )}
-            <button type="button" className="btn" disabled={busy} title="Where your tracks are: BoothSync finds the ones a set played. Files are only read." onClick={() => (app ? void chooseFolder() : setEditFolder(true))}>
+            <Button disabled={busy} title="Where your tracks are: BoothSync finds the ones a set played. Files are only read." onClick={() => (app ? void chooseFolder() : setEditFolder(true))}>
               {app ? "Choose…" : "Change…"}
-            </button>
+            </Button>
           </>
         )}
-      </div>
+      </Row>
 
-      <div className="settings-row">
-        <span className="term">Drop answers</span>
+      <Row label="Drop answers" aligned className="settings-row">
         <span className="grow">
           <Switch label="Learn from my answers" title={answersTitle} checked={m.learn_from_answers} disabled={busy} onChange={() => void patch({ learn_from_answers: !m.learn_from_answers })} />
         </span>
-        <span className="muted" title={answersTitle}>
+        <span className="t-label" title={answersTitle}>
           {answersLine}
         </span>
         {n > 0 && (
-          <button type="button" className="btn ghost" disabled={busy} title="Forget what was learned and the answers so far. Each project keeps its answers." onClick={() => void forget()}>
+          <Button variant="ghost" disabled={busy} title="Forget what was learned and the answers so far. Each project keeps its answers." onClick={() => void forget()}>
             Forget
-          </button>
+          </Button>
         )}
-      </div>
+      </Row>
 
-      <div className="settings-row">
-        <span className="term">Song lookup</span>
+      <Row label="Song lookup" aligned className="settings-row">
         {m.acoustid_key_set ? (
           <>
-            <span className={`grow settings-state ${m.lookup.ready ? "tone-ok" : "tone-review"}`}>
-              <span className="dot" aria-hidden="true" />
+            <span className="grow settings-state">
+              <StatusDot kind={m.lookup.ready ? "ok" : "review"} />
               {m.lookup.ready ? "On" : "Needs the fingerprint tool"}
             </span>
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => void patch({ acoustid_key: "" })}>
+            <Button variant="ghost" disabled={busy} onClick={() => void patch({ acoustid_key: "" })}>
               Remove key
-            </button>
+            </Button>
           </>
         ) : (
           <form className="music-key" onSubmit={saveKey}>
             <label htmlFor={keyField} className="sr-only">
-              AcoustID key
+              Song lookup key
             </label>
-            <input id={keyField} className="input mono" type="password" placeholder="AcoustID key" value={key} disabled={busy} autoComplete="off" spellCheck={false} aria-describedby={noteId} onChange={(e) => setKey(e.target.value)} />
-            <button type="submit" className="btn" disabled={busy || !key.trim()}>
+            <input id={keyField} className="input" type="password" placeholder="Paste your key" value={key} disabled={busy} autoComplete="off" spellCheck={false} aria-describedby={noteId} onChange={(e) => setKey(e.target.value)} />
+            <Button type="submit" disabled={busy || !key.trim()}>
               Turn on
-            </button>
+            </Button>
           </form>
         )}
-      </div>
-      <p id={noteId} className="muted music-note" title="AcoustID names a song from its fingerprint. The key is yours and stays on this Mac.">
-        Only fingerprints are sent, never audio.
+      </Row>
+      <p id={noteId} className="t-caption music-note" title="AcoustID names a song from its fingerprint. The key is yours and stays on this Mac.">
+        {m.acoustid_key_set ? "Sends fingerprints, never audio." : "Free key from acoustid.org. Sends fingerprints, never audio."}
       </p>
       {!m.lookup.fpcalc && (
-        <p className="muted music-note" title={m.lookup.detail ?? undefined}>
+        <p className="t-caption music-note" title={m.lookup.detail ?? undefined}>
           The fingerprint tool isn't installed: brew install chromaprint
         </p>
       )}
@@ -354,6 +345,6 @@ export function MusicCard() {
           {error}
         </p>
       )}
-    </section>
+    </Section>
   );
 }

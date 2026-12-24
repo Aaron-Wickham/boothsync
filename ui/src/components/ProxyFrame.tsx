@@ -9,7 +9,7 @@ interface Props {
   durationS: number;
   /** One frame, seconds: the seek lands mid-frame so rounding can't show the previous one. */
   frameS: number;
-  /** Caption, e.g. "Master 0:18:42.3" (or "camera 0:18:42.300 · 00:18:42;09" while lining up by hand). */
+  /** Caption, e.g. "Music 18:42.3" (or "camera 0:18:42.300 · 00:18:42;09" while lining up by hand). */
   caption: string;
   /** Tooltip on the caption, e.g. the SMPTE timecode. */
   captionTitle?: string;
@@ -84,7 +84,7 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
           </div>
         )}
       </div>
-      <figcaption className="mono muted" title={captionTitle}>
+      <figcaption className="t-caption" title={captionTitle}>
         {caption}
       </figcaption>
     </figure>

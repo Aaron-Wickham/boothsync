@@ -1,5 +1,10 @@
-import { Icon } from "../ui/Icon";
-import { useId } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import type { Density } from "../lib/laneSizes";
+import { Button, IconButton } from "../ui/Button";
+import { Icon, type IconName } from "../ui/Icon";
+import { Popover } from "../ui/Popover";
+import { Segmented, type RadioOption } from "../ui/Segmented";
+import { Switch } from "../ui/Switch";
 
 /** The one undo history, as the transport shows it (the same functions ⌘Z / ⇧⌘Z call). */
 export interface TransportHistory {
@@ -9,46 +14,50 @@ export interface TransportHistory {
   redo: () => void;
 }
 
-/** ↶ Undo / ↷ Redo. The name stays "Undo" / "Redo"; the title says what, or why there is nothing. */
-export function HistoryButtons({ history }: { history: TransportHistory }) {
-  const { undoLabel, redoLabel } = history;
-  const undoWhy = useId();
-  const redoWhy = useId();
+/** One of the two: its name stays "Undo" / "Redo"; the title says what, or why there is nothing. */
+function HistoryButton({ name, icon, what, onClick }: { name: "Undo" | "Redo"; icon: IconName; what: string | null; onClick: () => void }) {
+  const why = useId();
+  const none = `Nothing to ${name.toLowerCase()}`;
   return (
-    <div className="row transport-history">
-      <button
-        type="button"
-        className="btn ghost icon-btn"
-        aria-label="Undo"
-        title={undoLabel ? `Undo ${undoLabel}` : "Nothing to undo"}
-        aria-describedby={undoLabel ? undefined : undoWhy}
-        disabled={!undoLabel}
-        onClick={history.undo}
-      >
-        <Icon name="undo" />
-      </button>
-      {!undoLabel && (
-        <span id={undoWhy} className="sr-only">
-          Nothing to undo
+    <>
+      <IconButton label={name} title={what ? `${name} ${what}` : none} aria-describedby={what ? undefined : why} disabled={!what} onClick={onClick}>
+        <Icon name={icon} />
+      </IconButton>
+      {!what && (
+        <span id={why} className="sr-only">
+          {none}
         </span>
       )}
-      <button
-        type="button"
-        className="btn ghost icon-btn"
-        aria-label="Redo"
-        title={redoLabel ? `Redo ${redoLabel}` : "Nothing to redo"}
-        aria-describedby={redoLabel ? undefined : redoWhy}
-        disabled={!redoLabel}
-        onClick={history.redo}
-      >
-        <Icon name="redo" />
-      </button>
-      {!redoLabel && (
-        <span id={redoWhy} className="sr-only">
-          Nothing to redo
-        </span>
-      )}
+    </>
+  );
+}
+
+/** Undo and Redo, at the left of the transport on every step. */
+export function HistoryButtons({ history }: { history: TransportHistory }) {
+  return (
+    <div className="transport-group transport-history">
+      <HistoryButton name="Undo" icon="undo" what={history.undoLabel} onClick={history.undo} />
+      <HistoryButton name="Redo" icon="redo" what={history.redoLabel} onClick={history.redo} />
     </div>
+  );
+}
+
+/** Everything about how the screen looks, behind one button at the right of the transport. */
+export function ViewMenu({ children }: { children: ReactNode }) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button ref={anchor} size="sm" variant="ghost" className="transport-view" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}>
+        <Icon name="tune" />
+        View
+      </Button>
+      {open && (
+        <Popover anchorRef={anchor} open onClose={() => setOpen(false)} label="View">
+          <div className="view-menu">{children}</div>
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -61,23 +70,28 @@ export interface ShowToggles {
   onWarnings: (on: boolean) => void;
 }
 
-/** What the Songs & sections row draws (suggested drops, beat warnings): two toggle chips in the toolbar. */
-export function ShowTogglesRow({ t }: { t: ShowToggles }) {
+/** What the Sections row draws besides the sections and drops. */
+export function ShowSwitches({ t }: { t: ShowToggles }) {
   return (
-    <span className="row transport-view" role="group" aria-label="View">
-      <button
-        type="button"
-        className={`chip-toggle${t.showSuggested ? " on" : ""}`}
-        aria-pressed={t.showSuggested}
-        aria-label={`Suggested drops (${t.suggested})`}
-        title={`Show suggested drops (${t.suggested})`}
-        onClick={() => t.onSuggested(!t.showSuggested)}
-      >
-        Possible drops <span className="mono">{t.suggested}</span>
-      </button>
-      <button type="button" className={`chip-toggle${t.showWarnings ? " on" : ""}`} aria-pressed={t.showWarnings} title="Show beat warnings" onClick={() => t.onWarnings(!t.showWarnings)}>
-        Beat warnings
-      </button>
-    </span>
+    <>
+      <Switch label={`Possible drops (${t.suggested})`} checked={t.showSuggested} onChange={() => t.onSuggested(!t.showSuggested)} />
+      <Switch label="Beat warnings" checked={t.showWarnings} onChange={() => t.onWarnings(!t.showWarnings)} />
+    </>
+  );
+}
+
+const DENSITY_OPTIONS: RadioOption<Density | null>[] = [
+  { value: "S", label: "S", title: "Short lanes" },
+  { value: "M", label: "M", title: "Medium lanes" },
+  { value: "L", label: "L", title: "Tall lanes" },
+];
+
+/** S / M / L for the Music, Cuts and camera lanes (null: a size in between, from ⌥ + scroll or a drag). */
+export function LaneHeight({ value, onChange }: { value: Density | null; onChange: (d: Density) => void }) {
+  return (
+    <div className="view-row" title="⌥ + scroll works too; drag a lane's bottom edge for just that lane">
+      <span>Lane height</span>
+      <Segmented<Density | null> label="Lane height" size="sm" options={DENSITY_OPTIONS} value={value} onChange={(d) => d && onChange(d)} />
+    </div>
   );
 }

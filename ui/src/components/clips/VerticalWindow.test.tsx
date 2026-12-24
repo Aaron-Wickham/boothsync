@@ -110,7 +110,7 @@ describe("VerticalWindow", () => {
     fireEvent.pointerDown(el, { clientX: 500, pointerId: 1, button: 0 });
     fireEvent.pointerMove(el, { clientX: 600, pointerId: 1 });
     expect(onPreview).toHaveBeenLastCalledWith(0.5);
-    expect(screen.getByText("⇠ drag ⇢ frames GOPRO 1 in every clip")).toBeInTheDocument();
+    expect(screen.getByText("Drag frames GOPRO 1 in every clip")).toBeInTheDocument();
     expect(onCommit).not.toHaveBeenCalled();
     fireEvent.pointerUp(el, { clientX: 600, pointerId: 1 });
     expect(onCommit).toHaveBeenCalledWith(0.5);

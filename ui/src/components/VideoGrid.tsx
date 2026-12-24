@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Icon } from "../ui/Icon";
 import { api } from "../api/client";
 import type { Fps, SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
@@ -228,7 +229,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
             </button>
           ) : (
             <button type="button" className="btn ghost tile-max" aria-label={`Maximise ${camera.label}`} onClick={() => onToggleMax(camera.id)}>
-              <span aria-hidden="true">⤢</span>
+              <Icon name="fit" />
             </button>
           )}
         </div>

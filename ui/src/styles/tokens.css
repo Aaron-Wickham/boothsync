@@ -97,7 +97,7 @@
   --ctl-h: 32px;
   --ctl-h-sm: 28px; /* small buttons and segmented, the ? help button, the folded-panel rails */
   --btn-h-lg: 40px;
-  --lane-h: 40px;
+  --lane-h: 28px; /* one camera on the timeline */
   --appbar-h: 40px;
   --bar-h: 44px;
   --sync-pane-min: 240px;
@@ -105,13 +105,12 @@
   --inspector-min: 480px;
   --offset-input-w: 160px;
   --time-input-w: 120px;
-  --proxy-max-w: 480px;
   --strip-h: 72px;
   --wave-h: 120px;
   --grid-max-h: 55dvh;
   /* 45% of the window, growing on tall screens while the timeline keeps ~520px of chrome and lanes */
   --program-max-h: max(45dvh, min(calc(100dvh - 520px), 62dvh));
-  --edit-lane-h: 40px;
+  --edit-lane-h: 32px;
   --cam-chip: 16px;
   --selected-bar: 2px;
   --tile-tool-rest: 0.6;
@@ -127,25 +126,23 @@
   /* outside the Export step's Start and End handles: clearly darker than the camera pre-roll veil */
   --outside-export: color-mix(in srgb, var(--bg) 88%, transparent);
   --transport-h: 40px;
-  --lane-head-w: 180px;
+  --lane-head-w: 148px;
   --ruler-h: 24px;
-  --master-lane-h: 64px;
-  /* timeline rows per step (lib/stepRows): the Music, Cuts and Motion rows when short, the Motion row, the cameras' summary line */
-  --master-lane-short-h: 32px;
-  --edit-lane-short-h: 28px;
-  --motion-lane-h: 40px;
-  --motion-lane-short-h: 20px;
-  --cam-line-h: 40px;
+  /* the timeline's rows, the same on every step (each includes its bottom rule) */
+  --master-lane-h: 56px;
+  --motion-lane-h: 24px;
   /* a dimmed row's content graphics (never its text: dimmed head text turns --text-muted instead) */
   --row-dim-opacity: 0.6;
   --status-edge: 3px;
   --playhead-head: 13px;
-  /* the playhead is as white as the drop lines: wider, with a ring of background round it, so it reads on top of them */
+  /* the playhead is the only full-height white line; a ring of background keeps it clear of what it crosses */
   --playhead-w: 2px;
   --playhead-ring: 1px;
-  --song-row-h: 24px;
-  --part-row-h: 32px;
-  --drop-line: 2px;
+  --song-row-h: 28px;
+  --part-row-h: 24px;
+  --drop-line: 1px;
+  --drop-line-ink: color-mix(in srgb, var(--text) 25%, transparent); /* a drop, through the Music and Cuts rows */
+  --tile-cap-bg: color-mix(in srgb, var(--bg) 70%, transparent); /* the camera's name on its picture */
   --side-w: 320px;
   --side-min-h: 360px;
   /* the timeline steps' workspace never gets shorter than this; a smaller window scrolls */

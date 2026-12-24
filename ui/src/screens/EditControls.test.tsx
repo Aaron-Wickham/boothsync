@@ -100,6 +100,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
+    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
+    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }
@@ -312,10 +314,10 @@ describe("Edit panel: Energy and the camera mix", () => {
     renderScreen();
     const p = within(await panel());
     expect(p.queryByText(/How often it cuts/)).toBeNull();
-    expect(p.getByRole("button", { name: "All drops · every 4 beats" })).toBeInTheDocument();
+    expect(p.getByRole("button", { name: "Drop 4 beats" })).toBeInTheDocument();
     fireEvent.click(p.getByRole("radio", { name: "Faster" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { energy: 2 }));
-    expect(await p.findByRole("button", { name: "All drops · every 2 beats" })).toBeInTheDocument();
+    expect(await p.findByRole("button", { name: "Drop 2 beats" })).toBeInTheDocument();
   });
 
   it("a divider moves share between its two cameras and commits on release; the bar shows the actual share it gives", async () => {
@@ -354,7 +356,7 @@ describe("Edit panel: Energy and the camera mix", () => {
     expect(p.getByText("Cam 1 in the cut now: 30%")).toBeInTheDocument();
     // one quiet line for every camera, the per-camera figures for screen readers and the tooltip
     const line = document.querySelector(".mix-now-line")!;
-    expect(line).toHaveTextContent("In the cut: 30 · 70%");
+    expect(line).toHaveTextContent("In the cut: 30, 70%");
     expect(line.getAttribute("title")).toContain("Cam 1: 30% in the cut");
     expect(p.getByText("Cam 1 in the cut now: 30%").closest(".sr-only")).not.toBeNull();
     expect(document.querySelectorAll(".mix-now-line")).toHaveLength(1);
@@ -399,9 +401,9 @@ describe("Shot inspector, lock and re-cut", () => {
     renderScreen();
     await press(75);
     const s = within(inspector());
-    expect(s.getByRole("heading", { name: "Cut 1" })).toBeInTheDocument();
-    expect(s.getByRole("button", { name: "Cam 1 Wide" })).toHaveAttribute("aria-pressed", "true");
-    expect(s.getByText(/0:01:40\.000 – 0:06:40\.000/)).toBeInTheDocument();
+    expect(s.getByRole("button", { name: "Cut 1" })).toHaveAttribute("aria-current");
+    expect(s.getByRole("button", { name: /^Cam 1/ })).toHaveAttribute("aria-pressed", "true");
+    expect(s.getByText(/1:40\.0 – 6:40\.0/)).toBeInTheDocument();
     expect(s.getByText(/Why here: On the beat$/)).toHaveTextContent(/300\.00 s · Liveliness 50 · Why here/);
     expect(s.getByText(/· on the beat$/)).toBeInTheDocument();
     expect(s.getByText(/Recording GX010021/)).toBeInTheDocument();
@@ -445,7 +447,7 @@ describe("Shot inspector, lock and re-cut", () => {
     renderScreen();
     await press(75, { to: 225 });
     const s = within(inspector());
-    expect(s.getByRole("heading", { name: /^Applies to \d+ sections?$/ })).toBeInTheDocument();
+    expect(s.getByText(/^Applies to \d+ sections?$/)).toBeInTheDocument();
     expect(s.getByText("1 locked cut stays.")).toBeInTheDocument();
     fireEvent.click(s.getByRole("button", { name: "Re-cut this range" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 100, end: 500 } }));
@@ -482,7 +484,7 @@ describe("Shot inspector, lock and re-cut", () => {
     await press(75);
     const s = within(inspector());
     // Cam 3 is not synced: no footage at all, so it would never be on screen in this cut
-    const tile = s.getByRole("button", { name: "Cam 3 Crowd · no footage in this cut" });
+    const tile = s.getByRole("button", { name: /^Cam 3/ });
     expect(tile).toBeDisabled();
     expect(within(tile).getByText("No footage in this cut")).toBeInTheDocument();
     key("Digit3", { key: "3" });
@@ -526,7 +528,7 @@ describe("Shot inspector, lock and re-cut", () => {
     await press(550);
     const s = within(inspector());
     expect(s.getByText(/No camera has footage from .* to .*\. The program shows a slate there\./)).toBeInTheDocument();
-    expect(s.getByText("Held through a beat-unsure stretch: there's no safe place to cut.")).toBeInTheDocument();
+    expect(s.getByText("Held through a stretch where the beat is unsure: there's no safe place to cut.")).toBeInTheDocument();
     expect(s.getByText("Held longer to keep the camera mix on target.")).toBeInTheDocument();
   });
 });
@@ -745,7 +747,7 @@ describe("Disabled controls name their reason for every control", () => {
     expect(within(screen.getByTestId("edit-head")).getByText(reason)).toBeInTheDocument();
     await press(75);
     const s = within(inspector());
-    for (const n of ["Lock", "Re-cut", "Split at playhead", "Cam 2 DJ face"]) {
+    for (const n of ["Lock", "Re-cut", "Split at playhead", /^Cam 2/]) {
       expect(s.getByRole("button", { name: n })).toBeDisabled();
       expect(describedBy(s.getByRole("button", { name: n }))).toContain(reason);
     }

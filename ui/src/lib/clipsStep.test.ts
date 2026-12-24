@@ -5,7 +5,7 @@ import {
   addEveryDropError,
   addEveryDropText,
   NO_DROPS_YET,
-  clipLengthLine,
+  clipTime,
   clipRowState,
   clipsChangedSince,
   clipsExportErrorText,
@@ -32,11 +32,9 @@ describe("mmss", () => {
   });
 });
 
-describe("clipLengthLine", () => {
-  it("reads 0:42 · 24 bars, or the time alone when the bars are unknown", () => {
-    expect(clipLengthLine(clip())).toBe("0:42 · 24 bars");
-    expect(clipLengthLine(clip({ bars: null }))).toBe("0:42");
-    expect(clipLengthLine(clip({ bars: 1 }))).toBe("0:42 · 1 bar");
+describe("clipTime", () => {
+  it("reads the length alone; the bars are in the open clip", () => {
+    expect(clipTime(clip())).toBe("0:42");
   });
 });
 

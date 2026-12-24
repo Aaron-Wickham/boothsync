@@ -41,5 +41,5 @@ export function CrowdLevelControl({ label, level, customDb, onChange, disabled, 
 }) {
   const options: RadioOption<CrowdLevel>[] =
     level === "custom" ? [...CROWD_OPTIONS, { value: "custom", label: customDb === 0 ? "0 dB" : `−${-customDb} dB`, title: `${under(customDb)}, saved earlier` }] : CROWD_OPTIONS;
-  return <Segmented<CrowdLevel> label={label} size="sm" options={options} value={level} onChange={(v) => v !== "custom" && onChange(v)} disabled={disabled} describedBy={describedBy} />;
+  return <Segmented<CrowdLevel> label={label} options={options} value={level} onChange={(v) => v !== "custom" && onChange(v)} disabled={disabled} describedBy={describedBy} />;
 }

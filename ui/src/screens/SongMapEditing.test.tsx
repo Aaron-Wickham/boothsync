@@ -102,9 +102,9 @@ const loaded = async () => {
   await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
 };
 
-/** View › Suggested drops and Beat warnings are off by default (Phase 4a): turn both on. */
+/** View › Possible drops and Beat warnings are off by default (Phase 4a): turn both on. */
 const showMarks = () => {
-  toggleView(/^Suggested drops/);
+  toggleView(/^Possible drops/);
   toggleView("Beat warnings");
 };
 const dropAt = (t: number) => parts().querySelector(`.drop-flag:not(.possible)[data-t="${t}"]`);
@@ -366,7 +366,7 @@ describe("Song map editing: keys", () => {
     renderScreen();
     await loaded();
     fireEvent.pointerDown(parts(), { clientX: 175, pointerId: 1, button: 0 }); // the build, 300..410
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Build ↗ · Song 1"));
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Build · Song 1"));
     key("b", { code: "KeyB" });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "shift_bars", start: 300, end: 410, shift: 1 }]));
     await waitFor(() => expect(head()).toHaveTextContent("Saved"));
@@ -474,7 +474,7 @@ describe("Song map editing: side panel and menus", () => {
     showMarks();
     fireEvent.click(within(parts()).getByRole("button", { name: /^Bar start unsure,/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
-    expect(side()).toHaveTextContent("Move beat 1 in this stretch");
+    expect(within(side()).getByRole("group", { name: "Move beat 1 in this stretch" })).toBeInTheDocument();
     fireEvent.click(within(side()).getByRole("button", { name: "Bar lines are right" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "confirm_bars", start: 1700, end: 1736 }]));
     await waitFor(() => expect(head()).toHaveTextContent("Saved"));
@@ -499,7 +499,7 @@ describe("Song map editing: side panel and menus", () => {
     renderScreen();
     await loaded();
     fireEvent.pointerDown(parts(), { clientX: 520, pointerId: 1, button: 0 }); // 1040 s, the mix
-    await waitFor(() => expect(sideTitle()).toHaveTextContent(/^Mix ⇄/));
+    await waitFor(() => expect(sideTitle()).toHaveTextContent(/^Mix/));
     fireEvent.click(within(side()).getByRole("button", { name: "Split song at the end of this mix" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "split_song", t: 1100 }]));
   });
@@ -508,7 +508,7 @@ describe("Song map editing: side panel and menus", () => {
     renderScreen();
     await loaded();
     fireEvent.pointerDown(parts(), { clientX: 520, pointerId: 1, button: 0 }); // 1040 s, the mix
-    await waitFor(() => expect(sideTitle()).toHaveTextContent(/^Mix ⇄/));
+    await waitFor(() => expect(sideTitle()).toHaveTextContent(/^Mix/));
     const tiles = within(side()).getByRole("radiogroup", { name: "Section type" });
     // the kinds in the order they come in a song, the current one lit
     const kinds = within(tiles).getAllByRole("radio").map((r) => r.textContent ?? "");
@@ -516,7 +516,7 @@ describe("Song map editing: side panel and menus", () => {
     expect(kinds.map((k) => k.split(" ")[0])).toEqual(["Intro", "Verse", "Hook", "Groove", "Build", "Drop", "Breakdown", "Outro", "Mix"]);
     expect(within(tiles).getByRole("radio", { checked: true })).toHaveTextContent(/^Mix/);
     fireEvent.click(within(side()).getByRole("button", { name: "Item actions" }));
-    expect(within(side()).queryByRole("menuitem", { name: "Type ▸" })).toBeNull();
+    expect(within(side()).queryByRole("menuitem", { name: "Type…" })).toBeNull();
     key("Escape");
     fireEvent.click(within(tiles).getByRole("radio", { name: "Groove" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [expect.objectContaining({ op: "set_part_kind", kind: "groove" })]));

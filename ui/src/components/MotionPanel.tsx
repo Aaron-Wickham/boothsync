@@ -11,9 +11,11 @@ import { shotAt } from "../lib/edit";
 import { crumbs, inScope, type LadderScope, type Level } from "../lib/ladder";
 import { motionPartialText, type EditActions } from "../lib/useEditActions";
 import type { SaveDefaults } from "../lib/useSaveDefaults";
+import { Button } from "../ui/Button";
 import { Ladder } from "../ui/Ladder";
 import { LadderScopeContext } from "./cuts/controls";
 import type { Asker } from "./cuts/Ask";
+import { PreviewSwitch } from "./motion/controls";
 import { CutLevel, KindLevel, NoEditWhy, RangeLevel, SectionLevel, SetLevel, SongLevel, type MotionCtx } from "./motion/levels";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
@@ -95,28 +97,26 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
   }
   return (
     <LadderScopeContext.Provider value={{ scope, data: d }}>
-      <div className="stack cuts-ladder motion-ladder" data-testid="effects">
-        <div className="stack-tight cuts-head">
-          <div className="mix-head">
-            <span className="sr-only">Editing</span>
-            <span className="grow" />
-            <span className="save-state muted" data-testid="fx-save">
-              {state ?? (
-                <>
-                  <span className="danger-text">{a.motionPartial ? motionPartialText(a.motionPartial).replace(/Try again\.$/, "") : "Not saved. "}</span>
-                  <button type="button" className="btn ghost inline-btn danger-text" onClick={a.retrySave}>
-                    Try again
-                  </button>
-                </>
-              )}
-            </span>
-          </div>
-          <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />
-        </div>
+      <div className="sections" data-testid="effects">
+        <span className="sr-only">Editing</span>
+        {path.length > 1 && <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />}
         {/* keyed by the level: a pending strength change flushes into its own level, never the next one */}
-        <div key={levelKey} className="stack">
+        <div key={levelKey} className="sections">
           {body}
         </div>
+        <PreviewSwitch actions={a} />
+        {state !== "" && (
+          <p className="save-state t-caption" data-testid="fx-save">
+            {state ?? (
+              <>
+                <span className="danger-text">{a.motionPartial ? motionPartialText(a.motionPartial).replace(/Try again\.$/, "") : "Not saved. "}</span>
+                <Button variant="danger" size="sm" onClick={a.retrySave}>
+                  Try again
+                </Button>
+              </>
+            )}
+          </p>
+        )}
       </div>
     </LadderScopeContext.Provider>
   );

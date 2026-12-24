@@ -74,6 +74,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
+    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: the rows under it are what these tests use
   } catch {
     /* none */
   }
@@ -100,7 +101,11 @@ afterEach(() => {
 });
 
 const panel = async () => within(await screen.findByRole("region", { name: "Edit controls" }));
-const crumbNames = (p: ReturnType<typeof within>) => within(p.getByRole("navigation", { name: "Editing level" })).getAllByRole("button").map((b) => b.textContent);
+/** The ladder's steps; at the whole set there is nowhere to go back to, so it isn't shown. */
+const crumbNames = (p: ReturnType<typeof within>) => {
+  const nav = p.queryByRole("navigation", { name: "Editing level" });
+  return nav ? within(nav).getAllByRole("button").map((b) => b.textContent) : [];
+};
 const current = (p: ReturnType<typeof within>) => within(p.getByRole("navigation", { name: "Editing level" })).getByRole("button", { current: true });
 const editLane = async () => screen.findByRole("group", { name: "Cuts" });
 const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Cut \d+, / });
@@ -120,17 +125,14 @@ describe("Cuts panel: whole set", () => {
   it("opens on the whole set: Energy, the mix, Section types and Re-cut all; the strip keeps the one accent", async () => {
     renderScreen();
     const p = await panel();
-    expect(crumbNames(p)).toEqual(["Whole set"]);
-    expect(current(p)).toHaveTextContent("Whole set");
+    expect(crumbNames(p)).toEqual([]);
     expect(p.getByText("Editing")).toBeInTheDocument();
     expect(p.getByRole("radiogroup", { name: "Energy" })).toBeInTheDocument();
     expect(p.queryByText(/How often it cuts/)).toBeNull(); // no help line under Energy
     expect(p.getByRole("slider", { name: "Cam 1 Wide target" })).toBeInTheDocument();
-    // the section types are tiles: a short name and value, the full line as each one's name
-    const tiles = within(p.getByRole("list", { name: "Cut about every (beats)" })).getAllByRole("button");
-    expect(tiles.map((b) => b.getAttribute("aria-label"))).toEqual(["All intros · every 16 beats", "All grooves · every 8 beats", "All builds · speed up 16 → 2", "All drops · every 4 beats", "All mixes · every 16 beats"]);
-    // on Auto a row says so; a row with its own setting gets the accent dot and a reset beside it
-    expect(tiles.map((b) => b.textContent)).toEqual(["Intro16 · Auto", "Groove8 · Auto", "Build16→2 · Auto", "Drop4 · Auto", "Mix16 · Auto"]);
+    // the section types are rows: a name and its value
+    const tiles = within(p.getByRole("list", { name: "Cut about every" })).getAllByRole("button");
+    expect(tiles.map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Intro 16 beats", "Groove 8 beats", "Build 16 to 2 beats", "Drop 4 beats", "Mix 16 beats"]);
     // one quiet footer: cuts and about how often they come; the liveliness score is its tooltip and for screen readers, never a bare number on screen
     const foot = p.getByText(/^\d+ cuts? · about every \d+ beats/);
     expect(foot).toHaveAttribute("title", expect.stringMatching(/^Liveliness \d+ of 100: how much moves on screen\.$/));
@@ -162,7 +164,7 @@ describe("Cuts panel: whole set", () => {
     a.getEdit.mockResolvedValue(mkView({ ...base, plan: "club" }));
     renderScreen();
     const p = await panel();
-    const note = await p.findByText("· Works like Even: no roles yet");
+    const note = await p.findByText("Works like Even: no roles yet");
     expect(note.closest("p")).toHaveAttribute("title", "No camera has a role yet, so this works like Even. Set roles on Import.");
     expect(p.getByText(/No camera has a role yet/)).toHaveClass("sr-only");
     expect(p.getByRole("radiogroup", { name: "Shot plan" })).toHaveAttribute("aria-describedby", note.closest("p")!.id);
@@ -171,13 +173,13 @@ describe("Cuts panel: whole set", () => {
   it("a Section types row opens that kind; the Whole set crumb goes back", async () => {
     renderScreen();
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "All drops · every 4 beats" }));
+    fireEvent.click(p.getByRole("button", { name: "Drop 4 beats" }));
     expect(crumbNames(p)).toEqual(["Whole set", "All drops"]);
     expect(current(p)).toHaveTextContent("All drops");
     expect(p.getByText("1 drop · 2 cuts")).toHaveAttribute("title", "Changes here apply to every drop.");
     expect(p.queryByText("null")).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "Whole set" }));
-    expect(crumbNames(p)).toEqual(["Whole set"]);
+    expect(crumbNames(p)).toEqual([]);
   });
 
   it("a camera mix change asks first when a section has its own mix; Change them too clears it in one request", async () => {
@@ -198,7 +200,7 @@ describe("Cuts panel: whole set", () => {
 describe("Cuts panel: a kind", () => {
   const openDrops = async () => {
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: /^All drops/ }));
+    fireEvent.click(p.getByRole("button", { name: /^Drop / }));
     return p;
   };
 
@@ -274,7 +276,7 @@ describe("Cuts panel: a kind", () => {
     a.generateEdit.mockResolvedValue(mkView());
     renderScreen();
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: /^All builds/ }));
+    fireEvent.click(p.getByRole("button", { name: /^Build / }));
     expect(p.getByText("Speed up into the drop")).toBeInTheDocument();
     expect(radio(p, "Start", "16")).toBeChecked();
     expect(radio(p, "End", "2")).toBeChecked();
@@ -289,7 +291,7 @@ describe("Cuts panel: a kind", () => {
     renderScreen();
     const p = await openDrops();
     expect(p.getByText("Custom for all drops · Whole set: 4 beats")).toBeInTheDocument();
-    fireEvent.click(p.getAllByRole("button", { name: "↺ Reset" })[0]);
+    fireEvent.click(p.getAllByRole("button", { name: "Reset" })[0]);
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { kind_overrides: {} }));
   });
 
@@ -297,10 +299,10 @@ describe("Cuts panel: a kind", () => {
     a.getEdit.mockResolvedValue(mkView({ ...base, kind_overrides: { drop: { rate: 8 } } }));
     renderScreen();
     const p = await panel();
-    const list = within(p.getByRole("list", { name: "Cut about every (beats)" }));
-    expect(list.getByRole("button", { name: "All drops · every 8 beats · custom" })).toHaveTextContent("Drop8");
-    expect(list.getAllByRole("button", { name: /^Reset .* to Auto$/ })).toHaveLength(1);
-    fireEvent.click(list.getByRole("button", { name: "Reset Drop to Auto" }));
+    const list = within(p.getByRole("list", { name: "Cut about every" }));
+    expect(list.getByRole("button", { name: "Drop Changed 8 beats" })).toBeInTheDocument();
+    expect(list.getAllByRole("button", { name: /^Reset / })).toHaveLength(1);
+    fireEvent.click(list.getByRole("button", { name: "Reset Drop" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { kind_overrides: {} }));
   });
 });
@@ -315,7 +317,7 @@ describe("Cuts panel: a song and a section", () => {
     fireEvent.click(within(screen.getByTestId("songs-row")).getByRole("button", { name: /^Song 1,/ }));
     const p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set", "Song 1"]);
-    expect(p.getByRole("heading", { name: /^Song 1 · 4 sections · \d+ cuts$/ })).toBeInTheDocument();
+    expect(p.getByText(/^4 sections · \d+ cuts$/)).toBeInTheDocument();
     expect(radio(p, "Cut every", "Auto")).toBeChecked();
     fireEvent.click(radio(p, "Cut every", "16"));
     expect(p.getByText("All drops has its own setting (every 2 beats), which wins over a song's setting.")).toBeInTheDocument();
@@ -340,7 +342,7 @@ describe("Cuts panel: a song and a section", () => {
     fireEvent.click(radio(p, "Cut every", "8"));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 505, rate: 8 }] }));
     expect(await p.findByText("Custom for Drop 1 · Whole set: 4 beats")).toBeInTheDocument();
-    fireEvent.click(p.getAllByRole("button", { name: "↺ Reset" })[0]);
+    fireEvent.click(p.getAllByRole("button", { name: "Reset" })[0]);
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenLastCalledWith("p1", { part_overrides: [] }));
     // the part's own Cut every is the panel's now; the song map panel keeps Add as clip
     const side = within(screen.getByRole("region", { name: "Song map details" }));
@@ -365,7 +367,7 @@ describe("Cuts panel: a range", () => {
     renderScreen();
     await press(160, { to: 260 }); // the build to the second drop cut
     const p = await panel();
-    expect(p.getByRole("heading", { name: "Applies to 2 sections" })).toBeInTheDocument();
+    expect(p.getByText("Applies to 2 sections")).toBeInTheDocument();
     fireEvent.click(radio(p, "Cut every", "8"));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledTimes(1));
     expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 355, rate: 8 }, { t: 505, rate: 8 }] });
@@ -380,18 +382,18 @@ describe("Cuts panel: one cut", () => {
     await press(230); // 460 s: the drop's first cut
     const p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set", "All drops", "Drop 1 · Song 1", "Cut 3"]);
-    expect(p.getByRole("heading", { name: "Cut 3" })).toBeInTheDocument();
-    expect(p.getByText("0:06:50.000 – 0:08:20.000")).toBeInTheDocument();
+    expect(current(p)).toHaveTextContent("Cut 3");
+    expect(p.getByText("6:50.0 – 8:20.0")).toBeInTheDocument();
     // one short fact line; the full one (seconds, liveliness, why) is its tooltip and screen-reader text
     expect(p.getByText("180 beats · on the drop")).toBeInTheDocument();
     expect(p.getByText(/^180 beats · 90\.00 s · Liveliness \d+ · Why here: On the drop$/)).toHaveClass("sr-only");
     expect(radio(p, "Cut length in beats", "180")).toHaveAttribute("aria-checked", "true");
-    expect(p.getByRole("button", { name: "Cam 1 Wide" })).toHaveAttribute("aria-pressed", "true");
-    expect(p.getByRole("button", { name: "Cam 2 DJ face" })).toHaveAttribute("aria-pressed", "false");
+    expect(p.getByRole("button", { name: /^Cam 1/ })).toHaveAttribute("aria-pressed", "true");
+    expect(p.getByRole("button", { name: /^Cam 2/ })).toHaveAttribute("aria-pressed", "false");
     expect(p.getByText("Choosing a camera locks the cut.")).toBeInTheDocument();
     expect(p.getByRole("button", { name: "Lock" })).toHaveAttribute("aria-pressed", "false");
-    expect(p.getByTestId("shot-effects").parentElement).toHaveTextContent(/^Motion · /);
-    expect(p.getByRole("button", { name: "Split at playhead" })).toHaveClass("ghost");
+    expect(p.getByTestId("shot-effects").closest(".ui-row")).toHaveTextContent(/^Motion/);
+    expect(p.getByRole("button", { name: "Split at playhead" })).not.toHaveClass("primary");
     fireEvent.click(p.getByRole("button", { name: "Drop 1 · Song 1" }));
     expect(current(p)).toHaveTextContent("Drop 1 · Song 1");
   });
@@ -457,7 +459,7 @@ describe("Cuts panel: one cut", () => {
     renderScreen();
     await press(230);
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "Cam 2 DJ face" }));
+    fireEvent.click(p.getByRole("button", { name: /^Cam 2/ }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 410, camera_id: "c2" }]));
     key("KeyL", { key: "L", shiftKey: true });
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "lock", start: 410, end: 500 }]));
@@ -500,7 +502,7 @@ describe("Cuts panel: one cut", () => {
     renderScreen();
     const p = await panel();
     expect(p.getByText("1 locked cut stays.")).toBeInTheDocument();
-    fireEvent.click(p.getByRole("button", { name: "All drops · every 4 beats" }));
+    fireEvent.click(p.getByRole("button", { name: "Drop 4 beats" }));
     expect(p.getByText("1 locked cut stays.")).toBeInTheDocument();
     fireEvent.click(p.getByRole("button", { name: "Re-cut all drops" }));
     await waitFor(() => expect(live()).toHaveTextContent("Re-cut 1 cut. 1 locked cut kept."));
@@ -532,13 +534,13 @@ describe("Cuts panel: review fixes", () => {
     const tracks = screen.getByTestId("tracks");
     fireEvent.pointerDown(tracks, { clientX: 700, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 700, pointerId: 1 });
-    expect(crumbNames(p)).toEqual(["Whole set"]);
+    expect(crumbNames(p)).toEqual([]);
     expect((await shotButtons()).some((b) => /selected\.$/.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
     // a Section types row, then empty timeline: back to the whole set too
-    fireEvent.click(p.getByRole("button", { name: /^All drops/ }));
+    fireEvent.click(p.getByRole("button", { name: /^Drop / }));
     fireEvent.pointerDown(tracks, { clientX: 700, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 700, pointerId: 1 });
-    expect(crumbNames(p)).toEqual(["Whole set"]);
+    expect(crumbNames(p)).toEqual([]);
     // a drag is a scrub, not a click: the level stays
     await press(230);
     fireEvent.pointerDown(tracks, { clientX: 700, pointerId: 1 });
@@ -555,7 +557,7 @@ describe("Cuts panel: review fixes", () => {
     a.getEdit.mockResolvedValue(mkView({ ...base, energy: 2 }));
     const { unmount } = renderScreen();
     let p = await panel();
-    fireEvent.click(p.getByRole("button", { name: /^All drops/ }));
+    fireEvent.click(p.getByRole("button", { name: /^Drop / }));
     expect(radio(p, "Cut every", "32")).toBeDisabled();
     expect(radio(p, "Cut every", "16")).toBeEnabled();
     expect(p.getByText("Faster energy tops out at every 16 beats. Set Energy to Normal for 32.")).toBeInTheDocument();
@@ -563,7 +565,7 @@ describe("Cuts panel: review fixes", () => {
     a.getEdit.mockResolvedValue(mkView({ ...base, energy: 0.5 }));
     renderScreen();
     p = await panel();
-    fireEvent.click(p.getByRole("button", { name: /^All builds/ }));
+    fireEvent.click(p.getByRole("button", { name: /^Build / }));
     expect(radio(p, "End", "2")).toBeDisabled();
     expect(radio(p, "Start", "2")).toBeDisabled();
     expect(p.getAllByText("Calmer energy starts at every 4 beats. Set Energy to Normal for 2.").length).toBe(2);
@@ -594,7 +596,7 @@ describe("Cuts panel: review fixes", () => {
     fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset camera mix" }));
     expect(await p.findByText("Drop 1 · Song 1 has its own setting (80 / 20).")).toBeInTheDocument();
-    expect(current(p)).toHaveTextContent("Whole set");
+    expect(crumbNames(p)).toEqual([]);
     expect(a.patchEditSettings).not.toHaveBeenCalled();
     fireEvent.click(p.getByRole("button", { name: "Change it too" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: {}, kind_overrides: {}, song_overrides: [], part_overrides: [] }));
@@ -620,7 +622,7 @@ describe("Cuts panel: review fixes", () => {
     a.patchShots.mockResolvedValue(mkView());
     renderScreen();
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: /^All grooves/ }));
+    fireEvent.click(p.getByRole("button", { name: /^Groove / }));
     fireEvent.click(p.getByRole("button", { name: "Re-cut all grooves" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(2));
     expect(await p.findByText("Couldn't generate the edit.")).toBeInTheDocument();
@@ -639,7 +641,7 @@ describe("Cuts panel: review fixes", () => {
     fireEvent.click(p.getByRole("button", { name: "Lock" }));
     expect(await p.findByText("Locked")).toBeInTheDocument();
     expect(p.queryByText("Locked: set by hand")).toBeNull();
-    fireEvent.click(p.getByRole("button", { name: "Cam 2 DJ face" }));
+    fireEvent.click(p.getByRole("button", { name: /^Cam 2/ }));
     expect(await p.findByText("Locked: set by hand")).toBeInTheDocument();
   });
 });

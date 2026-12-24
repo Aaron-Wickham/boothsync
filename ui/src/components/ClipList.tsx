@@ -7,10 +7,15 @@ import { api } from "../api/client";
 import type { AnalysisData, Clip } from "../api/types";
 import { clipLabel, hms, NAME_TOO_LONG, renameFailure } from "../lib/clipBank";
 import { cleanClipName, CLIP_NAME_MAX } from "../lib/clips";
-import { clipLengthLine, clipRowState } from "../lib/clipsStep";
+import { clipRowState, clipTime } from "../lib/clipsStep";
 import type { ClipUi } from "../lib/useClipBank";
 import type { ClipsHook } from "../lib/useClips";
-import { Icon } from "../ui/Icon";
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
+import { Notice } from "../ui/Notice";
+import { StatusDot } from "../ui/StatusDot";
+import { Tile } from "../ui/Tile";
+import { Note } from "./Note";
 import { useToast } from "../ui/Toast";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 
@@ -72,12 +77,12 @@ export function RenameField({ clip, autoName, hook, say = () => {}, onDone }: { 
     if (clean.name === null ? clip.auto_name : clean.name === clip.name) return onDone(false);
     const ok = await hook.rename(clip.id, clean.name);
     const out = hook.lastOutcome();
-    if (!ok) return setErr(renameFailure(out.error) === NAME_TOO_LONG ? NAME_TOO_LONG : "Not saved. Press ↵ to try again.");
+    if (!ok) return setErr(renameFailure(out.error) === NAME_TOO_LONG ? NAME_TOO_LONG : "Not saved. Press Return to try again.");
     say(`Renamed clip to ${out.clips.find((c) => c.id === clip.id)?.name ?? value.trim()}.`);
     onDone(true);
   };
   return (
-    <div className="stack-tight clip-rename">
+    <div className="group clip-rename">
       <textarea
         ref={input}
         className="input name-input"
@@ -114,7 +119,7 @@ export function RenameField({ clip, autoName, hook, say = () => {}, onDone }: { 
           {err}
         </p>
       ) : (
-        <p id={`${id}-h`} className="muted hint">
+        <p id={`${id}-h`} className="t-caption">
           {blankHelp(clip, autoName)}
         </p>
       )}
@@ -239,23 +244,20 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
 
   if (hook.status === "loading")
     return (
-      <div className="stack-tight" aria-busy="true" data-testid="clips-loading">
+      <div className="group" aria-busy="true" data-testid="clips-loading">
         <span className="skeleton clip-skeleton" />
         <span className="skeleton clip-skeleton" />
       </div>
     );
   if (hook.status === "failed")
     return (
-      <div className="notice error">
-        <p className="grow">Couldn't load clips.</p>
-        <button type="button" className="btn" onClick={() => void hook.refetch()}>
-          Try again
-        </button>
-      </div>
+      <Notice tone="error" action={{ label: "Try again", onClick: () => void hook.refetch() }}>
+        Couldn't load clips.
+      </Notice>
     );
   if (!rows.length)
     return (
-      <p ref={empty} tabIndex={-1} className="muted clip-empty">
+      <p ref={empty} tabIndex={-1} className="t-label">
         No clips yet
       </p>
     );
@@ -272,57 +274,52 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
           { label: "Delete", edit: true, danger: true, run: () => void del(c) },
         ];
         return (
-          <div key={c.id} role="listitem" aria-label={c.name} className={`clip-row clip-tile${cur ? " current" : ""}`} data-clip-id={c.id} aria-current={cur ? "true" : undefined}>
-            <div className="clip-line">
-              <ClipThumb projectId={projectId} clip={c} color={thumbColor(c)} />
-              {renaming === c.id ? (
-                <RenameField
-                  clip={c}
-                  autoName={autoName(c)}
-                  hook={hook}
-                  say={say}
-                  onDone={() => {
-                    setRenaming(null);
-                    setTimeout(() => focusRow(c.id));
-                  }}
-                />
-              ) : (
-                // the whole tile opens the clip (↵ too); its name is renamed with the pencil beside it (or R), never by a
-                // double-click the first click of which already opened the clip
-                <button type="button" className="clip-main" aria-label={`Open ${clipLabel(c, data)}${c.id === best ? ", best clip" : ""}, ${state.text}`} onClick={() => onOpen(c)}>
-                  <span className="clip-cap">
-                    {c.id === best && <span className="clip-best" title="The biggest drop and build in this set">Best</span>}
+          <div key={c.id} role="listitem" aria-label={c.name} className={`clip-row${cur ? " current" : ""}`} data-clip-id={c.id} aria-current={cur ? "true" : undefined}>
+            {renaming === c.id ? (
+              <RenameField
+                clip={c}
+                autoName={autoName(c)}
+                hook={hook}
+                say={say}
+                onDone={() => {
+                  setRenaming(null);
+                  setTimeout(() => focusRow(c.id));
+                }}
+              />
+            ) : (
+              // the whole tile opens the clip (↵ too); its other verbs, Rename among them, are in its menu
+              <Tile
+                className="clip-main"
+                shape="tall"
+                label={`Open ${clipLabel(c, data)}${c.id === best ? ", best clip" : ""}, ${state.text}`}
+                picture={<ClipThumb projectId={projectId} clip={c} color={thumbColor(c)} />}
+                badge={c.id === best ? <Badge tone="quiet">Best</Badge> : undefined}
+                name={
+                  <>
                     <span className="clip-name clamp" title={c.name}>{tileName(c.name).song}</span>
                     {tileName(c.name).part && <span className="clip-part">{tileName(c.name).part}</span>}
-                    <span className="clip-facts muted mono-times">
-                      {clipLengthLine(c)}
-                      <span className={`clip-dot ${state.tone}`} title={state.text} />
-                    </span>
-                  </span>
-                </button>
-              )}
-              {renaming !== c.id && (
-                <button type="button" className="btn ghost icon-btn clip-rename-btn" aria-label={`Rename ${c.name}`} title="Rename (R)" disabled={!!blocked} onClick={() => startRename(c)}>
-                  <Icon name="rename" size={14} />
-                </button>
-              )}
-              <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label={`Actions for ${c.name}`} />
-            </div>
-            {c.drop_missing && (
-              <p className="reason info">
-                <span className="wi info" aria-hidden="true">
-                  ⓘ
-                </span>
-                <span className="sr-only">Note: </span>
-                <span>Its drop is gone from the song map.</span>
+                  </>
+                }
+                caption={clipTime(c)}
+                onClick={() => onOpen(c)}
+                tools={<PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label={`Actions for ${c.name}`} />}
+              />
+            )}
+            {state.tone !== "muted" && (
+              <p className="t-caption clip-state">
+                <StatusDot kind={state.tone === "ok" ? "ok" : "review"} />
+                {state.text}
               </p>
+            )}
+            {c.drop_missing && (
+              <Note>Its drop is gone from the song map.</Note>
             )}
             {delFail === c.id && (
               <p className="save-state danger-text" role="alert">
                 Not deleted.{" "}
-                <button type="button" className="btn ghost inline-btn danger-text" onClick={() => void del(c)}>
+                <Button variant="danger" size="sm" onClick={() => void del(c)}>
                   Try again
-                </button>
+                </Button>
               </p>
             )}
           </div>

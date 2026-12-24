@@ -103,7 +103,7 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
         </div>
       )}
       {holding && <span className="vw-chip vw-holding" role="status">{NOBODY_TEXT}</span>}
-      {dragging && <span className="vw-chip vw-tip">{`⇠ drag ⇢ ${view.dragTip}`}</span>}
+      {dragging && <span className="vw-chip vw-tip">{`Drag ${view.dragTip}`}</span>}
       <span className="vw-chip vw-premiere mono">{PREMIERE_CHIP}</span>
     </div>
   );

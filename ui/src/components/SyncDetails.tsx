@@ -1,5 +1,6 @@
 import type { Project, SyncReason } from "../api/types";
 import { reasonText } from "../lib/reasons";
+import { StatusDot } from "../ui/StatusDot";
 
 interface Props {
   project: Project;
@@ -19,11 +20,14 @@ export default function SyncDetails({ project, reasons, checked, decided, rows }
   const get = (k: string) => rows.find(([key]) => key === k)?.[1];
   const drift = get("Drift");
   const spots = get("Spots checked");
+  // two facts at most; every number is in the tooltip
   const line = [
+    checked ? "Checked by you" : null,
     drift && (drift.startsWith("About") ? `Drift ${drift.replace(/^About/, "about").replace(/ over the whole recording$/, "")}` : "No drift"),
     spots && `${spots} spots agree`,
-    checked ? "checked by you" : null,
-  ].filter(Boolean) as string[];
+  ]
+    .filter((x): x is string => !!x)
+    .slice(0, 2);
   const warns = reasons.filter((r) => r.level === "warn" && !checked && !decided);
   const notes = reasons.filter((r) => !warns.includes(r));
   const tip = [...rows.map(([k, v]) => `${k}: ${v}`), ...notes.map((r) => reasonText(r, project))].join("\n");
@@ -35,9 +39,7 @@ export default function SyncDetails({ project, reasons, checked, decided, rows }
             const text = reasonText(r, project);
             return (
               <li key={`${r.code}:${i}`} className="reason warn">
-                <span className="wi warn" aria-hidden="true">
-                  ▲
-                </span>
+                <StatusDot kind="review" />
                 <span className="sr-only">Warning: </span>
                 <span className="reason-short">{text}</span>
                 {r.detail && (
@@ -52,7 +54,7 @@ export default function SyncDetails({ project, reasons, checked, decided, rows }
         </ul>
       )}
       {(line.length > 0 || rows.length > 0) && (
-        <p className="muted sync-foot" title={tip}>
+        <p className="t-caption sync-foot" title={tip}>
           {line.length ? line.join(" · ") : rows[0] ? `${rows[0][0]}: ${rows[0][1]}` : null}
         </p>
       )}

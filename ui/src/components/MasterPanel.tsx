@@ -7,6 +7,9 @@ import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { MenuButton } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
+import { Icon } from "../ui/Icon";
+import { Notice } from "../ui/Notice";
+import { Row } from "../ui/Row";
 import { formatDuration } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
 import PathInput from "./PathInput";
@@ -252,11 +255,9 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
   const name = master ? master.path.slice(master.path.lastIndexOf("/") + 1) : "";
 
   const shortRes = (w: number, h: number) => (w === 3840 && h === 2160 ? "4K" : w === 1920 && h === 1080 ? "1080p" : w === 5312 && h === 2988 ? "5.3K" : resLabel(w, h));
-  const formatSummary = `${shortRes(width, height)}${fps ? ` · ${fpsLabel(fps)}` : ""}`;
   const formatEditor = (
     <div className="master-format" role="group" aria-label="Project format">
-      <div className="master-format-row">
-        <span className="muted">Resolution</span>
+      <Row aligned label="Resolution">
         <Segmented
           label="Resolution"
           size="sm"
@@ -268,9 +269,8 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
             void saveFormat({ width: w, height: h });
           }}
         />
-      </div>
-      <div className="master-format-row">
-        <span className="muted">Frame rate</span>
+      </Row>
+      <Row aligned label="Frame rate">
         <Segmented
           label="Frame rate"
           size="sm"
@@ -279,7 +279,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
           options={fpsOptions.map((f) => ({ value: fpsLabel(f), label: fpsLabel(f), title: commonFps && fpsLabel(f) === fpsLabel(commonFps) ? "Most of your cameras" : undefined }))}
           onChange={(v) => void saveFormat({ fps: fpsOptions.find((f) => fpsLabel(f) === v)! })}
         />
-      </div>
+      </Row>
     </div>
   );
 
@@ -287,22 +287,17 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
     <section ref={cardRef} className={`panel import-master${master ? " slim" : " panel-body stack"}`} aria-labelledby={titleId}>
       {master ? (
         <div className="master-line">
-          <span className="master-icon" aria-hidden="true">
-            ∿
-          </span>
+          <Icon name="music" className="master-icon" />
           <h2 id={titleId} className="sr-only">
             Master audio
           </h2>
           <span className="strong master-name" title={[master.path, kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null].filter(Boolean).join(" · ")}>
             {name}
           </span>
-          <span className="mono muted">{formatDuration(master.duration_s)}</span>
+          <span className="t-data muted">{formatDuration(master.duration_s)}</span>
           {project.master_offline && <span className="badge offline">Offline</span>}
           {(picking || applying) && <span className="muted">{picking ? "Waiting for Finder…" : "Setting master…"}</span>}
           <span className="grow" />
-          <button type="button" className="btn ghost sm master-format-btn" aria-expanded={fmtOpen} onClick={() => setFmtOpen((o) => !o)} title="Project format">
-            {formatSummary}
-          </button>
           <MenuButton
             label="Master audio actions"
             trigger="⋯"
@@ -311,7 +306,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
             items={[
               { label: "Replace…", disabled: !idle, onSelect: () => void choose() },
               { label: "Paste a path…", onSelect: () => setPathOpen(true) },
-              { label: "Project format…", onSelect: () => setFmtOpen(true) },
+              { label: fmtOpen ? "Hide project format" : "Project format…", onSelect: () => setFmtOpen((o) => !o) },
             ]}
           />
         </div>
@@ -330,12 +325,9 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
         <div className={master ? "panel-body stack master-extra" : "stack"}>
           {picking && <p className="hint">The Finder picker may be behind this window.</p>}
           {syncError && (
-            <div className="notice error" role="alert">
-              <span className="grow">{syncError}</span>
-              <button type="button" className="btn" disabled={readOnly || applying} onClick={() => void retrySync()}>
-                Try again
-              </button>
-            </div>
+            <Notice tone="error" role="alert" action={{ label: "Try again", disabled: readOnly || applying, onClick: () => void retrySync() }}>
+              {syncError}
+            </Notice>
           )}
           {pickError && (
             <p className="field-error" role="alert">

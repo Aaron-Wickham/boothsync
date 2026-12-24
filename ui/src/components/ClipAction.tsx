@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { existingClip, specKey, TOO_SHORT, tooShort, type ClipSpec } from "../lib/clipBank";
 import type { ClipUi } from "../lib/useClipBank";
+import { Button } from "../ui/Button";
 import type { MenuItem } from "./SongMapActions";
 
 // ---- Add as clip ---------------------------------------------------------------------------------------
@@ -15,13 +16,9 @@ export function ClipAction({ spec, ui }: { spec: ClipSpec; ui: ClipUi }) {
   const have = savedClip(spec, ui);
   if (have)
     return (
-      <div className="stack-tight clip-action">
-        <p className="muted">{`In clips as ${have.name}.`}</p>
-        <div className="row">
-          <button type="button" className="btn ghost" onClick={() => ui.show(have.id)}>
-            Show in Clips
-          </button>
-        </div>
+      <div className="group clip-action">
+        <p className="t-caption">{`In clips as ${have.name}.`}</p>
+        <Button onClick={() => ui.show(have.id)}>Show in Clips</Button>
       </div>
     );
   const short = tooShort(spec, ui.data?.grid ?? null);
@@ -29,23 +26,21 @@ export function ClipAction({ spec, ui }: { spec: ClipSpec; ui: ClipUi }) {
   const busy = ui.adding === key;
   const failed = ui.failed?.key === key ? ui.failed.text : null;
   return (
-    <div className="stack-tight clip-action">
-      <div className="row">
-        <button type="button" className="btn" disabled={busy || !!reason} aria-describedby={reason ? uid : failed ? `${uid}-f` : undefined} onClick={() => ui.add(spec)}>
+    <div className="group clip-action">
+        <Button disabled={busy || !!reason} aria-describedby={reason ? uid : failed ? `${uid}-f` : undefined} onClick={() => ui.add(spec)}>
           {busy ? "Adding…" : "Add as clip"}
-        </button>
-      </div>
+        </Button>
       {reason && (
-        <p id={uid} className="muted disabled-reason">
+        <p id={uid} className="t-caption disabled-reason">
           {reason}
         </p>
       )}
       {failed && (
         <p id={`${uid}-f`} className="save-state danger-text" role="alert">
           {failed}{" "}
-          <button type="button" className="btn ghost inline-btn danger-text" onClick={() => ui.add(spec)}>
+          <Button variant="danger" size="sm" onClick={() => ui.add(spec)}>
             Try again
-          </button>
+          </Button>
         </p>
       )}
     </div>

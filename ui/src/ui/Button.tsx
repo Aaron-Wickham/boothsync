@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "ghost" | "danger";
@@ -6,6 +6,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** Disables the button and shows `busyLabel` in place of the children. */
   busy?: boolean;
   busyLabel?: string;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 const cls = (...p: (string | false | undefined)[]) => p.filter(Boolean).join(" ");
@@ -23,6 +24,7 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   /** The accessible name, and the tooltip unless `title` says more (a shortcut). The child is one 16 px `Icon`. */
   label: string;
   variant?: "ghost" | "secondary";
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /** A 28px circle with an icon and no words. */

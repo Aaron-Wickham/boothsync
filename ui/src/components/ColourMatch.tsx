@@ -11,10 +11,13 @@ import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { camerasWithFootage } from "../lib/timeline";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { Row } from "../ui/Row";
+import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import CamChip from "./CamChip";
 import { CameraTiles } from "./CameraTiles";
+import { Note } from "./Note";
 
 const HELP = "Every camera arrives in Premiere with the same white balance and brightness, as a Lumetri Color you can change or switch off. Your own grade goes on top.";
 
@@ -40,74 +43,62 @@ export function ColourMatchSection({ project: full, view, onChange }: Props) {
   const lines = new Map(c.cameras.map((x) => [x.camera_id, x.line]));
 
   return (
-    <div className="export-section export-colour stack-tight">
-      {/* the switch is the section's title: its label reads as the heading */}
-      <div className="row colour-head">
-        <span className="grow">
-          <Switch
-            label="Match colour"
-            ariaLabel="Match camera colour"
-            title={project.cameras.length < 2 ? "Needs two cameras or more." : HELP}
-            checked={c.on}
-            disabled={busy || project.cameras.length < 2}
-            onChange={() => void change({ on: !c.on })}
-            describedBy={`${id}-h`}
-          />
-        </span>
-        {c.on && !(busy && c.cameras.length === 0) && (
-          <Button size="sm" aria-label="Compare cameras" onClick={() => setComparing(true)}>
+    <Section
+      title="Match colour"
+      tip={HELP}
+      action={
+        c.on && !(busy && c.cameras.length === 0) ? (
+          <Button variant="ghost" size="sm" aria-label="Compare cameras" onClick={() => setComparing(true)}>
             Compare
           </Button>
-        )}
-      </div>
-      <p className={project.cameras.length < 2 ? "muted disabled-reason" : "sr-only"} id={`${id}-h`}>
+        ) : undefined
+      }
+    >
+      <Switch
+        label="Same look on every camera"
+        ariaLabel="Match camera colour"
+        title={project.cameras.length < 2 ? "Needs two cameras or more." : HELP}
+        checked={c.on}
+        disabled={busy || project.cameras.length < 2}
+        onChange={() => void change({ on: !c.on })}
+        describedBy={`${id}-h`}
+      />
+      <p className={project.cameras.length < 2 ? "t-caption disabled-reason" : "sr-only"} id={`${id}-h`}>
         {project.cameras.length < 2 ? "Needs two cameras or more." : HELP}
       </p>
-      {!c.on && !busy && c.suggest && project.cameras.length >= 2 && (
-        <div className="row colour-suggest">
-          <p className="muted grow">Cameras look different.</p>
-          <Button size="sm" onClick={() => void change({ on: true })}>
-            Match colour
-          </Button>
-        </div>
+      {!c.on && !busy && c.suggest && project.cameras.length >= 2 && <Note>Your cameras look different.</Note>}
+      {busy && c.cameras.length === 0 && (
+        <p className="t-caption" role="status">
+          Measuring each camera…
+        </p>
       )}
-      {(c.on || busy) && (
+      {(c.on || busy) && !(busy && c.cameras.length === 0) && (
         <>
-          {busy && c.cameras.length === 0 ? (
-            <p className="muted" role="status">
-              Measuring each camera…
-            </p>
-          ) : (
-            <>
-              <div className="stack-tight">
-                <span className="muted term">Match to</span>
-                <CameraTiles
-                  label="Reference camera"
-                  projectId={project.id}
-                  cameras={full.cameras}
-                  options={project.cameras.map((cam) => ({ id: cam.id }))}
-                  value={c.reference_id}
-                  onChange={(v) => {
-                    if (v && v !== c.reference_id) void change({ reference_id: v });
-                  }}
-                  disabled={busy}
-                />
-              </div>
-              <ul className="colour-cams plain" aria-label="Each camera">
-                {project.cameras.map((cam) => (
-                  <li key={cam.id} className="row colour-cam">
-                    {chip(cam.id)}
-                    <span className="colour-cam-name">{cam.label}</span>
-                    <span className="muted grow">{lines.get(cam.id) ?? "…"}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          <p className="t-label">Match to</p>
+          <CameraTiles
+            label="Reference camera"
+            projectId={project.id}
+            cameras={full.cameras}
+            options={project.cameras.map((cam) => ({ id: cam.id }))}
+            value={c.reference_id}
+            onChange={(v) => {
+              if (v && v !== c.reference_id) void change({ reference_id: v });
+            }}
+            disabled={busy}
+          />
+          <ul className="colour-cams plain" aria-label="Each camera">
+            {project.cameras.map((cam) => (
+              <li key={cam.id}>
+                <Row label={cam.label} lead={chip(cam.id)}>
+                  {lines.get(cam.id) ?? "…"}
+                </Row>
+              </li>
+            ))}
+          </ul>
         </>
       )}
       {comparing && <CompareCameras project={full} onClose={() => setComparing(false)} />}
-    </div>
+    </Section>
   );
 }
 

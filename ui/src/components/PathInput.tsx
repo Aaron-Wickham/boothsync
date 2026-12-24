@@ -16,7 +16,7 @@ interface Props {
   onSubmit: (path: string) => Promise<void | "keep">;
 }
 
-/** A mono paste-a-path field with an Add button. Enter submits. */
+/** A paste-a-path field with an Add button. Enter submits. */
 export default function PathInput({ label, placeholder, disabled, autoFocus, onCancel, onSubmit }: Props) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,7 +51,7 @@ export default function PathInput({ label, placeholder, disabled, autoFocus, onC
       <div className="row">
         <input
           id={inputId}
-          className="input mono grow"
+          className="input grow"
           aria-describedby={error ? errId : undefined}
           aria-invalid={error ? true : undefined}
           placeholder={placeholder}

@@ -2,6 +2,7 @@ import type { SyncWindow } from "../api/types";
 import { jumpPoint, ZOOMS, type Zoom } from "../lib/syncReview";
 import type { WaveMode } from "../lib/waveMode";
 import { Segmented, type RadioOption } from "../ui/Segmented";
+import { Icon } from "../ui/Icon";
 import CheckPointStrip, { TimeBar } from "./CheckPointStrip";
 
 export const ZOOM_LABEL: Record<Zoom, string> = { 4: "4 s", 1: "1 s", 0.25: "¼ s" };
@@ -40,11 +41,11 @@ export default function SyncFineTune(p: Props) {
     <div className="stack fine-tune">
       <div title={windows.length ? "On the line: agrees · above or below: doesn't · faded: you've listened" : undefined}>
         <div className="row sub-row">
-          <h3 className="sub-head grow">Spots</h3>
+          <h4 className="t-label grow">Spots</h4>
           {windows.length > 0 && (
             <span className="row jump">
               {(["first", "middle", "last"] as const).map((w, i) => (
-                <button key={w} type="button" className="btn ghost" title={w === "first" ? "⇧[" : w === "last" ? "⇧]" : undefined} onClick={() => p.onSelectPoint(jumpPoint(windows, w))}>
+                <button key={w} type="button" className="btn ghost sm" title={w === "first" ? "⇧[" : w === "last" ? "⇧]" : undefined} onClick={() => p.onSelectPoint(jumpPoint(windows, w))}>
                   {["Start", "Middle", "End"][i]}
                 </button>
               ))}
@@ -61,7 +62,7 @@ export default function SyncFineTune(p: Props) {
         <Segmented<WaveMode> label="Show" dataSpace="audition" options={MODE_OPTIONS} value={p.mode} onChange={p.onMode} />
         <Segmented<Zoom> label="Span" dataSpace="audition" options={ZOOM_OPTIONS} value={p.zoom} onChange={p.onZoom} />
         <button type="button" className="btn ghost" data-space="audition" aria-pressed={p.loop} onClick={p.onLoop}>
-          <span aria-hidden="true">⟲</span> Loop
+          <Icon name="loop" /> Loop
         </button>
       </div>
     </div>

@@ -7,6 +7,7 @@ const SCREENS: Record<string, string> = { import: "Import", sync: "Sync", ...STE
 
 export function screenName(pathname: string): string {
   if (pathname === "/") return "Projects";
+  if (pathname === "/settings") return "Settings";
   return SCREENS[pathname.split("/")[3] ?? ""] ?? "BoothSync";
 }
 

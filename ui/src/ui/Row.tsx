@@ -3,6 +3,8 @@ import { Icon } from "./Icon";
 
 interface RowBase {
   label: string;
+  /** Before the label: a camera's number, a small picture. */
+  lead?: ReactNode;
   /** The label takes the panel's one label column (--label-w), so controls under each other start on one line. */
   aligned?: boolean;
   /** Something here was changed from its default. */
@@ -28,7 +30,7 @@ interface ButtonRow extends RowBase {
 
 /** One line of a panel: a label at the left, its value or control at the right. At least 32px tall. */
 export function Row(props: PlainRow | ButtonRow) {
-  const { label, aligned, dot, children, className } = props;
+  const { label, lead, aligned, dot, children, className } = props;
   const cls = ["ui-row", aligned && "aligned", props.onClick && "opens", className].filter(Boolean).join(" ");
   const changed = dot && (
     <span className="ui-row-dot">
@@ -41,6 +43,7 @@ export function Row(props: PlainRow | ButtonRow) {
     return (
       <div className={cls} data-current={current || undefined} data-disabled={disabled || undefined}>
         <button type="button" className="ui-row-hit" onClick={onClick} disabled={disabled} aria-current={current || undefined}>
+          {lead}
           <span className="ui-row-label">{label}</span> {changed} {value}
         </button>
         {action && <span className="ui-row-action">{action}</span>}
@@ -52,6 +55,7 @@ export function Row(props: PlainRow | ButtonRow) {
   }
   return (
     <div className={cls}>
+      {lead}
       {props.htmlFor ? (
         <label className="ui-row-label t-label" htmlFor={props.htmlFor}>
           {label}

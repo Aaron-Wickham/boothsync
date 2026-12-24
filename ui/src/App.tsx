@@ -1,4 +1,3 @@
-import SettingsScreen from "./screens/SettingsScreen";
 import { lazy, Suspense } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { EngineProvider } from "./lib/engine";
@@ -7,7 +6,7 @@ import ImportScreen from "./screens/ImportScreen";
 import ProjectsHome from "./screens/ProjectsHome";
 import SyncReview from "./screens/SyncReview";
 import TimelineScreen from "./screens/TimelineScreen";
-import HomeShell from "./shell/HomeShell";
+import HomeShell, { SettingsPage } from "./shell/HomeShell";
 import ProjectShell from "./shell/ProjectShell";
 import { ToastProvider } from "./ui/Toast";
 
@@ -46,7 +45,7 @@ export default function App() {
           {DesignShowcase && (
             <Route path="/_design" element={<Suspense fallback={null}><DesignShowcase /></Suspense>} />
           )}
-          <Route path="/settings" element={<SettingsScreen />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route element={<HomeShell />}>
             <Route path="/" element={<ProjectsHome />} />
             <Route path="*" element={<NotFound />} />

@@ -80,9 +80,9 @@ const loaded = async () => {
   await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
 };
 
-/** View › Suggested drops and Beat warnings are off by default (Phase 4a): turn both on. */
+/** View › Possible drops and Beat warnings are off by default (Phase 4a): turn both on. */
 const showMarks = () => {
-  toggleView(/^Suggested drops/);
+  toggleView(/^Possible drops/);
   toggleView("Beat warnings");
 };
 
@@ -96,12 +96,12 @@ describe("Song map: layout and drawing", () => {
     expect(within(strip()).getByRole("button", { name: "Song boundary between Song 1 and Song 2, bar 496." })).toBeInTheDocument();
   });
 
-  it("puts the head beside the strip: title, and what is left to check in place of the drop count", async () => {
+  it("puts the heads beside the strip: Songs, Sections, and a count of what is left to check", async () => {
     renderScreen();
     await loaded();
-    expect(head()).toHaveTextContent("Song map");
-    expect(head()).toHaveTextContent("3 to check");
-    expect(head()).not.toHaveTextContent("3 drops");
+    expect(head()).toHaveTextContent("Songs2");
+    expect(head()).toHaveTextContent("Sections");
+    expect(within(head()).getByRole("button", { name: "3 to check" })).toHaveTextContent(/^3$/);
   });
 
   it("with nothing left to check the head shows the drop count", async () => {
@@ -115,7 +115,7 @@ describe("Song map: layout and drawing", () => {
   it("'to check' is a button that says what's waiting and goes to the next one, like ⇧N", async () => {
     renderScreen();
     await loaded();
-    const next = within(head()).getByRole("button", { name: "3 to check ›" });
+    const next = within(head()).getByRole("button", { name: "3 to check" });
     // the same count as the Drops tab: the drops waiting for a yes or no
     expect(next.getAttribute("title")).toMatch(/^3 drops waiting for a yes or no\. Go to the next one/);
     fireEvent.click(next);
@@ -141,8 +141,8 @@ describe("Song map: layout and drawing", () => {
     expect(d1).not.toHaveClass("possible");
     expect(d1.querySelector(".wi.warn")).toBeNull();
     const d2 = within(parts()).getByRole("button", { name: "Drop 2, Song 1, bar 401, 0:13:30.000, kick and bass come back. Needs a check: time not confirmed." });
-    const tri = d2.querySelector(".wi.warn");
-    expect(tri).toHaveTextContent("▲");
+    const tri = d2.querySelector(".drop-check");
+    expect(tri).not.toBeNull();
     expect(tri).toHaveAttribute("aria-hidden", "true");
     expect(within(parts()).getByRole("button", { name: "Possible drop, bar 296, 0:10:00.000, only the kick comes back." })).toHaveClass("drop-flag", "possible");
     // the drop lines run on through the master lane: visible drops only
@@ -220,14 +220,14 @@ describe("Song map: selection", () => {
     renderScreen();
     await loaded();
     fireEvent.pointerDown(parts(), { clientX: 175, pointerId: 1, button: 0 }); // 350 s, in the build
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Build ↗ · Song 1"));
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Build · Song 1"));
     expect(playheadAt()).toBe(350);
-    expect(side()).toHaveTextContent("0:05:00.000 – 0:06:50.000");
+    expect(side()).toHaveTextContent("5:00.0 – 6:50.0");
     expect(side()).toHaveTextContent("146–200 · 55 bars");
     expect(fact("Energy")).toBe("medium");
     fireEvent.pointerDown(parts(), { clientX: 350, pointerId: 1, button: 0, shiftKey: true }); // 700 s, the groove
     await waitFor(() => expect(sideTitle()).toHaveTextContent("3 parts selected"));
-    expect(side()).toHaveTextContent("0:05:00.000 – 0:15:00.000");
+    expect(side()).toHaveTextContent("5:00.0 – 15:00.0");
   });
 
   it("a song's key rides with its BPM on the map and in the panel", async () => {
@@ -240,7 +240,7 @@ describe("Song map: selection", () => {
     expect(song2).toHaveAttribute("title", "Song 2 · 121.0 → 123.0 BPM · 8A · A minor");
     fireEvent.click(song2);
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Song 2"));
-    expect(side()).toHaveTextContent("121.0 → 123.0 BPM · 8A");
+    expect(side()).toHaveTextContent("121.0 → 123.0 BPM");
   });
 
   it("a click on a song selects it; the panel shows range, bars, BPM and drop counts", async () => {
@@ -248,7 +248,7 @@ describe("Song map: selection", () => {
     await loaded();
     fireEvent.click(within(strip()).getByRole("button", { name: /^Song 2, / }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Song 2"));
-    expect(side()).toHaveTextContent("0:16:40.000 – 0:33:10.000");
+    expect(side()).toHaveTextContent("16:40.0 – 33:10.0");
     expect(side()).toHaveTextContent("496–990");
     expect(side()).toHaveTextContent("121.0 → 123.0 BPM");
     expect(side()).toHaveTextContent("1 drop · 0 possible");
@@ -294,15 +294,15 @@ describe("Song map: summary and keys", () => {
     await renderSummary();
     await loaded();
     expect(sideTitle()).toHaveTextContent("Song map");
-    expect(side()).toHaveTextContent("2 songs · 120.0 → 123.0 BPM");
-    expect(side()).toHaveTextContent("3 drops · 1 possible");
+    expect(side()).toHaveTextContent("120.0 → 123.0 BPM");
+    expect(side()).toHaveTextContent("2 songs · 3 drops · 1 possible");
     const list = within(side()).getByRole("list", { name: "To check" });
     const rows = within(list).getAllByRole("button");
     expect(rows).toHaveLength(4);
     [
       "Song 1 · Drop 1: not checked yet",
       "Song 1 · Drop 2: time not confirmed",
-      "Bar start unsure · 0:28:20",
+      "Bar start unsure at 28:20",
       "Song 2 · Drop 1: bar start unsure",
     ].forEach((name, i) => expect(rows[i]).toHaveAccessibleName(name)); // the ▲ / ┈ glyphs are aria-hidden
     expect(side()).toHaveTextContent("Beat unsure: 0:31 in 1 stretch");
@@ -321,7 +321,7 @@ describe("Song map: summary and keys", () => {
     await loaded();
     const list = within(side()).getByRole("list", { name: "Possible new songs" });
     expect(side()).toHaveTextContent("The sound changes here, but not clearly enough to start a song. New songs become chapters.");
-    expect(within(list).getByText("0:25:00")).toBeInTheDocument();
+    expect(within(list).getByText("25:00")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Possible new song at 0:25:00. Play from 2 bars before." })).toBeInTheDocument();
     fireEvent.click(within(list).getByRole("button", { name: "New song here" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "split_song", t: 1500 }]));
@@ -332,7 +332,7 @@ describe("Song map: summary and keys", () => {
   it("a To check row selects and seeks (Drops summary); on Cuts ⇧N walks the list and opens the song map's panel", async () => {
     await renderSummary();
     await loaded();
-    fireEvent.click(within(side()).getByRole("button", { name: "Bar start unsure · 0:28:20" }));
+    fireEvent.click(within(side()).getByRole("button", { name: "Bar start unsure at 28:20" }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
     expect(playheadAt()).toBe(1700);
     cleanup();
@@ -350,14 +350,14 @@ describe("Song map: summary and keys", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull());
   });
 
-  it("shows six To check rows, then +n more", async () => {
+  it("shows six To check rows, then how many more", async () => {
     const g = steadyGrid();
     g.contested = Array.from({ length: 8 }, (_, i): [number, number] => [100 + i * 100, 110 + i * 100]);
     a.getAnalysis.mockResolvedValue(ready({ grid: g, drops: [] }));
     await renderSummary();
     const list = await screen.findByRole("list", { name: "To check" });
     expect(within(list).getAllByRole("button")).toHaveLength(6);
-    fireEvent.click(within(side()).getByRole("button", { name: "+2 more" }));
+    fireEvent.click(within(side()).getByRole("button", { name: "Check next" }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
   });
 
@@ -411,7 +411,7 @@ describe("Song map: summary and keys", () => {
     );
     await renderSummary();
     await loaded();
-    expect(side()).toHaveTextContent("Your edits: 2");
+    expect(side()).toHaveTextContent("Your edits2");
     expect(side()).toHaveTextContent("1 of your edits no longer match the new analysis and have no effect.");
     expect(side()).toHaveTextContent("Drop moved from 0:22:37: no drop found there now");
   });
@@ -459,7 +459,7 @@ describe("Song map: analysis states", () => {
     renderScreen();
     await loaded();
     expect(strip()).toHaveClass("dim");
-    expect(within(head()).getByText("Out of date")).toHaveClass("badge", "review");
+    expect(within(head()).getByText("Out of date").parentElement).toHaveClass("lane-dot", "review");
     expect(within(strip()).getByText(/Master changed\./)).toBeInTheDocument();
     expect(side()).toHaveTextContent("Master changed: this is the old map, read-only. Your edits come back after the new analysis.");
     const rerun = within(side()).getByRole("button", { name: "Re-run analysis" });
@@ -677,13 +677,13 @@ describe("Song map: fix round 1", () => {
     expect(g).toHaveClass("dim");
     expect(g).toHaveAccessibleName("Song map, out of date");
     expect(g).toHaveAccessibleDescription(/Music analysis failed\./);
-    expect(within(head()).getByText("Out of date")).toHaveClass("badge", "review");
+    expect(within(head()).getByText(/^Out of date/).parentElement).toHaveClass("lane-dot", "failed");
     expect(head()).toHaveTextContent("Analysis failed");
     expect(head()).not.toHaveTextContent("to check");
     const notice = side().querySelector(".notice.error");
     expect(notice).toHaveTextContent("Music analysis failed.");
     expect(side().querySelector(".side-body.dim")).not.toBeNull();
-    expect(side()).toHaveTextContent("3 drops · 1 possible");
+    expect(side()).toHaveTextContent("2 songs · 3 drops · 1 possible");
     expect(within(side()).queryByRole("button", { name: "Check next" })).toBeNull();
   });
 
@@ -778,7 +778,7 @@ describe("Song map: fix round 1", () => {
     // the dialog path: the error shows once, in the dialog
     view({ ...ready() });
     act(() => emit({ type: "reconnected" }));
-    await waitFor(() => expect(head()).toHaveTextContent("3 to check"));
+    await within(head()).findByRole("button", { name: "3 to check" });
     fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Re-run analysis…" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Re-run analysis" }));

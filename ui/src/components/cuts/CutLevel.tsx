@@ -1,11 +1,10 @@
 /** One cut (spec §5.2): length, camera, split, merge, lock, re-cut. Every hand change locks the cut. */
-import { useId, type ReactNode } from "react";
 import type { Grid, Project, Shot } from "../../api/types";
 import { gridBeats } from "../../lib/cutsEdit";
 import { cameraColor, cameraReuses } from "../../lib/edit";
 import { effectLabels } from "../../lib/effects";
 import { clockWords, footageIn, placedBlocks, plural } from "../../lib/editPanel";
-import { cutLabel, whyText } from "../../lib/ladder";
+import { whyText } from "../../lib/ladder";
 import { recordingLabel } from "../../lib/recordingLabel";
 import { shotLabel } from "../../lib/shotLabel";
 import { fmtRange } from "../../lib/songMap";
@@ -14,7 +13,13 @@ import CamChip from "../CamChip";
 import { CamPicture } from "../CameraCard";
 import { uncovered } from "../EditLane";
 import { roleLabel } from "../Lane";
+import { IconButton } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
+import { Row } from "../../ui/Row";
+import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
+import { Tile, TileGrid } from "../../ui/Tile";
+import { Note } from "../Note";
 import { ReasonButton, Refused } from "./controls";
 import { ShuffleButton } from "./Shuffle";
 import type { LevelCtx } from "./levels";
@@ -23,16 +28,6 @@ import type { LevelCtx } from "./levels";
 const CUT_LENGTHS = [1, 2, 4, 8, 16];
 
 const spans = (blocks: CoverageBlock[] | undefined): [number, number][] => placedBlocks(blocks).map((b) => [b.start, b.end]);
-
-const Reason = ({ level, children }: { level: "warn" | "info"; children: ReactNode }) => (
-  <li className={`reason${level === "info" ? " info" : ""}`}>
-    <span className={`wi ${level}`} aria-hidden="true">
-      {level === "info" ? "ⓘ" : "▲"}
-    </span>
-    {level === "info" && <span className="sr-only">Note: </span>}
-    <span>{children}</span>
-  </li>
-);
 
 export interface CutProps {
   c: LevelCtx;
@@ -62,7 +57,6 @@ function noFootageWords(s: Shot, c: LevelCtx, blocks: CutProps["blocks"]): strin
 }
 
 export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: CutProps) {
-  const uid = useId();
   const { actions: a, blockedId, project } = c;
   const shots = c.shots;
   const i = shots.indexOf(s);
@@ -82,49 +76,41 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
   const full = `${beats ? `${plural(beats, "beat")} · ` : ""}${(s.end - s.start).toFixed(2)} s · Liveliness ${Math.round(s.alive * 100)} · Why here: ${why}`;
   const recLine = l.camera && rec ? `Recording ${recordingLabel(rec, l.camera, project).name}${l.suffix ? ` · ${l.suffix}` : ""}` : null;
   return (
-    <div className="stack cuts-level cut-level">
-      <div className="stack-tight">
-        <div className="row cut-head">
-          <h3 className="cuts-title grow">{cutLabel(s, c.view.edit!)}</h3>
-          <button
-            type="button"
-            className={`btn ghost icon-btn cut-lock${s.locked ? " on" : ""}`}
-            aria-pressed={s.locked}
-            aria-label={s.locked ? "Unlock" : "Lock"}
-            title={s.locked ? (byHand ? "Locked: set by hand" : "Locked") : "Lock this cut"}
-            disabled={!!blockedId}
-            aria-describedby={blockedId}
-            onClick={() => a.toggleLock(range)}
-          >
-            <LockIcon open={!s.locked} />
-          </button>
-        </div>
-        <p className="mono muted cut-range">{fmtRange(s.start, s.end)}</p>
-        <p className="muted cut-fact" title={full}>
+    <>
+      <div className="level-head">
+        <p className="t-data">{fmtRange(s.start, s.end)}</p>
+        <p className="t-caption" title={full}>
           <span aria-hidden="true">{fact}</span>
           <span className="sr-only">{full}</span>
         </p>
+        <IconButton
+          className="cut-lock"
+          aria-pressed={s.locked}
+          label={s.locked ? "Unlock" : "Lock"}
+          title={s.locked ? (byHand ? "Locked: set by hand" : "Locked") : "Lock this cut"}
+          disabled={!!blockedId}
+          aria-describedby={blockedId}
+          onClick={() => a.toggleLock(range)}
+        >
+          <Icon name={s.locked ? "lock" : "unlock"} />
+        </IconButton>
         {s.locked && <span className="sr-only">{byHand ? "Locked: set by hand" : "Locked"}</span>}
       </div>
       {s.flags.length > 0 && (
         <ul className="reasons">
-          {s.flags.includes("no_footage") && <Reason level="warn">{noFootageWords(s, c, blocks)}</Reason>}
-          {s.flags.includes("held_unsure") && <Reason level="info">Held through a beat-unsure stretch: there's no safe place to cut.</Reason>}
-          {s.flags.includes("held_frame") && <Reason level="info">No camera has picture here. A still frame holds.</Reason>}
-          {s.flags.includes("held_ratio") && <Reason level="info">Held longer to keep the camera mix on target.</Reason>}
-          {s.flags.includes("only_footage") && <Reason level="info">{`${l.label || "This camera"} is set to 0% but is the only camera with footage here.`}</Reason>}
+          {s.flags.includes("no_footage") && <Note as="li" level="warn">{noFootageWords(s, c, blocks)}</Note>}
+          {s.flags.includes("held_unsure") && <Note as="li">Held through a stretch where the beat is unsure: there's no safe place to cut.</Note>}
+          {s.flags.includes("held_frame") && <Note as="li">No camera has picture here. A still frame holds.</Note>}
+          {s.flags.includes("held_ratio") && <Note as="li">Held longer to keep the camera mix on target.</Note>}
+          {s.flags.includes("only_footage") && <Note as="li">{`${l.label || "This camera"} is set to 0% but is the only camera with footage here.`}</Note>}
         </ul>
       )}
 
       {beats !== null && (
-        <div className="stack-tight">
-          <div className="row cut-length-pick">
-            <span className="muted term" title="Changing the length locks the cut. You can also drag its edges on the timeline; they snap to the beat.">
-              Length
-            </span>
+        <Section title="Length" tip="Changing the length locks the cut. You can also drag its edges on the timeline; they snap to the beat.">
+          <div className="seg-unit">
             <Segmented
               label="Cut length in beats"
-              size="sm"
               options={[...new Set([...CUT_LENGTHS, beats])].sort((x, y) => x - y).map((n) => ({ value: n, label: String(n), title: plural(n, "beat") }))}
               value={beats}
               onChange={(n) => {
@@ -133,38 +119,35 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
               disabled={!!blockedId}
               describedBy={blockedId}
             />
+            <span className="t-label">beats</span>
           </div>
           <Refused reason={fail && (fail.op === "set_length" || fail.op === "move_edge") ? fail.reason : null} />
-        </div>
+        </Section>
       )}
 
-      <div className="stack-tight">
-        <span className="muted term" id={`${uid}-cam`}>
-          Camera
-        </span>
-        <CutCameraTiles project={project} shot={s} blocks={blocks} labelledBy={`${uid}-cam`} disabled={!!blockedId} describedBy={blockedId} recLine={recLine} onPick={(id) => a.setCamera(s, id)} />
+      <Section title="Camera">
+        <CutCameraTiles project={project} shot={s} blocks={blocks} label="Camera" disabled={!!blockedId} describedBy={blockedId} recLine={recLine} onPick={(id) => a.setCamera(s, id)} />
         <span className="sr-only">Choosing a camera locks the cut.</span>
         {recLine && <span className="sr-only">{recLine}</span>}
-      </div>
+      </Section>
 
-      <div className="stack-tight">
-        <div className="row wrap cut-actions" data-tour="reroll">
-          <ReasonButton quiet label="Split at playhead" reason={playheadIn ? null : "Move the playhead inside this cut."} blockedId={blockedId} onClick={() => a.split(s, now())} />
-          <ReasonButton quiet label="Merge with next" reason={last ? "This is the last cut." : null} blockedId={blockedId} onClick={() => a.mergeNext(s)} />
-          <ReasonButton quiet label="Re-cut" reason={s.locked ? "Unlock it to re-cut." : null} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+      <div className="group">
+        <div className="btn-row" data-tour="reroll">
+          <ReasonButton label="Split at playhead" reason={playheadIn ? null : "Move the playhead inside this cut."} blockedId={blockedId} onClick={() => a.split(s, now())} />
+          <ReasonButton label="Merge with next" reason={last ? "This is the last cut." : null} blockedId={blockedId} onClick={() => a.mergeNext(s)} />
+          <ReasonButton icon="reroll" label="Re-cut" reason={s.locked ? "Unlock it to re-cut." : null} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
           <ShuffleButton project={project} clipId={c.view.clip?.id ?? null} range={range} actions={a} reason={s.locked ? "Unlock it to re-cut." : null} blockedId={blockedId} />
         </div>
         <Refused reason={fail && (fail.op === "split" || fail.op === "merge_next") ? fail.reason : null} />
       </div>
 
-      <p className="muted panel-foot cut-motion">
-        <span>Motion · </span>
+      <Row label="Motion" aligned>
         <span data-testid="shot-effects">
-          {fx.length ? fx.map((l) => l.replace(/^Motion \((.*)\)$/, "$1")).join(", ") : "none"}
+          {fx.length ? fx.map((l) => l.replace(/^Motion \((.*)\)$/, "$1")).join(", ") : "None"}
           {fx.length > 0 && fxOff && <span className="muted">{" · off in preview"}</span>}
         </span>
-      </p>
-    </div>
+      </Row>
+    </>
   );
 }
 
@@ -177,7 +160,6 @@ export function CutCameraTiles({
   project,
   shot: s,
   blocks,
-  labelledBy,
   label,
   disabled,
   describedBy,
@@ -187,9 +169,7 @@ export function CutCameraTiles({
   project: Project;
   shot: Shot;
   blocks: Record<string, CoverageBlock[]>;
-  /** the id of the visible "Camera" label, or `label` when there is none */
-  labelledBy?: string;
-  label?: string;
+  label: string;
   disabled?: boolean;
   describedBy?: string;
   /** the recording on screen, as the chosen tile's tooltip */
@@ -197,41 +177,27 @@ export function CutCameraTiles({
   onPick: (cameraId: string) => void;
 }) {
   return (
-    <div className="cam-tiles cut-cams" role="group" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label} title="Choosing a camera locks the cut.">
+    <TileGrid label={label}>
       {project.cameras.map((cam, n) => {
         const has = footageIn(blocks[cam.id], s);
         const partial = has === "part";
         const on = cam.id === s.camera_id;
         const none = has === "none" && !on; // the engine would show another camera throughout
         return (
-          <button
+          <Tile
             key={cam.id}
-            type="button"
-            className="cam-tile"
-            aria-pressed={on}
-            aria-label={`${cam.label} ${roleLabel(cam.role)}${none ? " · no footage in this cut" : partial ? " · no footage for part of it" : ""}`}
+            name={cam.label}
+            caption={none ? "No footage in this cut" : partial ? "Covers part of it" : roleLabel(cam.role)}
+            picture={<CamPicture project={project} camera={cam} />}
+            badge={<CamChip n={n + 1} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />}
             title={on && recLine ? recLine : none ? "No footage in this cut" : partial ? "No footage for part of it" : undefined}
+            selected={on}
             disabled={disabled || none}
-            aria-describedby={describedBy}
+            describedBy={describedBy}
             onClick={() => !on && onPick(cam.id)}
-          >
-            <CamPicture project={project} camera={cam} />
-            <span className="row cam-tile-head">
-              <CamChip n={n + 1} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />
-              <span className="clamp">{cam.label}</span>
-            </span>
-            <span className="muted cam-tile-role">{none ? "No footage in this cut" : partial ? `${roleLabel(cam.role)} · no footage for part of it` : roleLabel(cam.role)}</span>
-          </button>
+          />
         );
       })}
-    </div>
+    </TileGrid>
   );
 }
-
-/** A padlock, shut or open. */
-export const LockIcon = ({ open = false }: { open?: boolean }) => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-    <rect x="5" y="11" width="14" height="10" rx="2" />
-    <path d={open ? "M8 11V7a4 4 0 0 1 7.5-2" : "M8 11V7a4 4 0 0 1 8 0v4"} />
-  </svg>
-);

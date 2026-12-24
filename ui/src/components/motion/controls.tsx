@@ -1,6 +1,6 @@
 /**
  * The pieces every level of the Motion panel shares: Motion as Off / Low / Medium / High, the zoom line,
- * and the Show in preview eye. A preset commits on click. It never regenerates the cut: the engine places
+ * and the Show in preview switch. A preset commits on click. It never regenerates the cut: the engine places
  * Motion again.
  */
 import { useId, type ReactNode } from "react";
@@ -8,7 +8,19 @@ import type { EffectSetting } from "../../api/types";
 import type { EditActions } from "../../lib/useEditActions";
 import { useFxPreview } from "../../lib/useProgramEffects";
 import { motionChoice, motionPick } from "../../lib/motionPresets";
+import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
+import { Switch } from "../../ui/Switch";
+
+/** The zoom in plain words; the figure behind it (lib/ladder's line) is the tooltip. */
+export function zoomWords(zoom: string): string {
+  if (/on drops$/.test(zoom)) return "Bigger zooms on drops";
+  const pct = zoom.match(/(under 1%|\d+%)/)?.[1];
+  if (!pct) return zoom;
+  if (/^Zoom in/.test(zoom)) return `Zooms in slowly, ${pct}`;
+  if (/^Zoom out/.test(zoom)) return `Zooms out slowly, ${pct}`;
+  return `Slow zooms, up to ${pct}`;
+}
 
 /** Motion as Off / Low / Medium / High (a strength that is none of them shows as its own option), the zoom line under it, then the source line (`children`). */
 export function MotionControl({
@@ -40,9 +52,8 @@ export function MotionControl({
   const mixed = zoom === "Mixed";
   const mc = motionChoice(setting);
   return (
-    <div className="stack-tight">
-      <div className={`row fx-row${setting.on ? "" : " off"}`} data-testid="fx-motion">
-        <span className="muted term">Motion</span>
+    <Section title="Motion">
+      <div data-testid="fx-motion">
         <Segmented
           label={label}
           options={mc.options}
@@ -53,47 +64,30 @@ export function MotionControl({
           inherited={inherited && !mixed}
         />
       </div>
-      <p id={zoomId} className="muted help motion-zoom">
-        {zoom}
+      <p id={zoomId} className="t-caption" title={zoom}>
+        {zoomWords(zoom)}
       </p>
       {children}
+    </Section>
+  );
+}
+
+/** Show in preview (⇧E): a view switch, not a project change (nothing is sent, nothing to undo). */
+export function PreviewSwitch({ actions }: { actions: EditActions }) {
+  const fx = useFxPreview();
+  const why = !fx.on && fx.reason === "reduced-motion" ? "Off because your Mac is set to reduce motion" : null;
+  return (
+    <div className="switch-item">
+      <Switch
+        label="Show in preview"
+        title="Shift E"
+        checked={fx.on}
+        onChange={() => {
+          fx.toggle();
+          actions.say(fx.on ? "Effects in preview off." : "Effects in preview on.");
+        }}
+      />
+      {why && <p className="t-caption">{why}</p>}
     </div>
   );
 }
-
-/** Show in preview (⇧E), an eye in the panel's head: a view switch, not a project change (nothing is sent, nothing to undo). */
-export function PreviewSwitch({ actions }: { actions: EditActions }) {
-  const fx = useFxPreview();
-  const why = !fx.on && fx.reason === "reduced-motion" ? " · off because your Mac is set to reduce motion" : "";
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={fx.on}
-      aria-label="Show in preview"
-      aria-keyshortcuts="Shift+E"
-      title={`Show in preview (⇧E)${why}`}
-      className={`btn ghost icon-btn preview-eye${fx.on ? " on" : ""}`}
-      onClick={() => {
-        fx.toggle();
-        actions.say(fx.on ? "Effects in preview off." : "Effects in preview on.");
-      }}
-    >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
-        <circle cx="12" cy="12" r="3" />
-        {!fx.on && <path d="M3 3l18 18" />}
-      </svg>
-    </button>
-  );
-}
-
-export const Info = ({ children }: { children: string }) => (
-  <p className="reason info">
-    <span className="wi info" aria-hidden="true">
-      ⓘ
-    </span>
-    <span className="sr-only">Note: </span>
-    <span>{children}</span>
-  </p>
-);

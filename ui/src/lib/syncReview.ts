@@ -322,19 +322,18 @@ export function slateText(recT: number, durationS: number): string | null {
 // on the master timeline: the camera plays later. Negative = earlier.
 
 /** "7.3 s" under a minute, "1:04.7" from a minute up; rounded to 0.1 s. */
-function tenths(abs: number): string {
-  const t = Math.round(abs * 10);
-  if (t < 600) return `${(t / 10).toFixed(1)} s`;
-  const m = Math.floor(t / 600);
-  const s = ((t % 600) / 10).toFixed(1).padStart(4, "0");
-  return `${m}:${s}`;
+/** "0.5 s" under ten seconds, where a tenth can be heard; "1:17" past that. */
+function howLong(abs: number): string {
+  if (abs < 9.95) return `${abs.toFixed(1)} s`;
+  const t = Math.round(abs);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 }
 
-/** Where the camera starts against the master (offset_s < 0: the camera started first). */
+/** Where the camera starts against the music (offset_s < 0: the camera started first). */
 export function startsText(offsetS: number): string {
   // under 0.05 s it would read "0.0 s": say it plainly
-  if (Math.abs(offsetS) < 0.05) return "With the master";
-  return `${tenths(Math.abs(offsetS))} ${offsetS < 0 ? "before" : "after"} the master`;
+  if (Math.abs(offsetS) < 0.05) return "With the music";
+  return `${howLong(Math.abs(offsetS))} ${offsetS < 0 ? "before" : "after"} the music`;
 }
 
 /** The inspector sentence. */
@@ -441,7 +440,7 @@ export function syncStrip(c: StripInput): StripState {
     const how =
       c.failed > 0
         ? "Play each one and accept it if it sounds right. For the ones that couldn't sync, press Try again."
-        : "Play each one. If the master and the camera sound like one track, accept it.";
+        : "Play each one. If the music and the camera sound like one track, accept it.";
     const waiting = c.running > 0 ? ` Syncing ${rec(c.running)}…${eta ? ` ${eta}` : ""}` : c.notSynced > 0 ? ` ${rec(c.notSynced)} not synced yet.` : "";
     return { title, body: how + waiting, action: null, enabled: !reason, reason };
   }
@@ -459,7 +458,7 @@ export function syncStrip(c: StripInput): StripState {
       reason: "",
     };
   }
-  return { title: "Every camera synced", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" };
+  return { title: "Every camera synced", body: "Every camera lines up with the music. Next, check where the drops land.", action: "continue", enabled: true, reason: "" };
 }
 
 /** The next id after `current` (wrapping) that needs attention; null when no other one does. */

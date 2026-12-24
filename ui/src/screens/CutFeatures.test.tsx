@@ -83,6 +83,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
+    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
+    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }
@@ -171,7 +173,7 @@ describe("Cuts panel: Style", () => {
   it("Cut every reads as an average: shots now run half to twice the rate", async () => {
     renderScreen();
     const p = await cutsPanel();
-    expect(p.getByRole("list", { name: "Cut about every (beats)" })).toBeInTheDocument();
+    expect(p.getByRole("list", { name: "Cut about every" })).toBeInTheDocument();
   });
 });
 
@@ -309,12 +311,12 @@ describe("marks on the rows", () => {
     expect(lane.getByRole("button", { name: /^Cut 6, .*Cam 2/ })).toBeInTheDocument();
   });
 
-  it("a Motion style shows as a glyph on the Motion row, its words in the cut's name", async () => {
+  it("a Motion style shows as a mark on the Motion row, its words in the cut's name", async () => {
     renderScreen("/p/p1/motion");
     const lane = within(await screen.findByTestId("motion-lane"));
     const cut3 = lane.getByRole("button", { name: /^Cut 3/ });
     expect(cut3.getAttribute("aria-label")).toContain("aimed at the DJ");
-    expect(within(cut3).getByTestId("style-mark")).toHaveTextContent("◎");
+    expect(within(cut3).getByTestId("style-mark")).toHaveAttribute("aria-hidden", "true");
   });
 });
 

@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { useParams } from "react-router-dom";
+import { Icon } from "../ui/Icon";
 import { cameraCountKey, gridLayout } from "../lib/timeline";
 
 const DEFAULT_CAMERAS = 2;
@@ -32,7 +33,7 @@ export default function TimelineSkeleton() {
       )}
       <div className="transport sk-transport-bar">
         <button type="button" className="btn play-btn" disabled tabIndex={-1}>
-          ▶
+          <Icon name="play" />
         </button>
         <span className="skeleton sk-tc" />
       </div>

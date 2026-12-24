@@ -17,9 +17,10 @@ describe("status labels and classes", () => {
     expect(statusLabel("running")).toBe("Running");
     expect(statusLabel("failed")).toBe("Failed");
   });
-  it("Import says Needs a listen; everything else reads as statusLabel", () => {
+  it("Import says Needs a listen and Line up by hand; everything else reads as statusLabel", () => {
     expect(importStatusLabel("needs_review")).toBe("Needs a listen");
-    for (const st of ["ok", "manual_required", "manual", "pending", "offline", "running", "failed"] as const) {
+    expect(importStatusLabel("manual_required")).toBe("Line up by hand");
+    for (const st of ["ok", "manual", "pending", "offline", "running", "failed"] as const) {
       expect(importStatusLabel(st)).toBe(statusLabel(st));
     }
   });

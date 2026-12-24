@@ -1,6 +1,7 @@
 import { songKey, songKeyTitle } from "../lib/musicWords";
 import { useEdgeDrag } from "../lib/edgeDrag";
-import { Icon } from "../ui/Icon";
+import { plural } from "../lib/editPanel";
+import { HeadDot, TrackHead } from "./TrackHead";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { AnalysisData, EffectiveDrop, GridBeat } from "../api/types";
 import {
@@ -177,6 +178,9 @@ function nudgeMusic(data: AnalysisData, edge: "start" | "end", n: number, beats:
 
 const selectedDrop = (sel: Resolved | null, d: EffectiveDrop) => (sel?.kind === "drop" || sel?.kind === "possible") && sel.drop === d;
 
+/** Room one digit of a song's number needs, with its padding (px). */
+const NUM_MIN_PX = 11;
+
 /** Songs row: one block per song, a boundary hit zone at each song start after the first. */
 /** ", has its own setting" before the label's full stop when the item carries the custom dot */
 const ownSuffix = (label: string, own: boolean) => (own ? `${label.slice(0, -1)}, has its own setting.` : label);
@@ -291,6 +295,8 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
         const bpm = [tempo, key].filter(Boolean).join(" · ");
         const keyTitle = songKeyTitle(s);
         const shown = fitLabel(g.width, [bpm ? `${name} · ${bpm}` : name, tempo ? `${name} · ${tempo}` : name, name]);
+        // too narrow for its name: its number, so no song is an empty box
+        const num = shown || g.width < NUM_MIN_PX * String(i + 1).length ? "" : String(i + 1);
         const current = selection?.kind === "song" && selection.song === s;
         const own = hasMark(marks, "song", s.start);
         return [
@@ -307,7 +313,8 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
             onDoubleClick={() => edit.editor?.onRename({ kind: "song", t: s.start })}
           >
             {shown && <span className="song-name">{name}</span>}
-            {shown && shown !== name && <span className="mono muted song-bpm">{` · ${shown === `${name} · ${bpm}` ? bpm : tempo}`}</span>}
+            {num && <span className="song-num" aria-hidden="true">{num}</span>}
+            {shown && shown !== name && <span className="mono muted song-bpm">{`\u00a0· ${shown === `${name} · ${bpm}` ? bpm : tempo}`}</span>}
             {own && <span className="custom-dot" aria-hidden="true" />}
           </button>,
         ];
@@ -543,9 +550,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
         >
           <span className="flag" aria-hidden="true" />
           {needsCheck(d) && (
-            <span className="wi warn" aria-hidden="true">
-              ▲
-            </span>
+            <span className="drop-check" aria-hidden="true" />
           )}
         </button>
       ) : (
@@ -844,7 +849,7 @@ interface HeadProps {
   onRerun: () => Promise<void>;
   /** disabled reason for Re-run (plain text), or null */
   rerunBlocked: string | null;
-  /** line 3 after "{k} to check": the save state (Task 9) */
+  /** a change that was refused or not saved (SaveNote) */
   saveState?: ReactNode;
   /** more ⋯ menu items (Task 9: Undo / Redo, Reset edits…, Free stem cache), before Re-run */
   menuItems?: UiMenuItem[];
@@ -854,7 +859,7 @@ interface HeadProps {
   onCheckNext?: () => void;
 }
 
-/** Head cell beside the strip: title and ⋯ menu, analysis status, "{k} to check". */
+/** Two head cells beside the strip: Songs (how many, the ⋯) and Sections (how many need checking, the save state). */
 export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems, onMenuOpen, onCheckNext }: HeadProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -885,32 +890,39 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
     },
   ];
 
+  const ready = !!state.data && !state.dim;
+  // anything but a finished, current map: a dot on Songs, its words in the tooltip (the row itself says it too)
+  const idleHead = /^\d+ drops?$/.test(state.head ?? "");
+  const words = [state.badge, idleHead ? null : state.head].filter(Boolean).join(" · ");
+  const tone = state.phase === "failed" ? "failed" : state.badge ? "review" : state.live ? "running" : "offline";
+  const checkWords = `${state.toCheck} to check`;
+
   return (
-    <div className="tl-head song-map-head" data-testid="song-map-head">
-      <div className="song-map-title">
-        <Icon name="songMap" className="lane-icon" />
-        <span className="strong grow">Song map</span>
+    <div className="song-map-head" data-testid="song-map-head">
+      <TrackHead icon="songMap" name="Songs" className="songs-head">
+        {words && <HeadDot tone={tone} label={words} />}
+        {ready && !words && state.data!.songs.length > 0 && (
+          <span className="t-data" title={plural(state.data!.songs.length, "song")}>
+            {state.data!.songs.length}
+          </span>
+        )}
         <MenuButton label="Song map actions" trigger="⋯" items={items} onOpen={onMenuOpen} />
-      </div>
-      {/* one line under the title: what needs checking, else the count (the head is as tall as its two rows) */}
-      {(state.badge || !(state.data && !state.dim && state.toCheck > 0 && /^\d+ drops?$/.test(state.head ?? ""))) && (
-        <div className="lane-head-note clamp">
-          {state.badge && <span className="badge review">{state.badge}</span>}
-          {state.badge && state.head && " · "}
-          {state.head}
-        </div>
-      )}
-      <div className="lane-head-note clamp">
-        {state.data && !state.dim && state.toCheck > 0 &&
+      </TrackHead>
+      <TrackHead icon="drops" name="Sections" title={ready && idleHead ? state.head : undefined} className="sections-head">
+        {ready && idleHead && <span className="sr-only">{state.head}</span>}
+        {ready && state.toCheck > 0 &&
           (onCheckNext ? (
-            <button type="button" className="btn ghost inline-btn check-next" title={`${state.toCheckWhat}. Go to the next one (⇧N).`} onClick={onCheckNext}>
-              {`${state.toCheck} to check ›`}
+            <button type="button" className="check-next" aria-label={checkWords} title={`${state.toCheckWhat}. Go to the next one (⇧N).`} onClick={onCheckNext}>
+              <span className="check-count">{state.toCheck}</span>
             </button>
           ) : (
-            <span title={state.toCheckWhat}>{`${state.toCheck} to check`}</span>
+            <span className="check-count" title={state.toCheckWhat}>
+              {state.toCheck}
+              <span className="sr-only"> to check</span>
+            </span>
           ))}
         {saveState}
-      </div>
+      </TrackHead>
       {confirming && (
         <ConfirmDialog
           title="Re-run music analysis?"

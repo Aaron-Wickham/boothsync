@@ -34,7 +34,7 @@ describe("Looks", () => {
     render(<Looks settings={{ ...base, plan: "even" }} actions={a} disabled={false} />);
     expect(screen.getByText("Your own")).toBeInTheDocument();
     expect(screen.queryByRole("radio", { checked: true })).toBeNull();
-    fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getAllByRole("radio")[1], { key: "ArrowLeft" });
     expect(a.setCutFeature).toHaveBeenCalledWith(expect.objectContaining({ energy: 0.5 }), "Look: Smooth.", "Change look to Smooth");
   });
 

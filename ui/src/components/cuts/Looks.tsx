@@ -4,10 +4,11 @@
  * exactly what it set. Changing any of those by hand leaves no look lit ("Your own look").
  * Per-section and per-song settings are left alone.
  */
-import { useId, type KeyboardEvent } from "react";
 import type { EditSettings, EditSettingsPatch, ShotPlan } from "../../api/types";
 import type { EditActions } from "../../lib/useEditActions";
 import { planOf, type Energy } from "../../lib/editPanel";
+import { Section } from "../../ui/Section";
+import { TileGrid } from "../../ui/Tile";
 import { STYLE_SWITCHES } from "./Style";
 import "../../styles/cutfeatures.css";
 
@@ -25,7 +26,7 @@ export interface Look {
 
 export const LOOKS: Look[] = [
   { id: "smooth", name: "Smooth", line: "Long shots, gentle", energy: 0.5, plan: "club", strobe: false, pattern: [16, 16, 8, 16, 8] },
-  { id: "club", name: "Club", line: "Steady, faster on drops", energy: 1, plan: "club", strobe: false, pattern: [8, 8, 4, 4, 8, 4, 4, 8, 8, 8] },
+  { id: "club", name: "Club", line: "Faster on drops", energy: 1, plan: "club", strobe: false, pattern: [8, 8, 4, 4, 8, 4, 4, 8, 8, 8] },
   { id: "hype", name: "Hype", line: "Fast, flips into drops", energy: 2, plan: "crowd", strobe: true, pattern: [4, 4, 2, 2, 4, 2, 2, 1, 1, 1, 1, 4, 4, 2, 2, 4, 2, 2, 4, 4, 2, 2, 4, 4] },
   { id: "dj", name: "DJ focus", line: "Mostly on the DJ", energy: 1, plan: "dj", strobe: false, pattern: [8, 4, 8, 8, 4, 8, 8, 4, 8, 4] },
 ];
@@ -48,55 +49,34 @@ export function lookOf(s: EditSettings): Look | null {
 const camOf = (l: Look, i: number) => (l.id === "dj" ? (i % 3 === 1 ? 2 : 3) : (i % 3) + 1);
 
 export function Looks({ settings: s, actions: a, disabled, describedBy }: { settings: EditSettings; actions: EditActions; disabled: boolean; describedBy?: string }) {
-  const uid = useId();
   const cur = lookOf(s);
-  const pick = (l: Look) => {
-    if (disabled || cur?.id === l.id) return;
+  const pick = (id: Look["id"]) => {
+    const l = LOOKS.find((x) => x.id === id);
+    if (disabled || !l || cur?.id === id) return;
     a.setCutFeature(lookPatch(l), `Look: ${l.name}.`, `Change look to ${l.name}`);
   };
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!d) return;
-    e.preventDefault();
-    e.stopPropagation(); // the timeline's arrow keys stay out of it
-    const at = cur ? LOOKS.indexOf(cur) : -1;
-    const next = LOOKS[(at + d + LOOKS.length) % LOOKS.length];
-    pick(next);
-    e.currentTarget.querySelector<HTMLElement>(`[data-look="${next.id}"]`)?.focus();
-  };
   return (
-    <section className="stack-tight looks" aria-labelledby={`${uid}-title`} data-tour="looks">
-      <h3 className="side-sub" id={`${uid}-title`}>
-        Look
-        {!cur && <span className="looks-own">Your own</span>}
-      </h3>
-      <div className="looks-grid" role="radiogroup" aria-labelledby={`${uid}-title`} aria-describedby={disabled ? describedBy : undefined} onKeyDown={onKeyDown}>
-        {LOOKS.map((l, i) => {
-          const on = cur?.id === l.id;
-          return (
-            <button
-              key={l.id}
-              type="button"
-              role="radio"
-              data-look={l.id}
-              aria-checked={on}
-              aria-label={`${l.name}: ${l.line}`}
-              tabIndex={on || (!cur && i === 0) ? 0 : -1}
-              className={on ? "look-tile on" : "look-tile"}
-              disabled={disabled}
-              onClick={() => pick(l)}
-            >
-              <span className="look-name">{l.name}</span>
-              <span className="look-strip" aria-hidden="true">
-                {l.pattern.map((beats, k) => (
-                  <span key={k} style={{ flexGrow: beats, background: `var(--cam-${camOf(l, k)})` }} />
-                ))}
-              </span>
-              <span className="look-line">{l.line}</span>
-            </button>
-          );
-        })}
-      </div>
-    </section>
+    <Section title="Look" tour="looks" action={cur ? undefined : <span className="t-caption">Your own</span>}>
+      <TileGrid
+        label="Look"
+        className="looks"
+        options={LOOKS.map((l) => ({
+          value: l.id,
+          name: l.name,
+          caption: l.line,
+          picture: (
+            <span className="look-strip" aria-hidden="true">
+              {l.pattern.map((beats, k) => (
+                <span key={k} style={{ flexGrow: beats, background: `var(--cam-${camOf(l, k)})` }} />
+              ))}
+            </span>
+          ),
+        }))}
+        value={cur?.id ?? null}
+        onChange={pick}
+        disabled={disabled}
+        describedBy={disabled ? describedBy : undefined}
+      />
+    </Section>
   );
 }

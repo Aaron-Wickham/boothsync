@@ -5,6 +5,7 @@ import { frameS as frameOf, offsetFromMarks, startsText } from "../lib/syncRevie
 import { formatOffset, formatTimecode, parseOffset } from "../lib/timecode";
 import { Disclosure } from "../ui/Panel";
 import { TimeBar } from "./CheckPointStrip";
+import { Icon } from "../ui/Icon";
 import ConfirmDialog from "./ConfirmDialog";
 
 const FORMAT_ERROR = "Use H:MM:SS.mmm, e.g. -0:00:07.250";
@@ -13,12 +14,11 @@ const SAVE_ERROR = "Couldn't save the offset. Try again.";
 /** PageUp/PageDown on the two scrubs: one second, to get close before stepping frames. */
 const BIG_STEP_S = 1;
 
-/** "1:04.7 early" / "0:02.0 late" / "with the master". */
-const earlyLate = (offsetS: number) =>
-  startsText(offsetS).replace(/ before the master$/, " early").replace(/ after the master$/, " late").replace(/^With/, "with");
+/** "1:05 before the music" / "2.0 s after the music" / "with the music". */
+const starts = (offsetS: number) => startsText(offsetS).replace(/^With/, "with");
 
-/** "0:18:42.300 · 00:18:42;09": ms for the value, drop-frame timecode for the frame it lands on. */
-export const timeAndTc = (t: number, fps: Fps) => `${formatOffset(t)} · ${formatTimecode(Math.max(0, t), fps)}`;
+/** "18:42.300", or "1:02:42.300" past an hour: to the millisecond, so a one-frame step shows. */
+export const plainTime = (t: number) => formatOffset(t).replace(/^0:0?(?=\d)/, "");
 
 interface TypedProps {
   replacesFit: boolean;
@@ -68,12 +68,12 @@ function TypedOffset({ replacesFit, current, disabled, inputRef, onSubmit, savin
           <input
             ref={inputRef}
             id={inputId}
-            className="input mono offset-input"
+            className="input offset-input"
             value={text}
             placeholder="-0:00:07.250"
             inputMode="decimal"
             autoComplete="off"
-            title="Negative if the camera started before the master."
+            title="Negative if the camera started before the music."
             disabled={disabled}
             aria-invalid={formatError || undefined}
             aria-describedby={describedBy}
@@ -85,7 +85,7 @@ function TypedOffset({ replacesFit, current, disabled, inputRef, onSubmit, savin
           </button>
         </div>
         <p id={helpId} className="sr-only">
-          Negative if the camera started before the master.
+          Negative if the camera started before the music.
         </p>
         {formatError && (
           <p id={errId} className="field-error">
@@ -168,7 +168,7 @@ export default function LineUpByHand(props: Props) {
 
   return (
     <div className="line-up stack">
-      <p className="line-up-ask" title="Find one thing you can see happen on this camera and hear on the master: a clap, a hand hitting the deck, the drop landing on the lights.">
+      <p className="line-up-ask" title="Find one thing you can see happen on this camera and hear in the music: a clap, a hand hitting the deck, the drop landing on the lights.">
         Find one moment you can <b>see</b> and <b>hear</b>: a clap, a drop.
       </p>
       <div className="line-up-steps">
@@ -189,16 +189,16 @@ export default function LineUpByHand(props: Props) {
             <span className="step-num" aria-hidden="true">
               2
             </span>
-            Master<span className="sr-only">: move the master to where you hear it</span>
+            Music<span className="sr-only">: move the music to where you hear it</span>
           </h3>
           {props.masterView}
           <TimeBar value={masterT} durationS={props.masterDurationS} label="Master time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(masterT)} disabled={disabled} onPick={props.onMasterT} />
           {/* the timecode never breaks in two: when the half is narrow it drops whole under the button */}
           <div className="row wrap">
             <button type="button" className="btn" data-space="audition" aria-pressed={props.playing} title="Space" disabled={!props.canPlay} onClick={props.onPlay}>
-              <span aria-hidden="true">{props.playing ? "■" : "▶"}</span> {props.playing ? "Stop" : "Play from here"}
+              <Icon name={props.playing ? "stop" : "play"} /> {props.playing ? "Stop" : "Play from here"}
             </button>
-            <span className="mono muted nowrap">{`master ${timeAndTc(masterT, fps)}`}</span>
+            <span className="t-caption nowrap" title={`Timecode ${formatTimecode(Math.max(0, masterT), fps)}`}>{`Music ${plainTime(masterT)}`}</span>
             {props.playReason && <span className="muted">{props.playReason}</span>}
           </div>
           {props.playError && (
@@ -213,9 +213,9 @@ export default function LineUpByHand(props: Props) {
           {saving && confirming === null ? "Saving…" : "These line up"}
         </button>
         {ready ? (
-          <span className="muted" title={`The camera will start ${startsText(offset).replace(/^With/, "with")}.`}>
-            <span aria-hidden="true">{`Starts ${earlyLate(offset)}`}</span>
-            <span className="sr-only">{`The camera will start ${startsText(offset).replace(/^With/, "with")}.`}</span>
+          <span className="muted" title={`The camera will start ${starts(offset)}.`}>
+            <span aria-hidden="true">{`Starts ${starts(offset)}`}</span>
+            <span className="sr-only">{`The camera will start ${starts(offset)}.`}</span>
           </span>
         ) : (
           <span className="muted">Move both to the same moment first.</span>
@@ -248,7 +248,7 @@ export default function LineUpByHand(props: Props) {
             setSaveError(null);
           }}
         >
-          {confirming.typed ? `${formatOffset(confirming.t)}. ${REPLACE_COPY}` : `The camera will start ${startsText(confirming.t).replace(/^With/, "with")}. ${REPLACE_COPY}`}
+          {confirming.typed ? `${formatOffset(confirming.t)}. ${REPLACE_COPY}` : `The camera will start ${starts(confirming.t)}. ${REPLACE_COPY}`}
         </ConfirmDialog>
       )}
     </div>

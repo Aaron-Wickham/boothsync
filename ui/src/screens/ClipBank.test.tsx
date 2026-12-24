@@ -239,7 +239,7 @@ describe("Add as clip", () => {
     renderScreen();
     await press(75);
     await press(250, { shift: true });
-    await within(await screen.findByRole("region", { name: "Edit controls" })).findByRole("heading", { name: /^Applies to/ });
+    await within(await screen.findByRole("region", { name: "Edit controls" })).findByText(/^Applies to/);
     key("KeyC");
     key("KeyC");
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(1));
@@ -311,14 +311,12 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     const rows = await tab.findAllByRole("listitem");
-    // Clips spec §5.1: each row reads its name, "0:48 · 24 bars" and its state; the song and times stay in its accessible name
-    // each tile reads its name and "0:48 · 24 bars"; the state is its dot (title) and ends its button's name.
+    // each tile reads its name and its length; the song, bars, times and state are in its accessible name.
     // "Drop 1" has its own line under the song (a long song title clamps; the drop never does)
-    expect(rows.map((r) => within(r).getByRole("button", { name: /^Open / }).textContent)).toEqual(["Song 1Drop 10:48 · 24 bars", "Late0:48 · 24 bars"]);
+    expect(rows.map((r) => within(r).getByRole("button", { name: /^Open / }).textContent)).toEqual(["Song 1Drop 10:48", "Late0:48"]);
     expect(within(rows[0]).getByText("Drop 1")).toHaveClass("clip-part");
     expect(within(rows[0]).getByText("Song 1")).toHaveAttribute("title", "Song 1 · Drop 1");
     expect(within(rows[1]).getByRole("button", { name: "Open Late, Song 2, 24 bars, 0:18:20 to 0:19:08, Not exported yet" })).toBeInTheDocument();
-    expect(within(rows[1]).getByTitle("Not exported yet")).toHaveClass("clip-dot");
     expect(within(rows[0]).getByText("Its drop is gone from the song map.")).toBeInTheDocument();
     expect(within(rows[1]).queryByText(/drop is gone/)).toBeNull();
   });
@@ -451,12 +449,13 @@ describe("Clips step", () => {
     expect(within(region).queryByText(/deleted/)).toBeNull();
   });
 
-  it("a clip is renamed from its tile's pencil, without opening it; the name field wraps", async () => {
+  it("a clip is renamed from its tile's menu, without opening it; the name field wraps", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c1")] });
     renderScreen();
     const tab = await openClips();
     await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
-    fireEvent.click(tab.getByRole("button", { name: "Rename Song 1 · Drop 1" }));
+    fireEvent.click(tab.getByRole("button", { name: "Actions for Song 1 · Drop 1" }));
+    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
     const field = tab.getByRole("textbox", { name: "Clip name" });
     expect(field).toHaveFocus();
     expect(field.tagName).toBe("TEXTAREA");
@@ -508,6 +507,7 @@ describe("Clips step", () => {
   it("marks sit on the ruler, one per clip, and are not targets", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c1"), clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
     renderScreen();
+    await openClips(); // the marks show on Clips only
     await waitFor(() => expect(document.querySelectorAll(".tl-ruler .clip-mark")).toHaveLength(2));
     for (const m of document.querySelectorAll(".clip-mark")) expect(m).toHaveAttribute("aria-hidden", "true");
   });

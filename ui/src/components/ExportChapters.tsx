@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Chapters } from "../api/types";
 import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { Section } from "../ui/Section";
 import { useToast } from "../ui/Toast";
 import { NameField } from "./NameField";
 
@@ -20,7 +22,7 @@ export interface ExportChaptersProps {
 }
 
 const HELP = "For your YouTube description. Times count from the video's Start.";
-/** chapters shown before "+N more" */
+/** chapters shown before "Show N more" */
 const SHOWN = 3;
 
 /** Copy for the chapters: the list's own button and the export result's share one, so a refused Copy from either opens the list's text box. */
@@ -67,25 +69,27 @@ export function ExportChapters({ chapters, onRename, off, copier }: ExportChapte
     box.current?.select();
   }, [refusals]);
   return (
-    <div className="export-section export-chapters stack-tight">
-      <div className="row">
-        <h3 className="side-sub grow" title={HELP}>
-          YouTube chapters
-        </h3>
-        <Button size="sm" onClick={copy}>
+    <Section
+      className="export-chapters"
+      title="YouTube chapters"
+      tip={HELP}
+      action={
+        <Button variant="ghost" size="sm" onClick={copy}>
+          <Icon name="copy" />
           Copy
         </Button>
-      </div>
+      }
+    >
       <p className="sr-only">{HELP}</p>
       {chapters.notes.map((n, i) => (
-        <p key={i} className="muted">
+        <p key={i} className="t-caption">
           {n}
         </p>
       ))}
       <ol className="export-chapter-list" aria-label="YouTube chapters">
         {(more ? chapters.lines : chapters.lines.slice(0, SHOWN)).map((l) => (
           <li key={l.song_index} className="export-chapter">
-            <span className="mono export-chapter-time">{l.time}</span>
+            <span className="t-data export-chapter-time">{l.time}</span>
             <NameField
               name={l.named ? l.title : null}
               placeholder={l.named ? `Song ${l.song_index + 1}` : l.title}
@@ -100,9 +104,9 @@ export function ExportChapters({ chapters, onRename, off, copier }: ExportChapte
         ))}
       </ol>
       {chapters.lines.length > SHOWN && (
-        <button type="button" className="btn ghost sm export-chapters-more" aria-expanded={more} onClick={() => setMore(!more)}>
-          {more ? "Show fewer" : `+${chapters.lines.length - SHOWN} more`}
-        </button>
+        <Button aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? "Show fewer" : `Show ${chapters.lines.length - SHOWN} more`}
+        </Button>
       )}
       {byHand && (
         <textarea
@@ -115,10 +119,10 @@ export function ExportChapters({ chapters, onRename, off, copier }: ExportChapte
         />
       )}
       {off && (
-        <p id={why} className="muted disabled-reason">
+        <p id={why} className="t-caption disabled-reason">
           {off}
         </p>
       )}
-    </div>
+    </Section>
   );
 }

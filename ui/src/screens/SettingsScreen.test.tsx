@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 describe("Settings", () => {
-  it("shows what new projects start from, SoundCloud, where projects live and the engine", async () => {
+  it("shows what new projects start from, SoundCloud, where projects live and the versions", async () => {
     render(<SettingsScreen />);
     const plan = await screen.findByRole("radiogroup", { name: "Shot plan" });
     expect(within(plan).getByRole("radio", { name: "Club" })).toBeChecked();
@@ -40,7 +40,7 @@ describe("Settings", () => {
     // a long path gives way at its start (left ellipsis); the full path is the tooltip
     expect(screen.getByText("~/.boothsync/projects").parentElement).toHaveClass("path-tail");
     expect(screen.getByText("~/.boothsync/projects").parentElement).toHaveAttribute("title", expect.stringContaining("/Users/me/.boothsync/projects"));
-    expect(screen.getByText("Ready · Apple GPU")).toBeInTheDocument();
+    expect(screen.getByText("Ready")).toBeInTheDocument();
     expect(screen.getByText("ffmpeg 9.0.2")).toBeInTheDocument();
     expect(screen.queryByText(/Each keeps its analysis/)).toBeNull();
     expect(document.title).toBe("Settings · BoothSync");
@@ -50,12 +50,12 @@ describe("Settings", () => {
     a.health.mockRejectedValueOnce(new Error("down"));
     a.soundcloudStatus.mockRejectedValueOnce(new Error("down"));
     render(<SettingsScreen />);
-    const engine = within(await screen.findByRole("region", { name: "Engine" }));
+    const engine = within(await screen.findByRole("region", { name: "About" }));
     expect(await engine.findByText("Couldn't reach the engine")).toBeInTheDocument();
     const sc = within(screen.getByRole("region", { name: "SoundCloud" }));
     expect(sc.getByText("Couldn't reach SoundCloud")).toBeInTheDocument();
     fireEvent.click(engine.getByRole("button", { name: "Try again" }));
-    expect(await engine.findByText("Ready · Apple GPU")).toBeInTheDocument();
+    expect(await engine.findByText("Ready")).toBeInTheDocument();
     expect(engine.queryByRole("button", { name: "Try again" })).toBeNull();
     fireEvent.click(sc.getByRole("button", { name: "Try again" }));
     expect(await sc.findByText("Not connected")).toBeInTheDocument();
@@ -68,7 +68,7 @@ describe("Settings", () => {
     render(<SettingsScreen />);
     fireEvent.click(within(await screen.findByRole("radiogroup", { name: "Shot plan" })).getByRole("radio", { name: "DJ" }));
     await waitFor(() => expect(a.patchDefaults).toHaveBeenCalledWith({ plan: "dj" }));
-    expect(await screen.findByText("✓ Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
     const motion = screen.getByRole("radiogroup", { name: "Motion" });
     fireEvent.click(within(motion).getByRole("radio", { name: "Off" }));
     await waitFor(() => expect(a.patchDefaults).toHaveBeenLastCalledWith({ motion: { on: false, intensity: 50 } }));
@@ -143,8 +143,8 @@ describe("Settings › Music", () => {
     m.settings.mockResolvedValue({ ...MUSIC, lookup: { ...MUSIC.lookup, fpcalc: false } });
     m.patchSettings.mockResolvedValue({ ...MUSIC, acoustid_key_set: true, lookup: { ready: false, key_set: true, fpcalc: false, detail: "Looking songs up needs Chromaprint's fpcalc." } });
     render(<SettingsScreen />);
-    const field = await music_().findByLabelText("AcoustID key");
-    expect(music_().getByText("Only fingerprints are sent, never audio.")).toBeInTheDocument();
+    const field = await music_().findByLabelText("Song lookup key");
+    expect(music_().getByText("Free key from acoustid.org. Sends fingerprints, never audio.")).toBeInTheDocument();
     expect(music_().getByText(/fingerprint tool isn't installed/)).toBeInTheDocument();
     expect(music_().getByRole("button", { name: "Turn on" })).toBeDisabled();
     fireEvent.change(field, { target: { value: " abc123 " } });

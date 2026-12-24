@@ -5,9 +5,10 @@ import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { MenuButton, type MenuItem } from "../ui/Menu";
+import { StatusDot } from "../ui/StatusDot";
 import { useToast } from "../ui/Toast";
 import ConfirmDialog from "./ConfirmDialog";
-import { heardOf, MusicSources, SureMark, useMusicSettings, useTrackMatches } from "./TracklistPanelMusic";
+import { heardOf, SureMark, useMusicSettings, useMusicSources, useTrackMatches } from "./TracklistPanelMusic";
 import { alignmentDetail, alignmentLine } from "../lib/musicWords";
 
 /** The tracks shown before "+{n} more". */
@@ -48,7 +49,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
-  // a short playlist's Connect SoundCloud… opens the key form under the list
+  // Connect SoundCloud… (Add from…, or a short playlist's line) opens the key form in the card
   const [scOpen, setScOpen] = useState(false);
   // Remove tracklist asks first: the list, its found places and the song names from it go
   const [removing, setRemoving] = useState(false);
@@ -221,17 +222,24 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
     : {};
   // while the files are being found, the list stays as it is (the finding is saved onto it)
   const locked = busy || !!finding;
+  const musicSettings = useMusicSettings();
+  const sources = useMusicSources({ project, readOnly, jobs, settings: musicSettings, onChanged });
+  const connect: MenuItem[] = sc && !sc.connected ? [{ label: "Connect SoundCloud…", divider: true, onSelect: () => setScOpen(true) }] : [];
+  /** An empty card's other ways in, behind the one "Add from…" button. */
+  const addFrom: MenuItem[] = project.master_audio
+    ? [{ label: finding ? "Finding track files…" : "Add track files…", disabled: !!finding || !!copying, onSelect: () => void addFiles() }, ...sources.items, ...connect]
+    : connect;
   const menu: MenuItem[] = tl
     ? [
         { label: "Edit…", disabled: locked, onSelect: () => { setText(asText(tl)); setEditing(true); } },
         ...(project.master_audio ? [{ label: byFile ? "Add more track files…" : "Add the track files…", disabled: !!finding || !!copying, onSelect: () => void addFiles() }] : []),
+        ...sources.items,
         ...(!tl.complete && sc?.connected && scLink ? [{ label: "Read the playlist again", disabled: busy, onSelect: () => void reread() }] : []),
         { label: "Remove tracklist…", danger: true, divider: true, disabled: locked, onSelect: () => { setError(null); setRemoving(true); } },
       ]
     : [];
   // the app menu's Edit Tracklist: the list opens as text (an empty card already is the text box)
   // how sure each track's place is and where it is heard (the engine's music/tracks), read again as places change
-  const musicSettings = useMusicSettings();
   const placesKey = tl ? tl.tracks.map((t) => `${t.found_t ?? ""}:${t.found_by ?? ""}`).join(",") : "";
   const matches = useTrackMatches(project.id, listened ? `${placesKey}#${jobs.filter((j) => j.status === "done").length}` : "");
   const rowId = useId();
@@ -255,7 +263,8 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
             </p>
           )}
           {!tl.complete && (
-            <p className="drops-chip row tracklist-short" title="SoundCloud shares only the first few tracks without your own key.">
+            <p className="row tracklist-short" title="SoundCloud shares only the first few tracks without your own key.">
+              <StatusDot kind="review" />
               <span className="grow">{`Only the first ${tl.tracks.length} came`}</span>
               {sc?.connected && scLink ? (
                 <button type="button" className="btn ghost inline-btn" disabled={readOnly || busy} onClick={() => void reread()}>
@@ -289,7 +298,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
                   aria-describedby={heard ? heardId : undefined}
                   title={heard ? undefined : missing ? "Not found in the set" : t.found_by === "file" ? "Placed by its file" : mapped != null ? "Where the song map starts this song" : undefined}
                 >
-                  <span className="mono muted tl-time">{at != null ? fmt(at) : "–"}</span>
+                  <span className="t-data muted tl-time">{at != null ? fmt(at) : "–"}</span>
                   <span className="tl-name" title={heard ? undefined : trackName(t)}>{trackName(t)}</span>
                   {!missing && <SureMark match={match} />}
                   {heard && (
@@ -336,11 +345,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
                 Cancel
               </button>
             )}
-            {project.master_audio && !tl && (
-              <button type="button" className="btn" disabled={readOnly || !!finding || !!copying} onClick={() => void addFiles()}>
-                {finding ? "Finding…" : "Add track files…"}
-              </button>
-            )}
+            {!tl && addFrom.length > 0 && <MenuButton label="Add from…" align="start" disabled={readOnly} items={addFrom} />}
           </div>
         </div>
       )}
@@ -378,22 +383,15 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
           {`Couldn't find the tracks: ${failed.error ?? "something went wrong"}. Try again.`}
         </p>
       )}
-      {!editing && <MusicSources project={project} readOnly={readOnly} jobs={jobs} settings={musicSettings} onChanged={onChanged} />}
-      {sc && (!tl || (!tl.complete && !sc.connected && scOpen)) && (
-        <div className="row wrap tracklist-sc">
-          <span className="muted term">SoundCloud</span>
-          <div className="grow">
-            <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} compact startOpen={!!tl} />
-          </div>
-        </div>
-      )}
+      {!editing && sources.panel}
+      {scOpen && sc && !sc.connected && <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} compact startOpen onClose={() => setScOpen(false)} />}
     </section>
   );
 }
 
 /** Connect SoundCloud with the user's own API key, so whole playlists come through (Go+ tracks too). */
 /** `compact` (Settings): one row, a dot and "Connected" / "Not connected", no helper sentence. */
-export function SoundCloudKey({ status, readOnly, onStatus, compact = false, startOpen = false }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void; compact?: boolean; startOpen?: boolean }) {
+export function SoundCloudKey({ status, readOnly, onStatus, compact = false, startOpen = false, onClose }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void; compact?: boolean; startOpen?: boolean; onClose?: () => void }) {
   const idField = useId();
   const secretField = useId();
   const [open, setOpen] = useState(startOpen);
@@ -429,8 +427,8 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
     return (
       <div className="row wrap soundcloud-key">
         {compact ? (
-          <span className="grow settings-state tone-ok">
-            <span className="dot" aria-hidden="true" />
+          <span className="grow settings-state">
+            <StatusDot kind="ok" />
             Connected
           </span>
         ) : (
@@ -451,7 +449,7 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
         <div className="row wrap">
           {compact ? (
             <span className="grow settings-state" title="Your own API key reads whole playlists, Go+ tracks too.">
-              <span className="dot" aria-hidden="true" />
+              <StatusDot kind="offline" />
               Not connected
             </span>
           ) : (
@@ -465,9 +463,9 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
         <>
           <p className="muted help" title="Create a key on SoundCloud (needs Artist Pro), then paste its Client ID and Client Secret here. They stay on this Mac.">
             <a href={status.key_help} target="_blank" rel="noreferrer">
-              Get an API key ›
+              Get an API key
             </a>{" "}
-            · needs Artist Pro
+            (needs Artist Pro)
             <span className="sr-only">. Then paste its Client ID and Client Secret here. They stay on this Mac.</span>
           </p>
           <div className="soundcloud-fields">
@@ -484,7 +482,7 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
             <button type="button" className="btn" disabled={readOnly || busy || !cid.trim() || !secret.trim()} onClick={() => void connect()}>
               {busy ? "Checking…" : "Connect"}
             </button>
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => { setOpen(false); setError(null); }}>
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => { setOpen(false); setError(null); onClose?.(); }}>
               Cancel
             </button>
           </div>

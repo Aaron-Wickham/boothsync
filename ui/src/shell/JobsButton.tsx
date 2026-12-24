@@ -4,6 +4,9 @@ import type { Job, Project } from "../api/types";
 import JobProgress, { ProgressBar } from "../components/JobProgress";
 import { describeError } from "../lib/errors";
 import { dismissJob, jobTitle, type JobStats } from "../lib/jobs";
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
+import { Disclosure } from "../ui/Panel";
 import { Popover } from "../ui/Popover";
 
 interface Props {
@@ -20,8 +23,7 @@ interface Props {
 
 function label(stats: JobStats): string {
   if (stats.active > 0) {
-    const eta = stats.etaMin != null ? ` · ~${stats.etaMin} min` : "";
-    return `${stats.active} ${stats.active === 1 ? "job" : "jobs"} · ${stats.pct}%${eta}`;
+    return `${stats.active} ${stats.active === 1 ? "job" : "jobs"} · ${stats.pct}%`;
   }
   return stats.failed > 0 || stats.cancelled > 0 ? "" : "No jobs";
 }
@@ -50,9 +52,9 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
   }
 
   const retryButton = (j: Job, title: string) => (
-    <button className="btn ghost" disabled={readOnly} aria-label={`Try again ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
+    <Button variant="ghost" size="sm" disabled={readOnly} aria-label={`Try again ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
       Try again
-    </button>
+    </Button>
   );
 
   const row = (j: Job) => {
@@ -81,18 +83,18 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
                   </>
                 )}
               </span>
-              <button className="btn ghost inline-btn" disabled={readOnly} aria-label={`Cancel ${title}`} onClick={() => act(() => api.cancelJob(j.id))}>
+              <Button variant="ghost" size="sm" disabled={readOnly} aria-label={`Cancel ${title}`} onClick={() => act(() => api.cancelJob(j.id))}>
                 Cancel
-              </button>
+              </Button>
             </>
           )}
           {(j.status === "failed" || j.status === "cancelled") && (
             <>
               {retryButton(j, title)}
               {/* clears it from the list and the top bar's "1 failed" (kept on this Mac only) */}
-              <button className="btn ghost inline-btn" aria-label={`Dismiss ${title}`} title="Dismiss" onClick={() => dismissJob(j.id)}>
+              <Button variant="ghost" size="sm" aria-label={`Dismiss ${title}`} title="Dismiss" onClick={() => dismissJob(j.id)}>
                 Dismiss
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -124,23 +126,10 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
             <ProgressBar pct={stats.pct} />
           </span>
         )}
-        {/* one line always: the count and percent stay, the time left drops first on a narrow window (fix-panels.css) */}
-        {label(stats) &&
-          (stats.active > 0 ? (
-            <span className="mono jobs-label">
-              {`${stats.active} ${stats.active === 1 ? "job" : "jobs"} · ${stats.pct}%`}
-              {stats.etaMin != null && (
-                <>
-                  {" "}
-                  <span className="jobs-eta">{`· ~${stats.etaMin} min`}</span>
-                </>
-              )}
-            </span>
-          ) : (
-            <span className="jobs-label">{label(stats)}</span>
-          ))}
-        {stats.failed > 0 && <span className="badge failed">{stats.failed} failed</span>}
-        {stats.cancelled > 0 && <span className="badge offline">{stats.cancelled} cancelled</span>}
+        {/* one line always: how many and how far; the time left is each job's own, in the list */}
+        {label(stats) && <span className={stats.active > 0 ? "t-data jobs-label" : "jobs-label"}>{label(stats)}</span>}
+        {stats.failed > 0 && <Badge tone="failed">{`${stats.failed} failed`}</Badge>}
+        {stats.cancelled > 0 && <Badge tone="offline">{`${stats.cancelled} cancelled`}</Badge>}
       </button>
       <Popover id={popId} anchorRef={buttonRef} open={open} onClose={onClose} label={title}>
         <h2 ref={heading} tabIndex={-1}>
@@ -152,10 +141,11 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
         {group("Failed", groups.failed)}
         {group(`Cancelled (${groups.cancelled.length})`, groups.cancelled)}
         {groups.doneCount > 0 && (
-          <details className="job-group">
-            <summary>Done ({groups.doneCount})</summary>
-            <ul className="plain">{groups.done.map(row)}</ul>
-          </details>
+          <div className="job-group">
+            <Disclosure title={`Done (${groups.doneCount})`}>
+              <ul className="plain">{groups.done.map(row)}</ul>
+            </Disclosure>
+          </div>
         )}
         {error && (
           <p className="field-error" role="alert">

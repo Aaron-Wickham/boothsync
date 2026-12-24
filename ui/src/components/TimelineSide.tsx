@@ -1,7 +1,13 @@
-import { IntensityBar } from "./DropsPanel";
-import { shapeWhy, shapeWord, songKey, songKeyTitle } from "../lib/musicWords";
+import { clock } from "../lib/exportPanel";
+import { intensityWord, shapeWhy, songKeyTitle } from "../lib/musicWords";
 import { memo, useRef, type ReactNode } from "react";
+import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { Panel } from "../ui/Panel";
+import { Row } from "../ui/Row";
+import { Section } from "../ui/Section";
+import { StatusDot } from "../ui/StatusDot";
+import { Note } from "./Note";
 import type { AnalysisData, EffectiveDrop, EffectivePart, Job } from "../api/types";
 import {
   analysedFooter,
@@ -85,70 +91,62 @@ function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null
     head.current?.focus();
   };
   return (
-    <div className="stack-tight">
-      <h3 className="side-sub" ref={head} tabIndex={-1} title={MAYBE_HELP}>
-        Maybe a new song
-      </h3>
+    <Section title="Maybe a new song" tip={MAYBE_HELP} titleRef={head}>
       <p className="sr-only">{MAYBE_HELP}</p>
-      <ul className="rows song-maybes" aria-label="Possible new songs">
+      <ul className="row-list song-maybes" aria-label="Possible new songs">
         {list.map((t) => (
-          <li key={t} className="row song-maybe">
-            <button type="button" className="btn ghost" onClick={() => act?.play(t)} aria-label={`Play from 2 bars before ${fmtShort(t)}`}>
-              <span aria-hidden="true">▶</span> <span className="mono">{fmtShort(t)}</span>
-            </button>
+          <li key={t} className="song-maybe">
+            <Button variant="ghost" size="sm" onClick={() => act?.play(t)} aria-label={`Play from 2 bars before ${fmtShort(t)}`}>
+              <Icon name="play" />
+              <span className="t-data">{clock(t)}</span>
+            </Button>
             <span className="grow" />
-            <button type="button" className="btn" aria-label="New song here" disabled={!act} onClick={() => act && answer(act.accept, t)}>
+            <Button size="sm" aria-label="New song here" disabled={!act} onClick={() => act && answer(act.accept, t)}>
               New song
-            </button>
-            <button type="button" className="btn ghost" aria-label="Not a new song" disabled={!act} onClick={() => act && answer(act.dismiss, t)}>
+            </Button>
+            <Button size="sm" aria-label="Not a new song" disabled={!act} onClick={() => act && answer(act.dismiss, t)}>
               No
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
-      {!act && <p className="muted disabled-reason">Re-run the analysis to answer these.</p>}
-    </div>
+      {!act && <p className="t-caption disabled-reason">Re-run the analysis to answer these.</p>}
+    </Section>
   );
 }
 
 const MAYBE_HELP = "The sound changes here, but not clearly enough to start a song. New songs become chapters.";
 
+/** A section's name in words: the timeline's label without its rising or mixing mark. */
+const partWords = (p: Parameters<typeof partLabel>[0]) => partLabel(p).replace(/ [↗⇄]$/, "");
+
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const EPS = 1e-6;
 
-/** The full facts, for screen readers (the panel shows them as one line). */
-function Facts({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="facts sr-only">
-      {rows.map(([term, value]) => (
-        <div key={term} className="fact">
-          <dt>{term}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
+/** The exact times are for a screen reader: the panel says them once, short, above the list. */
+const SPOKEN = new Set(["Range", "Time"]);
 
-/** What the panel shows of an item: its span in mono, then one short line of facts; the full list stays for screen readers. */
-function Brief({ span, line, rows }: { span: string; line?: string; rows: [string, ReactNode][] }) {
+/** What the panel shows of an item: its span, then its facts, one to a line. */
+function Brief({ span, rows }: { span: string; rows: [string, ReactNode][] }) {
   return (
-    <div className="stack-tight side-brief">
-      <p className="mono muted side-span" aria-hidden="true">
+    <div className="side-brief">
+      <p className="t-data" aria-hidden="true">
         {span}
       </p>
-      {line && (
-        <p className="side-fact" aria-hidden="true">
-          {line}
-        </p>
-      )}
-      <Facts rows={rows} />
+      <dl className="facts">
+        {rows.map(([term, value]) => (
+          <div key={term} className={SPOKEN.has(term) ? "fact sr-only" : "fact"}>
+            <dt>{term}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
 
-/** "0:10:01 – 0:13:54" (the facts keep the exact times). */
-const shortRange = (a: number, b: number) => `${fmtShort(a)} – ${fmtShort(b)}`;
+/** "10:01 – 13:54" (the facts keep the exact times). */
+const shortRange = (a: number, b: number) => `${clock(a)} – ${clock(b)}`;
 
 const mono = (text: string) => <span className="mono">{text}</span>;
 
@@ -182,7 +180,7 @@ function title(a: AnalysisData | null, sel: Resolved | null): string {
       return "Song boundary";
     case "part": {
       const s = partSong(a, sel.part);
-      return `${partLabel(sel.part)}${s ? ` · ${songName(s.song, s.index)}` : ""}`;
+      return `${partWords(sel.part)}${s ? ` · ${songName(s.song, s.index)}` : ""}`;
     }
     case "range":
       return `${sel.parts.length} parts selected`;
@@ -199,22 +197,16 @@ function DropBody({ a, d }: { a: AnalysisData; d: EffectiveDrop }) {
   return (
     <>
       <Brief
-        span={fmtShort(d.t)}
-        line={`Bar ${d.bar}${d.visible && beat ? ` · beat ${beat.beat_in_bar}` : ""}`}
+        span={clock(d.t)}
         rows={[["Time", mono(fmtTime(d.t))], ["Bar", String(d.bar)], ...(d.visible && beat ? [["Beat", String(beat.beat_in_bar)] as [string, ReactNode]] : [])]}
       />
-      {d.visible && (d.intensity != null || d.shape) && (
-        <p className="drop-meta-line muted">
-          {d.intensity != null && <IntensityBar value={d.intensity} />}
-          {shapeWord(d.shape) && <span title={shapeWhy(d.shape) ?? undefined}>{shapeWord(d.shape)}</span>}
-        </p>
-      )}
+      {d.visible && intensityWord(d.intensity) && <p className="t-label" title={shapeWhy(d.shape) ?? undefined}>{`Lands ${intensityWord(d.intensity)}`}</p>}
       <p title={d.visible ? provenance(d) : undefined}>
         {dropDescription(d)} {confidenceText(d)}
         {d.visible && <span className="sr-only"> {provenance(d)}</span>}
       </p>
       {!d.visible && (
-        <p className="muted" title={COPY.possibleConsequenceLong}>
+        <p className="t-label" title={COPY.possibleConsequenceLong}>
           {COPY.possibleConsequence}
           <span className="sr-only"> {COPY.possibleConsequenceLong}</span>
         </p>
@@ -222,13 +214,9 @@ function DropBody({ a, d }: { a: AnalysisData; d: EffectiveDrop }) {
       {reasons.length > 0 && (
         <ul className="reasons">
           {reasons.map((r) => (
-            <li key={r.text} className={`reason${r.level === "info" ? " info" : ""}`}>
-              <span className={`wi ${r.level === "info" ? "info" : "warn"}`} aria-hidden="true">
-                {r.level === "info" ? "ⓘ" : "▲"}
-              </span>
-              {r.level === "info" && <span className="sr-only">Note: </span>}
-              <span>{r.text}</span>
-            </li>
+            <Note as="li" key={r.text} level={r.level === "info" ? "info" : "warn"}>
+              {r.text}
+            </Note>
           ))}
         </ul>
       )}
@@ -249,7 +237,6 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
       return (
         <Brief
           span={shortRange(s.start, s.end)}
-          line={[bars ? `Bars ${bars.join("–")}` : null, tempo || null, songKey(s), plural(drops.filter((d) => d.visible).length, "drop")].filter(Boolean).join(" · ")}
           rows={[
             ["Range", mono(fmtRange(s.start, s.end))],
             ...(bars ? [["Bars", bars.join("–")] as [string, ReactNode]] : []),
@@ -264,8 +251,7 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
       const bar = barsIn(a.grid, sel.t, a.songs[sel.index].end)?.[0];
       return (
         <Brief
-          span={fmtShort(sel.t)}
-          line={bar ? `Bar ${bar}` : undefined}
+          span={clock(sel.t)}
           rows={[
             ["Time", mono(fmtTime(sel.t))],
             ...(bar ? [["Bar", String(bar)] as [string, ReactNode]] : []),
@@ -281,9 +267,8 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
       return (
         <Brief
           span={shortRange(p.start, p.end)}
-          line={[p.name ? partLabel({ kind: p.kind, name: null }) : null, bars ? plural(bars[1] - bars[0] + 1, "bar") : null, energy ? `${energy} energy` : null].filter(Boolean).join(" · ") || undefined}
           rows={[
-            ...(p.name ? [["Kind", partLabel({ kind: p.kind, name: null })] as [string, ReactNode]] : []),
+            ...(p.name ? [["Kind", partWords({ kind: p.kind, name: null })] as [string, ReactNode]] : []),
             ["Range", mono(fmtRange(p.start, p.end))],
             ...(bars ? [["Bars", barsText(bars)] as [string, ReactNode]] : []),
             ...(energy ? [["Energy", energy] as [string, ReactNode]] : []),
@@ -296,7 +281,6 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
       return (
         <Brief
           span={shortRange(sel.start, sel.end)}
-          line={bars ? plural(bars[1] - bars[0] + 1, "bar") : undefined}
           rows={[
             ["Range", mono(fmtRange(sel.start, sel.end))],
             ...(bars ? [["Bars", barsText(bars)] as [string, ReactNode]] : []),
@@ -336,52 +320,46 @@ function Summary({ a, onSelect, onCheckNext, editsAction, songMaybe }: { a: Anal
   const go = (c: CheckItem) => onSelect({ kind: c.kind, t: c.t }, c.t);
   return (
     <>
-      <p className="side-fact" title={`${a.drops.length - visible} possible drops`}>
-        {`${plural(a.songs.length, "song")}${bpm ? ` · ${bpm}` : ""} · ${plural(visible, "drop")}`}
+      <div className="group">
+      <p title={`${a.drops.length - visible} possible drops`}>
+        {`${plural(a.songs.length, "song")} · ${plural(visible, "drop")}`}
         <span className="sr-only">{` · ${a.drops.length - visible} possible`}</span>
       </p>
+      {bpm && <p className="t-label">{bpm}</p>}
+      </div>
       {visible === 0 && (
-        <p className="muted" title={COPY.noDropsLong}>
+        <p className="t-label" title={COPY.noDropsLong}>
           {COPY.noDrops}
           <span className="sr-only"> {COPY.noDropsLong}</span>
         </p>
       )}
       {a.songs.length === 1 && !(a.song_maybes ?? []).length && !a.tracklist_note && (
-        <p className="muted" title={COPY.oneSongLong}>
+        <p className="t-label" title={COPY.oneSongLong}>
           {COPY.oneSong}
           <span className="sr-only"> {COPY.oneSongLong}</span>
         </p>
       )}
-      {a.tracklist_note && <p className="drops-chip">{a.tracklist_note}</p>}
+      {a.tracklist_note && <Note>{a.tracklist_note}</Note>}
       <SongMaybes a={a} act={songMaybe} />
       {items.length > 0 && (
-        <div>
-          <h3 className="side-sub">To check</h3>
-          <ul className="rows check-rows" aria-label="To check">
+        <Section title="To check">
+          <ul className="row-list check-rows" aria-label="To check">
             {items.slice(0, CHECK_ROWS).map((c) => (
               <li key={`${c.kind}${c.t}`}>
                 <button type="button" className="check-row" onClick={() => go(c)}>
-                  <span className={`wi ${c.kind === "drop" ? "warn" : "warn dotted"}`} aria-hidden="true">
-                    {c.kind === "drop" ? "▲" : "┈"}
-                  </span>
+                  <StatusDot kind="review" />
                   <span className="clamp">{c.label}</span>
                 </button>
               </li>
             ))}
           </ul>
           {onCheckNext && (
-            <div className="row">
-              {items.length > CHECK_ROWS && (
-                <button type="button" className="btn ghost" onClick={onCheckNext}>
-                  {`+${items.length - CHECK_ROWS} more`}
-                </button>
-              )}
-              <button type="button" className="btn" onClick={onCheckNext}>
-                Check next
-              </button>
-            </div>
+            <>
+              {items.length > CHECK_ROWS && <p className="t-caption">{`${items.length - CHECK_ROWS} more after these`}</p>}
+              <Button onClick={onCheckNext}>Check next</Button>
+            </>
           )}
-        </div>
+        </Section>
       )}
       {unsure && (
         <p className="reason info">
@@ -390,17 +368,15 @@ function Summary({ a, onSelect, onCheckNext, editsAction, songMaybe }: { a: Anal
         </p>
       )}
       {edits > 0 && (
-        <div className="row">
-          <span className="grow">{`Your edits: ${edits}`}</span>
+        <Row label="Your edits">
+          <span className="t-data">{edits}</span>
           {editsAction}
-        </div>
+        </Row>
       )}
       {orphans.length > 0 && (
         <details className="reason-why orphans">
           <summary>
-            <span className="wi info" aria-hidden="true">
-              ⓘ
-            </span>
+            <Icon name="info" />
             {`${orphans.length} of your edits no longer match the new analysis and have no effect.`}
           </summary>
           <ul className="reasons">
@@ -421,7 +397,7 @@ function Summary({ a, onSelect, onCheckNext, editsAction, songMaybe }: { a: Anal
 function Footer({ a }: { a: AnalysisData }) {
   const full = analysedFooter(a.created_at, a.timings);
   return (
-    <p className="muted side-footer" title={full}>
+    <p className="t-caption side-footer" title={full}>
       {full.replace(/ · took .*$/, "")}
     </p>
   );
@@ -444,11 +420,11 @@ function TimelineSide(props: Props) {
   const sel = a ? selection : null;
   // the disabled reason is plain text beside the control, never only a tooltip
   const rerunBtn = (label: string, primary = false) => (
-    <div className="stack-tight">
-      <button type="button" className={`btn${primary && !quiet ? " primary" : ""}`} disabled={!!rerunBlocked} onClick={onRerun}>
+    <div className="group">
+      <Button variant={primary && !quiet ? "primary" : "secondary"} disabled={!!rerunBlocked} onClick={onRerun}>
         {label}
-      </button>
-      {rerunBlocked && <p className="muted disabled-reason">{rerunBlocked}</p>}
+      </Button>
+      {rerunBlocked && <p className="t-caption disabled-reason">{rerunBlocked}</p>}
     </div>
   );
 
@@ -457,14 +433,14 @@ function TimelineSide(props: Props) {
     status = (
       <div className="notice error">
         <p className="grow">{COPY.loadFailed}</p>
-        <button type="button" className="btn" onClick={onReload}>
+        <Button onClick={onReload}>
           Try again
-        </button>
+        </Button>
       </div>
     );
   } else if (state.phase === "idle") {
     status = (
-      <div className="stack">
+      <div className="group">
         <div className="notice">
           <p className="grow">{COPY.cancelled}</p>
         </div>
@@ -488,7 +464,7 @@ function TimelineSide(props: Props) {
     );
   } else if (state.phase === "stale") {
     status = (
-      <div className="stack">
+      <div className="group">
         <div className="notice">
           <p className="grow">{state.staleNotice ?? COPY.staleNotice}</p>
         </div>
@@ -513,35 +489,29 @@ function TimelineSide(props: Props) {
     body = (
       <>
         <ItemBody a={a} sel={sel} />
-        {renderActions?.(sel)}
+        {renderActions && <div className="sections">{renderActions(sel)}</div>}
         {sel.kind === "part" && partExtras?.(sel.part)}
       </>
     );
   else if (a) body = <Summary a={a} onSelect={onSelect} onCheckNext={state.dim ? null : onCheckNext} editsAction={editsAction} songMaybe={state.dim || state.readOnly ? null : songMaybe} />;
 
   return (
-    <section className="tl-side panel" aria-label="Song map details">
-      <div className="panel-head">
-        <Icon name="songMap" className="panel-icon" />
-        <h2 className="grow side-title">{title(a, sel)}</h2>
-        {onBack && (
-          <button type="button" className="btn ghost" onClick={onBack}>
-            Back to Drops
-          </button>
-        )}
-        {headerMenu}
-      </div>
-      <div className="panel-body stack">
-        {status}
-        {rerunError && (
-          <p className="field-error" role="alert">
-            {rerunError}
-          </p>
-        )}
-        {/* an out-of-date map reads at the disabled 45%, like the strip */}
-        {body && <div className={`side-body stack${state.dim ? " dim" : ""}`}>{body}</div>}
-      </div>
-    </section>
+    <Panel className="tl-side edit-panel" title={title(a, sel)} label="Song map details" icon="songMap" actions={headerMenu}>
+      {onBack && (
+        <Button variant="ghost" size="sm" className="panel-back" onClick={onBack}>
+          <Icon name="chevronLeft" />
+          Back to Drops
+        </Button>
+      )}
+      {status}
+      {rerunError && (
+        <p className="field-error" role="alert">
+          {rerunError}
+        </p>
+      )}
+      {/* an out-of-date map reads at the disabled 45%, like the strip */}
+      {body && <div className={`side-body sections${state.dim ? " dim" : ""}`}>{body}</div>}
+    </Panel>
   );
 }
 

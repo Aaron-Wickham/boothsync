@@ -7,12 +7,14 @@ import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
 import { baseName, recordingWarnings, specLine, specShort, type WarningEnv } from "../lib/mediaWarnings";
 import { audioWarningLine } from "../lib/exportExtras";
-import { importStatusLabel, statusClass } from "../lib/status";
+import { importStatusLabel, statusDot } from "../lib/status";
 import RecSuffix from "./RecSuffix";
 import JobProgress from "./JobProgress";
 import ConfirmDialog from "./ConfirmDialog";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
+import { Icon } from "../ui/Icon";
+import { StatusDot } from "../ui/StatusDot";
 
 interface Props {
   rec: Recording;
@@ -30,7 +32,7 @@ interface Props {
 }
 
 const PREFIX = { error: "Error: ", warn: "Warning: ", info: "Note: " } as const;
-const GLYPH = { error: "✕", warn: "▲", info: "ⓘ" } as const;
+const DOT = { error: "failed", warn: "review", info: "offline" } as const;
 const COLOR_CHOICES: Array<{ label: string; profile: ColorProfile | null }> = [
   { label: "GP-Log", profile: "gp_log" },
   { label: "Normal colour", profile: "standard" },
@@ -101,12 +103,12 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
   /** A failed job's cell: what failed and Try again. Why it failed is a full-width line under the row. */
   const failure = (job: Job, badge: string, note?: string) => (
     <>
-      <span className="badge failed">{badge}</span>
+      <span className="rec-status"><StatusDot kind="failed" /> {badge}</span>
       <button
         type="button"
         className="btn ghost"
         disabled={readOnly}
-        aria-label={`Try again: ${job.kind === "sync" ? "sync" : "proxy"} for ${stem}`}
+        aria-label={`Try again: ${job.kind === "sync" ? "sync" : "preview"} for ${stem}`}
         onClick={() => void retry(job)}
       >
         Try again
@@ -125,17 +127,17 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
     proxy = (
       <>
         <div className="grow">
-          <JobProgress job={{ ...pj, message: "" }} label={`Proxy for ${stem}`} />
+          <JobProgress job={{ ...pj, message: "" }} label={`Preview for ${stem}`} />
         </div>
-        <span className="mono">
+        <span className="t-data">
           {Math.round(pj.progress * 100)}%{eta != null ? ` · ~${eta} min` : ""}
         </span>
       </>
     );
-  } else if (pj?.status === "queued" || rebuilding) proxy = <span className="muted">Proxy queued</span>;
-  else if (pj?.status === "failed") proxy = failure(pj, "Proxy failed", rec.proxy_path ? "Showing the previous proxy" : undefined);
-  else if (rec.proxy_path) proxy = <span className="muted">Proxy ready</span>;
-  else proxy = <span className="muted">No proxy yet</span>;
+  } else if (pj?.status === "queued" || rebuilding) proxy = <span className="muted">Preview queued</span>;
+  else if (pj?.status === "failed") proxy = failure(pj, "Preview failed", rec.proxy_path ? "Showing the previous one" : undefined);
+  else if (rec.proxy_path) proxy = <span className="muted">Preview ready</span>;
+  else proxy = <span className="muted">No preview yet</span>;
 
   const res = project.sync[rec.id];
   let syncCell;
@@ -150,17 +152,17 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
     const showConfidence = res && (res.status === "ok" || res.status === "needs_review");
     syncCell = (
       <>
-        {sj?.status === "running" && <span className="badge running">Running</span>}
+        {sj?.status === "running" && <span className="rec-status"><StatusDot kind="running" /> Syncing…</span>}
         {failed && failure(sj, "Sync failed")}
         {/* a failed proxy: the recording is skipped, as the Ready strip counts it */}
         {!failed && shown === "pending" && failedJobs.length > 0 ? (
           <span className="muted">Skipped</span>
         ) : (
-          !(failed && shown === "pending") && <span className={`badge ${statusClass(shown)}`}>{importStatusLabel(shown)}</span>
+          !(failed && shown === "pending") && <span className="rec-status"><StatusDot kind={statusDot(shown)} /> {importStatusLabel(shown)}</span>
         )}
         {placedByClock(res) && (
-          <span className="muted" role="img" aria-label="Note: placed using camera clock">
-            ⓘ
+          <span className="muted rec-clock" role="img" aria-label="Note: placed using camera clock" title="Placed using the camera's clock">
+            <Icon name="info" />
           </span>
         )}
         {warn && (
@@ -170,7 +172,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         )}
         {showConfidence && (
           <>
-            <span className="mono" title="Sync confidence" aria-hidden="true">
+            <span className="muted" title="Sync confidence" aria-hidden="true">
               {Math.round(res.confidence * 100)}% sure
             </span>
             <span className="sr-only">confidence {Math.round(res.confidence * 100)} percent</span>
@@ -190,7 +192,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
     <li className={rec.offline ? "offline" : undefined}>
       <div className="rec-line">
         <div className="rec-id">
-          <span className="mono rec-name" title={rec.files[0]}>
+          <span className="rec-name" title={rec.files[0]}>
             {name}
           </span>
           <RecSuffix suffix={label.suffix} />
@@ -205,7 +207,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         <div className="rec-cell syncc">{syncCell}</div>
         <MenuButton label={`Actions for ${shortName}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={rowItems} singleIcon="delete" singleLabel={`Remove ${shortName}…`} />
       </div>
-      <div className="mono rec-spec" title={specLine(rec)}>
+      <div className="t-caption rec-spec" title={specLine(rec)}>
         {specShort(rec)}
         <span className="sr-only">{` · ${specLine(rec)}`}</span>
       </div>
@@ -213,9 +215,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         <ul className="warnings" aria-label={`Warnings for ${stem}`}>
           {failureLines.map(({ job, text }) => (
             <li key={job.id}>
-              <span className="wi error" aria-hidden="true">
-                {GLYPH.error}
-              </span>
+              <StatusDot kind="failed" />
               <span className="sr-only">{PREFIX.error}</span>
               <span>{text}</span>
               <details className="reason-why warn-more">
@@ -227,9 +227,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
           ))}
           {warnings.map((w, i) => (
             <li key={i}>
-              <span className={`wi ${w.level}`} aria-hidden="true">
-                {GLYPH[w.level]}
-              </span>
+              <StatusDot kind={DOT[w.level]} />
               <span className="sr-only">{PREFIX[w.level]}</span>
               {audioWarningLine(w.text) === w.text ? (
                 <span>{w.text}</span>
@@ -253,7 +251,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
                   <button type="button" className="btn" disabled={readOnly || colorBusy} onClick={() => void setColor("standard")}>
                     No, normal colour
                   </button>
-                  <span className="muted warn-more">Your answer rebuilds this proxy (a few minutes).</span>
+                  <span className="muted warn-more">Your answer makes this preview again (a few minutes).</span>
                 </>
               )}
               {w.action === "change-color" && (

@@ -15,6 +15,9 @@ import { baseName } from "../lib/mediaWarnings";
 import { nextStep, readiness, type NextStep } from "../lib/readiness";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
+import { Notice } from "../ui/Notice";
+import { PageHeader } from "../ui/PageHeader";
+import { StatusDot } from "../ui/StatusDot";
 import { Tour, useTour } from "../ui/Tour";
 import { useProjectContext } from "../lib/useProject";
 import { IMPORT_TOUR } from "./importTour";
@@ -46,9 +49,6 @@ function writePending(projectId: string, ids: Map<string, string>) {
     /* storage blocked: an untouched camera is still removed on leaving, just not after a closed window */
   }
 }
-
-/** A stage's dot: done (all of them), review (some need the DJ), else running. */
-const stageTone = (done: number, total: number, review = 0) => (review > 0 ? "review" : total > 0 && done >= total ? "done" : total === 0 ? "idle" : "running");
 
 export default function ImportScreen() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
@@ -222,9 +222,9 @@ export default function ImportScreen() {
       case "continue":
         return (
           <>
-            {/* "Waiting on 2 proxies…" repeats the header's "Making proxies · ~14 min": heard, and on hover, not shown */}
+            {/* why it is off repeats the status at the left: heard, and on hover, not shown */}
             {!s.enabled && s.reason && (
-              <span id={reasonId} className={/^Waiting on /.test(s.reason) ? "sr-only" : "next-step-reason muted"}>
+              <span id={reasonId} className="sr-only">
                 {s.reason}
               </span>
             )}
@@ -241,7 +241,8 @@ export default function ImportScreen() {
   const secondary =
     step.secondary?.kind === "review" ? (
       <Link to={`/p/${project.id}/sync`} className="next-step-link">
-        {`Check the ${step.secondary.count} that are done ›`}
+        {`Check the ${step.secondary.count} that ${step.secondary.count === 1 ? "is" : "are"} done`}
+        <Icon name="chevronRight" />
       </Link>
     ) : step.secondary?.kind === "jobs" ? (
       <button type="button" className="btn ghost" onClick={openJobs}>
@@ -249,56 +250,46 @@ export default function ImportScreen() {
       </button>
     ) : null;
 
+  const allIn = step.action === "continue" && step.enabled;
   const needs = (k: number) => (k === 1 ? "needs" : "need");
   const reviewLink = [
     r.needsReview > 0 && `${r.needsReview} ${needs(r.needsReview)} a listen`,
-    r.needsOffset > 0 && `${r.needsOffset} ${needs(r.needsOffset)} ${r.needsOffset === 1 ? "an offset" : "offsets"}`,
+    r.needsOffset > 0 && `${r.needsOffset} ${needs(r.needsOffset)} lining up`,
   ]
     .filter(Boolean)
     .join(" · ");
 
   return (
     <>
-      <div className="import-top">
-        <h1>Import</h1>
-        <ol className="import-progress" aria-label="Progress">
-          <li className={`stage ${stageTone(r.proxyDone, r.proxyTotal)}`}>
-            <span className="dot" aria-hidden="true" />
-            <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span>
-          </li>
-          <li className={`stage ${stageTone(r.syncDone, r.syncTotal, r.needsReview + r.needsOffset)}`}>
-            <span className="dot" aria-hidden="true" />
-            <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>
-          </li>
-          {reviewLink && (
-            <li className="stage review">
-              <Link to={`/p/${project.id}/sync`} className="counts-link">
-                {`${reviewLink} ›`}
-              </Link>
-            </li>
-          )}
-          {r.reason.note && <li className="stage note">{r.reason.note}</li>}
-        </ol>
-        <div className="next-step compact" role="region" aria-label="Next step">
-          <div className="next-step-text grow">
-            {/* "Ready: continue to Sync." says no more than its button: read out, not shown */}
-            {planShown ? (
-              <strong>Check the list, then Start import</strong>
-            ) : (
-              <>
-                <strong className={step.action === "continue" && step.enabled ? "sr-only" : undefined}>{step.title}</strong>
-                <span className="sr-only">{step.body}</span>
-              </>
-            )}
-          </div>
-          {!planShown && secondary}
-          {!planShown && stripAction(step)}
-        </div>
-      </div>
+      <h1 className="sr-only">Import</h1>
+      <PageHeader
+        className="import-header"
+        status={planShown ? "Check the list, then Start import" : allIn ? `${r.syncTotal} ${r.syncTotal === 1 ? "recording" : "recordings"} ready` : step.title}
+        detail={
+          <>
+            {!planShown && <span>{step.body}</span>} <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span> <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>
+          </>
+        }
+        links={
+          !planShown && (reviewLink || r.reason.note) ? (
+            <>
+              {reviewLink && (
+                <Link to={`/p/${project.id}/sync`} className="counts-link">
+                  <StatusDot kind="review" />
+                  {reviewLink}
+                </Link>
+              )}
+              {r.reason.note && <span className="muted">{r.reason.note}</span>}
+            </>
+          ) : undefined
+        }
+        secondary={!planShown && secondary}
+        action={!planShown && stripAction(step)}
+      />
       {startErrors.length > 0 && (
-        <p className="field-error" role="alert">
+        <Notice tone="error" role="alert">
           {startErrors.join(" ")}
-        </p>
+        </Notice>
       )}
 
       {(fresh || planOpen) && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} initialFolder={setFolder} onPlanShown={setPlanShown} onOpen={setPlanOpen} />}
@@ -308,7 +299,7 @@ export default function ImportScreen() {
           <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
           {noCameras ? (
             <div className="panel panel-body empty import-empty">
-              <p>No cameras yet. Add one for each camera you filmed with.</p>
+              <p>No cameras yet</p>
               {addButton}
             </div>
           ) : (
