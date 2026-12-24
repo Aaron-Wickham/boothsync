@@ -38,17 +38,22 @@ Ratios are WCAG contrast, measured with the formula in `tokens.test.ts`. AA need
 ### Surfaces and text
 | Token | Value | Role | Measured |
 |---|---|---|---|
-| `--bg` | #070708 | Page, inputs, video wells, timeline lanes | `--text` 17.96:1 |
-| `--surface` | #111113 | Panels, app bar, menus, popovers | `--text` 16.83:1, `--text-muted` 7.35:1 |
-| `--surface-2` | #18181B | Hover, secondary button fill, slates | `--text` 15.81:1, `--text-muted` 6.90:1 |
-| `--surface-3` | #232327 | Button hover, checked segment, toast | `--text` 13.97:1, `--text-muted` 6.10:1 |
-| `--border` | #26262B | Dividers, panel edges | (decorative) |
-| `--border-strong` | #3A3A41 | Overlays, ticks, decorative edges | (decorative) |
-| `--control-edge` | #6E6E77 | The edge of a control you press or type in: buttons, inputs, segmented rows, switches, chips, choice tiles | 3.99:1 on `--bg`, 3.74:1 on `--surface`, 3.51:1 on `--surface-2`, 3.10:1 on `--surface-3` (3:1 needed; the test checks all four) |
+| `--bg` | #070708 | Page, video wells, timeline lanes | `--text` 17.96:1 |
+| `--surface` | #111113 | Panels, app bar | `--text` 16.83:1, `--text-muted` 7.35:1 |
+| `--surface-2` | #18181B | Tiles, inputs, a segmented row's track, a row or ghost button under the pointer, slates; menus, popovers, toasts (`--float-1`) | `--text` 15.81:1, `--text-muted` 6.90:1 |
+| `--surface-3` | #232327 | Secondary buttons, badges, a tile under the pointer, and **selected** (segment, chip, crumb, row) | `--text` 13.97:1, `--text-muted` 6.10:1 |
+| `--surface-4` | #2E2E34 | A secondary button under the pointer | `--text` 12.04:1, `--text-muted` 5.25:1 |
+| `--border` | #26262B | Rules: under a panel's header, above its foot, between timeline rows | (decorative) |
+| `--border-strong` | #3A3A41 | Ticks, dashed drop targets | (decorative) |
+| `--control-edge` | #6E6E77 | The edge of a text input and of a switch's track, nothing else | 3.99:1 on `--bg`, 3.74:1 on `--surface`, 3.51:1 on `--surface-2`, 3.10:1 on `--surface-3` (3:1 needed; the test checks all four) |
 | `--text` | #F2F2F0 | Body text, drop lines, "on" switch | see above |
 | `--text-muted` | #A1A1A8 | Labels, meta, hints | 7.84:1 on `--bg` |
 
-Separation is by borders and surface steps, a step apart per layer. True black is chosen so the footage, not the chrome, is the brightest thing.
+Surfaces step up, they are not outlined: page, panel, tile or control, hover or selected. What floats sits one step up again: inside `.menu`, `.popover`, `.tour-card` and `.toast` the surface tokens point one step higher (`--float-1` to `-4`), so hovers and tracks still read there.
+
+**Outlines are for three things**: text inputs and switches (`--control-edge`), the selected tile (2px `--accent`), keyboard focus. A button, segment, chip or crumb has no edge: its words identify it, so WCAG 1.4.11's 3:1 doesn't apply to its fill. An input and a switch are known by their shape, so it does apply to them. `tokens.test.ts` checks both.
+
+ True black is chosen so the footage, not the chrome, is the brightest thing.
 
 ### Accent (white)
 | Token | Value | Measured |
@@ -56,14 +61,14 @@ Separation is by borders and surface steps, a step apart per layer. True black i
 | `--accent` | #F2F2F0 (= `--text`) | 17.96:1 on `--bg`, 16.83:1 on `--surface` |
 | `--accent-ink` | #070708 (= `--bg`) | 17.96:1 on `--accent` |
 
-The accent was amber (#FFB23E) until the rebrand to BoothSync by Synced Up (December 2026). A primary button is filled white with black text, so it still stands out against the grey secondary buttons.
+The accent was amber (#FFB23E) until the rebrand to BoothSync by Synced Up (December 2026). A primary button is filled white with black text, so it still stands out against the grey secondary buttons. **A white fill means the way forward**: one per screen, and nothing else is a white pill.
 
 **The accent is used only for:**
-1. the primary action (`.btn.primary`, one per screen region);
+1. the primary action (`.btn.primary`, one per screen);
 2. the focus ring;
 3. the playhead (and what marks its position: the check-point ring, `.timebar-mark`). The drop lines are white too, so the playhead is `--playhead-w` (2px) wide with a `--playhead-ring` (1px) ring of `--bg` round it and a `--playhead-head` (13px) head: it reads on top of a drop line;
-4. the selection (`--selected-bg` and its bar);
-5. the current step (app bar step underline, current trail step, current ladder pill);
+4. the selected tile's 2px ring, drawn over its picture, and the timeline's selection (`--selected-bg` and its bar);
+5. the current step (app bar step underline, current trail step);
 6. the custom-setting dot (Phase 4);
 7. the logo mark.
 
@@ -78,17 +83,22 @@ The earlier leftovers (progress bar fill, range-slider fill, split divider hover
 
 Semantic only, never decoration.
 
-### Status
-A badge is the status colour as text on a 16% tint of itself over `--surface`. Always paired with a text label, never colour alone.
+### REC red
+| Token | Value | Role | Measured |
+|---|---|---|---|
+| `--rec` | #FF3B30 | Drops (the flag on the timeline, the drop count) and a live recording or rendering dot. Nothing else | 5.32:1 on `--surface`, 5.68:1 on `--bg` |
 
-| Token | Value | Badge tint | Ratio | Told apart by |
-|---|---|---|---|---|
-| `--st-ok` | #5FD38D | #1D3027 | 7.43:1 | green |
-| `--st-review` | #E9E46A | #343321 | 9.65:1 | yellow; see note |
-| `--st-manual` | #FFA595 | #372928 | 7.35:1 | light coral; see note |
-| `--st-offline` | #A1A1A8 (= `--text-muted`) | #28282B | 5.72:1 | grey |
-| `--st-running` | `var(--text)` | #353536 | 10.93:1 | white text, never the accent fill |
-| `--st-failed` | #FF6B6B (= `--danger`) | #371F21 | 5.46:1 | red |
+### Status
+Only ever a 6px dot beside words (`StatusDot`) or the words of a badge on `--surface-3`. Never a control's fill, never colour alone.
+
+| Token | Value | On `--surface-3` | Told apart by |
+|---|---|---|---|
+| `--st-ok` | #5FD38D | 8.34:1 | green |
+| `--st-review` | #E9E46A | 11.76:1 | yellow; see note |
+| `--st-manual` | #FFA595 | 8.25:1 | light coral; see note |
+| `--st-offline` | #A1A1A8 (= `--text-muted`) | 6.10:1 | grey |
+| `--st-running` | `var(--text)` | 13.97:1 | white text, never the accent fill |
+| `--st-failed` | #FF6B6B (= `--danger`) | 5.64:1 | red |
 
 - **Status vs accent**: the accent has no hue, so no status colour can be taken for it. The test keeps the accent equal to `--text` and every status colour apart from it.
 - **Manual vs failed**: `--st-manual` is told apart from failed (`--st-failed`) by lightness: 1.46:1 between them (the test requires 1.4:1, or 25° of hue).
@@ -150,35 +160,41 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | `--fx-mark` | `--text-muted` at 55% (3.01:1 on `--bg`) | Motion wedges in the Motion row (the words are in each cut's name, hover and focus tip) |
 | `--clip-mark`, `--clip-mark-current` | `--text-muted` at 70% (4.16:1 on `--surface`); `--text` | Clip bookmarks on the ruler. Neutral on purpose |
 | `--scrim` | `--bg` at 70% | The veil behind dialogs |
-| `--shadow-pop` | 0 8px 24px, `--bg` at 50% | Every overlay: menus, popovers, dialogs, toasts, tour cards |
+| `--shadow-pop` | 0 8px 24px, `--bg` at 50% | What floats, and only that: menus, popovers, dialogs, toasts, tour cards, a panel being dragged |
 
 ## 4. Type
-- **Family**: `--font-ui` = Inter, bundled locally as woff2 (400, 500, 600, 700) under the SIL Open Font License 1.1, then `system-ui`. No font downloads.
-- **Mono**: `--font-mono` = `ui-monospace` (SF Mono). Only for timecodes, offsets, durations, BPM, counts in tabs and file paths. `.mono` adds `tabular-nums` so digits don't jitter while scrubbing.
+Geist (`--font-ui`) for words, Geist Mono (`--font-mono`) for numbers; three weights, 400 / 500 / 600. Both are bundled as woff2 under the SIL Open Font License 1.1: no font downloads. **Seven roles, and nothing else sets a size:**
 
-| Token | Size | Use |
-|---|---|---|
-| `--fs-xs` | 12px | Badges, table meta, tick labels, hints under rows. The floor: no text smaller |
-| `--fs-sm` | 13px | Labels, dense UI, field hints |
-| `--fs-md` | 14px | Body default, buttons, inputs |
-| `--fs-lg` | 16px | Panel titles, tab labels, big readouts |
-| `--fs-xl` | 22px | Screen titles |
+| Role | Class (token) | Spec | For |
+|---|---|---|---|
+| display | `h1`, `.t-display` (`--type-display`) | 22 / 600 / 1.2 | Page titles |
+| title | `h2`, `.t-title` (`--type-title`) | 16 / 600 / 1.25 | Panel and dialog titles |
+| heading | `h3`, `.t-heading` (`--type-heading`) | 13 / 600 / 1.3, `--text` | Section titles inside a panel |
+| body | the default (`--type-body`) | 14 / 400 / 1.4 | Sentences, names |
+| label | `.t-label` (`--type-label`) | 13 / 400 / 1.3, muted | A row's label, secondary text |
+| caption | `.t-caption` (`--type-caption`) | 12 / 400 / 1.35, muted | Help lines, counts under a name. The floor: no text smaller |
+| data | `.t-data` (`--type-data`) | Geist Mono 12 / 500, tabular | Timecode, bars, beats, percentages, camera numbers, keys |
 
-- **Weights**: 400 body; 500 labels, buttons, names; 600 titles, the current step, active tab. 700 is bundled for the wordmark's family but not used in UI text: `strong` and `b` render at 600.
-- **Line height**: 1.4 body, 1.2 titles.
-- Sentence case everywhere; no all-caps labels. Prose stays under 70ch.
+- Words on a button, segment, chip or tile: 13 / 500 (`--type-control`).
+- A number that changes or lines up with others is always data; words never are. `.mono` is the same face where the size comes from its line.
+- No all caps, letter-spacing, italics or 700. No font-size literal: a role, or a `--fs-*` token (12, 13, 14, 16, 22).
+- Sentence case everywhere. Prose stays under 70ch.
 
 ## 5. Space, size, shape
 **Spacing** (base 4px): `--sp-1` 4, `--sp-2` 8, `--sp-3` 12, `--sp-4` 16, `--sp-5` 24, `--sp-6` 40.
-- 4–8 inside a group, 16 between groups, 24 between panels.
+- A panel's padding 16. Between sections 24, a section's title to its content 8, between rows 8.
+- Controls in one group 8 apart, groups 24 apart.
+- No literal px for padding, gap or margin.
 
 **Control and row sizes**
 | Token | Size | Use |
 |---|---|---|
 | `--ctl-h` | 32px | Inputs, md buttons, segmented controls |
-| `--ctl-h-sm` | 28px | Small buttons and segmented controls, the round ? Help button, folded-panel rails |
-| (sm) | 28px | Small buttons and segments (`.btn.sm`, `.segmented.sm`) |
-| `--btn-h-lg` | 40px | Large buttons (`.btn.lg`), e.g. a strip's primary action |
+| `--ctl-h-sm` | 28px | Small buttons and segmented controls (`.sm`), chips, crumbs, folded-panel rails |
+| `--btn-h-lg` | 40px | Large buttons (`.btn.lg`): a panel foot's primary, nowhere else |
+| `--head-h` | 48px | A panel's header, the page header |
+| `--label-w` | 88px | The label column of a panel's rows (`Row aligned`), so controls start on one line |
+| `--dot` | 6px | A status dot |
 | `--row-h` | 32px | List and table rows |
 | `--hit-min` | 24px | Smallest click target (tabs, disclosures, timeline marks) |
 | `--icon-hit` | 28px | Icon buttons (`.icon-btn`): above the 24px floor |
@@ -188,15 +204,17 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 
 **Layout**: `.screen` (880px max) is for Projects home only. Project screens use `.workspace`: full width, `--sp-4` vertical and `--sp-5` horizontal padding.
 
-**Radii** ("Nothing rounder" is retired)
+**Radii** (the brand kit's "rounded everything")
 | Token | Size | Use |
 |---|---|---|
-| `--r-sm` | 6px | Inputs, buttons, badges, chips, blocks and cuts |
-| `--r-md` | 10px | Panels, cards, notices, menus, popovers, dialogs, toasts, the switch track |
-| `--r-lg` | 14px | The home Continue card, project cards and the set-folder drop zone; Ladder crumbs (a full pill on one line, a rounded box when a long song name wraps) |
-| `--r-pill` | 999px | The ⓘ button, round hit targets |
+| `--r-sm` | 6px | Thumbnails, small inner blocks, timeline blocks and cuts |
+| `--r-md` | 11px | Tiles, inputs, notices, menus, popovers, toasts |
+| `--r-lg` | 16px | Panels, dialogs, the picture. Also a segmented row and a crumb: half their height or more, so a pill on one line and a rounded box when it wraps |
+| `--r-pill` | 999px | Buttons, segments, chips, badges, dots |
 
-**Elevation**: flat. Only overlays lift, all with one `--shadow-pop`.
+**Rules** (1px `--border`): one under a panel's header, one above its foot, one between timeline rows. Never between sections in a panel (space does that), never round a page header.
+
+**Elevation**: flat, no gradients. Only overlays lift, all with one `--shadow-pop`.
 
 **Layers** (z-index; never a literal number)
 | Token | Value | What |
@@ -236,18 +254,22 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps the ARIA roles the screens' tests look for. See them all at `/_design`.
 
 ### Button and IconButton
-- **Purpose**: every clickable action.
-- **Variants**: secondary (default, `.btn`: `--surface-2` fill, `--control-edge` edge); `.btn.primary` (accent fill, `--accent-ink` text, one per screen region); `.btn.ghost` (no fill, muted text); `.btn.danger` (danger text and edge; filled with `--danger` only inside a confirm dialog).
-- **Sizes**: `.btn.sm` 28px, md 32px, `.btn.lg` 40px.
+- **Purpose**: every clickable action. A pill with no edge.
+- **Variants**: secondary (default, `--surface-3` fill, `--surface-4` on hover); `primary` (white fill, `--accent-ink` text, one per screen); `ghost` (no fill, muted text, `--surface-2` on hover); `danger` (a ghost in `--danger` text, in a dialog too).
+- **Sizes**: `sm` 28px, md 32px, `lg` 40px (a panel foot's primary only).
 - **States**: hover, focus, pressed, disabled, busy (`busyLabel`, `aria-busy`), pressed toggle (`aria-pressed`).
-- **IconButton**: `.icon-btn`, ghost by default, at least `--icon-hit` (28px) square; `label` becomes its `aria-label` (required).
-- **Icon and label**: an icon that starts a button or menu item sits 6px from its words (`.btn > .icon:first-child`); an icon-only button has none.
+- **IconButton**: a 28px circle (`--icon-hit`), ghost by default; `label` is required and becomes its `aria-label` and tooltip.
+- **Icon and label**: the icon is left of the words, 8px away (the button's `gap`).
 - **Labels fit**: a `.btn` is one line (`white-space: nowrap`) and never shrinks under its words (`flex-shrink: 0`); the row around it wraps (`.row.wrap`). `/_design` has a 240 px "Labels fit" sample with the longest labels, and `tokens.test.ts` guards the rules.
 - **vs a link**: a button does something; a link (`a.btn` when it must look like one) goes somewhere.
 
+### Icon
+- Every symbol is `<Icon name>`: 16px (20px in the app bar), 1.5px stroke, `currentColor`. Never a typed character, in JSX or in CSS `content`.
+- A fold's chevron sits at the right, points right when closed and turns down when open (`.disclosure-glyph`).
+
 ### Field (with Input)
 - **Purpose**: a label above its control, a hint and an error below.
-- **Look**: label `--fs-sm` muted; `.input` 32px, `--bg` fill, `--control-edge` edge, `--accent` border on focus; `.field-hint` muted; `.field-error` in `--danger`.
+- **Look**: label `--fs-sm` muted; `.input` 32px, `--surface-2` fill, `--control-edge` edge, `--r-md`, `--accent` border on focus; `.field-hint` muted; `.field-error` in `--danger`.
 - **ARIA**: the label's `for` matches the control; hint and error ids go in `aria-describedby`; the error has `role="alert"`.
 - **States**: focus, disabled, error, placeholder (muted).
 
@@ -255,7 +277,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Purpose**: pick one of a few short options that apply at once (Energy, Shot plan, waveform zoom, view mode), and the app's presets in place of a stepper or slider: 0 / 5 / 10 / 15 / 30 s (Export's Before and After), Off / Low / Medium / High (Motion at 25 / 50 / 75, crowd sound), 1 / 2 / 4 / 8 / 16 beats (a cut), 8 / 12 / 16 / 24 bars (a clip), Off / 1–4 s (a clip's fade out).
 - **A saved value that isn't a preset** shows as its own extra option, checked, in its place in the order ("Custom" for a Motion strength saved by an older version, "−21 dB" for a crowd level, a clip's current length), so nothing jumps and nothing is hidden.
 - **Labels stay short** (a word or a number): a label that needs a name or a picture is a tile instead (see Tiles).
-- **Look**: `.segmented`, ghost buttons in one `--control-edge` group; the checked one on `--surface-3`.
+- **Look**: `.segmented`, a `--surface-2` pill track with no edge; the checked option is a `--surface-3` pill in `--text`, the others muted. A chip toggle (`.chip-toggle`) looks like one segment.
 - **One highlighted state per row**: the fill is for a value chosen here. A value the row only follows (`inherited`: a section following the whole set's Motion, a camera's zoom following its mount) is marked quietly, a 2px `--text-muted` underline in the same weight, never a second fill or bold; it is still the checked option for screen readers. `.segmented.sm` is 28px. One look everywhere. Option labels never wrap or truncate (`white-space: nowrap`); an option may carry a `title` with the longer words.
 - **Keyboard**: arrows move and choose (wrapping); one tab stop (roving tabindex).
 - **ARIA**: `role="radiogroup"` with a label; each option `role="radio"` and `aria-checked`.
@@ -269,9 +291,21 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### ChoiceTiles (`ui/ChoiceTiles.tsx`)
 - **Purpose**: a pick-one choice as tiles in a grid, always on screen, never behind a menu or popover: a camera's role on Import (icon tiles), a section's type in the song map's panel.
-- **Look**: `.choice-tiles`, `.choice-tile`: an icon or picture over a name that wraps and is never cut; `--control-edge` edge; the chosen one has the selection's accent edge. `value` null lights none (nothing chosen yet).
+- **Look**: `.choice-tiles`, `.choice-tile`: an icon or picture over a name that wraps and is never cut; no edge at rest; the chosen one has the tile ring. `value` null lights none (nothing chosen yet). Moving to `TileGrid`.
 - **Keyboard / ARIA**: a `radiogroup`; ← → move and choose one tile, ↑ ↓ a row; one tab stop.
 - **No Slider.** The Slider primitive is gone (and with it the native number spinner): every former slider is presets (Segmented), and fine control is a drag on the thing itself.
+
+### Tile and TileGrid (`ui/Tile.tsx`)
+- **Purpose**: a thing with a picture and a name: Looks, camera pickers, clips, roles, recordings.
+- **Look**: `--surface-2`, `--r-md`, no edge; `--surface-3` under the pointer; selected is a 2px `--accent` ring drawn over the picture. Picture 16:9 (`--r-sm`, inset) or 9:16 (`shape="tall"`, edge to edge); name 13 / 500, wraps; one caption line; a `badge`; `tools` (its own icon buttons) on the top right corner.
+- **`TileGrid`** fits as many equal columns as `min` allows. With `options` it is a pick-one radiogroup (one tab stop, arrows move and choose); with children it is a named group of `Tile`s, each a plain button.
+
+### Row (`ui/Row.tsx`)
+- **Purpose**: one line of a panel: settings, section types, camera zooms, drops. Label left, value or control right, 32px at least.
+- `aligned` puts the label in the `--label-w` column. `onClick` makes the whole row one button with a chevron at the far right and `--surface-2` under the pointer; `action` is a control of its own on it (Reset). `dot` marks a changed setting and says "Changed" to a screen reader.
+
+### Section (`ui/Section.tsx`)
+- A `.t-heading` title, 8px, its content; 24px to the next section, no rule. `action` sits at the title's right. `collapsible` folds it, remembered under `storageKey`.
 
 ### Tiles (`KindTiles`, `CameraTiles`, clip tiles, cut camera tiles)
 - **Purpose**: a choice or a place to go whose label is a name or needs a picture. Two across, never a pill row.
@@ -300,14 +334,14 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Ladder
 - **Purpose**: the editing ladder's breadcrumb ("Editing: Whole set › All drops › Drop 2 › Cut 47").
-- **Look**: `.ladder`, `.ladder-pill` pills on `--r-lg` (a full pill at one line; a name that wraps reads left-aligned in a rounded box, never a two-line capsule); the current one filled accent with `--accent-ink` text; `.ladder-sep` › between.
+- **Look**: `.ladder`, `.ladder-pill` pills on `--r-lg` (a full pill at one line; a name that wraps reads left-aligned in a rounded box, never a two-line capsule); the current one on `--surface-3` in `--text`, the others muted with no fill; a chevron between (`.ladder-sep`).
 - **ARIA**: a `nav` named "Editing level"; current pill has `aria-current`.
 
 ### Menu (MenuButton and ContextMenu)
 - **Purpose**: a short list of actions. One implementation (`Menu.tsx`) for every ⋯ menu and the right-click menu.
-- **Look**: `.menu` on `--surface`, `--border-strong` edge, `--r-md`, `--shadow-pop`; items `.menu-item`; a ✓ column (`.menu-check`); an item's `divider` draws a thin `.menu-sep` line above it, starting a group; muted `.menu-note` lines for hints ("Unlock it to re-cut."). Destructive items use `--danger` text (`.danger-text`), never a fill. `.menu.context-menu` sits at the pointer, kept inside the window.
+- **Look**: `.menu` one surface up, no edge, `--r-md`, `--shadow-pop`; items `.menu-item`; a check column (`.menu-check`); an item's `divider` draws a thin `.menu-sep` line above it, starting a group; muted `.menu-note` lines for hints ("Unlock it to re-cut."). Destructive items use `--danger` text (`.danger-text`), never a fill. `.menu.context-menu` sits at the pointer, kept inside the window.
 - **Keyboard**: ↑ ↓ (wrap), Home, End, type-ahead by first letter, Enter/Space choose, Tab closes. Focus starts on the checked item, else the first enabled one.
-- **Submenus**: replace the list in place with "Back" first; labels are passed exactly as shown ("Camera ▸"); the menu adds no glyph.
+- **Submenus**: replace the list in place with "Back" first; the menu draws the chevron, so a label is words only (the older "Camera ▸" labels lose their arrow when their screen is next touched).
 - **Closing**: Esc, a click outside, or a choice. Focus returns to the trigger (or to what had it before a right-click).
 - **ARIA**: trigger has `aria-haspopup="menu"` and `aria-expanded`; `role="menu"` with a name; items `role="menuitem"`; the current choice `aria-current`.
 - **Never a menu of one**: `MenuButton` with a single item renders that action as a plain quiet button (its reason beside it when it is off; `singleIcon` for a tight row, e.g. a recording's Remove). Help is the one stable trigger that changes what it does (`direct`).
@@ -316,7 +350,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Popover
 - **Purpose**: a non-modal panel under its trigger (the jobs list, an InfoTip).
-- **Look**: `.popover` on `--surface`, `--border-strong`, `--r-md`, `--shadow-pop`.
+- **Look**: `.popover` one surface up, no edge, `--r-md`, `--shadow-pop`.
 - **Closing**: Esc, a click outside it and its trigger, or a route change. Esc returns focus to the trigger.
 - **ARIA**: `role="dialog"` with a name; not modal (the page stays usable).
 - **vs Dialog**: a Popover is a glance beside your work; a Dialog stops you for a decision.
@@ -328,25 +362,28 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Dialog (and ConfirmDialog)
 - **Purpose**: a decision that stops the flow (confirm a destructive action, create a project, the `?` shortcut sheet).
-- **Look**: `.overlay` (the `--scrim`, the dialog 15vh from the top) plus `.dialog` (440px, `--r-md`, `--shadow-pop`). The body scrolls when tall; `.dialog-actions` stays visible.
+- **Look**: `.overlay` (the `--scrim`, the dialog 15vh from the top) plus `.dialog` (440px, `--r-lg`, `--shadow-pop`). The body scrolls when tall; `.dialog-actions` stays visible.
 - **Focus**: trapped inside; starts on the safe action (Cancel) in a confirm.
 - **Closing**: Esc or a scrim click, unless it's busy or a form is dirty (`dismissible` false).
 - **ARIA**: `role="dialog"`, `aria-modal`, named by its title.
-- **ConfirmDialog** (`components/ConfirmDialog.tsx`): built on Dialog; the confirm button is the only filled `--danger` button in the app (`--accent-ink` text on it).
+- **ConfirmDialog** (`components/ConfirmDialog.tsx`): built on Dialog; the confirm button is `danger`: red words, no fill.
 
 ### Toast
 - **Purpose**: a short confirmation, or an action you can undo ("Removed Drop 4 · Undo").
-- **Look**: `.toast` on `--surface-3`, bottom centre in `.toast-region`, `--r-md`, `--shadow-pop`; an optional ghost action. Goes after 5s; hovering or keyboard focus inside it pauses it. `useToast()` returns a function that takes the toast away early: an Undo toast belongs to its one change (a removed drop, a deleted clip, a removed tracklist) and goes as soon as something else changes, so its Undo never takes back a different change.
+- **Look**: `.toast` one surface up, bottom right in `.toast-region`, `--r-md`, `--shadow-pop`; an optional ghost action. Goes after 5s; hovering or keyboard focus inside it pauses it. `useToast()` returns a function that takes the toast away early: an Undo toast belongs to its one change (a removed drop, a deleted clip, a removed tracklist) and goes as soon as something else changes, so its Undo never takes back a different change.
 - **ARIA**: the region is always present with `aria-live="polite"` and `aria-atomic`, and has no role, so each screen's own `role="status"` stays unique.
 
 ### Notice
 - **Purpose**: an inline message that stays until its cause is fixed.
-- **Tones**: info (`.notice`, `--border-strong` edge), warning (`.notice.warning`, `--st-review` edge), error (`.notice.error`, `--danger` edge). Optional action button ("Retry").
+- **Look**: `--surface-2`, `--r-md`, no edge. A warning starts with a `--st-review` dot, an error with a `--danger` one. Optional action button ("Retry").
 - `.notice-bar` is the full-width version under the app bar.
 
 ### Badge
 - **Purpose**: a status, always as words. `.badge` plus `.ok`, `.review`, `.manual`, `.offline`, `.running`, `.failed` (see Status).
-- **Look**: `--fs-xs`, 500, `--r-sm`, 1px × `--sp-2` padding (on the 4px grid).
+- **Look**: a `--surface-3` pill, 12 / 500, the words in the status colour. A count is `.t-data`.
+
+### StatusDot
+- 6px: `ok`, `review`, `failed`, `offline`, `running`, `rec` (the last two pulse). Always beside its words; `label` names it where there are none. `rec` is for a live recording or render only.
 
 ### Progress
 - **Purpose**: a job's progress (today's JobProgress uses it).
@@ -360,8 +397,8 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Purpose**: nothing here yet. `.empty`: an optional small picture (`icon`: footage, project or clips), a 2–3 word title (`.empty-title`, "No footage yet"), and one action ("Go to Import"). A longer explanation is the title's tooltip (`hint`); a body line only when a screen really needs one.
 
 ### Panel and Disclosure
-- **Panel**: `.panel` (`--surface`, `--border`, `--r-md`), a named `section`; `.panel-head` (40px, wraps) with its title and actions; `.panel-body` pads `--sp-3`.
-- **Disclosure**: a collapsible row for rare or detailed controls (Export's "Lengths 1 s · 1 s · 2 s ›", the shortcuts sheet's "Other steps · Everywhere", an error's Details). Its summary fits on one line. `.disclosure-btn` at `--hit-min`, title, optional muted summary, › or ⌄; `aria-expanded` and `aria-controls`.
+- **Panel** (`ui/Panel.tsx`): `--surface`, `--r-lg`, no edge, a named `section`. A 48px header (`.panel-head`, which the layout drags by): icon, `.t-title`, an optional count, one ⋯ or icon button. A rule. A body that scrolls, padded 16. An optional `foot`: a rule, 16, the primary `lg` at full width, the others in equal columns under it. No panel has header CSS of its own.
+- **Disclosure**: a collapsible row for rare or detailed controls (Export's "Lengths 1 s · 1 s · 2 s ›", the shortcuts sheet's "Other steps · Everywhere", an error's Details). Its summary fits on one line. `.disclosure-btn` at `--hit-min`, title, optional muted summary, the chevron at the right; `aria-expanded` and `aria-controls`.
 
 ### Transport (`Transport`, `TransportExtras`)
 - **Purpose**: play and seek, plus the history and what the song map draws.
@@ -372,16 +409,20 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Lane heads** carry the name and one count ("331 cuts", "1 locked"); detail goes in the `title` ("331 cuts · liveliness 59"). The save state shows only while it matters ("Saving…", "Not saved. Try again"), never a standing "Saved".
 - **Side panels** share one rhythm: head `--sp-3`/`--sp-4`, body `--sp-4`, a section title (`.side-sub`, `--fs-sm` 600 muted) closer to its content than to the section above. The song map's panel (`TimelineSide`) is the Drops step's; on Cuts, Motion, Clips and Export it shows only while something on the song map is picked or the analysis needs attention, so each step's own panel stands alone.
 
+### PageHeader (`ui/PageHeader.tsx`)
+- The one line at the top of a screen: no box, no rule, 48px. One status line (14 / 500) at the left, quiet `links`, then `secondary` and the screen's one primary (`action`). `detail` is read out, not shown. A region named "Next step".
+- It replaces NextStepStrip, screen by screen.
+
 ### NextStepStrip
 - **Purpose**: one short title that says what to do next ("13 of 13 drops confirmed", "Every camera synced"), with one primary action and an optional secondary one. The explaining line (`children`) is sr-only: screen readers get it, the eye gets the title.
 - **Rule**: one short line, one accent button. The same action may also sit in its card as a plain (secondary) button, never a second accent one.
-- **Look**: `.next-step` on `--surface`, `--r-md`. On Import it is sticky under the app bar.
+- **Look**: `.next-step`, the same unboxed row as PageHeader. On Import it is sticky under the app bar.
 - **ARIA**: `role="region"` named "Next step".
 - **Per step**: Drops, Cuts, Motion, Export and Clips each have their own strip on the Timeline (`.drops-strip`, `.step-strip`). Drops shows its counts ("Found: 3 of 5 confirmed · Maybe: 2 of 4 left to check · Missed any? Add your own."). Cuts and Motion lead with "Drops first: 2 to confirm, 1 maybe left" until Drops is done, with a "Go to Drops" link. The strip's one accent button gives way when the panel beside it shows its own (see One accent below).
 
 ### Tour
 - **Purpose**: first-run coach marks, 2–3 per screen, each one line, pointing only at controls that exist.
-- **Look**: `.tour-card` (280px, `--surface-2`, `--border-strong`, `--shadow-pop`) beside its target, and a `.tour-ring` (2px `--accent`, `--r-md`, a soft accent halo) round every element the step targets, so a row step rings the head and the track as one row. The ring is cut to any panel that scrolls, follows its target when it resizes, and jumps between steps (no slide); the card sits by the visible ring. A title and one short line, progress dots (sr-only "Step 2 of 3"), a small × (named "Skip tour", title "Skip tour (Esc)"), then Back (from step 2) and Next / Done. The target scrolls into view first.
+- **Look**: `.tour-card` (280px, one surface up, no edge, `--shadow-pop`) beside its target, and a `.tour-ring` (2px `--accent`, `--r-md`, a soft accent halo) round every element the step targets, so a row step rings the head and the track as one row. The ring is cut to any panel that scrolls, follows its target when it resizes, and jumps between steps (no slide); the card sits by the visible ring. A title and one short line, progress dots (sr-only "Step 2 of 3"), a small close button (named "Skip tour", title "Skip tour (Esc)"), then Back (from step 2) and Next / Done. The target scrolls into view first.
 - **Behaviour**: no scrim, so the page stays clickable. Opens once while unseen; seen-state is stored per screen in `localStorage` (`boothsync:tour:{id}`, safe if storage is blocked). `useTour().start` replays it (from Help). It takes focus only when re-opened by hand.
 - **ARIA**: `role="dialog"`, named by the step title.
 - **Accent**: while a tour card is open, its Next / Done is the one accepted second accent button, because the card is a temporary top layer, like a dialog's own primary. It leaves with the card.
@@ -398,7 +439,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Keys**: listed in `SYNC_SHORTCUTS`. A key whose control is hidden does nothing and says why (see Patterns).
 
 ### KeyHint
-- **Purpose**: an inline key cap (`D`, `⇧J`). A `kbd` in mono `--fs-sm` on `--surface-3`.
+- **Purpose**: an inline key cap (`D`, `⇧J`). A `kbd` in the data role on `--surface-3`, `--r-sm`.
 
 ### Logo
 - See Brand. `variant` "lockup" (default) or "mark"; `height` 22 by default.

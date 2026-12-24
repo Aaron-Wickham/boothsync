@@ -5,10 +5,17 @@
   --surface: #111113;
   --surface-2: #18181B;
   --surface-3: #232327;
+  --surface-4: #2E2E34; /* one step over a filled control: a secondary button under the pointer */
+  /* things that float (menus, popovers, tour cards, toasts) sit one step up instead of wearing an outline: inside them
+     --surface, -2 and -3 are re-pointed at these, so a hover or a track still reads (ui.css, "Overlays") */
+  --float-1: var(--surface-2);
+  --float-2: var(--surface-3);
+  --float-3: var(--surface-4);
+  --float-4: var(--border-strong);
   --border: #26262B;
   --border-strong: #3A3A41;
-  /* the edge of a control you can press or type in (buttons, inputs, segmented rows, switches, chips):
-     3:1 or more against --bg, --surface, --surface-2 and --surface-3 (WCAG 1.4.11). Decoration keeps --border-strong. */
+  /* the edge of a text input and of a switch's track, the two controls known by their shape and not by words on them:
+     3:1 or more against --bg, --surface, --surface-2 and --surface-3 (WCAG 1.4.11). Nothing else wears it. */
   --control-edge: #6E6E77;
 
   --text: #F2F2F0;
@@ -18,6 +25,8 @@
   --accent: #F2F2F0;
   --accent-ink: #070708;
   --danger: #ff6b6b;
+  /* Synced Up's REC red: drops, and a live recording or rendering dot. Nothing else (destructive words use --danger) */
+  --rec: #FF3B30;
 
   --st-ok: #5fd38d;
   --st-review: #E9E46A;
@@ -67,6 +76,16 @@
   --fs-lg: 16px;
   --fs-xl: 22px;
 
+  /* type roles (DESIGN §4): each sets size, weight, line height and face at once. The .t-* classes add the colour */
+  --type-display: 600 var(--fs-xl)/1.2 var(--font-ui);
+  --type-title: 600 var(--fs-lg)/1.25 var(--font-ui);
+  --type-heading: 600 var(--fs-sm)/1.3 var(--font-ui);
+  --type-body: 400 var(--fs-md)/1.4 var(--font-ui);
+  --type-label: 400 var(--fs-sm)/1.3 var(--font-ui);
+  --type-caption: 400 var(--fs-xs)/1.35 var(--font-ui);
+  --type-data: 500 var(--fs-xs)/1.35 var(--font-mono);
+  --type-control: 500 var(--fs-sm)/1.3 var(--font-ui); /* the words on a button, segment, chip or tile */
+
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -99,6 +118,10 @@
   --reason-max-w: 24ch;
   --hit-min: 24px;
   --icon-hit: 28px; /* icon buttons: above the 24px WCAG floor */
+  --seg-inset: 2px; /* between a segmented row's track and the lit segment */
+  --head-h: 48px; /* a panel's header, the page header row */
+  --label-w: 88px; /* the label column of a panel's rows, so their controls start on one line */
+  --dot: 6px; /* a status dot */
   --selected-bg: color-mix(in oklab, var(--accent) 14%, var(--surface));
   --outside-master: color-mix(in srgb, var(--bg) 55%, transparent);
   /* outside the Export step's Start and End handles: clearly darker than the camera pre-roll veil */
@@ -128,10 +151,10 @@
   /* the timeline steps' workspace never gets shorter than this; a smaller window scrolls */
   --ws-min-h: 520px;
 
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 14px; /* the home cards and the set-folder drop zone */
-  --r-pill: 999px;
+  --r-sm: 6px; /* thumbnails, small inner blocks */
+  --r-md: 11px; /* tiles, inputs, menus, toasts */
+  --r-lg: 16px; /* panels, dialogs, the picture; also half of --ctl-h, so a pill that wraps becomes a rounded box */
+  --r-pill: 999px; /* buttons, segmented rows, chips, badges, crumbs */
 
   --z-menu: 30;
   --z-popover: 40;

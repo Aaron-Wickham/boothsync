@@ -2,11 +2,6 @@
    Inspector rhythm: 16px panel padding; 12px inside a group; 24px between groups
    (listen → decide → folds); a section title sits closer to its content than to the section before. */
 
-.inspector > .panel-body { padding: var(--sp-4); }
-
-/* the listen group: picture, sentence, Play, Nudge, waveform */
-.inspector .inspector-top + .starts-line { margin-top: var(--sp-2); }
-
 /* the decision group starts a new section */
 .inspector > .panel-body > .notice.accepted,
 .inspector > .panel-body > .next-up,
@@ -36,8 +31,8 @@
 
 /* the recordings list folds away to a rail; its width and fold are kept on this Mac */
 .sync-split.list-collapsed { grid-template-columns: var(--rail-w, var(--ctl-h-sm)) minmax(0, 1fr); }
-.pane-rail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: var(--rail-w, var(--ctl-h-sm)); padding: var(--sp-2) 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-muted); cursor: pointer; align-self: start; position: sticky; top: var(--sync-top); }
-.pane-rail:hover { color: var(--text); border-color: var(--border-strong); }
+.pane-rail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: var(--rail-w, var(--ctl-h-sm)); padding: var(--sp-2) 0; border: 0; border-radius: var(--r-md); background: var(--surface); color: var(--text-muted); cursor: pointer; align-self: start; position: sticky; top: var(--sync-top); }
+.pane-rail:hover { color: var(--text); background: var(--surface-2); }
 .pane-rail:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pane-rail-name { writing-mode: vertical-rl; transform: rotate(180deg); font-size: var(--fs-sm); white-space: nowrap; }
 .sync-pane-head { padding: var(--sp-1) var(--sp-2) 0 var(--sp-3); font-size: var(--fs-sm); }

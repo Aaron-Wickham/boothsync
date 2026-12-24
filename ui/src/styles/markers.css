@@ -40,6 +40,6 @@
 /* the selected song's floating bar, under the strip (where the drag readout shows while dragging) */
 .popover.song-bar {
   top: calc(var(--song-row-h) + var(--part-row-h) + var(--sp-1)); right: auto; z-index: var(--z-menu); width: auto; max-height: none;
-  transform: translateX(-50%); display: flex; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-sm); white-space: nowrap;
+  transform: translateX(-50%); display: flex; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-pill); white-space: nowrap;
 }
 .song-bar .btn { min-height: var(--hit-min); font-size: var(--fs-sm); }

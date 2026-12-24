@@ -5,7 +5,7 @@
 /* ---- Export panel: three groups (Sound, Picture, YouTube) under one title each; Export always in view ---- */
 .export-panel .export-body > .export-group-title {
   margin: var(--sp-5) 0 0; padding-top: var(--sp-4); border-top: 1px solid var(--border);
-  font-size: var(--fs-md); font-weight: 600; color: var(--text);
+  font: var(--type-title); color: var(--text);
 }
 /* inside a group the sections sit closer, without their own top rule (proximity, not dividers) */
 .export-panel .export-group-title + .export-section { border-top: 0; padding-top: var(--sp-2); }
@@ -61,7 +61,8 @@
 .kind-tile:hover .kind-tile-go, .kind-tile:focus-visible .kind-tile-go { opacity: 1; }
 .kind-reset { flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); min-height: 0; padding: 0; display: grid; place-items: center; color: var(--text-muted); }
 .kind-reset:hover:not(:disabled) { color: var(--text); }
-.panel-foot { font-size: var(--fs-sm); margin: 0; padding-top: var(--sp-2); border-top: 1px solid var(--border); }
+/* a closing line of words at the end of a panel's body (a panel's button foot is ui/Panel's: ui.css) */
+.panel-body .panel-foot { font: var(--type-caption); margin: 0; }
 .source { gap: var(--sp-2); }
 .preview-eye { color: var(--text-muted); }
 .preview-eye.on { color: var(--text); }
@@ -89,7 +90,7 @@
 .cut-cams .cam-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cut-actions { gap: var(--sp-1); }
 /* Cuts before and around an edit */
-.stale-note { align-items: center; gap: var(--sp-2); border-color: var(--accent); }
+.stale-note { align-items: center; gap: var(--sp-2); }
 .stale-dim { opacity: 0.55; transition: opacity var(--t-fast); }
 .stale-dim:hover, .stale-dim:focus-within { opacity: 1; }
 .footage-check { align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
@@ -113,7 +114,6 @@
 .saved-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: var(--sp-1); row-gap: 2px; margin: 0; font-size: var(--fs-sm); }
 .saved-line .btn.saved-file { display: block; min-width: 0; height: auto; white-space: normal; min-height: 0; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; font-size: inherit; color: var(--text); }
 .saved-line .saved-file:hover .mono { text-decoration: underline; }
-.saved-line .saved-extra { grid-column: 2; white-space: nowrap; }
 /* Export › after an export: ✓ Exported, the file (wraps, never cut), the hand-off buttons, then the facts */
 .export-handoff { font-size: var(--fs-sm); }
 .export-handoff p { margin: 0; }
@@ -131,9 +131,8 @@
 /* a label + choice row wraps the choice under its label when the panel is narrow (240 px), instead of clipping it */
 .edit-panel .row:has(> .segmented),
 .export-panel .row:has(> .segmented),
-.clip-panel .row:has(> .segmented),
 .edit-panel .settings-row { flex-wrap: wrap; row-gap: var(--sp-1); }
-.edit-panel .segmented, .export-panel .segmented, .clip-panel .segmented { max-width: 100%; }
+.edit-panel .segmented, .export-panel .segmented { max-width: 100%; }
 .kind-tile-name .custom-dot { position: static; flex: none; }
 
 /* "N things to look at" (the continuity check): one row per issue, its time then one short line; a row jumps the playhead */
@@ -141,7 +140,7 @@
 /* after another line in a stack ("Reconnecting to the engine…") the list keeps the stack's gap; margin: 0 above would close it */
 .stack > * + .issue-list { margin-top: var(--sp-3); }
 .stack-tight > * + .issue-list { margin-top: var(--sp-2); }
-.issue-title { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
+.issue-title { margin: 0; font: var(--type-heading); }
 .issue-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .issue-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; width: 100%;

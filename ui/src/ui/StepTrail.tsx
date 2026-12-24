@@ -27,9 +27,9 @@ export function StepTrail({ steps }: { steps: TrailStep[] }) {
           aria-label={s.name ?? (s.state === "done" ? `${s.label}, done` : s.label)}
         >
           {s.state === "done" ? (
-            <Icon name="check" size={14} className="trail-check" />
+            <Icon name="check" className="trail-check" />
           ) : STEP_ICONS[s.id] ? (
-            <Icon name={STEP_ICONS[s.id]} size={14} className="trail-icon" />
+            <Icon name={STEP_ICONS[s.id]} className="trail-icon" />
           ) : null}
           {s.label}
           {s.badge && <Badge tone={s.badge.tone}>{s.badge.text}</Badge>}

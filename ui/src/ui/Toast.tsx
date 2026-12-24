@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { IconButton } from "./Button";
+import { Icon } from "./Icon";
 
 export type ToastOptions = { action?: { label: string; onClick: () => void }; ms?: number };
 /** Shows a toast; the function it returns takes that toast away early (its Undo no longer fits what just happened). */
@@ -65,9 +67,9 @@ function ToastView({ t, onDone }: { t: ToastItem; onDone: () => void }) {
           {t.action.label}
         </button>
       )}
-      <button type="button" className="btn ghost sm toast-close" aria-label="Dismiss" onClick={onDone}>
-        ×
-      </button>
+      <IconButton label="Dismiss" className="toast-close" onClick={onDone}>
+        <Icon name="close" />
+      </IconButton>
     </div>
   );
 }

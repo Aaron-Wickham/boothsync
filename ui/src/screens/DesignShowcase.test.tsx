@@ -19,8 +19,8 @@ const open = () =>
 
 const SECTIONS = [
   "Logo", "Button", "IconButton", "Field", "Segmented", "Switch", "ChoiceTiles", "Labels fit", "MenuButton", "ContextMenu", "Popover",
-  "Dialog", "Toast", "Notice", "Badge", "Progress", "Skeleton", "EmptyState", "KeyHint", "Panel", "Disclosure",
-  "Tabs", "NextStepStrip", "Ladder", "StepTrail", "InfoTip", "Tour", "Tokens",
+  "Dialog", "Toast", "Notice", "Type", "Badge", "Progress", "Skeleton", "EmptyState", "KeyHint", "Panel", "Tile", "StatusDot", "Disclosure",
+  "Tabs", "PageHeader", "NextStepStrip", "Ladder", "StepTrail", "InfoTip", "Tour", "Tokens",
 ];
 
 describe("/_design showcase", () => {

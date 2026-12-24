@@ -21,5 +21,6 @@ describe("IconButton", () => {
     render(<IconButton label="Close">x</IconButton>);
     const b = screen.getByRole("button", { name: "Close" });
     expect(b).toHaveClass("btn", "ghost", "icon-btn");
+    expect(b).toHaveAttribute("title", "Close");
   });
 });

@@ -6,9 +6,6 @@
 .drop-intensity > span { display: block; height: 100%; border-radius: inherit; background: var(--text-muted); }
 .drop-meta-line { display: flex; align-items: center; gap: var(--sp-2); }
 
-/* a song's key beside its BPM on the song map */
-.song-key { margin-left: var(--sp-1); }
-
 /* tracklist: one line a track; the marker says sure or not, the places it is heard show on hover and focus */
 .tracklist-rows.calm > li { position: relative; align-items: baseline; }
 .tracklist-rows.calm > li .tl-name { flex: 1; }

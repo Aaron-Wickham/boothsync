@@ -1,9 +1,5 @@
 /* Pick-one choices shown side by side instead of in a menu (segmented rows, tile palettes). */
 
-/* a long camera list: the segmented row wraps instead of running off the side */
-.seg-wrap .segmented { display: flex; flex-wrap: wrap; max-width: 100%; }
-.seg-wrap .segmented [role="radio"] { flex: 1 1 auto; }
-
 /* a pick-one submenu as tiles, 3 to a row; the current one has the accent border */
 .tile-palette { padding: var(--sp-2); }
 .tile-palette .tile-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-1); }
@@ -11,20 +7,17 @@
   width: auto; min-width: calc(3 * var(--sp-6)); min-height: var(--hit-min); padding: 0 var(--sp-2);
   justify-content: center; text-align: center; font-size: var(--fs-sm); white-space: nowrap;
 }
-.tile-palette .tile-pick[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
+.tile-palette .tile-pick[aria-pressed="true"] { color: var(--text); }
 .tile-palette .tile-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* a clip's Start / End nudges: four small buttons joined into one compact group */
 
 /* the cut length presets, then the word "beats" */
 .cut-length-pick { gap: var(--sp-1); flex-wrap: wrap; }
 .export-fade-row .term { width: 72px; }
 
 /* Camera choice as picture tiles (Export room sound and Match to, a clip's crowd camera): names fit, never cut off */
-.cam-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
-.cam-choice-tile { display: flex; flex-direction: column; padding: 0; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); cursor: pointer; overflow: hidden; text-align: left; min-width: 0; }
-.cam-choice-tile:hover:not(:disabled) { border-color: var(--border-strong); }
-.cam-choice-tile.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cam-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.cam-choice-tile { display: flex; flex-direction: column; padding: 0; border: 0; border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font: var(--type-control); cursor: pointer; overflow: hidden; text-align: left; min-width: 0; }
+.cam-choice-tile:hover:not(:disabled) { background: var(--surface-3); }
 .cam-choice-tile:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .cam-choice-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cam-tile-pic { display: block; aspect-ratio: 16 / 9; background: var(--surface); }

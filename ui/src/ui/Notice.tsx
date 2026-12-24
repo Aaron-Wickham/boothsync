@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** `.notice` (error adds `.error`). Warning and info share the quiet border. `id` names its words (a disabled control's aria-describedby). */
+/** `.notice` (error adds `.error`). A warning or an error starts with its status dot. `id` names its words (a disabled control's aria-describedby). */
 export function Notice({ tone, children, action, id }: { tone: "info" | "warning" | "error"; children: ReactNode; action?: { label: string; onClick: () => void }; id?: string }) {
   return (
     <div className={`notice${tone === "error" ? " error" : tone === "warning" ? " warning" : ""}`}>

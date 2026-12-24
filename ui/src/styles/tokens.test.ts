@@ -29,7 +29,6 @@ const get = (name: string): RGB => {
   if (!c) throw new Error(`cannot resolve ${name}`);
   return c;
 };
-const blend = (fg: RGB, over: RGB, p: number): RGB => fg.map((c, i) => c * p + over[i] * (1 - p)) as RGB;
 
 function lum([r, g, b]: RGB) {
   const f = (c: number) => {
@@ -60,10 +59,10 @@ describe("Booth tokens", () => {
     const expected: Record<string, string> = {
       "--bg": "#070708", "--surface": "#111113", "--surface-2": "#18181B", "--surface-3": "#232327",
       "--border": "#26262B", "--border-strong": "#3A3A41", "--control-edge": "#6E6E77", "--text": "#F2F2F0", "--text-muted": "#A1A1A8",
-      "--accent": "#F2F2F0", "--accent-ink": "#070708", "--danger": "#FF6B6B",
+      "--accent": "#F2F2F0", "--accent-ink": "#070708", "--danger": "#FF6B6B", "--rec": "#FF3B30",
       "--st-ok": "#5FD38D", "--st-review": "#E9E46A", "--st-failed": "#FF6B6B", "--st-running": "var(--text)",
       "--wave-low": "#2F6BFF", "--wave-mid": "#FF9A3C", "--wave-high": "#F2F2F0",
-      "--r-sm": "6px", "--r-md": "10px", "--r-pill": "999px",
+      "--r-sm": "6px", "--r-md": "11px", "--r-lg": "16px", "--r-pill": "999px",
       "--font-ui": '"Geist", system-ui, -apple-system, sans-serif',
       "--fs-md": "14px", "--fs-sm": "13px", "--fs-xs": "12px", "--fs-lg": "16px", "--fs-xl": "22px",
       "--ctl-h": "32px", "--btn-h-lg": "40px",
@@ -80,11 +79,10 @@ describe("Booth tokens", () => {
     expect(ratio(get("--danger"), get("--surface"))).toBeGreaterThanOrEqual(4.5);
   });
 
-  test("status text on its 16% tint passes AA", () => {
+  test("status text on a badge passes AA", () => {
     for (const s of ["ok", "review", "manual", "offline", "failed"]) {
       const c = get(`--st-${s}`);
-      const tint = blend(c, get("--surface"), 0.16);
-      expect(ratio(c, tint), s).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(c, get("--surface-3")), s).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -154,8 +152,16 @@ describe("Booth tokens", () => {
     for (const on of ["--bg", "--surface", "--surface-2", "--surface-3"]) expect(ratio(get("--control-edge"), get(on)), on).toBeGreaterThanOrEqual(3);
     const flat = (appCss + uiCss).replace(/\/\*[\s\S]*?\*\//g, "");
     const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? "";
-    // the controls you press or type in carry it; decoration keeps --border-strong
-    for (const sel of [".btn", ".input", ".segmented", ".switch-track", ".chip-toggle", ".choice-tile"]) expect(rule(sel), sel).toMatch(/var\(--control-edge\)/);
+    // an input and a switch are known by their shape, so they carry it
+    for (const sel of [".input", ".switch-track"]) expect(rule(sel), sel).toMatch(/var\(--control-edge\)/);
+    // everything else is known by its words or its picture: no edge at rest (DESIGN §8)
+    for (const sel of [".btn", ".segmented", ".chip-toggle", ".choice-tile", ".ui-tile", ".ladder-pill", ".panel"]) {
+      expect(rule(sel), sel).not.toBe("");
+      expect(rule(sel), sel).not.toMatch(/border: 1px|control-edge/);
+    }
+    // and the words on them read: on the fill at rest, on the lit fill, and under the pointer
+    for (const on of ["--surface-2", "--surface-3", "--surface-4"]) expect(ratio(get("--text"), get(on)), on).toBeGreaterThanOrEqual(4.5);
+    for (const on of ["--surface-2", "--surface-3"]) expect(ratio(get("--text-muted"), get(on)), on).toBeGreaterThanOrEqual(4.5);
   });
 
   test("labels fit: a button never wraps or shrinks under its words, and rows of them wrap", () => {

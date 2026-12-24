@@ -30,7 +30,7 @@
 .render-status .progress { flex: 1; min-width: 120px; }
 .render-file { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* Play: the render itself, under its buttons (a 9:16 clip stays short) */
-.render-player { display: block; width: 100%; max-height: 360px; background: #000; border-radius: var(--r-sm); }
+.render-player { display: block; width: 100%; max-height: 360px; background: var(--bg); border-radius: var(--r-sm); }
 
 /* the panels scroll: their sr-only lines (absolute) stay inside them instead of stretching the page */
 .export-panel, .clips-panel { position: relative; }

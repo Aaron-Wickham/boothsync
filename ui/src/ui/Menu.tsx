@@ -130,7 +130,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
           }}
         >
           <span className="menu-check" aria-hidden="true">
-            {m.checked ? "✓" : ""}
+            {m.checked && <Icon name="check" />}
           </span>
           <span className="menu-label">
             {m.icon ?? (auto ? <Icon name={auto} /> : null)}
@@ -143,6 +143,8 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
               </>
             )}
           </span>
+          {/* older labels still type their own arrow */}
+          {m.submenu && !m.label.endsWith("▸") && <Icon name="chevronRight" className="menu-go" />}
         </button>
         {m.hint && (
           <span role="none" id={hid} className="menu-note">
@@ -160,7 +162,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
             setSubAt(null);
           }}>
           <span className="menu-check" aria-hidden="true">
-            ◂
+            <Icon name="chevronLeft" />
           </span>
           <span className="menu-label">Back</span>
         </button>
@@ -182,7 +184,7 @@ interface MenuButtonProps {
   /** The menu's name, and the trigger's when it has no text of its own. */
   label: string;
   items: MenuItem[];
-  /** Icon or content for the trigger; without it the trigger reads `label`. */
+  /** Icon or content for the trigger; without it the trigger reads `label`. "⋯" draws the More icon button, whatever `triggerClass` says. */
   trigger?: ReactNode;
   align?: "start" | "end";
   /** The trigger's accessible name when it differs from the menu's (e.g. "Camera, Cam 2"). */
@@ -297,7 +299,7 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
       <button
         ref={btn}
         type="button"
-        className={triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn")}
+        className={trigger === "⋯" ? `${triggerClass ?? "btn ghost"} icon-btn` : (triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn"))}
         aria-label={triggerLabel ?? (trigger ? label : undefined)}
         title={triggerTitle ?? (trigger ? (triggerLabel ?? label) : undefined)}
         aria-haspopup={direct ? "dialog" : "menu"}

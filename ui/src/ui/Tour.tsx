@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { IconButton } from "./Button";
+import { Icon } from "./Icon";
 import { useLayer } from "./layers";
 
 type Box = { top: number; left: number; right: number; bottom: number };
@@ -145,9 +147,9 @@ export function Tour({ id, steps, open = true, onClose, focusOnOpen = false }: {
     <>
       {ring && pos && <div className="tour-ring" aria-hidden="true" style={{ top: `${ring.top}px`, left: `${ring.left}px`, width: `${ring.width}px`, height: `${ring.height}px` }} />}
       <div ref={card} className="tour-card" role="dialog" aria-label={step.title} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : { visibility: "hidden" }}>
-        <button type="button" className="btn ghost icon-btn tour-skip" aria-label="Skip tour" title="Skip tour (Esc)" onClick={finish}>
-          <span aria-hidden="true">×</span>
-        </button>
+        <IconButton label="Skip tour" title="Skip tour (Esc)" className="tour-skip" onClick={finish}>
+          <Icon name="close" />
+        </IconButton>
         <h3 className="tour-title">{step.title}</h3>
         <p className="tour-body">{step.body}</p>
         <div className="tour-actions">

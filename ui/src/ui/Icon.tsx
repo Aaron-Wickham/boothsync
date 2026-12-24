@@ -1,13 +1,16 @@
 /**
- * The app's one icon set (Lucide): thin rounded strokes, 16 px in buttons, menus and lane names, 20 px in panel
- * headers. Icons are decoration next to a label; an icon-only button carries its own aria-label.
+ * The app's one icon set (Lucide): thin rounded strokes, 1.5 px at every size; 16 px everywhere, 20 px in the app
+ * bar and on picture-less tiles. A symbol is always one of these, never a typed character. Icons are decoration next to a label; an icon-only button carries its own aria-label.
  */
 import {
   AudioWaveform,
   Bookmark,
   Camera,
   Check,
+  ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  ChevronUp,
   ChevronsUpDown,
   CircleHelp,
   Clapperboard,
@@ -48,8 +51,10 @@ import {
   Smartphone,
   Sparkles,
   Split,
+  Square,
   Tag,
   Trash2,
+  TriangleAlert,
   Undo2,
   Upload,
   UserRound,
@@ -77,6 +82,7 @@ const ICONS = {
   // actions
   play: Play,
   pause: Pause,
+  stop: Square,
   undo: Undo2,
   redo: Redo2,
   reroll: Shuffle,
@@ -95,6 +101,10 @@ const ICONS = {
   layout: LayoutPanelLeft,
   more: Ellipsis,
   next: ChevronRight,
+  chevronRight: ChevronRight,
+  chevronLeft: ChevronLeft,
+  chevronDown: ChevronDown,
+  chevronUp: ChevronUp,
   check: Check,
   // things
   settings: Settings2,
@@ -112,6 +122,7 @@ const ICONS = {
   home: House,
   help: CircleHelp,
   info: Info,
+  warning: TriangleAlert,
   keys: Keyboard,
   auto: Sparkles,
   // what a camera shows (Import's role tiles)
@@ -129,5 +140,5 @@ export type IconName = keyof typeof ICONS;
 
 export function Icon({ name, size = 16, className }: { name: IconName; size?: 14 | 16 | 20; className?: string }) {
   const C = ICONS[name];
-  return <C size={size} strokeWidth={1.75} absoluteStrokeWidth={false} aria-hidden="true" focusable="false" className={className ? `icon ${className}` : "icon"} />;
+  return <C size={size} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" focusable="false" className={className ? `icon ${className}` : "icon"} />;
 }
