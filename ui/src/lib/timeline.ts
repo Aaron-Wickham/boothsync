@@ -335,7 +335,7 @@ export function frameTicks(v: View, widthPx: number, fps: Fps): { lines: number[
 
 /** Timecode with a true minus before the master starts (camera pre-roll). */
 export function signedTimecode(t: number, fps: Fps): string {
-  return t < 0 ? `${MINUS}${formatTimecode(-t, fps)}` : formatTimecode(t, fps);
+  return t < -fps.den / fps.num / 2 ? `${MINUS}${formatTimecode(-t, fps)}` : formatTimecode(Math.max(0, t), fps); // under half a frame before 0 is 0, not "−0"
 }
 
 /** "Starts 1:05 before the music · 95% sure": a camera's position, on its tile. */

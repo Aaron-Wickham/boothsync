@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import type { SyncResult } from "../api/types";
+import { PictureFollower } from "../lib/pictureFollow";
+import { toRecording } from "../lib/syncMap";
 import { slateText } from "../lib/syncReview";
 
 interface Props {
@@ -9,21 +12,24 @@ interface Props {
   durationS: number;
   /** One frame, seconds: the seek lands mid-frame so rounding can't show the previous one. */
   frameS: number;
-  /** Caption, e.g. "Music 18:42.3" (or "camera 0:18:42.300 · 00:18:42;09" while lining up by hand). */
-  caption: string;
+  /** Caption, e.g. "Camera 18:42.300" while lining up by hand. None while you just watch. */
+  caption?: string;
   /** Tooltip on the caption, e.g. the SMPTE timecode. */
   captionTitle?: string;
   label: string;
+  /** Plays along: the picture runs, muted, on this clock (music time; null while nothing is heard) through `sync`. */
+  follow?: { now: () => number | null; latency: () => number; sync: SyncResult } | null;
 }
 
-/** The proxy paused at a recording time. Dimmed while a seek is in flight; a slate when there is nothing to show. */
-export default function ProxyFrame({ src, recT, durationS, frameS, caption, captionTitle, label }: Props) {
+/** The preview at a recording time, paused or following what is played. Dimmed while a seek is in flight; a slate when there is nothing to show. */
+export default function ProxyFrame({ src, recT, durationS, frameS, caption, captionTitle, label, follow }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const [seeking, setSeeking] = useState(false);
   /** Bumped by Try again: a fresh element and a cache-busting query, so the browser really fetches again. */
   const [attempt, setAttempt] = useState(0);
   const outside = slateText(recT, durationS);
+  const following = !!follow && !outside;
   const target = Math.min(durationS, Math.max(0, recT)) + frameS / 2;
 
   useEffect(() => {
@@ -34,9 +40,37 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
 
   useEffect(() => {
     const v = video.current;
-    if (!v || outside) return;
+    if (!v || outside || following) return;
     if (Math.abs(v.currentTime - target) > 1e-4) v.currentTime = target;
-  }, [target, outside, url]);
+  }, [target, outside, url, following]);
+
+  // the live values, so a move (a new sync) is picked up on the next frame without restarting the loop
+  const live = useRef({ follow, durationS });
+  live.current = { follow, durationS };
+  useEffect(() => {
+    if (!following) return;
+    const v = video.current;
+    if (!v) return;
+    const picture = new PictureFollower(v);
+    let was = live.current.follow?.sync;
+    let raf = 0;
+    const tick = () => {
+      const f = live.current.follow;
+      const t = f?.now() ?? null;
+      if (f && t !== null) {
+        if (f.sync !== was) picture.moved();
+        was = f.sync;
+        // what is heard now, not what was just handed to the speakers
+        picture.tick(toRecording(f.sync, t - f.latency()), performance.now() / 1000, live.current.durationS);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (!v.paused) v.pause();
+    };
+  }, [following, url]);
 
   let slate: string | null = null;
   if (!src) slate = "No preview yet.";
@@ -45,7 +79,7 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
 
   return (
     <figure className="proxy-frame">
-      <div className={`frame-box${seeking ? " seeking" : ""}`}>
+      <div className={`frame-box${seeking && !following ? " seeking" : ""}`}>
         {src && !failed && (
           <video
             key={attempt}
@@ -84,9 +118,11 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
           </div>
         )}
       </div>
-      <figcaption className="t-caption" title={captionTitle}>
-        {caption}
-      </figcaption>
+      {caption && (
+        <figcaption className="t-caption" title={captionTitle}>
+          {caption}
+        </figcaption>
+      )}
     </figure>
   );
 }

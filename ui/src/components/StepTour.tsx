@@ -34,7 +34,7 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
 
 /**
  * Mount keyed by the step: `ready` holds while the tour's targets are on screen (Clips: once a clip is open).
- * The Clips tour is only in Help while a clip is open: on the clip list its marks (handles, framing, export) aren't there.
+ * The Clips tour is only in Help while a clip is open: on the Clips page its marks (handles, framing, export) aren't there.
  */
 export function StepTour({ step, ready }: { step: TourStepName; ready: boolean }) {
   const t = STEP_TOURS[step];

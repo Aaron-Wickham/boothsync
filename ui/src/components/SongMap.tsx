@@ -856,10 +856,12 @@ interface HeadProps {
   onMenuOpen?: () => void;
   /** "{k} to check" as a button: select and seek to the next one (⇧N) */
   onCheckNext?: () => void;
+  /** Off on Drops: its panel and its step already say how many are left. */
+  countShown?: boolean;
 }
 
 /** Two head cells beside the strip: Songs (how many, the ⋯) and Sections (how many need checking, the save state). */
-export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems, onMenuOpen, onCheckNext }: HeadProps) {
+export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems, onMenuOpen, onCheckNext, countShown = true }: HeadProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -898,7 +900,7 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
 
   return (
     <div className="song-map-head" data-testid="song-map-head">
-      <TrackHead icon="songMap" name="Songs" className="songs-head">
+      <TrackHead row="songs" icon="songMap" name="Songs" className="songs-head">
         {words && <HeadDot tone={tone} label={words} />}
         {ready && !words && state.data!.songs.length > 0 && (
           <span className="t-data" title={plural(state.data!.songs.length, "song")}>
@@ -907,9 +909,9 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
         )}
         <MenuButton label="Song map actions" trigger="more" items={items} onOpen={onMenuOpen} />
       </TrackHead>
-      <TrackHead icon="drops" name="Sections" title={ready && idleHead ? state.head : undefined} className="sections-head">
+      <TrackHead row="sections" icon="drops" name="Sections" title={ready && idleHead ? state.head : undefined} className="sections-head">
         {ready && idleHead && <span className="sr-only">{state.head}</span>}
-        {ready && state.toCheck > 0 &&
+        {ready && countShown && state.toCheck > 0 &&
           (onCheckNext ? (
             <button type="button" className="check-next" aria-label={checkWords} title={`${state.toCheckWhat}. Go to the next one (⇧N).`} onClick={onCheckNext}>
               <span className="check-count">{state.toCheck}</span>

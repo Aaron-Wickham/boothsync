@@ -3,6 +3,7 @@ import type { Clip, ClipOp, ClipRecord } from "../api/types";
 export const ADD_CLIP_LABEL = "Add clip";
 export const RENAME_CLIP_LABEL = "Rename clip";
 export const REMOVE_CLIP_LABEL = "Delete clip";
+export const REMOVE_CLIPS_LABEL = "Delete clips";
 export const ADD_EVERY_DROP_LABEL = "Add a clip for every drop";
 export const FADE_OUT_LABEL = "Change the fade out";
 /** engine NAME_MAX: a longer name gets 400 invalid_op */

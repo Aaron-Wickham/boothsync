@@ -1,21 +1,13 @@
 import type { Camera, ColorProfile, Fps, MediaInfo, Project, Recording } from "../api/types";
-import { formatDuration } from "./timecode";
 
 export interface Warning {
   level: "info" | "warn" | "error";
   text: string;
   /** Set by warningsFor so the caller can place the warning under its own recording. */
   recId?: string;
-  /** What the row offers next to the warning: refetch the health check, confirm the colour profile, or change the one the user set. */
-  action?: "check-lut" | "confirm-color" | "change-color";
+  /** What the row offers next to the warning: say whether it is log. */
+  action?: "confirm-color";
 }
-
-/** Whether the GP-Log LUT exists. `undefined` (health not loaded) means unknown: no LUT warning. */
-export interface WarningEnv {
-  gplogLut: boolean;
-}
-
-export const LUT_PATH = "~/.boothsync/luts/gplog_to_rec709.cube";
 
 /** 29.97, 59.94, 23.976, 24: up to 3 decimals, no trailing zeros. */
 export function fpsLabel(fps: Fps): string {
@@ -27,68 +19,77 @@ const sameFps = (a: Fps, b: Fps) => Math.abs(a.num / a.den - b.num / b.den) < 0.
 /** The colour profile in force: the user's confirmation, else the detected one. */
 export const effectiveColor = (rec: Recording, m: MediaInfo): ColorProfile => rec.color_override ?? m.color_profile;
 
-export function colorLabel(rec: Recording, m: MediaInfo): string {
-  const p = effectiveColor(rec, m);
-  if (p === "hdr_hlg") return "HDR HLG";
-  if (p === "hdr_pq") return "HDR PQ";
-  if (p === "unknown") return "Unknown colour";
-  if (p === "gp_log") {
-    const conf = rec.color_override ? 1 : m.color_confidence;
-    return conf < 1 ? `GP-Log ${Math.round(conf * 100)}%` : "GP-Log";
-  }
-  return "Standard";
-}
-
 export const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 export const dirName = (p: string) => (p.lastIndexOf("/") > 0 ? p.slice(0, p.lastIndexOf("/")) : p);
 
-/** `{w}×{h} · {aspect} · {fps} fps · {bit}-bit · {color} · {H:MM:SS.mmm} · {n} chapter(s)`; values come from the first chapter. */
-export function specLine(rec: Recording): string {
-  const m = rec.media[0];
-  if (!m) return "No media details yet";
-  const parts = [`${m.width}×${m.height}`, m.aspect_label];
-  if (m.fps) parts.push(`${fpsLabel(m.fps)} fps${m.variable_fps ? " (variable)" : ""}`);
-  if (m.bit_depth != null) parts.push(`${m.bit_depth}-bit`);
-  parts.push(colorLabel(rec, m), formatDuration(rec.duration_s), `${rec.media.length} ${rec.media.length === 1 ? "chapter" : "chapters"}`);
-  return parts.join(" · ");
-}
-
-/** "5.3K · 33:07": the recording's one line; specLine, its tooltip, has the frame rate, the colour and the rest. */
-export function specShort(rec: Recording): string {
-  const m = rec.media[0];
-  if (!m) return "No media details yet";
+/** "5.3K", "4K", "1080p": a picture's size the way people say it. */
+export function resLabel(m: Pick<MediaInfo, "width" | "height">): string {
   const w = Math.max(m.width, m.height);
-  const h = Math.min(m.width, m.height);
-  const res = w >= 4500 ? `${(w / 1000).toFixed(1)}K` : w >= 3800 ? "4K" : w >= 2600 ? "2.7K" : `${h}p`;
-  const t = Math.max(0, Math.round(rec.duration_s));
-  const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = String(t % 60).padStart(2, "0");
-  return `${res} · ${hh ? `${hh}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`}`;
+  return w >= 4500 ? `${(w / 1000).toFixed(1)}K` : w >= 3800 ? "4K" : w >= 2600 ? "2.7K" : `${Math.min(m.width, m.height)}p`;
 }
 
-/** The colour the user chose, in plain words. */
-const OVERRIDE_LABEL: Record<ColorProfile, string> = {
+/** "33:07", or "1:02:05" past an hour. */
+export function lengthLabel(seconds: number): string {
+  const t = Math.max(0, Math.round(seconds));
+  const h = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
+}
+
+/** A camera's one line of facts: "5.3K, 33:07". Its recordings added up; the size is the first one's. */
+export function specShort(recs: Recording[]): string {
+  const m = recs.find((r) => r.media[0])?.media[0];
+  const total = lengthLabel(recs.reduce((sum, r) => sum + r.duration_s, 0));
+  return m ? `${resLabel(m)}, ${total}` : total;
+}
+
+const NOT_LOG: ColorProfile[] = ["standard", "hdr_hlg", "hdr_pq", "unknown"];
+/** The log curves' names, as the engine's (media/log_curves.py). */
+const LOG_NAME: Partial<Record<ColorProfile, string>> = {
   gp_log: "GP-Log",
-  standard: "Normal colour",
-  hdr_hlg: "HDR HLG",
-  hdr_pq: "HDR PQ",
-  unknown: "Unknown colour",
+  gp_log2: "GP-Log2",
+  slog3: "S-Log3",
+  slog2: "S-Log2",
+  apple_log: "Apple Log",
+  vlog: "V-Log",
+  clog3: "C-Log3",
+  clog2: "C-Log2",
+  dlog: "D-Log",
+  dlog_m: "D-Log M",
 };
+
+/** Import's Details: was it shot in log, and which one. The file's own word first, then what BoothSync worked out. */
+export function colourText(rec: Recording, m: MediaInfo): string {
+  if (rec.color_override === null && m.log_profile) return m.log_profile === "Log" ? "Log" : `Log (${m.log_profile})`;
+  const p = effectiveColor(rec, m);
+  if (p === "hdr_hlg") return "HDR (HLG)";
+  if (p === "hdr_pq") return "HDR (PQ)";
+  if (p === "unknown") return "Not known";
+  if (p === "standard") return "Standard";
+  const name = LOG_NAME[p];
+  return `${rec.color_override !== null || m.color_confidence >= 1 ? "Log" : "Probably log"}${name ? ` (${name})` : ""}`;
+}
+
+/** Import's Details: what the camera's own microphone recorded. */
+export function soundText(m: MediaInfo): string {
+  if (!m.has_audio) return "None";
+  const n = m.audio_channels;
+  return n == null ? "Yes" : n === 1 ? "Mono" : n === 2 ? "Stereo" : `${n} channels`;
+}
 
 const ORDER = { error: 0, warn: 1, info: 2 } as const;
 
 /** Warnings for one recording: errors, then warnings, then info. */
-export function recordingWarnings(rec: Recording, project: Project, env?: WarningEnv): Warning[] {
+export function recordingWarnings(rec: Recording, project: Project): Warning[] {
   const out: Warning[] = [];
   const m = rec.media[0];
   const pf = project.settings.fps;
   if (rec.offline) out.push({ level: "error", text: `Offline. Connect the drive with ${dirName(rec.files[0] ?? "")}.` });
-  if (m) {
+  // a sound file has no picture to warn about
+  if (m && (m.width > 0 || m.height > 0)) {
     if (m.fps && pf && !sameFps(m.fps, pf)) out.push({ level: "warn", text: `Filmed at ${fpsLabel(m.fps)} frames a second. It will be matched to the project's ${fpsLabel(pf)}.` });
     if (m.variable_fps) out.push({ level: "warn", text: "The frame rate changes in this file. It will be evened out." });
-    if (m.color_profile === "gp_log" && rec.color_override === null && m.color_confidence < 0.8)
-      out.push({ level: "warn", text: "Looks like GP-Log, the flat, grey-looking GoPro picture. Is it?", action: "confirm-color" });
-    if (effectiveColor(rec, m) === "gp_log" && env && !env.gplogLut)
-      out.push({ level: "error", text: `GP-Log colour file missing. Put it at ${LUT_PATH}`, action: "check-lut" });
+    if (!NOT_LOG.includes(m.color_profile) && rec.color_override === null && m.color_confidence < 0.8)
+      out.push({ level: "warn", text: "Looks flat and grey, like log footage. Is it?", action: "confirm-color" });
     if (m.width < project.settings.width)
       out.push({ level: "warn", text: `${m.width}×${m.height} is below the project's ${project.settings.width}×${project.settings.height}. It will be scaled up.` });
     if (m.aspect_label === "8:7" || m.aspect_label === "4:3") out.push({ level: "info", text: "Cropped to 16:9 in the full set." });
@@ -96,12 +97,14 @@ export function recordingWarnings(rec: Recording, project: Project, env?: Warnin
     if (rec.media.some((c) => c.width !== m.width || c.height !== m.height || (c.fps && m.fps && !sameFps(c.fps, m.fps))))
       out.push({ level: "warn", text: "Chapters differ in resolution or frame rate. Showing the first chapter." });
   }
-  if (rec.color_override) out.push({ level: "info", text: `Colour: ${OVERRIDE_LABEL[rec.color_override]}, set by you.`, action: "change-color" });
   for (const w of rec.warnings) out.push({ level: "warn", text: w });
   return out.map((w) => ({ ...w, recId: rec.id })).sort((a, b) => ORDER[a.level] - ORDER[b.level]);
 }
 
 /** Every warning for a camera's recordings, each tagged with its recording id. */
-export function warningsFor(camera: Camera, project: Project, env?: WarningEnv): Warning[] {
-  return camera.recordings.flatMap((r) => recordingWarnings(r, project, env));
+export function warningsFor(camera: Camera, project: Project): Warning[] {
+  return camera.recordings.flatMap((r) => recordingWarnings(r, project));
 }
+
+/** A warning the DJ must act on shows on the camera's row; the rest wait in its Details. */
+export const isUrgent = (w: Warning): boolean => w.level === "error" || w.action === "confirm-color";

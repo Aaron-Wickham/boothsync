@@ -143,6 +143,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
             <video
               key={b.recId}
               ref={refFor(b.recId)}
+              data-camera={camera.id}
               src={api.proxyUrl(projectId, b.recId)}
               muted
               playsInline

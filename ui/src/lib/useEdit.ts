@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, applyShuffle as applyShuffleCall, isAborted, type EditCalls } from "../api/client";
-import type { EditRange, EditSettings, EditSettingsPatch, EditView, EffectSettings, EffectSettingsPatch, GenerateBody, Shot, ShotOp } from "../api/types";
+import type { EditRange, EditSettings, EditSettingsPatch, EditView, EffectSettings, EffectSettingsPatch, GenerateBody, MotionPreset, Shot, ShotOp } from "../api/types";
 import {
   applyOpsOptimistic,
   applySettingsOptimistic,
@@ -77,6 +77,8 @@ export interface EditHook {
    * the settings took but the ops failed (still one undo step; the edit is fetched again).
    */
   setEffectsAndOps: (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => Promise<boolean>;
+  /** A Motion preset for the whole set or clip, then `ops`, one undo step. `clear`: songs, section types and sections lose their own. */
+  applyMotionPreset: (preset: MotionPreset, clear: boolean, ops: ShotOp[], label: string, onPartial?: () => void) => Promise<boolean>;
   /** Shot ops, all or nothing, one undo step; `label` overrides the default undo label. */
   applyOps: (ops: ShotOp[], label?: string) => Promise<boolean>;
   /** Keep one of Shuffle's choices for [range]: the range cut again from `seed`, one undo step. */
@@ -155,6 +157,7 @@ function editCalls(projectId: string, clipId: string | null): EditCalls {
     patchEditSettings: (patch) => api.patchEditSettings(projectId, patch),
     patchShots: (ops) => api.patchShots(projectId, ops),
     patchEffects: (patch) => api.patchEffects(projectId, patch),
+    applyMotionPreset: (body) => api.applyMotionPreset(projectId, body),
   };
 }
 
@@ -211,7 +214,7 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     (pid: string, clip: string | null): EditCalls => {
       const c = editCalls(pid, clip);
       const counted = <A extends unknown[]>(fn: (...a: A) => Promise<EditView>) => (...a: A) => gate.track(() => fn(...a));
-      return { getEdit: c.getEdit, generateEdit: counted(c.generateEdit), patchEditSettings: counted(c.patchEditSettings), patchShots: counted(c.patchShots), patchEffects: counted(c.patchEffects) };
+      return { getEdit: c.getEdit, generateEdit: counted(c.generateEdit), patchEditSettings: counted(c.patchEditSettings), patchShots: counted(c.patchShots), patchEffects: counted(c.patchEffects), applyMotionPreset: counted(c.applyMotionPreset) };
     },
     [gate],
   );
@@ -509,16 +512,17 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     [mutate, record],
   );
 
-  const setEffectsAndOps = useCallback(
-    async (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => {
-      const both = Object.keys(patch).length > 0 && ops.length > 0;
+  /** Effect settings, then shot ops, as one undo step: `first` (null: only the ops) sends the settings, `patch` draws them. */
+  const effectsThenOps = useCallback(
+    (first: ((c: EditCalls) => Promise<EditView>) | null, patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => {
+      const both = first !== null && ops.length > 0;
       let took = false;
       return mutate((t) => ({
         // the settings first, then the cuts: a failure after the first leaves the engine changed (still one step back)
         call: async () => {
           let v: EditView | null = null;
-          if (Object.keys(patch).length) {
-            v = await t.calls.patchEffects(patch);
+          if (first) {
+            v = await first(t.calls);
             took = true;
           }
           if (ops.length) {
@@ -540,6 +544,22 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
       }));
     },
     [mutate, record],
+  );
+  const setEffectsAndOps = useCallback(
+    async (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) =>
+      effectsThenOps(Object.keys(patch).length ? (c) => c.patchEffects(patch) : null, patch, ops, label, onPartial),
+    [effectsThenOps],
+  );
+  const applyMotionPreset = useCallback(
+    async (preset: MotionPreset, clear: boolean, ops: ShotOp[], label: string, onPartial?: () => void) =>
+      effectsThenOps(
+        (c) => c.applyMotionPreset(clear ? { preset_id: preset.id, clear_overrides: true } : { preset_id: preset.id }),
+        { motion: preset.setting, ...(clear && { kinds: {}, songs: [], parts: [] }) },
+        ops,
+        label,
+        onPartial,
+      ),
+    [effectsThenOps],
   );
 
   const generate = useCallback(
@@ -680,6 +700,7 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
       setSettings,
       setEffects,
       setEffectsAndOps,
+      applyMotionPreset,
       applyOps,
       applyShuffle,
       undo,
@@ -697,6 +718,6 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
       parked,
       stepParked,
     }),
-    [view, error, failure, refused, pending, generate, setSettings, setEffects, setEffectsAndOps, applyOps, applyShuffle, undo, redo, topUndo, topRedo, restores, refetch, clearRedo, parked, stepParked],
+    [view, error, failure, refused, pending, generate, setSettings, setEffects, setEffectsAndOps, applyMotionPreset, applyOps, applyShuffle, undo, redo, topUndo, topRedo, restores, refetch, clearRedo, parked, stepParked],
   );
 }

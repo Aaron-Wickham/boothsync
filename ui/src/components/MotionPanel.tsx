@@ -16,6 +16,8 @@ import { Ladder } from "../ui/Ladder";
 import { LadderScopeContext } from "./cuts/controls";
 import type { Asker } from "./cuts/Ask";
 import { PreviewSwitch } from "./motion/controls";
+import { useMotionCatalogue } from "../lib/useMotionCatalogue";
+import { CutPlace, KindPlace, RangePlace, SectionPlace, SetPlace, SongPlace } from "./motion/NumberLevels";
 import { CutLevel, KindLevel, NoEditWhy, RangeLevel, SectionLevel, SetLevel, SongLevel, type MotionCtx } from "./motion/levels";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
@@ -55,6 +57,8 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
   const level = edit ? want : SET;
   const levelKey = JSON.stringify(level);
   const noEditId = `${uid}-noedit`;
+  // read here too, so the names of presets below are right as soon as they are known
+  useMotionCatalogue(!!view.motion);
   const ctx: MotionCtx = {
     view,
     fx: view.effects,
@@ -74,25 +78,29 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
   const cut = level.kind === "cut" ? shotAt(shots, level.t + 1e-6) : null;
   const state = a.fxSave ? (a.busy ?? (a.saveFail || a.motionPartial ? null : a.changed ? "Saved" : "")) : "";
 
+  // an engine without Motion's numbers keeps the older panel: a strength, the style switches, a zoom per camera
+  const numbers = !!view.motion;
   let body;
   switch (level.kind) {
     case "set":
-      body = <SetLevel c={ctx} defaults={defaults} engineDown={engineDown} noEdit={!edit ? <NoEditWhy id={noEditId} /> : undefined} />;
+      body = numbers ? <SetPlace c={ctx} defaults={defaults} noEdit={!edit ? <NoEditWhy id={noEditId} /> : undefined} /> : <SetLevel c={ctx} defaults={defaults} engineDown={engineDown} noEdit={!edit ? <NoEditWhy id={noEditId} /> : undefined} />;
       break;
     case "kind":
-      body = <KindLevel c={ctx} kind={level.part} />;
+      body = numbers ? <KindPlace c={ctx} kind={level.part} /> : <KindLevel c={ctx} kind={level.part} />;
       break;
     case "song":
-      body = <SongLevel c={ctx} songId={level.songId} />;
+      body = numbers ? <SongPlace c={ctx} songId={level.songId} /> : <SongLevel c={ctx} songId={level.songId} />;
       break;
     case "section":
-      body = <SectionLevel c={ctx} partId={level.partId} />;
+      body = numbers ? <SectionPlace c={ctx} partId={level.partId} /> : <SectionLevel c={ctx} partId={level.partId} />;
       break;
-    case "range":
-      body = <RangeLevel c={ctx} range={{ start: Math.min(level.start, level.end), end: Math.max(level.start, level.end) }} />;
+    case "range": {
+      const range = { start: Math.min(level.start, level.end), end: Math.max(level.start, level.end) };
+      body = numbers ? <RangePlace c={ctx} range={range} /> : <RangeLevel c={ctx} range={range} />;
       break;
+    }
     case "cut":
-      body = cut ? <CutLevel c={ctx} shot={cut} /> : null;
+      body = !cut ? null : numbers ? <CutPlace c={ctx} shot={cut} /> : <CutLevel c={ctx} shot={cut} />;
       break;
   }
   return (

@@ -10,7 +10,8 @@
   pixels, so `adjust-conform` is "none"; position in FCP's units, the frame's height = 100), Opacity
   `adjust-blend`, Level `adjust-volume` (dB, keyed);
 - markers become `marker`s on the gap (songs as `chapter-marker`s); a camera's colour match, which
-  FCPXML has no standard place for, is a `note` on each of its clips.
+  FCPXML has no standard place for, is a `note` on each of its clips, as is a camera filmed in log (its
+  colour file is saved beside the export); an HDR file says so (`colorSpaceOverride`).
 """
 from __future__ import annotations
 
@@ -99,10 +100,12 @@ def _volume(clip: ET.Element, item: ClipItem, rate: Rate) -> None:
 
 def _colour_note(item: ClipItem) -> str | None:
     lum = item.lumetri
+    if item.log is not None:
+        return f"Filmed flat ({item.log}): add this camera's colour file, saved beside this export"
     if lum is None:
         return None
     return (f"Colour match (Lumetri): Temperature {lum.temperature:+.1f}, Tint {lum.tint:+.1f}, "
-            f"Exposure {lum.exposure:+.2f}")
+            f"Exposure {lum.exposure:+.2f}. Or add this camera's colour file, saved beside this export")
 
 
 def _clip(parent: ET.Element, item: ClipItem, asset: str, lane: int, kind: str, seq: ExportSequence) -> None:
@@ -111,6 +114,8 @@ def _clip(parent: ET.Element, item: ClipItem, asset: str, lane: int, kind: str, 
              "srcEnable": kind}
     if kind == "audio":
         attrs["audioRole"] = "dialogue" if lane == -1 else "effects"
+    if not item.enabled:
+        attrs["enabled"] = "0"
     clip = ET.SubElement(parent, "asset-clip", attrs)
     note = _colour_note(item) if kind == "video" else None
     if note:
@@ -121,6 +126,11 @@ def _clip(parent: ET.Element, item: ClipItem, asset: str, lane: int, kind: str, 
         _blend(clip, item, seq.rate)
     else:
         _volume(clip, item, seq.rate)
+        if item.first_channel is not None:  # one pair of a file with more channels
+            n = next(m.audio_channels for m in seq.media if m.id == item.media_id)
+            pair = [str(c + 1) for c in range(item.first_channel, min(n, item.first_channel + 2))]
+            ET.SubElement(clip, "audio-channel-source", srcCh=", ".join(pair),
+                          outCh="L, R" if len(pair) == 2 else "C", role=attrs["audioRole"])
 
 
 def _format_id(rate: Rate, w: int, h: int, formats: dict) -> str:
@@ -203,6 +213,8 @@ def _asset(aid: str, m: Media, rate: Rate) -> ET.Element:
              "hasVideo": "1" if has_video else "0", "hasAudio": "1" if m.audio_channels > 0 else "0"}
     if m.audio_channels > 0:
         attrs |= {"audioSources": "1", "audioChannels": str(m.audio_channels), "audioRate": "48000"}
+    if m.hdr is not None:  # Apple's own names for the two (Final Cut Pro's FCPXML documentation)
+        attrs["colorSpaceOverride"] = {"hlg": "9-18-9 (Rec. 2020 HLG)", "pq": "9-16-9 (Rec. 2020 PQ)"}[m.hdr]
     el = ET.Element("asset", attrs)
     ET.SubElement(el, "media-rep", kind="original-media", src="file://" + quote(m.path, safe="/"))
     return el

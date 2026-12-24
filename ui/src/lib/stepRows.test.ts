@@ -4,17 +4,17 @@ import { rowAttrs, stepRows, type StepRows } from "./stepRows";
 const litRows = (r: StepRows) => Object.entries(r).filter(([, on]) => on).map(([row]) => row);
 
 describe("stepRows", () => {
-  it("each step lights the rows it works on, over the same five rows", () => {
+  it("each step lights the rows it works on, over the same six rows", () => {
     expect(litRows(stepRows("drops"))).toEqual(["sections", "music"]);
     expect(litRows(stepRows("cuts"))).toEqual(["sections", "music", "cuts", "cameras"]);
     expect(litRows(stepRows("motion"))).toEqual(["sections", "music", "motion"]);
-    expect(litRows(stepRows("export"))).toEqual(["music"]);
-    expect(litRows(stepRows("clips"))).toEqual(["sections", "music"]);
-    for (const s of ["drops", "cuts", "motion", "export", "clips"] as const) expect(Object.keys(stepRows(s))).toEqual(["sections", "music", "cuts", "motion", "cameras"]);
+    expect(litRows(stepRows("export"))).toEqual(["music", "room"]);
+    expect(litRows(stepRows("clips"))).toEqual(["sections", "music", "room"]);
+    for (const s of ["drops", "cuts", "motion", "export", "clips"] as const) expect(Object.keys(stepRows(s))).toEqual(["sections", "music", "room", "cuts", "motion", "cameras"]);
   });
 
-  it("a clip open lights its own cuts and Motion", () => {
-    expect(litRows(stepRows("clips", true))).toEqual(["music", "cuts", "motion"]);
+  it("a clip open lights every row of its own timeline", () => {
+    expect(litRows(stepRows("clips", true))).toEqual(["music", "room", "cuts", "motion", "cameras"]);
     expect(stepRows("cuts", true)).toEqual(stepRows("cuts"));
   });
 

@@ -17,7 +17,9 @@ RateLevel = Literal["section", "kind", "song", "set"]  # the settings level a cu
 ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure", "held_frame"]
 
 
-MotionStyle = Literal["aim", "pan", "snap", "pulse", "whip", "flash"]
+MotionStyle = Literal["aim", "pan", "snap", "pulse", "whip", "flash", "shake", "light", "split"]
+# events that change the light or colour, not the framing: no scale, no window
+NO_ZOOM_STYLES = ("flash", "light", "split")
 
 
 class MotionKey(BaseModel):
@@ -39,12 +41,17 @@ class ShotEffect(BaseModel):
     scale_to: float | None = None  # scale at the shot's end
     # what shapes the event beyond a straight zoom about the middle (None = that plain zoom): "aim" (zoom toward the DJ), "pan" (a wide drifting sideways), "snap" (a quick
     # zoom on a drop's hit), "pulse" (a push on every beat), "whip" (a fast move into or out of a drop),
-    # "flash" (a white flash into a drop: no Motion, scale_from / scale_to None, `amount` its peak 0-1)
+    # "flash" (a white flash into a drop: no Motion, scale_from / scale_to None, `amount` its peak 0-1),
+    # "shake" (handheld), "light" (a flash on a drop or one of a strobe's: as "flash"), "split" (the colours
+    # pulled apart on a drop's hit, back together by the event's end; only the MP4 draws it)
     style: MotionStyle | None = None
     # the event's path when it is more than one straight line, or the window moves: straight lines
     # through these (time, scale, window centre x / y as fractions of the picture, 0.5 = the middle).
     # Interpolate scale and x / y linearly; scale >= 1 and the window stays inside the picture at every key
     keys: list[MotionKey] | None = None
+    # the export draws this event's keys as one unbroken line (placed from MotionParams); without it each
+    # stretch between two keys ends a frame early, as edits from before were exported
+    joined: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
 class Shot(BaseModel):

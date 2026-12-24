@@ -309,7 +309,7 @@ describe("Part inspector: no Motion of its own (Motion is set on the Motion step
   });
 });
 
-// on Cuts and Motion a cut is a level of the panel; the shot inspector shows on the other steps (Clips here)
+// on Cuts and Motion a cut is a level of the panel; the shot inspector shows on the other steps (Export here)
 describe("Shot inspector: the effects line", () => {
   const selectShot = async () => {
     const lane = await screen.findByRole("group", { name: "Cuts" });
@@ -321,7 +321,7 @@ describe("Shot inspector: the effects line", () => {
 
   it("names Motion with its direction", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
-    renderScreen("/p/p1/clips");
+    renderScreen("/p/p1/export");
     const side = await selectShot();
     expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Motion (zoom in)");
     expect(within(side).getByTestId("shot-effects")).not.toHaveTextContent("off in preview");
@@ -329,7 +329,7 @@ describe("Shot inspector: the effects line", () => {
 
   it("says off in preview when the preview switch is off", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
-    renderScreen("/p/p1/clips");
+    renderScreen("/p/p1/export");
     await selectShot();
     key("KeyE", { key: "E", shiftKey: true });
     await waitFor(() => expect(screen.getByTestId("shot-effects")).toHaveTextContent("Motion (zoom in) · off in preview"));
@@ -337,13 +337,13 @@ describe("Shot inspector: the effects line", () => {
 
   it("says zoom out for an out shot", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany("out")));
-    renderScreen("/p/p1/clips");
+    renderScreen("/p/p1/export");
     const side = await selectShot();
     expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Motion (zoom out)");
   });
 
   it("None for a shot without effects", async () => {
-    renderScreen("/p/p1/clips");
+    renderScreen("/p/p1/export");
     const side = await selectShot();
     expect(within(side).getByTestId("shot-effects")).toHaveTextContent("None");
   });

@@ -157,6 +157,14 @@ def test_a_clip_renders_to_an_mp4_beside_the_xmls(client, live, clock, monkeypat
     assert "video,1080,1920" in probe and "audio" in probe
     assert not list(out.parent.glob("boothsync-render-*"))
 
+    # the clip reads as saved, to that video, until something in it changes
+    def saved():
+        return next(x for x in client.get(f"/api/projects/{pid}/clips").json()["clips"] if x["id"] == cid)
+
+    assert saved()["export_state"] == "current" and saved()["last_export"]["path"] == str(out)
+    client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "set_fade_out", "id": cid, "seconds": 0}]})
+    assert saved()["export_state"] == "changed"
+
 
 def test_a_finished_render_plays_from_the_exports_folder_and_nothing_else_does(client, tmp_path):
     pid = client.post("/api/projects", json={"name": "Gig"}).json()["id"]

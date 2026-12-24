@@ -138,7 +138,7 @@ def _same_place(a: Path, b: Path) -> bool:
 
 def _sync_summary(p: Project) -> SyncSummary:
     ok = review = manual_required = pending = 0
-    for cam in p.cameras:
+    for cam in [*p.room_sounds, *p.cameras]:
         for rec in cam.recordings:
             res = current_result(p, rec.id)
             status = res.status if res is not None else "pending"
@@ -285,7 +285,7 @@ class ProjectStore:
         raw = json.loads((self.project_dir(project_id) / "project.json").read_text(encoding="utf-8"))
         p = Project.model_validate(_migrate(raw))  # an older format is upgraded here; the next save writes today's
         # Offline = a referenced file is missing. References are never removed.
-        for cam in p.cameras:
+        for cam in [*p.room_sounds, *p.cameras]:
             for rec in cam.recordings:
                 rec.offline = any(not Path(f).exists() for f in rec.files)
         p.master_offline = p.master_audio is not None and not Path(p.master_audio.path).exists()
@@ -314,7 +314,7 @@ class ProjectStore:
             out.append(ProjectSummary(
                 id=p.id, name=p.name, folder=folder, created_at=p.created_at,
                 camera_count=sum(1 for c in p.cameras if c.recordings),  # cameras with footage (a failed import adds none)
-                offline=p.master_offline or any(r.offline for c in p.cameras for r in c.recordings),
+                offline=p.master_offline or any(r.offline for c in [*p.room_sounds, *p.cameras] for r in c.recordings),
                 sync_summary=_sync_summary(p),
             ))
         return sorted(out, key=lambda s: s.created_at, reverse=True)

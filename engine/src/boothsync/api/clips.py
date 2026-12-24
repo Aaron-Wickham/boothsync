@@ -26,6 +26,7 @@ from boothsync.edit import store as edit_store
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.export.common import has_sound
 from boothsync.project.models import ClipCrowd, Project
+from boothsync.room import sound_rows
 
 router = APIRouter(prefix="/api/projects/{project_id}/clips")
 
@@ -83,7 +84,7 @@ def patch_crowd(project_id: str, body: Any = Body(None), svc: Services = Depends
             raise ApiError(400, {"error": "invalid_body",
                                  "detail": f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg')}"}) from None
         if new.camera_id is not None:
-            cam = next((c for c in p.cameras if c.id == new.camera_id), None)
+            cam = next((c for c in sound_rows(p) if c.id == new.camera_id), None)
             if cam is None:
                 raise ApiError(400, {"error": "invalid_body", "detail": "camera_id: unknown camera"})
             if not any(has_sound(r) for r in cam.recordings):

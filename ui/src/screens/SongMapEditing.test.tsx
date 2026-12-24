@@ -176,14 +176,29 @@ describe("Song map editing: dragging a drop", () => {
   });
 
   it("suspends auto-follow only while dragging", async () => {
+    let frame: FrameRequestCallback = () => {};
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => ((frame = cb), 1));
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
     renderScreen();
     await loaded();
-    expect(screen.queryByRole("button", { name: /Follow/ })).toBeNull();
-    fireEvent.pointerDown(parts(), { clientX: 205, pointerId: 1, button: 0 });
-    fireEvent.pointerMove(window, { clientX: 250, pointerId: 1 });
-    expect(await screen.findByRole("button", { name: /Follow/ })).toBeInTheDocument();
-    fireEvent.pointerUp(window, { clientX: 250, pointerId: 1 });
-    await waitFor(() => expect(screen.queryByRole("button", { name: /Follow/ })).toBeNull());
+    fireEvent.keyDown(window, { key: "=" }); // 1000 s in view, from about the start
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    await screen.findByRole("button", { name: "Pause" });
+    const inView = () => screen.getByTestId("ruler").textContent; // the times along the ruler
+    const at = inView();
+    const playTo = (t: number) => {
+      const audio = document.querySelector("audio") as HTMLAudioElement;
+      Object.defineProperty(audio, "paused", { configurable: true, value: false });
+      audio.currentTime = t;
+      act(() => frame(0));
+    };
+    fireEvent.pointerDown(parts(), { clientX: 405, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 450, pointerId: 1 });
+    playTo(1500); // past the right edge, mid-drag: the view stays under the pointer
+    expect(inView()).toBe(at);
+    fireEvent.pointerUp(window, { clientX: 450, pointerId: 1 });
+    playTo(1500);
+    expect(inView()).not.toBe(at);
   });
 
   it("a song start drags as one merge + split, one undo step", async () => {

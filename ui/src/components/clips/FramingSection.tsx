@@ -43,11 +43,16 @@ interface Props {
   onStep: (dir: -1 | 1) => void;
   onBack: () => void;
   onFindPeople: () => void;
+  /** picking the DJ in the picture is on */
+  picking?: boolean;
+  onPicking?: (on: boolean) => void;
+  /** forget who was picked: the app decides again */
+  onUnpick?: () => void;
   /** the last framing request failed */
   problem?: FramingProblem | null;
 }
 
-export function FramingSection({ target, chip, note, blocked, onMode, onBack, onFindPeople, problem = null }: Props) {
+export function FramingSection({ target, chip, note, blocked, onMode, onBack, onFindPeople, picking = false, onPicking, onUnpick, problem = null }: Props) {
   const uid = useId();
   const blockedId = blocked ? `${uid}-blocked` : undefined;
   const label = target.cameraLabel;
@@ -105,6 +110,19 @@ export function FramingSection({ target, chip, note, blocked, onMode, onBack, on
       )}
       <Segmented label={target.cut ? "This cut's framing mode" : "Framing mode"} options={MODES} value={target.framing.mode} onChange={onMode} disabled={off} describedBy={blockedId} />
       {people}
+      {onPicking && target.framing.mode === "follow" && !target.fallback && (
+        <div className="btn-row">
+          <Button aria-pressed={picking} disabled={off || !target.canPick} aria-describedby={blockedId} onClick={() => onPicking(!picking)}>
+            {picking ? "Cancel" : target.picked ? "Pick again" : "Wrong person? Pick the DJ"}
+          </Button>
+          {target.picked && !picking && (
+            <Button variant="ghost" disabled={off} aria-describedby={blockedId} onClick={onUnpick}>
+              <Icon name="reset" />
+              Clear pick
+            </Button>
+          )}
+        </div>
+      )}
     </Section>
   );
 }

@@ -6,7 +6,6 @@
 import "../styles/export-extras.css";
 import { useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import type { RenderCodec } from "../api/types";
 import { peakLowerDb, warningLine, type SavedFile } from "../lib/exportExtras";
 import { fileName } from "../lib/exportPanel";
 import type { RenderState } from "../lib/useRenders";
@@ -14,38 +13,23 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
 import { Disclosure } from "../ui/Panel";
-import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
-import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import JobProgress from "./JobProgress";
 
-/** Extras: more in the same file (a sequence per song, every camera stacked), poster frames, and the MP4's picture. */
-export function ExportExtras({ songs, multicam, posters, codec, onChange, disabled }: {
+/** Extras: more in the same file (a sequence per song, every camera stacked) and poster frames. */
+export function ExportExtras({ songs, multicam, posters, onChange, disabled }: {
   songs: boolean;
   multicam: boolean;
   posters: boolean;
-  codec: RenderCodec;
-  onChange: (p: { song_sequences?: boolean; multicam_sequence?: boolean; posters?: boolean; render_codec?: RenderCodec }) => void;
+  onChange: (p: { song_sequences?: boolean; multicam_sequence?: boolean; posters?: boolean }) => void;
   disabled?: boolean;
 }) {
   return (
-    <Section title="Extras">
+    <Section title="Extras" collapsible defaultOpen={false} storageKey="boothsync:export-extras">
       <Switch label="Sequence per song" title="One more sequence for each song, in the same file" checked={songs} disabled={disabled} onChange={() => onChange({ song_sequences: !songs })} />
       <Switch label="Multicam sequence" title="One more sequence with every camera on its own track, over the music" checked={multicam} disabled={disabled} onChange={() => onChange({ multicam_sequence: !multicam })} />
       <Switch label="Poster frames" title="A picture per song, just after its drop, beside the export" checked={posters} disabled={disabled} onChange={() => onChange({ posters: !posters })} />
-      <Row label="MP4 picture" aligned>
-        <Segmented<RenderCodec>
-          label="MP4 picture"
-          value={codec}
-          disabled={disabled}
-          options={[
-            { value: "h264", label: "H.264", title: "Plays everywhere" },
-            { value: "hevc", label: "HEVC", title: "Smaller files" },
-          ]}
-          onChange={(c) => c !== codec && onChange({ render_codec: c })}
-        />
-      </Row>
     </Section>
   );
 }
@@ -111,9 +95,9 @@ export function ExportWarnings({ warnings, onLower, lowered, lowering }: { warni
   );
 }
 
-/** An MP4 render: its bar and Cancel while it runs; then "Saved {file}" with Play (it plays here, from the engine) and
+/** A render (`what`: an MP4, or the sound on its own): its bar and Cancel while it runs; then "Saved {file}" with Play (it plays here, from the engine) and
  * Show in Finder; or what went wrong. */
-export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving MP4" }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string }) {
+export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving MP4", what = "MP4" }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "MP4" | "sound" }) {
   const { job, result, error } = state;
   const [playing, setPlaying] = useState<string | null>(null); // the path whose player is open
   let body: ReactNode = null;
@@ -153,10 +137,12 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
           </span>
         </p>
         <div className="btn-row">
-          <Button aria-pressed={playing === result.path} onClick={() => setPlaying(playing === result.path ? null : result.path)}>
-            <Icon name="play" />
-            Play
-          </Button>
+          {what === "MP4" && (
+            <Button aria-pressed={playing === result.path} onClick={() => setPlaying(playing === result.path ? null : result.path)}>
+              <Icon name="play" />
+              Play
+            </Button>
+          )}
           <Button onClick={() => onReveal(result.path)}>
             Show in Finder
           </Button>
@@ -177,7 +163,7 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
     body = (
       <div className="notice error" role="alert">
         <div className="grow stack-tight">
-          <p>Couldn't save the MP4. Try again.</p>
+          <p>{`Couldn't save the ${what}. Try again.`}</p>
           {job.error && (
             <details className="reason-why warn-more">
               <summary>Details</summary>
@@ -190,12 +176,12 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
   } else {
     body = (
       <p className="t-caption render-file" role="status">
-        MP4 stopped
+        {what === "MP4" ? "MP4 stopped" : "Stopped"}
       </p>
     );
   }
   return (
-    <div className="render-status group" role="group" aria-label="MP4">
+    <div className="render-status group" role="group" aria-label={what === "MP4" ? "MP4" : "Sound file"}>
       {body}
     </div>
   );

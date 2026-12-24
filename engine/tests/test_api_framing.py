@@ -7,6 +7,7 @@ import pytest
 
 from conftest import make_video
 from boothsync.edit import people
+from boothsync.project.models import Framing
 from boothsync.edit.people import Box, load_people
 
 from test_api import (  # noqa: F401  (fixtures + helpers)
@@ -215,3 +216,38 @@ def test_people_status_parses_each_file_once(client, tmp_path, fake_vision, monk
     os.utime(rec["proxy_path"], (future, future))
     assert _framing(client, pid)["people"][cam] == "none"  # a changed proxy is looked at again
     assert calls[first:] == [rec["id"]]
+
+
+def test_this_is_the_dj(client, tmp_path, monkeypatch):
+    """A pick is kept with the camera's framing, moves who is followed, and is forgotten with an empty list."""
+    monkeypatch.setattr(people, "detect", lambda f: [Box(x=x, w=0.12, h=h, conf=0.9, y=0.5, fx=x, fy=0.4)
+                                                     for x, h in ((0.3, 0.6), (0.7, 0.4))])
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [make_video(tmp_path, "a.mp4", seconds=2.0)])
+    rec = all_recs(project(client, pid))[0]["id"]
+    client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    wait_for(lambda: _settled(client, pid), "people jobs")
+
+    def followed():
+        s = client.get(f"/api/projects/{pid}/people/{rec}").json()
+        assert s["lag"] == people.LAG_S and len(s["track"]) == len(s["samples"])
+        return {t[0] for t in s["track"]}
+
+    assert followed() == {0.3}
+    pick = {"rec_id": rec, "t": 1.0, "x": 0.71, "y": 0.4}
+    r = client.patch(f"/api/projects/{pid}/framing", json={cam: {"mode": "follow", "dj": [pick]}})
+    assert r.json()["framing"][cam] == {"mode": "follow", "x": 0.5, "dj": [pick]}
+    assert followed() == {0.7}
+    r = client.patch(f"/api/projects/{pid}/framing", json={cam: {"x": 0.4}})  # the pick stays
+    assert r.json()["framing"][cam]["dj"] == [pick]
+    assert client.patch(f"/api/projects/{pid}/framing", json={cam: {"dj": [{**pick, "x": 2}]}}).status_code == 400
+    r = client.patch(f"/api/projects/{pid}/framing", json={cam: {"dj": []}})
+    assert r.json()["framing"][cam] == {"mode": "follow", "x": 0.4}
+    assert followed() == {0.3}
+
+
+def test_a_project_saved_before_the_picks_loads_and_saves_the_same():
+    old = {"mode": "follow", "x": 0.549}
+    f = Framing.model_validate(old)
+    assert f.dj == [] and f.model_dump(mode="json") == old

@@ -10,8 +10,8 @@
  * Here the picture is scaled by zoom with its transform-origin at the window's centre and moved by
  * `offset`, which puts that same point of the picture at the window's centre.
  */
-import type { Framing, PeopleBox, PeopleSamples, Shot, SyncResult } from "../api/types";
-import { clampX, fit, followPath, LOST_S, WINDOW_W, type PathPoint } from "./framing";
+import type { DjSeen, Framing, PeopleBox, PeopleSamples, Shot, SyncResult } from "../api/types";
+import { clampX, djAt, fit, followPath, WINDOW_W, type PathPoint } from "./framing";
 import { toMaster, toRecording } from "./syncMap";
 
 export const TILE_ASPECT = 16 / 9;
@@ -131,7 +131,7 @@ export function cutFollowPath({ shot, clip, fps, sync, people, startX, srcW, src
   const motion = motionOf(shot, fa, fb, frame);
   const zoomAt = (f: number) => zoomAtFrame(motion, f);
   const zooms = (recT: number) => zoomAt(Math.min(Math.max((toMaster(sync, recT) - clip.start) * fps, fa), last));
-  return followPath(people.samples, people.rate, toRecording(sync, time(fa)), toRecording(sync, time(last)), startX, srcW, srcH, zooms);
+  return followPath(people.track, people.rate, toRecording(sync, time(fa)), toRecording(sync, time(last)), startX, srcW, srcH, zooms);
 }
 
 /** The path's x at recording time t: straight between its points, held before the first and after the last. */
@@ -145,20 +145,26 @@ export function pathX(path: PathPoint[], t: number): number {
   return path[path.length - 1][1];
 }
 
-const boxesAt = (p: PeopleSamples, t: number): PeopleBox[] => {
-  const i = Math.floor(t * p.rate + 0.5);
-  return i >= 0 && i < p.samples.length ? p.samples[i] : [];
-};
+/** The DJ at recording time t, or null while they aren't seen (the window then holds, or drifts to where they come back). */
+export const djSeen = (p: PeopleSamples, t: number): DjSeen | null => djAt(p.track, p.rate, t);
 
-/** The person the window is on at recording time t: the one seen nearest its centre x, or null for nobody. */
-export function followedBox(p: PeopleSamples, t: number, x: number): PeopleBox | null {
-  let best: PeopleBox | null = null;
-  for (const b of boxesAt(p, t)) if (!best || Math.abs(b.x - x) < Math.abs(best.x - x)) best = b;
-  return best;
+/** Everyone seen well enough at recording time t: who "This is the DJ" can pick (the engine's dj_track.SURE). */
+export function peopleAt(p: PeopleSamples, t: number): PeopleBox[] {
+  const i = Math.floor((t - p.lag) * p.rate + 0.5);
+  return (p.samples[i] ?? []).filter((b) => b.conf >= 0.5);
 }
 
-/** Nobody seen for longer than the window waits for them (LOST_S): it holds still. */
-export function holdingStill(p: PeopleSamples, t: number): boolean {
-  for (let s = t; s >= t - LOST_S - 1e-9; s -= 1 / p.rate) if (boxesAt(p, s).length) return false;
-  return true;
+/** The picture's height as a fraction of the tile's (1 unless it is wider than 16:9). */
+export function pictureHeight(srcW: number, srcH: number, tileAspect = TILE_ASPECT): number {
+  return Math.min(1, tileAspect / (srcW / srcH));
+}
+
+/** `p` down the picture (0..1), as drawn in the tile: Motion zooms around the middle of its height. */
+export const downToTile = (p: number, zoom: number, picH: number) => 0.5 + zoom * picH * (p - 0.5);
+
+/** The point of the picture (0..1 across and down) drawn at (left, top) of the tile; null outside the picture. */
+export function tileToPicture(left: number, top: number, g: WindowGeometry, zoom: number, pic: Span, picH: number): { x: number; y: number } | null {
+  const x = ((left - g.centre - g.offset) / zoom + g.centre - pic.left) / pic.width;
+  const y = (top - 0.5) / (zoom * picH) + 0.5;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
 }

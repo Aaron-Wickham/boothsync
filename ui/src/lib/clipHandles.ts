@@ -20,8 +20,8 @@ export type Stopped = null | "min" | "max";
 
 export const CLIP_LIMITS: SpanLimits = { min: 15, max: 60 };
 export const BEATS_PER_BAR = 4;
-/** the context either side of an open clip: two bars */
-export const CONTEXT_BEATS = 2 * BEATS_PER_BAR;
+/** What an open clip's timeline shows either side of it (s): some of the set to pull an end into. */
+export const CLIP_PAD_S = { min: 3, max: 8, share: 0.15 };
 const EPS = 1e-6;
 
 /** The index of the beat nearest `t` (the earlier one on a tie, like the engine's `_nearest_beat`); -1 with no beats. */
@@ -111,12 +111,6 @@ export const stopNote = (s: Stopped) => (s === "max" ? "A Reel is 60 s at most" 
 /** "Drop at 0:03": where a drop lands in the clip. */
 export const dropAtLabel = (dropT: number, clipStart: number) => `Drop at ${mmss(dropT - clipStart)}`;
 
-/** "0:42 · 24 bars · drop at 0:03" (no drop in the clip: the length alone). */
-export function clipOpenLine(span: ClipSpanTimes, bars: number | null, dropT: number | null): string {
-  const len = lengthLabel(span.end - span.start, bars);
-  return dropT === null ? len : `${len} · drop at ${mmss(dropT - span.start)}`;
-}
-
 /** "3:22.1": a handle's time on the master, to a tenth. */
 export function tenths(t: number): string {
   const d = Math.max(0, Math.round(t * 10));
@@ -124,13 +118,10 @@ export function tenths(t: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}.${d % 10}`;
 }
 
-/** The view an open clip zooms to: two bars either side (eight beats of the grid, else 8 × the median beat). */
-export function clipView(span: ClipSpanTimes, beats: number[], beatS = 0.5): View {
-  const before = nearestBeat(span.start, beats);
-  const after = nearestBeat(span.end, beats);
-  const start = before - CONTEXT_BEATS >= 0 ? beats[before - CONTEXT_BEATS] : span.start - CONTEXT_BEATS * beatS;
-  const end = after >= 0 && after + CONTEXT_BEATS < beats.length ? beats[after + CONTEXT_BEATS] : span.end + CONTEXT_BEATS * beatS;
-  return { start, end };
+/** All an open clip's timeline covers: the clip and a little of the set either side, inside the set. */
+export function clipBounds(span: ClipSpanTimes, set: View): View {
+  const pad = Math.min(CLIP_PAD_S.max, Math.max(CLIP_PAD_S.min, (span.end - span.start) * CLIP_PAD_S.share));
+  return { start: Math.max(set.start, span.start - pad), end: Math.min(set.end, span.end + pad) };
 }
 
 /** The grid's beat times and its downbeats (⇧: whole bars). */

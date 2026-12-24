@@ -74,6 +74,8 @@ export function Tile({ onClick, selected, tools, ...look }: TileProps) {
 
 export interface TileChoice<T extends string | number> extends TileLook {
   value: T;
+  /** Its own icon buttons, on the top right corner (delete one of the user's own). */
+  tools?: ReactNode;
 }
 interface GridBase {
   label: string;
@@ -124,7 +126,7 @@ function Choice<T extends string | number>({ label, describedBy, options, value,
     if (e.altKey || e.metaKey || e.ctrlKey) return; // ⌥→ and the like belong to the screen's shortcuts
     const tiles = [...(ref.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])];
     // the columns are whatever fitted: count the tiles on the first line
-    const columns = tiles.filter((t) => t.offsetTop === tiles[0].offsetTop).length;
+    const columns = tiles.filter((t) => t.getBoundingClientRect().top === tiles[0].getBoundingClientRect().top).length;
     const side = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     const d = side || (e.key === "ArrowDown" ? columns : e.key === "ArrowUp" ? -columns : 0);
     if (!d) return;
@@ -142,7 +144,7 @@ function Choice<T extends string | number>({ label, describedBy, options, value,
       {options.map((o, i) => {
         const on = o.value === value;
         const tid = `${id}-${i}`;
-        return (
+        const tile = (
           <button
             key={String(o.value)}
             type="button"
@@ -158,6 +160,14 @@ function Choice<T extends string | number>({ label, describedBy, options, value,
           >
             <TileFace id={tid} {...o} />
           </button>
+        );
+        return o.tools ? (
+          <div key={String(o.value)} className="ui-tile-box">
+            {tile}
+            <span className="ui-tile-tools">{o.tools}</span>
+          </div>
+        ) : (
+          tile
         );
       })}
     </div>

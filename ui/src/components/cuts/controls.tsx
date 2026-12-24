@@ -163,6 +163,7 @@ export function KindRows({ title, rows, onOpen, onReset, disabled }: { title: st
           <li key={t.kind}>
             <Row
               label={t.name}
+              aligned
               dot={t.own}
               onClick={() => onOpen(t.kind)}
               action={

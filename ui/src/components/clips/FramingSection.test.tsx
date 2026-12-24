@@ -12,6 +12,8 @@ const target = (over: Partial<FramingTarget> = {}): FramingTarget => ({
   framing: { mode: "fixed", x: 0.5 },
   people: "none",
   fallback: false,
+  picked: false,
+  canPick: true,
   noProxy: null,
   strip: { left: 0.34, width: 0.32 },
   ...over,
@@ -41,6 +43,27 @@ describe("FramingSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find people in GOPRO 2's footage, about 40 s" }));
     expect(f.onFindPeople).toHaveBeenCalled();
     expect(screen.getByText(FALLBACK_NOTE)).toBeInTheDocument();
+  });
+
+  it("Follow the DJ offers to pick them in the picture, and to forget the pick", () => {
+    const fns = { onMode: vi.fn(), onStep: vi.fn(), onBack: vi.fn(), onFindPeople: vi.fn(), onPicking: vi.fn(), onUnpick: vi.fn() };
+    const draw = (over: Partial<FramingTarget>, picking = false) => <FramingSection target={target(over)} chip={null} note="" blocked={null} picking={picking} {...fns} />;
+    const { rerender } = render(draw({}));
+    expect(screen.queryByRole("button", { name: /Pick/ })).toBeNull(); // Fixed
+    const follow = { framing: { mode: "follow", x: 0.5 } } as const;
+    rerender(draw(follow));
+    fireEvent.click(screen.getByRole("button", { name: "Wrong person? Pick the DJ" }));
+    expect(fns.onPicking).toHaveBeenLastCalledWith(true);
+    rerender(draw(follow, true));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(fns.onPicking).toHaveBeenLastCalledWith(false);
+    rerender(draw({ ...follow, picked: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear pick" }));
+    expect(fns.onUnpick).toHaveBeenCalled();
+    rerender(draw({ ...follow, canPick: false }));
+    expect(screen.getByRole("button", { name: "Wrong person? Pick the DJ" })).toBeDisabled();
+    rerender(draw({ ...follow, fallback: true }));
+    expect(screen.queryByRole("button", { name: /Pick/ })).toBeNull();
   });
 
   it("a recording without a proxy says so in place of the usual note", () => {

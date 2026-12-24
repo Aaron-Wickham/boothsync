@@ -52,8 +52,10 @@ type Stacks = { undo: FramingHistoryEntry[]; redo: FramingHistoryEntry[] };
 const EMPTY: FramingState = { framing: {}, people: {} };
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 /** the given cameras' framing in `state`; a camera not read yet (a change before the first GET answers) has the default */
-const pick = (state: FramingState, ids: string[]) =>
-  Object.fromEntries(ids.map((id) => [id, state.framing[id] ?? DEFAULT_FRAMING])) as Record<string, Framing>;
+const pick = (state: FramingState, now: FramingState, ids: string[]) =>
+  Object.fromEntries(ids.map((id) => [id, withPicks(state.framing[id] ?? DEFAULT_FRAMING, now.framing[id])])) as Record<string, Framing>;
+/** picks made since are taken back too: the engine leaves out a field that isn't sent */
+const withPicks = (f: Framing, now: Framing | undefined): Framing => (now?.dj && !f.dj ? { ...f, dj: [] } : f);
 
 /**
  * The project's vertical framing per camera and its people state: fetched on mount, on
@@ -206,7 +208,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
     (cameraId: string, patch: Partial<Framing>, label = FRAMING_LABEL) =>
       enqueue((id) =>
         patchNow(id, { [cameraId]: patch }, (prev) => {
-          const entry: FramingHistoryEntry = { label, at: nextStamp(), snap: pick(prev, [cameraId]) };
+          const entry: FramingHistoryEntry = { label, at: nextStamp(), snap: pick(prev, stateRef.current, [cameraId]) };
           setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
         }),
       ),
@@ -242,7 +244,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
         if (!entry) return Promise.resolve(false);
         return patchNow(id, entry.snap, (prev) => {
           const s = stackRef.current;
-          const moved: FramingHistoryEntry = { ...entry, snap: pick(prev, Object.keys(entry.snap)) };
+          const moved: FramingHistoryEntry = { ...entry, snap: pick(prev, stateRef.current, Object.keys(entry.snap)) };
           setStacks({ ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as Stacks);
         });
       });

@@ -272,7 +272,7 @@ def test_people_are_read_once_per_request(client, bank, clock, monkeypatch):
         calls.append(rec_id)
         return PeopleAnalysis(rec_id=rec_id, proxy_mtime_ns=0, samples=[])
 
-    monkeypatch.setattr(export_api, "load_people", load)
+    monkeypatch.setattr(export_api, "cached_people", load)
     assert export(client, pid, [ids["drop"], ids["good"]]).status_code == 200  # both clips use GOPRO 1
     assert calls.count("r-loud") == 1
     calls.clear()

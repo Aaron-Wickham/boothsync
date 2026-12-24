@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import secrets
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union
@@ -22,7 +22,7 @@ from boothsync.analysis.store import is_current
 from boothsync.api import clip_edit_ops as clip_ops
 from boothsync.api.clip_edit_ops import GROUP_FLAGS, Refused, SetFramingOp, SetSpanOp, fit_footage
 from boothsync.api.services import ApiError, Services
-from boothsync.edit import guard, store
+from boothsync.edit import guard, motion_presets, store
 from boothsync.edit.continuity import check_edit
 from boothsync.edit.clip_edit import clip_inputs_hash
 from boothsync.edit.effects import anchors_of, effects_hash, place_effects
@@ -32,6 +32,7 @@ from boothsync.edit.footage import PERSON_ROLES, CamTrack, covers, footage_track
 from boothsync.edit.generate import BeatGrid, alive_over, generate, reroll_range, reroll_window, restat, same_cut
 from boothsync.edit.models import Edit, EditNote, Reroll, Shot
 from boothsync.edit.video import VideoAnalysis, load_video, video_path
+from boothsync.export.common import not_carried
 from boothsync.project.models import Clip, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom
 
 EPS = 1e-6
@@ -99,10 +100,33 @@ def _people(c) -> dict:
 
 def _look(c) -> dict:
     """What Motion's styles read besides the settings: where the DJ stands per recording, each camera's role,
-    and each camera's zoom cap (never past its own pixels in the sequence: boothsync.edit.guard)."""
-    seq = guard.SEQ_SIZE_CLIP if c.clip_id is not None else None
+    and each camera's zoom cap (never past its own pixels in the sequence: boothsync.edit.guard; none when
+    the settings ask for the zoom whatever it costs: EffectSettings.keep_sharp)."""
     return {"dj": anchors_of(_people(c)), "roles": {cam.id: cam.role for cam in c.project.cameras},
-            "caps": guard.zoom_caps(c.project, seq)}
+            "caps": _caps(c)}
+
+
+def _caps(c) -> dict[str, float]:
+    return guard.zoom_caps(c.project, guard.SEQ_SIZE_CLIP if c.clip_id is not None else None) if c.fx.keep_sharp else {}
+
+
+def _motion_info(c, edit: Edit | None) -> dict:
+    """What the Motion panel shows besides the settings themselves (view's `motion`)."""
+    fx, project = c.fx, c.project
+    pid = motion_presets.preset_of(fx)
+    name = next((p.name for p in motion_presets.all_presets() if p.id == pid), "Custom")
+    sharp = guard.zoom_caps(project, guard.SEQ_SIZE_CLIP if c.clip_id is not None else None)
+    factor = camera_zoom(project.cameras)
+    return {
+        "preset": {"id": pid, "name": name},
+        "numbers": motion_presets.numbers_of(fx),
+        "overrides": {"kinds": len(fx.kinds), "sections": sum(1 for o in fx.parts if "motion" in o.effects),
+                      "songs": len(fx.songs), "cuts": sum(1 for s in edit.shots if s.motion is not None) if edit else 0},
+        "cameras": [{"id": cam.id, "motion_pct": round(factor[cam.id] * 100),
+                     "sharp_zoom_pct": round((sharp[cam.id] - 1) * 100, 1) if cam.id in sharp else None}
+                    for cam in project.cameras],
+        "not_carried": not_carried(edit.shots) if edit else [],
+    }
 
 
 class InvalidOp(Exception):
@@ -411,7 +435,7 @@ class EditService:
     @staticmethod
     def issues(edit: Edit, c: Ctx) -> list[dict]:
         """What the continuity check finds in the edit (boothsync.edit.continuity), as the view sends it."""
-        return [i.json() for i in check_edit(edit, c.project, c.a, videos=c.videos, clip=c.clip_id is not None)]
+        return [i.json() for i in check_edit(edit, c.project, c.a, videos=c.videos, clip=c.clip_id is not None, caps=_caps(c))]
 
     @staticmethod
     def _tracks(c: Ctx) -> list[CamTrack]:
@@ -481,6 +505,7 @@ class EditService:
             "edit": self._edit_json(edit, c.project) if edit is not None else None,
             "settings": c.settings.model_dump(mode="json"),
             "effects": c.fx.model_dump(mode="json"),
+            "motion": _motion_info(c, edit),
             "footage": self._footage(pid, c),
             "blocked_reason": c.blocked,
             "warning": UNREADABLE if unreadable else None,
@@ -741,7 +766,9 @@ class EditService:
     def patch_effects(self, pid: str, body: Any, clip: str | None = None) -> dict:
         """Save a partial EffectSettings (any kind; `parts`, `songs` replace the list, `kinds` the dict) and re-place the effects
         on the current edit. The cut, its status and `inputs_hash` are untouched. For a clip, its own
-        settings (made its own) and its edit."""
+        settings (made its own) and its edit. One of the older switches (aim_at_dj, pan_wides, snap_on_drop,
+        beat_pulse, drop_in) set on its own takes over from the whole set's numbers for the same thing; numbers
+        set on `motion` move the switches along."""
         if not isinstance(body, dict):
             raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with the effect settings to change."})
         with self._lock(pid):
@@ -750,17 +777,44 @@ class EditService:
                 merged = owner.effect_settings.model_dump(mode="json") | {
                     k: v for k, v in body.items() if k in EffectSettings.model_fields}
                 try:
-                    owner.effect_settings = EffectSettings.model_validate(merged)
+                    fx = EffectSettings.model_validate(merged)
+                    fx = (motion_presets.with_motion(fx, fx.motion) if "motion" in body
+                          else motion_presets.switched(fx, body))
+                    owner.effect_settings = fx
                 except ValueError as exc:
                     err = getattr(exc, "errors", lambda: [{"loc": (), "msg": str(exc)}])()[0]
                     where = ".".join(str(x) for x in err.get("loc", ()))
                     raise ApiError(400, {"error": "invalid_body", "detail": f"{where}: {err.get('msg')}"}) from None
 
-            self.svc.mutate(pid, apply)  # 404 unknown_clip from own_settings
-            c = self._ctx(pid, clip)
-            prev, _ = self._read(c)
-            if prev is not None and c.a is not None:
-                store.save_edit(c.project_dir, self._with_effects(prev, c), c.clip_id)
+            self._save_effects(pid, apply, clip)
+        return self.view(pid, clip, check_footage=True)
+
+    def _save_effects(self, pid: str, apply: Callable[[Project], None], clip: str | None) -> None:
+        self.svc.mutate(pid, apply)  # 404 unknown_clip from own_settings
+        c = self._ctx(pid, clip)
+        prev, _ = self._read(c)
+        if prev is not None and c.a is not None:
+            store.save_edit(c.project_dir, self._with_effects(prev, c), c.clip_id)
+
+    def apply_preset(self, pid: str, body: Any, clip: str | None = None) -> dict:
+        """{preset_id, clear_overrides?}: the whole set's (or the clip's) Motion becomes the preset's. The settings of
+        their own on songs, section types and sections stay, unless `clear_overrides`; a cut's own always stays."""
+        if not isinstance(body, dict) or not isinstance(body.get("preset_id"), str) or not isinstance(
+                body.get("clear_overrides", False), bool):
+            raise ApiError(400, {"error": "invalid_body", "detail": "Send {preset_id, clear_overrides?}."})
+        preset = motion_presets.find(body["preset_id"])
+        if preset is None:
+            raise ApiError(404, {"error": "unknown_preset", "detail": "That preset is no longer there."})
+
+        def apply(p: Project) -> None:
+            owner = clip_ops.own_settings(p, clip) if clip is not None else p
+            fx = motion_presets.with_motion(owner.effect_settings, preset.setting.model_copy(deep=True))
+            if body.get("clear_overrides"):
+                fx = fx.model_copy(update={"kinds": {}, "songs": [], "parts": []})
+            owner.effect_settings = fx
+
+        with self._lock(pid):
+            self._save_effects(pid, apply, clip)
         return self.view(pid, clip, check_footage=True)
 
     # ------------------------------------------------------------ shot operations

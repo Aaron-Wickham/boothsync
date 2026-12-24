@@ -7,12 +7,15 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Chapters } from "../api/types";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { useToast } from "../ui/Toast";
 import { NameField } from "./NameField";
 
 export interface ExportChaptersProps {
   chapters: Chapters;
+  /** the video's title, with its own Copy */
+  videoTitle?: string;
   /** rename the song at this index (edits.renameSong's index); "" = back to "Song N" */
   onRename: (songIndex: number, name: string) => void;
   /** why names can't be changed now (engine away, the map out of date); null = they can */
@@ -56,9 +59,17 @@ export function useChaptersCopy(text: string): ChaptersCopy {
   return { copy, byHand, refusals };
 }
 
-export function ExportChapters({ chapters, onRename, off, copier }: ExportChaptersProps) {
+export function ExportChapters({ chapters, videoTitle, onRename, off, copier }: ExportChaptersProps) {
   const why = useId();
   const own = useChaptersCopy(chapters.text);
+  const toast = useToast();
+  const copyTitle = () => {
+    const write = navigator.clipboard?.writeText(videoTitle ?? "") ?? Promise.reject(new Error("no clipboard"));
+    write.then(
+      () => toast("Title copied"),
+      () => toast("Couldn't copy the title."),
+    );
+  };
   // a refused Copy: the text in a read-only box, selected, so ⌘C works at once (until a Copy works)
   const { copy, byHand, refusals } = copier ?? own;
   const [more, setMore] = useState(false);
@@ -81,6 +92,14 @@ export function ExportChapters({ chapters, onRename, off, copier }: ExportChapte
       }
     >
       <p className="sr-only">{HELP}</p>
+      {videoTitle && (
+        <Row label="Title">
+          <span className="t-label chapter-video-title">{videoTitle}</span>
+          <Button variant="ghost" size="sm" aria-label="Copy the title" title="Copy the title" onClick={copyTitle}>
+            <Icon name="copy" />
+          </Button>
+        </Row>
+      )}
       {chapters.notes.map((n, i) => (
         <p key={i} className="t-caption">
           {n}

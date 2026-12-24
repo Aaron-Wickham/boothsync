@@ -20,7 +20,9 @@ describe("export extras: words", () => {
 
   it("the loudness line and its tooltip", () => {
     const info = { target: -14, measured_lufs: -18.24, measured_true_peak_db: -0.8, trim_db: 4.24, lufs: -14, true_peak_db: -1, peak_limited: false };
-    expect(loudnessLine(info)).toBe("Now −18.2");
+    expect(loudnessLine(info)).toBe("Now quieter than YouTube");
+    expect(loudnessLine({ ...info, measured_lufs: -14.6 })).toBe("Now as loud as YouTube");
+    expect(loudnessLine({ ...info, measured_lufs: -9 })).toBe("Now louder than YouTube");
     expect(loudnessTitle(info, "off")).toBe("Now −18.2 LUFS, loudest moment −0.8 dB.");
     expect(loudnessTitle(info, "youtube")).toBe("Now −18.2 LUFS, loudest moment −0.8 dB. Your export: −14 LUFS, loudest moment −1 dB.");
     expect(loudnessLine({ ...info, measured_lufs: null })).toBe("The mix is silent");
@@ -28,7 +30,7 @@ describe("export extras: words", () => {
 
   it("an older engine's settings read as the defaults", () => {
     expect(soundSettings({ lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 })).toEqual({
-      removePa: true, paMethod: "subtract", ride: true, loudness: "off", customLufs: -14, songSequences: false, multicam: false, posters: true, codec: "h264",
+      removePa: true, paMethod: "subtract", ride: true, loudness: "off", customLufs: -14, songSequences: false, multicam: false, posters: true, codec: "h264", size: "project", quality: "standard",
     });
   });
 

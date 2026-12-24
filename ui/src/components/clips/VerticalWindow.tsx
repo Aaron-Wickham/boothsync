@@ -1,15 +1,13 @@
 /**
- * The vertical monitor over the on-air tile with a clip open (spec §5.2–5.3, mockups P6ClipFraming and
- * P6ClipFollow): the 16:9 picture dimmed around the lit 9:16 window that Premiere gets, the person being
- * followed, the phone-buttons guide, and a left / right drag that moves the window (sent on release).
+ * The upright picture of an open clip: the 16:9 picture under it is cut down to the 9:16 window (styles/clips.css,
+ * by the two numbers set here), so only what the clip shows is seen. A left / right drag moves the window (sent on
+ * release); while it lasts, and while the DJ is being picked, the whole picture shows, dimmed around the window.
  * Positions come from lib/useVerticalMonitor; nothing here is accent.
  */
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { MonitorView } from "../../lib/useVerticalMonitor";
 import { NOBODY_TEXT } from "../../lib/useVerticalMonitor";
 import { PHONE_BOTTOM, PHONE_TOP } from "../../lib/verticalWindow";
-
-export const PREMIERE_CHIP = "9:16";
 
 interface Props {
   view: MonitorView;
@@ -23,17 +21,34 @@ interface Props {
   onCommit: (x: number) => void;
   /** why framing can't change now; the drag is off */
   blocked: string | null;
+  /** "This is the DJ": the next click on the picture picks them (no dragging meanwhile) */
+  picking?: boolean;
+  onPick?: (at: { x: number; y: number }) => void;
+  onPickEnd?: () => void;
 }
+
+export const PICK_TIP = "Click the DJ";
 
 const pct = (f: number) => `${f * 100}%`;
 
 /** ← → move the window this share of the picture */
 const KEY_STEP = 0.05;
 
-export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onCommit, blocked }: Props) {
+export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onCommit, blocked, picking = false, onPick, onPickEnd }: Props) {
   const { window: w, followed, holding, dragNote } = view;
   const drag = useRef<{ id: number; x0: number; width: number; from: number; x: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  // the picture box is cut to the window: where it starts and how wide it is, as shares of the whole picture
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const picture = box.current?.closest<HTMLElement>(".video-grid");
+    if (!picture) return;
+    picture.style.setProperty("--crop-w", String(w.width));
+    // held while dragging: the picture stays put and the window moves over it
+    if (!dragging) picture.style.setProperty("--crop-l", String(w.left));
+    picture.dataset.crop = picking ? "whole" : dragging ? "drag" : "on";
+  }, [w.left, w.width, dragging, picking]);
 
   const end = (commit: boolean) => {
     const d = drag.current;
@@ -44,14 +59,57 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
     else onPreview(null);
   };
 
+  if (picking) {
+    return (
+      <div
+        ref={box}
+        className="vertical-window picking"
+        data-testid="vertical-window"
+        data-room={w.left > 1 - w.left - w.width ? "left" : "right"}
+        role="group"
+        aria-label={PICK_TIP}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.stopPropagation();
+          onPickEnd?.();
+        }}
+        // someone the look missed can be clicked too: the point counts, not only the boxes
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const at = view.pointAt((e.clientX - r.left) / (r.width || 1), (e.clientY - r.top) / (r.height || 1));
+          if (at) onPick?.(at);
+        }}
+      >
+        {view.people.map((p, i) => (
+          <button
+            key={i}
+            type="button"
+            className="vw-person"
+            aria-label={`Person ${i + 1} of ${view.people.length}, from the left`}
+            autoFocus={i === 0}
+            style={{ left: pct(p.left), top: pct(p.top), width: pct(p.width), height: pct(p.height) }}
+            onClick={(e) => {
+              if (e.detail !== 0) return; // the mouse: the picture takes the point clicked (boxes overlap)
+              e.stopPropagation();
+              onPick?.(p.at);
+            }}
+          />
+        ))}
+        <span className="vw-chip vw-tip vw-pick-tip" role="status">{PICK_TIP}</span>
+      </div>
+    );
+  }
+
   return (
     <div
+      ref={box}
       className={`vertical-window${dragging ? " dragging" : ""}${blocked ? " off" : ""}`}
       data-testid="vertical-window"
       // the wider dimmed side: the camera's name sits there, clear of the window
       data-room={w.left > 1 - w.left - w.width ? "left" : "right"}
       role="img"
-      aria-label={`${PREMIERE_CHIP}. ${blocked ?? dragNote}`}
+      aria-label={`9:16. ${blocked ?? dragNote}`}
       aria-keyshortcuts="ArrowLeft ArrowRight"
       // the window moves with ← → too (a twentieth of the picture), so framing needs no buttons
       tabIndex={blocked ? -1 : 0}
@@ -81,31 +139,18 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
       <div className="vw-dim" style={{ left: 0, width: pct(Math.max(0, w.left)) }} />
       <div className="vw-dim" style={{ left: pct(w.left + w.width), right: 0 }} />
       <div className="vw-window" data-testid="vw-window" style={{ left: pct(w.left), width: pct(w.width) }}>
-        <span className="vw-chip vw-premiere mono">{PREMIERE_CHIP}</span>
         {phone && (
           <>
             <span className="vw-phone top" data-testid="vw-phone-top" style={{ height: pct(PHONE_TOP) }} />
             <span className="vw-phone bottom" data-testid="vw-phone-bottom" style={{ height: pct(PHONE_BOTTOM) }} />
           </>
         )}
+        {followed && <span className="vw-chip vw-following">Following the DJ</span>}
+        {holding && <span className="vw-chip vw-following" role="status">{NOBODY_TEXT}</span>}
       </div>
       {followed && (
-        <div className="vw-followed" data-testid="vw-followed" style={{ left: pct(followed.left), width: pct(followed.width), height: pct(followed.height) }}>
-          {/* the tag stays inside the picture: on the right half it hangs from the box's right edge, and a box
-              that runs past the picture's edge pulls its tag back in by as much */}
-          <span
-            className="vw-chip vw-following"
-            style={
-              followed.left + followed.width / 2 > 0.5
-                ? { left: "auto", right: pct(Math.max(0, followed.left + followed.width - 1) / followed.width) }
-                : { left: pct(Math.max(0, -followed.left) / followed.width) }
-            }
-          >
-            Following
-          </span>
-        </div>
+        <div className="vw-followed" data-testid="vw-followed" style={{ left: pct(followed.left), top: pct(followed.top), width: pct(followed.width), height: pct(followed.height) }} />
       )}
-      {holding && <span className="vw-chip vw-holding" role="status">{NOBODY_TEXT}</span>}
       {dragging && <span className="vw-chip vw-tip">{`Drag ${view.dragTip}`}</span>}
     </div>
   );

@@ -7,8 +7,8 @@
  */
 import "../styles/export-extras.css";
 import { useEffect, useId, useState } from "react";
-import { getMicDelay, patchCameraMic } from "../api/client";
-import type { Camera, ExportView, LoudnessInfo, LoudnessMode, MicDelay, PaMethod } from "../api/types";
+import { api, getMicDelay, patchCameraMic } from "../api/client";
+import type { Camera, ExportView, LoudnessInfo, LoudnessMode, MicDelay, PaMethod, RoomSound } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { LUFS_PRESETS, loudnessLine, loudnessTitle, metres, MIC_PRESETS, micReason, num, YOUTUBE_LUFS } from "../lib/exportExtras";
 import { reachText } from "../lib/exportPanel";
@@ -21,17 +21,19 @@ import { Switch } from "../ui/Switch";
 import { TileGrid } from "../ui/Tile";
 import CamChip from "./CamChip";
 import { TilePicture } from "./CameraTiles";
+import RoomWave from "./RoomWave";
 
 export const AUTO = "auto";
 
 /**
- * Room mic: an Auto tile, then each camera's picture tile; under each name one short line (Auto: the camera it picks;
+ * Room mic: an Auto tile, then each room sound (the shape of its sound), then each camera's picture tile; under each name one short line (Auto: the camera it picks;
  * a camera: what its score lost on, "Clean, steady sound" when nothing, "No sound"). A radiogroup: arrows move and pick.
  * `value` null is Auto.
  */
-export function RoomMicTiles({ projectId, cameras, view, value, onChange, disabled, describedBy }: {
+export function RoomMicTiles({ projectId, cameras, rooms = [], view, value, onChange, disabled, describedBy }: {
   projectId: string;
   cameras: Camera[];
+  rooms?: RoomSound[];
   view: ExportView;
   value: string | null;
   onChange: (id: string | null) => void;
@@ -53,20 +55,21 @@ export function RoomMicTiles({ projectId, cameras, view, value, onChange, disabl
           value: AUTO,
           name: "Auto",
           caption: autoLabel ? `Picks ${autoLabel}` : "The best sound",
-          title: "BoothSync picks the camera with the cleanest, steadiest sound.",
+          title: rooms.length ? "Your room sound, when it is lined up. Else the camera with the cleanest, steadiest sound." : "BoothSync picks the camera with the cleanest, steadiest sound.",
           picture: <span className="room-mic-auto"><Icon name="auto" size={20} /></span>,
         },
         ...view.cameras.map((c) => {
           const mic = mics.find((m) => m.camera_id === c.camera_id);
           const cam = cameras.find((x) => x.id === c.camera_id);
+          const room = rooms.find((x) => x.id === c.camera_id);
           return {
             value: c.camera_id,
             name: c.label,
             caption: c.has_sound ? (micReason(mic) ?? undefined) : "No sound",
             title: c.has_sound ? [reachText(c), ...(mic?.why ?? [])].join(" · ") : "No sound",
             disabled: !c.has_sound,
-            picture: cam ? <TilePicture projectId={projectId} camera={cam} /> : undefined,
-            badge: <CamChip n={cameraNumber(cameras, c.camera_id)} color={cameraColor(cameras, c.camera_id)} reuse={cameraReuses(cameras, c.camera_id)} />,
+            picture: room ? <RoomWave projectId={projectId} recordings={room.recordings} /> : cam ? <TilePicture projectId={projectId} camera={cam} /> : undefined,
+            badge: !room && <CamChip n={cameraNumber(cameras, c.camera_id)} color={cameraColor(cameras, c.camera_id)} reuse={cameraReuses(cameras, c.camera_id)} />,
           };
         }),
       ]}
@@ -79,7 +82,7 @@ export function RoomMicTiles({ projectId, cameras, view, value, onChange, disabl
  * its own option), and "Estimate · 14 m" once the engine has measured one from the lights. Its sound arrives that
  * much late, so the export moves its picture back.
  */
-export function MicDistance({ projectId, camera, onSaved, disabled }: { projectId: string; camera: Camera; onSaved?: () => void; disabled?: boolean }) {
+export function MicDistance({ projectId, camera, room = false, onSaved, disabled }: { projectId: string; camera: Pick<Camera, "id" | "label" | "mic_distance_m">; /** a room sound: it has no picture to measure the distance from */ room?: boolean; onSaved?: () => void; disabled?: boolean }) {
   const id = useId();
   const saved = camera.mic_distance_m ?? 0;
   const [value, setValue] = useState(saved);
@@ -89,6 +92,7 @@ export function MicDistance({ projectId, camera, onSaved, disabled }: { projectI
   useEffect(() => {
     let live = true;
     setEstimate(null);
+    if (room) return;
     getMicDelay(projectId, camera.id).then(
       (d) => live && setEstimate(d),
       () => {},
@@ -96,13 +100,14 @@ export function MicDistance({ projectId, camera, onSaved, disabled }: { projectI
     return () => {
       live = false;
     };
-  }, [projectId, camera.id]);
+  }, [projectId, camera.id, room]);
 
   const save = (m: number) => {
     const before = value;
     setValue(m);
     setFailed(false);
-    patchCameraMic(projectId, camera.id, m).then(
+    const saving: Promise<unknown> = room ? api.patchRoom(projectId, camera.id, { mic_distance_m: m }) : patchCameraMic(projectId, camera.id, m);
+    saving.then(
       () => onSaved?.(),
       () => {
         setValue(before);
@@ -114,7 +119,7 @@ export function MicDistance({ projectId, camera, onSaved, disabled }: { projectI
   const values = [...new Set([...MIC_PRESETS, Math.round(value * 10) / 10])].sort((a, b) => a - b);
   const options: RadioOption<number>[] = values.map((m) => ({ value: m, label: metres(m), title: m === 0 ? "Right by the speakers: no change" : `${metres(m)} from the speakers` }));
   return (
-    <div className="group" role="group" aria-label={`${camera.label} mic distance`} title="How far this camera's mic was from the speakers. Its sound arrives late, so its picture is moved back to match.">
+    <div className="group" role="group" aria-label={`${camera.label} mic distance`} title={room ? "How far this recorder was from the speakers. It plays that much later, as it was heard there." : "How far this camera's mic was from the speakers. Its sound arrives late, so its picture is moved back to match."}>
       <Row label="Mic distance" aligned>
         <Segmented label={`${camera.label}'s mic distance`} options={options} value={Math.round(value * 10) / 10} onChange={(m) => m !== value && save(m)} disabled={disabled} describedBy={failed ? `${id}-fail` : undefined} />
       </Row>
@@ -152,7 +157,7 @@ export function CrowdShaping({ removePa, method, ride, onChange, disabled, showM
             value={method}
             disabled={disabled}
             options={[
-              { value: "subtract", label: "Subtract", title: "Take the music out of the camera's sound" },
+              { value: "subtract", label: "Subtract", title: "Take the music out of the room's sound" },
               { value: "high_pass", label: "Filter", title: "Cut the low end, where the PA is loudest" },
             ]}
             onChange={(m) => m !== method && onChange({ method: m })}
@@ -189,7 +194,7 @@ export function LoudnessControl({ mode, custom, onChange, disabled, measured, on
         disabled={disabled}
         options={[
           { value: "off", label: "Off", title: "Leave the mix as it is" },
-          { value: "youtube", label: `YouTube ${num(YOUTUBE_LUFS)}`, title: "The loudness YouTube plays at" },
+          { value: "youtube", label: "YouTube", title: `The loudness YouTube plays at (${num(YOUTUBE_LUFS)} LUFS)` },
           { value: "custom", label: "Custom" },
         ]}
         onChange={(m) => m !== mode && onChange({ mode: m })}

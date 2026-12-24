@@ -2,7 +2,7 @@ import { useEffect, useId, useImperativeHandle, useRef, useState, type RefObject
 import { api } from "../api/client";
 import type { Fps, Project } from "../api/types";
 import { describeError } from "../lib/errors";
-import { fpsLabel } from "../lib/mediaWarnings";
+import { fpsLabel, lengthLabel } from "../lib/mediaWarnings";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { MenuButton } from "../ui/Menu";
@@ -10,9 +10,11 @@ import { Segmented } from "../ui/Segmented";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
 import { Row } from "../ui/Row";
-import { formatDuration } from "../lib/timecode";
+import { StatusDot } from "../ui/StatusDot";
 import ConfirmDialog from "./ConfirmDialog";
 import PathInput from "./PathInput";
+import SoundKind from "./SoundKind";
+import { soundRows } from "../lib/roomSound";
 
 const RESOLUTIONS: [number, number][] = [
   [3840, 2160],
@@ -125,7 +127,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
         (js) => new Set(js.filter((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running")).map((j) => j.target)),
         () => new Set<string | null>(),
       );
-      const needs = p.cameras.flatMap((c) => c.recordings).some(
+      const needs = soundRows(p).flatMap((c) => c.recordings).some(
         (r) => !r.offline && r.proxy_path && (p.sync[r.id]?.status ?? "pending") === "pending" && !active.has(r.id),
       );
       if (needs) await api.resync(project.id);
@@ -249,8 +251,8 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
   const fps = fmt.fps ?? s.fps;
   const resOptions = RESOLUTIONS.some(([w, h]) => w === width && h === height) ? RESOLUTIONS : [...RESOLUTIONS, [width, height] as [number, number]];
   const fpsOptions = fps && !FPS.some((f) => fpsLabel(f) === fpsLabel(fps)) ? [...FPS, fps] : FPS;
-  const recCount = project.cameras.reduce((n, c) => n + c.recordings.length, 0);
-  const offlineCount = project.cameras.reduce((n, c) => n + c.recordings.filter((r) => r.offline).length, 0);
+  const recCount = soundRows(project).reduce((n, c) => n + c.recordings.length, 0);
+  const offlineCount = soundRows(project).reduce((n, c) => n + c.recordings.filter((r) => r.offline).length, 0);
   const commonFps = mostCommonFps(project);
   const name = master ? master.path.slice(master.path.lastIndexOf("/") + 1) : "";
 
@@ -287,17 +289,30 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
     <section ref={cardRef} className={`panel import-master${master ? " slim" : " panel-body stack"}`} aria-labelledby={titleId}>
       {master ? (
         <div className="master-line">
-          <Icon name="music" className="master-icon" />
+          <span className="master-pic" aria-hidden="true">
+            <Icon name="music" size={20} />
+          </span>
           <h2 id={titleId} className="sr-only">
             Music
           </h2>
-          <span className="strong master-name" title={[master.path, kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null].filter(Boolean).join(" · ")}>
+          <span className="t-title master-name" title={[master.path, kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null].filter(Boolean).join(" · ")}>
             {name}
           </span>
-          <span className="t-data muted">{formatDuration(master.duration_s)}</span>
-          {project.master_offline && <span className="badge offline">Offline</span>}
-          {(picking || applying) && <span className="muted">{picking ? "Waiting for Finder…" : "Adding the music…"}</span>}
-          <span className="grow" />
+          <SoundKind project={project} id="music" name={name} disabled={!idle} onChanged={onChanged} />
+          <span className="t-label muted cam-spec">{lengthLabel(master.duration_s)}</span>
+          <span className="cam-status">
+            {picking || applying ? (
+              <>
+                <StatusDot kind="running" />
+                {picking ? "Waiting for Finder…" : "Adding the music…"}
+              </>
+            ) : (
+              <>
+                <StatusDot kind={project.master_offline ? "failed" : "ok"} />
+                {project.master_offline ? "File missing" : "Ready"}
+              </>
+            )}
+          </span>
           <MenuButton
             label="Music actions"
             trigger="more"

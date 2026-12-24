@@ -48,12 +48,18 @@ class VideoAnalysis(BaseModel):
     schema_version: Literal[1] = 1
     rec_id: str
     proxy_mtime_ns: int
+    picture_ns: int | None = None  # `proxy_mtime_ns` of the preview it was made from, when only colour changed since
     rate: float = RATE
     usable: list[bool]
     motion: list[float]
     shake: list[float]
     sharp: list[float] | None = None  # see the module docstring; None = analysed before the scores existed
     exposure: list[float] | None = None
+
+    @property
+    def picture(self) -> int:
+        """Which picture this is, for an edit's hash: a preview made again only in other colour is the same one."""
+        return self.picture_ns or self.proxy_mtime_ns
 
 
 def video_path(project_dir: Path, rec_id: str) -> Path:

@@ -73,7 +73,8 @@ def test_view_without_an_edit_is_blocked(client, rig):
                              "room_fade_s": 1.0, "crossfade_s": 2.0,
                              "crowd_remove_pa": True, "crowd_pa_method": "subtract", "crowd_ride": True,
                              "loudness": "off", "loudness_custom_lufs": -14.0, "song_sequences": False,
-                             "multicam_sequence": False, "posters": True, "render_codec": "h264"}
+                             "multicam_sequence": False, "posters": True, "render_codec": "h264",
+                             "render_size": "project", "render_quality": "standard"}
     assert v["last_export"] is None
     assert {c["camera_id"]: c["has_sound"] for c in v["cameras"]} == {loud: True, rig[2]: False}
 

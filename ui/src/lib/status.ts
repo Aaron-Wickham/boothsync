@@ -26,9 +26,6 @@ const CLASSES: Record<DisplayStatus, DotKind | "manual"> = {
 };
 
 export const statusLabel = (s: DisplayStatus): string => LABELS[s];
-/** On the Sync screen a job says it is a sync. */
-const SYNC_LABELS: Record<DisplayStatus, string> = { ...LABELS, running: "Syncing…", failed: "Sync failed" };
-export const syncStatusLabel = (s: DisplayStatus): string => SYNC_LABELS[s];
 /** The `.badge.<class>` colour for a status. */
 export const statusClass = (s: DisplayStatus): string => CLASSES[s];
 

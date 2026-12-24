@@ -98,11 +98,15 @@
   --ctl-h-sm: 28px; /* small buttons and segmented, the ? help button, the folded-panel rails */
   --btn-h-lg: 40px;
   --lane-h: 28px; /* one camera on the timeline */
+  --row-folded-h: 20px; /* a folded timeline row, and the line that heads the cameras */
+  --grab-h: 6px; /* the strip that sizes a row, on its bottom edge */
+  --zoom-slider-w: 96px;
+  --zoom-slider-min-w: 48px;
   --appbar-h: 40px;
   --bar-h: 44px;
-  --sync-pane-min: 240px;
-  --sync-pane-w: 300px; /* the recordings list's width until it is dragged: cards fit; the inspector gets the rest */
-  --inspector-min: 480px;
+  --sync-pane-w: 300px; /* the cameras beside the picture; the picture gets the rest */
+  --sync-row-pic-w: 96px; /* a camera's picture in that list */
+  --sync-pic-min: 240px; /* the big picture never gets shorter than this; past it the panel scrolls */
   --offset-input-w: 160px;
   --time-input-w: 120px;
   --strip-h: 72px;
@@ -111,6 +115,8 @@
   /* 45% of the window, growing on tall screens while the timeline keeps ~520px of chrome and lanes */
   --program-max-h: max(45dvh, min(calc(100dvh - 520px), 62dvh));
   --edit-lane-h: 32px;
+  --cam-pic-w: 184px; /* Import: a camera's picture, and the music's tile above it */
+  --cam-status-w: 144px; /* Import: every row's status starts on one line */
   --cam-chip: 16px;
   --selected-bar: 2px;
   --tile-tool-rest: 0.6;
@@ -126,10 +132,11 @@
   /* outside the Export step's Start and End handles: clearly darker than the camera pre-roll veil */
   --outside-export: color-mix(in srgb, var(--bg) 88%, transparent);
   --transport-h: 40px;
-  --lane-head-w: 148px;
+  --lane-head-w: 160px;
   --ruler-h: 24px;
   /* the timeline's rows, the same on every step (each includes its bottom rule) */
   --master-lane-h: 56px;
+  --room-lane-h: var(--row-folded-h); /* folded until opened, then 40px (lib/laneSizes.ts) */
   --motion-lane-h: 24px;
   /* a dimmed row's content graphics (never its text: dimmed head text turns --text-muted instead) */
   --row-dim-opacity: 0.6;
@@ -179,10 +186,11 @@
 
   /* Motion wedges in the Motion lane: decorative shapes under the drop line (DESIGN.md) */
   --fx-mark: color-mix(in oklab, var(--text-muted) 55%, transparent);
-  /* clip bookmarks along the top of the ruler: neutral on purpose (DESIGN.md) */
-  --clip-mark: color-mix(in oklab, var(--text-muted) 70%, transparent);
-  --clip-mark-current: var(--text);
-  --clip-mark-h: 3px;
+  /* Clips: a card's narrowest width, and "Add a clip"'s strip of the set and its song's sound */
+  --clip-card-w: 176px;
+  --pick-set-h: 40px;
+  --pick-wave-h: 128px;
+  --pick-w: 920px;
   /* the .switch track */
   --switch-w: 28px;
   --switch-h: 16px;

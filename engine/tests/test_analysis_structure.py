@@ -27,7 +27,7 @@ def make(bars, bpm=140.0, unsure=(), contested=()):
             beats.append(GridBeat(t=round(t, 6), bar=i + 1, beat_in_bar=k + 1, confidence=0.9))
             t += p
         tempo.append((round(start, 6), bpms[i]))
-        feats.append(dict(bar=i + 1, start=round(start, 6), end=round(t, 6), vocal=0.0, **f))
+        feats.append({"vocal": 0.0, **f, "bar": i + 1, "start": round(start, 6), "end": round(t, 6)})
     grid = Grid(beats=beats, tempo=tempo, unsure=list(unsure), contested=list(contested))
     feats = [BarFeatures(**f, unsure=any(a < f["end"] and b > f["start"] for a, b in unsure),
                          contested=any(a < f["end"] and b > f["start"] for a, b in contested))
@@ -64,12 +64,13 @@ def kinds(ps):
     return [(p.kind, p.start, p.end) for p in ps]
 
 
-def assert_contiguous(ps, feats):
+def assert_contiguous(ps, feats, joined=True):
     assert ps[0].start == pytest.approx(feats[0].start)
     assert ps[-1].end == pytest.approx(feats[-1].end)
     for a, b in zip(ps, ps[1:]):
         assert a.end == pytest.approx(b.start)
-        assert a.kind != b.kind or a.song_id != b.song_id  # adjacent same-kind parts are merged
+        if joined:
+            assert a.kind != b.kind or a.song_id != b.song_id  # adjacent same-kind parts are merged (up to 32 bars)
 
 
 def promoted(drops):
@@ -664,12 +665,12 @@ def test_a_build_never_starts_before_the_previous_drops_hold_ends():
     assert b2 and b2[0].start == pytest.approx(feats[36].start)
 
 
-def test_short_breakdown_still_gets_an_eight_bar_build():
-    grid, feats = make(build_drop(pre_full=32, breakdown=6, post=32))
+def test_a_short_breakdown_is_the_build():
+    grid, feats = make(build_drop(pre_full=32, breakdown=4, post=32))
     drops = fd(feats, grid)
     ps = parts(feats, grid, promoted(drops))
     b = [p for p in ps if p.kind == "build"]
-    assert len(b) == 1 and b[0].start == pytest.approx(feats[30].start) and b[0].end == pytest.approx(feats[38].start)
+    assert len(b) == 1 and b[0].start == pytest.approx(feats[32].start) and b[0].end == pytest.approx(feats[36].start)
 
 
 def test_techno_without_drops_gets_energy_parts_only():
@@ -687,19 +688,19 @@ def test_techno_without_drops_gets_energy_parts_only():
     drops = fd(feats, grid)
     assert drops == []
     ps = parts(feats, grid, drops)
-    assert_contiguous(ps, feats)
+    assert_contiguous(ps, feats, joined=False)
     assert {p.kind for p in ps} <= {"breakdown", "groove"}  # calm mid-song (not at its start / end)
     calm = [p for p in ps if p.kind == "breakdown"]
     assert len(calm) == 1
     assert calm[0].start <= feats[41].start and calm[0].end >= feats[54].end
 
 
-def test_short_dips_are_not_calm_parts():
+def test_a_short_dip_is_not_a_breakdown():
     bars = [dict(FULL) for _ in range(20)] + [dict(FULL, low=0.2, loudness=0.3, bass=0.4) for _ in range(4)]
     bars += [dict(FULL) for _ in range(20)]
     grid, feats = make(bars)
     ps = parts(feats, grid, fd(feats, grid))
-    assert [p.kind for p in ps] == ["groove"]
+    assert {p.kind for p in ps} == {"groove"}
 
 
 def test_tempo_glide_is_a_mix_part():
@@ -708,7 +709,7 @@ def test_tempo_glide_is_a_mix_part():
     ps = parts(feats, grid, [])
     mix = [p for p in ps if p.kind == "mix"]
     assert len(mix) == 1
-    assert mix[0].start <= feats[50].start and mix[0].end >= feats[70].end
+    assert mix[0].start <= feats[56].start and mix[0].end >= feats[70].end  # on phrase lines
     assert mix[0].end - mix[0].start < 48 * 4 * 60 / 140  # the glide and its edges, not the whole set
 
 
@@ -931,8 +932,8 @@ def test_a_sliver_joins_its_neighbour():
 
 def test_parts_name_sections_from_the_vocal_level():
     bars = [dict(FULL, vocal_rel=-20.0) for _ in range(32)] + [dict(BREAK, vocal_rel=-20.0) for _ in range(16)]
-    bars += [dict(FULL, vocal_rel=-20.0) for _ in range(40)] + [dict(FULL, vocal_rel=-3.0) for _ in range(12)]
-    bars += [dict(FULL, vocal_rel=-20.0) for _ in range(12)] + [dict(BREAK, vocal_rel=-20.0) for _ in range(16)]
+    bars += [dict(FULL, vocal_rel=-20.0) for _ in range(40)] + [{**FULL, "vocal": 0.9, "vocal_rel": -3.0} for _ in range(16)]
+    bars += [dict(FULL, vocal_rel=-20.0) for _ in range(8)] + [dict(BREAK, vocal_rel=-20.0) for _ in range(16)]
     bars += [dict(FULL, vocal_rel=-20.0) for _ in range(16)]
     grid, feats = make(bars)
     ps = parts(feats, grid, promoted(fd(feats, grid)))
@@ -940,7 +941,7 @@ def test_parts_name_sections_from_the_vocal_level():
     # the sung bars after the first drop's 32 are a verse inside the groove between the drops
     assert [p.kind for p in ps] == ["intro", "build", "drop", "groove", "verse", "groove", "build", "drop"]
     v = ps[4]
-    assert v.start == pytest.approx(feats[88].start) and v.end == pytest.approx(feats[99].start)
+    assert v.start == pytest.approx(feats[88].start) and v.end == pytest.approx(feats[104].start)
     # the same set analysed before 3.0 (no vocal level): no verse
     old = [f.model_copy(update={"vocal_rel": None}) for f in feats]
     assert [p.kind for p in parts(old, grid, promoted(fd(old, grid)))] == ["intro", "build", "drop", "groove", "build", "drop"]

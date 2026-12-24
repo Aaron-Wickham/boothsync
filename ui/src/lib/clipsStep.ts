@@ -1,12 +1,14 @@
 /**
- * The Clips step's words and rules (spec §5, §5.1): the strip, each row's state, which clips Export all takes and
- * why the rest are left out, and when the step is done. The bank itself is `useClips`.
+ * The Clips step's words and rules: what each card says about its clip, which clips can be saved, and when the
+ * step is done. The bank itself is `useClips`.
  */
 import { ApiError } from "../api/client";
 import type { Clip, ClipsExportResult } from "../api/types";
 import { plural } from "./editPanel";
 import { CHANGE_TIMEOUT_COPY } from "./errors";
 import type { ErrorWords } from "./exportPanel";
+import type { RenderState } from "./useRenders";
+import type { DotKind } from "../ui/StatusDot";
 
 /** m:ss, whole seconds floored (the engine's `mmss`, so a row reads as the export's reason does). */
 export function mmss(t: number): string {
@@ -17,37 +19,91 @@ export function mmss(t: number): string {
 /** "0:42": a clip's length on its tile (its bars are in the open clip). */
 export const clipTime = (c: Clip) => mmss(c.seconds);
 
-export type RowTone = "ok" | "warn" | "muted";
-
 /** "Too short: 0:11" / "Too long for a Reel: 1:24" (the engine's skip reason too); null for a clip of 15–60 s. */
 export const lengthWords = (c: Clip) => (c.in_range ? null : c.seconds < 15 ? `Too short: ${mmss(c.seconds)}` : `Too long for a Reel: ${mmss(c.seconds)}`);
 
-/** A row's state: its length first (a clip outside 15–60 s can't go), then a stale edit, then the export. */
-export function clipRowState(c: Clip): { text: string; tone: RowTone } {
-  const length = lengthWords(c);
-  if (length) return { text: length, tone: "warn" };
-  if (c.stale) return { text: "Needs a fresh cut", tone: "warn" };
-  if (c.export_state === "current") return { text: "Exported", tone: "ok" };
-  if (c.export_state === "changed") return { text: "Changed since export", tone: "warn" };
-  return { text: "Not exported yet", tone: "muted" };
+/** Best first (the engine's rank: how big the drop lands, the build into it), then the clips without a rank in set order. */
+export const bestFirst = (a: Clip, b: Clip) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER) || a.start - b.start || a.end - b.end;
+
+/** A tile's name in two parts: the song, and what follows its last " · " ("Drop 2", "0:12–1:36"), which a long song must never hide. */
+export function tileName(name: string): { song: string; part: string } {
+  const at = name.lastIndexOf(" · ");
+  return at > 0 ? { song: name.slice(0, at), part: name.slice(at + 3) } : { song: name, part: "" };
 }
 
-/** What Export all takes: clips of 15–60 s whose edit is not stale (the engine skips the rest). */
+/** The automatic name a clip left empty goes back to: "{Song} · Drop {n}", or "Drop at m:ss" once its drop is gone. */
+export function clipAutoName(c: Clip): string {
+  if (c.auto_name) return c.name;
+  if (c.source === "drop" && c.song_label && c.drop_n !== null) return `${c.song_label} · Drop ${c.drop_n}`;
+  if (c.source === "drop" && c.drop_t !== null) return `Drop at ${Math.floor(c.drop_t / 60)}:${String(Math.floor(c.drop_t % 60)).padStart(2, "0")}`;
+  return c.name;
+}
+
+/** How the clip was last saved, while nothing in it changed since: its own video, or inside a Premiere file. */
+export function savedAs(c: Clip): "video" | "premiere" | null {
+  if (c.export_state !== "current") return null;
+  return c.last_export?.path.toLowerCase().endsWith(".mp4") ? "video" : "premiere";
+}
+
+/** A clip whose cuts are out of date, but whose length is fine: one click (Re-cut) puts it right. */
+export const needsRecut = (c: Clip) => c.stale && c.in_range;
+
+/** What a card says about its clip. `dot` is its colour, `text` always says it in words. */
+export interface CardState {
+  kind: "recutting" | "waiting" | "saving" | "failed" | "length" | "recut" | "saved" | "changed" | "ready";
+  text: string;
+  dot: DotKind;
+}
+/** What this visit knows beyond the clip itself: a re-cut under way, and the video being saved (lib/useRenders). */
+export interface CardWork {
+  recutting?: boolean;
+  recutFailed?: boolean;
+  render?: Pick<RenderState, "job" | "starting" | "error">;
+}
+
+/**
+ * A card's state: what is happening now, then what went wrong, then what stops it (its length, out-of-date cuts),
+ * then whether it is saved. A video saved a moment ago counts even where the engine never marked the clip.
+ */
+export function cardState(c: Clip, w: CardWork = {}): CardState {
+  if (w.recutting) return { kind: "recutting", text: "Re-cutting…", dot: "running" };
+  const job = w.render?.job ?? null;
+  if (w.render?.starting || job?.status === "queued") return { kind: "waiting", text: "Waiting to save", dot: "running" };
+  if (job?.status === "running") return { kind: "saving", text: `Saving ${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%`, dot: "running" };
+  if (w.recutFailed) return { kind: "failed", text: "Couldn't re-cut", dot: "failed" };
+  const length = lengthWords(c);
+  if (length) return { kind: "length", text: length, dot: "review" };
+  if (c.stale) return { kind: "recut", text: "Needs a re-cut", dot: "review" };
+  if (w.render?.error || job?.status === "failed") return { kind: "failed", text: "Couldn't save", dot: "failed" };
+  if (c.export_state === "changed") return { kind: "changed", text: "Changed since saved", dot: "review" };
+  const as = savedAs(c);
+  if (as === "video" || job?.status === "done") return { kind: "saved", text: "Saved", dot: "ok" };
+  if (as === "premiere") return { kind: "saved", text: "In a Premiere file", dot: "ok" };
+  return { kind: "ready", text: "Ready", dot: "idle" };
+}
+
+/** The words over a card's picture: the best clip to post first, then the next two when there are enough to choose from. */
+export function pickWord(c: Clip, clips: Clip[]): string | null {
+  const ranked = clips.filter((x) => typeof x.rank === "number").length;
+  if (typeof c.rank !== "number" || ranked < 2) return null;
+  if (c.rank === 1) return "Best pick";
+  return ranked >= 5 && c.rank <= 3 ? "Strong pick" : null;
+}
+
+/** Where a clip comes from, for a card whose name was changed (an automatic name already says it): "Song 3, drop 2". */
+export function clipSource(c: Clip): string | null {
+  if (c.auto_name || !c.song_label) return null;
+  const from = c.source === "drop" && c.drop_n !== null ? `${c.song_label}, drop ${c.drop_n}` : c.song_label;
+  return from.toLowerCase() === c.name.toLowerCase() ? null : from;
+}
+
+/** What can be saved or exported now: clips of 15–60 s whose edit is not stale (the engine skips the rest). */
 export const exportableClips = (clips: Clip[]) => clips.filter((c) => c.in_range && !c.stale);
 
-/** Why Export all leaves a clip out ("“Song 1 · 0:12–1:36” is left out: it's longer than 60 s."), null when it goes. */
-export function leftOutLine(c: Clip): string | null {
-  const why = !c.in_range ? (c.seconds < 15 ? "it's shorter than 15 s." : "it's longer than 60 s.") : c.stale ? "it needs a fresh cut first." : null;
-  return why && `“${c.name}” is left out: ${why}`;
-}
-
-/** Why Export this clip is off (shown under it), null when it can go. `stale` is the clip's edit as last read. */
+/** Why Save this clip is off (shown under it), null when it can go. `stale` is the clip's edit as last read. */
 export function exportThisWhy(c: Clip, stale: boolean): string | null {
   return lengthWords(c) ?? (c.stale || stale ? "Re-cut it first: something in it changed." : null);
 }
-
-/** Under a disabled Export all clips (0). */
-export const NOTHING_TO_EXPORT = "No clip can go yet: the list says why.";
 
 /** A clip the engine left out of an export, in plain words: "“Song 1 · 0:12–1:36” is left out (Too long for a Reel: 1:24)." */
 export const skippedLine = (s: ClipsExportResult["skipped"][number]) => `“${s.name}” is left out (${s.reason}).`;
@@ -86,28 +142,8 @@ export const FADE_OUT_CEIL = "4 s at most.";
 /** Done (✓) once there is a clip and every clip has been exported since it last changed. */
 export const clipsStepDone = (clips: Clip[]) => clips.length > 0 && clips.every((c) => c.export_state === "current");
 
-export type ClipsStripState = { kind: "no-analysis" } | { kind: "empty" } | { kind: "list" } | { kind: "open" } | { kind: "exported" };
-
-const LIST_BODY = "Each clip is its own vertical edit: changing a clip never changes your full set.";
-
-/** The strip's title and line; `link` is a step to offer. Never an accent button: the panel holds the one. */
-export function clipsStrip(s: ClipsStripState): { title: string; body: string; link?: "drops" } {
-  switch (s.kind) {
-    case "no-analysis":
-      return { title: "Find your drops first", body: "Each clip starts around a drop.", link: "drops" };
-    case "empty":
-      return { title: "No clips yet", body: LIST_BODY };
-    case "list":
-      return { title: "Open a clip to trim or frame it", body: LIST_BODY };
-    case "open":
-      return { title: "The bright part is your clip", body: "The lit window is exactly what Premiere gets: 1080×1920, with this clip’s own cuts and Motion." };
-    case "exported":
-      return { title: "Exported. In Premiere, choose File, then Import", body: "Change a clip and export again: each export is a new file." };
-  }
-}
-
 const EXPORT_WORDS: Record<string, string> = {
-  nothing_to_export: "No clip can go yet: each one is left out, and the list says why.",
+  nothing_to_export: "No clip can go yet: each card says why.",
   no_analysis: "Wait for the music analysis to finish, then export.",
   no_synced_camera: "No camera is synced yet. Sync one, then export.",
   master_offline: "The music is offline. Reconnect it, then export.",
@@ -121,6 +157,9 @@ export function clipsExportErrorText(e: unknown): ErrorWords {
   const known = EXPORT_WORDS[e.code];
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: e.detail ? `${e.code}: ${e.detail}` : e.code };
 }
+
+/** Why Save all clips is off. */
+export const NOTHING_TO_SAVE = "No clip can be saved yet: each card says why.";
 
 export const NO_DROPS_YET = "No drops yet. Find drops first.";
 
@@ -141,11 +180,4 @@ export function addEveryDropError(e: ApiError | null): string {
   if (e?.status === 0) return "BoothSync isn't responding. Try again in a moment.";
   if (e?.code === "invalid_op" && e.detail) return e.detail; // the engine's plain reason (the bank is full)
   return "Couldn't add the clips. Try again.";
-}
-
-/** The newest export among the clips (what Show in Finder opens once every clip is exported). */
-export function latestClipExport(clips: Clip[]): string | null {
-  let best: { path: string; at: string } | null = null;
-  for (const c of clips) if (c.last_export && (!best || c.last_export.at > best.at)) best = c.last_export;
-  return best?.path ?? null;
 }

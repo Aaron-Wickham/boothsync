@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Job, JobKind, Project } from "../api/types";
 import { KIND_LABEL } from "./jobs";
 import { statusLabel } from "./status";
+import { soundRows } from "./roomSound";
 
 function cameraLabel(project: Project | null, job: Job): string | null {
   if (!project || !job.target) return null;
-  for (const cam of project.cameras) {
+  for (const cam of soundRows(project)) {
     if (cam.id === job.target || cam.recordings.some((r) => r.id === job.target)) return cam.label;
   }
   return null;

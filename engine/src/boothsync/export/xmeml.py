@@ -6,6 +6,8 @@ from decimal import Decimal
 from typing import NamedTuple
 from urllib.parse import quote
 
+from boothsync.export.common import WHITE
+from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Media, Param, Rate, Transition
 
 _HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'
@@ -192,6 +194,8 @@ def _clipitem(
     el = ET.SubElement(track, "clipitem", id=f"clipitem-{counter[0]}")
     source = media[item.media_id]
     _text(el, "name", item.name)
+    if not item.enabled:
+        _text(el, "enabled", "FALSE")
     _text(el, "duration", source.duration)
     _rate(el, rate)
     _text(el, "start", -1 if head else item.start)
@@ -206,7 +210,10 @@ def _clipitem(
     if pan is not None:
         _pan_filter(el, pan)
     _filters(el, item, source)
-    if kind == "video" and item.lumetri is not None:
+    if kind == "video" and item.log is not None:
+        note = "Filmed flat (log)" if item.log == LOG_PROFILES["log"].name else f"Filmed in {item.log} (log)"
+        _text(ET.SubElement(el, "logginginfo"), "lognote", f"{note}: add this camera's colour file, saved beside this export.")
+    elif kind == "video" and item.lumetri is not None:
         _lumetri_filter(el, item.lumetri)
     return el
 
@@ -288,21 +295,31 @@ def _audio_tracks(
     """A model track becomes one xmeml track, or two (dual mono, panned hard L/R)
     when it holds stereo media: Premiere only takes the left channel of a stereo clip
     on one track. Stereo items go on both tracks; mono items only on the first."""
-    stereo = any(media[i.media_id].audio_channels == 2 for i in items if i.media_id in media)
+    def sides(item: ClipItem) -> int:
+        """1 or 2: how many of its file's channels the item plays."""
+        if item.media_id not in media:
+            return 2
+        n = media[item.media_id].audio_channels
+        if item.first_channel is not None:
+            return max(1, min(2, n - item.first_channel))
+        return 2 if n == 2 else 1
+
+    stereo = any(sides(i) == 2 for i in items if i.media_id in media)
     if not stereo:
         track = ET.SubElement(audio, "track")
         for item in items:
-            _clipitem(track, item, "audio", media, rate, written, counter)
+            _clipitem(track, item, "audio", media, rate, written, counter, 1 + (item.first_channel or 0))
         return
     for channel, pan in ((1, -100), (2, 100)):
         track = ET.SubElement(audio, "track")
         _text(track, "outputchannelindex", channel)
         for item in items:
-            if item.media_id in media and media[item.media_id].audio_channels != 2:
+            first = item.first_channel or 0
+            if sides(item) == 1:
                 if channel == 1:
-                    _clipitem(track, item, "audio", media, rate, written, counter)
+                    _clipitem(track, item, "audio", media, rate, written, counter, 1 + first)
             else:
-                _clipitem(track, item, "audio", media, rate, written, counter, channel, pan)
+                _clipitem(track, item, "audio", media, rate, written, counter, channel + first, pan)
 
 
 def drop_frame(rate: Rate) -> bool:
@@ -338,9 +355,15 @@ def _sequence(
     _rate(fmt, seq.rate)
     _text(fmt, "width", seq.width)
     _text(fmt, "height", seq.height)
+    first = _placed_transitions(seq.video[0], seq.transitions, media) if seq.video and seq.transitions else {}
+    dips = {(s + e) // 2 for s, e, _ in first.values()} & {x.frame for x in seq.lights if x.kind == "drop_in"}
     for n, items in enumerate(seq.video):
+        if n > 0 and dips:  # a flash into a drop written as a Dip to White needs no white still as well
+            items = [i for i in items if not (i.name == WHITE and i.start in dips)]
+            if not items:
+                continue
         track = ET.SubElement(video, "track")
-        placed = _placed_transitions(items, seq.transitions, media) if n == 0 and seq.transitions else {}
+        placed = first if n == 0 else {}
         for i, item in enumerate(items):
             head = placed[i - 1][2] if i - 1 in placed else 0
             tail = placed[i][2] if i in placed else 0

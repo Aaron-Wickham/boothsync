@@ -1,0 +1,144 @@
+"""Colour through the API: how each camera was filmed, the look over the set, the maker's own colour file,
+the colour files saved beside an export, and the MP4's size, quality and sound on its own."""
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from boothsync.api import export as export_api
+from boothsync.media.color import write_cube
+
+from test_api import client, media  # noqa: F401
+from test_api_analysis import fake  # noqa: F401
+from test_api_edit import gen
+from test_api_export import clock, rig, url  # noqa: F401
+from test_api_export_crowd_stem import live  # noqa: F401
+from test_api_export_features import _wait
+
+
+def _state(view, cam):
+    return next(c for c in view["cameras"] if c["camera_id"] == cam)
+
+
+def test_a_camera_is_normal_until_it_or_the_user_says_log(client, rig):
+    pid, loud, _ = rig
+    base = f"/api/projects/{pid}/colour"
+    v = client.get(base).json()
+    assert _state(v, loud)["choice"] is None and _state(v, loud)["profile"] == "standard"
+    assert [x["name"] for x in v["looks"]] == ["natural", "warm", "cool", "punchy", "mono"]
+    assert v["look"] == {"name": "natural", "strength": 100} and v["match"] == {"on": False, "curves": {}}
+    v = client.put(f"{base}/cameras/{loud}", json={"profile": "dlog_m"}).json()
+    s = _state(v, loud)
+    assert (s["choice"], s["profile"], s["approximate"]) == ("dlog_m", "dlog_m", True)
+    assert _state(client.put(f"{base}/cameras/{loud}", json={"profile": None}).json(), loud)["profile"] == "standard"
+    assert client.put(f"{base}/cameras/{loud}", json={"profile": "sepia"}).status_code == 400
+    assert client.put(f"{base}/cameras/{loud}", json={}).status_code == 400
+    assert client.put(f"{base}/cameras/nope", json={"profile": None}).status_code == 404
+
+
+def test_new_colour_keeps_what_was_found_in_the_picture(client, rig, monkeypatch):
+    """Only the colour of a preview changes: finding people again found a few others, and the cuts moved."""
+    from boothsync.api import services as sv
+    from boothsync.edit.people import PeopleAnalysis, load_people, save_people
+    from boothsync.edit.video import VideoAnalysis, load_video, save_video
+
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    folder = svc.store.project_dir(pid)
+    rec = next(c for c in svc.load(pid).cameras if c.id == loud).recordings[0]
+    old = folder / "proxies" / f"{rec.id}.mp4"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b"old")
+
+    def put(p):
+        next(r for c in p.cameras for r in c.recordings if r.id == rec.id).proxy_path = str(old)
+
+    svc.mutate(pid, put)
+    save_video(folder, VideoAnalysis(rec_id=rec.id, proxy_mtime_ns=old.stat().st_mtime_ns, usable=[True], motion=[0.0], shake=[0.0]))
+    before = load_video(folder, rec.id, old).picture
+    save_people(folder, PeopleAnalysis(rec_id=rec.id, proxy_mtime_ns=old.stat().st_mtime_ns, samples=[[]]))
+
+    def remade(_rec, _dir, _progress):
+        old.write_bytes(b"new")
+        os.utime(old, ns=(1, old.stat().st_mtime_ns + 5_000_000_000))
+        return old
+
+    monkeypatch.setattr(sv, "make_proxy", remade)
+    job = svc.submit_proxy(pid, rec.id, same_picture=True)
+    assert _wait(client, pid, job.id)["status"] == "done"
+    assert old.read_bytes() == b"new" and load_people(folder, rec.id, old) is not None
+    assert load_video(folder, rec.id, old).picture == before  # so the edit's hash, and its cuts, stay
+
+
+def test_the_makers_own_file_is_checked_copied_and_let_go(client, rig, tmp_path):
+    pid, loud, _ = rig
+    base = f"/api/projects/{pid}/colour"
+    client.put(f"{base}/cameras/{loud}", json={"profile": "dlog_m"})
+    good, bad = tmp_path / "DJI D-Log M to Rec709.cube", tmp_path / "bad.cube"
+    write_cube(good, lambda x: x, 2)
+    bad.write_text("hello")
+    r = client.post(f"{base}/file", json={"profile": "dlog_m", "path": str(bad)})
+    assert r.status_code == 400 and r.json()["error"] == "bad_colour_file"
+    assert client.post(f"{base}/file", json={"profile": "dlog_m", "path": str(tmp_path / "gone.cube")}).status_code in (400, 409)
+    v = client.post(f"{base}/file", json={"profile": "dlog_m", "path": str(good)}).json()
+    assert next(p for p in v["profiles"] if p["id"] == "dlog_m")["own_file"] == good.name
+    assert _state(v, loud)["approximate"] is False
+    good.unlink()  # a copy is kept: the original can go
+    assert _state(client.get(base).json(), loud)["own_file"]
+    v = client.post(f"{base}/file", json={"profile": "dlog_m", "path": None}).json()
+    assert next(p for p in v["profiles"] if p["id"] == "dlog_m")["own_file"] is None and _state(v, loud)["approximate"]
+
+
+def test_look_and_log_go_beside_the_editors_files_never_into_them(client, rig, clock):
+    pid, loud, _ = rig
+    gen(client, pid)
+    base = f"/api/projects/{pid}/colour"
+    plain = client.post(url(pid, "/premiere")).json()
+    assert plain["files"]["colour"] == [] and client.get(url(pid)).json()["done"] is True
+    client.put(f"{base}/cameras/{loud}", json={"profile": "gp_log"})
+    assert client.patch(f"{base}/look", json={"name": "warm", "strength": 60}).json()["look"] == {"name": "warm", "strength": 60}
+    assert client.patch(f"{base}/look", json={"name": "teal"}).status_code == 400
+    assert client.patch(f"{base}/look", json={"strength": 101}).status_code == 400
+    assert client.get(url(pid)).json()["done"] is False
+    body = client.post(url(pid, "/premiere")).json()
+    files = [Path(p) for p in body["files"]["colour"]]
+    assert len(files) == 2 and files[1].name == "Look - Warm club.cube" and all(f.is_file() for f in files)
+    assert files[0].parent == Path(body["path"]).with_name(f"{Path(body['path']).stem} colour")
+    said = " ".join(body["warnings"])
+    assert "was filmed flat (log)" in said and "Warm club" in said
+    xml = Path(body["path"]).read_text("utf-8")
+    assert "<lognote>Filmed in GP-Log (log)" in xml and "Lumetri" not in xml
+    fcp = client.post(url(pid, "/fcpxml"), json={}).json()
+    assert len(fcp["colour_files"]) == 2 and "Filmed flat (GP-Log)" in Path(fcp["path"]).read_text("utf-8")
+
+
+def test_the_mp4_estimate_follows_its_size_and_quality(client, rig):
+    pid, *_ = rig
+    gen(client, pid)
+    client.post(url(pid, "/premiere"))
+    a = client.get(url(pid)).json()["mp4"]
+    v = client.patch(url(pid, "/settings"), json={"render_size": "2160", "render_quality": "small"}).json()
+    b = v["mp4"]
+    assert (b["width"], b["height"]) == (3840, 2160) and b["seconds"] == a["seconds"] and b["render_s"] >= a["render_s"]
+    assert client.patch(url(pid, "/settings"), json={"render_quality": "best"}).json()["mp4"]["bytes"] > 3 * b["bytes"]
+    assert v["done"] is True  # the MP4's own settings leave the editors' files as they were
+    assert client.patch(url(pid, "/settings"), json={"render_size": "720"}).status_code == 400
+
+
+@pytest.mark.parametrize(("kind", "codec"), [("wav", "pcm_s24le"), ("m4a", "aac")])
+def test_the_sound_on_its_own(client, live, clock, monkeypatch, kind, codec):
+    pid, *_ = live
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 0.0)
+    job = client.post(url(pid, "/render"), json={"audio": kind}).json()
+    assert job["target"] == "audio"
+    assert _wait(client, pid, job["id"], 60)["status"] == "done"
+    got = client.get(url(pid, f"/render/{job['id']}")).json()
+    assert got["path"].endswith(f".{kind}") and " sound " in Path(got["path"]).name
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name:format=duration", "-of", "csv=p=0",
+                          got["path"]], capture_output=True, text=True, check=True).stdout.split()
+    assert out[0] == codec and float(out[1]) == pytest.approx(got["seconds"], abs=0.1)
+    assert client.post(url(pid, "/render"), json={"audio": "mp3"}).status_code == 400

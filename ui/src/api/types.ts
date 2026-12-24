@@ -6,7 +6,11 @@ export interface Fps {
   den: number;
 }
 
-export type ColorProfile = "standard" | "hdr_hlg" | "hdr_pq" | "gp_log" | "unknown";
+export type LogProfileId =
+  | "gp_log" | "gp_log2" | "slog3" | "slog2" | "apple_log" | "vlog" | "clog3" | "clog2" | "dlog" | "dlog_m"
+  /** flat, nobody knows whose */
+  | "log";
+export type ColorProfile = "standard" | "hdr_hlg" | "hdr_pq" | "unknown" | LogProfileId;
 
 export interface MediaInfo {
   path: string;
@@ -25,6 +29,16 @@ export interface MediaInfo {
   camera_model: string | null;
   is_gopro: boolean;
   variable_fps: boolean;
+  /** The next four are for Import's Details: absent or null in older projects, or when the file doesn't say. */
+  audio_channels?: number | null;
+  color_transfer?: string | null;
+  color_primaries?: string | null;
+  /** the file's number range; absent in older projects */
+  color_range?: "tv" | "pc" | null;
+  /** The log curve the file names itself ("S-Log3"), never a guess from the picture. */
+  log_profile?: string | null;
+  /** recorded in floating point: it can't distort by being too loud */
+  audio_float?: boolean;
 }
 
 export interface Recording {
@@ -37,6 +51,33 @@ export interface Recording {
   warnings: string[];
   /** User-confirmed colour profile; null when the detected one stands. */
   color_override: ColorProfile | null;
+  /** room sound: the first of the two channels it uses (0 when absent), and how much its sound was turned up */
+  audio_pair?: number;
+  audio_gain_db?: number;
+}
+
+/** Channels of a recorder's file that can be the room sound: "Mics 1–2", "Stereo mix". */
+export interface ChannelChoice {
+  first: number;
+  count: number;
+  label: string;
+}
+/** The room, recorded by its own recorder (engine RoomSound). */
+export interface RoomSound {
+  id: string;
+  label: string;
+  recordings: Recording[];
+  /** metres from the speakers (0–80): it plays that much later */
+  mic_distance_m?: number;
+  /** what there is to choose from; empty with two channels or fewer */
+  channels: ChannelChoice[];
+}
+/** POST …/sounds: the first sound of a project without music is its music, the others are room sounds. */
+export interface AddedSounds {
+  project: Project;
+  music: boolean;
+  rooms: string[];
+  unreadable: string[];
 }
 
 export type Role = string;
@@ -159,6 +200,8 @@ export interface Project {
   master_audio: MediaInfo | null;
   master_offline: boolean;
   cameras: Camera[];
+  /** absent when there is none */
+  room_sounds?: RoomSound[];
   /** keyed by recording id */
   sync: Record<string, SyncResult>;
   settings: ProjectSettings;
@@ -214,7 +257,7 @@ export interface Job {
   error: string | null;
 }
 
-export type PickKind = "files" | "folder" | "audio" | "tracks" | "history";
+export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour";
 
 export interface PickResult {
   /** Empty when the user cancelled the picker. */
@@ -258,6 +301,8 @@ export interface CameraPatch {
   role?: Role;
   motion?: Motion;
   zoom?: CameraZoom;
+  /** 0..100, over `zoom`; sending `zoom` clears it */
+  motion_pct?: number;
   /** "Use in the full set" for a portrait or odd-shaped camera */
   full_set?: boolean;
 }
@@ -381,6 +426,8 @@ export interface EffectivePart {
   end: number;
   song_id: string | null;
   name: string | null;
+  /** how hard it plays (kick, bass and loudness) */
+  energy?: "high" | "mid" | "low" | null;
 }
 
 /** One stored override with its `orphaned` flag (its target is gone; it has no effect). */
@@ -789,11 +836,21 @@ export type ShotOp =
 
 // ---- Vertical framing (GET/PATCH /api/projects/:id/framing, people) ----
 
+/** engine/src/boothsync/project/models.py DjPick: "this is the DJ", clicked at t (recording time) at x, y of the picture */
+export interface DjPick {
+  rec_id: string;
+  t: number;
+  x: number;
+  y?: number | null;
+}
+
 /** engine/src/boothsync/project/models.py Framing: where the 9:16 window sits across a landscape picture */
 export interface Framing {
   mode: "fixed" | "follow";
   /** the window's centre across the picture, 0 = left edge, 1 = right edge */
   x: number;
+  /** a camera's framing: who the DJ is, where the user said so (absent: the app decides) */
+  dj?: DjPick[];
 }
 
 /** whether a camera's footage has been looked through for people (Follow the DJ needs it) */
@@ -817,12 +874,24 @@ export interface PeopleBox {
   /** height, fraction of the picture height */
   h: number;
   conf: number;
+  /** centre down the picture, 0..1 (null in older looks) */
+  y?: number | null;
+  /** their head's centre, where it was found */
+  fx?: number | null;
+  fy?: number | null;
 }
 
-/** GET /people/{rec_id}: `samples[i]` are the people seen at i / rate seconds of the recording */
+/** engine/src/boothsync/edit/dj_track.py Seen: the DJ in one sample: head x, head y, then their box's centre x, y, width, height */
+export type DjSeen = [number, number, number, number, number, number];
+
+/** GET /people/{rec_id}: `samples[i]` are the people seen `lag` seconds after i / rate of the recording, `track[i]` the DJ at i / rate */
 export interface PeopleSamples {
   rate: number;
+  lag: number;
   samples: PeopleBox[][];
+  track: (DjSeen | null)[];
+  /** set by lib/peopleData.ts, never by the engine: an older engine sent no track, so it was worked out here */
+  untracked?: true;
 }
 
 // ---- Premiere export (GET/PATCH /api/projects/:id/export) ----
@@ -862,8 +931,9 @@ export interface ExportLimits {
   tail_max: number;
 }
 
-/** A camera that can be the room sound. */
+/** A room recording or a camera that can be the room sound; the room's own recordings come first. */
 export interface RoomCamera {
+  kind?: "camera" | "room";
   camera_id: string;
   label: string;
   has_sound: boolean;
@@ -895,11 +965,13 @@ export interface Lumetri {
   temperature: number;
   tint: number;
   exposure: number;
+  /** left out at 0; Premiere's file doesn't carry it, the MP4 and the colour files do */
+  contrast?: number;
 }
 
 export interface ColourCamera {
   camera_id: string;
-  status: "reference" | "matched" | "unchanged" | "log" | "too_little";
+  status: "reference" | "matched" | "unchanged" | "too_little";
   /** the camera's line in words ("Cooler, a little brighter") */
   line: string;
   lumetri: Lumetri | null;
@@ -910,6 +982,8 @@ export interface ColourView {
   on: boolean;
   reference_id: string | null;
   cameras: ColourCamera[];
+  /** how far each camera moves to the reference (%); absent on older engines */
+  strength?: number;
 }
 
 /** The crowd sound every clip gets; no camera = the full set's room camera. */
@@ -984,6 +1058,8 @@ export interface FolderPlan {
   master: { path: string; duration_s: number } | null;
   cameras: { label: string; device: string; files: string[]; clips: number; duration_s: number; include: boolean }[];
   tracks: string[];
+  /** long sound files beside the music: the room, recorded */
+  rooms?: string[];
   left_out: { long_audio: number; unreadable: number; over_limit: number };
   /** subfolders with nothing to import, and why in a few words ("empty") */
   skipped?: { folder: string; reason: string }[];
@@ -1005,7 +1081,107 @@ export interface RemovedTracklist {
 // (appended: these merge into the interfaces above, so the blocks above stay as they were)
 
 /** How a Motion event moves beyond a straight zoom about the middle (engine MotionStyle). */
-export type MotionStyle = "aim" | "pan" | "snap" | "pulse" | "whip" | "flash";
+export type MotionStyle = "aim" | "pan" | "snap" | "pulse" | "whip" | "flash" | "shake" | "light" | "split";
+
+/** A section type, or "other" (time outside every section). */
+export type ZoomKind = PartKind | "other";
+
+/** Motion's numbers at one level (engine MotionParams). Left out: the next level down decides, then the older
+ *  switches of EffectSettings. Ranges, steps and labels: GET /api/motion `fields`. */
+export interface MotionParams {
+  /** zoom % per section type, 0..30 step 0.5; wins over `zoom_pct` where it has the type */
+  zoom?: Partial<Record<ZoomKind, number>>;
+  /** one zoom % for all this level covers, 0..30 step 0.5 */
+  zoom_pct?: number;
+  direction?: "music" | "in" | "out" | "alternate";
+  ease?: "linear" | "ease_in" | "ease_out" | "ease_in_out" | "snap";
+  /** tighter on a drop's hit: %, 0..30 step 0.5, easing back over `punch_beats` (0.25..4 step 0.25) */
+  punch_pct?: number;
+  punch_beats?: number;
+  /** a bump on the beat: %, 0..10 step 0.5, on every beat, second beat or bar, in these section types */
+  pulse_pct?: number;
+  pulse_every?: 1 | 2 | 4;
+  pulse_kinds?: PartKind[];
+  /** handheld: 0..100, and its speed 0.2..4 Hz step 0.1 */
+  shake?: number;
+  shake_speed?: number;
+  /** wide shots drift: % of the picture's width a second, 0..5 step 0.1 */
+  pan_pct?: number;
+  aim?: "dj" | "centre";
+  drop_in?: "cut" | "flash" | "whip";
+  /** seconds, 0.05..1 step 0.05 */
+  drop_in_s?: number;
+  light?: "off" | "flash" | "strobe";
+  light_pct?: number;
+  /** 0.5..8 step 0.5 */
+  light_beats?: number;
+  /** colour split on a drop's hit, 0..100; only the MP4 draws it */
+  split_pct?: number;
+}
+
+export interface EffectSetting {
+  params?: MotionParams;
+  /** only `params` is this level's own; the zoom comes from the next level down */
+  inherit_zoom?: boolean;
+}
+
+export interface Camera {
+  /** how much of all Motion this camera's cuts take, %; over `zoom` when set (PATCH `zoom` clears it) */
+  motion_pct?: number;
+}
+
+/** One preset (GET /api/motion): `setting` is whole, and fits any level. */
+export interface MotionPreset {
+  id: string;
+  name: string;
+  detail: string;
+  builtin: boolean;
+  setting: EffectSetting;
+}
+
+export interface MotionField {
+  key: Exclude<keyof MotionParams, "zoom">;
+  label: string;
+  type: "number" | "choice" | "choices";
+  default: number | string | string[];
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  options?: { value: number | string; label: string }[];
+  /** the number (or choice) this one does nothing without */
+  needs?: keyof MotionParams;
+  /** the per section type form of this number, and its types */
+  per_kind?: "zoom";
+  kinds?: ZoomKind[];
+  mp4_only: boolean;
+}
+
+/** GET /api/motion */
+export interface MotionCatalogue {
+  fields: MotionField[];
+  presets: MotionPreset[];
+}
+
+/** What Motion draws that only the MP4 has. */
+export interface NotCarried {
+  effect: "split";
+  name: string;
+  count: number;
+}
+
+/** The edit view's `motion`: what the settings come to. */
+export interface MotionInfo {
+  /** "custom" when the whole set's Motion is none of the presets */
+  preset: { id: string; name: string };
+  /** every number of the whole set's Motion, wherever it comes from (`zoom` has every type) */
+  numbers: Required<Omit<MotionParams, "zoom" | "zoom_pct">> & { zoom: Record<ZoomKind, number> };
+  /** how many settings of their own there are below the whole set */
+  overrides: { kinds: number; sections: number; songs: number; cuts: number };
+  /** sharp_zoom_pct: the most a camera zooms before it is enlarged past its own pixels; null: size not known */
+  cameras: { id: string; motion_pct: number; sharp_zoom_pct: number | null }[];
+  not_carried: NotCarried[];
+}
 
 /** One key of a Motion event's path: straight lines through these. x, y: the window's centre as a fraction of the picture (0.5 = the middle). */
 export interface MotionKey {
@@ -1017,10 +1193,12 @@ export interface MotionKey {
 }
 
 export interface ShotEffect {
-  /** null: a plain zoom about the middle. "flash": a white flash into a drop (no scale; `amount` is its peak, 0..1) */
+  /** null: a plain zoom about the middle. "flash" and "light": a white flash (no scale; `amount` is its peak, 0..1). "split": the colour split, MP4 only */
   style?: MotionStyle | null;
   /** the event's path when it is more than one straight zoom about the middle; absent on older edits */
   keys?: MotionKey[] | null;
+  /** the export's own (its keys are one unbroken line) */
+  joined?: boolean;
 }
 
 export interface EditSettings {
@@ -1038,6 +1216,8 @@ export interface EditSettings {
 export type DropIn = "off" | "flash" | "whip";
 
 export interface EffectSettings {
+  /** never zoom a camera past its own pixels (default on; absent: on) */
+  keep_sharp?: boolean;
   /** zooms close in on where the DJ stands (default on) */
   aim_at_dj?: boolean;
   /** wide shots drift slowly sideways (default on) */
@@ -1227,6 +1407,8 @@ export interface Track {
   heard_spans?: [number, number][];
   /** a file a DJ history named for it, not yet found in the set */
   file_hint?: string | null;
+  /** rekordbox's phrases of it, where they fall in the set: [start, end, rekordbox's word]; mood null: it has none; null: not looked for */
+  rekordbox?: { mood: "high" | "mid" | "low" | null; phrases: [number, number, string][] } | null;
 }
 
 /** How a DJ history's times were put on the set's clock. */
@@ -1281,10 +1463,15 @@ export interface MusicSettingsView {
   learning: MusicLearning;
   library: { folder: string | null; indexed: number; failed: number };
   lookup: LookupAvailability;
+  /** sections from the user's own rekordbox where it knows the song (off until they turn it on) */
+  rekordbox_phrases?: boolean;
+  /** rekordbox's files are on this Mac */
+  rekordbox_found?: boolean;
 }
 
 export interface MusicSettingsPatch {
   learn_from_answers?: boolean;
+  rekordbox_phrases?: boolean;
   library_folder?: string | null;
   /** "" clears it */
   acoustid_key?: string;
@@ -1366,4 +1553,112 @@ export interface ColourView {
 export interface Camera {
   /** in the full set's automatic edit: null/absent = by its shape (portrait or odd-shaped left out) */
   full_set?: boolean | null;
+}
+
+// ---- Motion's numbers, presets and what the exports carry (engine api/edit_service.py `_motion_info`, api/export.py) ----
+
+export interface EditView {
+  /** what the Motion settings come to; absent on older engines */
+  motion?: MotionInfo;
+}
+
+export interface ExportView {
+  /** Motion the editors' files can't carry (the MP4 has it) */
+  not_carried?: NotCarried[];
+}
+
+export interface ExportResult {
+  not_carried?: NotCarried[];
+}
+
+export interface ClipsExportResult {
+  not_carried?: NotCarried[];
+}
+
+// ---- Colour: how each camera was filmed and the look over the set (engine api/colour.py, camera_colour.py, looks.py) ----
+
+export interface CameraColour {
+  camera_id: string;
+  /** what was picked; null = Auto */
+  choice: ColorProfile | null;
+  /** what the camera is treated as */
+  profile: ColorProfile;
+  /** what its file says */
+  auto: ColorProfile;
+  /** the log curve's name ("GP-Log"); null when it isn't log */
+  name: string | null;
+  /** converted with a curve its maker hasn't published */
+  approximate: boolean;
+  /** converted with the maker's own file */
+  own_file: boolean;
+  /** a log curve its file names that this project doesn't use yet (added before BoothSync read it) */
+  found: ColorProfile | null;
+  /** its preview was made with other colour */
+  stale: boolean;
+}
+
+export interface LogProfileInfo {
+  id: LogProfileId;
+  name: string;
+  approximate: boolean;
+  /** the name of the user's own colour file for it */
+  own_file: string | null;
+}
+
+export type LookName = "natural" | "warm" | "cool" | "punchy" | "mono";
+
+/** A look's numbers: lib/colour.ts draws them as boothsync/looks.py does. */
+export interface LookInfo {
+  name: LookName;
+  label: string;
+  saturation: number;
+  bend: [number, number, number];
+  contrast: number;
+}
+
+export interface ColourLook {
+  name: LookName;
+  /** 0 to 100 */
+  strength: number;
+}
+
+export interface ColourSettings {
+  cameras: CameraColour[];
+  profiles: LogProfileInfo[];
+  looks: LookInfo[];
+  look: ColourLook;
+  /** with Match colour on: per camera, where evenly spaced red, green and blue values go */
+  match: { on: boolean; curves: Record<string, [number[], number[], number[]]> };
+}
+
+export type RenderSize = "project" | "1080" | "2160";
+export type RenderQuality = "small" | "standard" | "best";
+
+export interface ExportSettings {
+  render_size?: RenderSize;
+  render_quality?: RenderQuality;
+}
+
+/** What the full set's MP4 will come to; size and time are estimates. */
+export interface Mp4Info {
+  width: number;
+  height: number;
+  /** the short side of the project's own frame */
+  project_height: number;
+  seconds: number;
+  bytes: number;
+  render_s: number;
+}
+
+export interface ExportView {
+  mp4?: Mp4Info | null;
+}
+
+export interface ExportFiles {
+  /** colour files for the editor: one per log camera, one for the look */
+  colour?: string[];
+}
+
+export interface FcpxmlResult {
+  colour_files?: string[];
 }

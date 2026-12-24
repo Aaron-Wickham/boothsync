@@ -1,9 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import type { Density } from "../lib/laneSizes";
 import { Button, IconButton } from "../ui/Button";
 import { Icon, type IconName } from "../ui/Icon";
 import { Popover } from "../ui/Popover";
-import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 
 /** The one undo history, as the transport shows it (the same functions ⌘Z / ⇧⌘Z call). */
@@ -80,18 +78,14 @@ export function ShowSwitches({ t }: { t: ShowToggles }) {
   );
 }
 
-const DENSITY_OPTIONS: RadioOption<Density | null>[] = [
-  { value: "S", label: "S", title: "Short lanes" },
-  { value: "M", label: "M", title: "Medium lanes" },
-  { value: "L", label: "L", title: "Tall lanes" },
-];
-
-/** S / M / L for the Music, Cuts and camera lanes (null: a size in between, from ⌥ + scroll or a drag). */
-export function LaneHeight({ value, onChange }: { value: Density | null; onChange: (d: Density) => void }) {
+/** Every timeline row open, at the height the design gives it. */
+export function ResetRows({ onReset }: { onReset: () => void }) {
   return (
-    <div className="view-row" title="⌥ + scroll works too; drag a lane's bottom edge for just that lane">
-      <span>Lane height</span>
-      <Segmented<Density | null> label="Lane height" size="sm" options={DENSITY_OPTIONS} value={value} onChange={(d) => d && onChange(d)} />
+    <div className="view-row">
+      <Button size="sm" onClick={onReset}>
+        <Icon name="reset" />
+        Reset row heights
+      </Button>
     </div>
   );
 }

@@ -205,7 +205,7 @@ def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAn
                 continue
             va = videos.get(rec.id)
             placed.append([cam.id, rec.id, rec.duration_s, sync.offset_s, sync.drift_ppm, sync.nudge_s,
-                           va.proxy_mtime_ns if va is not None else None])
+                           va.picture if va is not None else None])
             # left out of the automatic edit (boothsync.edit.guard): only then, so other edits keep their hash
             if not confirmed(project, rec):
                 placed[-1].append("waits")

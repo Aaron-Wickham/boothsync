@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, field_validator, model_serializer, model_validator
 
 
 class Fps(BaseModel):
@@ -35,7 +35,10 @@ def standard_fps(fps: Fps) -> Fps | None:
     return Fps(num=num, den=den)
 
 
-ColorProfile = Literal["standard", "hdr_hlg", "hdr_pq", "gp_log", "unknown"]
+# How a camera's picture is stored. From "gp_log" on: log curves (boothsync.media.log_curves), "log" one whose
+# maths isn't known. ui/src/api/types.ts mirrors it.
+ColorProfile = Literal["standard", "hdr_hlg", "hdr_pq", "unknown", "gp_log", "gp_log2", "slog3", "slog2",
+                       "apple_log", "vlog", "clog3", "clog2", "dlog", "dlog_m", "log"]
 
 
 class MediaInfo(BaseModel):
@@ -55,6 +58,15 @@ class MediaInfo(BaseModel):
     camera_model: str | None
     is_gopro: bool
     variable_fps: bool
+    # Facts for Import's Details. None in projects made before these were read, or when the file doesn't say.
+    audio_channels: int | None = None
+    color_transfer: str | None = None
+    color_primaries: str | None = None
+    # The log curve the file names itself ("S-Log3"); never a guess from the picture (that is color_profile).
+    log_profile: str | None = None
+    color_range: Literal["tv", "pc"] | None = Field(default=None, exclude_if=lambda v: v is None)  # video or full range
+    # its samples are floating point (a 32-bit float recorder); only read for room sound (boothsync.room)
+    audio_float: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
 class Recording(BaseModel):
@@ -66,6 +78,10 @@ class Recording(BaseModel):
     color_override: ColorProfile | None = None
     proxy_path: str | None = None
     warnings: list[str] = Field(default_factory=list)
+    # Room sound only (RoomSound): the first channel (0-based) of the pair that is used, and the gain that
+    # brings its loudest moment to just under full scale (a 32-bit float file can be far quieter, or over).
+    audio_pair: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    audio_gain_db: float = Field(default=0.0, exclude_if=lambda v: v == 0.0)
 
 
 PRESET_ROLES = ("wide", "decks", "dj_face", "crowd", "booth", "behind_dj", "other")
@@ -101,6 +117,8 @@ class Camera(BaseModel):
     motion: Motion = "fixed"
     # the user's own zoom for this camera's cuts; None follows the mount (MOUNT_ZOOM)
     zoom: CameraZoom | None = None
+    # how much of all Motion this camera's cuts take, in % (over `zoom` when set)
+    motion_pct: int | None = Field(default=None, ge=0, le=100, exclude_if=lambda v: v is None)
     recordings: list[Recording] = Field(default_factory=list)
     # how far the camera's mic was from the speakers (m): its sound arrives this much late, so sync
     # puts its picture early by distance / 343 s; the export moves the picture back (0: no change)
@@ -113,9 +131,31 @@ class Camera(BaseModel):
         return self.zoom if self.zoom is not None else MOUNT_ZOOM.get(self.motion, "full")
 
 
+class ChannelChoice(BaseModel):
+    """One pair (or lone channel) of a recorder's file that can be the room sound."""
+
+    first: int  # 0-based
+    count: int  # 2, or 1 for a lone last channel
+    label: str  # "Stereo mix", "Mics 1\u20132"
+
+
+class RoomSound(BaseModel):
+    """A recording of the room made with its own recorder (a Zoom, say): sound only, synced to the music
+    like a camera and offered beside the cameras as the room sound (boothsync.room). Its recordings share
+    `Project.sync` with the cameras'."""
+
+    id: str
+    label: str
+    recordings: list[Recording] = Field(default_factory=list)
+    # how far the recorder was from the speakers (m): its sound is played distance / 343 s later than sync
+    # puts it, so the crowd in it is where the cameras saw them (0: tight on the music)
+    mic_distance_m: float = Field(default=0.0, ge=0.0, le=80.0)
+    channels: list[ChannelChoice] = Field(default_factory=list)  # empty: one or two channels, nothing to choose
+
+
 def camera_zoom(cameras: list[Camera]) -> dict[str, float]:
-    """Each camera's Motion multiplier (Full 1, Half 0.5, Off 0), by camera id."""
-    return {c.id: ZOOM_FACTOR[c.zoom_level()] for c in cameras}
+    """Each camera's Motion multiplier (its own %, else Full 1, Half 0.5, Off 0), by camera id."""
+    return {c.id: c.motion_pct / 100 if c.motion_pct is not None else ZOOM_FACTOR[c.zoom_level()] for c in cameras}
 
 
 class SyncWindow(BaseModel):
@@ -289,6 +329,10 @@ class PartEdit(BaseModel):
     t: float
     to: float | None = None
     kind: Annotated[PartKind | None, BeforeValidator(legacy_kind)] = None
+    # which sections it was made on: the phrase grid's, with rekordbox's phrases in them, or (None) those
+    # from before the phrase grid. Read against others, what it changed is laid over them
+    # (boothsync.analysis.effective._edited_parts)
+    on: Literal["phrases", "rekordbox"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class AnalysisOverrides(BaseModel):
@@ -373,9 +417,73 @@ EffectKind = Literal["motion"]
 EFFECT_KINDS = ("motion",)  # a saved file may carry flash, or 2c punch_in / pulse / stutter / push_in: dropped on load
 
 
+# "other": time outside every part
+ZOOM_KINDS: tuple[str, ...] = (*PART_KINDS, "other")
+ZoomKind = Literal["intro", "verse", "hook", "groove", "build", "drop", "breakdown", "outro", "mix", "other"]
+MotionEase = Literal["linear", "ease_in", "ease_out", "ease_in_out", "snap"]
+MotionDirection = Literal["music", "in", "out", "alternate"]
+
+
+def _step(step: float):
+    """A number moved to the nearest `step` (a slider's own rounding never fails a save)."""
+    def to(v):
+        return round(round(v / step) * step, 6) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+    return BeforeValidator(to)
+
+
+class MotionParams(BaseModel):
+    """Motion's numbers at one level (EffectSetting.params). None: not set here, so the next level down
+    decides (cut > section > section type > song > whole set), then the switches of EffectSettings.
+    Ranges, steps and defaults for the screens: boothsync.edit.motion_presets.FIELDS. An unknown key is ignored."""
+
+    # zoom %, what a cut of 4 beats or more really zooms (a shorter one its share): `zoom` per section
+    # type, `zoom_pct` one number for whatever the level covers. `zoom` wins where it has the type
+    zoom: dict[ZoomKind, Annotated[float, _step(0.5), Field(ge=0, le=30)]] | None = None
+    zoom_pct: Annotated[float, _step(0.5), Field(ge=0, le=30)] | None = None
+    direction: MotionDirection | None = None  # music: turns, builds in, drops out
+    ease: MotionEase | None = None
+    punch_pct: Annotated[float, _step(0.5), Field(ge=0, le=30)] | None = None  # tighter on a drop's hit
+    punch_beats: Annotated[float, _step(0.25), Field(ge=0.25, le=4)] | None = None  # ... easing back over this
+    pulse_pct: Annotated[float, _step(0.5), Field(ge=0, le=10)] | None = None
+    pulse_every: Literal[1, 2, 4] | None = None  # beats
+    pulse_kinds: list[PartKind] | None = None
+    shake: int | None = Field(default=None, ge=0, le=100)
+    shake_speed: Annotated[float, _step(0.1), Field(ge=0.2, le=4)] | None = None  # sways a second
+    pan_pct: Annotated[float, _step(0.1), Field(ge=0, le=5)] | None = None  # % of the picture's width a second
+    aim: Literal["dj", "centre"] | None = None
+    drop_in: Literal["cut", "flash", "whip"] | None = None
+    drop_in_s: Annotated[float, _step(0.05), Field(ge=0.05, le=1)] | None = None
+    light: Literal["off", "flash", "strobe"] | None = None  # from each drop: one flash, or one on each beat
+    light_pct: int | None = Field(default=None, ge=0, le=100)
+    light_beats: Annotated[float, _step(0.5), Field(ge=0.5, le=8)] | None = None
+    split_pct: int | None = Field(default=None, ge=0, le=100)  # colour split on a drop's hit (MP4 only)
+
+    @model_serializer(mode="wrap")
+    def _only_what_is_set(self, handler):
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+    def sets_zoom(self) -> bool:
+        return self.zoom is not None or self.zoom_pct is not None
+
+
 class EffectSetting(BaseModel):
+    """Motion at one level: on or off, and how far. `intensity` (0-100) is the shortcut (Low 25, Medium 50,
+    High 75): it stands for a zoom per section type (boothsync.edit.effects.zoom_table), and is read only
+    where `params` sets no zoom. `inherit_zoom`: only `params` is this level's own; the zoom comes from
+    the next level down (a cut that adds a shake and keeps its section's zoom)."""
+
     on: bool
     intensity: int = Field(default=50, ge=0, le=100)
+    params: MotionParams | None = Field(default=None, exclude_if=lambda v: v is None)
+    inherit_zoom: bool = Field(default=False, exclude_if=lambda v: not v)
+
+    @field_validator("params")
+    @classmethod
+    def _no_empty_params(cls, v: MotionParams | None) -> MotionParams | None:
+        return v if v is not None and v.model_dump() else None
+
+    def owns_zoom(self) -> bool:
+        return not self.inherit_zoom or (self.params is not None and self.params.sets_zoom())
 
 
 class PartEffects(BaseModel):
@@ -417,6 +525,9 @@ class EffectSettings(BaseModel):
     snap_on_drop: bool = False  # a quick zoom on the hit of each drop
     beat_pulse: bool = False  # a small push (at most 2 %) on every beat of a drop
     drop_in: Literal["off", "flash", "whip"] = "off"  # into each drop: a white flash or a fast whip move
+    # (these five are the switches from before MotionParams: read where no level sets the number they stand for)
+    # never zoom a camera past its own pixels (guard.zoom_caps); off: every camera zooms as far as asked
+    keep_sharp: bool = True
 
     @classmethod
     def _untouched_2c_takes_the_new_defaults(cls, v):
@@ -443,11 +554,23 @@ class LastExport(BaseModel):
     fingerprint: str
 
 
+class DjPick(BaseModel):
+    """"This is the DJ": the user clicked them at `t` (recording time) of a recording, at x, y of the picture
+    (0..1; y None: only across). Follow the DJ then follows that person through the recording (edit.dj_track)."""
+
+    rec_id: str
+    t: float = Field(ge=0.0, allow_inf_nan=False)
+    x: float = Field(ge=0.0, le=1.0)
+    y: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
 class Framing(BaseModel):
     """Where a vertical (9:16) crop sits in a landscape camera: fixed at `x`, or following the people."""
 
     mode: Literal["fixed", "follow"] = "fixed"
     x: float = Field(0.5, ge=0, le=1)  # the crop's centre across the frame, 0 = left edge, 1 = right edge
+    # who the DJ is, where the user said so (a camera's own framing only; a cut's follows its camera's)
+    dj: list[DjPick] = Field(default_factory=list, max_length=200, exclude_if=lambda v: not v)
 
 
 class Clip(BaseModel):
@@ -512,6 +635,8 @@ class ExportSettings(BaseModel):
     multicam_sequence: bool = False  # one more sequence: every camera on its own track over the master
     posters: bool = True  # a JPEG per chapter (and per clip) beside the export
     render_codec: Literal["h264", "hevc"] = "h264"  # the direct MP4 render's picture
+    render_size: Literal["project", "1080", "2160"] = "project"  # the full set MP4's short side; "project": as cut
+    render_quality: Literal["small", "standard", "best"] = "standard"
 
     @field_validator("picture_fade_s", "room_fade_s", "crossfade_s")
     @classmethod
@@ -534,11 +659,27 @@ class ClipCrowd(BaseModel):
 
 
 class ColourMatch(BaseModel):
-    """Every camera arrives in Premiere at the reference camera's white balance and brightness (a
-    Lumetri Color per camera). No reference: the camera with the most picture in the full set's edit."""
+    """Every camera at the reference camera's white balance, brightness and contrast (a Lumetri Color per
+    camera in Premiere). No reference: the camera with the most picture in the full set's edit."""
 
     on: bool = False
     reference_id: str | None = None
+    # how far each camera moves towards the reference (%); left out at 100, so older exports still read as done
+    strength: int = Field(default=100, ge=0, le=100, exclude_if=lambda v: v == 100)
+
+
+class ColourLook(BaseModel):
+    """One look over the whole set (boothsync.looks), after the cameras are normal and matched."""
+
+    name: Literal["natural", "warm", "cool", "punchy", "mono"] = "natural"
+    strength: int = Field(default=100, ge=0, le=100)
+
+
+class TrackPhrases(BaseModel):
+    """rekordbox's phrases of a track, where they fall in the set (boothsync.rekordbox)."""
+
+    mood: Literal["high", "mid", "low"] | None = None  # None: rekordbox has none for this file
+    phrases: list[tuple[float, float, str]] = Field(default_factory=list)  # (start, end: master s, its word)
 
 
 class Track(BaseModel):
@@ -564,6 +705,8 @@ class Track(BaseModel):
     found_margin: float | None = None
     # every stretch it is heard in the set (master s), not only the longest (boothsync.trackfiles / tracklist.locate)
     heard_spans: list[tuple[float, float]] = Field(default_factory=list)
+    # read from the user's rekordbox while MusicSettings.rekordbox_phrases is on; None: not looked for yet
+    rekordbox: TrackPhrases | None = None
     file_hint: str | None = None  # a file a DJ history named for it (boothsync.history_import), not yet found in the set
 
 
@@ -641,7 +784,10 @@ class Project(BaseModel):
     vertical_framing: dict[str, Framing] = Field(default_factory=dict)  # per camera id
     clip_crowd: ClipCrowd = Field(default_factory=ClipCrowd)
     colour_match: ColourMatch = Field(default_factory=ColourMatch)
+    colour_look: ColourLook = Field(default_factory=ColourLook, exclude_if=lambda v: v.name == "natural")
     tracklist: Tracklist | None = None
+    # sound recorded in the room with its own recorder (none in projects from before it could be added)
+    room_sounds: list[RoomSound] = Field(default_factory=list, exclude_if=lambda v: not v)
 
 
 def framing_for(project: Project, camera_id: str) -> Framing:
@@ -654,4 +800,5 @@ class MusicSettings(BaseModel):
 
     learn_from_answers: bool = True  # drop scores learn from the user's drop answers (boothsync.analysis.learning)
     library_folder: str | None = None  # the user's music library (boothsync.library)
+    rekordbox_phrases: bool = False  # sections from the user's own rekordbox where it knows the song (boothsync.rekordbox)
     acoustid_key: str = ""  # the user's own AcoustID key: online song lookup only when set (boothsync.acoustid)

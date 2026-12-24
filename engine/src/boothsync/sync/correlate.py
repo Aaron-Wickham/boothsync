@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy.fft import irfft, next_fast_len, rfft
+from scipy.signal import resample_poly
 
 from boothsync.sync.audio import envelope
 
@@ -90,6 +91,16 @@ def coarse_offset(master: np.ndarray, rec: np.ndarray, sr: int) -> tuple[float, 
     return offset_s, ratio
 
 
+def _steady(rec: np.ndarray, r0: int, n: int, drift: float) -> np.ndarray:
+    """`rec[r0 : r0 + n]` played at the master's speed (`drift` as a ratio), its middle staying where it is."""
+    up, pad = 4, 64
+    lo, hi = max(0, r0 - pad), min(len(rec), r0 + n + pad)
+    x = resample_poly(rec[lo:hi].astype(np.float64), up, 1)
+    mid = r0 + n / 2
+    at = (mid + (np.arange(n) - n / 2) / (1.0 + drift) - lo) * up
+    return np.interp(at, np.arange(len(x)), x)
+
+
 def fine_offset(
     master: np.ndarray,
     rec: np.ndarray,
@@ -101,6 +112,7 @@ def fine_offset(
     *,
     return_ratio: bool = False,
     ratio_exclude_s: float = 0.25,
+    drift: float = 0.0,
 ) -> tuple[float, float] | tuple[float, float, float]:
     """Refine the offset around rec_t with band-limited GCC-PHAT.
 
@@ -115,6 +127,10 @@ def fine_offset(
     were calibrated on real club recordings with 8 s windows.
     If the window or its master span does not fit, returns (predicted_offset, 0.0).
 
+    `drift` (a ratio, 0 = none): the recording's clock against the master's, taken out of the window
+    before matching. 70 ppm smears an 8 s window by over half a millisecond, enough for a clean echo
+    off a wall to beat the direct sound.
+
     With `return_ratio`, also returns the best peak over the strongest other lag more than
     `ratio_exclude_s` from it within the search range (inf when there is none above 0;
     1.0 when nothing fits): how clearly this window picks one lag over the alternatives.
@@ -127,7 +143,7 @@ def fine_offset(
     if n_win < 2 or r0 < 0 or r0 + n_win > len(rec) or m0 < 0 or m0 + seg_len > len(master):
         return (predicted_offset, 0.0, 1.0) if return_ratio else (predicted_offset, 0.0)
 
-    rw = rec[r0 : r0 + n_win].astype(np.float64) * np.hanning(n_win)
+    rw = (_steady(rec, r0, n_win, drift) if drift else rec[r0 : r0 + n_win].astype(np.float64)) * np.hanning(n_win)
     mw = master[m0 : m0 + seg_len].astype(np.float64)
     n = next_fast_len(seg_len + n_win)
     cross = rfft(mw, n) * np.conj(rfft(rw, n))

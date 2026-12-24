@@ -18,19 +18,21 @@ import subprocess
 import tempfile
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel, ValidationError, model_serializer
+from pydantic import BaseModel, PrivateAttr, ValidationError, model_serializer
 
+from boothsync.edit.dj_track import Pin, Seen, dj_track
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
 
 log = logging.getLogger(__name__)
 
 RATE = 4.0  # frames (= samples) per second of recording time
 POSE_CONF = 0.3  # a body-pose head point at least this sure counts
+LAG_S = 0.11  # sample i is taken this long after i / RATE: ffmpeg's fps filter hands over the newest frame (measured)
 W = 640  # decode width in px; the height keeps the proxy's aspect
 
 ProgressFn = Callable[[float, str], None]
@@ -76,6 +78,16 @@ class PeopleAnalysis(BaseModel):
     proxy_mtime_ns: int
     rate: float = RATE
     samples: list[list[Box]]
+    _tracks: dict = PrivateAttr(default_factory=dict)
+
+    def track(self, role: str = "", pins: Sequence[Pin] = ()) -> list[Seen | None]:
+        """The DJ in each sample (`dj_track`), worked out once per role and pins."""
+        key = (role, tuple(pins))
+        if key not in self._tracks:
+            if len(self._tracks) >= 4:  # pins being placed one after the other
+                self._tracks.clear()
+            self._tracks[key] = dj_track(self.samples, self.rate, role, pins, LAG_S)
+        return self._tracks[key]
 
 
 def people_path(project_dir: Path, rec_id: str) -> Path:

@@ -4,8 +4,18 @@ import type { FolderPlan, Project } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 import { baseName } from "../lib/mediaWarnings";
+import { isAudioPath } from "../lib/roomSound";
 import { formatDuration } from "../lib/timecode";
 import { Icon } from "../ui/Icon";
+
+/** What a Start import has added already, by its place in the list. */
+interface Added {
+  master: boolean;
+  tracks: boolean;
+  cams: Record<number, true>;
+  rooms: Record<number, true>;
+}
+const NONE_ADDED: Added = { master: false, tracks: false, cams: {}, rooms: {} };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -21,6 +31,7 @@ export default function SetFolderDrop({
   initialFolder,
   onPlanShown,
   onOpen,
+  onSounds,
 }: {
   project: Project;
   readOnly: boolean;
@@ -31,12 +42,15 @@ export default function SetFolderDrop({
   onPlanShown?: (shown: boolean) => void;
   /** a list is up (also after a part of it failed): the screen keeps this card mounted so Try again still has it */
   onOpen?: (open: boolean) => void;
+  /** sound files were dropped, not a folder: the screen adds them */
+  onSounds?: (paths: string[]) => void;
 }) {
   const titleId = useId();
   const [plan, setPlan] = useState<FolderPlan | null>(null);
   const [include, setInclude] = useState<boolean[]>([]);
   const [useMaster, setUseMaster] = useState(true);
   const [useTracks, setUseTracks] = useState(true);
+  const [useRooms, setUseRooms] = useState<boolean[]>([]);
   const [reading, setReading] = useState(false);
   const [starting, setStarting] = useState(false);
   const [over, setOver] = useState(false);
@@ -45,7 +59,7 @@ export default function SetFolderDrop({
   const [partial, setPartial] = useState(false);
   // what a Start import already added: a finished row is never added twice, and a camera that was made but whose
   // files didn't start is reused (by its id) when Start import is pressed again
-  const [added, setAdded] = useState<{ master: boolean; tracks: boolean; cams: Record<number, true> }>({ master: false, tracks: false, cams: {} });
+  const [added, setAdded] = useState<Added>(NONE_ADDED);
   const made = useRef<Record<number, string>>({});
   const shown = plan !== null && !partial;
   const report = useRef(onPlanShown);
@@ -73,10 +87,11 @@ export default function SetFolderDrop({
     try {
       const p = await api.sortFolder(project.id, path);
       setPartial(false);
-      setAdded({ master: false, tracks: false, cams: {} });
+      setAdded(NONE_ADDED);
       made.current = {};
       setPlan(p);
       setInclude(p.cameras.map((c) => c.include));
+      setUseRooms((p.rooms ?? []).map(() => true));
       setUseMaster(p.master !== null);
       setUseTracks(p.tracks.length > 0);
     } catch (e) {
@@ -115,15 +130,18 @@ export default function SetFolderDrop({
       setError("A browser can't tell where a dropped folder is. Choose the folder instead.");
       return;
     }
-    void read(app.pathForFile(file));
+    const paths = [...e.dataTransfer.files].map((f) => app.pathForFile(f));
+    if (onSounds && paths.every(isAudioPath)) onSounds(paths);
+    else void read(paths[0]);
   }
 
+  const rooms = plan?.rooms ?? [];
   async function start() {
     if (!plan || starting) return;
     setStarting(true);
     setError(null);
     const failed: string[] = [];
-    const done = { master: added.master, tracks: added.tracks, cams: { ...added.cams } };
+    const done = { master: added.master, tracks: added.tracks, cams: { ...added.cams }, rooms: { ...added.rooms } };
     if (useMaster && plan.master && !done.master) {
       try {
         await api.setMaster(project.id, plan.master.path);
@@ -141,6 +159,19 @@ export default function SetFolderDrop({
         done.cams[i] = true;
       } catch {
         failed.push(cam.label);
+      }
+    }
+    // after the music: a sound file is the music while there is none
+    if ((useMaster && plan.master && done.master) || project.master_audio) {
+      // all at once: the parts of one long recording become one
+      const add = rooms.flatMap((_, i) => (useRooms[i] && !done.rooms[i] ? [i] : []));
+      if (add.length) {
+        try {
+          await api.addSounds(project.id, add.map((i) => rooms[i]));
+          for (const i of add) done.rooms[i] = true;
+        } catch {
+          failed.push("the room sound");
+        }
       }
     }
     if (useTracks && plan.tracks.length && !done.tracks && (useMaster ? plan.master : project.master_audio)) {
@@ -166,7 +197,8 @@ export default function SetFolderDrop({
 
   // what Start import would still add: ticked rows that are not in yet
   const chosen = plan ? include.filter((on, i) => on && !added.cams[i]).length : 0;
-  const nothing = plan !== null && chosen === 0 && !(useMaster && plan.master && !added.master) && !(useTracks && plan.tracks.length && !added.tracks);
+  const roomsLeft = rooms.some((_, i) => useRooms[i] && !added.rooms[i]);
+  const nothing = plan !== null && chosen === 0 && !roomsLeft && !(useMaster && plan.master && !added.master) && !(useTracks && plan.tracks.length && !added.tracks);
   const addedMark = (
     <span className="row muted set-plan-added">
       <Icon name="check" />
@@ -237,6 +269,16 @@ export default function SetFolderDrop({
                     {!c.include && " · looks like finished videos"}
                   </span>
                   {added.cams[i] && addedMark}
+                </label>
+              </li>
+            ))}
+            {rooms.map((path, i) => (
+              <li key={path}>
+                <label className="check">
+                  <input type="checkbox" checked={useRooms[i] ?? false} disabled={!!added.rooms[i] || starting} onChange={(e) => setUseRooms((cur) => cur.map((v, j) => (j === i ? e.target.checked : v)))} />
+                  <span className="set-plan-kind">Room sound</span>{" "}
+                  <span>{baseName(path)}</span>
+                  {added.rooms[i] && addedMark}
                 </label>
               </li>
             ))}

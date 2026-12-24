@@ -34,6 +34,14 @@
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .switch:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 
+/* Slider: a thin track and a round thumb. `fill`: an amount, the track lit up to the thumb (whose middle runs from
+   half a thumb in at each end) */
+.slider { appearance: none; flex: 1 1 0; width: 0; min-width: var(--zoom-slider-min-w); height: var(--hit-min); margin: 0; background: transparent; border-radius: var(--r-pill); cursor: pointer; }
+.slider::-webkit-slider-runnable-track { height: var(--sp-1); border-radius: var(--r-pill); background: var(--surface-3); }
+.slider.fill::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--text-muted) calc(var(--sp-3) / 2 + var(--at) * (100% - var(--sp-3))), var(--surface-3) 0); }
+.slider::-webkit-slider-thumb { appearance: none; width: var(--sp-3); height: var(--sp-3); margin-top: calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-pill); background: var(--text); }
+.slider:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+
 /* ChoiceTiles: a pick-one choice as tiles, always on screen. An icon or picture over a name that wraps, never cut. */
 .choice-tiles { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: var(--sp-2); }
 .choice-tile {
@@ -101,8 +109,8 @@
 @media (prefers-reduced-motion: reduce) { .progress-bar.indeterminate > span { animation: none; width: 100%; opacity: 0.4; } }
 .empty-title { margin: 0; font: var(--type-title); }
 .disclosure-btn {
-  display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--hit-min); padding: 0;
-  background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left;
+  display: flex; align-items: center; gap: var(--sp-2); width: calc(100% + 2 * var(--sp-2)); min-height: var(--hit-min); padding: 0 var(--sp-2); margin-inline: calc(-1 * var(--sp-2));
+  background: none; border: 0; border-radius: var(--r-sm); color: var(--text); font: inherit; cursor: pointer; text-align: left;
 }
 .disclosure-btn:focus-visible, .ladder-pill:focus-visible, .trail-step:focus-visible, .info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .disclosure-title { font: var(--type-heading); }
@@ -171,7 +179,8 @@
 .song, .part, .drop-flag, .disclosure-btn { transition: filter var(--t-fast), background-color var(--t-fast), color var(--t-fast); }
 .song:not(.selected):hover, .part:not(.selected):hover { filter: brightness(1.35); color: var(--text); }
 .drop-flag:not(.selected):hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
-.disclosure-btn:hover .disclosure-title { text-decoration: underline; text-underline-offset: 2px; }
+/* the highlight reaches a little past the words and is round like every other one */
+.disclosure-btn:hover { background: var(--surface-2); }
 .song:active, .part:active, .shot:active, .motion-cut:active, .cam-tile:active { transform: translateY(1px); }
 .shot:focus-visible, .block:focus-visible, .motion-cut:focus-visible { outline-offset: -2px; z-index: var(--z-3); }
 .segmented .btn:focus-visible, .tl-head .btn:focus-visible { outline-offset: -2px; }
@@ -238,6 +247,8 @@
 .ui-row-value { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
 .ui-row.aligned > .ui-row-label, .ui-row.aligned > .ui-row-hit > .ui-row-label { flex: none; width: var(--label-w); }
 .ui-row.aligned .ui-row-value { flex: 1; justify-content: flex-start; }
+/* in the gap after the label, so the value beside it keeps its column */
+.ui-row.aligned .ui-row-dot { margin-left: calc(-1 * (var(--dot) + var(--sp-2))); }
 .ui-row-dot { flex: none; width: var(--dot); height: var(--dot); border-radius: var(--r-pill); background: var(--accent); }
 .ui-row.opens { margin-inline: calc(-1 * var(--sp-2)); padding-inline: var(--sp-2); border-radius: var(--r-sm); transition: background var(--t-fast); }
 .ui-row.opens:hover:not([data-disabled]) { background: var(--surface-2); }

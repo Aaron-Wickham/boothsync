@@ -529,12 +529,10 @@ interface HeadProps {
   busy?: string | null;
   /** why edit verbs are refused (EditActions.blocked); shown when the engine says the edit is blocked */
   blocked?: string | null;
-  /** the row's name: "Cuts", or "Clip cuts" with a clip open */
-  label?: string;
 }
 
 /** Head cell: "Cuts", how many there are, the ⋯. What the engine is doing is a dot; what went wrong is said beside the head, over the row. */
-export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked, label = "Cuts" }: HeadProps) {
+export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
@@ -551,7 +549,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
     <HeadDot tone={checking ? "running" : "review"} label={state} />
   ) : null;
   return (
-    <TrackHead icon="cuts" name={label} className="edit-head" testId="edit-head">
+    <TrackHead row="cuts" icon="cuts" name="Cuts" className="edit-head" testId="edit-head">
       {dot}
       {edit ? (
         <span className="t-data" title={[plural(count, "cut"), locked > 0 ? `${locked} locked` : null, `Liveliness ${Math.round(edit.stats.alive)}`].filter(Boolean).join(" · ")}>

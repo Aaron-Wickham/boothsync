@@ -1,9 +1,12 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { isFolded, rowPx, rowVar, RowToolsContext, type RowId } from "../lib/laneSizes";
 import { textWidth } from "../lib/songMap";
+import { IconButton } from "../ui/Button";
 import { Icon, type IconName } from "../ui/Icon";
+import { LaneGrip } from "./LaneGrip";
 
 /** The label column's grid (tokens.css, .tl-head): the name starts here, 8px stay clear at the right. */
-const NAME_X = 36;
+const NAME_X = 48;
 const PAD_R = 8;
 const GAP = 8;
 const NAME_PX = 13;
@@ -17,6 +20,8 @@ export function fitsAfterName(name: string, words: string, headW: number, endW =
 export const headWidthFor = (name: string) => Math.ceil(NAME_X + textWidth(name, NAME_PX) + GAP + DOT_W + PAD_R);
 
 interface Props {
+  /** the row this heads: with it (and the timeline's row tools) the head folds the row and its bottom edge sizes it */
+  row?: RowId;
   /** what the row is: an icon, or a camera's chip */
   icon: IconName | ReactNode;
   name: string;
@@ -29,16 +34,29 @@ interface Props {
   testId?: string;
 }
 
-/** One row's cell in the label column: icon at 12, name at 36, one line, whatever counts or acts at the right. */
-export function TrackHead({ icon, name, title, extra, children, className, testId }: Props) {
+/** The chevron at the left of a row's head: folds the row to a line with its name, and opens it again as tall as it was. */
+export function FoldButton({ what, folded, onToggle }: { what: string; folded: boolean; onToggle: () => void }) {
   return (
-    <div className={`tl-head${className ? ` ${className}` : ""}`} data-testid={testId}>
+    <IconButton label={folded ? `Open ${what}` : `Collapse ${what}`} className="tl-fold" aria-expanded={!folded} onClick={onToggle}>
+      <Icon name={folded ? "chevronRight" : "chevronDown"} size={14} />
+    </IconButton>
+  );
+}
+
+/** One row's cell in the label column: the chevron at 4, icon at 24, name at 48, one line, whatever counts or acts at the right. */
+export function TrackHead({ row, icon, name, title, extra, children, className, testId }: Props) {
+  const tools = useContext(RowToolsContext);
+  const folded = !!row && !!tools && isFolded(tools.sizes, row);
+  return (
+    <div className={`tl-head${className ? ` ${className}` : ""}`} data-testid={testId} data-folded={folded || undefined}>
+      {row && tools && <FoldButton what={`the ${name} row`} folded={folded} onToggle={() => tools.toggleFold(row)} />}
       <span className="tl-head-icon">{typeof icon === "string" ? <Icon name={icon as IconName} /> : icon}</span>
       <span className="tl-head-name" title={title}>
         {name}
         {extra && <span className="tl-head-extra">{` ${extra}`}</span>}
       </span>
       {children && <span className="tl-head-end">{children}</span>}
+      {row && tools && !folded && <LaneGrip name={name} px={rowPx(tools.sizes, row)} cssVar={rowVar(row, tools.cameraIds)} onChange={(px) => tools.setRow(row, px)} />}
     </div>
   );
 }

@@ -59,6 +59,15 @@ def patch_effects(project_id: str, body: Any = Body(None), es: EditService = Dep
     return es.patch_effects(project_id, body)
 
 
+@router.post("/effects/preset")
+def apply_preset(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit_service),
+                 svc: Services = Depends(get_services)) -> dict:
+    """Body {preset_id, clear_overrides?}: the whole set's Motion becomes the preset's (boothsync.api.motion lists
+    them); the edit's effects are placed again. Answers the edit view. 404 unknown_preset."""
+    _known(project_id, svc)
+    return es.apply_preset(project_id, body)
+
+
 @router.patch("/shots")
 def patch_shots(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit_service),
                 svc: Services = Depends(get_services)) -> dict:

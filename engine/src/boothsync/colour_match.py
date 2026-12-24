@@ -1,8 +1,13 @@
 """Matched camera colour: each camera's white balance and brightness against a reference camera, as a
 Lumetri Color (Temperature, Tint, Exposure) Premiere imports (spec 2026-11-18-multicut-crowd-and-colour).
 
-Measured on the proxies (already Rec.709) at moments spread over the music, using only near-neutral
-mid-tone pixels. The Lumetri model (linear-light log2 gain per unit) was measured in Premiere Pro 2026.
+Measured on the previews, after a log or HDR camera is back to normal colour (camera_colour.as_normal), at
+moments spread over the music and just before and after it. The room in ordinary light is the best reading:
+the same white wall is the same white on every camera, and most sets start or end that way. With enough of
+those moments (`room_lit`) they alone decide. In club light each camera sees other coloured lights, and
+making the pictures' averages agree turns white walls green (it did, on #014): there the white balance from
+the few neutral pixels goes only half way, and only brightness and contrast follow the whole picture
+(`refine`). The Lumetri model (linear-light log2 gain per unit) was measured in Premiere Pro 2026.
 """
 from __future__ import annotations
 
@@ -14,21 +19,32 @@ from typing import Literal
 
 import numpy as np
 
+from boothsync.camera_colour import as_normal, profile_of
 from boothsync.edit.models import Shot
 from boothsync.export.timeline import Lumetri
+from boothsync.looks import s_curve
+from boothsync.media.log_curves import shoulder
 from boothsync.project.models import Camera, Project, Recording
 from boothsync.sync.service import to_recording
 
 MOMENTS = 16
+PIXEL_STEP = 7
 MIN_SHARED = 3
 FRAME_W = 320
 # log2 gain per unit, rows R, G, B; columns Temperature, Tint, Exposure
 MODEL = np.array([[0.0072, 0.009, 1.0], [-0.001, -0.0037, 1.0], [-0.0096, 0.009, 1.0]])
 LIMITS = (60.0, 40.0, 1.5)
 SMALL = (2.0, 2.0, 0.05)
+CONTRAST_MAX = 0.25
+SMALL_CONTRAST = 0.02
+REFINE_STOPS = 0.5  # how far the whole-picture reading may move the brightness from the neutral one
+EDGE_MOMENTS = 6  # moments read before the music, and as many after it
+EDGE_S = 300.0  # and how far out
+ROOM_LIT = 0.25  # share of a picture that is close to grey: 0.26 to 0.66 in room light, under 0.15 in club light
+CLUB_WB = 0.5  # how much of the white balance read in club light to trust
 _LUMA = np.array([0.2126, 0.7152, 0.0722])
 
-Status = Literal["reference", "matched", "unchanged", "log", "too_little"]
+Status = Literal["reference", "matched", "unchanged", "too_little"]
 
 
 @dataclass(frozen=True)
@@ -36,6 +52,15 @@ class Sample:
     t: float  # master time
     chroma: np.ndarray  # log2 linear mean RGB of the neutral pixels
     luma: float  # log2 median linear luma of the same pixels
+
+
+@dataclass
+class Seen:
+    """What a camera showed at the moments: its neutral samples, and a thinned-out share of its pixels."""
+
+    samples: list[Sample]
+    lit: list[Sample]  # the same, from the bright greys of the moments in ordinary room light
+    pixels: dict[float, np.ndarray]  # master time -> (n, 3) picture values
 
 
 @dataclass(frozen=True)
@@ -57,6 +82,16 @@ def to_display(x: np.ndarray) -> np.ndarray:
 def moments(span: tuple[float, float], n: int = MOMENTS) -> list[float]:
     m0, m1 = span
     return [m0 + (m1 - m0) * (i + 0.5) / n for i in range(n)]
+
+
+def edge_moments(span: tuple[float, float], spans: dict[str, tuple[float, float]]) -> list[float]:
+    """Moments just before and after the music, where the cameras ran: often the room in ordinary light."""
+    if not spans:
+        return []
+    m0, m1 = span
+    lo = max(min(a for a, _ in spans.values()), m0 - EDGE_S)
+    hi = min(max(b for _, b in spans.values()), m1 + EDGE_S)
+    return [t for a, b in ((lo, m0), (m1, hi)) if b - a > EDGE_MOMENTS for t in moments((a, b), EDGE_MOMENTS)]
 
 
 def decode_frame(path: Path, t: float, width: int = FRAME_W) -> np.ndarray | None:
@@ -92,6 +127,22 @@ def frame_stats(frame: np.ndarray) -> tuple[np.ndarray, float] | None:
     return np.log2(lin.mean(axis=0) + 1e-6), float(np.log2(luma + 1e-6))
 
 
+def room_lit(frame: np.ndarray) -> tuple[np.ndarray, float] | None:
+    """`frame_stats` of the bright greys (a wall, a shirt) when the room is in ordinary light; None in club
+    light, where nothing says what white is."""
+    px = frame.reshape(-1, 3)
+    lab = to_lab(px)
+    light, chroma = lab[:, 0], np.hypot(lab[:, 1], lab[:, 2])
+    seen = light > 20
+    if seen.sum() < 200 or (chroma[seen] < 12).mean() < ROOM_LIT:
+        return None
+    greys = (chroma < 25) & (light > 40) & (light < 96)
+    if greys.sum() < max(200, len(px) // 12):
+        return None
+    lin = to_linear(px[greys & (light > np.median(light[greys]))])
+    return np.median(np.log2(lin + 1e-6), axis=0), float(np.median(np.log2(lin @ _LUMA + 1e-6)))
+
+
 def _recording_at(project: Project, cam: Camera, t: float, spans: dict[str, tuple[float, float]]) -> Recording | None:
     for rec in cam.recordings:
         lo, hi = spans.get(rec.id, (1.0, 0.0))
@@ -103,18 +154,30 @@ def _recording_at(project: Project, cam: Camera, t: float, spans: dict[str, tupl
 Frames = Callable[[Path, float], np.ndarray | None]
 
 
-def camera_samples(project: Project, cam: Camera, times: list[float], spans: dict[str, tuple[float, float]],
-                   frames: Frames = decode_frame) -> list[Sample]:
-    out: list[Sample] = []
+def look_at(project: Project, cam: Camera, times: list[float], spans: dict[str, tuple[float, float]],
+            frames: Frames = decode_frame) -> Seen:
+    seen = Seen([], [], {})
     for t in times:
         rec = _recording_at(project, cam, t, spans)
         if rec is None:
             continue
         f = frames(Path(rec.proxy_path or ""), to_recording(project.sync[rec.id], t))
-        st = frame_stats(f) if f is not None else None
+        if f is None:
+            continue
+        f = as_normal(rec, f)
+        seen.pixels[t] = f.reshape(-1, 3)[::PIXEL_STEP]
+        st = frame_stats(f)
         if st is not None:
-            out.append(Sample(t, st[0], st[1]))
-    return out
+            seen.samples.append(Sample(t, st[0], st[1]))
+        lit = room_lit(f)
+        if lit is not None:
+            seen.lit.append(Sample(t, lit[0], lit[1]))
+    return seen
+
+
+def camera_samples(project: Project, cam: Camera, times: list[float], spans: dict[str, tuple[float, float]],
+                   frames: Frames = decode_frame) -> list[Sample]:
+    return look_at(project, cam, times, spans, frames).samples
 
 
 def solve(ref: list[Sample], cam: list[Sample]) -> Lumetri | None:
@@ -137,13 +200,74 @@ def solve(ref: list[Sample], cam: list[Sample]) -> Lumetri | None:
     return Lumetri(temperature=round(vals[0], 1), tint=round(vals[1], 1), exposure=round(vals[2], 2))
 
 
+_XYZ = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])
+
+
+def to_lab(rgb: np.ndarray) -> np.ndarray:
+    """Picture values as CIE L*a*b* (D65), where distance is roughly how different two colours look."""
+    x = to_linear(rgb) @ _XYZ.T / np.array([0.9505, 1.0, 1.089])
+    g = np.where(x > 0.008856, np.cbrt(x), 7.787 * x + 16 / 116)
+    return np.stack([116 * g[..., 1] - 16, 500 * (g[..., 0] - g[..., 1]), 200 * (g[..., 1] - g[..., 2])], axis=-1)
+
+
+def picture_stats(px: np.ndarray) -> np.ndarray:
+    """(mean L, a, b, spread of L) of the pixels that aren't black."""
+    lab = to_lab(px)
+    lab = lab[lab[:, 0] > 8]
+    return np.r_[lab.mean(axis=0), lab[:, 0].std()] if len(lab) >= 200 else np.full(4, np.nan)
+
+
+def refine(ref: Seen, cam: Seen, start: Lumetri | None) -> Lumetri | None:
+    """`start` (the neutral pixels' answer in club light) with half its white balance, and its brightness and a
+    contrast moved so the cameras' whole pictures are as light and as contrasty over the moments both have.
+    Every step away from `start` has a cost: the cameras also see different things. None when nothing can be
+    compared."""
+    shared = [t for t in cam.pixels if t in ref.pixels]
+    if len(shared) < MIN_SHARED:
+        return None
+    start = start or Lumetri()  # nothing neutral at all: brightness and contrast only
+    temp, tint, ev = start.temperature * CLUB_WB, start.tint * CLUB_WB, start.exposure
+    half = Lumetri(temperature=round(temp, 1), tint=round(tint, 1), exposure=ev)
+    want = picture_stats(np.concatenate([ref.pixels[t] for t in shared]))[[0, 3]]
+    px = np.concatenate([cam.pixels[t] for t in shared])
+    cost, step = np.array([3.0, 10.0]), np.array([0.05, 0.02])  # in L*a*b* units: a stop 3, the whole contrast 2.5
+    prior = np.array([ev, 0.0])
+    lo = np.array([max(ev - REFINE_STOPS, -LIMITS[2]), -CONTRAST_MAX])
+    hi = np.array([min(ev + REFINE_STOPS, LIMITS[2]), CONTRAST_MAX])
+
+    def off(p: np.ndarray) -> np.ndarray:
+        got = picture_stats(apply(px, Lumetri(temperature=temp, tint=tint, exposure=float(p[0]), contrast=float(p[1]))))
+        return np.r_[got[[0, 3]] - want, (p - prior) * cost]
+
+    p = prior.copy()
+    for _ in range(6):
+        r = off(p)
+        if not np.isfinite(r).all():
+            return half
+        jac = np.stack([(off(p + np.eye(2)[j] * step[j]) - r) / step[j] for j in range(2)], axis=1)
+        if not np.isfinite(jac).all():
+            return half
+        p = np.clip(p - np.linalg.lstsq(jac, r, rcond=None)[0], lo, hi)
+    return Lumetri(temperature=half.temperature, tint=half.tint, exposure=round(float(p[0]), 2), contrast=round(float(p[1]), 2) + 0.0)
+
+
+def match_one(ref: Seen, cam: Seen) -> Lumetri | None:
+    """What takes `cam` to `ref`: from the moments in room light when there are enough, else from club light."""
+    return solve(ref.lit, cam.lit) or refine(ref, cam, solve(ref.samples, cam.samples))
+
+
+def at_strength(lum: Lumetri, strength: int) -> Lumetri:
+    k = strength / 100
+    return lum if strength == 100 else Lumetri(temperature=round(lum.temperature * k, 1), tint=round(lum.tint * k, 1),
+                                               exposure=round(lum.exposure * k, 2), contrast=round(lum.contrast * k, 2))
+
+
 def is_small(lum: Lumetri) -> bool:
-    return (abs(lum.temperature) < SMALL[0] and abs(lum.tint) < SMALL[1] and abs(lum.exposure) < SMALL[2])
+    return (abs(lum.contrast) < SMALL_CONTRAST and abs(lum.temperature) < SMALL[0] and abs(lum.tint) < SMALL[1] and abs(lum.exposure) < SMALL[2])
 
 
 def is_standard(cam: Camera) -> bool:
-    return all((r.color_override or (r.media[0].color_profile if r.media else "standard")) == "standard"
-               for r in cam.recordings)
+    return all(not r.media or profile_of(r) == "standard" for r in cam.recordings)
 
 
 def default_reference(project: Project, shots: list[Shot]) -> str | None:
@@ -158,38 +282,39 @@ def default_reference(project: Project, shots: list[Shot]) -> str | None:
 
 def match_cameras(project: Project, reference_id: str, span: tuple[float, float],
                   spans: dict[str, tuple[float, float]], frames: Frames = decode_frame) -> list[CameraMatch]:
-    times = moments(span)
+    times = sorted(moments(span) + edge_moments(span, spans))
     ref_cam = next((c for c in project.cameras if c.id == reference_id), None)
-    ref = camera_samples(project, ref_cam, times, spans, frames) if ref_cam else []
+    ref = look_at(project, ref_cam, times, spans, frames) if ref_cam else Seen([], [], {})
     out: list[CameraMatch] = []
     for cam in project.cameras:
         if cam.id == reference_id:
             out.append(CameraMatch(cam.id, "reference"))
-        elif not is_standard(cam):
-            out.append(CameraMatch(cam.id, "log"))
+            continue
+        seen = look_at(project, cam, times, spans, frames)
+        lum = match_one(ref, seen)
+        if lum is None:
+            out.append(CameraMatch(cam.id, "too_little"))
+        elif is_small(lum):
+            out.append(CameraMatch(cam.id, "unchanged"))
         else:
-            lum = solve(ref, camera_samples(project, cam, times, spans, frames))
-            if lum is None:
-                out.append(CameraMatch(cam.id, "too_little"))
-            elif is_small(lum):
-                out.append(CameraMatch(cam.id, "unchanged"))
-            else:
-                out.append(CameraMatch(cam.id, "matched", lum))
+            out.append(CameraMatch(cam.id, "matched", lum))
     return out
 
 
 def apply(frame: np.ndarray, lum: Lumetri) -> np.ndarray:
-    """`frame` (display RGB in [0, 1]) as the Lumetri model changes it, for the Compare view."""
+    """`frame` (picture values, 0 to 1) as the match changes it: a gain per channel in linear light, bright
+    light rolled off where the gain would push it past white, then the contrast."""
     gain = 2.0 ** (MODEL @ np.array([lum.temperature, lum.tint, lum.exposure]))
-    return to_display(to_linear(frame) * gain)
+    lin = to_linear(np.clip(frame, 0.0, 1.0)) * gain
+    lin = np.stack([shoulder(lin[..., c], float(gain[c]), 0.5) if gain[c] > 1 else lin[..., c] for c in range(3)], axis=-1)
+    out = to_display(lin)
+    return np.clip(s_curve(out, lum.contrast), 0.0, 1.0) if lum.contrast else out
 
 
 def describe(m: CameraMatch) -> str:
     """The camera's line on the Export panel."""
     if m.status == "reference":
         return "The reference: unchanged"
-    if m.status == "log":
-        return "Not matched: set its LUT in Premiere first"
     if m.status == "too_little":
         return "Not matched: too little picture at the same moments"
     if m.status == "unchanged" or m.lumetri is None:
@@ -202,5 +327,7 @@ def describe(m: CameraMatch) -> str:
         words.append(("a little " if abs(lum.tint) < 10 else "") + ("less green" if lum.tint > 0 else "more green"))
     if abs(lum.exposure) >= SMALL[2]:
         words.append(("a little " if abs(lum.exposure) < 0.3 else "") + ("brighter" if lum.exposure > 0 else "darker"))
-    text = ", ".join(words)
+    if abs(lum.contrast) >= SMALL_CONTRAST:
+        words.append("a little more contrast" if lum.contrast > 0 else "a little softer")
+    text = ", ".join(words) or "Already matches"
     return text[:1].upper() + text[1:]

@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import tokensCss from "../styles/tokens.css?raw";
 import {
   Badge, Button, ChoiceTiles, ContextMenu, Dialog, Disclosure, EmptyState, Field, Icon, IconButton, InfoTip, KeyHint, Ladder, Logo,
-  MenuButton, NextStepStrip, Notice, PageHeader, Panel, Popover, Progress, Row, Section, Segmented, Skeleton, StatusDot, StepTrail, Switch,
+  MenuButton, NextStepStrip, Notice, PageHeader, Panel, Popover, Progress, Row, Section, Segmented, Skeleton, Slider, StatusDot, StepTrail, Switch,
   Tile, TileGrid, Tour, useToast, type BadgeTone, type MenuItem,
 } from "../ui";
 
@@ -45,6 +45,8 @@ const TOUR = [
 
 export default function DesignShowcase() {
   const toast = useToast();
+  const [amount, setAmount] = useState(8);
+  const [zoom, setZoom] = useState(0.4);
   const [seg, setSeg] = useState("b");
   const [on, setOn] = useState(true);
   const [tile, setTile] = useState<string | null>(null);
@@ -102,6 +104,19 @@ export default function DesignShowcase() {
         <Segmented label="Choice" value={seg} onChange={setSeg} options={[{ value: "a", label: "A" }, { value: "b", label: "B" }, { value: "c", label: "C" }]} />
         <Segmented label="Small choice" size="sm" value={seg} onChange={setSeg} options={[{ value: "a", label: "A" }, { value: "b", label: "B" }]} />
         <Segmented label="Disabled choice" disabled value="a" onChange={() => {}} options={[{ value: "a", label: "A" }, { value: "b", label: "B" }]} />
+      </Part>
+
+      <Part title="Slider">
+        <div className="ds-row" style={{ width: 320 }}>
+          <Slider label="Amount" fill max={30} step={0.5} value={amount} text={`${amount}%`} onCommit={setAmount} />
+          <span className="t-data">{`${amount}%`}</span>
+        </div>
+        <div className="ds-row" style={{ width: 320 }}>
+          <Slider label="Zoom in time" max={1} value={zoom} onChange={setZoom} />
+        </div>
+        <div className="ds-row" style={{ width: 320 }}>
+          <Slider label="Disabled amount" fill max={30} value={10} disabled />
+        </div>
       </Part>
 
       <Part title="Switch">

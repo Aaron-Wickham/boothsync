@@ -28,6 +28,22 @@ beforeEach(() => {
 });
 
 describe("Settings", () => {
+  it("rekordbox phrases are off until turned on, and can't be without rekordbox", async () => {
+    m.settings.mockResolvedValue({ ...MUSIC, rekordbox_phrases: false, rekordbox_found: true });
+    m.patchSettings.mockResolvedValue({ ...MUSIC, rekordbox_phrases: true, rekordbox_found: true });
+    const { unmount } = render(<SettingsScreen />);
+    const sw = await screen.findByRole("switch", { name: "Use my rekordbox phrases" });
+    expect(sw).not.toBeChecked();
+    fireEvent.click(sw);
+    await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ rekordbox_phrases: true }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Use my rekordbox phrases" })).toBeChecked());
+    unmount();
+    m.settings.mockResolvedValue({ ...MUSIC, rekordbox_phrases: false, rekordbox_found: false });
+    render(<SettingsScreen />);
+    expect(await screen.findByRole("switch", { name: "Use my rekordbox phrases" })).toBeDisabled();
+    expect(screen.getByText("rekordbox isn’t on this Mac")).toBeInTheDocument();
+  });
+
   it("shows what new projects start from, SoundCloud, and where projects live", async () => {
     render(<SettingsScreen />);
     const plan = await screen.findByRole("radiogroup", { name: "Shot plan" });
@@ -139,18 +155,19 @@ describe("Settings › Music", () => {
     expect(await music_().findByText("Based on 7 answers · needs 20")).toBeInTheDocument();
   });
 
-  it("online lookup is off until a key is entered; one line says what is sent; a missing fingerprint tool is said", async () => {
+  it("online lookup is off until a key is entered; one plain line says what it does; the setup command waits behind How to set this up", async () => {
     m.settings.mockResolvedValue({ ...MUSIC, lookup: { ...MUSIC.lookup, fpcalc: false } });
     m.patchSettings.mockResolvedValue({ ...MUSIC, acoustid_key_set: true, lookup: { ready: false, key_set: true, fpcalc: false, detail: "Looking songs up needs Chromaprint's fpcalc." } });
     render(<SettingsScreen />);
     const field = await music_().findByLabelText("Song lookup key");
-    expect(music_().getByText("Free key from acoustid.org. Sends fingerprints, never audio.")).toBeInTheDocument();
-    expect(music_().getByText(/fingerprint tool isn't installed/)).toBeInTheDocument();
+    expect(music_().getByText("Finds song names online, with a free key from acoustid.org. Your music never leaves this Mac.")).toBeInTheDocument();
+    expect(music_().getByRole("button", { name: "How to set this up" })).toHaveAttribute("aria-expanded", "false");
+    expect(music_().getByText(/brew install/)).not.toBeVisible();
     expect(music_().getByRole("button", { name: "Turn on" })).toBeDisabled();
     fireEvent.change(field, { target: { value: " abc123 " } });
     fireEvent.click(music_().getByRole("button", { name: "Turn on" }));
     await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ acoustid_key: "abc123" }));
-    expect(await music_().findByText("Needs the fingerprint tool")).toBeInTheDocument();
+    expect(await music_().findByText("Not ready yet")).toBeInTheDocument();
     expect(music_().getByRole("button", { name: "Remove key" })).toBeInTheDocument();
   });
 });

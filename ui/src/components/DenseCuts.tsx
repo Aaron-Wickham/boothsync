@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { prepare, token } from "../lib/canvas";
+import { useCanvasSize } from "./CheckPointStrip";
 
 /**
  * Far zoom (audit U4): with hundreds of cuts a few pixels wide, the Cuts and Motion rows draw them on one
@@ -98,6 +99,7 @@ export interface DenseShot {
 /** The Cuts row's cuts as tinted blocks with their camera edge along the top, as the buttons draw them. */
 export function DenseShots({ shots, widthPx }: { shots: DenseShot[]; widthPx: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const size = useCanvasSize(ref); // the row is dragged taller or shorter: drawn again at its height
   useEffect(() => {
     const c = ref.current;
     const box = c?.parentElement;
@@ -130,7 +132,7 @@ export function DenseShots({ shots, widthPx }: { shots: DenseShot[]; widthPx: nu
         ctx.fillRect(s.left, h - 2, w, 2);
       }
     }
-  }, [shots, widthPx]);
+  }, [shots, widthPx, size]);
   return <canvas ref={ref} className="dense-cuts" aria-hidden="true" />;
 }
 
@@ -145,6 +147,7 @@ export interface DenseWedge {
 /** The Motion row's wedges: rising for a zoom in, falling for a zoom out, their height the zoom size. */
 export function DenseWedges({ wedges, widthPx }: { wedges: DenseWedge[]; widthPx: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const size = useCanvasSize(ref); // the row is dragged taller or shorter: drawn again at its height
   useEffect(() => {
     const c = ref.current;
     const box = c?.parentElement;
@@ -175,6 +178,6 @@ export function DenseWedges({ wedges, widthPx }: { wedges: DenseWedge[]; widthPx
         ctx.closePath();
         ctx.fill();
       }
-  }, [wedges, widthPx]);
+  }, [wedges, widthPx, size]);
   return <canvas ref={ref} className="dense-cuts" aria-hidden="true" />;
 }

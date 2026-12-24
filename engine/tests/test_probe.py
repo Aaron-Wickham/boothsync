@@ -5,6 +5,7 @@ import pytest
 
 from conftest import make_video, make_wav, noise_bursts
 from boothsync.media.probe import probe_file
+from boothsync.project.models import MediaInfo
 
 
 def test_probe_basic(tmp_path):
@@ -235,3 +236,23 @@ def test_portrait_clip_proxy_is_upright(tmp_path):
                                   capture_output=True, text=True, check=True).stdout)["streams"][0]
     assert v["width"] == 960 and v["height"] > v["width"]  # same shape as the size probe reports
     assert not any("rotation" in sd for sd in v.get("side_data_list") or [])
+
+
+def test_probe_reports_the_facts_import_shows_in_details(tmp_path):
+    info = probe_file(make_video(tmp_path, "d.mp4", seconds=1.0, pix_fmt="yuv420p10le", color_trc="arib-std-b67"))
+    assert info.color_transfer == "arib-std-b67"
+    assert info.audio_channels == 1  # the test video's tone is mono
+    assert info.log_profile is None
+
+
+def test_probe_leaves_out_facts_the_file_does_not_give(monkeypatch, tmp_path):
+    _fake_probe(monkeypatch, [_vs(color_transfer="unknown", color_primaries="reserved")])
+    info = probe_file(tmp_path / "x.mp4")
+    assert (info.audio_channels, info.color_transfer, info.color_primaries, info.log_profile) == (None, None, None, None)
+
+
+def test_older_projects_without_the_new_facts_still_load(tmp_path):
+    raw = probe_file(make_video(tmp_path, "o.mp4", seconds=1.0)).model_dump()
+    for key in ("audio_channels", "color_transfer", "color_primaries", "log_profile"):
+        del raw[key]
+    assert MediaInfo.model_validate(raw).audio_channels is None

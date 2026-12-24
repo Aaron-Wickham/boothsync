@@ -115,8 +115,9 @@ def measure_recording(files: list[str], has_audio: list[bool]) -> AudioHealth:
     return acc
 
 
-def health_warnings(h: AudioHealth) -> list[str]:
-    """The recording's warnings, in plain words (none when it can't be read: other warnings say so)."""
+def health_warnings(h: AudioHealth, room: bool = False) -> list[str]:
+    """The recording's warnings, in plain words (none when it can't be read: other warnings say so).
+    `room`: a room sound's, which has no camera to swap."""
     if not h.read:
         return []
     out = []
@@ -126,7 +127,7 @@ def health_warnings(h: AudioHealth) -> list[str]:
         out.append(f"{SILENT_PREFIX} for {round(h.silent * 100)}% of it.")
     if h.clipped >= CLIP_WARN:
         pct = h.clipped * 100
-        out.append(f"{CLIP_PREFIX} in {pct:.1f}% of it: too loud for its mic. Pick another camera for the room sound.")
+        out.append(f"{CLIP_PREFIX} in {pct:.1f}% of it: too loud for its mic." + ("" if room else " Pick another camera for the room sound."))
     return out
 
 

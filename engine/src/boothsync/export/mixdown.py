@@ -47,7 +47,8 @@ def level_at(item: ClipItem, frames: np.ndarray) -> np.ndarray:
 class _Reader:
     """A file's sound from a time on, as (n, 2) float32, read front to back."""
 
-    def __init__(self, path: str, t0: float, sr: int):
+    def __init__(self, path: str, t0: float, sr: int, first: int | None = None):
+        """`first`: the first channel (0-based) of the pair to read; None: the file as it is."""
         self.missing = not Path(path).is_file()
         self.proc: subprocess.Popen | None = None
         self.lead = max(0, int(round(-t0 * sr)))  # silence before the file starts
@@ -59,8 +60,13 @@ class _Reader:
         # a mono file is read as mono and put on both sides (ffmpeg's own upmix would lower it 3 dB)
         from boothsync.media.probe import audio_channels
 
-        self.ch = 1 if audio_channels(path) == 1 else 2
-        cmd += ["-i", path, "-map", "0:a:0", "-vn", "-ac", str(self.ch), "-ar", str(sr), "-f", "f32le", "pipe:1"]
+        total = audio_channels(path)
+        self.ch = 1 if total == 1 else 2
+        pan: list[str] = []
+        if first is not None:
+            self.ch = max(1, min(2, total - first))
+            pan = ["-af", f"pan=mono|c0=c{first}" if self.ch == 1 else f"pan=stereo|c0=c{first}|c1=c{first + 1}"]
+        cmd += ["-i", path, "-map", "0:a:0", "-vn", *pan, "-ac", str(self.ch), "-ar", str(sr), "-f", "f32le", "pipe:1"]
         try:
             self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError:
@@ -109,7 +115,7 @@ def _items(seq: ExportSequence, sr: int) -> list[_Item]:
     for track in seq.audio:
         for it in track:
             m = media.get(it.media_id)
-            if m is None or m.audio_channels <= 0 or it.end <= it.start:
+            if m is None or m.audio_channels <= 0 or it.end <= it.start or not it.enabled:
                 continue
             out.append(_Item(it, m, int(round(it.start / fps * sr)), int(round(it.end / fps * sr))))
     return sorted(out, key=lambda x: x.a)
@@ -144,7 +150,7 @@ def mix_blocks(seq: ExportSequence, sr: int = SR, trim_db: float = 0.0, cancel: 
                     continue
                 if x.reader is None:
                     src = x.item.src_in / fps + (lo - x.a) / sr
-                    x.reader = _Reader(x.media.path, src, sr)
+                    x.reader = _Reader(x.media.path, src, sr, x.item.first_channel)
                     if x.reader.missing and missing is not None and x.media.path not in missing:
                         missing.append(x.media.path)
                 samples = x.reader.read(hi - lo).astype(np.float64)

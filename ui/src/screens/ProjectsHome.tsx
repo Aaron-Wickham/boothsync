@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, openProjectFolder, removeProject } from "../api/client";
 import type { Project, ProjectHome, ProjectSummary } from "../api/types";
@@ -9,6 +9,7 @@ import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
 import { normalizePath, projectFolder, truncateMiddle } from "../lib/path";
 import { isTyping } from "../lib/shortcuts";
+import { STEP_PATHS } from "../lib/steps";
 import { topLayerOpen } from "../ui/layers";
 import HomeRail from "../shell/HomeRail";
 import { Badge } from "../ui/Badge";
@@ -66,6 +67,24 @@ function SetStrip({ home }: { home: ProjectHome }) {
         <span key={`d${i}`} className="drop" style={{ left: `${t * 100}%` }} />
       ))}
     </div>
+  );
+}
+
+/** How far the project has got: the seven steps, a check on each one behind it. */
+function StepsDone({ home }: { home: ProjectHome }) {
+  const at = STEP_PATHS.indexOf(home.stage.step);
+  if (at < 0) return null;
+  const doneTo = home.stage.key === "exported" ? at + 1 : at;
+  return (
+    <ol className="steps-done" aria-label="Steps">
+      {STEP_PATHS.map((step, i) => (
+        <li key={step} className={i < doneTo ? "done" : i === at ? "at" : undefined} aria-current={i === at ? "step" : undefined}>
+          <Icon name={i < doneTo ? "check" : (step as IconName)} />
+          {STEP_NAME[step]}
+          {i < doneTo && <span className="sr-only">, done</span>}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -147,7 +166,8 @@ export default function ProjectsHome() {
   const searchable = projects.length >= SEARCH_FROM;
   const q = searchable ? query.trim().toLowerCase() : "";
   // the newest project stands on its own above the others, so it is never here twice; a search looks at them all
-  const newest = q ? null : (projects.find((p) => !p.offline && p.home) ?? null);
+  const last = projects.find((p) => !p.offline && p.home) ?? null;
+  const newest = q ? null : last;
   const shown = useMemo(
     () => (q ? projects.filter((p) => p.name.toLowerCase().includes(q)) : projects.filter((p) => p !== newest)),
     [projects, q, newest],
@@ -252,7 +272,7 @@ export default function ProjectsHome() {
 
   return (
     <main className="screen home">
-      <HomeRail current="projects" lost={lost} lostId={reasonId} newRef={newBtn} onNew={() => setCreating(true)} onOpen={() => void openFolder()} />
+      <HomeRail current="projects" lost={lost} lostId={reasonId} newRef={newBtn} newIsNext={load.state === "ready" && !last} onNew={() => setCreating(true)} onOpen={() => void openFolder()} />
 
       <div ref={main} className="home-main">
         <div className="home-head">
@@ -289,6 +309,7 @@ export default function ProjectsHome() {
         )}
 
         {newest?.home && (
+          // the whole card opens the project: the button's own link is stretched over it (app.css), so it is one link, one Tab stop
           <section className="continue" aria-labelledby={`${idBase}-cont`} onContextMenu={onContext(newest)}>
             <Thumb p={newest} />
             <div className="continue-body">
@@ -296,17 +317,25 @@ export default function ProjectsHome() {
                 {newest.name}
               </h2>
               <p className="t-label">{caption(newest)}</p>
-              <SetStrip home={newest.home} />
+              {facts(newest).length > 0 && (
+                <ul className="continue-facts">
+                  {facts(newest).map((f) => (
+                    <li key={f}>{f}</li>
+                  ))}
+                </ul>
+              )}
               <div className="continue-foot">
                 <span className="home-status">
                   {TONE_DOT[newest.home.stage.tone] && <StatusDot kind={TONE_DOT[newest.home.stage.tone]} />}
                   {newest.home.stage.label}
                 </span>
-                <Link className="btn project-link" to={openPath(newest)}>
+                <Link className="btn primary lg project-link" to={openPath(newest)}>
                   Continue to {STEP_NAME[newest.home.stage.step] ?? "the project"}
                 </Link>
               </div>
             </div>
+            <SetStrip home={newest.home} />
+            <StepsDone home={newest.home} />
           </section>
         )}
 

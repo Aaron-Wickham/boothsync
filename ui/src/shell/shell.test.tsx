@@ -416,7 +416,7 @@ describe("jobs button and popover", () => {
     // two facts in the bar; the time left is on the job's own row
     expect(withEta.textContent).not.toContain("min");
     await userEvent.click(withEta);
-    expect(screen.getByText(/~1 min/)).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /Jobs/ }).querySelector(".job-eta")).toHaveTextContent("1 min");
   });
 
   it("shows the failed count with a badge", async () => {
@@ -632,7 +632,7 @@ describe("help menu", () => {
     expect(motionKeys.some((t) => t?.includes("Go to the previous or next cut's Motion"))).toBe(true);
     expect(motionKeys.some((t) => t?.includes("camera"))).toBe(false);
     expect(motionKeys.some((t) => t?.includes("⌥"))).toBe(false);
-    expect(group(sheet, "Clips").getByText("Clips list: move, jump, rename, delete")).toBeInTheDocument();
+    expect(group(sheet, "Clips").getByText("On a card: move, open, rename, delete")).toBeInTheDocument();
     expect(group(sheet, "Everywhere").getByText("Go to Clips")).toBeInTheDocument();
   });
 

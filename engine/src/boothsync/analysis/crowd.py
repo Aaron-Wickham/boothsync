@@ -70,11 +70,13 @@ def crowd_answers(project, times: list[float], music_span: tuple[float, float]) 
     try:
         from boothsync.export.full_set import room_camera_for
         from boothsync.edit.footage import PLACED
+        from boothsync.room import sound_view
 
         cam_id = room_camera_for(project, project.export_settings, music_span)
     except Exception:  # noqa: BLE001 - the crowd is an extra: no room camera, no crowd reading
         log.info("no room camera for the crowd reading", exc_info=True)
         return out
+    project = sound_view(project)
     cam = next((c for c in project.cameras if c.id == cam_id), None)
     if cam is None:
         return out

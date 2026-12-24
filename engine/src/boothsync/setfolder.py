@@ -15,7 +15,7 @@ changed here.
 - A camera from a folder of finished videos (clips, exports, renders, ...) or from files lying beside
   the camera folders starts with `include` false: Import lists it unticked.
 - Every other audio file shorter than TRACK_MAX_S is a track file (the user's own copy of a song
-  played in the set); longer ones are left out and counted.
+  played in the set); longer ones are room sound (`rooms`), recorded in the room on its own recorder.
 - A subfolder with nothing to import is named in `skipped`, with why ("empty", "no audio or video",
   or "not read": a name BoothSync leaves out, like proxies or exports).
 """
@@ -187,6 +187,8 @@ def sort_folder(root: Path) -> dict:
         "master": {"path": str(master), "duration_s": round(infos[master].duration_s, 1)} if master else None,
         "cameras": cameras,
         "tracks": [str(f) for f in tracks],
-        "left_out": {"long_audio": len(long_left), "unreadable": len(unreadable), "over_limit": over},
+        # a long recording beside the music is the room's: a recorder left running (boothsync.room)
+        "rooms": [str(f) for f in long_left] if master else [],
+        "left_out": {"long_audio": 0 if master else len(long_left), "unreadable": len(unreadable), "over_limit": over},
         "skipped": skipped,
     }

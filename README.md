@@ -39,12 +39,12 @@ A project walks through seven steps, each a tab in the app:
 
 | Step | What happens |
 |---|---|
-| **Import** | Pick the set folder: the mixer recording (the master) and each camera's clips. Split camera chapters are chained, media is read (size, frame rate, colour profile) and light proxies are made for playback. |
+| **Import** | Pick the set folder: the mixer recording (the master) and each camera's clips. Split camera chapters are chained, media is read (size, frame rate, colour profile) and light proxies are made for playback. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
 | **Sync** | Every recording is lined up with the master audio, drift included, and checked against the camera clocks. Each one reads "Synced" or asks for a look. |
 | **Drops** | The music is analysed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
 | **Cuts** | The edit is generated: cuts on beats and kicks, a camera mix you set, never a cut on a beat it isn't sure of. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |
 | **Motion** | Slow zooms that build into each drop and release on it, per camera (full, half or off), in presets that mean the same at every energy level. |
-| **Export** | One Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from the room camera, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. |
+| **Export** | One Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. |
 | **Clips** | Vertical 9:16 clips for socials from any drop or range, framed to follow the DJ, exported the same way. |
 
 Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. Only BoothSync's own windows can talk to the engine (a per-launch key).
@@ -103,7 +103,7 @@ BoothSync was called SetCut. The older `SETCUT_*` names of these variables still
 
 - **App data** (`~/.boothsync/`): `projects.json` (the registry: each project's folder), the analysis models, logs and LUTs.
 - **Each project** has its own folder, named after it, wherever you chose (an external drive is fine; default `~/.boothsync/projects/`): `project.json` (cameras, recordings, sync, settings), `analysis/`, `proxies/`, the edit, and `exports/`. Your original recordings are never changed.
-- **GP-Log footage**: to preview GoPro GP-Log in Rec.709, put a `.cube` LUT at `~/.boothsync/luts/gplog_to_rec709.cube`.
+- **Log footage** (GP-Log, S-Log3, Apple Log and others): the engine makes its own conversion to normal colour, as `.cube` files under `~/.boothsync/luts/`. To use the camera maker's file instead, choose it in a camera's Details on Import.
 
 ## Releases
 

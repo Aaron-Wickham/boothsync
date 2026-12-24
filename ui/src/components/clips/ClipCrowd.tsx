@@ -4,7 +4,7 @@
  */
 import { useEffect, useId, useMemo, useState } from "react";
 import { clipCrowdPreviewUrl } from "../../api/client";
-import type { Camera, Clip } from "../../api/types";
+import type { Camera, Clip, RoomSound } from "../../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../../lib/audition";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
@@ -12,6 +12,7 @@ import { Icon } from "../../ui/Icon";
 import { Section } from "../../ui/Section";
 import { Note } from "../Note";
 import { CameraTiles, type CameraTileOption } from "../CameraTiles";
+import { soundRows } from "../../lib/roomSound";
 import { camerasWithFootage } from "../../lib/timeline";
 import { CrowdLevelControl, crowdNote } from "../CrowdLevel";
 import { CrowdShaping, LoudnessControl } from "../ExportPanelSound";
@@ -19,10 +20,12 @@ import { YOUTUBE_LUFS } from "../../lib/exportExtras";
 
 const hasSound = (c: Camera) => c.recordings.some((r) => r.media.some((m) => m.has_audio));
 
-export function ClipCrowdSection({ projectId, clip, cameras: allCameras, hook, roomCameraId, off, blockedId, player: given }: {
+export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms = [], hook, roomCameraId, off, blockedId, player: given }: {
   projectId: string;
   clip: Clip;
   cameras: Camera[];
+  /** room sounds: the crowd choices before the cameras */
+  rooms?: RoomSound[];
   hook: ClipsHook;
   /** the full set's room camera: the crowd camera when none is chosen */
   roomCameraId: string | null;
@@ -32,7 +35,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, hook, r
 }) {
   const id = useId();
   // a camera with no footage (its only import failed) is no crowd choice
-  const cameras = useMemo(() => camerasWithFootage({ cameras: allCameras }), [allCameras]);
+  const cameras = useMemo(() => [...soundRows({ cameras: [], room_sounds: rooms }), ...camerasWithFootage({ cameras: allCameras })], [allCameras, rooms]);
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -65,7 +68,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, hook, r
     <>
       <Section
         title="Crowd sound"
-        tip="A little of a camera's room sound under the music, in every clip."
+        tip="A little of the room's sound under the music, in every clip."
         action={
           <Button
             variant="ghost"
@@ -83,13 +86,14 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, hook, r
       >
         {noSound && (
           <p id={`${id}-none`} className="t-caption disabled-reason">
-            No camera has sound.
+            {rooms.length ? "No camera or room sound to use yet." : "No camera has sound."}
           </p>
         )}
         <CameraTiles
-          label="Crowd camera"
+          label={rooms.length ? "Crowd sound from" : "Crowd camera"}
           projectId={projectId}
           cameras={allCameras}
+          rooms={rooms}
           options={options}
           value={camId}
           onChange={(v) => {

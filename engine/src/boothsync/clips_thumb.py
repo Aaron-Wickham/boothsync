@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from boothsync.clips_framing import clamp_x, follow_x
+from boothsync.clips_framing import clamp_x, dj_of, follow_x
 from boothsync.edit import store as edit_store
 from boothsync.edit.models import Edit, Shot
 from boothsync.edit.people import PeopleAnalysis
@@ -103,7 +103,7 @@ def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | N
     x = framing.x
     seen = people(rec.id) if people is not None and framing.mode == "follow" else None
     if seen is not None:
-        x = follow_x(seen.samples, seen.rate, rec_t, x)
+        x = follow_x(dj_of(project, rec.id, seen), seen.rate, rec_t, x)
     if rec.media:
         m = rec.media[0]  # the proxy has the source's aspect
         cx = clamp_x(x, m.width, m.height, 1.0)

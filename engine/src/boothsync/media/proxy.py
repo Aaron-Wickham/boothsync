@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 from boothsync.jobs.queue import ProgressFn
-from boothsync.media.color import lut_for
+from boothsync.camera_colour import profile_of, rec_lut
 from boothsync.media.concat import CHAPTER_TIMELINE_AF, write_concat_list as _write_list
 from boothsync.media.ffmpeg import FFmpegError, run_ffmpeg
 from boothsync.project.models import Recording
@@ -46,6 +46,7 @@ def build_proxy_command(
     if lut is not None:
         # lut3d's filename option is parsed by the filtergraph: escape specials.
         esc = str(lut).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+        # 10-bit log footage keeps its 10 bits up to here: scale and lut3d both work in them
         vf.append(f"lut3d=file='{esc}'")
     vf.append("format=yuv420p")
     # The concat demuxer takes its streams from the first chapter: audio only when it has some
@@ -143,11 +144,11 @@ _live_guard = threading.Lock()
 
 
 def sweep_parts(proxies: Path) -> int:
-    """Delete `*.mp4.part` files no encode of this process is writing: what a crash or a kill left
+    """Delete `*.part` files (pictures, and room sound's .flac) no encode of this process is writing: what a crash or a kill left
     behind (GBs each on a long set). Returns how many went."""
     n = 0
     with _live_guard:
-        for part in Path(proxies).glob("*.mp4.part"):
+        for part in Path(proxies).glob("*.part"):
             if str(part) not in _live_parts:
                 try:
                     part.unlink()
@@ -162,11 +163,8 @@ def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Pa
     proxies.mkdir(parents=True, exist_ok=True)
     sweep_parts(proxies)
     final = proxies / f"{rec.id}.mp4"
-    if rec.color_override is not None:
-        profile = rec.color_override
-    else:
-        profile = rec.media[0].color_profile if rec.media else "unknown"
-    lut = lut_for(profile)
+    profile = profile_of(rec)
+    lut = rec_lut(rec)
     sig = _signature(rec, profile, lut)
     if _is_fresh(final, rec, sig):
         return final

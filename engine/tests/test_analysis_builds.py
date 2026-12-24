@@ -83,11 +83,11 @@ def test_the_effective_drops_carry_shape_intensity_and_build_and_the_build_part_
     assert d.build_bars == 8  # a 4-bar roll still gets the usual 8 (on the phrase)
     build = next(p for p in eff.parts if p.kind == "build")
     assert build.start == pytest.approx(bar_t(25)) and build.end == pytest.approx(bar_t(33))
-    # without a heard build the absence rule stands: 16 bars of absence -> a 16-bar build
+    # without a heard build: the phrase before the drop, here the 8 bars without a kick
     plain = effective_analysis(make_stored(drops=[Drop(id="d1", t=bar_t(33), bar=33, confidence="high", kind="full",
                                                        absence_bars=16)]), AnalysisOverrides())
     b2 = next(p for p in plain.parts if p.kind == "build")
-    assert b2.start == pytest.approx(bar_t(17)) and plain.drops[0].build_bars is None
+    assert b2.start == pytest.approx(bar_t(25)) and plain.drops[0].build_bars is None
 
 
 def test_parts_take_a_drops_build_bars_over_its_absence():

@@ -82,7 +82,8 @@ afterEach(() => {
 });
 
 const panel = () => screen.getByRole("region", { name: "Drops" });
-const strip = () => screen.getByRole("region", { name: "Next step" });
+/** the way forward, at the app bar's right */
+const next = () => screen.getByRole("button", { name: "Next: Cuts" });
 const playheadAt = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
 const primaries = () => document.querySelectorAll(".btn.primary");
 const key = (k: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key: k, ...init });
@@ -114,7 +115,7 @@ describe("Drops panel: is it a drop?", () => {
     renderScreen();
     await loaded();
     expect(within(panel()).getByRole("heading", { name: "Drops" })).toBeInTheDocument();
-    expect(panel().querySelector(".panel-head")).toHaveTextContent("0 of 3");
+    expect(panel()).toHaveTextContent("0 of 3 checked");
     expect(cards().map((c) => c.getAttribute("aria-label"))).toEqual([
       "Drop at 6:50, Song 1, not checked yet",
       "Drop at 13:30, Song 1, not checked yet",
@@ -130,7 +131,7 @@ describe("Drops panel: is it a drop?", () => {
     expect(noBtn()).toBeInTheDocument();
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(yesBtn());
-    expect(within(strip()).getByRole("button", { name: "Continue to Cuts" })).not.toHaveClass("primary");
+    expect(next()).not.toHaveClass("primary");
   });
 
   it("clicking a card selects it on the song map and plays it from 2 bars before", async () => {
@@ -309,9 +310,9 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     expect(panel().querySelector(".drops-suggest")).toHaveTextContent("1 of 4");
     expect(sugAnswers()).toHaveAccessibleName("Is 20:00 a drop?");
     expect(sugAnswers()).toHaveTextContent("Is this a drop?");
-    // Continue to Cuts keeps the one accent: Add it is plain
+    // Next: Cuts keeps the one accent: Add it is plain
     expect(primaries()).toHaveLength(1);
-    expect(primaries()[0]).toBe(within(strip()).getByRole("button", { name: "Continue to Cuts" }));
+    expect(primaries()[0]).toBe(next());
   });
 
   it("Add it makes a maybe a confirmed drop and opens the next; Y does the same", async () => {
@@ -437,11 +438,11 @@ describe("Drops panel: Play through and Mark drop", () => {
     a.patchOverrides.mockResolvedValue(answer((d) => (allConfirmed(d), d.drops.push(drop(1300, { source: "user", confirmed: true })))));
     renderScreen();
     await loaded();
-    expect(within(strip()).getByRole("button", { name: "Continue to Cuts" })).toHaveClass("primary");
+    expect(next()).toHaveClass("primary");
     fireEvent.click(btn(/^Mark drop/));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 10 }, { op: "confirm_drop", t: 10 }]));
     await waitFor(() => expect(panel()).toHaveTextContent("All 4 checked"));
-    expect(within(strip()).getByRole("button", { name: "Continue to Cuts" })).toHaveClass("primary");
+    expect(next()).toHaveClass("primary");
   });
 });
 
@@ -502,7 +503,7 @@ describe("Drops panel: keys and states", () => {
     renderScreen();
     expect(await screen.findByRole("region", { name: "Drops" })).toHaveTextContent("Loading the music analysis…");
     expect(within(panel()).queryByRole("list")).toBeNull();
-    expect(strip()).toHaveTextContent("Analysing the music");
+    expect(next()).not.toHaveClass("primary");
   });
 
   it("analysis running shows its progress in place of the cards", async () => {
@@ -562,39 +563,39 @@ describe("Drops panel: keys and states", () => {
   });
 });
 
-describe("Drops strip and tour", () => {
-  it("one count: the strip, the panel, the step's badge and the song map agree", async () => {
+describe("Drops: the count, the way forward and the tour", () => {
+  it("the count is in two places and they agree: the step's badge and the panel's meter", async () => {
     renderScreen();
     await loaded();
-    expect(within(strip()).getByText("Check each drop")).toBeInTheDocument();
-    expect(panel().querySelector(".panel-head")).toHaveTextContent("0 of 3");
+    expect(panel()).toHaveTextContent("0 of 3 checked");
+    expect(panel().querySelector(".panel-head")).not.toHaveTextContent(/\d/);
     expect(await screen.findByRole("link", { name: "Drops, 3 to check" })).toBeInTheDocument();
-    expect(within(screen.getByTestId("song-map-head")).getByRole("button", { name: "3 to check" })).toHaveTextContent(/^3$/);
-    const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
+    expect(within(screen.getByTestId("song-map-head")).queryByRole("button", { name: "3 to check" })).toBeNull();
+    const go = next();
     expect(go).toBeEnabled();
     expect(go).not.toHaveClass("primary");
     fireEvent.click(go);
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
   });
 
-  it("done: every drop answered (the suggestions are optional); the strip's button is the one accent", async () => {
+  it("done: every drop answered (the suggestions are optional); Next: Cuts is the one accent", async () => {
     a.getAnalysis.mockResolvedValue(answer(allConfirmed)); // the maybe at 10:00 is left as a suggestion
     renderScreen();
     await loaded();
-    expect(within(strip()).getByText("Every drop is checked")).toBeInTheDocument();
-    const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
+    expect(panel()).toHaveTextContent("All 3 checked");
+    const go = next();
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(go);
     expect(screen.queryByRole("link", { name: /^Drops, \d+ to check/ })).toBeNull();
     expect(suggestions()).not.toBeNull();
   });
 
-  it("no drops: the strip says No drops found and Continue to Cuts is the accent", async () => {
+  it("no drops: the panel says No drops yet and Next: Cuts is the accent", async () => {
     a.getAnalysis.mockResolvedValue(ready({ drops: [] }));
     renderScreen();
     await loaded();
-    expect(within(strip()).getByText("No drops found")).toBeInTheDocument();
-    const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
+    expect(panel()).toHaveTextContent("No drops yet. Press D on one.");
+    const go = next();
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(go);
   });

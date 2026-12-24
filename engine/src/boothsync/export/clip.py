@@ -28,16 +28,18 @@ from dataclasses import dataclass, field
 
 from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.clips import clip_views
-from boothsync.clips_framing import WINDOW_H, WINDOW_W, fit, follow_path, offset_px
+from boothsync.clips_framing import WINDOW_H, WINDOW_W, dj_of, fit, follow_path, offset_px
 from boothsync.edit.models import Edit, Shot
 from boothsync.edit.people import PeopleAnalysis
 from boothsync.export.common import (
-    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, colour_marker, flash_transitions, gap_markers, held_markers,
-    held_recording, item_name, merge_keys, Motion, motion_frames, motion_of, music_markers, shot_recording, snap,
+    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, colour_marker, flash_items, flash_transitions, gap_markers, held_markers,
+    held_recording, item_name, lights_of, merge_keys, Motion, motion_frames, motion_of, music_markers, shot_recording, snap,
     still_item, still_problems, video_item, zoom_at,
 )
 from boothsync.export.crowd_ride import Ride
 from boothsync.export.crowd_stem import Stem, bed_stretches, edge_gain
+from boothsync.export.room_file import original_items
+from boothsync.room import find_room
 from boothsync.export.fades import KEY_STEP_S, fade_keys, rise
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Param, rate_of
 from boothsync.export.xmeml import write_xmeml
@@ -60,6 +62,7 @@ class ClipExtras:
     colour: dict[str, Lumetri] = field(default_factory=dict)
     crowd_stem: Stem | None = None
     ride: Ride | None = None  # the crowd's level riding the music (export/crowd_ride.py); None: flat
+    room_file: bool = False  # for an XML: a room sound is the recorder's own file (as full_set_sequence's)
 
 
 def clip_window(project: Project, clip: Clip) -> tuple[float, float]:
@@ -83,22 +86,22 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
     master = _master_item(b, project, clip, duration, media)
     audio = [[master] if master else []]
     if extras is not None:
-        if extras.colour:
-            apply_colour(project, video, extras.colour)
+        apply_colour(project, video, extras.colour)
         if extras.crowd_db is not None and extras.crowd_camera_id and master is not None:
             crowd = _crowd_items(b, clip, master, extras.crowd_camera_id, extras.crowd_db, media, extras.crowd_stem,
-                                 project.export_settings.room_fade_s, extras.ride)
-            if crowd:
-                audio.append(crowd)
+                                 project.export_settings.room_fade_s, extras.ride, extras.room_file)
+            audio += [t for t in crowd if t]
     if problems is not None:
         problems += still_problems(b)
     markers = [colour_marker(project), *music_markers(b, a, duration, songs=False), *gap_markers(video, duration),
                *held_markers(b, edit.shots, duration)]
     markers.sort(key=lambda m: m.frame)
+    lights = lights_of(edit.shots, b.frame, duration)
+    white = flash_items(lights, media, stills, WINDOW_W, WINDOW_H)
     return ExportSequence(
         name=clip_views([clip], a)[0].name, width=WINDOW_W, height=WINDOW_H, rate=rate_of(fps),
-        duration=duration, video=[video], audio=audio, media=media.all(), markers=markers,
-        transitions=flash_transitions(edit.shots, b.frame, duration),
+        duration=duration, video=[video, white] if white else [video], audio=audio, media=media.all(), markers=markers,
+        transitions=flash_transitions(edit.shots, b.frame, duration), lights=lights,
     )
 
 
@@ -192,7 +195,7 @@ def _follow(b: Builder, rec: Recording, start_x: float, motion: Motion | None, f
     def zooms(rec_t: float) -> float:
         return zoom_at(motion, min(max(frame_of(rec_t), fa), last))
 
-    points = follow_path(pa.samples, pa.rate, to_recording(sync, b.time(fa)), to_recording(sync, b.time(last)),
+    points = follow_path(dj_of(b.project, rec.id, pa), pa.rate, to_recording(sync, b.time(fa)), to_recording(sync, b.time(last)),
                          start_x, src_w, src_h, zooms)
     return [(frame_of(t), x) for t, x in points]
 
@@ -214,6 +217,8 @@ def _place(item: ClipItem, p: Piece, where: float | list[tuple[float, float]], m
     zooms, is then sampled on those frames too). A still picture gets one value."""
     m = p.rec.media[p.file]
     last = p.end - 1
+    # the 9:16 window decides where the picture sits: Motion's own sideways moves (aim, pan, whip, shake) stay out
+    item.params = [q for q in item.params if q.name != "position"]
     scale = item.params[0]
     fixed = not isinstance(where, list)
 
@@ -272,16 +277,17 @@ def _master_item(b: Builder, project: Project, clip: Clip, duration: int, media:
 
 
 def _crowd_items(b: Builder, clip: Clip, master: ClipItem, cam_id: str, db: float, media: MediaTable,
-                 stem: Stem | None = None, ramp: float = 1.0, ride: Ride | None = None) -> list[ClipItem]:
+                 stem: Stem | None = None, ramp: float = 1.0, ride: Ride | None = None, room_file: bool = False) -> list[list[ClipItem]]:
     """The crowd over the clip at `db`: the rendered bed as one item under the master, following the
     master's own level (its fade in and fade out), so both end together. Where the camera's sound
     starts or stops inside the clip the level rises from and sinks to that moment over `ramp` seconds
-    (the full set's room fade), never a hard cut. Empty when the camera has no sound over the clip."""
+    (the full set's room fade), never a hard cut. As tracks: one, or none when the camera has no sound over the clip. A room sound
+    with `room_file` is the recorder's own file; with a bed too (the PA taken out) it is a second track,
+    switched off."""
     t0, t1 = b.time(0), b.time(master.end)
     stretches = [s for s in bed_stretches(b.project, cam_id) if s.b > t0 and s.a < t1]
     if not stretches or master.end <= 0:
         return []
-    stem = stem or CROWD_STEM
     level = min(10 ** (db / 20), LEVEL_MAX)
     keys = master.params[0].keys
     last = master.end - 1
@@ -303,10 +309,21 @@ def _crowd_items(b: Builder, clip: Clip, master: ClipItem, cam_id: str, db: floa
         return min(_master_level_at(keys, frame) * level * rides * edge_gain(stretches, b.time(frame), ramp, t0, t1),
                    LEVEL_MAX)
 
+    room = find_room(b.project, cam_id)
+    own: list[ClipItem] = []
+    if room is not None and room_file:
+        def keys_of(item: ClipItem, fn) -> list[Keyframe]:
+            return [Keyframe(frame=fr, value=fn(b.time(fr))) for fr in sorted(frames) if item.start <= fr < item.end]
+
+        own = original_items(b, b.project, room, media, master.end, lambda t: at(min(max(b.frame(t), 0), last)), keys_of)
+        if stem is None:
+            return [own]
+        own = [i.model_copy(update={"enabled": False}) for i in own]
+    stem = stem or CROWD_STEM
     item = ClipItem(name=item_name(stem.path), media_id=media.stem(stem, master.end), start=0, end=master.end,
                     src_in=0, src_out=master.end)
     item.params.append(Param(name="level", value=at(0), keys=[Keyframe(frame=fr, value=at(fr)) for fr in sorted(frames)]))
-    return [item]
+    return [[item], own]
 
 
 def _master_level_at(keys: list[Keyframe], frame: int) -> float:

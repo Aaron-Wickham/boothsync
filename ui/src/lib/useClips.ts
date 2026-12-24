@@ -7,6 +7,7 @@ import {
   applyClipOpsOptimistic,
   FADE_OUT_LABEL,
   REMOVE_CLIP_LABEL,
+  REMOVE_CLIPS_LABEL,
   RENAME_CLIP_LABEL,
   toRecords,
 } from "./clips";
@@ -30,6 +31,8 @@ export interface ClipsHook {
   /** blank name = the automatic name (a range clip falls back to its time range) */
   rename: (id: string, name: string | null) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
+  /** Delete several at once: one request, one undo step. */
+  removeMany: (ids: string[]) => Promise<boolean>;
   /** A clip for each visible drop without one: one undo step (none when every drop already has one). */
   addEveryDrop: () => Promise<boolean>;
   /** 0 to 4 s in steps of 0.5; drawn at once. */
@@ -254,6 +257,11 @@ export function useClips(projectId: string): ClipsHook {
     (cid: string) => mutate([{ op: "remove", id: cid }], (prev) => record(REMOVE_CLIP_LABEL, prev)),
     [mutate, record],
   );
+  const removeMany = useCallback(
+    (ids: string[]) =>
+      ids.length ? mutate(ids.map((id) => ({ op: "remove" as const, id })), (prev) => record(ids.length === 1 ? REMOVE_CLIP_LABEL : REMOVE_CLIPS_LABEL, prev)) : Promise.resolve(true),
+    [mutate, record],
+  );
 
   const addEveryDrop = useCallback(
     () => mutate([{ op: "add_every_drop" }], (prev, r) => {
@@ -366,6 +374,7 @@ export function useClips(projectId: string): ClipsHook {
       add,
       rename,
       remove,
+      removeMany,
       addEveryDrop,
       setFadeOut,
       lastAdded: last.added,
@@ -385,6 +394,6 @@ export function useClips(projectId: string): ClipsHook {
       crowd,
       setCrowd,
     }),
-    [clips, error, status, lastOutcome, pending, add, rename, remove, addEveryDrop, setFadeOut, last, undo, redo, topUndo, topRedo, refetch, clearRedo, crowd, setCrowd],
+    [clips, error, status, lastOutcome, pending, add, rename, remove, removeMany, addEveryDrop, setFadeOut, last, undo, redo, topUndo, topRedo, refetch, clearRedo, crowd, setCrowd],
   );
 }

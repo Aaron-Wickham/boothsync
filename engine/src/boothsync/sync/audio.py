@@ -35,7 +35,7 @@ def cancel_with(check: Callable[[], None]) -> Iterator[None]:
         _local.check = prev
 
 
-def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True) -> np.ndarray:
+def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True, pan: str | None = None) -> np.ndarray:
     """Decode the first audio stream of `paths` (concatenated in order) to mono float32.
 
     With `timeline` (a recording: one file or several chapters) the audio is laid on the
@@ -44,6 +44,9 @@ def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True) -> np.
     the picture (a start offset: phones, screen recorders) starts with that much silence, for a
     single file as for chapters. Without it (the master: an audio file, sample 0 is its start)
     the file is decoded as it is.
+
+    `pan`: an ffmpeg pan filter picking the channels to hear (room sound's chosen pair, boothsync.room);
+    None mixes every channel.
 
     ffmpeg resamples to `sr` and writes raw f32le to a pipe. Chunks are read into
     one growing buffer so peak memory stays near one copy of the result. Inside `cancel_with`
@@ -56,7 +59,7 @@ def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True) -> np.
         if timeline:
             lst = write_concat_list((Path(p).resolve() for p in paths), Path(tmp) / "concat.txt")
             inp = ["-copyts", "-f", "concat", "-safe", "0", "-i", str(lst)]
-            af = ["-af", CHAPTER_TIMELINE_AF]
+            af = ["-af", f"{pan},{CHAPTER_TIMELINE_AF}" if pan else CHAPTER_TIMELINE_AF]
         else:
             if len(paths) != 1:
                 raise ValueError("several files are always decoded on their timeline")

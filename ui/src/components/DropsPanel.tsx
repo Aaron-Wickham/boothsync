@@ -30,18 +30,6 @@ export const dropsUsable = (s: MapState): s is MapState & { data: AnalysisData }
 /** An analysis with no drops: nothing to answer, only the suggestions and Mark drop. */
 export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0;
 
-/** The Drops header: what to do. The count is the panel's, so it is said once. */
-export const dropsStripTitle = (p: DropsProgress | null) =>
-  !p ? "Analysing the music" : noDropsFound(p) ? "No drops found" : p.done ? "Every drop is checked" : "Check each drop";
-
-/** The Drops strip's line under the title. */
-export const dropsStripBody = (p: DropsProgress | null) =>
-  !p
-    ? "The drops show here once the music is analysed."
-    : noDropsFound(p) || p.done
-      ? "Missed any? See the possible drops, or press D as a drop hits."
-      : "Is each one a drop? Yes keeps it, No removes it.";
-
 /** Shown under the panel's actions while the engine is away (the map is read-only). */
 export const DROPS_ENGINE_WAIT = "Reconnecting…";
 
@@ -50,7 +38,7 @@ export const DROPS_TOUR: TourStep[] = [
   { target: ".drops-cards", title: "Is it a drop?", body: "Y: yes, keep it. N: no, remove it. ⌥← ⌥→ moves it a bar." },
   { target: ".drops-play", title: "Play through", body: "Hear each drop in turn and answer as it plays." },
   { target: ".drops-mark", title: "Missed one?", body: "Once every drop is checked, possible drops show here. Or press D as a drop hits." },
-  { target: ".drops-strip", title: "When every drop is checked", body: "Continue to Cuts. The cuts and Motion follow your drops." },
+  { target: ".next-pill", title: "When every drop is checked", body: "Next: Cuts, at the top right. The cuts and Motion follow your drops." },
 ];
 
 /** Mounted on the Drops step only: opens once (when the tabs are on screen) and sits in the Help menu. */
@@ -444,7 +432,6 @@ function DropsPanel(props: Props) {
       className="tl-side edit-panel drops-panel"
       title="Drops"
       icon="drops"
-      count={progress.found > 0 && !progress.done ? `${progress.confirmed} of ${progress.found}` : undefined}
       actions={<MenuButton label="Drops actions" trigger="more" singleIcon="info" items={menu} />}
       foot={
         <Button className="drops-mark" disabled={locked} onClick={dropHere} title="Marks a drop at the playhead, on the nearest bar">
@@ -469,8 +456,11 @@ function DropsPanel(props: Props) {
               {`All ${progress.found} checked`}
             </p>
           ) : (
-            <div className="drops-progress" role="progressbar" aria-label="Drops checked" aria-valuemin={0} aria-valuemax={progress.found} aria-valuenow={progress.confirmed}>
-              <span style={{ width: `${pct}%` }} />
+            <div className="drops-meter">
+              <span className="t-label" aria-hidden="true">{`${progress.confirmed} of ${progress.found} checked`}</span>
+              <div className="drops-progress" role="progressbar" aria-label="Drops checked" aria-valuemin={0} aria-valuemax={progress.found} aria-valuenow={progress.confirmed}>
+                <span style={{ width: `${pct}%` }} />
+              </div>
             </div>
           )}
           {items.length > 1 && (
@@ -599,7 +589,7 @@ function DropsPanel(props: Props) {
                           <Icon name="play" />
                         </IconButton>
                       </div>
-                      {/* plain: once every drop is checked, Continue to Cuts is the one accent */}
+                      {/* plain: once every drop is checked, Next: Cuts is the one accent */}
                       <div className="btn-row">
                         <Button disabled={locked} onClick={() => add(sg)}>
                           Add it <KeyHint keys="Y" />

@@ -14,17 +14,18 @@ import { Dialog } from "../ui/Dialog";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
+import { Slider } from "../ui/Slider";
 import { Switch } from "../ui/Switch";
 import CamChip from "./CamChip";
 import { CameraTiles } from "./CameraTiles";
 import { Note } from "./Note";
 
-const HELP = "Every camera arrives in Premiere with the same white balance and brightness, as a Lumetri Color you can change or switch off. Your own grade goes on top.";
+const HELP = "Every camera gets the same white balance, brightness and contrast. Premiere gets it as a Lumetri Color you can change or switch off.";
 
 interface Props {
   project: Project;
   view: ExportView;
-  onChange: (p: { on?: boolean; reference_id?: string | null }) => Promise<boolean>;
+  onChange: (p: { on?: boolean; reference_id?: string | null; strength?: number }) => Promise<boolean>;
 }
 
 export function ColourMatchSection({ project: full, view, onChange }: Props) {
@@ -35,7 +36,7 @@ export function ColourMatchSection({ project: full, view, onChange }: Props) {
   const [comparing, setComparing] = useState(false);
   const c = view.colour;
   const chip = (cid: string) => <CamChip n={cameraNumber(full.cameras, cid)} color={cameraColor(full.cameras, cid)} reuse={cameraReuses(full.cameras, cid)} />;
-  const change = async (p: { on?: boolean; reference_id?: string | null }) => {
+  const change = async (p: { on?: boolean; reference_id?: string | null; strength?: number }) => {
     setBusy(true);
     await onChange(p);
     setBusy(false);
@@ -86,6 +87,10 @@ export function ColourMatchSection({ project: full, view, onChange }: Props) {
             }}
             disabled={busy}
           />
+          <Row label="Strength" aligned>
+            <Slider label="Match strength" value={c.strength ?? 100} max={100} step={5} text={`${c.strength ?? 100}%`} fill disabled={busy} onCommit={(v) => void change({ strength: v })} />
+            <span className="t-data colour-amount">{`${c.strength ?? 100}%`}</span>
+          </Row>
           <ul className="colour-cams plain" aria-label="Each camera">
             {project.cameras.map((cam) => (
               <li key={cam.id}>

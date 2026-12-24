@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { Project } from "../api/types";
 import { ENGINE_LOST_COPY } from "../lib/errors";
 import { Notice } from "../ui/Notice";
+import { soundRows } from "../lib/roomSound";
 
 /** Longest shared directory of the given file paths ("" when they share none). */
 export function commonDir(paths: string[]): string {
@@ -34,7 +35,7 @@ export function missingLocations(paths: string[]): string[] {
 const CHECK_FEEDBACK_MS = 3000;
 
 function stillMissing(p: Project | null): boolean {
-  return p === null || p.master_offline || p.cameras.some((c) => c.recordings.some((r) => r.offline));
+  return p === null || p.master_offline || soundRows(p).some((c) => c.recordings.some((r) => r.offline));
 }
 
 export function OfflineNotice({ project, onCheck }: { project: Project; onCheck: () => Promise<Project | null> }) {
@@ -48,7 +49,7 @@ export function OfflineNotice({ project, onCheck }: { project: Project; onCheck:
     [],
   );
 
-  const offline = project.cameras.flatMap((c) => c.recordings).filter((r) => r.offline);
+  const offline = soundRows(project).flatMap((c) => c.recordings).filter((r) => r.offline);
   if (!offline.length && !project.master_offline) return null;
 
   async function check() {

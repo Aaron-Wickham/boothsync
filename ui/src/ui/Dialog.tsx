@@ -12,6 +12,8 @@ export interface DialogProps {
   describedBy?: string;
   /** false: neither Esc nor a scrim click closes it (e.g. while busy). */
   dismissible?: boolean;
+  /** Room for a picker (a strip of the whole set), where the words of a plain question would run too long. */
+  wide?: boolean;
   /** Element (or selector inside the dialog) to focus first; else the first focusable one. */
   initialFocus?: RefObject<HTMLElement | null> | string;
 }
@@ -19,7 +21,7 @@ export interface DialogProps {
 /** Modal dialog on the layer stack: focus trapped, Esc and a scrim mousedown close it when dismissible. Drawn on
  * <body> (a portal), so no panel's own stacking (a z-index, opacity, a transform) can put the layout's drag grips
  * or anything else over its scrim. */
-export function Dialog({ title, onClose, children, actions, describedBy, dismissible = true, initialFocus }: DialogProps) {
+export function Dialog({ title, onClose, children, actions, describedBy, dismissible = true, wide, initialFocus }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const can = useRef(dismissible);
@@ -40,7 +42,7 @@ export function Dialog({ title, onClose, children, actions, describedBy, dismiss
 
   return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && dismissible && onClose()}>
-      <div ref={ref} className="panel dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy}>
+      <div ref={ref} className={wide ? "panel dialog wide" : "panel dialog"} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy}>
         <h2 id={titleId}>{title}</h2>
         <div className="dialog-body">{children}</div>
         {actions && <div className="row dialog-actions">{actions}</div>}

@@ -14,6 +14,8 @@ import type { ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlRe
 import { loweredTarget, savedFiles, soundSettings } from "../lib/exportExtras";
 import { Progress } from "../ui/Progress";
 import { FULL_SET, useRenders } from "../lib/useRenders";
+import { ChannelPick } from "./RoomCard";
+import { findRoom } from "../lib/roomSound";
 import { CrowdShaping, LoudnessControl, MicDistance, RoomMicTiles } from "./ExportPanelSound";
 import { ExportExtras, ExportWarnings, RenderStatus, SavedFiles } from "./ExportPanelOut";
 import { createAuditionPlayer, type AuditionPlayer } from "../lib/audition";
@@ -32,6 +34,10 @@ import {
   secs,
 } from "../lib/exportPanel";
 import type { ExportHook } from "../lib/useExport";
+import { useColour } from "../lib/colour";
+import { CameraColourSetting } from "./CameraColour";
+import { ColourLooks } from "./ColourLooks";
+import { ExportVideoFile } from "./ExportVideoFile";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { MenuButton, type MenuItem } from "../ui/Menu";
@@ -319,7 +325,7 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
     setHearingKind(kind);
     player.start({ masterUrl: url, cameraUrl: null, loop: false }).catch(() => {
       setHearingKind(null);
-      setHearError("Couldn't play this. Check that the camera's drive is connected, then try again.");
+      setHearError("Couldn't play this. Check that its drive is connected, then try again.");
     });
   };
   const hear = () => {
@@ -331,15 +337,17 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
   const sound = soundSettings(view.settings);
   // the chosen camera (null: Auto); one that has lost its sound reads as Auto, as the engine uses it
   const chosenId = view.settings.room_camera_id && view.cameras.some((c) => c.camera_id === view.settings.room_camera_id && c.has_sound) ? view.settings.room_camera_id : null;
-  const roomCam = project.cameras.find((c) => c.id === roomId) ?? null;
+  const recorder = findRoom(project, roomId);
+  const roomCam = recorder ?? project.cameras.find((c) => c.id === roomId) ?? null;
+  const noneHasSound = project.room_sounds?.length ? "No camera or room sound to use yet." : "No camera has sound.";
   const noSound = !view.cameras.some((c) => c.has_sound);
-  const noListen = noSound ? "No camera has sound." : room && !listen ? `${room.label} has no sound before the music.` : null;
+  const noListen = noSound ? noneHasSound : room && !listen ? `${room.label} has no sound before the music.` : null;
 
   return (
     <>
       <Section
         title="Room sound"
-        tip="The camera mic you hear before the music starts and after it ends. During the music you hear only the music."
+        tip="The room you hear before the music starts and after it ends. During the music you hear only the music."
         action={
           <Button variant="ghost" size="sm" onClick={hear} disabled={!listen && hearing !== "room"} aria-label={hearing === "room" ? "Stop" : "Hear it"} aria-describedby={noListen ? why : undefined}>
             <Icon name={hearing === "room" ? "stop" : "play"} />
@@ -350,6 +358,7 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
         <RoomMicTiles
           projectId={project.id}
           cameras={project.cameras}
+          rooms={project.room_sounds}
           view={view}
           value={chosenId}
           onChange={(v) => {
@@ -358,7 +367,8 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
           disabled={noSound}
           describedBy={noSound ? why : undefined}
         />
-        {roomCam && !noSound && <MicDistance projectId={project.id} camera={roomCam} onSaved={onMicSaved} />}
+        {recorder && recorder.channels.length > 0 && <ChannelPick projectId={project.id} room={recorder} onChanged={onMicSaved} />}
+        {roomCam && !noSound && <MicDistance projectId={project.id} camera={roomCam} room={!!recorder} onSaved={onMicSaved} />}
         {noListen && (
           <p id={why} className="t-caption disabled-reason">
             {noListen}
@@ -479,8 +489,9 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
   const render = renders.state(FULL_SET);
   const [measure, setMeasure] = useState<{ info: LoudnessInfo | null; busy: boolean; failed: boolean; key: string }>({ info: null, busy: false, failed: false, key: "" });
   const { view, status, patch } = exp;
+  const colour = useColour(project.id, view);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
-  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null }) : "";
+  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null }) : "";
   const measured = measure.key === mixKey ? measure.info : null;
   const measureNow = () => {
     const key = mixKey;
@@ -612,8 +623,18 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
           measureFailed={measure.failed && measure.key === mixKey}
         />
         <ColourMatchSection project={project} view={view} onChange={exp.patchColour} />
-        {view.chapters && <ExportChapters chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
-        <ExportExtras songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} codec={sound.codec} onChange={(p) => void patch(p)} />
+        <ColourLooks projectId={project.id} colour={colour} />
+        {colour.view && colour.view.cameras.length > 0 && (
+          <Section title="How it was filmed" tip="Flat (log) footage gets its normal colour back in the app, the MP4 and the clips. Your editor gets it as colour files beside the export." collapsible defaultOpen={false} hold={colour.view.cameras.some((c) => c.found || c.stale)}>
+            {colour.view.cameras.map((c) => {
+              const cam = project.cameras.find((x) => x.id === c.camera_id);
+              return cam?.recordings.length ? <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={colour} recIds={cam.recordings.map((r) => r.id)} /> : null;
+            })}
+          </Section>
+        )}
+        {view.chapters && <ExportChapters videoTitle={project.name} chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
+        <ExportExtras songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
+        <ExportVideoFile projectId={project.id} mp4={view.mp4 ?? null} size={sound.size} quality={sound.quality} codec={sound.codec} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving} />
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
       </>
     );
@@ -638,6 +659,11 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
             </p>
           )}
           <IssueList issues={view.issues} onJump={onJump} />
+          {view.not_carried?.map((x) => (
+            <p key={x.effect} className="t-caption" title="Premiere, Resolve and Final Cut can't be handed it.">
+              {`${x.name} shows only in the saved MP4.`}
+            </p>
+          ))}
           <ExportWarnings warnings={warnings} onLower={(db) => void lowerMix(db)} lowered={sound.loudness !== "off"} lowering={lowering} />
           {failed && <ErrorLine className="notice error" words={failed} />}
           {fcp.result && <SavedLine name={fileName(fcp.result.path)} onReveal={() => reveal(fcp.result!.path)} />}

@@ -1,5 +1,6 @@
 import type { Project, SyncReason, SyncResult } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
+import { soundRows } from "./roomSound";
 
 /** Statuses where a warning is still an open question; once decided or fine, a row stays quiet. */
 const OPEN = new Set(["needs_review", "manual_required", "pending"]);
@@ -27,7 +28,7 @@ const plainShort = (short: string): string => PLAIN_SHORT[short] ?? short;
 export function reasonText(reason: SyncReason, project: Project): string {
   const short = plainShort(reason.short);
   if (!reason.ref_recording_id) return short;
-  for (const cam of project.cameras) {
+  for (const cam of soundRows(project)) {
     const rec = cam.recordings.find((r) => r.id === reason.ref_recording_id);
     if (rec) return `${short} · ${cam.label} ${stemText(recordingLabel(rec, cam, project))}`;
   }

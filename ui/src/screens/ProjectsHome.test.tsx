@@ -97,7 +97,7 @@ describe("ago and lengthWords", () => {
 });
 
 describe("ProjectsHome", () => {
-  it("puts the newest-edited project in Continue, once, beside the one white New project", async () => {
+  it("puts the newest-edited project in Continue, once, as the one white button; New project is plain", async () => {
     listProjects.mockResolvedValue([
       summary({ id: "old", name: "Basement", created_at: "2026-11-18T09:00:00", home: home({ modified_at: "2026-11-01T09:00:00Z" }) }),
       summary({ id: "new", name: "Warehouse set", created_at: "2026-10-01T09:00:00", camera_count: 2, home: home() }),
@@ -109,11 +109,25 @@ describe("ProjectsHome", () => {
     const go = within(cont).getByRole("link", { name: "Continue to Export" });
     expect(go).toHaveAttribute("href", "/p/new/export");
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /New project/ })).toHaveClass("primary");
-    expect(go).not.toHaveClass("primary");
+    expect(screen.getByRole("button", { name: /New project/ })).not.toHaveClass("primary");
+    expect(go).toHaveClass("primary");
+    // the whole card opens it, through that one link: no second click target inside
+    expect(within(cont).getAllByRole("link")).toEqual([go]);
+    expect(go).toHaveClass("project-link");
+    const steps = within(within(cont).getByRole("list", { name: "Steps" })).getAllByRole("listitem");
+    expect(steps.map((s) => s.textContent)).toHaveLength(7);
     // it is not a tile as well
     expect(within(screen.getByRole("region", { name: "Other projects" })).getAllByRole("link").map((l) => l.getAttribute("aria-label"))).toEqual(["Basement"]);
     expect(cont.querySelector("img")).toHaveAttribute("src", "/api/projects/new/thumb?k=k1");
+  });
+
+  it("with no project that can be opened, New project is the white button", async () => {
+    listProjects.mockResolvedValue([summary({ id: "off", name: "Basement", offline: true, home: null })]);
+    renderHome();
+    await screen.findAllByText("Basement");
+    expect(screen.queryByRole("link", { name: /^Continue to/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /New project/ })).toHaveClass("primary");
+    expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
   });
 
   it("shows the other projects as tiles, newest edit first, each opening at its next step", async () => {

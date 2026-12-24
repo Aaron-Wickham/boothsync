@@ -11,7 +11,7 @@ from boothsync.jobs.queue import Job
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.probe import probe_file
 from boothsync.project.models import (
-    AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
+    AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, MediaInfo, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
     standard_fps,
 )
 from boothsync.project.store import ProjectExistsError, ProjectOpenError
@@ -44,6 +44,7 @@ class CameraPatch(BaseModel):
     role: Role | None = None
     motion: Motion | None = None
     zoom: CameraZoom | None = None  # the camera's Motion: full, half or off (the mount's default until set)
+    motion_pct: int | None = Field(default=None, ge=0, le=100)  # ... as a % instead; setting `zoom` clears it
     full_set: bool | None = None  # "Use in the full set" (a portrait or odd-shaped camera is left out until set)
 
 
@@ -208,24 +209,37 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
         # sync decision (accepts, nudges, offsets set by hand) stays
         return project_view(current)
 
-    def set_it(p: Project) -> None:
-        if p.master_audio is not None and p.master_audio.path != info.path:
-            # Another file is another set: the analysis edits were about the old one, so
-            # they are kept with the old path and come back if that path is set again. A
-            # same-path re-export keeps them in place (re-snapped to the new analysis).
-            if p.analysis_overrides != AnalysisOverrides():
-                p.analysis_overrides_by_master[p.master_audio.path] = p.analysis_overrides
-            p.analysis_overrides = p.analysis_overrides_by_master.pop(info.path, AnalysisOverrides())
-            if p.tracklist is not None:  # where each track was found was in the old set
-                p.tracklist = p.tracklist.model_copy(update={"tracks": [t.model_copy(update=_UNPLACED) for t in p.tracklist.tracks]})
-        p.master_audio = info
-        # Every result belongs to the old master: start over (offline recordings, which
-        # cannot be re-synced now, stay pending rather than keep a stale offset).
-        p.sync = {rid: pending_result() for rid in p.sync}
+    before = current.master_audio
+    svc.mutate(project_id, lambda p: use_master(p, info))
+    return after_master(project_id, before, svc)
 
-    before = svc.load(project_id).master_audio
-    svc.mutate(project_id, set_it)
+
+def use_master(p: Project, info: MediaInfo | None) -> None:
+    """Make `info` the project's music (None: no music), in place."""
+    path = info.path if info is not None else None
+    if p.master_audio is not None and p.master_audio.path != path:
+        # Another file is another set: the analysis edits were about the old one, so
+        # they are kept with the old path and come back if that path is set again. A
+        # same-path re-export keeps them in place (re-snapped to the new analysis).
+        if p.analysis_overrides != AnalysisOverrides():
+            p.analysis_overrides_by_master[p.master_audio.path] = p.analysis_overrides
+        p.analysis_overrides = AnalysisOverrides()
+        if p.tracklist is not None:  # where each track was found was in the old set
+            p.tracklist = p.tracklist.model_copy(update={"tracks": [t.model_copy(update=_UNPLACED) for t in p.tracklist.tracks]})
+    if path is not None and p.analysis_overrides == AnalysisOverrides():
+        p.analysis_overrides = p.analysis_overrides_by_master.pop(path, AnalysisOverrides())
+    p.master_audio = info
+    # Every result belongs to the old master: start over (offline recordings, which
+    # cannot be re-synced now, stay pending rather than keep a stale offset).
+    p.sync = {rid: pending_result() for rid in p.sync}
+
+
+def after_master(project_id: str, before: MediaInfo | None, svc: Services) -> Project:
+    """The work a new master brings: every recording synced to it, the music analysed, the tracks found again."""
     project = svc.load(project_id)
+    info = project.master_audio
+    if info is None:
+        return project_view(project)
     svc.sync_recordings(project)
     svc.analyze_if_needed(project_id)  # beside the sync pipeline, on its own lane
     if before is not None and before.path != info.path and project.tracklist is not None:
@@ -351,6 +365,8 @@ def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services 
         cam = find_camera(p, cam_id)
         for k, v in changes.items():
             setattr(cam, k, v)
+        if "zoom" in changes and "motion_pct" not in changes:
+            cam.motion_pct = None
         return cam.model_copy(deep=True)
 
     return svc.mutate(project_id, patch)

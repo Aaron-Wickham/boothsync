@@ -11,7 +11,8 @@ Routes under /api/projects/{project_id}/export:
 - GET  /loudness                        -> the full set's mix: {measured_lufs, measured_true_peak_db, target,
                                              trim_db, lufs, true_peak_db, peak_limited}
 - POST /fcpxml                          {} (full set) or {ids: [clip id] | "all"} -> {path, warnings}
-- POST /render                          {clip_id} or {full_set: true} -> the job (kind "render")
+- POST /render                          {clip_id} or {full_set: true} -> the job (kind "render"); a clip's
+                                           finished video becomes its last_export, as a Premiere export does
 - GET  /render/{job_id}                 -> {path, seconds, encoder, frames, notes} once done (404 before)
 - GET  /renders/{name}                  -> a finished MP4 in the project's exports/ folder (Range requests), to play
 """
@@ -36,10 +37,11 @@ from boothsync.export.crowd_stem import bed_stretches, ensure_stem
 from boothsync.export.fcpxml import write_fcpxml
 from boothsync.export.lufs import plan_trim, target_lufs
 from boothsync.export.mic_delay import estimate_delay
-from boothsync.export.render import RenderCancelled, project_looks, render_mp4
+from boothsync.export.mixdown import MixCancelled, seq_fps
+from boothsync.export.render import RenderCancelled, project_looks, render_mp4, save_sound, scaled_size
 from boothsync.jobs.queue import JobCancelled, cancel_check
 from boothsync.media.probe import audio_channels
-from boothsync.project.models import Camera, ClipCrowd, Project
+from boothsync.project.models import Camera, ClipCrowd, LastExport, Project
 
 log = logging.getLogger(__name__)
 
@@ -145,7 +147,7 @@ def _unique(exports: Path, base: str, suffix: str) -> Path:
         n += 1
 
 
-def _clip_seqs(es: EditService, project_id: str, ids) -> tuple[list, list[str], Any]:
+def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False) -> tuple[list, list[str], Any]:
     """The vertical sequences of the clips `ids` ("all") as the XML export makes them (crowd stem, colour,
     PA, ride, loudness), skipping what it skips. (sequences, warnings, context)."""
     c = es.context(project_id)
@@ -157,8 +159,11 @@ def _clip_seqs(es: EditService, project_id: str, ids) -> tuple[list, list[str], 
         set_shots = es.current(project_id)[0].shots
     except ApiError:
         set_shots = []
-    extras = ex.clip_extras(c.project, set_shots, c.a.music_span, master, c.a)
+    chosen = c.project.clip_crowd.camera_id or ex.room_camera_for(c.project, c.project.export_settings, c.a.music_span)
+    extras = ex.clip_extras(ex.with_room_audio(c.project, c.project_dir, chosen), set_shots, c.a.music_span, master, c.a)
     clean = ex.pa_clean(c.project.clip_crowd.remove_pa, c.project.export_settings.crowd_pa_method)
+    extras = dataclasses.replace(extras, room_file=to_file)
+    as_recorded = to_file and clean is None and ex.find_room(c.project, extras.crowd_camera_id) is not None
     people = ex.people_of(c.project, c.project_dir)
     seqs, notes = [], []
     for cid in order:
@@ -172,10 +177,10 @@ def _clip_seqs(es: EditService, project_id: str, ids) -> tuple[list, list[str], 
                 continue
             es.generate(project_id, GenerateBody.model_validate({"copy": True}), cid)
             edit, cc = es.current(project_id, cid)
-        project = cc.project
+        project = ex.with_room_audio(cc.project, c.project_dir, extras.crowd_camera_id)
         clip = next(x for x in project.clips if x.id == cid)
         mine = extras
-        if extras.crowd_db is not None and extras.crowd_camera_id:
+        if extras.crowd_db is not None and extras.crowd_camera_id and not as_recorded:
             start, seconds = clip_window(project, clip)
             if any(st.b > start and st.a < start + seconds for st in bed_stretches(project, extras.crowd_camera_id)):
                 stem = ensure_stem(project, extras.crowd_camera_id, start, seconds, ex._crowd_folder(c.project_dir),
@@ -200,7 +205,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     ids = body.get("ids") if isinstance(body, dict) else None
     stamp = ex.now()
     if ids is None:
-        built = ex._sequence(es, project_id, render=True)
+        built = ex._sequence(es, project_id, render=True, to_file=True)
         seq, c, eff = built.seq, built.ctx, built.eff
         unread, capped, notes = built.unread, built.capped, built.notes
         seqs = [seq]
@@ -218,7 +223,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     else:
         if not (ids == "all" or (isinstance(ids, list) and all(isinstance(i, str) for i in ids))):
             raise ApiError(400, {"error": "invalid_body", "detail": 'Send {} for the full set, or {ids: [...] | "all"}.'})
-        seqs, warnings, c = _clip_seqs(es, project_id, ids)
+        seqs, warnings, c = _clip_seqs(es, project_id, ids, to_file=True)
         if not seqs:
             raise ApiError(409, {"error": "nothing_to_export", "detail": "None of these clips can be exported yet."})
         what = "clips" if len(seqs) > 1 else f"· {ex._safe_name(seqs[0].name)}"
@@ -230,7 +235,15 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     except OSError as exc:
         path.unlink(missing_ok=True)
         raise ApiError(409, {"error": "cannot_write", "detail": f"Couldn't save the export: {exc.strerror or exc}."}) from None
-    return {"path": str(path), "sequences": [s.name for s in seqs], "warnings": warnings}
+    lost = ex.lights_lost(seqs[:1] if ids is None else seqs)  # a song's own sequence repeats the full set's
+    try:
+        set_shots = es.current(project_id)[0].shots
+    except ApiError:
+        set_shots = []
+    # FCPXML has no place for the match: it goes in the cameras' colour files too
+    colour_files, said = ex.colour_beside(c.project, path, ex.colour_lumetri(c.project, set_shots, c.a.music_span), True)
+    return {"path": str(path), "sequences": [s.name for s in seqs],
+            "warnings": warnings + ex.not_carried_notes(lost) + said, "not_carried": lost, "colour_files": colour_files}
 
 
 # ------------------------------------------------------------------ the MP4 render
@@ -242,12 +255,15 @@ _RENDERS: dict[str, dict] = {}
 def start_render(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit),
                  svc: Services = Depends(get_services)) -> dict:
     """Body {clip_id} (a vertical clip) or {full_set: true}: an MP4 rendered from the original files,
-    written to `exports/` beside the XMLs as `<name> · <clip> <stamp>.mp4`. Answers the job (kind
-    "render": progress, cancel through /api/jobs). Checks what the XML export checks before it starts."""
+    written to `exports/` beside the XMLs as `<name> · <clip> <stamp>.mp4`; {audio: "wav" | "m4a"}: the full
+    set's sound on its own (target "audio"). Answers the job (kind "render": progress, cancel through
+    /api/jobs). Checks what the XML export checks before it starts."""
     svc.store.project_dir(project_id)
     if not isinstance(body, dict) or not (set(body) == {"clip_id"} and isinstance(body["clip_id"], str)
-                                          or body == {"full_set": True}):
-        raise ApiError(400, {"error": "invalid_body", "detail": "Send {clip_id} or {full_set: true}."})
+                                          or body == {"full_set": True}
+                                          or (set(body) == {"audio"} and body["audio"] in ("wav", "m4a"))):
+        raise ApiError(400, {"error": "invalid_body", "detail": 'Send {clip_id}, {full_set: true} or {audio: "wav" | "m4a"}.'})
+    audio = body.get("audio")
     clip_id = body.get("clip_id")
     c = es.context(project_id)
     es.require_ready(c)
@@ -278,21 +294,47 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
                 raise ValueError("This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
             seq = seqs[0]
             what = f"· {ex._safe_name(seq.name)}"
+            # read now: a change made while the video is being written must read as changed since
+            made_from = ex.clip_fingerprints(es, project_id, es.context(project_id).project, [clip_id]).get(clip_id)
         stamp = ex.now()
         base = f"{ex._fit(ex._safe_name(ctx.project.name))} {ex._fit(what)} {stamp:%Y-%m-%d %H%M}"
+        s = ctx.project.export_settings
+        if audio is not None:
+            dest = _unique(ctx.project_dir / "exports", base.replace(" full set ", " sound "), f".{audio}")
+            try:
+                save_sound(seq, dest, cancelled, progress)
+            except (RenderCancelled, MixCancelled):
+                raise JobCancelled() from None
+            ready.wait(5)
+            _RENDERS[job_id[0]] = {"path": str(dest), "seconds": seq.duration / seq_fps(seq.rate), "encoder": audio,
+                                   "frames": seq.duration, "notes": []}
+            return
         dest = _unique(ctx.project_dir / "exports", base, ".mp4")
+        size = ex.render_scale(s, seq.width, seq.height) if clip_id is None else 1.0
         try:
-            res = render_mp4(seq, dest, project_looks(ctx.project), codec=ctx.project.export_settings.render_codec,
-                             cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks")
-        except RenderCancelled:
+            res = render_mp4(seq, dest, project_looks(ctx.project), codec=s.render_codec,
+                             cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks",
+                             size=size, quality=s.render_quality)
+            length = res.frames / seq_fps(seq.rate)
+            if clip_id is None and length > 60:  # the next estimate goes by this Mac's own pace
+                w, h = scaled_size(seq, size)
+                ex.RENDER_PACE["times"] = res.seconds / length / ex.render_cost(ctx.project, w, h)
+        except (RenderCancelled, MixCancelled):
             raise JobCancelled() from None
         ready.wait(5)
         _RENDERS[job_id[0]] = {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder,
                                "frames": res.frames, "notes": res.notes}
+        if clip_id is not None and made_from is not None:
+            last = LastExport(path=str(res.path), at=stamp, fingerprint=made_from)
+
+            def store(p: Project) -> None:
+                p.clips = [x.model_copy(update={"last_export": last}) if x.id == clip_id else x for x in p.clips]
+
+            svc.mutate(project_id, store)
 
     job_id: list[str] = [""]
     ready = threading.Event()
-    job = svc.jobs.submit("render", project_id, clip_id or "full_set", run)
+    job = svc.jobs.submit("render", project_id, clip_id or ("audio" if audio else "full_set"), run)
     job_id[0] = job.id
     ready.set()
     return job.model_dump(mode="json")

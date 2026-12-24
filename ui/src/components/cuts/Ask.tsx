@@ -79,6 +79,9 @@ export function useAsk(levelKey: string): Asker {
   return useMemo(() => ({ pending, shown, ask, cancel }), [pending, shown, ask, cancel]);
 }
 
+/** A question that opened under a tall control comes into view: unseen, it looks as if nothing happened. */
+export const showQuestion = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
+
 /** A control with its question under it while one is pending for it. */
 export function Asked({ id, asker, children }: { id: string; asker: Asker; children: ReactNode }) {
   const p = asker.pending?.id === id ? asker.pending : null;
@@ -91,7 +94,7 @@ export function Asked({ id, asker, children }: { id: string; asker: Asker; child
     <div className="group" data-ask={id}>
       {children}
       {p && (
-        <div className="ask group" role="group" aria-label="Before this changes">
+        <div ref={showQuestion} className="ask group" role="group" aria-label="Before this changes">
           <p className="t-label">{`${p.preview} · not changed yet`}</p>
           <p aria-live="polite">{p.question.text}</p>
           <div className="ask-answers">

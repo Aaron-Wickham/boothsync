@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useId, useState, type ReactNode, type Ref } from "react";
 import { Icon, type IconName } from "./Icon";
 
 interface PanelProps {
@@ -18,8 +18,33 @@ interface PanelProps {
   titleRef?: Ref<HTMLHeadingElement>;
 }
 
+/** What the step says about itself (where things stand, a quiet link): the first line of its panel's body. */
+export const PanelNote = createContext<ReactNode>(null);
+
+interface StepNoteProps {
+  /** One fact about where things stand. */
+  status: ReactNode;
+  /** The rest of it, read out but not shown. */
+  detail?: ReactNode;
+  /** Quiet links under it. */
+  links?: ReactNode;
+}
+
+export function StepNote({ status, detail, links }: StepNoteProps) {
+  return (
+    <div className="step-note" role="region" aria-label="Status">
+      <p className="t-label">
+        {status}
+        {detail && <span className="sr-only"> {detail}</span>}
+      </p>
+      {links && <div className="step-note-links">{links}</div>}
+    </div>
+  );
+}
+
 /** A side panel: a 48px header (the layout drags by it), a body that scrolls, and a foot for its buttons. */
 export function Panel({ title, label, icon, count, actions, foot, children, className, titleRef }: PanelProps) {
+  const note = useContext(PanelNote);
   return (
     <section className={className ? `panel side-panel ${className}` : "panel side-panel"} aria-label={label ?? title}>
       <div className="panel-head">
@@ -31,7 +56,10 @@ export function Panel({ title, label, icon, count, actions, foot, children, clas
         <span className="grow" />
         {actions}
       </div>
-      <div className="panel-body">{children}</div>
+      <div className="panel-body">
+        {note}
+        {children}
+      </div>
       {foot && <div className="panel-foot">{foot}</div>}
     </section>
   );

@@ -164,3 +164,23 @@ def test_posters_score_from_the_proxy_and_draw_the_poster_small_from_the_origina
                           str(made[0])], capture_output=True, text=True).stdout.strip()
     w = min(1920, WINDOW_W)
     assert img == f"{w},{2 * round(WINDOW_H * w / WINDOW_W / 2)}"
+
+
+def test_a_full_range_camera_still_saves_an_ordinary_file(tmp_path):
+    """A GoPro's own files use the full number range; what is uploaded must not."""
+    import json
+    import subprocess
+
+    from boothsync.export.render import render_mp4
+    from boothsync.export.timeline import ClipItem, ExportSequence, Media, Param, Rate
+
+    src = tmp_path / "cam.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30:d=1", "-vf", "scale=out_range=pc",
+                    "-pix_fmt", "yuvj420p", "-c:v", "libx264", str(src)], check=True)
+    item = ClipItem(name="a", media_id="m", start=0, end=20, src_in=0, src_out=20, params=[Param(name="scale", value=100)], rec_id="r")
+    seq = ExportSequence(name="s", width=320, height=180, rate=Rate(timebase=30, ntsc=False), duration=20, video=[[item]], audio=[],
+                         media=[Media(id="m", path=str(src), duration=30, width=320, height=180, audio_channels=0)])
+    out = render_mp4(seq, tmp_path / "o.mp4", lambda _i: None, lut_folder=tmp_path).path
+    s = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_streams", "-of", "json", str(out)],
+                                  capture_output=True, check=True).stdout)["streams"][0]
+    assert (s["color_range"], s["color_space"], s["color_transfer"], s["color_primaries"]) == ("tv", "bt709", "bt709", "bt709")

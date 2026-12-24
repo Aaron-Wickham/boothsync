@@ -3,6 +3,7 @@ import { ApiError } from "../api/client";
 import type { ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, Project, RoomCamera } from "../api/types";
 import { timeoutText } from "./errors";
 import { toMaster, toRecording } from "./syncMap";
+import { soundRows } from "./roomSound";
 
 /** Where the start and end sit by default, in seconds before and after the music. */
 export const ENDS_DEFAULT_S = 15;
@@ -93,7 +94,7 @@ export function fadeMax(view: ExportView, key: keyof typeof FADE_DEFAULTS): numb
  * recording's time (for `/audio`). Null when none of its placed recordings has sound there.
  */
 export function roomListen(project: Project, cameraId: string, m0: number): { recId: string; start: number; end: number } | null {
-  const cam = project.cameras.find((c) => c.id === cameraId);
+  const cam = soundRows(project).find((c) => c.id === cameraId);
   if (!cam) return null;
   const w0 = m0 - HEAR_S;
   let best: { recId: string; start: number; end: number; len: number } | null = null;

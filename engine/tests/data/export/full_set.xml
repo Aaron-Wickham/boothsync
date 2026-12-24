@@ -1289,7 +1289,7 @@
     <marker>
       <name>Colour</name>
       <comment>GOPRO 1: no LUT
-GOPRO 2: GP-Log: apply GoPro's Log to Rec.709 LUT
+GOPRO 2: filmed in GP-Log, add its colour file (saved beside this export)
 PHONE: no LUT</comment>
       <in>0</in>
       <out>-1</out>

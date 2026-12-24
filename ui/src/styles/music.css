@@ -26,3 +26,4 @@
 .music-key { display: flex; gap: var(--sp-2); flex: 1 1 220px; }
 .music-key .input { flex: 1; min-width: 0; }
 .settings-screen .music-note { margin: 0 0 0 calc(104px + var(--sp-2)); }
+.setup-line { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--surface-2); user-select: text; }

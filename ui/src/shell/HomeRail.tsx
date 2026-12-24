@@ -12,12 +12,14 @@ interface Props {
   lostId: string;
   /** Without it (Settings) New project goes to Projects, which opens the dialog. */
   onNew?: () => void;
+  /** No project to go back to: New project is the way forward, so it is the white button. */
+  newIsNext?: boolean;
   onOpen?: () => void;
   newRef?: Ref<HTMLButtonElement>;
 }
 
-/** The home screens' left rail: the one primary, then the places. Everything in it starts on one left edge. */
-export default function HomeRail({ current, lost, lostId, onNew, onOpen, newRef }: Props) {
+/** The home screens' left rail: New project, then the places. Everything in it starts on one left edge. */
+export default function HomeRail({ current, lost, lostId, onNew, newIsNext = false, onOpen, newRef }: Props) {
   const navigate = useNavigate();
   const app = desktop();
   const place = (id: Props["current"], label: string, icon: "film" | "settings", to: string) =>
@@ -41,8 +43,7 @@ export default function HomeRail({ current, lost, lostId, onNew, onOpen, newRef 
     <nav className="home-rail" aria-label="Projects home">
       <Button
         ref={newRef}
-        // the way forward on Projects; on Settings nothing is
-        variant={current === "projects" ? "primary" : "secondary"}
+        variant={newIsNext ? "primary" : "secondary"}
         className="rail-new"
         disabled={lost}
         aria-describedby={lost ? lostId : undefined}

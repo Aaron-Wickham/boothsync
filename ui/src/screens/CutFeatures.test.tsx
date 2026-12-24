@@ -352,7 +352,7 @@ describe("Cuts: things to look at and recordings waiting for sync", () => {
   it("the strip says how many recordings wait for sync, with a link to Sync", async () => {
     a.getEdit.mockImplementation(async () => ({ ...viewNow(), waiting_sync: 2 }));
     renderScreen();
-    const strip = within(await screen.findByRole("region", { name: "Next step" }));
+    const strip = within(await screen.findByRole("region", { name: "Status" }));
     expect(await strip.findByText(/2 recordings wait for sync\./)).toBeInTheDocument();
     expect(strip.getByRole("link", { name: "Sync" })).toHaveAttribute("href", "/p/p1/sync");
   });

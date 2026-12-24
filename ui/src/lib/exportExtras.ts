@@ -34,6 +34,8 @@ export function soundSettings(s: ExportSettings) {
     multicam: s.multicam_sequence ?? false,
     posters: s.posters ?? true,
     codec: s.render_codec ?? "h264",
+    size: s.render_size ?? "project",
+    quality: s.render_quality ?? "standard",
   };
 }
 
@@ -50,9 +52,11 @@ export function micReason(m: RoomMic | undefined): string | null {
   return why;
 }
 
-/** "Now −18.2": the mix as measured, on the scale the choices use ("YouTube −14"). The full figures are the tooltip. */
+/** The mix as measured, against the loudness YouTube plays at. The figures are the tooltip. */
 export function loudnessLine(info: LoudnessInfo): string | null {
-  return info.measured_lufs === null ? "The mix is silent" : `Now ${num(info.measured_lufs)}`;
+  if (info.measured_lufs === null) return "The mix is silent";
+  const over = info.measured_lufs - YOUTUBE_LUFS;
+  return Math.abs(over) < 1 ? "Now as loud as YouTube" : over < 0 ? "Now quieter than YouTube" : "Now louder than YouTube";
 }
 
 /** The tooltip under that line: where the trim lands it. */
@@ -87,6 +91,8 @@ export function savedFiles(files: ExportFiles | undefined, posters: string[] | u
     const path = files?.[key];
     if (typeof path === "string") out.push({ key, label, name: fileName(path), path });
   }
+  const colour = files?.colour ?? [];
+  if (colour.length) out.push({ key: "colour", label: colour.length === 1 ? "Colour file" : `${colour.length} colour files`, name: fileName(colour[0]), path: colour[0] });
   if (posters && posters.length)
     out.push({ key: "posters", label: posters.length === 1 ? "1 poster" : `${posters.length} posters`, name: fileName(posters[0]), path: posters[0] });
   return out;
@@ -96,6 +102,7 @@ const PEAK = /together can peak at about ([+\-−]?[\d.]+) dB\. Lower the mix by
 const CROWD_UNREAD = /^(.+?)'s sound could not be read, so the crowd was left out\.?$/;
 const LEVEL_UNREAD = /^(.+?)'s sound could not be read, so its level was not matched\.?$/;
 const STILLS = /^(?:A held frame's picture|(\d+) held frames' pictures) couldn't be saved/;
+const QUIET = /^(.+) was recorded very quietly/;
 const LANDS = /^The mix lands at (-?[\d.]+) LUFS, not (-?[\d.]+)/;
 
 /** How many dB a clipping warning asks the mix to come down (whole dB, rounded up), or null for any other warning. */
@@ -121,6 +128,8 @@ export function warningLine(w: string): string {
   if (m) return m[1] ? `${m[1]} held frames are empty` : "A held frame is empty";
   m = LANDS.exec(w);
   if (m) return "A little quieter than you asked: louder would distort";
+  m = QUIET.exec(w);
+  if (m) return `${m[1]} is very quiet: turn it up in your editor`;
   return w;
 }
 

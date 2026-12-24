@@ -1,0 +1,262 @@
+/**
+ * A room sound on Import: a recorder in the room, on the cameras' grid. The shape of its sound where a camera has
+ * its picture, its name, length and status; then what it is for and which of its channels are used.
+ */
+import { useEffect, useId, useRef, useState } from "react";
+import { api } from "../api/client";
+import type { Job, Project, RoomSound } from "../api/types";
+import { describeError } from "../lib/errors";
+import { lengthLabel } from "../lib/mediaWarnings";
+import { soundRows } from "../lib/roomSound";
+import { Icon } from "../ui/Icon";
+import { MenuButton } from "../ui/Menu";
+import { Segmented } from "../ui/Segmented";
+import { StatusDot } from "../ui/StatusDot";
+import { cameraStatus, TONE_DOT } from "./CameraCard";
+import ConfirmDialog from "./ConfirmDialog";
+import RecordingRow from "./RecordingRow";
+import RoomWave from "./RoomWave";
+import SoundKind from "./SoundKind";
+
+/** Which two of a recorder's channels are the room sound, as visible choices. Nothing with two channels or fewer. */
+export function ChannelPick({ projectId, room, disabled, onChanged }: { projectId: string; room: RoomSound; disabled?: boolean; onChanged: () => Promise<unknown> | void }) {
+  const stored = room.recordings[0]?.audio_pair ?? 0;
+  // the pressed choice stands until the project says the same
+  const [to, setTo] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setTo(null), [stored]);
+  const [error, setError] = useState<string | null>(null);
+  if (!room.channels.length) return null;
+  const pick = async (first: number) => {
+    setTo(first);
+    setBusy(true);
+    setError(null);
+    try {
+      await api.patchRoom(projectId, room.id, { audio_pair: first });
+      await onChanged();
+    } catch (e) {
+      setTo(null);
+      setError(describeError(e, "Couldn't change it. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Segmented label={`Channels of ${room.label}`} size="sm" value={to ?? stored} disabled={disabled || busy} options={room.channels.map((c) => ({ value: c.first, label: c.label }))} onChange={(v) => void pick(v)} />
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+interface Props {
+  project: Project;
+  room: RoomSound;
+  jobs: Job[];
+  jobEta: Record<string, number>;
+  readOnly: boolean;
+  onChanged: () => Promise<unknown>;
+  upsertJob: (job: Job) => void;
+}
+
+export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChanged, upsertJob }: Props) {
+  const labelId = useId();
+  const detailsId = useId();
+  const cardRef = useRef<HTMLElement>(null);
+  const renameRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const done = useRef(false);
+  const refocus = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const label = saved ?? room.label;
+  const row = soundRows(project).find((c) => c.id === room.id)!;
+  const status = cameraStatus(project, row, jobs, false, true);
+  const editing = draft !== null;
+
+  useEffect(() => {
+    if (!editing && refocus.current) {
+      refocus.current = false;
+      renameRef.current?.focus();
+    }
+  }, [editing]);
+
+  async function commit(keep: boolean, focus: boolean) {
+    done.current = true;
+    refocus.current = focus;
+    const v = (draft ?? "").trim();
+    setDraft(null);
+    if (!keep || !v || v === label) return;
+    setSaved(v);
+    setError(null);
+    try {
+      await api.patchRoom(project.id, room.id, { label: v });
+      await onChanged();
+    } catch (e) {
+      setError(`Couldn't save the name. ${describeError(e, "")}`.trim());
+    } finally {
+      setSaved(null);
+    }
+  }
+
+  async function addFiles() {
+    setError(null);
+    setPicking(true);
+    try {
+      const { paths } = await api.pick("sounds");
+      if (paths.length) {
+        await api.addSounds(project.id, paths, room.id);
+        await onChanged();
+      }
+    } catch (e) {
+      setError(describeError(e, "Couldn't add those files. Try again."));
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    setRemoveError(null);
+    try {
+      await api.deleteRoom(project.id, room.id);
+      await onChanged();
+    } catch (e) {
+      setRemoveError(describeError(e, "Couldn't remove it. Try again."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section ref={cardRef} className="panel cam-card room-card" aria-labelledby={labelId}>
+      <div className="cam-pic-wrap">
+        <RoomWave projectId={project.id} recordings={room.recordings} />
+      </div>
+      <div className="cam-main">
+        <div className="cam-foot">
+          {editing ? (
+            <>
+              <input
+                className="input cam-label-input"
+                aria-label="Room sound name"
+                autoFocus
+                maxLength={60}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void commit(true, true);
+                  } else if (e.key === "Escape") {
+                    e.stopPropagation();
+                    void commit(false, true);
+                  }
+                }}
+                onBlur={() => !done.current && void commit(true, false)}
+              />
+              <span id={labelId} className="sr-only">
+                {label}
+              </span>
+            </>
+          ) : (
+            <>
+              <h2 id={labelId} className="cam-label" title={label}>
+                {label}
+              </h2>
+              <button
+                ref={renameRef}
+                type="button"
+                className="btn ghost icon-btn sm cam-rename"
+                aria-label={`Rename ${label}`}
+                disabled={readOnly}
+                onClick={() => {
+                  done.current = false;
+                  setDraft(label);
+                }}
+              >
+                <Icon name="rename" />
+              </button>
+            </>
+          )}
+          <span className="grow" />
+          <span className="t-label muted cam-spec">{lengthLabel(room.recordings.reduce((n, r) => n + r.duration_s, 0))}</span>
+          <span className={`cam-status tone-${status.tone}`}>
+            <StatusDot kind={TONE_DOT[status.tone]} />
+            {status.label}
+          </span>
+          <MenuButton
+            label={`Actions for ${label}`}
+            trigger="more"
+            triggerClass="btn ghost"
+            disabled={readOnly}
+            items={[
+              { label: "Add files…", disabled: picking, onSelect: () => void addFiles() },
+              { label: "Remove room sound", danger: true, divider: true, onSelect: () => setRemoving(true) },
+            ]}
+          />
+        </div>
+        <div className="cam-held">
+          <div className="room-choices">
+            <SoundKind project={project} id={room.id} name={label} disabled={readOnly} onChanged={onChanged} />
+            <ChannelPick projectId={project.id} room={room} disabled={readOnly} onChanged={onChanged} />
+          </div>
+          <span className="grow" />
+          <button type="button" className="btn ghost sm cam-details-btn" aria-expanded={open} aria-controls={detailsId} aria-label={`Details for ${label}`} onClick={() => setOpen((o) => !o)}>
+            Details
+            <span className="disclosure-glyph">
+              <Icon name="chevronRight" />
+            </span>
+          </button>
+        </div>
+        {picking && <p className="hint">The Finder picker may be behind this window.</p>}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <ul id={detailsId} className="cam-recs plain" data-open={open || undefined}>
+        {room.recordings.map((r) => (
+          <RecordingRow
+            key={r.id}
+            rec={r}
+            project={project}
+            jobs={jobs}
+            jobEta={jobEta}
+            readOnly={readOnly}
+            open={open}
+            onChanged={onChanged}
+            upsertJob={upsertJob}
+            onRemoved={() => cardRef.current?.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')?.focus()}
+          />
+        ))}
+      </ul>
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${label}?`}
+          confirmLabel="Remove room sound"
+          busyLabel="Removing…"
+          busy={busy}
+          error={removeError}
+          onConfirm={() => void remove()}
+          onCancel={() => {
+            setRemoving(false);
+            setRemoveError(null);
+          }}
+        >
+          {`Takes ${label} out of this project. Your files on disk are not touched.`}
+        </ConfirmDialog>
+      )}
+    </section>
+  );
+}

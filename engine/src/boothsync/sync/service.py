@@ -29,6 +29,7 @@ LOCKED_SEARCH_S = 0.05  # once predicting from the fit
 LOCK_MIN_WINDOWS = 3
 LOCK_MIN_SCORE = 0.3
 REFIT_EVERY = 5
+STEADY_PASSES = 2  # room sound: windows measured again with the drift taken out
 PEAK_RATIO_CAP = 1e6
 MIN_CONFIDENCE = 0.6
 MIN_PEAK_RATIO = 2.0
@@ -148,9 +149,12 @@ def _no_usable_audio(detail: str) -> SyncResult:
 
 
 def sync_arrays(
-    master: np.ndarray, rec: np.ndarray, sr: int, fps: float, on_progress: ProgressFn
+    master: np.ndarray, rec: np.ndarray, sr: int, fps: float, on_progress: ProgressFn, steady: bool = False
 ) -> SyncResult:
     """Coarse + fine sync of decoded `rec` against `master` (mono, `sr`).
+
+    `steady` (room sound, whose recorder keeps its own time): once the drift is known, every window is
+    measured again with it taken out, so an echo a few ms away can't pass for the direct sound.
 
     Silent audio on either side has nothing to match: any offset found would be made up, so
     the result is manual_required rather than a guess the user could accept."""
@@ -217,6 +221,16 @@ def sync_arrays(
             if abs(off - pred) > LOCKED_SEARCH_S / 2:
                 windows[i] = (rec_t, *fine_offset(master, rec, sr, rec_t, pred, WINDOW_S, LOCKED_SEARCH_S))
 
+    if steady and fit is not None:
+        for _ in range(STEADY_PASSES):
+            a, d_ppm, _, inl = fit_drift(windows, fps)
+            if sum(inl) < LOCK_MIN_WINDOWS:
+                break
+            d = d_ppm * 1e-6
+            windows = [
+                (t, *fine_offset(master, rec, sr, t, a + t * d, WINDOW_S, LOCKED_SEARCH_S, drift=d)) for t, _, _ in windows
+            ]
+
     if windows:
         offset, drift_ppm, confidence, inliers = fit_drift(windows, fps)
     else:
@@ -278,6 +292,19 @@ def sync_arrays(
     )
 
 
+def load_recording(rec: Recording, sr: int = SYNC_SR, room: bool = False) -> np.ndarray:
+    """A recording's sound for matching. Room sound (`room`): its picked pair, at an even level, since a
+    32-bit float recording can sit so low that it would read as silent."""
+    from boothsync.room import DEAD_DB, pair_filter
+
+    x = load_audio([Path(f) for f in rec.files], sr, pan=pair_filter(rec, mono=True) if room else None)
+    if room and len(x):
+        peak = float(np.nanmax(np.abs(x)))
+        if peak > 10 ** (DEAD_DB / 20):
+            x = x * np.float32(0.9 / peak)
+    return x
+
+
 def sync_recording(
     project: Project, rec: Recording, master_path: Path, on_progress: ProgressFn
 ) -> SyncResult:
@@ -296,6 +323,7 @@ def sync_recording(
         on_progress(0.0, "loading the music")
         master = _load_master(master_path, SYNC_SR)
         on_progress(0.0, "loading recording audio")
-        rec_audio = load_audio([Path(f) for f in rec.files], SYNC_SR)
+        room = any(r.id == rec.id for s in project.room_sounds for r in s.recordings)
+        rec_audio = load_recording(rec, SYNC_SR, room)
     fps = project.settings.fps or default_project_fps(project)
-    return sync_arrays(master, rec_audio, SYNC_SR, fps.value, on_progress)
+    return sync_arrays(master, rec_audio, SYNC_SR, fps.value, on_progress, steady=room)

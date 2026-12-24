@@ -155,12 +155,14 @@ const PICK = {
   files: { properties: ["openFile", "multiSelections"], title: "Add camera footage" },
   folder: { properties: ["openDirectory"], title: "Add camera folder" },
   audio: { properties: ["openFile"], title: "Choose master audio", filters: [{ name: "Audio", extensions: ["wav", "aif", "aiff", "flac", "mp3", "m4a"] }] },
+  sounds: { properties: ["openFile", "multiSelections"], title: "Choose the room sound", filters: [{ name: "Audio", extensions: ["wav", "bwf", "aif", "aiff", "flac", "mp3", "m4a", "aac"] }] },
   tracks: { properties: ["openFile", "openDirectory", "multiSelections"], title: "Choose the tracks you played (or their folder)" },
   history: {
     properties: ["openFile"],
     title: "Choose your DJ history",
     filters: [{ name: "DJ history (rekordbox, Serato, Traktor, CUE)", extensions: ["xml", "txt", "csv", "nml", "cue"] }],
   },
+  colour: { properties: ["openFile"], title: "Choose the colour file", filters: [{ name: "Colour file (.cube)", extensions: ["cube"] }] },
 };
 
 module.exports = { PICK, originOf, sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };

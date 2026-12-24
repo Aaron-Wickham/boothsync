@@ -12,7 +12,7 @@ import { cam, project, rec, sync } from "../test/fixtures";
 vi.mock("../lib/engine", () => ({ useEngineEvents: () => {} }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn() } };
+  return { ...real, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
 });
 
 import { api, ApiError, exportFcpxml, getExportProgress, getLoudness, getMicDelay, patchCameraMic, renderResult, startRender } from "../api/client";
@@ -40,6 +40,7 @@ let state: ExportSettings;
 let exported: { path: string; at: string; fingerprint: string } | null;
 let blocked: ExportView["blocked_reason"];
 let chapters: Chapters | null;
+let mp4: ExportView["mp4"] = null;
 let colour: ColourView = { on: false, reference_id: "c1", cameras: [] };
 
 /** The engine's view of `s`: limits from the picture and the room camera's sound, lead and tail clamped to them. */
@@ -66,6 +67,7 @@ function viewOf(s: ExportSettings): ExportView {
     chapters,
     crowd: { at: M0 + 30, drop_name: "Drop 1" },
     colour,
+    mp4,
   };
 }
 
@@ -79,11 +81,12 @@ const fakePlayer = () => ({ prime: vi.fn(), start: vi.fn<AuditionPlayer["start"]
 let player: ReturnType<typeof fakePlayer>;
 const onPlay = vi.fn();
 const onHear = vi.fn();
+let shown = PROJECT;
 let previewing: "intro" | "outro" | null = null;
 
 function Harness() {
   const exp = useExport("p1");
-  return <ExportPanel project={PROJECT} exp={exp} onPlay={onPlay} playing={previewing} onHear={onHear} player={player} />;
+  return <ExportPanel project={shown} exp={exp} onPlay={onPlay} playing={previewing} onHear={onHear} player={player} />;
 }
 const tree = () => (
   <MemoryRouter>
@@ -123,6 +126,8 @@ beforeEach(() => {
   vi.mocked(getMicDelay).mockImplementation(async (_p, cam) => ({ camera_id: cam, delay_ms: null, distance_m: null, windows: [], reason: "The lights don't follow the music clearly enough to measure." }));
   player = fakePlayer();
   previewing = null;
+  shown = PROJECT;
+  a.waveform.mockResolvedValue({ peaks: [] } as never);
 });
 
 describe("Export panel: start and end", () => {
@@ -226,8 +231,47 @@ describe("Export panel: room sound", () => {
     player.start.mockRejectedValue(new Error("clip 404"));
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
-    expect(await within(panel()).findByText("Couldn't play this. Check that the camera's drive is connected, then try again.")).toBeInTheDocument();
+    expect(await within(panel()).findByText("Couldn't play this. Check that its drive is connected, then try again.")).toBeInTheDocument();
     expect(within(panel()).getByRole("button", { name: "Hear it" })).toBeInTheDocument();
+  });
+});
+
+describe("Export panel: a recorder in the room", () => {
+  const H5 = {
+    id: "h5", label: "H5 crowd", mic_distance_m: 0,
+    channels: [{ first: 0, count: 2, label: "Mics 1–2" }, { first: 2, count: 2, label: "Mics 3–4" }],
+    recordings: [rec("z1", { files: ["/s/z1.wav"], proxy_path: "/p/z1.flac", duration_s: 3000 })],
+  };
+  beforeEach(() => {
+    shown = { ...PROJECT, room_sounds: [H5] } as typeof PROJECT;
+    CAMS = [{ camera_id: "h5", label: "H5 crowd", has_sound: true, lead_max_s: 25, tail_max_s: 40, kind: "room" }, ...ALL_CAMS];
+    a.patchRoom.mockResolvedValue(H5 as never);
+  });
+  const tiles = () => within(within(panel()).getByRole("radiogroup", { name: "Room mic" }));
+
+  it("is the first tile after Auto, before the cameras, with no camera number", async () => {
+    await mount();
+    const names = tiles().getAllByRole("radio").map((r) => r.textContent ?? "");
+    expect(names[1]).toContain("H5 crowd");
+    expect(names[2]).toContain("GOPRO 1");
+    expect(tiles().getAllByRole("radio")[1].querySelector(".cam-chip")).toBeNull();
+    fireEvent.click(tiles().getAllByRole("radio")[1]);
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { room_camera_id: "h5" }));
+  });
+
+  it("chosen, it offers its mics and its distance, saved to the room sound", async () => {
+    await mount({ room_camera_id: "h5" });
+    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Channels of H5 crowd" })).getByRole("radio", { name: "Mics 3–4" }));
+    await waitFor(() => expect(a.patchRoom).toHaveBeenCalledWith("p1", "h5", { audio_pair: 2 }));
+    fireEvent.click(within(panel()).getByRole("radio", { name: "10 m" }));
+    await waitFor(() => expect(a.patchRoom).toHaveBeenCalledWith("p1", "h5", { mic_distance_m: 10 }));
+    expect(patchCameraMic).not.toHaveBeenCalled();
+    expect(getMicDelay).not.toHaveBeenCalled(); // it has no picture to measure from
+  });
+
+  it("a camera chosen instead has no channels to pick", async () => {
+    await mount({ room_camera_id: "c1" });
+    expect(within(panel()).queryByRole("radiogroup", { name: /Channels of/ })).toBeNull();
   });
 });
 
@@ -659,7 +703,7 @@ describe("Export panel: matched camera colour", () => {
     cameras: [
       { camera_id: "c1", status: "matched", line: "Cooler, a little brighter", lumetri: { temperature: -12, tint: 0, exposure: 0.15 } },
       { camera_id: "c2", status: "reference", line: "The reference: unchanged", lumetri: null },
-      { camera_id: "c3", status: "log", line: "Not matched: set its LUT in Premiere first", lumetri: null },
+      { camera_id: "c3", status: "too_little", line: "Not matched: too little to compare", lumetri: null },
     ],
   };
 
@@ -676,7 +720,7 @@ describe("Export panel: matched camera colour", () => {
     await waitFor(() => expect(a.patchColour).toHaveBeenCalledWith("p1", { on: true }));
     const list = await within(panel()).findByRole("list", { name: "Each camera" });
     expect(within(list).getByText("Cooler, a little brighter")).toBeInTheDocument();
-    expect(within(list).getByText("Not matched: set its LUT in Premiere first")).toBeInTheDocument();
+    expect(within(list).getByText("Not matched: too little to compare")).toBeInTheDocument();
     expect(within(within(panel()).getByRole("radiogroup", { name: "Reference camera" })).getByRole("radio", { name: "GOPRO 2" })).toHaveAttribute("aria-checked", "true");
   });
 
@@ -847,10 +891,10 @@ describe("Export panel: crowd shaping and loudness", () => {
     await waitFor(() => expect(within(panel()).queryByRole("radiogroup", { name: "How to remove the PA" })).toBeNull());
   });
 
-  it("Loudness is Off / YouTube −14 / Custom; Custom's value is presets, never a stepper", async () => {
+  it("Loudness is Off / YouTube / Custom; Custom's value is presets, never a stepper", async () => {
     await mount();
     const loud = within(panel()).getByRole("radiogroup", { name: "Loudness" });
-    expect(within(loud).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "YouTube −14", "Custom"]);
+    expect(within(loud).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "YouTube", "Custom"]);
     fireEvent.click(within(loud).getByRole("radio", { name: "Custom" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { loudness: "custom" }));
     const lufs = await within(panel()).findByRole("radiogroup", { name: "Loudness level" });
@@ -860,11 +904,11 @@ describe("Export panel: crowd shaping and loudness", () => {
     expect(within(panel()).queryByRole("spinbutton")).toBeNull();
   });
 
-  it("Measure the mix shows the measured loudness, the full figures in its tooltip", async () => {
+  it("Measure the mix says how loud it is in words, the figures in its tooltip", async () => {
     vi.mocked(getLoudness).mockResolvedValue({ target: -14, measured_lufs: -18.24, measured_true_peak_db: -0.8, trim_db: 4.2, lufs: -14, true_peak_db: -1, peak_limited: false });
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "Measure the mix" }));
-    const line = await within(panel()).findByText("Now −18.2");
+    const line = await within(panel()).findByText("Now quieter than YouTube");
     expect(line.closest("p")).toHaveAttribute("title", "Now −18.2 LUFS, loudest moment −0.8 dB.");
   });
 });
@@ -909,6 +953,7 @@ describe("Export panel: progress and the clipping fix", () => {
 describe("Export panel: extras and other outputs", () => {
   it("Sequence per song, Multicam sequence and Poster frames are switches; the MP4 picture is H.264 / HEVC", async () => {
     await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Extras" }));
     expect(within(panel()).getByRole("switch", { name: "Poster frames" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(within(panel()).getByRole("switch", { name: "Sequence per song" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { song_sequences: true }));
@@ -916,6 +961,23 @@ describe("Export panel: extras and other outputs", () => {
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { multicam_sequence: true }));
     fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP4 picture" })).getByRole("radio", { name: "HEVC" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_codec: "hevc" }));
+  });
+
+  it("the MP4's size and quality, what they come to, and the sound on its own", async () => {
+    mp4 = { width: 1920, height: 1080, project_height: 1080, seconds: 2640, bytes: 5.3e9, render_s: 940 };
+    vi.mocked(startRender).mockResolvedValue({ id: "s1", kind: "render", project_id: "p1", target: "audio", status: "queued", progress: 0, message: "", error: null } as Job);
+    await mount();
+    const size = within(panel()).getByRole("radiogroup", { name: "MP4 size" });
+    expect(within(size).getAllByRole("radio").map((r) => r.textContent)).toEqual(["1080p", "4K"]);
+    expect(within(size).getByRole("radio", { name: "1080p" })).toBeChecked();
+    expect(within(panel()).getByText("5.3 GB, 16 min to save")).toBeInTheDocument();
+    fireEvent.click(within(size).getByRole("radio", { name: "4K" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_size: "2160" }));
+    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP4 quality" })).getByRole("radio", { name: "Best" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_quality: "best" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save M4A" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { audio: "m4a" }));
+    mp4 = null;
   });
 
   it("after an export: the written files fold under Also saved, each with Show in Finder; the crowd line only with the crowd on", async () => {
@@ -1043,6 +1105,11 @@ describe("Export panel: Save as MP4", () => {
 });
 
 describe("Export panel: things to look at", () => {
+  it("says which Motion the editors' files can't have", async () => {
+    a.getExport.mockImplementation(async () => ({ ...viewOf(state), not_carried: [{ effect: "split" as const, name: "Colour split", count: 9 }] }));
+    await mount({});
+    expect(await within(panel()).findByText("Colour split shows only in the saved MP4.")).toBeInTheDocument();
+  });
   it("lists what the continuity check found; a row jumps the playhead there", async () => {
     const onJump = vi.fn();
     a.getExport.mockImplementation(async () => ({

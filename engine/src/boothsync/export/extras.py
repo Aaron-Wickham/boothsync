@@ -58,7 +58,13 @@ def slice_sequence(seq: ExportSequence, f0: int, f1: int, name: str) -> ExportSe
     markers = [m.model_copy(update={"frame": m.frame - f0}) for m in seq.markers if f0 <= m.frame < f1 and m.kind != "colour"]
     colour = [m.model_copy(update={"frame": 0}) for m in seq.markers if m.kind == "colour"]
     transitions = [tr.model_copy(update={"frame": tr.frame - f0}) for tr in seq.transitions if f0 < tr.frame < f1]
-    return seq.model_copy(update={"name": name, "duration": f1 - f0, "video": video, "audio": audio,
+    lights = []
+    for x in seq.lights:
+        a, b = max(x.frame, f0), min(x.frame + x.frames, f1)
+        if b > a:  # one cut into starts at what is left of it
+            left = x.frames - (a - x.frame)
+            lights.append(x.model_copy(update={"frame": a - f0, "frames": left, "amount": x.amount * left / x.frames}))
+    return seq.model_copy(update={"name": name, "lights": lights, "duration": f1 - f0, "video": video, "audio": audio,
                                   "media": [m for m in seq.media if m.id in used], "markers": colour + markers,
                                   "transitions": transitions})
 
@@ -99,7 +105,7 @@ def stacked_sequence(project: Project, full: ExportSequence, a, start: float, fp
                 fit = max(full.width / m.width, full.height / m.height) * 100.0
                 items.append(video_item(p, media.recording(rec, p.file), fit, None))
         if items:
-            if colour:
+            if colour is not None:
                 apply_colour(project, items, colour)
             tracks.append(items)
     shown = [c.label for c in project.cameras if any(r.id in spans and r.media for r in c.recordings)]
@@ -110,4 +116,4 @@ def stacked_sequence(project: Project, full: ExportSequence, a, start: float, fp
     base = full.name.rsplit(" · ", 1)[0]
     return full.model_copy(update={"name": f"{base} · all cameras", "video": tracks,
                                    "audio": [full.audio[0]] if full.audio else [], "media": media.all(),
-                                   "markers": markers, "transitions": []})
+                                   "markers": markers, "transitions": [], "lights": []})

@@ -33,6 +33,10 @@
 /* a camera's number stands before its name in a row */
 .edit-panel .ui-row.aligned > .cam-chip { flex: none; }
 .edit-panel .ui-row.aligned > .cam-chip + .ui-row-label { width: calc(var(--label-w) - var(--sp-4)); margin-inline: calc(-1 * var(--sp-1)); }
+/* the first line of a step's panel: where things stand, its quiet links under it; what it leads to sits close */
+.step-note { display: flex; flex-direction: column; gap: var(--sp-1); }
+.step-note-links { display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); flex-wrap: wrap; font: var(--type-label); }
+.edit-panel > .panel-body > .step-note + .watch-drop { margin-top: calc(-1 * var(--sp-2)); }
 /* back to the list or panel this one stands in for */
 .edit-panel > .panel-body > .panel-back { align-self: flex-start; margin-bottom: calc(-1 * var(--sp-2)); }
 /* "Exported", "All 8 checked": the check, then the words */
@@ -105,8 +109,9 @@
 .export-foot-info { max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; }
 
 /* ---- Drops: one row pattern for a drop and for a suggestion ---- */
+.drops-meter { display: flex; flex-direction: column; gap: var(--sp-2); }
 .drops-progress { height: 4px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
-.drops-progress > span { display: block; height: 100%; background: var(--text); transition: width var(--t-slow); }
+.drops-progress > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--text); transition: width var(--t-slow); }
 .drops-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .drop-card { border-radius: var(--r-md); background: var(--surface-2); }
 .drop-card.on { background: var(--surface-3); }
@@ -123,18 +128,10 @@
 .drop-card-acts .btn:not(.primary):not(.ghost) { background: var(--surface-2); }
 
 /* ---- Clips ---- */
-.clip-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
-.clip-row { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.clip-row > .ui-tile-box { flex: 1; }
-.clip-row .clip-main { height: 100%; }
-.clip-thumb { display: block; width: 100%; height: 100%; background: color-mix(in oklab, var(--thumb-cam, var(--text-muted)) 28%, var(--surface-2)); }
-.clip-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.clip-part { display: block; overflow-wrap: anywhere; }
-.clip-state { display: flex; align-items: center; gap: var(--sp-2); }
-/* a tile's menu shows while the tile is pointed at or holds focus, and while it is open */
-.clip-row .ui-tile-tools { opacity: 0; transition: opacity var(--t-fast); }
-.clip-row:hover .ui-tile-tools, .clip-row:focus-within .ui-tile-tools { opacity: 1; }
-@media (hover: none) { .clip-row .ui-tile-tools { opacity: 1; } }
 .clip-ladders { display: flex; flex-direction: column; gap: var(--sp-2); }
 .clip-ladders .disclosure > :not(.disclosure-btn) { padding-block: var(--sp-4); }
 .cam-full-set .hint { margin: 0; }
+
+/* a Notice in a narrow panel: its button goes under the words instead of squeezing them */
+.panel-body .notice { flex-wrap: wrap; }
+.panel-body .notice > .grow { flex: 1 1 140px; }

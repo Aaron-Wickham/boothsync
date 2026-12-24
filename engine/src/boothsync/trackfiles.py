@@ -388,6 +388,48 @@ def drops_in_set(s: Profile, t: Profile, detail: dict) -> list[float]:
     return out
 
 
+def phrases_of(path: Path, s: Profile, t: Profile, detail: dict):
+    """rekordbox's phrases of this file at their set times (boothsync.project.models.TrackPhrases; its mood
+    None when rekordbox has none). Reads the user's rekordbox files, so only while they have turned it on."""
+    from boothsync import rekordbox
+    from boothsync.media.probe import probe_file
+    from boothsync.project.models import TrackPhrases
+
+    try:
+        got = rekordbox.phrases_for(path, probe_file(path).duration_s)
+    except Exception:  # someone else's file format: a surprise in it never stops a track from being found
+        log.warning("rekordbox phrases not read", exc_info=True)
+        got = None
+    if got is None:
+        return TrackPhrases()
+    return TrackPhrases(mood=got.mood, phrases=rekordbox.phrases_in_set(got, t.beats, s.beats, detail["offset"]))
+
+
+def add_rekordbox(tracks: list, master: Path, beat_times: np.ndarray, progress=None) -> None:
+    """Fill `rekordbox` in place on tracks found by their own file before the user turned rekordbox on.
+    The file is matched again only when rekordbox knows its name; a track that no longer lands where it
+    was found gets none."""
+    from boothsync import rekordbox
+    from boothsync.project.models import TrackPhrases
+
+    say = progress or (lambda f, msg: None)
+    sp = None
+    todo = [t for t in tracks if t.found_by == "file" and t.file and t.rekordbox is None and Path(t.file).is_file()]
+    for k, t in enumerate(todo):
+        say(0.05 + 0.95 * k / len(todo), "Reading rekordbox")
+        if not rekordbox.knows(Path(t.file)):
+            t.rekordbox = TrackPhrases()
+            continue
+        sp = sp or master_profile(master, beat_times)
+        try:
+            tp = track_profile(Path(t.file), sp.bpm, sp.span)
+            d = match_detail(sp, tp)
+        except ValueError:
+            d = None
+        same = d is not None and t.found_t is not None and abs(d["start"] - t.found_t) <= 1.0
+        t.rekordbox = phrases_of(Path(t.file), sp, tp, d) if same else TrackPhrases()
+
+
 # ------------------------------------------------------------------ pairing files with the tracklist
 
 _DROP_WORDS = {"original", "mix", "extended", "radio", "edit", "feat", "ft", "featuring", "the", "and", "x", "vs", "mp3", "wav"}
@@ -434,6 +476,7 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
     plays: another copy of it). One track given twice (an MP3 and a WAV of it: the same artist and
     title) is looked for once. With no list yet, the tracks are the files found, in the order they
     play. Raises ValueError with what to do when no audio file is given, or none of them plays."""
+    from boothsync.music_settings import load_settings
     from boothsync.project.models import Track, Tracklist
 
     master_real = Path(master).resolve()
@@ -470,6 +513,7 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
             tracks.append(Track(artist=meta[fi][0], title=meta[fi][1]))
             pairs[fi] = len(tracks) - 1
     found: list = []
+    use_rekordbox = load_settings().rekordbox_phrases
     for k, (fi, ti) in enumerate(sorted(pairs.items())):
         f = files[fi]
         say(0.1 + 0.85 * k / len(pairs), f"Finding {meta[fi][1]}")
@@ -486,11 +530,12 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
             t.found_margin = round(d["score"] - d["other"], 3)
             t.heard_spans = [(round(x, 2), round(y, 2)) for x, y in d["spans"]] or [t.heard]
             t.drops = drops_in_set(sp, tp, d)
+            t.rekordbox = phrases_of(f, sp, tp, d) if use_rekordbox else None
             found.append((t, f, tp, d, sp))
         elif t.found_by == "file":
             t.found_t = t.found_end = t.found_score = t.found_by = None
             t.heard, t.drops, t.sung, t.vocals_checked = None, [], [], False
-            t.found_margin, t.heard_spans = None, []
+            t.found_margin, t.heard_spans, t.rekordbox = None, [], None
     for i, placeholder in filled.items():
         if tracks[i].found_by != "file":
             tracks[i] = placeholder

@@ -1,5 +1,6 @@
 import { desktop } from "../lib/desktop";
 import type {
+  AddedSounds,
   AnalysisView,
   FolderPlan,
   OverrideOp,
@@ -14,6 +15,8 @@ import type {
   FramingPatch,
   FramingState,
   Job,
+  MotionCatalogue,
+  MotionPreset,
   PeopleSamples,
   ExportSettings,
   ExportView,
@@ -34,6 +37,7 @@ import type {
   ProjectSummary,
   ShotOp,
   Recording,
+  RoomSound,
   SyncResult,
   EnvelopeResult,
   WaveformResult, SoundCloudStatus, Tracklist, EffectSetting as EffectSettingT } from "./types";
@@ -247,13 +251,20 @@ const LONG: SendOptions = { timeout: "long" };
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 const seg = encodeURIComponent;
 
-/** The five calls of an edit, bound to the set's edit or a clip's (`api.clipEdit`). */
+/** The calls of an edit, bound to the set's edit or a clip's (`api.clipEdit`). */
 export interface EditCalls {
   getEdit: () => Promise<EditView>;
   generateEdit: (body?: GenerateBody) => Promise<EditView>;
   patchEditSettings: (patch: EditSettingsPatch) => Promise<EditView>;
   patchShots: (ops: ShotOp[]) => Promise<EditView>;
   patchEffects: (patch: EffectSettingsPatch) => Promise<EditView>;
+  applyMotionPreset: (body: MotionPresetBody) => Promise<EditView>;
+}
+
+/** Motion of the whole set (or clip) becomes this preset's; `clear_overrides`: songs, section types and sections lose their own. */
+export interface MotionPresetBody {
+  preset_id: string;
+  clear_overrides?: boolean;
 }
 
 export const api = {
@@ -287,6 +298,14 @@ export const api = {
   addCamera: (id: string, label?: string) => request<Camera>("POST", `${base(id)}/cameras`, label ? { label } : {}),
   patchCamera: (id: string, camId: string, patch: CameraPatch) =>
     request<Camera>("PATCH", `${base(id)}/cameras/${seg(camId)}`, patch),
+  /** Sound files: the music when there is none yet, else room sounds (parts of one recording become one). */
+  addSounds: (id: string, paths: string[], roomId?: string) =>
+    request<AddedSounds>("POST", `${base(id)}/sounds`, roomId ? { paths, room_id: roomId } : { paths }, LONG),
+  /** `what`: a room sound's id, or "music". */
+  setSoundKind: (id: string, what: string, kind: "music" | "room") => request<Project>("PUT", `${base(id)}/sound-kind`, { id: what, kind }, LONG),
+  patchRoom: (id: string, roomId: string, patch: { label?: string; audio_pair?: number; mic_distance_m?: number }) =>
+    request<RoomSound>("PATCH", `${base(id)}/rooms/${seg(roomId)}`, patch),
+  deleteRoom: (id: string, roomId: string) => request<{ ok: true }>("DELETE", `${base(id)}/rooms/${seg(roomId)}`),
   deleteCamera: (id: string, camId: string) => request<{ ok: true }>("DELETE", `${base(id)}/cameras/${seg(camId)}`),
   importFiles: (id: string, camId: string, paths: string[]) =>
     request<Job>("POST", `${base(id)}/cameras/${seg(camId)}/files`, { paths }, LONG),
@@ -361,6 +380,14 @@ export const api = {
   patchShots: (id: string, ops: ShotOp[]) => request<EditView>("PATCH", `${base(id)}/edit/shots`, { ops }),
   /** Save effect settings (any kinds; `parts` replaces the list) and re-place the edit's effects; the cut is untouched. 400 invalid_body. */
   patchEffects: (id: string, patch: EffectSettingsPatch) => request<EditView>("PATCH", `${base(id)}/edit/effects`, patch),
+  /** 404 unknown_preset. */
+  applyMotionPreset: (id: string, body: MotionPresetBody) => request<EditView>("POST", `${base(id)}/edit/effects/preset`, body),
+  /** Motion's numbers (what the panel's controls are built from) and every preset, the app's own first. 404 on older engines. */
+  getMotion: () => request<MotionCatalogue>("GET", "/api/motion"),
+  /** Save the user's own preset; one of theirs by that name is replaced. 400 invalid_name. */
+  saveMotionPreset: (name: string, setting: EffectSettingT) => request<MotionPreset>("POST", "/api/motion/presets", { name, setting }),
+  /** Delete one of the user's own. 404 unknown_preset. */
+  deleteMotionPreset: (presetId: string) => request<{ ok: true }>("DELETE", `/api/motion/presets/${seg(presetId)}`),
   /**
    * A clip's own edit: the same calls and answers as the set's (plus `clip` in the view). Generate takes
    * `copy`; shot ops add set_span and set_framing. 404 unknown_clip; 409 edit_stale when the clip's
@@ -374,6 +401,7 @@ export const api = {
       patchEditSettings: (patch: EditSettingsPatch) => request<EditView>("PATCH", `${url}/settings`, patch, LONG),
       patchShots: (ops: ShotOp[]) => request<EditView>("PATCH", `${url}/shots`, { ops }),
       patchEffects: (patch: EffectSettingsPatch) => request<EditView>("PATCH", `${url}/effects`, patch),
+      applyMotionPreset: (body: MotionPresetBody) => request<EditView>("POST", `${url}/effects/preset`, body),
     };
   },
   /** Save this project's Energy and effect settings as what new projects start from. */
@@ -389,7 +417,7 @@ export const api = {
   /** The Premiere export: its settings, what they come to, and whether it can run. */
   getExport: (id: string) => request<ExportView>("GET", `${base(id)}/export`),
   /** Matched camera colour: switch it, or choose the reference camera. Answers the export view. */
-  patchColour: (id: string, patch: { on?: boolean; reference_id?: string | null }) => request<ExportView>("PATCH", `${base(id)}/export/colour`, patch, LONG),
+  patchColour: (id: string, patch: { on?: boolean; reference_id?: string | null; strength?: number }) => request<ExportView>("PATCH", `${base(id)}/export/colour`, patch, LONG),
   /** Partial settings. 400 invalid_body / no_sound. Answers with the new view. */
   patchExport: (id: string, patch: Partial<ExportSettings>) => request<ExportView>("PATCH", `${base(id)}/export/settings`, patch),
   /** Write the Premiere project. 409 no_edit / edit_stale / no_analysis / master_offline / music_too_short. */
@@ -537,8 +565,8 @@ export const getLoudness = (id: string) => request<LoudnessInfo>("GET", `${base(
 export const exportFcpxml = (id: string, ids?: string[] | "all") =>
   request<FcpxmlResult>("POST", `${base(id)}/export/fcpxml`, ids === undefined ? {} : { ids }, LONG);
 
-/** Start an MP4 render (a job, kind "render"): one clip, or the full set. */
-export const startRender = (id: string, what: { clip_id: string } | { full_set: true }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
+/** Start a render (a job, kind "render"): one clip or the full set as MP4, or the full set's sound. */
+export const startRender = (id: string, what: { clip_id: string } | { full_set: true } | { audio: "wav" | "m4a" }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
 
 /** The finished render's file; 404 not_ready before it is done. */
 export const renderResult = (id: string, jobId: string) => request<RenderResult>("GET", `${base(id)}/export/render/${seg(jobId)}`);
@@ -564,3 +592,18 @@ export const music = {
   lookup: (id: string) => request<Job>("POST", `${base(id)}/music/lookup`),
   lookupState: (id: string) => request<{ available: { ready: boolean; key_set: boolean; fpcalc: boolean; detail: string | null }; results: unknown[] | null }>("GET", `${base(id)}/music/lookup`),
 };
+
+// ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
+import type { ColorProfile as Profile, ColourLook, ColourSettings, LogProfileId } from "./types";
+
+export const colourApi = {
+  get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
+  /** How a camera was filmed; null = Auto. Its previews are made again when its colour changed. */
+  setCamera: (id: string, camId: string, profile: Profile | null) =>
+    request<ColourSettings>("PUT", `${base(id)}/colour/cameras/${seg(camId)}`, { profile }, LONG),
+  setLook: (id: string, patch: Partial<ColourLook>) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, patch, LONG),
+  /** The maker's own colour file for a log curve, for every project; null = BoothSync's own. */
+  setFile: (id: string, profile: LogProfileId, path: string | null) => request<ColourSettings>("POST", `${base(id)}/colour/file`, { profile, path }, LONG),
+};
+/** One moment of the set in normal, matched colour, for the look tiles (`v` changes when the picture does). */
+export const lookFrameUrl = (id: string, v: string) => `${base(id)}/colour/frame?${new URLSearchParams({ v })}`;

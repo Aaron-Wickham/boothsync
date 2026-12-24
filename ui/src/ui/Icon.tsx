@@ -3,6 +3,8 @@
  * bar and on picture-less tiles. A symbol is always one of these, never a typed character. Icons are decoration next to a label; an icon-only button carries its own aria-label.
  */
 import {
+  ArrowLeft,
+  ArrowRight,
   AudioWaveform,
   Bookmark,
   Camera,
@@ -10,8 +12,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   ChevronsUpDown,
+  ChevronUp,
   CircleHelp,
   Clapperboard,
   Copy,
@@ -35,6 +37,9 @@ import {
   LockOpen,
   Maximize2,
   Merge,
+  Mic,
+  MoveHorizontal,
+  MoveVertical,
   Music,
   PanelRightOpen,
   Pause,
@@ -43,9 +48,10 @@ import {
   Plus,
   Redo2,
   RefreshCw,
+  Repeat,
   RotateCcw,
-  Scissors,
   ScanFace,
+  Scissors,
   Settings2,
   Shuffle,
   SlidersHorizontal,
@@ -56,7 +62,7 @@ import {
   Tag,
   Trash2,
   TriangleAlert,
-  Repeat,
+  type LucideIcon,
   Undo2,
   Upload,
   UserRound,
@@ -65,7 +71,6 @@ import {
   X,
   Zap,
   ZoomIn,
-  type LucideIcon,
 } from "lucide-react";
 
 const ICONS = {
@@ -80,6 +85,7 @@ const ICONS = {
   // the timeline's lanes
   songMap: Layers,
   music: Music,
+  roomSound: Mic,
   camera: Video,
   // actions
   play: Play,
@@ -100,6 +106,10 @@ const ICONS = {
   close: X,
   copy: Copy,
   fit: Maximize2,
+  fitWidth: MoveHorizontal,
+  fitHeight: MoveVertical,
+  arrowLeft: ArrowLeft,
+  arrowRight: ArrowRight,
   laneHeight: ChevronsUpDown,
   layout: LayoutPanelLeft,
   more: Ellipsis,

@@ -141,7 +141,7 @@ describe("Booth tokens", () => {
 
   test("the timeline's rows are one height on every step: nothing sizes a row by step", () => {
     expect(appCss).not.toMatch(/data-size/);
-    for (const [name, px] of Object.entries({ "--ruler-h": 24, "--song-row-h": 28, "--part-row-h": 24, "--master-lane-h": 56, "--edit-lane-h": 32, "--motion-lane-h": 24, "--lane-h": 28, "--lane-head-w": 148 }))
+    for (const [name, px] of Object.entries({ "--ruler-h": 24, "--song-row-h": 28, "--part-row-h": 24, "--master-lane-h": 56, "--edit-lane-h": 32, "--motion-lane-h": 24, "--lane-h": 28, "--row-folded-h": 20, "--lane-head-w": 160 }))
       expect(raw[name], name).toBe(`${px}px`);
   });
 
@@ -177,7 +177,7 @@ describe("Booth tokens", () => {
     const flat = (appCss + uiCss).replace(/\/\*[\s\S]*?\*\//g, "");
     const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? "";
     expect(rule(".icon-btn")).toMatch(/height:\s*var\(--icon-hit\)/);
-    for (const sel of [".divider:focus-visible", ".ws-divider:focus-visible", ".cut-edge:focus-visible"]) expect(rule(sel), sel).toMatch(/outline:\s*2px solid var\(--accent\)/);
+    for (const sel of [".ws-divider:focus-visible", ".cut-edge:focus-visible"]) expect(rule(sel), sel).toMatch(/outline:\s*2px solid var\(--accent\)/);
   });
 
   test("no network URLs", () => {
@@ -222,6 +222,6 @@ describe("clip names on the tiles", () => {
     expect(body).toContain("-webkit-line-clamp: 2");
     expect(body).toContain("text-overflow: clip");
     // the tile's name carries the clamp class the rule needs
-    expect(read("../components/ClipList.tsx")).toContain('className="clip-name clamp"');
+    expect(read("../components/clips/ClipCard.tsx")).toContain('className="clip-name clamp"');
   });
 });

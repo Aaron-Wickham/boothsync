@@ -1,0 +1,352 @@
+"""Room sound through the API: adding it, music or room sound, and every export with it."""
+from __future__ import annotations
+
+import io
+import wave
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from urllib.parse import unquote
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from conftest import make_wav, noise_bursts
+from boothsync import room as room_mod
+from boothsync.api import export as export_api
+from boothsync.export.mixdown import mix_blocks
+from boothsync.project.models import Recording, SyncResult
+
+from test_api import all_recs, client, media, new_camera, new_project, project, wait_for, wait_idle  # noqa: F401
+from test_api_analysis import fake, wait_status, with_master  # noqa: F401
+from test_api_edit import gen
+from test_api_export import clock, url  # noqa: F401
+from test_export_full_set import _media
+
+SR = 48000
+
+
+def write(path: Path, x: np.ndarray, subtype="FLOAT") -> Path:
+    sf.write(str(path), x.astype(np.float32), SR, subtype=subtype)
+    return path
+
+
+def add(client, pid, *paths, **body):
+    return client.post(f"/api/projects/{pid}/sounds", json={"paths": [str(p) for p in paths], **body})
+
+
+def rooms(client, pid) -> list[dict]:
+    return project(client, pid).get("room_sounds", [])
+
+
+@pytest.fixture
+def zoom(tmp_path):
+    """A recorder's file of `media`'s music from 1 s in: 32-bit float, four channels, very quiet, the
+    room on mics 3 and 4."""
+    x = np.zeros((9 * SR, 4))
+    x[:, 2] = x[:, 3] = noise_bursts(12, SR, seed=3)[SR: 10 * SR] * 0.001
+    return write(tmp_path / "ZOOM0001.WAV", x)
+
+
+# -- adding
+
+
+def test_the_first_sound_is_the_music_and_the_next_is_the_room(client, media, zoom):
+    pid = new_project(client)
+    r = add(client, pid, media[0])
+    assert r.status_code == 200, r.text
+    assert r.json()["music"] is True and r.json()["rooms"] == []
+    assert project(client, pid)["master_audio"]["path"] == str(media[0])
+    r = add(client, pid, zoom).json()
+    assert r["music"] is False
+    (room,) = rooms(client, pid)
+    assert r["rooms"] == [room["id"]] and room["label"] == "ZOOM0001"
+    assert [c["label"] for c in room["channels"]] == ["Mics 1\u20132", "Mics 3\u20134"]
+    assert project(client, pid)["cameras"] == []  # never a camera
+    # the other pair: its sound is prepared and synced again
+    wait_idle(client, pid)
+    r = client.patch(f"/api/projects/{pid}/rooms/{room['id']}", json={"audio_pair": 2, "label": " Balcony  mic "})
+    assert r.status_code == 200 and r.json()["label"] == "Balcony mic"
+    wait_idle(client, pid)
+    p = project(client, pid)
+    rec = p["room_sounds"][0]["recordings"][0]
+    assert rec["audio_gain_db"] > 40 and rec["audio_pair"] == 2
+    assert p["sync"][rec["id"]]["offset_s"] == pytest.approx(1.0, abs=0.01)
+    got = client.get(f"/api/projects/{pid}/proxies/{rec['id']}", headers={"Range": "bytes=0-3"})
+    assert got.status_code == 206 and got.content == b"fLaC" and got.headers["content-type"] == "audio/flac"
+    pts = client.get(f"/api/projects/{pid}/waveform", params={"source": rec["id"], "start": 0, "end": 5, "points": 50})
+    assert pts.status_code == 200, pts.text
+    assert client.patch(f"/api/projects/{pid}/rooms/{room['id']}", json={"audio_pair": 1}).status_code == 400
+
+
+def test_adding_refuses_what_is_not_sound_and_what_is_there(client, media, zoom, tmp_path):
+    pid = with_master(client, media[0])
+    (tmp_path / "bad.wav").write_bytes(b"no")
+    assert add(client, pid, tmp_path / "bad.wav").json()["error"] == "no_audio"
+    assert add(client, pid, media[1]).json()["error"] == "no_audio"  # a video is a camera's
+    assert add(client, pid, media[0]).json()["error"] == "already_added"
+    assert add(client, pid, zoom).status_code == 200
+    assert add(client, pid, zoom).json()["error"] == "already_added"
+    assert add(client, pid, tmp_path / "gone.wav").status_code == 400
+    assert add(client, pid, zoom, room_id="nope").status_code == 404
+    assert len(rooms(client, pid)) == 1
+
+
+def test_split_parts_are_one_row_and_several_recorders_are_several(client, media, tmp_path, monkeypatch):
+    pid = with_master(client, media[0])
+    x = noise_bursts(6, SR, seed=5)
+    a, b = write(tmp_path / "R_1.wav", x[: 4 * SR]), write(tmp_path / "R_2.wav", x[4 * SR:])
+    monkeypatch.setattr(room_mod, "SPLIT_SIZES", (a.stat().st_size,))
+    other = write(tmp_path / "Other.wav", x[: 2 * SR])
+    add(client, pid, b, other, a)
+    got = {r["label"]: [Path(f).name for rec in r["recordings"] for f in rec["files"]] for r in rooms(client, pid)}
+    assert got == {"Other": ["Other.wav"], "R_1": ["R_1.wav", "R_2.wav"]}
+    joined = next(r for r in rooms(client, pid) if r["label"] == "R_1")
+    r = client.put(f"/api/projects/{pid}/sound-kind", json={"id": joined["id"], "kind": "music"})
+    assert r.status_code == 409 and r.json()["error"] == "joined_parts"
+
+
+def test_a_file_can_be_the_music_or_the_room(client, media, zoom):
+    pid = new_project(client)
+    add(client, pid, zoom)  # the recorder's file first by mistake: it is the music
+    add(client, pid, media[0])
+    wait_idle(client, pid)
+    (room,) = rooms(client, pid)
+    r = client.put(f"/api/projects/{pid}/sound-kind", json={"id": room["id"], "kind": "music"})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["master_audio"]["path"] == str(media[0])
+    assert [x["label"] for x in p["room_sounds"]] == ["ZOOM0001"]
+    # and back, from the music's side: the two trade places
+    p = client.put(f"/api/projects/{pid}/sound-kind", json={"id": "music", "kind": "room"}).json()
+    assert p["master_audio"]["path"] == str(zoom) and [x["label"] for x in p["room_sounds"]] == ["master"]
+    wait_idle(client, pid)
+
+
+def test_the_only_sound_can_be_the_room_and_the_music_comes_later(client, media, zoom):
+    pid = new_project(client)
+    add(client, pid, zoom)
+    p = client.put(f"/api/projects/{pid}/sound-kind", json={"id": "music", "kind": "room"}).json()
+    assert p["master_audio"] is None and len(p["room_sounds"]) == 1
+    assert add(client, pid, media[0]).json()["music"] is True
+    rec = p["room_sounds"][0]["recordings"][0]["id"]
+    wait_for(lambda: project(client, pid)["sync"].get(rec, {}).get("status") not in (None, "pending"), "synced")
+    wait_idle(client, pid)
+
+
+def test_removing_a_room_sound_clears_what_named_it(client, media, zoom):
+    pid = with_master(client, media[0])
+    rid = add(client, pid, zoom).json()["rooms"][0]
+    client.patch(f"/api/projects/{pid}/rooms/{rid}", json={"audio_pair": 2})
+    wait_idle(client, pid)
+    assert client.patch(url(pid, "/settings"), json={"room_camera_id": rid}).json().get("room_camera_id") == rid
+    assert client.patch(f"/api/projects/{pid}/clips/crowd", json={"camera_id": rid}).status_code == 200
+    assert client.delete(f"/api/projects/{pid}/rooms/{rid}").json() == {"ok": True}
+    p = client.app.state.services.load(pid)
+    assert p.room_sounds == [] and p.export_settings.room_camera_id is None and p.clip_crowd.camera_id is None
+    assert zoom.is_file()
+    assert client.delete(f"/api/projects/{pid}/rooms/{rid}").status_code == 404
+
+
+def test_a_recording_whose_drive_is_away_says_so(client, media, zoom):
+    pid = with_master(client, media[0])
+    add(client, pid, zoom)
+    wait_idle(client, pid)
+    zoom.rename(zoom.with_name("moved.WAV"))
+    assert rooms(client, pid)[0]["recordings"][0]["offline"] is True
+
+
+# -- exports
+
+LEN_S = 270.0
+OFFSET, PPM = -10.0, 200.0
+
+
+@pytest.fixture
+def live(client, media, fake, tmp_path):
+    """An analysed project (music 0-240 s) with a camera and a four-channel float recorder: noise, on mics
+    3 and 4, from master -10 s, its clock 200 ppm slow. (project id, the room's id, its file, its samples)"""
+    pid = with_master(client, media[0], name="Gig")
+    wait_status(client, pid, "ready")
+    cam = new_camera(client, pid, label="GOPRO 1")
+    rng = np.random.default_rng(7)
+    heard = (rng.standard_normal(int(LEN_S * SR)) * 0.02).astype(np.float32)
+    x = np.zeros((len(heard), 4), dtype=np.float32)
+    x[:, 2], x[:, 3] = heard, heard
+    wav = write(tmp_path / "zoom.wav", x)
+    cam_wav = make_wav(tmp_path, "cam.wav", (rng.standard_normal(int(LEN_S * SR)) * 0.2).astype(np.float32))
+    rid = add(client, pid, wav).json()["rooms"][0]
+    client.patch(f"/api/projects/{pid}/rooms/{rid}", json={"audio_pair": 2})
+    wait_idle(client, pid)
+
+    def apply(p):
+        c = next(c for c in p.cameras if c.id == cam)
+        m = _media("cam.wav", LEN_S).model_copy(update={"path": str(cam_wav)})
+        c.recordings.append(Recording(id="r-cam", files=[str(cam_wav)], media=[m], duration_s=LEN_S))
+        p.sync["r-cam"] = SyncResult(offset_s=OFFSET, drift_ppm=0.0, confidence=0.9, status="ok")
+        rec = p.room_sounds[0].recordings[0]
+        p.sync[rec.id] = SyncResult(offset_s=OFFSET, drift_ppm=PPM, confidence=0.9, status="ok")
+        p.master_audio = p.master_audio.model_copy(update={"duration_s": 245.0})
+
+    client.app.state.services.mutate(pid, apply)
+    gen(client, pid)
+    export_api._GAINS.clear()
+    return pid, rid, wav, heard
+
+
+def test_the_recorder_comes_first_and_is_the_automatic_choice(client, live):
+    pid, rid, *_ = live
+    v = client.get(url(pid)).json()
+    assert [(c["kind"], c["has_sound"]) for c in v["cameras"]] == [("room", True), ("camera", True)]
+    assert v["room_camera_id"] == rid and [m["camera_id"] for m in v["room_mics"] if m["auto"]] == [rid]
+    cam = v["cameras"][1]["camera_id"]
+    assert client.patch(url(pid, "/settings"), json={"room_camera_id": cam}).json()["room_camera_id"] == cam
+
+
+def tracks(xml: str) -> list[list[ET.Element]]:
+    root = ET.fromstring(xml)
+    return [t.findall("clipitem") for t in root.iterfind("sequence/media/audio/track")]
+
+
+def lag_ms(got: np.ndarray, want: np.ndarray, reach: int = 4800) -> tuple[float, float]:
+    """How late `got` is against `want` (ms), and how alike they are there."""
+    reach, n = min(reach, len(got) // 2), len(got) + len(want)
+    c = np.fft.irfft(np.fft.rfft(got, n) * np.conj(np.fft.rfft(want, n)), n)
+    c = np.concatenate([c[-reach:], c[: reach + 1]])
+    k = int(np.argmax(c))
+    return (k - reach) / SR * 1000, float(c[k] / (np.linalg.norm(got) * np.linalg.norm(want) + 1e-12))
+
+
+def expected(heard: np.ndarray, t0: float, seconds: float) -> np.ndarray:
+    """What the recorder heard over master [t0, t0 + seconds], by its offset and drift."""
+    t = t0 + np.arange(int(seconds * SR)) / SR
+    return np.interp((t - OFFSET) / (1 + PPM * 1e-6) * SR, np.arange(len(heard)), heard)
+
+
+def test_the_xml_plays_the_recorders_own_file_in_time(client, live, clock):
+    pid, rid, wav, heard = live
+    client.patch(url(pid, "/settings"), json={"crowd_level": "high", "crowd_remove_pa": False, "crowd_ride": False})
+    body = client.post(url(pid, "/premiere")).json()
+    xml = Path(body["path"]).read_text("utf-8")
+    assert f"file://localhost{wav}" in {unquote(u.text) for u in ET.fromstring(xml).iter("pathurl")}
+    assert any("recorded very quietly" in w for w in body["warnings"])  # +12 dB is an editor's most
+    assert "/crowd/" not in xml  # nothing rendered: the file itself
+    left, right = tracks(xml)[-2:]
+    assert {i.findtext("sourcetrack/trackindex") for i in left} == {"3"}
+    assert {i.findtext("sourcetrack/trackindex") for i in right} == {"4"}
+    # followed in time: at every frame the file's frame is at most half a frame from where it belongs
+    fps = body["sequence"]["fps"]
+    lead = client.get(url(pid)).json()["effective"]["lead_s"]
+    at = 0
+    for i in left:
+        a, b, src = (int(i.findtext(k)) for k in ("start", "end", "in"))
+        assert a == at  # no gap
+        at = b
+        for f in (a, b - 1):
+            t = f / fps - lead
+            assert abs((t - OFFSET) / (1 + PPM * 1e-6) * fps - (src + f - a)) <= 0.55
+    assert len(left) > 1
+    assert at == round(body["sequence"]["duration_s"] * fps)
+    # Final Cut and Resolve: the same pair of the same file
+    fcp = client.post(url(pid, "/fcpxml"), json={}).json()
+    root = ET.fromstring(Path(fcp["path"]).read_text("utf-8"))
+    src = {e.get("srcCh") for e in root.iter("audio-channel-source")}
+    assert src == {"3, 4"}
+
+
+def test_with_the_music_taken_out_the_untouched_file_waits_switched_off(client, live, clock):
+    pid, rid, wav, _ = live
+    client.patch(url(pid, "/settings"), json={"crowd_level": "medium", "crowd_remove_pa": True})
+    body = client.post(url(pid, "/premiere")).json()
+    ts = tracks(Path(body["path"]).read_text("utf-8"))
+    names = [{i.findtext("name") for i in t} for t in ts]
+    assert names[-1] == {"zoom.wav"} and "zoom.wav" not in names[2]
+    assert {i.findtext("enabled") for i in ts[-1]} == {"FALSE"} and {i.findtext("enabled") for i in ts[2]} == {None}
+    fcp = client.post(url(pid, "/fcpxml"), json={}).json()
+    root = ET.fromstring(Path(fcp["path"]).read_text("utf-8"))
+    assert {c.get("lane") for c in root.iter("asset-clip") if c.get("enabled") == "0"} == {"-3"}
+
+
+@pytest.mark.parametrize("to_file,within_ms", [(False, 0.1), (True, 20.1)])
+def test_the_mix_has_the_room_where_the_recorder_heard_it(client, live, to_file, within_ms):
+    """The mix of the MP4 (to the sample) and of the XML (to half a frame), against what the recorder heard."""
+    pid, rid, wav, heard = live
+    client.patch(url(pid, "/settings"), json={"crowd_level": "high", "crowd_remove_pa": False, "crowd_ride": False})
+    seq = export_api._sequence(client.app.state.edit, pid, render=True, to_file=to_file).seq
+    seq.audio[0] = []  # the room alone
+    mix = np.concatenate(list(mix_blocks(seq)))[:, 0].astype(np.float64)
+    lead = client.get(url(pid)).json()["effective"]["lead_s"]
+    n = SR // 20 if to_file else 5 * SR
+    for t0 in (-3.0, 20.0, 120.0, 225.0):
+        i = int((t0 + lead) * SR)
+        # an editor plays a piece at its own speed, so noise only matches itself over a moment
+        late, alike = lag_ms(mix[i: i + n], expected(heard, t0, n / SR))
+        assert abs(late) <= within_ms and alike > 0.6, (t0, late, alike)
+
+
+def test_a_room_sound_with_the_crowd_off_is_heard_only_around_the_music(client, live):
+    pid, *_ = live
+    for to_file in (False, True):
+        seq = export_api._sequence(client.app.state.edit, pid, render=True, to_file=to_file).seq
+        seq.audio[0] = []
+        mix = np.concatenate(list(mix_blocks(seq)))[:, 0]
+        lead = int(client.get(url(pid)).json()["effective"]["lead_s"] * SR)
+        assert np.abs(mix[lead - 2 * SR: lead - SR]).max() > 1e-3
+        assert np.abs(mix[lead + 60 * SR: lead + 180 * SR]).max() < 1e-6
+
+
+def test_the_distance_plays_the_room_later(client, live):
+    pid, rid, _, heard = live
+    client.patch(url(pid, "/settings"), json={"crowd_level": "high", "crowd_remove_pa": False, "crowd_ride": False})
+    client.patch(f"/api/projects/{pid}/rooms/{rid}", json={"mic_distance_m": 34.3})
+    lead = client.get(url(pid)).json()["effective"]["lead_s"]
+    r = client.get(url(pid, "/preview"), params={"which": "crowd"})
+    assert r.status_code == 200, r.text
+    seq = export_api._sequence(client.app.state.edit, pid, render=True).seq
+    seq.audio[0] = []
+    mix = np.concatenate(list(mix_blocks(seq)))[:, 0].astype(np.float64)
+    i = int((100 + lead) * SR)
+    late, _ = lag_ms(mix[i: i + 5 * SR], expected(heard, 100.0, 5.0), reach=9600)
+    assert late == pytest.approx(100.0, abs=0.2)
+
+
+def test_a_changed_room_reads_as_changed_since_the_export(client, live, clock):
+    pid, rid, *_ = live
+    client.post(url(pid, "/premiere"))
+    assert client.get(url(pid)).json()["done"] is True
+    client.patch(f"/api/projects/{pid}/rooms/{rid}", json={"mic_distance_m": 5})
+    assert client.get(url(pid)).json()["done"] is False
+
+
+def test_an_export_prepares_the_sound_when_its_file_is_gone(client, live, clock):
+    pid, rid, *_ = live
+    rec = rooms(client, pid)[0]["recordings"][0]
+    Path(rec["proxy_path"]).unlink()
+    client.patch(url(pid, "/settings"), json={"crowd_level": "high", "crowd_remove_pa": False})
+    seq = export_api._sequence(client.app.state.edit, pid, render=True).seq
+    assert Path(rec["proxy_path"]).is_file() and len(seq.audio[1]) == 1
+
+
+def test_hear_it_plays_the_room_recording(client, live):
+    pid, _, _, heard = live
+    client.patch(url(pid, "/settings"), json={"crowd_level": "off"})
+    r = client.get(url(pid, "/preview"), params={"which": "intro"})
+    w0 = float(r.headers["x-window-start"])
+    with wave.open(io.BytesIO(r.content)) as w:
+        got = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64)[::2] / 32767
+    k = int((-3.0 - w0) * SR)
+    late, alike = lag_ms(got[k: k + 2 * SR], expected(heard, -3.0, 2.0))
+    assert abs(late) < 0.1 and alike > 0.9
+
+
+def test_a_clips_crowd_can_be_the_room(client, live, clock):
+    pid, rid, wav, _ = live
+    r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "add_span", "start": 60.0, "end": 90.0}]})
+    assert r.status_code == 200, r.text
+    for clean in (False, True):
+        client.patch(f"/api/projects/{pid}/clips/crowd", json={"camera_id": rid, "level": "high", "remove_pa": clean})
+        body = client.post(url(pid, "/clips"), json={"ids": "all"}).json()
+        ts = tracks(Path(body["path"]).read_text("utf-8").replace("<bin>", "").replace("</bin>", ""))
+        assert "zoom.wav" in {i.findtext("name") for i in ts[-1]}
+        assert {i.findtext("enabled") for i in ts[-1]} == {"FALSE" if clean else None}
+        assert ("/crowd/" in Path(body["path"]).read_text("utf-8")) is clean

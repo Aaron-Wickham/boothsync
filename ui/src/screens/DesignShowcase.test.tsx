@@ -36,8 +36,8 @@ describe("/_design showcase", () => {
     expect(screen.getAllByRole("button").length).toBeGreaterThan(10);
     expect(screen.getAllByRole("radiogroup").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("switch").length).toBeGreaterThan(0);
-    // no sliders and no number spinners anywhere in the system (DESIGN §9, Calm screens)
-    expect(screen.queryAllByRole("slider")).toHaveLength(0);
+    // sliders only as the Slider itself, for continuous amounts; no number spinners anywhere (DESIGN §9, Calm screens)
+    expect(screen.getAllByRole("slider").map((s) => s.getAttribute("aria-label"))).toEqual(["Amount", "Zoom in time", "Disabled amount"]);
     expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
     expect(screen.getAllByRole("progressbar").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("img", { name: /boothsync/i }).length).toBeGreaterThanOrEqual(2);

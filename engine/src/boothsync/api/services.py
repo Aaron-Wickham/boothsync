@@ -45,21 +45,25 @@ from boothsync.analysis.store import (
 )
 from boothsync import home as home_mod
 from boothsync import trackfiles
+from boothsync.music_settings import load_settings
 from boothsync.analysis import learning
 from boothsync.analysis import stems as stems_mod
+from boothsync.camera_colour import preview_is_normal
 from boothsync.clips_framing import NOT_THE_DJ, default_framing
 from boothsync.edit import people as people_mod
 from boothsync.edit import video as video_mod
 from boothsync.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn, cancel_check
+from boothsync.media.color import read_colour
 from boothsync.media.gopro import collect_media_files, group_recordings
 from boothsync.media.probe import probe_file
 from boothsync.media.proxy import make_proxy
-from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult
+from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, RoomSound, SyncResult
 from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.project.sync_state import current_result, current_sync, master_stamp
 from boothsync.sync.audio import cancel_with, load_audio
 from boothsync.sync.clock_place import place_camera
 from boothsync.sync.review import review_camera
+from boothsync.room import find_room, make_room_audio, sound_rows
 from boothsync.sync.service import SYNC_SR, _load_master, clear_master_cache, default_project_fps, sync_recording
 from boothsync.tracklist import merge_found
 
@@ -112,7 +116,8 @@ def find_camera(project: Project, cam_id: str) -> Camera:
 
 
 def find_recording(project: Project, rec_id: str) -> Recording:
-    for cam in project.cameras:
+    """A camera's recording or a room sound's."""
+    for cam in sound_rows(project):
         for rec in cam.recordings:
             if rec.id == rec_id:
                 return rec
@@ -120,8 +125,8 @@ def find_recording(project: Project, rec_id: str) -> Recording:
 
 
 def review_camera_of(p: Project, rec_id: str) -> None:
-    """Re-run same-camera review for the camera holding `rec_id` (in place, on `p`)."""
-    for cam in p.cameras:
+    """Re-run same-camera review for the camera (or room sound) holding `rec_id` (in place, on `p`)."""
+    for cam in sound_rows(p):
         if any(r.id == rec_id for r in cam.recordings):
             cur = current_sync(p)
             for rid, res in review_camera(cam, cur).items():
@@ -185,6 +190,7 @@ class Services:
         self._analysed: dict[str, tuple] = {}  # project -> stamp key its newest analyze job targets
         self._analysis_cache: dict[str, tuple] = {}  # project -> (file key, StoredAnalysis | None)
         self._cache_guard = threading.Lock()
+        self._rekordbox_read: set[str] = set()  # projects whose tracks were looked up in rekordbox (_read_rekordbox)
         self._effective_cache: dict[str, tuple] = {}  # project -> (stored, inputs key, EffectiveAnalysis)
         # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
         self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
@@ -252,13 +258,43 @@ class Services:
             self._specs[job.id] = spec
         return job
 
-    def submit_proxy(self, project_id: str, rec_id: str) -> Job:
+    def submit_proxy(self, project_id: str, rec_id: str, same_picture: bool = False) -> Job:
+        """The recording's preview: a small picture file, or for room sound its sound ready to play.
+        `same_picture`: only its colour changes, so what was found in the old one (people, the footage check)
+        still holds and is kept. Looking again finds a hair more or less, and that moved the user's cuts."""
         project_dir = self.store.project_dir(project_id)
 
+        def room_sound(rec: Recording, progress: ProgressFn) -> None:
+            from boothsync.media.audio_health import CLIP_PREFIX, SILENT_PREFIX, health_warnings, measure_recording
+
+            path, gain = make_room_audio(rec, project_dir, progress)
+            said = health_warnings(measure_recording([str(path)], [True]), room=True)
+
+            def put(p: Project) -> None:
+                r = next((r for room in p.room_sounds for r in room.recordings if r.id == rec_id), None)
+                if r is None or r.audio_pair != rec.audio_pair or r.files != rec.files:
+                    return  # removed, or other channels picked meanwhile: a newer job makes those
+                r.proxy_path, r.audio_gain_db = str(path), gain
+                r.warnings = [w for w in r.warnings if not w.startswith((CLIP_PREFIX, SILENT_PREFIX))] + said
+
+            self.mutate(project_id, put)
+
         def run(progress: ProgressFn) -> None:
-            rec = find_recording(self.store.load(project_id), rec_id)
+            project = self.store.load(project_id)
+            rec = find_recording(project, rec_id)
+            if self._is_room(project, rec_id):
+                return room_sound(rec, progress)
             override = rec.color_override
+            old = Path(rec.proxy_path) if same_picture and rec.proxy_path else None
+            video = video_mod.load_video(project_dir, rec_id, old) if old else None
+            if video is not None:
+                video = video.model_copy(update={"picture_ns": video.picture})
+            found = [(video, video_mod.save_video),
+                     (people_mod.load_people(project_dir, rec_id, old), people_mod.save_people)] if old else []
             path = make_proxy(rec, project_dir, progress)
+            for analysis, save in found:
+                if analysis is not None:
+                    save(project_dir, analysis.model_copy(update={"proxy_mtime_ns": path.stat().st_mtime_ns}))
 
             def set_proxy(p: Project) -> None:
                 for cam in p.cameras:
@@ -275,12 +311,20 @@ class Services:
                     self.jobs.cancel(old.id)
             job = self.jobs.submit("proxy", project_id, rec_id, run)
         self.jobs.on_done(job.id, self._video_after_proxy(project_id, rec_id))
-        return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id})
+        return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id, "same_picture": same_picture})
 
     # -- footage check (video analysis of a proxy) ------------------------------------------
+    @staticmethod
+    def _is_room(project: Project, rec_id: str) -> bool:
+        return any(r.id == rec_id for room in project.room_sounds for r in room.recordings)
+
     def _video_after_proxy(self, project_id: str, rec_id: str) -> Callable[[Job], None]:
         def cb(job: Job) -> None:
-            if job.status == "done":
+            try:
+                room = self._is_room(self.store.load(project_id), rec_id)
+            except (KeyError, OSError, ValueError):
+                return
+            if job.status == "done" and not room:
                 video = self._video_if_needed_rec(project_id, rec_id)
                 # then finding people, last in line (boothsync.edit.people), so Follow the DJ, the drop
                 # opener and Motion's aim at the DJ are ready without asking
@@ -487,6 +531,44 @@ class Services:
             job = self.jobs.submit("tracks", project_id, None, run, lane=lane)
             return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(todo)})  # seen by the next submit
 
+    def rekordbox_again(self) -> None:
+        """The user turned rekordbox's phrases on: look for them in every project opened from now."""
+        with self._cache_guard:
+            self._rekordbox_read.clear()
+
+    def _read_rekordbox(self, project_id: str, tracklist) -> None:
+        """Start reading rekordbox's phrases for the tracks found before the user turned them on (a job "tracks",
+        in the background; once a project while the app runs)."""
+        if tracklist is None or not any(t.found_by == "file" and t.rekordbox is None for t in tracklist.tracks):
+            return
+        with self._cache_guard:
+            if project_id in self._rekordbox_read:
+                return
+            if any(j.kind == "tracks" and j.status in ("queued", "running") for j in self.jobs.list(project_id)):
+                return  # the tracks are being found right now, phrases with them
+            self._rekordbox_read.add(project_id)
+
+        def run(progress: ProgressFn) -> None:
+            project = self.load(project_id)
+            stored = self.stored_analysis(project_id)
+            master = project.master_audio
+            if master is None or project.tracklist is None or stored is None or not is_current(stored, master):
+                return
+            if not Path(master.path).is_file():  # its drive isn't connected: the next start of the app looks again
+                return
+            tl = project.tracklist.model_copy(deep=True)
+            trackfiles.add_rekordbox(tl.tracks, Path(master.path), np.array([b.t for b in stored.grid.beats]), progress)
+            read = {(t.file, t.found_t): t.rekordbox for t in tl.tracks if t.rekordbox is not None}
+
+            def put(p: Project) -> None:
+                for t in p.tracklist.tracks if p.tracklist else []:
+                    if t.found_by == "file" and t.rekordbox is None:
+                        t.rekordbox = read.get((t.file, t.found_t))
+
+            self.mutate(project_id, put)
+
+        self.jobs.submit("tracks", project_id, None, run, lane="music")
+
     def submit_music(self, project_id: str, kind: str, run: Callable[[ProgressFn], None]) -> Job:
         """A music-features job (boothsync.api.music_features: "library", "history", "lookup") on the queue's
         "music" lane: one live per kind and project, a newer one cancelling the older. Not retryable (the
@@ -566,7 +648,7 @@ class Services:
                 continue  # framed when that ends
             # a recording whose look failed doesn't hold back the ones that were looked through
             looked = [people_mod.load_people(project_dir, r.id, Path(r.proxy_path or "")) for r in recs if r not in missing]
-            takes = [p.samples for p in looked if p is not None]
+            takes = [p.track(cam.role) for p in looked if p is not None]
             if takes:
                 found[cam.id] = default_framing(takes, cam.role)
         if not found:
@@ -636,9 +718,11 @@ class Services:
 
             def store_result(p: Project) -> None:
                 try:
-                    find_recording(p, rec_id)
+                    now = find_recording(p, rec_id)
                 except KeyError:
                     return  # removed while syncing
+                if now.audio_pair != rec.audio_pair:
+                    return  # other channels were picked while syncing: they have their own sync job
                 if p.master_audio is None or master_stamp(p.master_audio) != stamp:
                     # master changed (another file, or the same one re-exported): a newer job
                     # owns this recording
@@ -673,15 +757,17 @@ class Services:
         except (KeyError, OSError, ValueError):
             self._release_master_when_idle([job])
             return job
-        self._place_after(project_id, {cam: [job]})
+        if cam is not None:
+            self._place_after(project_id, {cam: [job]})
         self._release_master_when_idle([job])
         return job
 
     @staticmethod
-    def _camera_of(project: Project, rec_id: str) -> str:
-        for cam in project.cameras:
+    def _camera_of(project: Project, rec_id: str) -> str | None:
+        """The camera a recording is from; None for room sound (no clock pass: its parts are joined already)."""
+        for cam in sound_rows(project):
             if any(r.id == rec_id for r in cam.recordings):
-                return cam.id
+                return None if find_room(project, cam.id) else cam.id
         raise NotFound(f"unknown recording: {rec_id}")
 
     def submit_place(self, project_id: str, cam_id: str) -> Job:
@@ -770,7 +856,7 @@ class Services:
         if spec is None or old.status not in ("failed", "cancelled"):
             raise ApiError(409, {"error": "not_retryable"})
         if spec["kind"] == "proxy":
-            return self.submit_proxy(spec["project_id"], spec["rec_id"])
+            return self.submit_proxy(spec["project_id"], spec["rec_id"], spec.get("same_picture", False))
         if spec["kind"] == "video":
             return self.submit_video(spec["project_id"], spec["rec_id"])
         if spec["kind"] == "people":
@@ -790,7 +876,7 @@ class Services:
         job per camera once that camera's sync jobs are all terminal."""
         out = []
         by_camera: dict[str, list[Job]] = {}
-        for cam in project.cameras:
+        for cam in sound_rows(project):
             for rec in cam.recordings:
                 if not rec.media or rec.offline or (rec_ids is not None and rec.id not in rec_ids):
                     continue
@@ -799,7 +885,8 @@ class Services:
                     continue
                 job = self.submit_sync(project.id, rec.id)
                 out.append(job)
-                by_camera.setdefault(cam.id, []).append(job)
+                if find_room(project, cam.id) is None:
+                    by_camera.setdefault(cam.id, []).append(job)
         self._place_after(project.id, by_camera)
         self._release_master_when_idle(out)
         return out
@@ -828,12 +915,36 @@ class Services:
             self._sync_missing(project_id, [rec_id])
         return rec
 
+    def set_camera_colour(self, project_id: str, cam_id: str, profile: ColorProfile | None) -> None:
+        """How a camera was filmed, for all its recordings (None: Auto, what its files say). The files' own
+        notes are read again first, so a project from before BoothSync read them catches up. The previews
+        there are stay on screen until the new ones are made, and only previews whose colour changed are."""
+        cam = find_camera(self.load(project_id), cam_id)
+        facts = {m.path: read_colour(Path(m.path)) for r in cam.recordings for m in r.media}
+
+        def apply(p: Project) -> None:
+            for rec in find_camera(p, cam_id).recordings:
+                rec.color_override = profile
+                for m in rec.media:
+                    new = facts.get(m.path)
+                    if new is not None:
+                        m.color_profile, m.color_confidence, m.log_profile, m.color_range = new
+
+        self.mutate(project_id, apply)
+        self.remake_stale_previews(project_id, cam_id)
+
+    def remake_stale_previews(self, project_id: str, cam_id: str) -> list[Job]:
+        """Queue a new preview for each of the camera's recordings whose preview shows other colour than it
+        has now (one with no preview yet is already waiting for its first)."""
+        return [self.submit_proxy(project_id, r.id, same_picture=True) for r in find_camera(self.load(project_id), cam_id).recordings
+                if r.proxy_path and not preview_is_normal(r)]
+
     def remove_recording(self, project_id: str, rec_id: str) -> None:
         """Remove a recording from the project. Its files and proxy stay on disk; jobs still
         working on it are cancelled (a running one's result is dropped by its own checks)."""
 
         def apply(p: Project) -> None:
-            for cam in p.cameras:
+            for cam in sound_rows(p):
                 rec = next((r for r in cam.recordings if r.id == rec_id), None)
                 if rec is None:
                     continue
@@ -845,6 +956,8 @@ class Services:
                             reason.ref_recording_id = None
                 if cam.recordings:
                     review_camera_of(p, cam.recordings[0].id)
+                elif (room := find_room(p, cam.id)) is not None:
+                    self._drop_room(p, room)  # a room sound is its recordings: no empty row is left
                 return
             raise NotFound(f"unknown recording: {rec_id}")
 
@@ -855,12 +968,13 @@ class Services:
                     self.jobs.cancel(job.id)
 
     def remove_camera(self, project_id: str, cam_id: str) -> None:
-        """Remove a camera and its recordings from the project. Files stay on disk; jobs still
+        """Remove a camera (or a room sound) and its recordings from the project. Files stay on disk; jobs still
         working on the camera or any of its recordings are cancelled (a running one's result is
         dropped by its own checks)."""
 
         def apply(p: Project) -> set[str]:
-            cam = find_camera(p, cam_id)
+            room = find_room(p, cam_id)
+            cam = room or find_camera(p, cam_id)
             rec_ids = {r.id for r in cam.recordings}
             for rid in rec_ids:
                 p.sync.pop(rid, None)
@@ -868,7 +982,10 @@ class Services:
                 for reason in res.reasons:
                     if reason.ref_recording_id in rec_ids:
                         reason.ref_recording_id = None
-            p.cameras.remove(cam)
+            if room is not None:
+                self._drop_room(p, room)
+            else:
+                p.cameras.remove(cam)
             return rec_ids
 
         targets = self.mutate(project_id, apply) | {cam_id}
@@ -876,6 +993,15 @@ class Services:
             for job in self.jobs.list(project_id):
                 if job.target in targets and job.status in ("queued", "running"):
                     self.jobs.cancel(job.id)
+
+    @staticmethod
+    def _drop_room(p: Project, room: RoomSound) -> None:
+        """Take a room sound's row off; an export or clip setting that named it goes back to automatic."""
+        p.room_sounds.remove(room)
+        if p.export_settings.room_camera_id == room.id:
+            p.export_settings.room_camera_id = None
+        if p.clip_crowd.camera_id == room.id:
+            p.clip_crowd.camera_id = None
 
     def process_recording(self, project_id: str, rec_id: str) -> list[Job]:
         """Queue whatever a recording is missing (its proxy, its sync, or both: neither waits for
@@ -964,7 +1090,7 @@ class Services:
 
         def add(p: Project) -> list[Recording]:
             cam = find_camera(p, cam_id)
-            known = {r.id for c in p.cameras for r in c.recordings}
+            known = {r.id for c in sound_rows(p) for r in c.recordings}
             new = [r for r in recordings if r.id not in known]
             cam.recordings.extend(new)
             rate_lines(p)
@@ -1224,10 +1350,13 @@ class Services:
         """`effective_analysis(stored, ov, tracklist)`, kept per project for the inputs it was last
         worked out from (the stored analysis object, the overrides, the tracklist), so a song-map
         edit and the reads around it build the sections once each, not once per caller; and for the
-        learned drop model it scores with (its file and the learning switch, learning.model_stamp), so a
-        retrain, a forget or the switch refreshes it. Treat the result as read-only."""
+        learned drop model it scores with (its file and the learning switch, learning.model_stamp) and the
+        rekordbox switch, so a retrain, a forget or a switch refreshes it. Treat the result as read-only."""
+        use_rekordbox = load_settings().rekordbox_phrases
+        if use_rekordbox:
+            self._read_rekordbox(project_id, tracklist)
         key = (ov.model_dump_json(), tracklist.model_dump_json() if tracklist is not None else None,
-               learning.model_stamp())
+               learning.model_stamp(), use_rekordbox)
         with self._cache_guard:
             hit = self._effective_cache.get(project_id)
         if hit is not None and hit[0] is stored and hit[1] == key:

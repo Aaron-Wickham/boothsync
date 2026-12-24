@@ -7,7 +7,7 @@ vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
   return {
     ...actual,
-    api: { pick: vi.fn(), sortFolder: vi.fn(), setMaster: vi.fn(), addCamera: vi.fn(), importFiles: vi.fn(), addTrackFiles: vi.fn() },
+    api: { pick: vi.fn(), sortFolder: vi.fn(), setMaster: vi.fn(), addCamera: vi.fn(), importFiles: vi.fn(), addTrackFiles: vi.fn(), addSounds: vi.fn() },
   };
 });
 
@@ -47,6 +47,17 @@ async function showPlan() {
 }
 
 describe("SetFolderDrop", () => {
+  it("lists long sound files as room sound, and adds them together after the music so parts join", async () => {
+    a.sortFolder.mockResolvedValue({ ...plan, rooms: ["/v/ZOOM0001.WAV", "/v/ZOOM0002.WAV"] });
+    a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [] });
+    const { region } = await showPlan();
+    expect(region.getByRole("checkbox", { name: /ZOOM0001/ })).toBeChecked();
+    await userEvent.click(region.getByRole("button", { name: "Start import" }));
+    await waitFor(() => expect(a.addSounds).toHaveBeenCalledTimes(1));
+    expect(a.addSounds).toHaveBeenCalledWith("p1", ["/v/ZOOM0001.WAV", "/v/ZOOM0002.WAV"]);
+    expect(a.setMaster.mock.invocationCallOrder[0]).toBeLessThan(a.addSounds.mock.invocationCallOrder[0]);
+  });
+
   it("says while its list is the one way forward: shown, then not once the import starts cleanly", async () => {
     const shown = vi.fn();
     const changed = vi.fn(() => Promise.resolve());

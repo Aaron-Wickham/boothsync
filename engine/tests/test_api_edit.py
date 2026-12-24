@@ -862,7 +862,7 @@ def test_an_untouched_2c_project_gets_the_new_defaults(client, rig):
     fx = client.app.state.store.load(pid).effect_settings
     assert fx.model_dump() == {"motion": {"on": True, "intensity": 50}, "parts": [], "kinds": {}, "songs": [],
                                "aim_at_dj": True, "pan_wides": True, "snap_on_drop": False, "beat_pulse": False,
-                               "drop_in": "off"}
+                               "drop_in": "off", "keep_sharp": True}
 
 
 # ------------------------------------------------------------------ shot ops and cut reasons (Phase 4b)

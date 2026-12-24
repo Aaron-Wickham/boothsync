@@ -288,7 +288,7 @@ def test_markers():
     colour = next(m for m in seq.markers if m.name == "Colour")
     assert colour.frame == 0
     assert "GOPRO 1: no LUT" in colour.comment
-    assert "GOPRO 2: GP-Log: apply GoPro's Log to Rec.709 LUT" in colour.comment
+    assert "GOPRO 2: filmed in GP-Log, add its colour file (saved beside this export)" in colour.comment
     assert "PHONE: HDR: tone-map to Rec.709" in colour.comment
     assert "DRONE: HDR: tone-map to Rec.709" in colour.comment
     assert all(m.frame >= 0 for m in seq.markers)

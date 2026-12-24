@@ -7,21 +7,40 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePlayheadSelect, type PlayheadStore } from "./playhead";
 import { api, ApiError } from "../api/client";
-import type { Framing, PeopleBox, PeopleSamples, PeopleState, Project, Shot, ShotOp } from "../api/types";
+import type { DjPick, Framing, PeopleSamples, PeopleState, Project, Shot, ShotOp } from "../api/types";
 import { shotAt } from "./edit";
 import { WINDOW_W, fit, clampX, type PathPoint } from "./framing";
 import type { Level } from "./ladder";
+import { readPeople } from "./peopleData";
 import type { FrameFn } from "./useProgramEffects";
 import type { FramingHook } from "./useFraming";
 import { toRecording } from "./syncMap";
 import {
-  cutFollowPath, dragX, followedBox, framingOf, holdingStill, pathX, pictureSpan, pictureToTile, stepX, windowAt,
+  cutFollowPath, djSeen, downToTile, dragX, framingOf, pathX, peopleAt, pictureHeight, pictureSpan, pictureToTile, stepX, tileToPicture, windowAt,
   type Span, type WindowGeometry,
 } from "./verticalWindow";
 
 export const CUT_FRAMING_LABEL = "Frame this cut";
 export const CUT_FRAMING_BACK_LABEL = "Back to the camera's framing";
-export const NOBODY_TEXT = "No one to follow here: holding still";
+export const NOBODY_TEXT = "The DJ isn't in the picture here";
+export const PICK_LABEL = "Pick the DJ";
+export const UNPICK_LABEL = "Let BoothSync find the DJ";
+/** a new pick this close in time to an earlier one of the same recording takes its place (s) */
+const SAME_MOMENT_S = 2;
+
+/** `dj` with a new pick: it replaces one made at the same moment of the same recording. */
+export function withPick(dj: DjPick[], p: DjPick): DjPick[] {
+  return [...dj.filter((q) => q.rec_id !== p.rec_id || Math.abs(q.t - p.t) > SAME_MOMENT_S), p];
+}
+
+/** Someone in the picture, in tile fractions: their box, and what a click on them picks. */
+export interface PersonSpot {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  at: { x: number; y: number };
+}
 
 interface Source {
   recId: string;
@@ -53,8 +72,12 @@ export interface MonitorView {
   window: WindowGeometry;
   pic: Span;
   zoom: number;
-  /** the person followed, in tile fractions (x across, w of the tile's width, h of its height); null for nobody */
-  followed: { left: number; width: number; height: number } | null;
+  /** the DJ as followed, in tile fractions; null while they aren't seen */
+  followed: { left: number; top: number; width: number; height: number } | null;
+  /** everyone seen here, left to right (while picking the DJ) */
+  people: PersonSpot[];
+  /** the point of the picture drawn at a point of the tile (fractions); null outside the picture */
+  pointAt: (left: number, top: number) => { x: number; y: number } | null;
   holding: boolean;
   /** what a drag on the picture changes, said before the drag */
   dragNote: string;
@@ -76,6 +99,10 @@ export interface FramingTarget {
   people: PeopleState;
   /** Follow is set but there is no people data for this cut's recording to follow with: it is framed Fixed */
   fallback: boolean;
+  /** the user said who the DJ is, in this recording */
+  picked: boolean;
+  /** "This is the DJ" can be asked: following, with the shot on air the one framed and its people read */
+  canPick: boolean;
   /** why it is framed Fixed, for this recording: no proxy to look through yet, or (null) not looked through yet */
   noProxy: string | null;
   /** the window on the strip (fractions of the picture's width) */
@@ -112,6 +139,13 @@ export interface VerticalMonitor {
   setMode: (mode: Framing["mode"]) => Promise<boolean>;
   step: (dir: -1 | 1) => Promise<boolean>;
   back: () => Promise<boolean>;
+  /** picking the DJ in the picture is on */
+  picking: boolean;
+  setPicking: (on: boolean) => void;
+  /** "This is the DJ": the person at x, y of the picture at playhead time t, for every clip of the camera */
+  pickDj: (t: number, at: { x: number; y: number }) => Promise<boolean>;
+  /** forget the picks of this recording */
+  unpickDj: () => Promise<boolean>;
   findPeople: () => Promise<boolean>;
   /** move the picture by `dx` of the tile's width from x (a drag) */
   xAfterDrag: (fromX: number, dx: number) => number;
@@ -169,8 +203,11 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   const needKey = needs.map((s) => s.recording_id).filter(Boolean).join("|");
   // every move of the people state asks again, even back to a state seen before (none -> running -> done)
   const peopleKey = useMemo(() => JSON.stringify(framing.people), [framing.people]);
-  const gen = useRef({ key: peopleKey, n: 0 });
-  if (gen.current.key !== peopleKey) gen.current = { key: peopleKey, n: gen.current.n + 1 };
+  // so does a pick of the DJ, once the engine has it: who is followed is worked out there
+  const picksKey = useMemo(() => JSON.stringify(Object.entries(cams).map(([id, f]) => [id, f.dj ?? []])), [cams]);
+  const dataKey = framing.saving ? null : `${peopleKey}${picksKey}`;
+  const gen = useRef({ key: dataKey, n: 0 });
+  if (dataKey !== null && gen.current.key !== dataKey) gen.current = { key: dataKey, n: gen.current.n + 1 };
   const peopleGen = gen.current.n;
   useEffect(() => {
     if (!on) return;
@@ -178,9 +215,13 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       const key = `${recId}:${peopleGen}`;
       if (asked.current.has(key)) continue;
       asked.current.add(key);
+      const old = () => gen.current.n !== peopleGen; // asked again since: that answer is the one to draw
       api.peopleSamples(projectId, recId).then(
-        (p) => setSamples((s) => ({ ...s, [recId]: p })),
+        (p) => {
+          if (!old()) setSamples((s) => ({ ...s, [recId]: readPeople(p) ?? "missing" }));
+        },
         (e) => {
+          if (old()) return;
           if (e instanceof ApiError && e.status === 404) setSamples((s) => ({ ...s, [recId]: "missing" }));
           else asked.current.delete(key); // a passing failure: asked again on the next change
         },
@@ -192,6 +233,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   const paths = useRef({ samples, map: new Map<string, PathPoint[]>() });
   if (paths.current.samples !== samples) paths.current = { samples, map: new Map() };
   const [dragging, setDragging] = useState<number | null>(null);
+  const [wantsPick, setPicking] = useState(false);
 
   const peopleFor = useCallback(
     (s: Shot): PeopleSamples | null => {
@@ -273,6 +315,8 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       cut: atCut ? { name: `Cut ${clipShots.indexOf(atCut) + 1}`, own: atCut.framing ?? null } : null,
       framing: { mode: f.mode, x },
       people,
+      picked: f.mode === "follow" && (cams[cam.id]?.dj ?? []).some((p) => p.rec_id === recId),
+      canPick: f.mode === "follow" && !!shot && shot === targetShot && !!got && got !== "missing" && !got.untracked,
       // framed Fixed: this recording has no people data (people data still loading draws Fixed for a moment,
       // unsaid once the camera is done)
       fallback: f.mode === "follow" && (got === "missing" || (got === undefined && people !== "done")),
@@ -295,9 +339,15 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     : atCut
       ? `Dragging the picture frames ${cutName} only.`
       : follow
-        ? "The window follows the person nearest the slider, and only moves when they near its edge. Drag to pick someone else."
+        ? "The window follows the DJ. Drag to set where it waits while they are out of the picture."
         : `Dragging the picture frames ${name} in every clip. Pick a cut first to nudge only that cut.`;
-  const dragTip = atCut ? `frames ${cutName} only` : follow ? "picks who to follow" : `frames ${name} in every clip`;
+  const dragTip = atCut ? `frames ${cutName} only` : follow ? "sets where it waits for the DJ" : `frames ${name} in every clip`;
+  const picking = wantsPick && !!target?.canPick;
+  const canPick = !!target?.canPick;
+  // picking ends when the cut it was asked on goes, or stops following
+  useEffect(() => {
+    if (!canPick) setPicking(false);
+  }, [canPick]);
   const monitorAt = useCallback(
     (t: number, zoom: number): MonitorView | null => {
       const src = on && shot ? sourceOf(project, shot, t) : null;
@@ -308,23 +358,36 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       const pic = pictureSpan(src.srcW, src.srcH);
       let followed: MonitorView["followed"] = null;
       let holding = false;
+      let people: PersonSpot[] = [];
+      const picH = pictureHeight(src.srcW, src.srcH);
+      /** a box of the picture, as drawn in the tile */
+      const drawn = (x: number, y: number, w: number, h: number) => {
+        const left = pictureToTile(x - w / 2, g, zoom, pic);
+        const top = downToTile(y - h / 2, zoom, picH);
+        return { left, top, width: pictureToTile(x + w / 2, g, zoom, pic) - left, height: downToTile(y + h / 2, zoom, picH) - top };
+      };
       if (r.follow) {
-        holding = holdingStill(r.follow, r.recT);
-        const b: PeopleBox | null = holding ? null : followedBox(r.follow, r.recT, g.x);
-        if (b) {
-          const l = pictureToTile(b.x - b.w / 2, g, zoom, pic);
-          const rgt = pictureToTile(b.x + b.w / 2, g, zoom, pic);
-          followed = { left: l, width: rgt - l, height: Math.min(1, b.h * zoom) };
+        const dj = djSeen(r.follow, r.recT);
+        holding = dj === null;
+        if (dj) followed = drawn(dj[2], dj[3], dj[4], dj[5]);
+        if (picking) {
+          people = peopleAt(r.follow, r.recT)
+            .sort((p, q) => p.x - q.x)
+            .map((b) => {
+              const y = b.y ?? 0.5;
+              return { ...drawn(b.x, y, b.w, b.h), at: { x: b.fx ?? b.x, y: b.fy ?? y - b.h / 4 } };
+            });
         }
       }
-      return { window: g, pic, zoom, followed, holding, dragNote: dragNote ?? "", dragTip };
+      const pointAt = (left: number, top: number) => tileToPicture(left, top, g, zoom, pic, picH);
+      return { window: g, pic, zoom, followed, people, pointAt, holding, dragNote: dragNote ?? "", dragTip };
     },
-    [on, shot, project, dragsOnAir, dragging, xAt, dragNote, dragTip],
+    [on, shot, project, dragsOnAir, dragging, xAt, dragNote, dragTip, picking],
   );
 
   // ---- changes ----
-  const live2 = useRef({ atCut, camId, target, targetSrc, applyOps: a.applyOps, framing });
-  live2.current = { atCut, camId, target, targetSrc, applyOps: a.applyOps, framing };
+  const live2 = useRef({ atCut, camId, target, targetSrc, applyOps: a.applyOps, framing, sync: project.sync });
+  live2.current = { atCut, camId, target, targetSrc, applyOps: a.applyOps, framing, sync: project.sync };
 
   const [lastAsk, setAsked] = useState<{ kind: "change" | "find"; again: () => Promise<boolean> } | null>(null);
   const err = framing.error;
@@ -370,6 +433,28 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     [send],
   );
   const back = useCallback(() => send(null), [send]);
+  // who the DJ is belongs to the footage: a pick is the camera's, whatever cut it was made on
+  const setDj = useCallback((change: (dj: DjPick[], recId: string) => DjPick[], label: string) => {
+    const k = live2.current;
+    const recId = k.targetSrc?.recId;
+    if (!k.camId || !recId) return Promise.resolve(false);
+    const camId = k.camId;
+    const go = () => k.framing.set(camId, { dj: change(live2.current.framing.framing[camId]?.dj ?? [], recId) }, label);
+    setAsked({ kind: "change", again: go });
+    return go();
+  }, []);
+  const pickDj = useCallback(
+    (t: number, at: { x: number; y: number }) => {
+      setPicking(false);
+      const recId = live2.current.targetSrc?.recId;
+      const sync = recId ? live2.current.sync[recId] : undefined;
+      if (!sync) return Promise.resolve(false);
+      const recT = Math.max(0, toRecording(sync, t));
+      return setDj((dj, rec_id) => withPick(dj, { rec_id, t: Math.round(recT * 100) / 100, x: Math.round(at.x * 1e4) / 1e4, y: Math.round(at.y * 1e4) / 1e4 }), PICK_LABEL);
+    },
+    [setDj],
+  );
+  const unpickDj = useCallback(() => setDj((dj, recId) => dj.filter((p) => p.rec_id !== recId), UNPICK_LABEL), [setDj]);
   const findPeople = useCallback(() => {
     const k = live2.current;
     if (!k.camId) return Promise.resolve(false);
@@ -386,5 +471,5 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     return dragX(fromX + dx / pic.width, s.srcW, s.srcH);
   }, []);
 
-  return { frame, problem, monitorAt, dragNote, target, preview, setX, setMode, step, back, findPeople, xAfterDrag };
+  return { frame, problem, monitorAt, dragNote, target, preview, setX, setMode, step, back, picking, setPicking, pickDj, unpickDj, findPeople, xAfterDrag };
 }

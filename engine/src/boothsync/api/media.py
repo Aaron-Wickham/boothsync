@@ -31,14 +31,16 @@ def stream_proxy(project_id: str, rec_id: str, svc: Services = Depends(get_servi
         raise ApiError(403, {"error": "forbidden", "detail": "outside the project's proxies folder"})
     if not path.is_file():
         raise ApiError(404, {"error": "not_found", "detail": "proxy file missing"})
-    return _file(path, "video/mp4")
+    res = _file(path, "audio/flac" if path.suffix == ".flac" else "video/mp4")
+    res.headers["Cache-Control"] = "private, no-cache"  # made again under the same address when its colour changes
+    return res
 
 
 @router.get("/proxies/{rec_id}/still")
 def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=86400.0),
                 svc: Services = Depends(get_services)) -> FileResponse:
     """The JPEG of recording time `t` (s) from the proxy: a held frame, where no camera has picture
-    (boothsync.edit.picture). Written once under analysis/stills; the same `t` is always the same frame."""
+    (boothsync.edit.picture). Written once under analysis/stills; made again when the proxy is."""
     project = svc.load(project_id)
     rec = find_recording(project, rec_id)
     pdir = svc.store.project_dir(project_id)
@@ -48,7 +50,8 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
         raise ApiError(404, {"error": "not_found", "detail": "proxy not ready"})
     t = min(t, max(0.0, rec.duration_s - 0.05))
     out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}.jpg"
-    if not out.is_file():
+    # a preview made again (its camera's colour changed) has other frames
+    if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".part.jpg")
         try:
@@ -58,7 +61,7 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
         except (OSError, subprocess.SubprocessError) as exc:
             tmp.unlink(missing_ok=True)
             raise ApiError(422, {"error": "still_failed", "detail": str(exc)}) from None
-    return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+    return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
 
 @router.get("/master")

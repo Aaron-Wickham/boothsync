@@ -7,7 +7,7 @@ import { ready } from "../test/analysisFixtures";
 import { toggleView, viewIsOn } from "../test/viewMenu";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
-const clipCalls = { getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn() };
+const clipCalls = { getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn(), applyMotionPreset: vi.fn() };
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -79,6 +79,8 @@ const renderAt = (path = "/p/p1/clips/c") =>
       <Where />
     </MemoryRouter>,
   );
+/** the clip's own cuts have loaded: their row is there */
+const cutsRow = () => screen.findByTestId("edit-head");
 const panel = async () => within(await screen.findByRole("region", { name: "Clip" }));
 const handle = (edge: "Start" | "End") => screen.findByRole("button", { name: `${edge} of the clip. Arrow keys move it one beat, Shift one bar.` });
 const spanOps = () => c.patchShots.mock.calls.map(([ops]) => ops as ShotOp[]);
@@ -124,29 +126,75 @@ describe("one clip open", () => {
   it("shows the clip's name, length and drop, its own rows, and the drop labelled where it lands", async () => {
     renderAt();
     const p = await panel();
-    expect(await p.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
     expect(await p.findByText("0:42")).toBeInTheDocument();
+    expect(p.getByText("Changes here never touch your full set.")).toBeInTheDocument();
     expect(a.clipEdit).toHaveBeenCalledWith("p1", "c");
-    expect(await screen.findByText("Clip cuts")).toBeInTheDocument();
-    expect(screen.getByText("Clip motion")).toBeInTheDocument();
+    await cutsRow();
     expect(within(await screen.findByTestId("clip-handles")).getByText("Drop at 0:04")).toBeInTheDocument();
     expect(await screen.findByText("End · 0:42 · 21 bars")).toBeInTheDocument();
-    // the clip panel's one accent is Export this clip
-    expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["Export this clip"]);
+    // the clip panel's one accent is Save clip
+    expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["Save clip"]);
   });
 
-  it("the clip is renamed in its own panel: the pencil beside its name opens the field, ↵ saves", async () => {
+  it("has a timeline of just this clip: 0:00 at its start, no songs or sections rows, and only a little of the set around it", async () => {
+    renderAt();
+    await cutsRow();
+    const rows = [...screen.getByTestId("tracks").querySelectorAll("[data-row]")].map((e) => (e as HTMLElement).dataset.row);
+    expect(rows).toEqual(["music", "cuts", "motion", "cameras"]);
+    expect(screen.queryByTestId("parts-row")).toBeNull();
+    const ph = screen.getByRole("slider", { name: "Playhead" });
+    // 42 s long: 6.3 s of the set shows at each side
+    expect(ph).toHaveAttribute("aria-valuemin", "399.7");
+    expect(ph).toHaveAttribute("aria-valuemax", "454.3");
+    await waitFor(() => expect(ph.getAttribute("aria-valuetext")).toMatch(/^00:00:00/));
+    expect(within(screen.getByTestId("ruler")).getByText("0:00")).toBeInTheDocument();
+    key("End");
+    await waitFor(() => expect(Number(ph.getAttribute("aria-valuenow"))).toBeLessThanOrEqual(454.3));
+  });
+
+  it("the previous and next arrows go through the clips in the cards' order", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip({ rank: 2 }), clip({ id: "d", name: "Song 2 · Drop 1", start: 900, end: 942, rank: 1 })] });
+    renderAt();
+    expect(await screen.findByText("2 of 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next clip" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Previous clip" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips/d"));
+    expect(await screen.findByText("1 of 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous clip" })).toBeDisabled();
+  });
+
+  it("dragging the end handle past the clip pulls more of the set in", async () => {
+    renderAt();
+    const end = await handle("End");
+    await cutsRow();
+    // 1000 px over 399.7 to 454.3: 448 is at 884.6; 452 is 73 px further on
+    fireEvent.pointerDown(end, { clientX: 885, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 958, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 958, pointerId: 1 });
+    await waitFor(() => expect(spanOps()).toHaveLength(1));
+    const op = spanOps()[0][0] as { op: string; start: number; end: number };
+    expect(op).toMatchObject({ op: "set_span", start: 406 });
+    expect(op.end).toBeCloseTo(452, 0);
+    // the picture stays on the clip's last frame, not past its end
+    const at = Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
+    expect(at).toBeLessThan(op.end);
+    expect(at).toBeGreaterThan(op.end - 0.1);
+    // the timeline grows with it, so it can be pulled further
+    await waitFor(() => expect(Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuemax"))).toBeGreaterThan(457));
+  });
+
+  it("the clip is renamed at the top of its page: the pencil opens the field, ↵ saves", async () => {
     a.patchClips.mockResolvedValue({ clips: [{ ...clip(), name: "Big one", auto_name: false }], added: [], existing: null } as never);
     renderAt();
-    const p = await panel();
-    await p.findByRole("heading", { name: "Song 1 · Drop 1" });
-    fireEvent.click(p.getByRole("button", { name: "Rename this clip" }));
-    const field = p.getByRole("textbox", { name: "Clip name" });
+    await screen.findByRole("heading", { name: "Song 1 · Drop 1" });
+    fireEvent.click(screen.getByRole("button", { name: "Rename this clip" }));
+    const field = screen.getByRole("textbox", { name: "Clip name" });
     expect(field).toHaveFocus();
     fireEvent.change(field, { target: { value: "Big one" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [expect.objectContaining({ op: "rename", id: "c", name: "Big one" })]));
-    await waitFor(() => expect(p.queryByRole("textbox", { name: "Clip name" })).toBeNull());
+    expect(await screen.findByRole("heading", { name: "Big one" })).toBeInTheDocument();
   });
 
   it("makes the clip's first edit by copying the set's cuts, and says when they are fresh", async () => {
@@ -162,7 +210,7 @@ describe("one clip open", () => {
   it("a focused handle moves one beat with ← →, a bar with ⇧, each one set_span", async () => {
     renderAt();
     const end = await handle("End");
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     fireEvent.keyDown(end, { key: "ArrowRight" });
     await waitFor(() => expect(spanOps()).toEqual([[{ op: "set_span", start: 406, end: 448.5 }]]));
     expect(await screen.findByText("End · 0:42 · 21.25 bars")).toBeInTheDocument();
@@ -185,7 +233,7 @@ describe("one clip open", () => {
   it("Length is a choice of bars: the current 21 shows chosen among 8 12 16 24, and 24 moves the end by 3 bars", async () => {
     renderAt();
     const p = await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     const g = within(await p.findByRole("radiogroup", { name: "Length in bars" }));
     expect(g.getAllByRole("radio").map((r) => r.textContent)).toEqual(["8", "12", "16", "21", "24"]);
     expect(g.getByRole("radio", { name: "21" })).toHaveAttribute("aria-checked", "true");
@@ -197,7 +245,7 @@ describe("one clip open", () => {
 
   it("[ and ] move the start and end handle a beat, ⇧ a bar", async () => {
     renderAt();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     await handle("End");
     key("BracketLeft", { key: "[" });
     await waitFor(() => expect(spanOps()[0]).toEqual([{ op: "set_span", start: 405.5, end: 448 }]));
@@ -208,7 +256,7 @@ describe("one clip open", () => {
   it("undo after a length change puts the span and the cuts back", async () => {
     renderAt();
     const p = await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     key("BracketRight", { key: "}", shiftKey: true }); // ⇧] : the end a bar later
     expect(await p.findByText("0:44")).toBeInTheDocument();
     key("KeyZ", { key: "z", metaKey: true });
@@ -223,7 +271,7 @@ describe("one clip open", () => {
   it("a clip's change is still one ⌘Z away after the clip closes, sent through that clip's own routes", async () => {
     renderAt();
     const p = await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     key("BracketRight", { key: "}", shiftKey: true }); // ⇧] : the end a bar later
     expect(await p.findByText("0:44")).toBeInTheDocument();
     c.getEdit.mockReturnValue(c.patchShots.mock.results[0].value); // the clip's edit as the change left it
@@ -240,7 +288,7 @@ describe("one clip open", () => {
   it("a clip's steps come back when it opens again", async () => {
     renderAt();
     const p = await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     key("BracketRight", { key: "}", shiftKey: true }); // ⇧] : the end a bar later
     expect(await p.findByText("0:44")).toBeInTheDocument();
     c.getEdit.mockReturnValue(c.patchShots.mock.results[0].value);
@@ -259,7 +307,7 @@ describe("one clip open", () => {
   it("a clip op does not ask for the set's edit again or change it", async () => {
     renderAt();
     await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     const loads = a.getEdit.mock.calls.length;
     key("BracketRight", { key: "]" }); // ] : the end a beat later
     await waitFor(() => expect(c.patchShots).toHaveBeenCalledTimes(1));
@@ -292,7 +340,7 @@ describe("one clip open", () => {
   it("Esc goes back to the list when nothing is selected", async () => {
     renderAt();
     await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     key("Escape");
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
   });
@@ -302,9 +350,9 @@ describe("one clip open", () => {
     c.generateEdit.mockResolvedValue(clipView());
     renderAt();
     const p = await panel();
-    // said once, beside Re-cut this clip; Export this clip waits for it and points at those words
+    // said once, beside Re-cut this clip; Save clip waits for it and points at those words
     expect(await p.findAllByText("Re-cut it first: something in it changed.")).toHaveLength(1);
-    const go = p.getByRole("button", { name: "Export this clip" });
+    const go = p.getByRole("button", { name: "Save clip" });
     expect(go).toBeDisabled();
     expect(go).toHaveAccessibleDescription("Re-cut it first: something in it changed.");
     fireEvent.click(p.getByRole("button", { name: "Re-cut this clip" }));
@@ -315,7 +363,7 @@ describe("one clip open", () => {
     c.patchShots.mockResolvedValue(clipView(SHOTS, {}, [{ code: "cut_dropped", text: "Cut 1 was set by hand and is now outside the clip. Undo to keep it.", camera_id: null }]));
     renderAt();
     const p = await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     fireEvent.keyDown(await handle("Start"), { key: "ArrowRight" }); // the start a beat later
     expect(await p.findByText("Cut 1 was set by hand and is now outside the clip. Undo to keep it.")).toBeInTheDocument();
   });
@@ -329,7 +377,7 @@ describe("a clip that can't be shown", () => {
     expect(await p.findByText("Couldn't load clips.")).toBeInTheDocument();
     expect(p.queryByText(/This clip is gone/)).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "Try again" }));
-    expect(await p.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
   });
 
   it("the list is read and the clip isn't in it: gone", async () => {
@@ -346,7 +394,7 @@ describe("the 15 s stop", () => {
     a.getClips.mockResolvedValue({ clips: [clip({ end: 421, seconds: 15, bars: 7.5 })] });
     renderAt();
     const p = await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     fireEvent.keyDown(await handle("End"), { key: "ArrowLeft" }); // the end a beat earlier
     expect(await p.findByText("A Reel is at least 15 s")).toBeInTheDocument();
     await act(async () => {});
@@ -385,7 +433,7 @@ describe("review fixes", () => {
     c.patchShots.mockRejectedValue(new ApiError(400, "invalid_op", "", "There's no beat there."));
     renderAt();
     const p = await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     key("BracketRight", { key: "]" }); // ] : the end a beat later
     expect(await p.findByText("There's no beat there.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("There's no beat there."));
@@ -397,7 +445,7 @@ describe("review fixes", () => {
       .mockRejectedValueOnce(new ApiError(400, "invalid_op", "", "Can't lock that cut."));
     renderAt();
     const p = await panel();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     key("BracketRight", { key: "]" }); // ] : the end a beat later
     await waitFor(() => expect(c.patchShots).toHaveBeenCalledTimes(1));
     const lane = await screen.findByRole("group", { name: "Cuts" });
@@ -412,7 +460,7 @@ describe("review fixes", () => {
 
   it("a held [ or ] moves once, not once per repeat", async () => {
     renderAt();
-    await screen.findByText("Clip cuts");
+    await cutsRow();
     await handle("End");
     key("BracketRight", { key: "]" });
     key("BracketRight", { key: "]", repeat: true });
@@ -490,6 +538,7 @@ describe("review fixes", () => {
     expect(screen.queryByText(/^Outside the edit/)).toBeNull();
     key("End"); // a seek outside the clip after it opened stays where the user put it
     await waitFor(() => expect(ph()).toBeGreaterThan(448));
+    expect(ph()).toBeLessThan(455); // the clip's own timeline ends there
     await act(async () => {});
     expect(ph()).toBeGreaterThan(448);
   });
@@ -499,11 +548,11 @@ describe("review fixes", () => {
     await panel();
     const ph = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
     await waitFor(() => expect(ph()).toBeCloseTo(406, 2));
-    key("Escape");
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
     key("ArrowRight", { key: "ArrowRight", shiftKey: true }); // 5 frames on, still inside the clip
     await waitFor(() => expect(ph()).toBeGreaterThan(406));
     const inside = ph();
+    key("Escape");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
     fireEvent.click(await screen.findByRole("button", { name: /^Open Song 1 · Drop 1, / }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips/c"));
     await panel();
@@ -520,7 +569,8 @@ describe("review fixes", () => {
     key("KeyP", { key: "p" });
     expect(screen.getByRole("region", { name: "Program" })).toBeInTheDocument();
     key("Escape");
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips"));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
+    fireEvent.click(screen.getByRole("link", { name: /^Cuts/ }));
     expect(await screen.findByRole("region", { name: "Cameras" })).toBeInTheDocument();
     expect(localStorage.getItem("boothsync:view:p1")).toBe("cameras");
   });

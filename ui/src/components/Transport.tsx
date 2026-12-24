@@ -1,10 +1,11 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { Fps } from "../api/types";
 import { signedTimecode } from "../lib/timeline";
 import { formatTimecode } from "../lib/timecode";
+import { Slider } from "../ui/Slider";
 import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Icon } from "../ui/Icon";
-import { Button, IconButton } from "../ui/Button";
+import { IconButton } from "../ui/Button";
 import { HistoryButtons, ViewMenu, type TransportHistory } from "./TransportExtras";
 
 export type VideoView = "program" | "cameras";
@@ -14,6 +15,8 @@ interface Props {
   t: number;
   duration: number;
   fps: Fps;
+  /** what Fit width fits, when it isn't the whole set ("Fit the whole clip") */
+  whole?: string;
   /** Why play is off ("Master audio is offline. Connect the drive."), null when it can play. */
   blocked: string | null;
   /** The master failed to load: a Retry sits next to the reason. */
@@ -23,22 +26,18 @@ interface Props {
   onToggle: () => void;
   /** where the view sits between the whole set (0) and the deepest zoom (1000), on the log scale of lib/timeline */
   zoomPos: number;
-  /** Seconds visible: said in the zoom row's tooltip, and which preset is lit. */
+  /** Seconds in view: said in the zoom slider's tooltip. */
   visibleS: number;
   onZoomPos: (pos: number) => void;
-  /** Zoom so this many seconds show, around the playhead (the presets). Without it the presets go through `onZoomPos`. */
-  onZoomSpan?: (seconds: number) => void;
-  /** − / = step the zoom (the keyboard shortcuts call it; there are no buttons for it) */
-  onZoomStep?: (dir: 1 | -1) => void;
   onFit: () => void;
   canZoom: boolean;
   /** Program / Cameras: null (nothing rendered) until an edit exists. */
   viewMode?: { value: VideoView; onChange: (v: VideoView) => void } | null;
-  /** Auto-follow was turned off by a manual pan: offer to turn it back on. */
-  onFollow: (() => void) | null;
+  /** the rows' heights: where they sit between the smallest (0) and the tallest (100); null hides the pair */
+  rowZoom?: { pos: number; onPos: (pos: number) => void; onFit: () => void } | null;
   /** ↶ Undo / ↷ Redo over the one history (song map, edit, clips) */
   history?: TransportHistory;
-  /** what the View menu holds (TransportExtras: ShowSwitches, LaneHeight; Workspace: LayoutChoices) */
+  /** what the View menu holds (TransportExtras: ShowSwitches, ResetRows; Workspace: LayoutChoices) */
   menu?: ReactNode;
 }
 
@@ -54,7 +53,7 @@ export function shortDuration(s: number): string {
 
 /**
  * The one bar between the picture and the timeline, the same on every step: Undo and Redo; play and the timecode;
- * Program or Cameras; the zoom. Everything else about how the screen looks is in the View menu at the right.
+ * Program or Cameras; the zoom in time and the height of the rows, each a Fit button and a slider. Everything else about how the screen looks is in the View menu at the right.
  */
 export default function Transport(p: Props) {
   const tcLabel = useId();
@@ -74,15 +73,18 @@ export default function Transport(p: Props) {
         <span className="sr-only">{`of ${formatTimecode(p.duration, p.fps)} · ${fpsLabel(p.fps)}`}</span>
       </div>
       {p.viewMode && <ViewToggle {...p.viewMode} />}
-      <div className="transport-group">
-        <ZoomPresets {...p} />
-        <IconButton label="Fit" title="Fit: show the whole set (⇧Z)" disabled={!p.canZoom} onClick={p.onFit}>
-          <Icon name="fit" />
+      <div className="transport-group transport-zoom" data-visible-s={p.visibleS.toFixed(1)}>
+        <IconButton label="Fit width" title={`${p.whole ?? "Fit the whole set"} (\\)`} disabled={!p.canZoom} onClick={p.onFit}>
+          <Icon name="fitWidth" />
         </IconButton>
-        {p.onFollow && (
-          <Button size="sm" variant="ghost" aria-label="Follow playhead" title="Follow the playhead again" onClick={p.onFollow}>
-            Follow
-          </Button>
+        <Slider label="Zoom in time" title="Zoom in time (− and =, or pinch)" max={1000} value={p.zoomPos} text={`${secondsText(p.visibleS)} in view`} disabled={!p.canZoom} onChange={p.onZoomPos} />
+        {p.rowZoom && (
+          <>
+            <IconButton label="Fit height" title="Fit all rows" onClick={p.rowZoom.onFit}>
+              <Icon name="fitHeight" />
+            </IconButton>
+            <Slider label="Row height" title="Row height (⌥ + scroll)" max={100} value={p.rowZoom.pos} text={`${Math.round(p.rowZoom.pos)}%`} onChange={p.rowZoom.onPos} />
+          </>
         )}
       </div>
       {p.menu && <ViewMenu>{p.menu}</ViewMenu>}
@@ -104,73 +106,7 @@ export default function Transport(p: Props) {
   );
 }
 
-/** How close the view must be to a preset's span for it to be the lit one. */
-const NEAR = 0.02;
-
-/**
- * Zoom as presets beside Fit, in place of a slider: Set (everything), 30 s and 10 s around the playhead. A zoom in between (pinch, the − and = keys) lights none. The seconds in view are the
- * row's tooltip and its `data-visible-s`.
- */
-function ZoomPresets(p: Props) {
-  type Preset = "set" | "30" | "10";
-  const atSet = p.zoomPos <= 0;
-  const near = (s: number) => Math.abs(p.visibleS - s) <= s * NEAR;
-  const value: Preset | null = atSet ? "set" : near(30) ? "30" : near(10) ? "10" : null;
-  const options: RadioOption<Preset | null>[] = [
-    { value: "set", label: "Set", title: "The whole set" },
-    { value: "30", label: "30 s", title: "30 seconds around the playhead" },
-    { value: "10", label: "10 s", title: "10 seconds around the playhead" },
-  ];
-  const toSpan = useSpanZoom(p);
-  const pick = (v: Preset | null) => {
-    if (v === "set") p.onFit();
-    else if (v === "30" || v === "10") toSpan(Number(v));
-  };
-  return (
-    <span className="zoom-presets row" data-visible-s={p.visibleS.toFixed(1)} title={`${p.visibleS.toFixed(1)} s in view · − and = zoom, pinch too`}>
-      <Segmented<Preset | null> label="Zoom" size="sm" options={options} value={value} onChange={pick} disabled={!p.canZoom} />
-    </span>
-  );
-}
-
-/**
- * Zoom to a span in seconds. With `onZoomSpan` that is one call. Without it (a screen that still only takes the
- * old slider position) the span is turned into a position on the same log scale: the scale's two ends are read
- * from the view itself (position 0 shows the longest span, 1000 the shortest), each step before the next paint.
- */
-function useSpanZoom(p: Props): (seconds: number) => void {
-  const [want, setWant] = useState<{ s: number; max: number | null; min: number | null; asked?: "max" | "min" } | null>(null);
-  const live = useRef(p);
-  live.current = p;
-  useLayoutEffect(() => {
-    if (!want) return;
-    const { zoomPos, visibleS, onZoomPos } = live.current;
-    // an end that was asked for and has come back is taken as it is, so a view that can't reach it never loops
-    if (want.max === null) {
-      if (zoomPos <= 0 || want.asked === "max") setWant({ ...want, max: visibleS, asked: undefined });
-      else {
-        setWant({ ...want, asked: "max" });
-        onZoomPos(0);
-      }
-    } else if (want.min === null) {
-      if (zoomPos >= 1000 || want.asked === "min") setWant({ ...want, min: visibleS, asked: undefined });
-      else {
-        setWant({ ...want, asked: "min" });
-        onZoomPos(1000);
-      }
-    } else {
-      setWant(null);
-      const { max, min, s } = want;
-      const to = Math.min(max, Math.max(min, s));
-      onZoomPos(max > min ? (Math.log(max / to) / Math.log(max / min)) * 1000 : 0);
-    }
-    // each step waits for the view it asked for: the position and the seconds in view
-  }, [want, p.zoomPos, p.visibleS]);
-  return (seconds) => {
-    if (p.onZoomSpan) p.onZoomSpan(seconds);
-    else setWant({ s: seconds, max: p.zoomPos <= 0 ? p.visibleS : null, min: null });
-  };
-}
+const secondsText = (s: number) => (s < 90 ? `${Math.round(s)} seconds` : `${Math.round(s / 60)} minutes`);
 
 const VIEW_OPTIONS: RadioOption<VideoView>[] = [
   { value: "program", label: "Program", keyShortcuts: "P" },

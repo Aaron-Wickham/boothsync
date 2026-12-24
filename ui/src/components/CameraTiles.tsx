@@ -3,10 +3,11 @@
  * and its name under it (a long name wraps to a second line, never cut off).
  */
 import { useState } from "react";
-import type { Camera } from "../api/types";
+import type { Camera, RoomSound } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { TileGrid } from "../ui/Tile";
 import CamChip from "./CamChip";
+import RoomWave from "./RoomWave";
 
 export interface CameraTileOption {
   id: string;
@@ -32,6 +33,7 @@ export function CameraTiles({
   label,
   projectId,
   cameras,
+  rooms = [],
   options,
   value,
   onChange,
@@ -42,6 +44,8 @@ export function CameraTiles({
   projectId: string;
   /** every camera in the project (numbers and colours count from it) */
   cameras: Camera[];
+  /** room sounds among the options: the shape of their sound, no number */
+  rooms?: RoomSound[];
   /** the tiles, in order */
   options: CameraTileOption[];
   value: string | null;
@@ -57,6 +61,8 @@ export function CameraTiles({
       value={value}
       onChange={onChange}
       options={options.flatMap((o) => {
+        const room = rooms.find((r) => r.id === o.id);
+        if (room) return [{ value: o.id, name: room.label, title: o.title, disabled: o.disabled, picture: <RoomWave projectId={projectId} recordings={room.recordings} /> }];
         const cam = cameras.find((c) => c.id === o.id);
         if (!cam) return [];
         return [

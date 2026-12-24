@@ -6,14 +6,16 @@ import {
   addEveryDropText,
   NO_DROPS_YET,
   clipTime,
-  clipRowState,
+  bestFirst,
+  cardState,
+  clipSource,
+  pickWord,
+  type CardWork,
   clipsChangedSince,
   clipsExportErrorText,
   clipsStepDone,
-  clipsStrip,
   exportableClips,
   exportThisWhy,
-  leftOutLine,
   mmss,
   skippedLine,
 } from "./clipsStep";
@@ -38,30 +40,54 @@ describe("clipTime", () => {
   });
 });
 
-describe("clipRowState", () => {
-  it("names each state with its tone", () => {
-    expect(clipRowState(clip({ export_state: "current" }))).toEqual({ text: "Exported", tone: "ok" });
-    expect(clipRowState(clip({ export_state: "changed" }))).toEqual({ text: "Changed since export", tone: "warn" });
-    expect(clipRowState(clip({ export_state: "never" }))).toEqual({ text: "Not exported yet", tone: "muted" });
-    expect(clipRowState(clip({ stale: true, has_edit: true, export_state: "current" }))).toEqual({ text: "Needs a fresh cut", tone: "warn" });
-    expect(clipRowState(clip({ seconds: 11.4, in_range: false }))).toEqual({ text: "Too short: 0:11", tone: "warn" });
-    expect(clipRowState(clip({ seconds: 84, in_range: false }))).toEqual({ text: "Too long for a Reel: 1:24", tone: "warn" });
+describe("cardState", () => {
+  const said = (over: Partial<Clip>, work: CardWork = {}) => cardState(clip(over), work).text;
+  const job = (status: "queued" | "running" | "done" | "failed", progress = 0) => ({ job: { id: "j", kind: "render" as const, project_id: "p", target: "c1", status, progress, message: "", error: null }, starting: false, error: null });
+  it("says what is true of the clip, in words, with a dot that matches", () => {
+    expect(cardState(clip())).toEqual({ kind: "ready", text: "Ready", dot: "idle" });
+    expect(cardState(clip({ stale: true, export_state: "current" }))).toEqual({ kind: "recut", text: "Needs a re-cut", dot: "review" });
+    expect(said({ export_state: "changed" })).toBe("Changed since saved");
+    expect(said({ seconds: 11.4, in_range: false })).toBe("Too short: 0:11");
+    expect(said({ seconds: 84, in_range: false, stale: true })).toBe("Too long for a Reel: 1:24"); // re-cutting wouldn't help
   });
-  it("puts the length before a stale edit: a clip out of range can't go either way", () => {
-    expect(clipRowState(clip({ seconds: 84, in_range: false, stale: true })).text).toBe("Too long for a Reel: 1:24");
+  it("tells its own video from a place in a Premiere file", () => {
+    const at = (path: string) => ({ export_state: "current" as const, last_export: { path, at: "t", fingerprint: "f" } });
+    expect(said(at("/x/Song 1.mp4"))).toBe("Saved");
+    expect(said(at("/x/clips.xml"))).toBe("In a Premiere file");
+  });
+  it("shows what is happening first: a re-cut, waiting, saving with its share, then how it went", () => {
+    expect(said({ stale: true }, { recutting: true })).toBe("Re-cutting…");
+    expect(said({ stale: true }, { recutFailed: true })).toBe("Couldn't re-cut");
+    expect(said({}, { render: job("queued") })).toBe("Waiting to save");
+    expect(said({}, { render: job("running", 0.4) })).toBe("Saving 40%");
+    expect(said({}, { render: job("failed") })).toBe("Couldn't save");
+    expect(said({}, { render: job("done", 1) })).toBe("Saved"); // even before the engine marks it
+    expect(said({ export_state: "changed" }, { render: job("done", 1) })).toBe("Changed since saved");
   });
 });
 
-describe("exportableClips and the left-out line", () => {
+describe("bestFirst, pickWord and clipSource", () => {
+  const ranked = (n: number) => Array.from({ length: n }, (_, i) => clip({ id: `r${i + 1}`, rank: i + 1, start: 100 - i }));
+  it("orders by rank, then the rest as they come in the set", () => {
+    const cs = [clip({ id: "late", start: 900 }), clip({ id: "two", rank: 2 }), clip({ id: "early", start: 5 }), clip({ id: "one", rank: 1, start: 999 })];
+    expect([...cs].sort(bestFirst).map((c) => c.id)).toEqual(["one", "two", "early", "late"]);
+  });
+  it("names the best, and the next two only among five or more", () => {
+    expect(ranked(5).map((c, _, all) => pickWord(c, all))).toEqual(["Best pick", "Strong pick", "Strong pick", null, null]);
+    expect(ranked(3).map((c, _, all) => pickWord(c, all))).toEqual(["Best pick", null, null]);
+    expect(pickWord(ranked(1)[0], ranked(1))).toBeNull();
+  });
+  it("says where a renamed clip comes from; an automatic name already does", () => {
+    expect(clipSource(clip())).toBeNull();
+    expect(clipSource(clip({ name: "Opener", auto_name: false }))).toBe("Song 1, drop 1");
+    expect(clipSource(clip({ name: "Opener", auto_name: false, source: "span", drop_n: null }))).toBe("Song 1");
+  });
+});
+
+describe("exportableClips", () => {
   it("leaves out clips outside 15–60 s and stale ones", () => {
     const cs = [clip({ id: "a" }), clip({ id: "b", seconds: 84, in_range: false }), clip({ id: "c", stale: true }), clip({ id: "d", seconds: 12, in_range: false })];
     expect(exportableClips(cs).map((c) => c.id)).toEqual(["a"]);
-  });
-  it("says which clip and why, in the clip's own name", () => {
-    expect(leftOutLine(clip({ name: "Song 1 · 0:12–1:36", seconds: 84, in_range: false }))).toBe("“Song 1 · 0:12–1:36” is left out: it's longer than 60 s.");
-    expect(leftOutLine(clip({ seconds: 12, in_range: false }))).toBe("“Song 1 · Drop 1” is left out: it's shorter than 15 s.");
-    expect(leftOutLine(clip({ stale: true }))).toBe("“Song 1 · Drop 1” is left out: it needs a fresh cut first.");
-    expect(leftOutLine(clip())).toBeNull();
   });
 });
 
@@ -74,25 +100,10 @@ describe("clipsStepDone", () => {
   });
 });
 
-describe("clipsStrip", () => {
-  it("says the spec's lines verbatim", () => {
-    expect(clipsStrip({ kind: "empty" }).title).toBe("No clips yet");
-    expect(clipsStrip({ kind: "list" }).title).toBe("Open a clip to trim or frame it");
-    expect(clipsStrip({ kind: "open" }).title).toBe("The bright part is your clip");
-    expect(clipsStrip({ kind: "exported" }).title).toBe("Exported. In Premiere, choose File, then Import");
-    const first = clipsStrip({ kind: "no-analysis" });
-    expect(first.title).toBe("Find your drops first");
-    expect(first.link).toBe("drops");
-  });
-  it("says a clip never changes the full set while listing", () => {
-    expect(clipsStrip({ kind: "list" }).body).toBe("Each clip is its own vertical edit: changing a clip never changes your full set.");
-  });
-});
-
 describe("clipsExportErrorText", () => {
   it("says the known refusals plainly and anything else to try again, with the engine's words for Details", () => {
     const text = (e: unknown) => clipsExportErrorText(e).text;
-    expect(text(new ApiError(409, "nothing_to_export", ""))).toBe("No clip can go yet: each one is left out, and the list says why.");
+    expect(text(new ApiError(409, "nothing_to_export", ""))).toBe("No clip can go yet: each card says why.");
     expect(text(new ApiError(409, "master_offline", ""))).toBe("The music is offline. Reconnect it, then export.");
     expect(text(new ApiError(409, "no_synced_camera", ""))).toBe("No camera is synced yet. Sync one, then export.");
     expect(text(new ApiError(409, "no_analysis", ""))).toBe("Wait for the music analysis to finish, then export.");

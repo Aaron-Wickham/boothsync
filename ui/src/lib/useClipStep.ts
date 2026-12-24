@@ -1,13 +1,11 @@
 /**
  * One clip open (spec §5.2): the clip, its span (as its edit says, else as the bank says) on the beat
- * grid, its first edit made by copying the set's cuts, the timeline zoomed to it, the handles' and
+ * grid, its first edit made by copying the set's cuts, the handles' and
  * Length buttons' moves (one `set_span` each, one undo step) and Re-cut this clip.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AnalysisData, Clip } from "../api/types";
-import { barsBetween, clipView, gridTimes, moveHandle, stopNote, type ClipEdge, type ClipSpanTimes, type Stopped } from "./clipHandles";
-import { beatPeriod } from "./songMap";
-import type { View } from "./timeline";
+import { barsBetween, gridTimes, moveHandle, stopNote, type ClipEdge, type ClipSpanTimes, type Stopped } from "./clipHandles";
 import type { ClipsHook } from "./useClips";
 import type { EditHook } from "./useEdit";
 
@@ -23,9 +21,7 @@ interface Args {
   /** why the clip's edit can't change now (useEditActions.blocked) */
   blocked: string | null;
   speak: (text: string) => void;
-  /** show this view (the clip and two bars either side), once per clip opened */
-  zoomTo: (v: View) => void;
-  /** the clip has just opened with this span (once per open, with the zoom): the screen brings the playhead into it */
+  /** the clip has just opened with this span (once per open): the screen brings the playhead into it */
   onOpen?: (span: ClipSpanTimes) => void;
 }
 
@@ -57,7 +53,7 @@ export interface ClipStep {
 const EPS = 1e-6;
 const same = (a: ClipSpanTimes, b: ClipSpanTimes) => Math.abs(a.start - b.start) < EPS && Math.abs(a.end - b.end) < EPS;
 
-export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo, onOpen }: Args): ClipStep {
+export function useClipStep({ clipId, clips, edit, data, blocked, speak, onOpen }: Args): ClipStep {
   const clip = useMemo(() => (clipId ? (clips.clips.find((c) => c.id === clipId) ?? null) : null), [clipId, clips.clips]);
   const view = edit.view;
   const fromEdit = view?.clip && view.clip.id === clipId ? view.clip : null;
@@ -99,22 +95,19 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo,
     copy();
   }, [noEdit, clipId, copy]);
 
-  // the timeline zooms to the clip once per open, as soon as its span is known (and the screen brings the playhead in)
-  const zoomed = useRef<string | null>(null);
-  const zoomLive = useRef(zoomTo);
-  zoomLive.current = zoomTo;
+  // once per open, as soon as the clip's span is known
+  const opened = useRef<string | null>(null);
   const openLive = useRef(onOpen);
   openLive.current = onOpen;
   useEffect(() => {
     if (!clipId) {
-      zoomed.current = null;
+      opened.current = null;
       return;
     }
-    if (!span || zoomed.current === clipId) return;
-    zoomed.current = clipId;
-    zoomLive.current(clipView(span, beats, grid ? beatPeriod(grid) : 0.5));
+    if (!span || opened.current === clipId) return;
+    opened.current = clipId;
     openLive.current?.(span);
-  }, [clipId, span, beats, grid]);
+  }, [clipId, span]);
 
   // keys pressed before the engine answers build on the span asked for, not the one drawn
   const asked = useRef<ClipSpanTimes | null>(null);

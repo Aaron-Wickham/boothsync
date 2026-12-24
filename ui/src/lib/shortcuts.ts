@@ -35,25 +35,25 @@ export const HOME_SHORTCUTS: Shortcut[] = [
 export const IMPORT_SHORTCUTS: Shortcut[] = [
   { keys: "⇧A", action: "Add a camera" },
   { keys: "⇧M", action: "Choose music" },
-  { keys: "⌘↵", action: "Continue to Sync" },
+  { keys: "⌘↵", action: "Next: Sync" },
   { keys: "Pencil", action: "Rename a camera" },
 ];
 
 export const SYNC_SHORTCUTS: Shortcut[] = [
+  { keys: "Space", action: "Play or stop" },
   { keys: "↑ ↓", action: "Previous or next recording" },
-  { keys: "⇧N", action: "Next recording needing attention" },
+  { keys: "⇧N", action: "Next one that needs a look" },
+  { keys: "⌥← ⌥→", action: "Move the picture 1 frame earlier or later" },
+  { keys: "⌥⇧← ⌥⇧→", action: "Move it a little earlier or later" },
+  { keys: "⌥0", action: "Reset my moves" },
+  { keys: "⇧↵", action: "Looks right (in the panel)" },
   { keys: "[ ]", action: "Previous or next spot" },
   { keys: "⇧[ ⇧]", action: "First or last spot" },
   { keys: "⌥[ ⌥]", action: "Previous or next spot that disagrees" },
-  { keys: "Z ⇧Z", action: "Span: 4 s, 1 s, ¼ s" },
-  { keys: "B", action: "Beats or waveform view" },
-  { keys: "Space", action: "Play or stop" },
-  { keys: "⌥← ⌥→", action: "Move the camera 1 frame earlier or later" },
-  { keys: "⌥⇧← ⌥⇧→", action: "Move it a little earlier or later" },
-  { keys: "⌥0", action: "Reset my moves" },
-  { keys: "⇧↵", action: "Accept as synced (in the panel)" },
+  { keys: "Z ⇧Z", action: "Span: 4 s, 1 s, ¼ s (in More tools)" },
+  { keys: "B", action: "Beats or waveform view (in More tools)" },
   { keys: "M", action: "Line up by hand" },
-  { keys: "⌘↵", action: "Continue to Drops" },
+  { keys: "⌘↵", action: "Next: Drops" },
 ];
 
 /** The Timeline's keys that work on every step: transport, zoom, undo and ⇧C. */
@@ -118,12 +118,12 @@ export const MOTION_SHORTCUTS: Shortcut[] = [
 ];
 
 export const CLIPS_SHORTCUTS: Shortcut[] = [
-  { keys: "C", action: "Add a clip from the selection", hint: "Add a clip from the selected drop, section, map range or cut range" },
-  { keys: "↑ ↓ ↵ R ⌫", action: "Clips list: move, jump, rename, delete", hint: "In the Clips list: move, jump to, rename, delete" },
+  { keys: "C", action: "Add a clip", hint: "On the Clips page: pick a drop or a part. On other steps: a clip from what is selected" },
+  { keys: "↑ ↓ ↵ R ⌫", action: "On a card: move, open, rename, delete", hint: "On a clip's card: move, open, rename, delete" },
   { keys: "[ ]", action: "Clip start a beat earlier, end a beat later", hint: "A clip open: its start one beat earlier, its end one beat later" },
   { keys: "⇧[ ⇧]", action: "A clip open: the same, one bar" },
   { keys: "← →", action: "Move a clip handle a beat (⇧ a bar)", hint: "A clip handle focused: move it one beat (⇧ one bar)" },
-  { keys: "Esc", action: "Back to the clip list", hint: "A clip open, nothing selected: back to the clip list" },
+  { keys: "Esc", action: "Back to your clips", hint: "A clip open, nothing selected: back to your clips" },
   { keys: "F", action: "Show or hide the phone buttons", hint: "A clip open: show or hide the phone buttons (top 14%, bottom 20%)" },
 ];
 

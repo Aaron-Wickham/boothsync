@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -95,7 +96,8 @@ def test_flat_folder_splits_cameras_by_picture_and_takes_the_longest_audio(tmp_p
     assert sorted(c["label"] for c in plan["cameras"]) == ["Cam 1", "Cam 2"]
     assert sorted(c["clips"] for c in plan["cameras"]) == [1, 2]
     assert all(c["include"] for c in plan["cameras"])
-    assert plan["left_out"]["long_audio"] == 2  # audio-a and huge are neither the master nor tracks
+    assert sorted(Path(r).name for r in plan["rooms"]) == ["audio-a.wav", "huge.wav"]  # neither the music nor tracks: room sound
+    assert plan["left_out"]["long_audio"] == 0
 
 
 def test_a_file_beside_camera_folders_starts_unticked(tmp_path):

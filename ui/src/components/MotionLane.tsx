@@ -12,8 +12,8 @@ import "../styles/cutfeatures.css";
 /** A cut this wide (px) or more marks that it has a Motion style (a dot; the tooltip names it). */
 const STYLE_MIN_PX = 14;
 
-export function MotionLaneHead({ label = "Motion" }: { label?: string }) {
-  return <TrackHead icon="motion" name={label} className="motion-head" testId="motion-head" />;
+export function MotionLaneHead() {
+  return <TrackHead row="motion" icon="motion" name="Motion" className="motion-head" testId="motion-head" />;
 }
 
 interface Props {

@@ -1,15 +1,12 @@
 import type { KeyboardEvent } from "react";
 import type { Camera, Job, Project, Recording, SyncResult } from "../api/types";
-import { statusDot, syncStatusLabel } from "../lib/status";
-import { placedByClock } from "../lib/reasons";
-import { recordingLabel } from "../lib/recordingLabel";
-import { checkText, rowStatus, startsText } from "../lib/syncReview";
-import RecSuffix from "./RecSuffix";
-import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
+import { cameraCheck } from "../lib/syncReview";
 import { ProgressBar } from "./JobProgress";
 import { CamPicture } from "./CameraCard";
+import RoomWave from "./RoomWave";
+import { findRoom } from "../lib/roomSound";
 import { Badge } from "../ui/Badge";
-import { Icon } from "../ui/Icon";
+import { Button } from "../ui/Button";
 import { StatusDot } from "../ui/StatusDot";
 
 export interface SyncRow {
@@ -21,115 +18,90 @@ export interface SyncRow {
 }
 
 interface Props {
+  /** One per recording, in camera then time order; shown as one row per camera. */
   rows: SyncRow[];
   project: Project;
   selected: string | null;
+  /** The recording whose guided fix was opened with "Looks off?". */
+  fixing: string | null;
   onSelect: (recId: string) => void;
-  /** ↵ on a row: select it and move focus into the inspector. */
+  /** ↵ on a row: select it and move focus to the picture's panel. */
   onOpen: (recId: string) => void;
+  onLooksOff: (recId: string) => void;
 }
 
-/** Recordings in camera-then-time order (frozen while you work), as cards: picture, camera, a status dot and how it sits. A real table inside role="grid" (headers for screen readers) with a roving tabindex. */
-export default function SyncTable({ rows, project, selected, onSelect, onOpen }: Props) {
-  const focusIdx = Math.max(0, rows.findIndex((r) => r.recording.id === selected));
-  // Check speaks only for a row that needs you ("Weak match", "No sound on this camera"); a settled row stays quiet,
-  // and with nothing to say on any row the column goes
-  const checks = rows.map(({ recording: rec, sync, syncJob }) => {
-    const st = rowStatus(sync, syncJob);
-    return st === "needs_review" || st === "manual_required" ? checkText(sync, rec, project) : "";
-  });
-  const showCheck = checks.some(Boolean);
+/** A camera's recordings, together. */
+export function byCamera(rows: SyncRow[]): SyncRow[][] {
+  const out = new Map<string, SyncRow[]>();
+  for (const r of rows) out.set(r.camera.id, [...(out.get(r.camera.id) ?? []), r]);
+  return [...out.values()];
+}
 
-  const onKey = (e: KeyboardEvent<HTMLTableRowElement>, id: string) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-      e.preventDefault();
-      onOpen(id);
-    }
-  };
-
+/**
+ * The cameras, in Import's order: picture, name, a dot and whether it is in time. A real table inside
+ * role="grid" (headers for screen readers) with a roving tabindex.
+ */
+export default function SyncTable({ rows, project, selected, fixing, onSelect, onOpen, onLooksOff }: Props) {
+  const cams = byCamera(rows);
+  const focusIdx = Math.max(0, cams.findIndex((rs) => rs.some((r) => r.recording.id === selected)));
   return (
-    <table className="sync-table sync-list sync-cards" role="grid" aria-label="Recordings">
+    <table className="sync-table sync-list" role="grid" aria-label={project.room_sounds?.length ? "Cameras and room sound" : "Cameras"}>
       <thead className="sr-only">
         <tr>
+          <th scope="col">Picture</th>
           <th scope="col">Camera</th>
-          <th scope="col">Recording</th>
-          <th scope="col">Status</th>
-          <th scope="col">Starts</th>
-          {showCheck && <th scope="col">Check</th>}
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ camera, recording: rec, sync, syncJob }, i) => {
-          const status = rowStatus(sync, syncJob);
-          const stored = sync?.status;
-          const placed = stored === "ok" || stored === "needs_review" || stored === "manual";
-          const role = presetRoleLabel(camera.role);
-          const label = recordingLabel(rec, camera, project);
-          const isSel = rec.id === selected;
-          const active = syncJob?.status === "running" || syncJob?.status === "queued";
-          const offset = sync && placed ? sync.offset_s + sync.nudge_s : null;
-          // placed from the camera's clock and not decided by hand: a neutral dot, not a confident green
-          const byClock = status === "ok" && placedByClock(sync) && (sync?.decision_rev ?? 0) === 0;
-          // the file only when a camera has more than one recording (which one is this?)
-          const many = camera.recordings.length > 1;
+        {cams.map((rs, i) => {
+          const { camera } = rs[0];
+          const check = cameraCheck(rs);
+          const own = rs.find((r) => r.recording.id === selected);
+          const isSel = !!own;
+          const id = own ? own.recording.id : check.recId;
+          const settled = check.dot === "ok" || check.text === "Placed by its clock";
+          const onKey = (e: KeyboardEvent<HTMLTableRowElement>) => {
+            // the row's own ↵, not its button's
+            if (e.target !== e.currentTarget || e.key !== "Enter" || e.shiftKey || e.metaKey || e.ctrlKey) return;
+            e.preventDefault();
+            onOpen(id);
+          };
           return (
             <tr
-              key={rec.id}
-              data-rec={rec.id}
+              key={camera.id}
+              data-rec={id}
               aria-selected={isSel}
               tabIndex={i === focusIdx ? 0 : -1}
-              className={`${isSel ? "selected" : ""}${rec.offline ? " offline" : ""}`}
-              title={`${camera.label} · ${label.name}${offset !== null ? ` · starts ${startsText(offset).toLowerCase()}` : ""}`}
-              onClick={() => onSelect(rec.id)}
-              onKeyDown={(e) => onKey(e, rec.id)}
+              className={isSel ? "selected" : ""}
+              onClick={() => onSelect(id)}
+              onKeyDown={onKey}
             >
-              <td className="sync-card-pic">
-                <CamPicture project={project} camera={camera} />
+              <td className="sync-row-pic">
+                {findRoom(project, camera.id) ? <RoomWave projectId={project.id} recordings={camera.recordings} /> : <CamPicture project={project} camera={camera} />}
               </td>
-              <td className="sync-card-main">
-                <span className="strong">{camera.label}</span>
-                {many ? (
-                  <span className="muted sync-card-file">
-                    {" "}
-                    {label.name}
-                    {label.suffix && (
-                      <>
-                        {" "}
-                        <RecSuffix suffix={label.suffix} />
-                      </>
-                    )}
-                  </span>
-                ) : (
-                  <span className="sr-only">
-                    {" "}
-                    {label.name}
-                    {label.suffix ? ` ${label.suffix}` : ""}
-                  </span>
-                )}
-                <span className="sync-card-line">
-                  <StatusDot kind={byClock ? "offline" : statusDot(status)} />
-                  {(status === "ok" || status === "manual") && offset !== null ? (
-                    // the dot says it is synced: the words say where it starts
-                    <>
-                      <span className="sr-only">{byClock ? "Placed by camera clock" : syncStatusLabel(status)} </span>
-                      <span className="muted">{startsText(offset)}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="muted">{syncStatusLabel(status)}</span>
-                      {offset !== null && <span className="sr-only">{`, ${startsText(offset)}`}</span>}
-                    </>
-                  )}
-                  <span className="sr-only">{`, ${role}`}</span>
-                  {placedByClock(sync) && (
-                    <span className="muted rec-clock" role="img" aria-label="Note: placed using camera clock" title="Placed using the camera clock">
-                      <Icon name="info" size={14} />
-                    </span>
-                  )}
-                  {rec.offline && <Badge tone="offline">Offline</Badge>}
+              <td className="sync-row-main">
+                <span className="t-heading sync-row-name">{camera.label}</span>
+                <span className="sync-row-line t-label">
+                  <StatusDot kind={check.dot} />
+                  <span>{check.text}</span>
+                  {rs.some((r) => r.recording.offline) && check.text !== "File missing" && <Badge tone="offline">Offline</Badge>}
                 </span>
-                {!active && checks[i] && <span className="muted check-cell">{checks[i]}</span>}
-                {active && syncJob && <ProgressBar pct={syncJob.progress * 100} label={`Sync progress for ${camera.label}`} />}
+                {check.progress !== null && <ProgressBar pct={check.progress} label={`Sync progress for ${camera.label}`} />}
+                {settled && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="sync-off"
+                    aria-label={`${camera.label} looks off?`}
+                    aria-expanded={isSel && fixing === id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onLooksOff(id);
+                    }}
+                  >
+                    Looks off?
+                  </Button>
+                )}
               </td>
             </tr>
           );

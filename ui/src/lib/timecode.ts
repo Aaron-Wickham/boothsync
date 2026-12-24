@@ -39,6 +39,16 @@ export function formatOffset(seconds: number): string {
   return `${sign}${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(milli).padStart(3, "0")}`;
 }
 
+/**
+ * A start time as people type it: `-M:SS.s` (`-H:MM:SS.s` from an hour), to the tenth. `exact` keeps the
+ * milliseconds a more precise time has ("0:07.25"), so what is confirmed is what is saved.
+ */
+export function formatStart(seconds: number, exact = false): string {
+  const ms = exact ? Math.round(Math.abs(seconds) * 1000) : Math.round(Math.abs(seconds) * 10) * 100;
+  const frac = String(ms % 1000).padStart(3, "0").replace(/0{1,2}$/, "");
+  return `${seconds < 0 && ms > 0 ? "-" : ""}${formatDuration(Math.floor(ms / 1000))}.${frac}`;
+}
+
 /** Accepts `-H:MM:SS.mmm`, `-M:SS.mmm` or plain seconds (a leading + is fine). Null when unparseable. */
 export function parseOffset(text: string): number | null {
   const m = /^([+-])?(\d+(?::\d{1,2}){0,2})(\.\d+)?$/.exec(text.trim());

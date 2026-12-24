@@ -41,7 +41,7 @@ export interface ExportHook {
   clearRedo: () => void;
   refetch: () => Promise<void>;
   /** Switch matched camera colour or choose its reference (no undo step). Resolves true when the engine took it. */
-  patchColour: (p: { on?: boolean; reference_id?: string | null }) => Promise<boolean>;
+  patchColour: (p: { on?: boolean; reference_id?: string | null; strength?: number }) => Promise<boolean>;
   /** Write the Premiere project, after any change still saving. Rejects with the ApiError (409 no_edit / edit_stale / ...); reads the view again once it is written. */
   exportNow: () => Promise<ExportResult>;
 }
@@ -66,6 +66,8 @@ export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
   multicam_sequence: "Change Multicam sequence",
   posters: "Change Poster frames",
   render_codec: "Change the MP4 picture",
+  render_size: "Change the MP4 size",
+  render_quality: "Change the MP4 quality",
 };
 
 const KEYS = Object.keys(EXPORT_LABELS) as (keyof ExportSettings)[];
@@ -263,7 +265,7 @@ export function useExport(projectId: string, active = true): ExportHook {
   }, [enqueue, load]);
 
   const patchColour = useCallback(
-    async (p: { on?: boolean; reference_id?: string | null }) => {
+    async (p: { on?: boolean; reference_id?: string | null; strength?: number }) => {
       const id = idRef.current;
       try {
         const r = await enqueue((pid) => gate.track(() => api.patchColour(pid, p)));

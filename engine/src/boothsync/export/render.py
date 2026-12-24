@@ -6,8 +6,10 @@ What the XML tells Premiere is what is drawn here, item by item from the same `E
   per frame the way Premiere draws them (straight between keys): `scale` with per-frame sizes, then a
   `crop` of the frame size whose corner follows the position (clips_framing's window);
 - the camera's colour: its log / HDR LUT (media/color.lut_for, as the proxies have it), then its colour
-  match (the Lumetri as a 1D LUT made with colour_match.apply, the same sum the Compare view draws);
+  match (colour_match.apply, the same sum the Compare view draws), then the set's look (boothsync.looks):
+  one LUT file for all of them together, over a 10-bit picture where log footage is stretched out;
 - picture fades (Opacity keys) as fades from black;
+- Motion's lights (the flash into a drop, a flash or strobe on it, the colour split), over the finished picture;
 - the sound: the sequence's own mix (export/mixdown.py), with the loudness trim when one is set.
 
 The picture is made in chunks of a few items (one ffmpeg each: a two-hour set never opens hundreds of
@@ -34,12 +36,15 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.export.mixdown import seq_fps, write_mix
-from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri, Media, Param
+from boothsync.export.timeline import ClipItem, ExportSequence, Light, Lumetri, Media, Param
+from boothsync.looks import apply_look, is_plain
+from boothsync.project.models import ColourLook
 
 log = logging.getLogger(__name__)
 
 CHUNK_ITEMS = 6
 LUT_SIZE = 1024
+MATCH_VERSION = 2  # raised when the match or look maths changes: the files made from it are kept between exports
 
 
 class RenderCancelled(Exception):
@@ -52,10 +57,12 @@ class RenderFailed(Exception):
 
 @dataclass(frozen=True)
 class Look:
-    """How an item's picture is coloured: the camera's log / HDR LUT (3D) and its colour match."""
+    """How an item's picture is coloured: the camera's log / HDR LUT (3D), its colour match, and the look
+    over the whole set."""
 
     lut: Path | None = None
     lumetri: Lumetri | None = None
+    mood: ColourLook | None = None
 
 
 @dataclass
@@ -97,12 +104,19 @@ def piecewise(points: list[tuple[int, float]], off: int = 0) -> str:
     var = f"(n+{off})" if off else "n"
     if len(points) == 1:
         return _num(points[0][1])
-    expr = _num(points[-1][1])
-    for (f0, v0), (f1, v1) in reversed(list(zip(points, points[1:]))):
-        if f1 <= f0:
-            continue
-        expr = f"if(lt({var},{f1}),{_num(v0)}+({_num(v1 - v0)})*({var}-{f0})/{f1 - f0},{expr})"
-    return f"if(lt({var},{points[0][0]}),{_num(points[0][1])},{expr})"
+    # (from which frame, what to draw): halved again and again, so hundreds of keys nest a few ifs deep
+    # (ffmpeg gives up on an expression nested about a hundred deep: a long shake, a pulse on every beat)
+    lines = [(f0, f"{_num(v0)}+({_num(v1 - v0)})*({var}-{f0})/{f1 - f0}")
+             for (f0, v0), (f1, v1) in zip(points, points[1:]) if f1 > f0]
+    lines.append((points[-1][0], _num(points[-1][1])))
+
+    def tree(a: int, b: int) -> str:
+        if b - a == 1:
+            return lines[a][1]
+        mid = (a + b) // 2
+        return f"if(lt({var},{lines[mid][0]}),{tree(a, mid)},{tree(mid, b)})"
+
+    return f"if(lt({var},{points[0][0]}),{_num(points[0][1])},{tree(0, len(lines))})"
 
 
 def value_at(points: list[tuple[int, float]], n: float) -> float:
@@ -150,12 +164,41 @@ def fades(item: ClipItem, fps: float) -> list[str]:
     return out
 
 
+SPLIT_WIDTH = 0.011  # a full colour split pulls red and blue this share of the picture apart, each way
+SPLIT_STEPS = 6
+_AHEAD = 60  # s: fade takes no start before 0, so the clock is moved on for it
+
+
+def light_filters(lights: list[Light], fps: float, width: int, frames: int) -> list[str]:
+    """`lights` (frames counted from the picture's first; one may have begun before it) drawn over `frames`
+    frames. A flash is a fade in from white, already under way when it is weaker than full white."""
+    out, white = [], []
+    for x in lights:
+        a, b = max(0, x.frame), min(frames, x.frame + x.frames) - 1
+        if b < a or x.amount <= 0:
+            continue
+        if x.kind == "split":
+            for k in range(SPLIT_STEPS):
+                f0 = max(0, x.frame + round(k * x.frames / SPLIT_STEPS))
+                f1 = min(frames, x.frame + round((k + 1) * x.frames / SPLIT_STEPS)) - 1
+                px = min(255, round(width / 2 * SPLIT_WIDTH * x.amount * (1 - k / SPLIT_STEPS) ** 2))  # chroma is half size
+                if f1 >= f0 and px > 0:
+                    out.append(f"chromashift=cbh={-px}:crh={px}:enable='between(n,{f0},{f1})'")
+            continue
+        whole = x.frames / min(1.0, x.amount)  # how long it would take from full white
+        start = _AHEAD + (x.frame + x.frames - whole) / fps
+        white.append(f"fade=t=in:st={start:.6f}:d={whole / fps:.6f}:color=white:enable='between(n,{a},{b})'")
+    if white:
+        out += [f"setpts=PTS+{_AHEAD}/TB", *white, f"setpts=PTS-{_AHEAD}/TB"]
+    return out
+
+
 def lumetri_cube(lum: Lumetri, folder: Path) -> Path:
     """The colour match as a 1D .cube (each channel on its own: the Lumetri model is a gain per channel
     in linear light), written once per look."""
     from boothsync.colour_match import apply
 
-    name = hashlib.sha256(repr((lum.temperature, lum.tint, lum.exposure, LUT_SIZE)).encode()).hexdigest()[:12]
+    name = hashlib.sha256(repr((MATCH_VERSION, lum.temperature, lum.tint, lum.exposure, lum.contrast, LUT_SIZE)).encode()).hexdigest()[:12]
     path = folder / f"match-{name}.cube"
     if not path.is_file():
         x = np.linspace(0.0, 1.0, LUT_SIZE)
@@ -171,13 +214,49 @@ def _esc(path: Path) -> str:
     return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
 
 
+def grade_values(look: Look, rgb: np.ndarray) -> np.ndarray:
+    """(…, 3) picture values as filmed -> as the look draws them: normal colour, matched, the set's look."""
+    from boothsync.colour_match import apply
+    from boothsync.media.color import apply_cube, read_cube
+
+    out = np.asarray(rgb, dtype=np.float64)
+    if look.lut is not None:
+        out = np.clip(apply_cube(read_cube(look.lut), out), 0.0, 1.0)
+    if look.lumetri is not None:
+        out = apply(out, look.lumetri)
+    return apply_look(out, look.mood)
+
+
+def grade_cube(look: Look, folder: Path) -> Path:
+    """The whole look as one 3D .cube, written once per look."""
+    from boothsync.media.color import write_cube
+
+    lut = (str(look.lut), look.lut.stat().st_mtime_ns) if look.lut is not None else None
+    lum = tuple(look.lumetri.model_dump().values()) if look.lumetri is not None else None
+    mood = (look.mood.name, look.mood.strength) if look.mood is not None and not is_plain(look.mood) else None
+    name = hashlib.sha256(repr((MATCH_VERSION, lut, lum, mood)).encode()).hexdigest()[:12]
+    path = folder / f"grade-{name}.cube"
+    if not path.is_file():
+        write_cube(path, lambda g: grade_values(look, g))
+    return path
+
+
 def colour(look: Look | None, folder: Path) -> list[str]:
+    """The look as ffmpeg filters: a lone LUT or a lone match on its own, anything more as one 3D LUT."""
+    if look is not None and (not is_plain(look.mood) or (look.lut is not None and look.lumetri is not None)):
+        return [f"lut3d=file='{_esc(grade_cube(look, folder))}'"]
     out = []
     if look is not None and look.lut is not None:
         out.append(f"lut3d=file='{_esc(look.lut)}'")
     if look is not None and look.lumetri is not None:
         out.append(f"lut1d=file='{_esc(lumetri_cube(look.lumetri, folder))}'")
     return out
+
+
+# every file says it is normal video colour in the usual range, whatever the first camera's file was: a GoPro's
+# full range went through as it was, and a site that ignores that note shows it too dark or too contrasty
+COLOUR_TAGS = ["-color_range", "tv", "-colorspace", "bt709"]
+SAY_709 = "setparams=color_primaries=bt709:color_trc=bt709"
 
 
 def is_still(media: Media) -> bool:
@@ -201,7 +280,7 @@ def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, o
 
 
 def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | None, frames: int, folder: Path,
-               src: str, out: str, off: int = 0, k: float = 1.0) -> str:
+               src: str, out: str, off: int = 0, k: float = 1.0, lights: list[Light] = ()) -> str:
     """Filtergraph lines from the item's decoded input `[src]` to `[out]`: `frames` frames of finished
     picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry)."""
     fps = seq_fps(seq.rate)
@@ -210,10 +289,12 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
            f"trim=end_frame={frames}", "setpts=PTS-STARTPTS"]
     w, h = scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k)
+    if look is not None and look.lut is not None:
+        ov += ":format=yuv420p10"  # stretching log footage out of 8 bits leaves bands in a dark wall
     post = colour(look, folder)
     if off == 0:
         post += fades(item, fps)
-    post += ["format=yuv420p", "setsar=1"]
+    post += ["format=yuv420p", SAY_709, "setsar=1", *light_filters(list(lights), fps, w, frames)]
     return (f"{src}{','.join(pre)},{sc}[{tag}s];"
             f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={frames}[{tag}b];"
             f"[{tag}b][{tag}s]{ov},{','.join(post)}{out}")
@@ -251,16 +332,25 @@ def pieces(seq: ExportSequence) -> list[_Piece]:
 # -- encoders and running ffmpeg ------------------------------------------------
 
 
-def encoder_args(codec: str, software: bool, seq: ExportSequence) -> tuple[str, list[str]]:
-    fps = seq_fps(seq.rate)
-    bits = seq.width * seq.height * fps * (0.25 if codec == "h264" else 0.15)
-    rate = f"{max(4, round(bits / 1e6))}M"
+# How much picture data each quality keeps, against "standard"; and what software encoding aims for instead (CRF)
+QUALITY = {"small": (0.5, 4), "standard": (1.0, 0), "best": (1.8, -3)}
+
+
+def video_mbps(codec: str, w: int, h: int, fps: float, quality: str = "standard") -> int:
+    """The picture's data rate in Mbit/s."""
+    return max(4, round(w * h * fps * (0.25 if codec == "h264" else 0.15) * QUALITY[quality][0] / 1e6))
+
+
+def encoder_args(codec: str, software: bool, seq: ExportSequence, k: float = 1.0,
+                 quality: str = "standard") -> tuple[str, list[str]]:
+    rate = f"{video_mbps(codec, *scaled_size(seq, k), seq_fps(seq.rate), quality)}M"
+    crf = QUALITY[quality][1]
     if codec == "hevc":
         if software:
-            return "libx265", ["-c:v", "libx265", "-preset", "medium", "-crf", "20", "-tag:v", "hvc1"]
+            return "libx265", ["-c:v", "libx265", "-preset", "medium", "-crf", str(20 + crf), "-tag:v", "hvc1"]
         return "hevc_videotoolbox", ["-c:v", "hevc_videotoolbox", "-b:v", rate, "-tag:v", "hvc1"]
     if software:
-        return "libx264", ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-profile:v", "high"]
+        return "libx264", ["-c:v", "libx264", "-preset", "medium", "-crf", str(18 + crf), "-profile:v", "high"]
     return "h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", rate, "-profile:v", "high"]
 
 
@@ -317,7 +407,8 @@ Looks = Callable[[ClipItem], Look | None]
 
 
 def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
-               out: Path, enc: list[str]) -> list[str]:
+               out: Path, enc: list[str], size: float = 1.0) -> list[str]:
+    w, h = scaled_size(seq, size)
     inputs: list[str] = []
     graph: list[str] = []
     labels: list[str] = []
@@ -325,12 +416,14 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
     for j, p in enumerate(chunk):
         n = p.end - p.start
         if p.item is None or p.item.media_id not in media:
-            graph.append(f"color=c=black:s={seq.width}x{seq.height}:r={rate_str(seq)},trim=end_frame={n},"
-                         f"setpts=PTS-STARTPTS,format=yuv420p,setsar=1[p{j}]")
+            graph.append(f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={n},"
+                         f"setpts=PTS-STARTPTS,format=yuv420p,{SAY_709},setsar=1[p{j}]")
         else:
             m = media[p.item.media_id]
             inputs += item_input(p.item, m, seq, n)
-            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", f"[p{j}]"))
+            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", f"[p{j}]", k=size,
+                                    lights=[x.model_copy(update={"frame": x.frame - p.start}) for x in seq.lights
+                                            if x.frame < p.end and x.frame + x.frames > p.start]))
             k += 1
         labels.append(f"[p{j}]")
     graph.append(f"{''.join(labels)}concat=n={len(chunk)}:v=1:a=0[out]")
@@ -339,13 +432,15 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
     total = sum(p.end - p.start for p in chunk)
     num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
     return [*inputs, "-/filter_complex", str(script), "-map", "[out]", "-frames:v", str(total), "-an",
-            "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, "-pix_fmt", "yuv420p", str(out)]
+            "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, "-pix_fmt", "yuv420p", *COLOUR_TAGS, str(out)]
 
 
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h264", trim_db: float = 0.0,
                cancel: Callable[[], bool] | None = None, progress: Callable[[float, str], None] | None = None,
-               lut_folder: Path | None = None, software: bool = False) -> RenderResult:
-    """Render `seq` to `dest` (.mp4). `looks(item)`: the item's colour. Writes `dest` only when whole."""
+               lut_folder: Path | None = None, software: bool = False, size: float = 1.0,
+               quality: str = "standard") -> RenderResult:
+    """Render `seq` to `dest` (.mp4), `size` times its frame size. `looks(item)`: the item's colour. Writes
+    `dest` only when whole."""
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
     parts = pieces(seq)
@@ -356,7 +451,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
     notes: list[str] = []
     done = 0
     say = progress or (lambda f, m: None)
-    name, enc = encoder_args(codec, software, seq)
+    name, enc = encoder_args(codec, software, seq, size, quality)
     try:
         files: list[Path] = []
         for i, chunk in enumerate(chunks):
@@ -367,15 +462,15 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
                 say(0.85 * min(1.0, (base + n) / total), "Rendering the picture")
 
             try:
-                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc), cancel, tick)
+                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size), cancel, tick)
             except RenderFailed as exc:
                 if software:
                     raise
                 log.warning("hardware encode failed, using software: %s", exc)
                 notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
                 software = True
-                name, enc = encoder_args(codec, True, seq)
-                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc), cancel, tick)
+                name, enc = encoder_args(codec, True, seq, size, quality)
+                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size), cancel, tick)
             files.append(out)
             done += frames
         say(0.86, "Mixing the sound")
@@ -399,6 +494,26 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
         shutil.rmtree(work, ignore_errors=True)
     say(1.0, "Done")
     return RenderResult(dest, name, round(time.monotonic() - began, 2), seq.duration, notes)
+
+
+def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | None = None,
+               progress: Callable[[float, str], None] | None = None) -> Path:
+    """The sequence's mix on its own, as the MP4 has it: a 24-bit .wav, or an .m4a at 320 kbit/s (by `dest`).
+    Writes `dest` only when whole."""
+    say = progress or (lambda f, m: None)
+    work = Path(tempfile.mkdtemp(prefix="boothsync-sound-", dir=str(dest.parent)))
+    try:
+        wav = write_mix(seq, work / "mix.wav", 0.0, cancel=cancel, progress=lambda f: say(0.9 * f, "Mixing the sound"))
+        say(0.9, "Saving the file")
+        how = (["-c:a", "pcm_s24le", "-rf64", "auto"] if dest.suffix == ".wav"
+               else ["-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart"])
+        made = work / f"sound{dest.suffix}"
+        run(["-i", str(wav), "-map", "0:a:0", *how, "-ar", "48000", str(made)], cancel)
+        os.replace(made, dest)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    say(1.0, "Done")
+    return dest
 
 
 # -- one frame (posters) ----------------------------------------------------------
@@ -429,26 +544,28 @@ def fraction(rate: str) -> Fraction:
 
 
 def project_looks(project) -> Looks:
-    """Each item's look in a project: its recording's log / HDR LUT (as its proxy has it) and the item's
-    own colour match."""
-    from boothsync.media.color import lut_for
+    """Each item's look in a project: its recording's log / HDR LUT (as its proxy has it), the item's own
+    colour match and the set's look."""
+    from boothsync.camera_colour import rec_lut
 
     recs = {r.id: r for c in project.cameras for r in c.recordings}
     cache: dict[str, Path | None] = {}
+    mood = None if is_plain(project.colour_look) else project.colour_look
 
     def look(item: ClipItem) -> Look | None:
         rec = recs.get(item.rec_id or "")
-        lut = None
-        if rec is not None and rec.media:
-            profile = rec.color_override or rec.media[0].color_profile
-            if profile not in cache:
-                try:
-                    cache[profile] = lut_for(profile)
-                except Exception:  # noqa: BLE001 - no LUT: the picture as filmed
-                    cache[profile] = None
-            lut = cache[profile]
-        if lut is None and item.lumetri is None:
+        if rec is None or not rec.media:
+            lut = None
+        elif rec.id in cache:
+            lut = cache[rec.id]
+        else:
+            try:
+                lut = cache[rec.id] = rec_lut(rec)
+            except OSError as exc:  # no room for the LUT: the picture as filmed
+                log.warning("no colour file for %s: %s", rec.id, exc)
+                lut = cache[rec.id] = None
+        if (lut is None and item.lumetri is None and mood is None) or item.rec_id is None:
             return None
-        return Look(lut=lut, lumetri=item.lumetri)
+        return Look(lut=lut, lumetri=item.lumetri, mood=mood)
 
     return look

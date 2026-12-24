@@ -74,12 +74,12 @@ describe("Clip panel: the clips' sound", () => {
     expect(screen.queryByRole("switch", { name: "Ride the music" })).toBeNull();
   });
 
-  it("Loudness: Off / YouTube −14 / Custom, the custom value as presets", () => {
+  it("Loudness: Off / YouTube / Custom, the custom value as presets", () => {
     crowd = { camera_id: null, level: "off", custom_db: -15, loudness: "custom", loudness_custom_lufs: -14 };
     mount();
     const loud = screen.getByRole("radiogroup", { name: "Loudness" });
     expect(within(loud).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(loud).getByRole("radio", { name: "YouTube −14" }));
+    fireEvent.click(within(loud).getByRole("radio", { name: "YouTube" }));
     expect(setCrowd).toHaveBeenCalledWith({ loudness: "youtube" });
     fireEvent.click(within(screen.getByRole("radiogroup", { name: "Loudness level" })).getByRole("radio", { name: "−12" }));
     expect(setCrowd).toHaveBeenCalledWith({ loudness_custom_lufs: -12 });

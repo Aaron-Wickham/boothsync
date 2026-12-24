@@ -14,7 +14,12 @@ export const MOTION_PRESETS = [
 export type MotionOption = { value: number; label: string; title?: string };
 
 /** The row's options and value (0 is Off); a strength that is none of the presets (saved by an older version) shows as its own option, "Custom". */
+const OWN_ZOOM = -1;
+/** the zoom is given in %, not as a strength */
+const ownZoom = (m: EffectSetting) => m.on && (m.params?.zoom !== undefined || m.params?.zoom_pct !== undefined);
+
 export function motionChoice(m: EffectSetting): { value: number; options: MotionOption[] } {
+  if (ownZoom(m)) return { value: OWN_ZOOM, options: [{ value: 0, label: "Off" }, ...MOTION_PRESETS, { value: OWN_ZOOM, label: "Custom" }] };
   const value = m.on && m.intensity > 0 ? m.intensity : 0;
   const options: MotionOption[] = [{ value: 0, label: "Off" }, ...MOTION_PRESETS];
   if (value && !MOTION_PRESETS.some((p) => p.value === value)) {
@@ -24,9 +29,24 @@ export function motionChoice(m: EffectSetting): { value: number; options: Motion
   return { value, options };
 }
 
-/** "Off", "Low", "Medium", "High", or "Custom" for a strength that is none of them. */
-export const presetName = (m: EffectSetting): string =>
-  !m.on || m.intensity <= 0 ? "Off" : (MOTION_PRESETS.find((p) => p.value === m.intensity)?.label ?? "Custom");
+/** The engine's presets by what a setting looks like, once they are read (lib/useMotionCatalogue). */
+let named: ((m: EffectSetting) => string | null) | null = null;
+export const learnPresets = (match: ((m: EffectSetting) => string | null) | null) => void (named = match);
 
-/** What picking an option sends: Off keeps the strength for when Motion comes back on. */
-export const motionPick = (m: EffectSetting, v: number): EffectSetting => (v === 0 ? { ...m, on: false } : { on: true, intensity: v });
+/** A preset's name ("Club"), once the presets are read; else "Off", "Low", "Medium", "High", or "Custom" for a strength that is none of them. */
+export const presetName = (m: EffectSetting): string =>
+  (m.on && named?.(m)) || strengthName(m);
+
+const strengthName = (m: EffectSetting): string =>
+  ownZoom(m) || (m.on && m.inherit_zoom) ? "Custom" : !m.on || m.intensity <= 0 ? "Off" : (MOTION_PRESETS.find((p) => p.value === m.intensity)?.label ?? "Custom");
+
+/** What picking an option sends: Off keeps the strength for when Motion comes back on; a strength takes the
+ *  place of a zoom given in %, and leaves the other numbers (ease, punch, shake) as they are. */
+export function motionPick(m: EffectSetting, v: number): EffectSetting {
+  if (v === 0) return { ...m, on: false };
+  if (v === OWN_ZOOM) return m;
+  const params = { ...m.params };
+  delete params.zoom;
+  delete params.zoom_pct;
+  return Object.keys(params).length ? { on: true, intensity: v, params } : { on: true, intensity: v };
+}

@@ -6,8 +6,7 @@ import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "
 import { describeError, plainImportError } from "../lib/errors";
 import { MOTIONS, roleOptions } from "../lib/cameraOptions";
 import { latestJob } from "../lib/jobs";
-import type { WarningEnv } from "../lib/mediaWarnings";
-import { formatDuration } from "../lib/timecode";
+import { specShort } from "../lib/mediaWarnings";
 import { cameraNameFromPaths, isDefaultCameraName } from "./cameraName";
 import ConfirmDialog from "./ConfirmDialog";
 import { MenuButton, type MenuItem } from "../ui/Menu";
@@ -20,14 +19,16 @@ import PathInput from "./PathInput";
 import { Notice } from "../ui/Notice";
 import { Disclosure } from "../ui/Panel";
 import { StatusDot, type DotKind } from "../ui/StatusDot";
+import { CameraColourSetting } from "./CameraColour";
+import type { ColourHook } from "../lib/colour";
 import RecordingRow from "./RecordingRow";
 
 
 /** One frame of the camera's footage, once a recording has a proxy. */
-export function CamPicture({ project, camera }: { project: Project; camera: Camera }) {
+export function CamPicture({ project, camera, colour = "" }: { project: Project; camera: Camera; /** changes when its previews are made again in other colour */ colour?: string }) {
   const ready = camera.recordings.filter((r) => r.proxy_path);
   // changes when the footage does, so the browser asks again
-  const v = ready.map((r) => r.id).join(".");
+  const v = ready.map((r) => r.id).join(".") + (colour && `:${colour}`);
   const [broken, setBroken] = useState<string | null>(null);
   // the picture that has arrived (by its version): until then a soft shimmer says it's coming
   const [loaded, setLoaded] = useState<string | null>(null);
@@ -47,21 +48,31 @@ const MOTION_TIPS: Record<string, string> = {
   gimbal: "On a gimbal or stabilised",
 };
 
-/** The camera's state in a few words, for its card: what needs the DJ first, then what is running. */
-function cameraStatus(project: Project, camera: Camera, jobs: Job[], importing: boolean): { label: string; tone: "ok" | "review" | "running" | "muted" | "failed" } {
+/** The one thing that matters about this camera (or room sound) right now: what needs the DJ first, then what is running. */
+export function cameraStatus(project: Project, camera: Camera, jobs: Job[], importing: boolean, room = false): { label: string; tone: "ok" | "review" | "running" | "muted" | "failed" } {
   const recs = camera.recordings;
   if (importing) return { label: "Reading files", tone: "running" };
   if (!recs.length) return { label: "No footage", tone: "muted" };
-  if (recs.some((r) => isFailedRecording(r, jobs))) return { label: "Needs attention", tone: "failed" };
-  if (recs.every((r) => r.offline)) return { label: "Offline", tone: "muted" };
+  if (recs.some((r) => isFailedRecording(r, jobs)))
+    return { label: recs.some((r) => latestJob(jobs, "proxy", r.id)?.status === "failed") ? (room ? "Can't be read" : "Preview failed") : "Sync failed", tone: "failed" };
+  if (recs.some((r) => r.offline)) return { label: recs.filter((r) => r.offline).length === 1 ? "File missing" : "Files missing", tone: "failed" };
+  const live = (kind: "proxy" | "sync") => recs.map((r) => latestJob(jobs, kind, r.id)).filter((j) => j?.status === "running" || j?.status === "queued");
+  const pct = (js: (Job | null | undefined)[], of: number) => Math.round((100 * (of - js.length + js.reduce((s, j) => s + (j?.progress ?? 0), 0))) / Math.max(1, of));
+  const making = live("proxy");
+  const unmade = recs.filter((r) => !r.proxy_path);
+  if (making.some((j) => j?.status === "running")) return { label: `${room ? "Getting ready" : "Making preview"} ${pct(making, Math.max(making.length, unmade.length))}%`, tone: "running" };
+  if (making.length || unmade.length) return { label: room ? "Waiting its turn" : "Preview waiting", tone: "muted" };
   const st = recs.map((r) => project.sync[r.id]?.status ?? "pending");
-  if (st.some((x) => x === "needs_review" || x === "manual_required")) return { label: "Needs a listen", tone: "review" };
-  if (recs.some((r) => !r.proxy_path && !r.offline)) return { label: "Making preview", tone: "running" };
-  if (st.some((x) => x === "pending")) return { label: "Syncing", tone: "running" };
-  return { label: "Synced", tone: "ok" };
+  if (st.some((x) => x === "manual_required")) return { label: "Needs lining up", tone: "review" };
+  if (st.some((x) => x === "needs_review")) return { label: "Needs a look", tone: "review" };
+  if (st.some((x) => x === "pending")) {
+    if (!project.master_audio) return { label: "Waits for the music", tone: "muted" };
+    return live("sync").length ? { label: "Syncing", tone: "running" } : { label: "Not synced", tone: "muted" };
+  }
+  return { label: "Ready", tone: "ok" };
 }
 
-const TONE_DOT: Record<ReturnType<typeof cameraStatus>["tone"], DotKind> = { ok: "ok", review: "review", running: "running", failed: "failed", muted: "offline" };
+export const TONE_DOT: Record<ReturnType<typeof cameraStatus>["tone"], DotKind> = { ok: "ok", review: "review", running: "running", failed: "failed", muted: "offline" };
 
 const ROLE_ICONS: Record<string, IconName> = {
   wide: "roleWide",
@@ -131,21 +142,21 @@ interface Props {
   camera: Camera;
   jobs: Job[];
   jobEta: Record<string, number>;
-  env?: WarningEnv;
+  /** how each camera was filmed (Details) */
+  colour?: ColourHook;
   readOnly: boolean;
   /** Open the label editor (set for a camera that was just added). */
   autoEdit: boolean;
   onEditStarted: () => void;
-  checkingLut: boolean;
-  onCheckLut: () => void;
   onChanged: () => Promise<unknown>;
   upsertJob: (job: Job) => void;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export default function CameraCard({ project, camera, jobs, jobEta, env, readOnly, autoEdit, onEditStarted, checkingLut, onCheckLut, onChanged, upsertJob }: Props) {
+export default function CameraCard({ project, camera, jobs, jobEta, colour, readOnly, autoEdit, onEditStarted, onChanged, upsertJob }: Props) {
   const labelId = useId();
+  const detailsId = useId();
   const [pending, setPending] = useState<CameraPatch>({});
   const view = { ...camera, ...pending };
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -158,9 +169,10 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
 
   const [newRole, setNewRole] = useState<string | null>(null);
   const [pathOpen, setPathOpen] = useState(false);
-  /** recordings, mount and file details: folded away until asked for (or a recording needs attention) */
+  /** Files, frame rate, colour, sound, sync: folded away until asked for. What needs the DJ shows without it. */
   const [open, setOpen] = useState(false);
   const roleDone = useRef(false);
+  const filmed = colour?.view?.cameras.find((c) => c.camera_id === camera.id && camera.recordings.length > 0) ?? null;
   /** focus comes back to the role tiles when the New role input closes */
   const refocusRole = useRef(false);
   // "Other" counts as a role only once it was picked here (the engine starts every camera on it)
@@ -303,7 +315,6 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   const roles = roleOptions(project);
   const odd = oddShape(project, camera);
   const recs = camera.recordings;
-  const total = recs.reduce((s, r) => s + r.duration_s, 0);
   const importJob = latestJob(jobs, "import", camera.id);
   const importing = importJob?.status === "queued" || importJob?.status === "running";
   const liveIds = new Set([camera.id, ...recs.map((r) => r.id)]);
@@ -318,25 +329,17 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   );
 
   const recStatus = cameraStatus(project, camera, jobs, importing);
-  // a recording that needs the DJ (or is still on its way) shows itself; a camera that is all fine stays folded
-  const attention = recs.some((r) => {
-    const st = project.sync[r.id]?.status ?? "pending";
-    const busy = jobs.some((j) => j.target === r.id && (j.status === "queued" || j.status === "running"));
-    return r.offline || !r.proxy_path || r.warnings.length > 0 || busy || isFailedRecording(r, jobs) || !(st === "ok" || st === "manual");
-  });
-  const showRecs = open || recs.length === 0 || attention;
   const menuItems: MenuItem[] = [
     { label: "Add files…", disabled: picking !== null, onSelect: () => void pickAndImport("files") },
     { label: "Add folder…", disabled: picking !== null, onSelect: () => void pickAndImport("folder") },
     { label: "Paste a path…", onSelect: () => setPathOpen(true) },
-    ...(recs.length && !attention ? [{ label: open ? "Hide details" : "Details", onSelect: () => setOpen((o) => !o), divider: true }] : []),
     { label: "Remove camera", danger: true, divider: true, onSelect: () => setRemoving(true) },
   ];
 
   return (
     <section ref={cardRef} className="panel cam-card" aria-labelledby={labelId}>
       <div className="cam-pic-wrap">
-        <CamPicture project={project} camera={camera} />
+        <CamPicture project={project} camera={camera} colour={filmed ? `${filmed.profile}-${filmed.own_file}-${filmed.stale}` : ""} />
       </div>
       <div className="cam-main">
       <div className="cam-foot">
@@ -376,8 +379,8 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             {view.label}
           </span>
         )}
-        {recs.length > 0 && <span className="t-data muted">{formatDuration(total)}</span>}
         <span className="grow" />
+        {recs.length > 0 && <span className="t-label muted cam-spec">{specShort(recs)}</span>}
         <span className={`cam-status tone-${recStatus.tone}`}>
           <StatusDot kind={TONE_DOT[recStatus.tone]} />
           {recStatus.label}
@@ -417,6 +420,25 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             }}
             onBlur={() => !roleDone.current && commitRole(true, false)}
           />
+        )}
+      </div>
+      <div className="cam-held">
+        <Segmented
+          label="How it's held"
+          size="sm"
+          value={view.motion}
+          disabled={readOnly}
+          options={MOTIONS.map(([v]) => ({ value: v, label: MOTION_SHORT[v] ?? v, title: MOTION_TIPS[v] }))}
+          onChange={(v) => void save({ motion: v as Motion }, "way it's held")}
+        />
+        <span className="grow" />
+        {recs.length > 0 && (
+          <button type="button" className="btn ghost sm cam-details-btn" aria-expanded={open} aria-controls={detailsId} aria-label={`Details for ${view.label}`} onClick={() => setOpen((o) => !o)}>
+            Details
+            <span className="disclosure-glyph">
+              <Icon name="chevronRight" />
+            </span>
+          </button>
         )}
       </div>
       {odd && (
@@ -512,24 +534,17 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
         </div>
       )}
       </div>
-      {showRecs && recs.length > 0 && (
-        <div className="cam-recs stack">
-              <div className="cam-motion">
-                <Segmented
-                  label="Mount"
-                  size="sm"
-                  value={view.motion}
-                  disabled={readOnly}
-                  options={MOTIONS.map(([v]) => ({ value: v, label: MOTION_SHORT[v] ?? v, title: MOTION_TIPS[v] }))}
-                  onChange={(v) => void save({ motion: v as Motion }, "mount")}
-                />
-              </div>
-              <ul className="rows recs">
-                {recs.map((r) => (
-                  <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} env={env} readOnly={readOnly} checkingLut={checkingLut} onChanged={onChanged} upsertJob={upsertJob} onCheckLut={onCheckLut} onRemoved={focusActions} />
-                ))}
-              </ul>
+      {colour && filmed && (open || filmed.found || filmed.stale) && (
+        <div className="cam-recs">
+          <CameraColourSetting projectId={project.id} state={filmed} label={view.label} colour={colour} readOnly={readOnly} closed={!open} recIds={recs.map((r) => r.id)} />
         </div>
+      )}
+      {recs.length > 0 && (
+        <ul id={detailsId} className="cam-recs plain" data-open={open || undefined}>
+          {recs.map((r) => (
+            <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} readOnly={readOnly} open={open} onChanged={onChanged} upsertJob={upsertJob} onRemoved={focusActions} />
+          ))}
+        </ul>
       )}
       {removing && (
         <ConfirmDialog

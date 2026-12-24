@@ -15,6 +15,35 @@ const strip = (s: string, line = true) => {
 const hits = (files: [string, string][], rule: RegExp) =>
   files.flatMap(([f, s]) => s.split("\n").flatMap((l, i) => (rule.test(l) ? [`${f}:${i + 1}: ${l.trim().slice(0, 120)}`] : [])));
 
+/** Full-bleed timeline rows and the thin lines between them (a rounded cut or section would leave gaps in its lane),
+ * and two whose radius is on another rule: the divider's bar, and a table row's first and last cells. */
+const SQUARE_OK = [/^\.lane-head\b/, /^\.song(:|\.selected)/, /^\.part(:|\.selected)/, /^\.motion-cut\b/, /song-boundary.*::after$/, /^\.lane-grip:.*::before$/, /^\.ws-divider-[vh]:.*::after$/];
+const STATE = /:hover|\.(selected|on|current|sel|active)\b|\[aria-(selected|checked|pressed|expanded|current)[^\]]*\]|\[data-current\]/;
+
+/** Rules that paint a background on a hovered or picked element that no rule gives a border-radius. */
+function squareHighlights(): string[] {
+  const rules = Object.entries(styles).flatMap(([f, css]) =>
+    [...strip(css, false).matchAll(/([^{};]+)\{([^{}]*)\}/g)].flatMap(([, sel, body]) => sel.split(/,(?![^(]*\))/).map((s) => ({ f, sel: s.trim().replace(/\s+/g, " "), body }))),
+  );
+  /** the classes (and pseudo-element) of the element a selector paints */
+  const target = (sel: string): { classes: string[]; pseudo: string } => {
+    const last = sel.replace(/:not\([^)]*\)/g, "").split(/[\s>+~]+/).at(-1)!;
+    return { classes: last.match(/\.[\w-]+/g) ?? [], pseudo: last.match(/::[\w-]+/)?.[0] ?? "" };
+  };
+  const rounded = rules.filter((r) => /border-radius:\s*(?!0\s*(;|$))/.test(r.body));
+  const round = rounded.map((r) => target(r.sel));
+  const exact = new Set(rounded.map((r) => r.sel));
+  return rules
+    .filter((r) => STATE.test(r.sel) && /background(-color)?:\s*(?!none|transparent)/.test(r.body) && !/border-radius/.test(r.body))
+    .filter((r) => !exact.has(r.sel.replace(new RegExp(STATE, "g"), "")))
+    .filter((r) => {
+      const t = target(r.sel);
+      return !round.some((b) => b.classes.length > 0 && b.pseudo === t.pseudo && b.classes.every((c) => t.classes.includes(c)));
+    })
+    .filter((r) => !SQUARE_OK.some((ok) => ok.test(r.sel)))
+    .map((r) => `${r.f}: ${r.sel}`);
+}
+
 describe("one design language", () => {
   it("reads the files it checks", () => {
     expect(Object.keys(code).length).toBeGreaterThan(100);
@@ -37,5 +66,13 @@ describe("one design language", () => {
       .filter(([f]) => !f.endsWith("/tokens.css"))
       .map(([f, s]): [string, string] => [f, strip(s, false)]);
     expect(hits(files, /font-size:\s*[\d.]+px/)).toEqual([]);
+  });
+
+  it("no square corners: whatever lights up on hover or when picked has a radius", () => {
+    expect(squareHighlights()).toEqual([]);
+  });
+
+  it("a focus ring is never square: the global rule rounds any element with no radius of its own", () => {
+    expect(styles["./app.css"]).toMatch(/:where\(:focus-visible\) \{ border-radius: var\(--r-sm\); \}/);
   });
 });

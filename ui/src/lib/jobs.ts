@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Job, JobKind, Project } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
+import { soundRows } from "./roomSound";
 
 export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Preview", sync: "Sync", probe: "File check", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Save as MP4", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
 
@@ -74,7 +75,7 @@ const BY_CAMERA: ReadonlySet<JobKind> = new Set(["import", "place"]);
 export function jobsForProject(jobs: Job[], project: Project | null): Job[] {
   if (!project) return jobs;
   const cams = new Set(project.cameras.map((c) => c.id));
-  const recs = new Set(project.cameras.flatMap((c) => c.recordings.map((r) => r.id)));
+  const recs = new Set(soundRows(project).flatMap((c) => c.recordings.map((r) => r.id)));
   const kept = jobs.filter((j) => {
     if (BY_RECORDING.has(j.kind)) return j.target != null && recs.has(j.target);
     if (BY_CAMERA.has(j.kind)) return j.target != null && cams.has(j.target);
@@ -119,9 +120,9 @@ export function groupJobs(jobs: Job[], dismissed: ReadonlySet<string> = NO_DISMI
 /** "{Kind} · {camera label} · {recording label}". Proxy and sync jobs target a recording; import and place target a camera. */
 export function jobTitle(job: Job, project: Project | null): string {
   const parts: string[] = [KIND_LABEL[job.kind]];
-  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : "Clip");
+  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : job.target === "audio" ? "Sound" : "Clip");
   else if (project && job.target) {
-    for (const cam of project.cameras) {
+    for (const cam of soundRows(project)) {
       const byCamera = job.kind === "import" || job.kind === "place";
       if (byCamera && cam.id === job.target) parts.push(cam.label);
       const r = cam.recordings.find((x) => x.id === job.target);

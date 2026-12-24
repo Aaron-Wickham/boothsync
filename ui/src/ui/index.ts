@@ -4,6 +4,7 @@ export type { ButtonProps, IconButtonProps } from "./Button";
 export { Field } from "./Field";
 export { Segmented } from "./Segmented";
 export type { RadioOption } from "./Segmented";
+export { Slider } from "./Slider";
 export { Switch } from "./Switch";
 export { ChoiceTiles } from "./ChoiceTiles";
 export type { TileOption } from "./ChoiceTiles";

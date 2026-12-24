@@ -15,6 +15,7 @@ import { ENERGIES, PLANS, type Energy } from "../lib/editPanel";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
+import { Disclosure } from "../ui/Panel";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
@@ -307,12 +308,25 @@ export function MusicCard() {
         )}
       </Row>
 
+      <Row label="Song sections" aligned className="settings-row">
+        <span className="grow">
+          <Switch
+            label="Use my rekordbox phrases"
+            title="For songs in your rekordbox, sections follow the phrases it found. Add your track files to a set first. rekordbox is only read."
+            checked={!!m.rekordbox_phrases}
+            disabled={busy || (!m.rekordbox_found && !m.rekordbox_phrases)}
+            onChange={() => void patch({ rekordbox_phrases: !m.rekordbox_phrases })}
+          />
+        </span>
+        {m.rekordbox_found === false && <span className="t-label">rekordbox isn’t on this Mac</span>}
+      </Row>
+
       <Row label="Song lookup" aligned className="settings-row">
         {m.acoustid_key_set ? (
           <>
             <span className="grow settings-state">
               <StatusDot kind={m.lookup.ready ? "ok" : "review"} />
-              {m.lookup.ready ? "On" : "Needs the fingerprint tool"}
+              {m.lookup.ready ? "On" : "Not ready yet"}
             </span>
             <Button variant="ghost" disabled={busy} onClick={() => void patch({ acoustid_key: "" })}>
               Remove key
@@ -330,13 +344,16 @@ export function MusicCard() {
           </form>
         )}
       </Row>
-      <p id={noteId} className="t-caption music-note" title="AcoustID names a song from its fingerprint. The key is yours and stays on this Mac.">
-        {m.acoustid_key_set ? "Sends fingerprints, never audio." : "Free key from acoustid.org. Sends fingerprints, never audio."}
+      <p id={noteId} className="t-caption music-note" title="AcoustID names a song from a short code made from its sound. The key is yours and stays on this Mac.">
+        {m.acoustid_key_set ? "Finds song names online. Your music never leaves this Mac." : "Finds song names online, with a free key from acoustid.org. Your music never leaves this Mac."}
       </p>
       {!m.lookup.fpcalc && (
-        <p className="t-caption music-note" title={m.lookup.detail ?? undefined}>
-          The fingerprint tool isn't installed: brew install chromaprint
-        </p>
+        <div className="music-note">
+          <Disclosure title="How to set this up">
+            <p className="t-label">Song lookup needs one free tool. Open Terminal, paste this line and press Return:</p>
+            <pre className="t-data setup-line">brew install chromaprint</pre>
+          </Disclosure>
+        </div>
       )}
       {error && (
         <p className="field-error" role="alert">

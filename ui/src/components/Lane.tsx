@@ -5,7 +5,7 @@ import { statusClass, statusLabel } from "../lib/status";
 import { formatClock } from "../lib/timecode";
 import RecSuffix from "./RecSuffix";
 import { fitLabel, textWidth } from "../lib/songMap";
-import { HEAD_W } from "../lib/laneSizes";
+import { camRow, HEAD_W } from "../lib/laneSizes";
 import { fitsAfterName, headWidthFor, TrackHead } from "./TrackHead";
 import { blockGeometry, type LaneInfo, type View } from "../lib/timeline";
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
@@ -50,6 +50,7 @@ export const LaneHead = memo(function LaneHead({ lane, projectId, selected, chip
   const showRole = !manual && fitsAfterName(camera.label, role, headW, badge ? DOT_W : 0);
   return (
     <TrackHead
+      row={camRow(camera.id)}
       testId={`lane-head-${camera.id}`}
       className={`lane-head${selected ? " selected" : ""}`}
       icon={chip ? <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} /> : "camera"}
@@ -85,6 +86,8 @@ interface Props {
   lane: LaneInfo;
   view: View;
   widthPx: number;
+  /** folded to a line: its recordings as thin bars, no names, nothing to press */
+  folded?: boolean;
   /** ↵ on a block: seek to its start. */
   onSeek: (masterT: number) => void;
 }
@@ -92,12 +95,28 @@ interface Props {
 /** "Offline" with its padding (px). */
 const OFFLINE_W = 66;
 
+/** Where a camera has footage, as one thin line: a folded camera's row, and one of the lines of the folded group. */
+export function CoverageLine({ lane, view, widthPx }: { lane: LaneInfo; view: View; widthPx: number }) {
+  return (
+    <span className="cov-line" aria-hidden="true">
+      {widthPx > 0 &&
+        lane.blocks.map((b) => {
+          const g = blockGeometry(b, view, widthPx);
+          const left = Math.max(0, g.left);
+          const right = Math.min(widthPx, g.left + g.width);
+          return right > left ? <span key={b.recId} className={b.offline ? "off" : undefined} style={{ left: `${left}px`, width: `${right - left}px` }} /> : null;
+        })}
+    </span>
+  );
+}
+
 /** One camera's coverage at master-time positions. */
-function Lane({ lane, view, widthPx, onSeek }: Props) {
+function Lane({ lane, view, widthPx, folded = false, onSeek }: Props) {
   const { camera, blocks } = lane;
   return (
-    <div className="tl-lane" role="group" aria-label={`${camera.label} lane`}>
-      {widthPx > 0 &&
+    <div className="tl-lane" role="group" aria-label={`${camera.label} lane`} data-folded={folded || undefined}>
+      {folded && <CoverageLine lane={lane} view={view} widthPx={widthPx} />}
+      {!folded && widthPx > 0 &&
         blocks.map((b) => {
           if (b.end < view.start || b.start > view.end) return null;
           const g = blockGeometry(b, view, widthPx);
