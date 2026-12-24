@@ -115,7 +115,7 @@ describe("Song map markers: section edges", () => {
     fireEvent.keyDown(within(parts()).getByRole("button", { name: /^Edge between Intro and Build/ }), { key: "ArrowLeft", altKey: true });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
     expect(lastOps()).toEqual([{ op: "move_part_edge", t: 300, to: 299.5 }]);
-    expect(Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"))).toBe(0);
+    expect(Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"))).toBe(10); // where it opened: the music's start
   });
 });
 

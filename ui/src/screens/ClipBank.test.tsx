@@ -483,7 +483,7 @@ describe("Clips step", () => {
     a.getClips.mockResolvedValue({ clips: [clip("c1", { start: 150, end: 600, name: "Opener", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
     renderScreen();
     const tab = await openClips();
-    expect(playhead()).toBe(0);
+    expect(playhead()).toBe(10); // a project opens where the music starts
     fireEvent.click(await tab.findByRole("button", { name: "Actions for Opener" }));
     fireEvent.click(tab.getByRole("menuitem", { name: "Jump to" }));
     await waitFor(() => expect(playhead()).toBe(150));

@@ -1536,7 +1536,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     noEdit();
     renderScreen("/p/p1/cuts");
     const panel = await screen.findByRole("region", { name: "Edit controls" });
-    expect(within(panel).getByRole("button", { name: "Generate edit" })).toHaveClass("primary");
+    expect(await within(panel).findByRole("button", { name: "Generate edit" })).toHaveClass("primary");
     expect(strip()).toHaveTextContent("No cuts yet");
     expect(within(strip()).queryByRole("button")).toBeNull();
     expect(primaries()).toHaveLength(1);

@@ -509,7 +509,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .ws-strip { grid-area: strip; min-width: 0; }
 .ws-pic { grid-area: pic; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .ws-hrow { grid-area: hdiv; }
-.ws-trans { grid-area: trans; min-width: 0; }
+.ws-trans { grid-area: trans; min-width: 0; container: trans / inline-size; }
+/* one line at any width: as the column narrows the bar drops what the timeline needs least (lane height has ⌥ + scroll,
+   the set's length is on the ruler, the Songs row's extra marks are a Drops-step aid); folding the panel brings them back */
+@container trans (max-width: 1000px) { .transport .lane-density { display: none; } }
+@container trans (max-width: 900px) { .transport > .mono.muted { display: none; } }
+@container trans (max-width: 840px) { .transport .transport-view { display: none; } }
+@container trans (max-width: 560px) { .transport .transport-history { display: none; } }
 .ws-tl { grid-area: tl; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 /* by default the timeline shows all its rows, up to half the workspace; the picture gets the rest */
 .tl-work[data-auto] .ws-tl { max-height: 44cqh; }

@@ -774,6 +774,15 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   const { ms, setSelection } = map;
   const mapData = ms.data;
+  // A project opens where the music starts, not on the silence before it (two minutes of it on one real set):
+  // once a project, and only while the playhead is still at the very start, so a seek of the user's own stands.
+  const openedAt = useRef<string | null>(null);
+  const musicStart = mapData?.grid_stats?.music_start ?? null;
+  useEffect(() => {
+    if (musicStart === null || openedAt.current === project.id) return;
+    openedAt.current = project.id;
+    if (musicStart > 1 && playhead.get() === 0 && !clipOpen) seekTo(musicStart);
+  }, [musicStart, project.id, playhead, seekTo, clipOpen]);
   // ---- Drops: the counts the strip and the step bar show (unknown until there is a map to walk) ----
   const walkable = dropsUsable(ms);
   const progress = useMemo(() => (walkable && mapData ? dropsProgress(mapData) : null), [walkable, mapData]);
@@ -912,6 +921,19 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const setActions = useEditActions({ edit: setEdit, project, shots: setShots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
   const clipActions = useEditActions({ edit: clipEdit, project, shots: clipShots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
   const actions = clipOpen ? clipActions : setActions;
+  // The first cut makes itself, once a project a session: arriving at "No cuts yet" and a button in a side panel was
+  // the worst first minute. Not on Drops, where every answer would make the new cut out of date. If it fails, the
+  // panel's own Generate edit and its error stand as before.
+  const autoCut = useRef<string | null>(null);
+  const setView = setEdit.view;
+  const { generate: generateSet, blocked: setBlocked, generating: setGenerating } = setActions;
+  useEffect(() => {
+    // a saved edit that can't be read is not "no edit yet": that one is the user's call
+    if (step === "drops" || !setView || setView.edit || setView.status !== "none" || setView.warning) return;
+    if (autoCut.current === project.id || setBlocked || setGenerating) return;
+    autoCut.current = project.id;
+    generateSet();
+  }, [step, setView, project.id, setBlocked, setGenerating, generateSet]);
   // each camera's framing is changed only with a clip open: read it, and join its undo steps to the history, only then
   const framing = useFraming(project.id, clipOpen);
   // a clip opens with the playhead in it (the vertical monitor shows the clip, not "Outside the edit"); once per open, so later seeks stand
@@ -1681,7 +1703,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const cutsStrip =
     step === "cuts" && master !== "unset" && lanes.length > 0 && editView
       ? stepLine(
-          !editView.edit ? "No cuts yet" : `${plural(cutsN, "cut")} on the beat`,
+          !editView.edit ? (actions.generating ? "Making your cut…" : "No cuts yet") : `${plural(cutsN, "cut")} on the beat`,
           hasEdit && !panelAmber && !sideAmber && watchDrop ? (
             <Button variant="primary" onClick={() => map.playFrom(watchDrop.t)}>
               {`▶ Watch drop ${watchK + 1}`}

@@ -162,11 +162,32 @@ describe("Edit panel: generate", () => {
     // the panel is on Cuts (the current step); Motion shows the tick, and Cuts does once you move on
     expect(screen.getByRole("link", { name: "Cuts" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("link", { name: "Motion, done" })).toBeNull();
-    fireEvent.click(p.getByRole("button", { name: "Generate edit" }));
+    // the first cut makes itself on arrival: no click
+    await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(1));
+    expect(p.getByRole("button", { name: "Generating…" })).toBeDisabled();
     await act(async () => res.resolve(mkView()));
     expect(await screen.findByRole("link", { name: "Motion, done" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Clips" }));
     expect(await screen.findByRole("link", { name: "Cuts, done" })).toBeInTheDocument();
+  });
+
+  it("the first cut makes itself once: not on Drops, and not again after a failure", async () => {
+    a.getEdit.mockResolvedValue(none());
+    a.generateEdit.mockRejectedValue(new Error("boom"));
+    const first = render(
+      <MemoryRouter initialEntries={["/p/p1/drops"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("region", { name: "Drops" });
+    expect(a.generateEdit).not.toHaveBeenCalled();
+    first.unmount();
+    renderScreen();
+    const p = within(await panel());
+    await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(1));
+    // it failed: the panel's own button is how to try again, and nothing loops
+    expect(await p.findByRole("button", { name: "Generate edit" })).toBeEnabled();
+    expect(a.generateEdit).toHaveBeenCalledTimes(1);
   });
 
   it("generates from the empty state: Generating… while it runs, then the controls and an announcement", async () => {
@@ -181,7 +202,7 @@ describe("Edit panel: generate", () => {
     expect(p.queryByRole("button", { name: "Change" })).toBeNull();
     expect(p.getByText("From 2 cameras, on the beat")).toHaveAttribute("title", "Cuts on the beat, faster into drops, from 2 synced cameras.");
     expect(p.queryByRole("button", { name: "Re-roll all" })).toBeNull();
-    fireEvent.click(p.getByRole("button", { name: "Generate edit" }));
+    // it starts by itself on arrival
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", {}));
     expect(p.getByRole("button", { name: "Generating…" })).toBeDisabled();
     await act(async () => res.resolve(mkView()));

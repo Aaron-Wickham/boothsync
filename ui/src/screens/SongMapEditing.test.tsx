@@ -833,7 +833,7 @@ describe("Song map editing: fix round 1", () => {
     expect(items[0]).toHaveFocus(); // wraps
     key("ArrowUp");
     expect(items[2]).toHaveFocus();
-    expect(playheadAt()).toBe(0); // the arrows did not reach the timeline
+    expect(playheadAt()).toBe(10); // the arrows did not reach the timeline (it opened at the music's start)
   });
 
   it("⌘Z does not undo while the jobs popover is open", async () => {

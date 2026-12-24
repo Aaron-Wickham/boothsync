@@ -73,7 +73,7 @@ export function ShowTogglesRow({ t }: { t: ShowToggles }) {
         title={`Show suggested drops (${t.suggested})`}
         onClick={() => t.onSuggested(!t.showSuggested)}
       >
-        Suggestions <span className="mono">{t.suggested}</span>
+        Possible drops <span className="mono">{t.suggested}</span>
       </button>
       <button type="button" className={`chip-toggle${t.showWarnings ? " on" : ""}`} aria-pressed={t.showWarnings} title="Show beat warnings" onClick={() => t.onWarnings(!t.showWarnings)}>
         Beat warnings

@@ -548,11 +548,14 @@ describe("Program monitor", () => {
 
   it("the toggle appears when the first edit does, and switches to Program once", async () => {
     a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
+    // the first cut makes itself on arrival; held here so the screen can be seen before it lands
+    let land: (v: ReturnType<typeof mkView>) => void = () => {};
+    a.generateEdit.mockReturnValue(new Promise((r) => (land = r)));
     renderScreen();
     await editLane();
     expect(screen.queryByRole("radiogroup", { name: "Video view" })).toBeNull();
     a.getEdit.mockResolvedValue(mkView());
-    await act(async () => emit({ type: "project_changed", project_id: "p1" }));
+    await act(async () => land(mkView()));
     await screen.findByRole("region", { name: "Program" });
     fireEvent.click(screen.getByRole("radio", { name: "Cameras" }));
     await act(async () => emit({ type: "project_changed", project_id: "p1" }));
