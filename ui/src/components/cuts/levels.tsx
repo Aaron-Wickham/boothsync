@@ -66,7 +66,7 @@ function askAt(c: LevelCtx, id: string, level: Level, field: Field, value: unkno
 
 // ---- whole set ----------------------------------------------------------------------------------------
 
-/** The ⋯ menu's "Reset camera mix" on Cuts: the same question as the panel's Reset to equal, asked at the whole set. */
+/** The ⋯ menu's "Reset camera mix" on Cuts: the same question as the panel's, asked at the whole set. */
 export function askResetMix(asker: Asker, settings: EditSettings, data: Data, actions: EditActions) {
   const set: Level = { kind: "set" };
   const beneath = overridesBeneath(set, settings, data, "ratios");
@@ -221,7 +221,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
     const next: [number, number] = which === 0 ? [v, ramp[1]] : [ramp[0], v];
     // the default ramp back is no custom choice: clear the override
     const isDefault = Array.isArray(def) && next[0] === def[0] && next[1] === def[1];
-    askAt(c, "ramp", level, "rate", next, `${next[0]} → ${next[1]} beats`, (cover) => a.setKind(kind, { ramp: isDefault ? null : next }, cover));
+    askAt(c, "ramp", level, "rate", next, `${next[0]} to ${next[1]} beats`, (cover) => a.setKind(kind, { ramp: isDefault ? null : next }, cover));
   };
   return (
     <>

@@ -278,8 +278,8 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       fallback: f.mode === "follow" && (got === "missing" || (got === undefined && people !== "done")),
       noProxy: bare
         ? cam.recordings.length > 1
-          ? `This part of ${cam.label}'s footage has no proxy yet: framed fixed.`
-          : `${cam.label} has no proxy yet: framed fixed.`
+          ? `This part of ${cam.label}'s footage has no preview yet, so the frame stays still.`
+          : `${cam.label} has no preview yet, so the frame stays still.`
         : null,
       strip: { left: c - half, width: 2 * half },
     };

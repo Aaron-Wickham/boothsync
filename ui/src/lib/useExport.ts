@@ -49,8 +49,8 @@ export interface ExportHook {
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 
 export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
-  lead_s: "Change the lead",
-  tail_s: "Change the tail",
+  lead_s: "Change the start",
+  tail_s: "Change the end",
   room_camera_id: "Change the room sound",
   crowd_level: "Change the crowd sound",
   crowd_custom_db: "Change the crowd sound",

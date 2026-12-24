@@ -236,7 +236,7 @@ describe("useVerticalMonitor", () => {
     vi.mocked(api.peopleSamples).mockReset().mockRejectedValue(new ApiError(404, "no_people"));
     const f = { ...fakeFraming({ c1: { mode: "follow", x: 0.3 } }), noProxy: { c1: ["r1"] } } as FramingHook;
     const { hook } = mount({ kind: "set" }, f);
-    expect(hook.result.current.target?.noProxy).toBe("GOPRO 1 has no proxy yet: framed fixed.");
+    expect(hook.result.current.target?.noProxy).toBe("GOPRO 1 has no preview yet, so the frame stays still.");
   });
 
   it("sizes the window from the file at the playhead, as the export sizes each file", () => {

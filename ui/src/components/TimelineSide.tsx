@@ -64,7 +64,7 @@ interface Props {
   editsAction?: ReactNode;
   /** Task 9: the ⋯ menu in the panel header (same items as the context menu) */
   headerMenu?: ReactNode;
-  /** the edit's controls for a selected part: Cut every, Cameras, Re-cut this part */
+  /** the edit's controls for a selected part: Cut every, Cameras, Re-cut this section */
   partExtras?: (part: EffectivePart) => ReactNode;
   /** Drops step: a song or section is shown here instead of the Drops panel; this goes back to it */
   onBack?: () => void;
@@ -91,7 +91,7 @@ function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null
     head.current?.focus();
   };
   return (
-    <Section title="Maybe a new song" tip={MAYBE_HELP} titleRef={head}>
+    <Section title="Possible new songs" tip={MAYBE_HELP} titleRef={head}>
       <p className="sr-only">{MAYBE_HELP}</p>
       <ul className="row-list song-maybes" aria-label="Possible new songs">
         {list.map((t) => (
@@ -118,7 +118,7 @@ function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null
 const MAYBE_HELP = "The sound changes here, but not clearly enough to start a song. New songs become chapters.";
 
 /** A section's name in words: the timeline's label without its rising or mixing mark. */
-const partWords = (p: Parameters<typeof partLabel>[0]) => partLabel(p).replace(/ [↗⇄]$/, "");
+const partWords = (p: Parameters<typeof partLabel>[0]) => partLabel(p);
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const EPS = 1e-6;
@@ -183,7 +183,7 @@ function title(a: AnalysisData | null, sel: Resolved | null): string {
       return `${partWords(sel.part)}${s ? ` · ${songName(s.song, s.index)}` : ""}`;
     }
     case "range":
-      return `${sel.parts.length} parts selected`;
+      return `${sel.parts.length} sections selected`;
     case "unsure":
       return "Beat unsure";
     case "contested":

@@ -838,7 +838,7 @@ export interface ExportSettings {
   tail_s: number;
   room_camera_id: string | null;
   crowd_level: CrowdLevel;
-  /** dB under the master when crowd_level is "custom" (-30 to 0) */
+  /** dB under the music when crowd_level is "custom" (-30 to 0) */
   crowd_custom_db: number;
   picture_fade_s: number;
   room_fade_s: number;
@@ -916,7 +916,7 @@ export interface ColourView {
 export interface ClipCrowd {
   camera_id: string | null;
   level: CrowdLevel;
-  /** dB under the master when level is "custom" (-30 to 0) */
+  /** dB under the music when level is "custom" (-30 to 0) */
   custom_db: number;
 }
 

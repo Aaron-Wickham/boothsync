@@ -34,9 +34,9 @@ export const HOME_SHORTCUTS: Shortcut[] = [
 
 export const IMPORT_SHORTCUTS: Shortcut[] = [
   { keys: "⇧A", action: "Add a camera" },
-  { keys: "⇧M", action: "Choose master audio" },
+  { keys: "⇧M", action: "Choose music" },
   { keys: "⌘↵", action: "Continue to Sync" },
-  { keys: "✎", action: "Rename a camera" },
+  { keys: "Pencil", action: "Rename a camera" },
 ];
 
 export const SYNC_SHORTCUTS: Shortcut[] = [
@@ -65,8 +65,8 @@ export const TIMELINE_EVERYWHERE: Shortcut[] = [
   { keys: "← →", action: "Back or forward 1 frame" },
   { keys: "⇧← ⇧→", action: "Back or forward 5 frames" },
   { keys: "↑ ↓", action: "Previous or next coverage edge" },
-  { keys: "Home End", action: "First or last camera frame", hint: "First or last camera frame (before and after the master)" },
-  { keys: "⇧Home ⇧End", action: "Master start or end" },
+  { keys: "Home End", action: "First or last camera frame", hint: "First or last camera frame (before and after the music)" },
+  { keys: "⇧Home ⇧End", action: "Start or end of the music" },
   { keys: "= −", action: "Zoom in or out around the playhead" },
   { keys: "\\", action: "Zoom to fit" },
   { keys: "⇧\\", action: "Hide or show the side panels" },
@@ -81,27 +81,27 @@ export const TIMELINE_EVERYWHERE: Shortcut[] = [
 
 /** The Drops step: the Drops panel's answers, then the song map's keys. */
 export const DROPS_SHORTCUTS: Shortcut[] = [
-  { keys: "Y", action: "Yes: it's right, or make it a drop", hint: "Yes (Found: it's right; Maybe: make it a drop)" },
-  { keys: "N", action: "Not a drop (Maybe)" },
-  { keys: "D", action: "Add a drop at the playhead", hint: "Add a drop at the playhead (Missed one?: always; Maybe: make it a drop)" },
+  { keys: "Y", action: "Yes: it's right, or make it a drop", hint: "Yes, it's right (or make a possible drop a drop)" },
+  { keys: "N", action: "Not a drop" },
+  { keys: "D", action: "Add a drop at the playhead", hint: "Add a drop at the playhead" },
   { keys: "[ ]", action: "Previous or next drop" },
-  { keys: "⌥[ ⌥]", action: "Previous or next maybe (possible drop)" },
+  { keys: "⌥[ ⌥]", action: "Previous or next possible drop" },
   { keys: "⇧N", action: "Next thing to check in the song map" },
   { keys: "A", action: "Play from 2 bars before the selection", hint: "Play from 2 bars before the selected drop, boundary or stretch; also the selected cut" },
   { keys: "⌫ Delete", action: "Remove a drop; merge songs at a boundary", hint: "Remove the selected drop; merge songs at the selected boundary" },
   { keys: "⌥← ⌥→", action: "Move the drop or song boundary a bar", hint: "Move the selected drop or song boundary one bar" },
   { keys: "⌥⇧← ⌥⇧→", action: "Move it 8 bars (one phrase)" },
   { keys: "S", action: "Split the song at the playhead", hint: "Split the song at the playhead (nearest bar line)" },
-  { keys: "R", action: "Rename the selected song or part" },
-  { keys: "B ⇧B", action: "Move beat 1 a beat later or earlier", hint: "Move beat 1 one beat later or earlier in the selected part, range or stretch" },
+  { keys: "R", action: "Rename the selected song or section" },
+  { keys: "B ⇧B", action: "Move beat 1 a beat later or earlier", hint: "Move beat 1 one beat later or earlier in the selected section, range or stretch" },
 ];
 
 export const CUTS_SHORTCUTS: Shortcut[] = [
-  { keys: "P", action: "Program or Cameras (once there is an edit)" },
+  { keys: "P", action: "Program or Cameras (once there are cuts)" },
   { keys: ", .", action: "Go to the previous or next cut", hint: "Previous or next cut: go there and select that cut" },
   { keys: "⇧, ⇧.", action: "Extend the selection a cut either way", hint: "Extend the cut selection one cut back or forward" },
   { keys: "⇧L", action: "Lock or unlock the selected cuts", hint: "Lock or unlock the selected cuts (with none selected, the cut at the playhead)" },
-  { keys: "⇧R", action: "Re-cut the selected cut, range or part" },
+  { keys: "⇧R", action: "Re-cut the selected cut, range or section" },
   { keys: "1–6", action: "Put that camera on the cut (locks it)", hint: "Put that camera on the cut at the playhead (locks it)" },
   { keys: "⌥← ⌥→", action: "Move the cut's end a beat (locks it)", hint: "Move the selected cut's end one beat (locks it)" },
   { keys: "A", action: "Play from 2 bars before the selected cut" },
@@ -114,11 +114,11 @@ export const MOTION_SHORTCUTS: Shortcut[] = [
   { keys: "⇧, ⇧.", action: "Extend the selection a cut either way", hint: "Extend the cut selection one cut back or forward" },
   { keys: "A", action: "Play from 2 bars before the selected cut" },
   { keys: "⇧L", action: "Lock or unlock the selected cuts", hint: "Lock or unlock the selected cuts (with none selected, the cut at the playhead)" },
-  { keys: "P", action: "Program or Cameras (once there is an edit)" },
+  { keys: "P", action: "Program or Cameras (once there are cuts)" },
 ];
 
 export const CLIPS_SHORTCUTS: Shortcut[] = [
-  { keys: "C", action: "Add a clip from the selection", hint: "Add a clip from the selected drop, part, map range or cut range" },
+  { keys: "C", action: "Add a clip from the selection", hint: "Add a clip from the selected drop, section, map range or cut range" },
   { keys: "↑ ↓ ↵ R ⌫", action: "Clips list: move, jump, rename, delete", hint: "In the Clips list: move, jump to, rename, delete" },
   { keys: "[ ]", action: "Clip start a beat earlier, end a beat later", hint: "A clip open: its start one beat earlier, its end one beat later" },
   { keys: "⇧[ ⇧]", action: "A clip open: the same, one bar" },

@@ -13,6 +13,7 @@ import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { LUFS_PRESETS, loudnessLine, loudnessTitle, metres, MIC_PRESETS, micReason, num, YOUTUBE_LUFS } from "../lib/exportExtras";
 import { reachText } from "../lib/exportPanel";
 import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { Segmented, type RadioOption } from "../ui/Segmented";
@@ -53,7 +54,7 @@ export function RoomMicTiles({ projectId, cameras, view, value, onChange, disabl
           name: "Auto",
           caption: autoLabel ? `Picks ${autoLabel}` : "The best sound",
           title: "BoothSync picks the camera with the cleanest, steadiest sound.",
-          picture: <span className="room-mic-auto">Auto</span>,
+          picture: <span className="room-mic-auto"><Icon name="auto" size={20} /></span>,
         },
         ...view.cameras.map((c) => {
           const mic = mics.find((m) => m.camera_id === c.camera_id);
@@ -151,7 +152,7 @@ export function CrowdShaping({ removePa, method, ride, onChange, disabled, showM
             value={method}
             disabled={disabled}
             options={[
-              { value: "subtract", label: "Subtract", title: "Take the master out of the camera's sound" },
+              { value: "subtract", label: "Subtract", title: "Take the music out of the camera's sound" },
               { value: "high_pass", label: "Filter", title: "Cut the low end, where the PA is loudest" },
             ]}
             onChange={(m) => m !== method && onChange({ method: m })}
@@ -181,22 +182,22 @@ export function LoudnessControl({ mode, custom, onChange, disabled, measured, on
   const id = useId();
   const presets = [...new Set([...LUFS_PRESETS, custom])].sort((a, b) => a - b);
   return (
-    <Section title="Loudness" tip="Turn the whole mix up or down to land on a loudness, never peaking over −1 dB.">
+    <Section title="Loudness" tip="Turn the whole mix up or down to reach a loudness, without distorting.">
       <Segmented<LoudnessMode>
         label="Loudness"
         value={mode}
         disabled={disabled}
         options={[
           { value: "off", label: "Off", title: "Leave the mix as it is" },
-          { value: "youtube", label: `YouTube ${num(YOUTUBE_LUFS)}`, title: `${num(YOUTUBE_LUFS)} LUFS, what YouTube plays at` },
+          { value: "youtube", label: `YouTube ${num(YOUTUBE_LUFS)}`, title: "The loudness YouTube plays at" },
           { value: "custom", label: "Custom" },
         ]}
         onChange={(m) => m !== mode && onChange({ mode: m })}
       />
       {mode === "custom" && (
-        <Row label="LUFS" aligned>
+        <Row label="Level" aligned>
           <Segmented<number>
-            label="Loudness, LUFS"
+            label="Loudness level"
             value={custom}
             disabled={disabled}
             options={presets.map((v) => ({ value: v, label: num(v), title: `${num(v)} LUFS` }))}
@@ -206,7 +207,7 @@ export function LoudnessControl({ mode, custom, onChange, disabled, measured, on
       )}
       {measured ? (
         <p className="t-caption loudness-measured" title={loudnessTitle(measured, mode)}>
-          {`Now ${loudnessLine(measured)}`}
+          {loudnessLine(measured)}
           <span className="sr-only">{` · ${loudnessTitle(measured, mode)}`}</span>
         </p>
       ) : (

@@ -210,7 +210,7 @@ def test_empty_or_nan_recording_is_manual_required(master900, cam):
 def test_silent_master_is_manual_required(master900):
     res = sync_arrays(np.zeros(SR * 60, np.float32), master900[: SR * 20].copy(), SR, FPS, _noop)
     assert res.status == "manual_required"
-    assert res.reasons[0].detail.startswith("The master is silent")
+    assert res.reasons[0].detail.startswith("The music is silent")
 
 
 def test_quiet_but_real_audio_still_syncs(master900):

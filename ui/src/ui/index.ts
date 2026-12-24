@@ -30,8 +30,6 @@ export type { TileProps, TileChoice } from "./Tile";
 export { PageHeader } from "./PageHeader";
 export { StatusDot } from "./StatusDot";
 export type { DotKind } from "./StatusDot";
-export { Tabs } from "./Tabs";
-export type { TabSpec } from "./Tabs";
 export { NextStepStrip } from "./NextStepStrip";
 export { Ladder } from "./Ladder";
 export { StepTrail } from "./StepTrail";

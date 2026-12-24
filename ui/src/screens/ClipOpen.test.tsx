@@ -128,7 +128,7 @@ describe("one clip open", () => {
     expect(await p.findByText("0:42")).toBeInTheDocument();
     expect(a.clipEdit).toHaveBeenCalledWith("p1", "c");
     expect(await screen.findByText("Clip cuts")).toBeInTheDocument();
-    expect(screen.getByText("Clip Motion")).toBeInTheDocument();
+    expect(screen.getByText("Clip motion")).toBeInTheDocument();
     expect(within(await screen.findByTestId("clip-handles")).getByText("Drop at 0:04")).toBeInTheDocument();
     expect(await screen.findByText("End · 0:42 · 21 bars")).toBeInTheDocument();
     // the clip panel's one accent is Export this clip

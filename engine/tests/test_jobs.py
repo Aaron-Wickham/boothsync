@@ -256,7 +256,7 @@ def test_a_job_submitted_while_shutting_down_is_cancelled_not_raised():
     assert len(follow_up) == 1
     late = q.get(follow_up[0].id)
     assert late.status == "cancelled"
-    assert late.message == "the engine is stopping"
+    assert late.message == "BoothSync is closing"
 
 
 def test_submit_after_shutdown_returns_a_cancelled_job():

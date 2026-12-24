@@ -22,20 +22,6 @@ export const frameS = (fps: Fps): number => fps.den / fps.num;
 export const driftFrames = (driftPpm: number, durationS: number, fps: Fps): number =>
   driftPpm * 1e-6 * durationS * (fps.num / fps.den);
 
-/** "+38.1 ppm · 1.7 f" (frames carry a sign only when negative, as in the spec). */
-export function driftText(driftPpm: number, durationS: number, fps: Fps): string {
-  const f = driftFrames(driftPpm, durationS, fps);
-  return `${signed(driftPpm, 1)} ppm · ${f < 0 ? signed(f, 1) : Math.abs(f).toFixed(1)} f`;
-}
-
-/** "+2 f nudge (+66.7 ms)"; whole frames drop the decimal. */
-export function nudgeText(nudgeS: number, fps: Fps): string {
-  if (Math.abs(nudgeS) < 5e-7) return "No nudge";
-  const f = nudgeS / frameS(fps);
-  const whole = Math.abs(f - Math.round(f)) < 1e-6;
-  return `${signed(f, whole ? 0 : 1)} f nudge (${signed(nudgeS * 1000, 1)} ms)`;
-}
-
 /** Each window's measured offset minus the fitted line offset_s + rec_t·drift. The nudge is the user's, not the fit's. */
 export function residuals(sync: SyncResult): number[] {
   return sync.windows.map((w) => w.offset_s - (sync.offset_s + w.rec_t * sync.drift_ppm * 1e-6));
@@ -271,7 +257,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function rerunConfirmLines(plan: RerunPlan): string[] {
   const lines = [plural(plan.count, "recording", "recordings")];
   if (plan.nudges) lines.push(`${plan.nudges === 1 ? "1 recording's moves" : `${plan.nudges} recordings' moves`} replaced`);
-  if (plan.manualKept) lines.push(`${plural(plan.manualKept, "offset set by hand", "offsets set by hand")} kept`);
+  if (plan.manualKept) lines.push(`${plural(plan.manualKept, "start time set by hand", "start times set by hand")} kept`);
   return lines;
 }
 
@@ -295,18 +281,6 @@ export function continueGateTitle(items: { camera: string }[]): string {
 /** The soft gate's lines, one per recording: "GOPRO 2 · listen" ("GOPRO 2 GX010044 · line up" when its camera has more than one recording). */
 export function continueGateLines(items: { camera: string; file: string | null; need: GateNeed }[]): string[] {
   return items.map((x) => `${x.camera}${x.file ? ` ${x.file}` : ""} · ${GATE_NEED[x.need]}`);
-}
-
-/** "48% confidence · +38.1 ppm · 1.7 f drift · 51/63 windows": what to weigh against what he hears. */
-export function statsLine(sync: SyncResult, durationS: number, fps: Fps): string {
-  const inliers = sync.windows.filter((w) => w.inlier).length;
-  return `${Math.round(sync.confidence * 100)}% confidence · ${driftText(sync.drift_ppm, durationS, fps)} drift · ${inliers}/${sync.windows.length} windows`;
-}
-
-/** "+2 f nudged" for the table, null without a nudge. */
-export function nudgedText(nudgeS: number, fps: Fps): string | null {
-  if (Math.abs(nudgeS) < 5e-7) return null;
-  return nudgeText(nudgeS, fps).replace(/ nudge \(.*\)$/, " nudged");
 }
 
 /** Slate for a frame outside the recording, null inside it. */
@@ -383,13 +357,13 @@ export const offsetText = (offsetS: number): string => formatOffset(offsetS).rep
 export function detailsRows(sync: SyncResult, durationS: number, fps: Fps): [string, string][] {
   const f = Math.abs(driftFrames(sync.drift_ppm, durationS, fps));
   const n = Math.round(f);
-  const drift = f < 0.5 ? "None worth noticing" : `About ${n} ${n === 1 ? "frame" : "frames"} over the whole recording`;
+  const drift = f < 0.5 ? "None" : `About ${n} ${n === 1 ? "frame" : "frames"} over the whole recording`;
   const inliers = sync.windows.filter((w) => w.inlier).length;
   return [
     ["How sure", `${Math.round(sync.confidence * 100)}%`],
-    ["Drift", drift],
+    ["Slip", drift],
     ["Spots checked", `${inliers} of ${sync.windows.length}`],
-    ["In numbers", `offset ${offsetText(sync.offset_s)} · moved ${signed(sync.nudge_s * 1000, 0)} ms · ${signed(sync.drift_ppm, 1)} ppm`],
+    ["In numbers", `Start ${offsetText(sync.offset_s)} · moved ${signed(sync.nudge_s * 1000, 0)} ms`],
   ];
 }
 
@@ -425,7 +399,7 @@ export interface StripState {
 export function syncStrip(c: StripInput): StripState {
   const rec = (n: number) => plural(n, "recording", "recordings");
   const eta = c.etaMin == null ? "" : `About ${Math.max(1, Math.round(c.etaMin))} min left.`;
-  if (c.noMaster) return { title: "Set the master audio first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" };
+  if (c.noMaster) return { title: "Add the music first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" };
   const reason = c.running > 0 ? "Waiting for sync" : c.notSynced > 0 ? `${rec(c.notSynced)} not synced yet.` : "";
   if (c.attention > 0) {
     const listen = c.attention - c.needsOffset - c.failed;

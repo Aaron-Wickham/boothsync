@@ -8,7 +8,6 @@ import {
   continueGateTitle,
   defaultCheckPoint,
   driftFrames,
-  driftText,
   frameS,
   lacksAudioTrack,
   nudgeQueue,
@@ -17,7 +16,6 @@ import {
   movedText,
   movesPhrase,
   nextToReview,
-  nudgeText,
   startsSentence,
   startsText,
   syncStrip,
@@ -43,17 +41,6 @@ describe("frames and drift", () => {
   });
   it("drift frames = ppm·1e-6·duration·fps", () => {
     expect(driftFrames(50, 3600, NTSC)).toBeCloseTo(5.3946, 4);
-  });
-  it("drift text for 50 ppm over 3600 s at 29.97 fps shows 5.4 frames", () => {
-    expect(driftText(50, 3600, NTSC)).toBe("+50.0 ppm · 5.4 f");
-  });
-  it("drift text keeps the sign and uses a real minus", () => {
-    expect(driftText(-17.8, 1491, NTSC)).toBe("−17.8 ppm · −0.8 f");
-  });
-  it("nudge text in frames and ms", () => {
-    expect(nudgeText(2 * (1001 / 30000), NTSC)).toBe("+2 f nudge (+66.7 ms)");
-    expect(nudgeText(-0.01, NTSC)).toBe("−0.3 f nudge (−10.0 ms)");
-    expect(nudgeText(0, NTSC)).toBe("No nudge");
   });
 });
 
@@ -229,11 +216,9 @@ import {
   frameTicks,
   jumpPoint,
   nextOutlier,
-  nudgedText,
   pointKey,
   residualMark,
   slateText,
-  statsLine,
   ZOOMS,
 } from "./syncReview";
 
@@ -303,14 +288,6 @@ describe("check point navigation", () => {
 });
 
 describe("copy", () => {
-  it("stats line for the inspector", () => {
-    const sy = s({ confidence: 0.48, drift_ppm: 38.1, windows: [win(true), win(true), win(false)] });
-    expect(statsLine(sy, 1491, NTSC)).toBe("48% confidence · +38.1 ppm · 1.7 f drift · 2/3 windows");
-  });
-  it("nudged rows", () => {
-    expect(nudgedText(2 * (1001 / 30000), NTSC)).toBe("+2 f nudged");
-    expect(nudgedText(0, NTSC)).toBeNull();
-  });
   it("slate copy before the first and after the last frame", () => {
     expect(slateText(-3, 100)).toBe("Camera hadn't started yet (3.0 s before its first frame)");
     expect(slateText(102.25, 100)).toBe("Camera had stopped (2.3 s after its last frame)");
@@ -318,9 +295,6 @@ describe("copy", () => {
   });
 });
 
-function win(inlier: boolean) {
-  return { rec_t: 1, offset_s: 0, score: 1, inlier };
-}
 
 describe("nudge queue release after a failure", () => {
   const base = s({ offset_s: -7.25, nudge_s: 0 });
@@ -397,11 +371,11 @@ describe("plain words", () => {
     const s = R("ok", { confidence: 0.95, drift_ppm: 38.1, nudge_s: 0.01, offset_s: -1.5, windows: [{ rec_t: 0, offset_s: 0, score: 1, inlier: true }, { rec_t: 1, offset_s: 0, score: 1, inlier: false }] });
     expect(detailsRows(s, 3000, NTSC)).toEqual([
       ["How sure", "95%"],
-      ["Drift", "About 3 frames over the whole recording"],
+      ["Slip", "About 3 frames over the whole recording"],
       ["Spots checked", "1 of 2"],
-      ["In numbers", "offset −0:00:01.500 · moved +10 ms · +38.1 ppm"],
+      ["In numbers", "Start −0:00:01.500 · moved +10 ms"],
     ]);
-    expect(detailsRows(R("ok", { drift_ppm: 1 }), 100, NTSC)[1][1]).toBe("None worth noticing");
+    expect(detailsRows(R("ok", { drift_ppm: 1 }), 100, NTSC)[1][1]).toBe("None");
     expect(detailsRows(R("ok", { drift_ppm: 6 }), 3000, NTSC)[1][1]).toBe("About 1 frame over the whole recording");
   });
   it("syncStrip", () => {
@@ -440,11 +414,11 @@ describe("plain words", () => {
       reason: "",
     });
     // no master: say so first; nothing blocks
-    expect(syncStrip({ ...z, noMaster: true, unreachable: 3, attention: 1 })).toEqual({ title: "Set the master audio first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" });
+    expect(syncStrip({ ...z, noMaster: true, unreachable: 3, attention: 1 })).toEqual({ title: "Add the music first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" });
     expect(syncStrip(z)).toEqual({ title: "Every camera synced", body: "Every camera lines up with the music. Next, check where the drops land.", action: "continue", enabled: true, reason: "" });
   });
   it("rerunConfirmLines says what a re-run does, one short line each", () => {
-    expect(rerunConfirmLines({ count: 2, nudges: 1, manualKept: 1, needsConfirm: true })).toEqual(["2 recordings", "1 recording's moves replaced", "1 offset set by hand kept"]);
+    expect(rerunConfirmLines({ count: 2, nudges: 1, manualKept: 1, needsConfirm: true })).toEqual(["2 recordings", "1 recording's moves replaced", "1 start time set by hand kept"]);
     expect(rerunConfirmLines({ count: 3, nudges: 2, manualKept: 0, needsConfirm: true })).toEqual(["3 recordings", "2 recordings' moves replaced"]);
     expect(rerunConfirmLines({ count: 1, nudges: 0, manualKept: 0, needsConfirm: false })).toEqual(["1 recording"]);
   });

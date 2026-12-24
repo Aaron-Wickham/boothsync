@@ -8,7 +8,7 @@ describe("readiness", () => {
   it("rule 1: no master", () => {
     const r = readiness(project({ master_audio: null, cameras: [cam("Cam 1", [rec("r1")])] }), []);
     expect(r.ready).toBe(false);
-    expect(r.reason.text).toBe("Set the master audio to start syncing");
+    expect(r.reason.text).toBe("Add the music to start syncing");
   });
 
   it("rule 2: no cameras or no recordings", () => {
@@ -107,9 +107,9 @@ describe("nextStep", () => {
 
   it("no master", () => {
     expect(nextStep(project({ master_audio: null, cameras: rs(rec("r1")) }), [], null)).toEqual({
-      title: "Add your master audio.",
+      title: "Add your music.",
       body: "The full-set recording from the mixer or XDJ: WAV, AIFF, FLAC or MP3. Every camera syncs to it.",
-      action: "master", secondary: null, enabled: true, reason: "Set the master audio to start syncing",
+      action: "master", secondary: null, enabled: true, reason: "Add the music to start syncing",
     });
   });
 
@@ -171,8 +171,8 @@ describe("nextStep", () => {
   it("master offline: says to connect its drive before stuck or waiting", () => {
     const p = project({ master_offline: true, cameras: rs(rec("r1"), rec("r2", { proxy_path: null })) });
     const expected = {
-      title: "Connect the drive with your master audio.", body: "Syncing waits until BoothSync can read the master audio.",
-      action: "continue", secondary: null, enabled: false, reason: "The master audio is offline",
+      title: "Connect the drive with your music.", body: "Syncing waits until BoothSync can read the music.",
+      action: "continue", secondary: null, enabled: false, reason: "The music is offline",
     };
     expect(nextStep(p, [], null)).toEqual(expected);
     expect(nextStep(p, [job("j", { kind: "proxy", target: "r2" })], null)).toEqual(expected);

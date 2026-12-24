@@ -85,7 +85,7 @@ _SCRIPTS = {
         "return out as text"
     ),
     "folder": 'return POSIX path of (choose folder with prompt "Add camera folder")',
-    "audio": 'return POSIX path of (choose file with prompt "Choose master audio" of type {"public.audio"})',
+    "audio": 'return POSIX path of (choose file with prompt "Choose music" of type {"public.audio"})',
     "tracks": (
         'set picked to choose file with prompt "Choose the tracks you played (select them all)" of type {"public.audio"} '
         "with multiple selections allowed\n"

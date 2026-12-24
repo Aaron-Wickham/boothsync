@@ -252,7 +252,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
         <h2 id={titleId} className="grow">
           Tracklist {count ? <span className="muted tracklist-count" title={listened ? `${foundN} of ${tl!.tracks.length} found in the set` : undefined}>{count}</span> : <span className="muted tracklist-optional">Optional</span>}
         </h2>
-        {tl && !editing && <MenuButton label="Tracklist actions" trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={menu} />}
+        {tl && !editing && <MenuButton label="Tracklist actions" trigger="more" triggerClass="btn ghost" disabled={readOnly} items={menu} />}
       </div>
       {tl && !editing ? (
         <>

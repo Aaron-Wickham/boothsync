@@ -213,7 +213,7 @@ def _separate_into(master_path: Path, stats: tuple[int, float, float], model, de
     with _Decoder(master_path) as dec:
         win = _Window(dec)
         for k, c0 in enumerate(starts):
-            on_progress(0.1 + 0.85 * k / len(starts), f"Separating stems ({k + 1}/{len(starts)})")
+            on_progress(0.1 + 0.85 * k / len(starts), f"Splitting the song ({k + 1}/{len(starts)})")
             tail = _piece(win, c0, n, step, pad, xf, mean, std, model, dev, writers, tail)
 
 

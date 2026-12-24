@@ -240,12 +240,12 @@ def test_model_unavailable_is_reported_and_retryable(client, media, fake):
 
 def test_stem_model_download_failure_has_its_own_code_and_try_again(client, media, fake):
     master, _ = media
-    fake.error = ModelDownloadFailed("Couldn't download the stem model (84 MB) from https://huggingface.co/"
+    fake.error = ModelDownloadFailed("Couldn't download the song splitter (84 MB) from https://huggingface.co/"
                                      "adefossez/HTDemucs: huggingface.co couldn't be reached. Try again.")
     pid = with_master(client, master)
     a = wait_status(client, pid, "failed")
     assert a["code"] == "model_download_failed"
-    assert a["detail"].startswith("ModelDownloadFailed: Couldn't download the stem model")
+    assert a["detail"].startswith("ModelDownloadFailed: Couldn't download the song splitter")
     fake.error = None
     (job,) = analyze_jobs(client, pid)
     assert client.post(f"/api/jobs/{job['id']}/retry").status_code == 200

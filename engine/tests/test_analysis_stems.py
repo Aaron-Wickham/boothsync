@@ -184,8 +184,8 @@ def test_the_first_time_the_stem_model_download_shows_on_the_job(tmp_path, maste
     monkeypatch.setattr(models, "ensure_demucs_model", download)
     seen = []
     S.separate(master, tmp_path / "stems", lambda f, m="": seen.append((round(f, 3), m)))
-    assert (0.015, "Downloading the stem model (84 MB) once… 50%") in seen
-    assert (0.03, "Downloading the stem model (84 MB) once… 100%") in seen
+    assert (0.015, "Downloading the song splitter (84 MB) once… 50%") in seen
+    assert (0.03, "Downloading the song splitter (84 MB) once… 100%") in seen
 
 
 def test_a_cancel_during_the_download_stops_the_separation(tmp_path, master, monkeypatch):

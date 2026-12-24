@@ -15,12 +15,12 @@ describe("warningsFor", () => {
 
   it("warns when fps differs from the project", () => {
     const w = texts(one({ fps: { num: 60000, den: 1001 } }));
-    expect(w).toEqual([{ level: "warn", text: "59.94 fps; project is 29.97 fps. Will be conformed.", recId: "r1" }]);
+    expect(w).toEqual([{ level: "warn", text: "Filmed at 59.94 frames a second. It will be matched to the project's 29.97.", recId: "r1" }]);
   });
 
   it("warns on variable fps", () => {
     const w = texts(one({ variable_fps: true }));
-    expect(w[0]).toMatchObject({ level: "warn", text: "Variable frame rate. Will be conformed to 29.97 fps." });
+    expect(w[0]).toMatchObject({ level: "warn", text: "The frame rate changes in this file. It will be evened out." });
   });
 
   it("warns on unconfirmed low-confidence GP-Log, with the confirm action", () => {
@@ -46,7 +46,7 @@ describe("warningsFor", () => {
   it("errors with the LUT path when GP-Log is in force and the LUT is missing", () => {
     const w = texts(one({ color_profile: "gp_log", color_confidence: 0.95 }), { gplogLut: false });
     expect(w).toEqual([
-      { level: "error", text: "GP-Log LUT missing. Put it at ~/.boothsync/luts/gplog_to_rec709.cube", recId: "r1", action: "check-lut" },
+      { level: "error", text: "GP-Log colour file missing. Put it at ~/.boothsync/luts/gplog_to_rec709.cube", recId: "r1", action: "check-lut" },
     ]);
   });
 
@@ -62,15 +62,15 @@ describe("warningsFor", () => {
 
   it("warns when resolution is below the project's", () => {
     const w = texts(one({ width: 1920, height: 1080 }));
-    expect(w[0]).toMatchObject({ level: "warn", text: "1920×1080 is below the project's 3840×2160. Will be upscaled." });
+    expect(w[0]).toMatchObject({ level: "warn", text: "1920×1080 is below the project's 3840×2160. It will be scaled up." });
   });
 
   it.each(["8:7", "4:3"])("notes a centre crop for %s", (aspect_label) => {
-    expect(texts(one({ aspect_label }))).toEqual([{ level: "info", text: "Centre-cropped to 16:9 for the long-form.", recId: "r1" }]);
+    expect(texts(one({ aspect_label }))).toEqual([{ level: "info", text: "Cropped to 16:9 in the full set.", recId: "r1" }]);
   });
 
   it("errors when there is no audio", () => {
-    expect(texts(one({ has_audio: false }))).toEqual([{ level: "error", text: "No audio. Sync must be set by hand.", recId: "r1" }]);
+    expect(texts(one({ has_audio: false }))).toEqual([{ level: "error", text: "No sound. Line it up by hand.", recId: "r1" }]);
   });
 
   it("errors when offline, naming the folder", () => {
@@ -111,7 +111,7 @@ describe("spec line", () => {
 
   it("prints the 8:7 GP-Log line", () => {
     const r = one({ width: 5312, height: 4648, aspect_label: "8:7", fps: { num: 60000, den: 1001 }, bit_depth: 10, color_profile: "gp_log", color_confidence: 0.72, duration_s: 1491.002 });
-    expect(specLine({ ...r, duration_s: 1491.002 })).toBe("5312×4648 · 8:7 · 59.94 fps · 10-bit · GP-Log 72% · 0:24:51.002 · 1 chapter");
+    expect(specLine({ ...r, duration_s: 1491.002 })).toBe("5312×4648 · 8:7 · 59.94 fps · 10-bit · GP-Log 72% · 24:51 · 1 chapter");
   });
 
   it("prints Standard, variable fps, and hides confidence at 100%", () => {

@@ -178,7 +178,7 @@ def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Pa
 
     def encode(hw_decode: bool) -> None:
         cmd = build_proxy_command(rec, part, lut, concat_list, hw_decode)
-        run_ffmpeg(cmd, rec.duration_s, lambda f: on_progress(f, "Encoding proxy"))
+        run_ffmpeg(cmd, rec.duration_s, lambda f: on_progress(f, "Making the preview"))
 
     try:
         if hw_decodable(rec):

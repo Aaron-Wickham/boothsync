@@ -14,16 +14,16 @@ interface Props {
 
 /**
  * The engine's words and numbers, quietly: a warning that still needs you shows with its Why?; the rest is
- * one footer line ("Drift about 1 frame · 60 of 63 spots agree") with every number in its tooltip.
+ * one footer line ("Slips about 1 frame by the end · 60 of 63 spots agree") with every number in its tooltip.
  */
 export default function SyncDetails({ project, reasons, checked, decided, rows }: Props) {
   const get = (k: string) => rows.find(([key]) => key === k)?.[1];
-  const drift = get("Drift");
+  const drift = get("Slip");
   const spots = get("Spots checked");
   // two facts at most; every number is in the tooltip
   const line = [
     checked ? "Checked by you" : null,
-    drift && (drift.startsWith("About") ? `Drift ${drift.replace(/^About/, "about").replace(/ over the whole recording$/, "")}` : "No drift"),
+    drift && (drift.startsWith("About") ? `Slips ${drift.replace(/^About/, "about").replace(/ over the whole recording$/, "")} by the end` : "Stays in time"),
     spots && `${spots} spots agree`,
   ]
     .filter((x): x is string => !!x)

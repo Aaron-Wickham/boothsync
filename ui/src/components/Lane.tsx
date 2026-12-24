@@ -2,19 +2,19 @@ import { memo } from "react";
 import { Link } from "react-router-dom";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, statusLabel } from "../lib/status";
-import { formatOffset } from "../lib/timecode";
+import { formatClock } from "../lib/timecode";
 import RecSuffix from "./RecSuffix";
 import { fitLabel, textWidth } from "../lib/songMap";
 import { HEAD_W } from "../lib/laneSizes";
 import { fitsAfterName, headWidthFor, TrackHead } from "./TrackHead";
-import { blockGeometry, MINUS, type LaneInfo, type View } from "../lib/timeline";
+import { blockGeometry, type LaneInfo, type View } from "../lib/timeline";
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import CamChip from "./CamChip";
 
 export const roleLabel = presetRoleLabel;
 
-/** `H:MM:SS.mmm` with a true minus: block spans read aloud (DESIGN.md voice). */
-export const spanTime = (seconds: number) => formatOffset(seconds).replace("-", MINUS);
+/** "1:40.0": block spans read aloud (DESIGN.md voice). */
+export const spanTime = formatClock;
 
 /** The camera's chip: shown once an edit exists, so the lane head and the shots name a camera the same way. */
 export interface CamChipInfo {
@@ -32,7 +32,7 @@ interface HeadProps {
   headW: number;
 }
 
-const SET_OFFSET = "Set offset";
+const LINE_UP = "Line up";
 const DOT_W = 8;
 
 /**
@@ -64,8 +64,8 @@ export const LaneHead = memo(function LaneHead({ lane, projectId, selected, chip
         </span>
       )}
       {manual && (
-        <Link className="t-caption" to={`/p/${projectId}/sync?rec=${encodeURIComponent(manual.id)}`} title={missing} aria-label={`Set offset for ${nameOf(manual)}`}>
-          {SET_OFFSET}
+        <Link className="t-caption" to={`/p/${projectId}/sync?rec=${encodeURIComponent(manual.id)}`} title={missing} aria-label={`Line up ${nameOf(manual)} by hand`}>
+          {LINE_UP}
         </Link>
       )}
     </TrackHead>
@@ -76,7 +76,7 @@ const AUTO_MAX = 220;
 /** The label column's width when nobody has dragged it: the design's, or as wide as the longest camera name needs, up to
  *  AUTO_MAX (a longer name takes a second line, so the column never eats the tracks). */
 export function autoHeadW(lanes: LaneInfo[]): number {
-  const offset = Math.ceil(textWidth(SET_OFFSET, 12)) + 8;
+  const offset = Math.ceil(textWidth(LINE_UP, 12)) + 8;
   const widest = lanes.map((l) => headWidthFor(l.camera.label) + (Object.values(l.unsyncedStatus).includes("manual_required") ? offset : 0));
   return Math.min(AUTO_MAX, Math.max(HEAD_W.def, ...widest));
 }

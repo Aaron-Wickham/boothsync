@@ -5,7 +5,7 @@ import { toMaster } from "./syncMap";
 import { formatTimecode } from "./timecode";
 import { openWarn, reasonText } from "./reasons";
 import { recordingLabel, stemText } from "./recordingLabel";
-import { rowStatus } from "./syncReview";
+import { rowStatus, startsText } from "./syncReview";
 
 /** A span of master time, seconds. */
 export interface View {
@@ -338,35 +338,15 @@ export function signedTimecode(t: number, fps: Fps): string {
   return t < 0 ? `${MINUS}${formatTimecode(-t, fps)}` : formatTimecode(t, fps);
 }
 
-/** `M:SS.mmm` (`H:MM:SS.mmm` from an hour) with a true minus. */
-export function shortOffset(seconds: number): string {
-  const ms = Math.round(Math.abs(seconds) * 1000);
-  const h = Math.floor(ms / 3_600_000);
-  const m = Math.floor(ms / 60_000) % 60;
-  const sec = `${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`;
-  const body = h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-  return seconds < 0 && ms > 0 ? `${MINUS}${body}` : body;
-}
+/** "Starts 1:05 before the music · 95% sure": a camera's position, on its tile. */
+export const syncReadout = (sync: SyncResult): string =>
+  `Starts ${startsText(sync.offset_s + sync.nudge_s).replace(/^With/, "with")} · ${Math.round(sync.confidence * 100)}% sure`;
 
-const signed = (n: number, text: string) => `${n < 0 ? MINUS : "+"}${text}`;
-
-/** "offset −1:04.680 · −17.8 ppm · nudge +2 f · 95%": the numbers behind a camera's position. */
-export function syncReadout(sync: SyncResult, fps: Fps): string {
-  const nudgeFrames = Math.round(sync.nudge_s / (fps.den / fps.num));
-  const drift = Math.round(sync.drift_ppm * 10) / 10;
-  return [
-    `offset ${shortOffset(sync.offset_s)}`,
-    `${signed(drift, Math.abs(drift).toFixed(1))} ppm`,
-    `nudge ${signed(nudgeFrames, String(Math.abs(nudgeFrames)))} f`,
-    `${Math.round(sync.confidence * 100)}%`,
-  ].join(" · ");
-}
-
-/** Soft gate: each status counted on its own ("1 needs review · 1 needs offset"); "" when none. */
+/** Soft gate: each status counted on its own ("1 needs a listen · 1 needs lining up"); "" when none. */
 export function gateText(c: { needs_review: number; manual_required: number; failed: number }): string {
   const parts: string[] = [];
-  if (c.needs_review) parts.push(`${c.needs_review} ${c.needs_review === 1 ? "needs" : "need"} review`);
-  if (c.manual_required) parts.push(`${c.manual_required} ${c.manual_required === 1 ? "needs" : "need"} offset`);
+  if (c.needs_review) parts.push(`${c.needs_review} ${c.needs_review === 1 ? "needs" : "need"} a listen`);
+  if (c.manual_required) parts.push(`${c.manual_required} ${c.manual_required === 1 ? "needs" : "need"} lining up`);
   if (c.failed) parts.push(`${c.failed} ${c.failed === 1 ? "sync" : "syncs"} failed`);
   return parts.join(" · ");
 }

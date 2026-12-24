@@ -326,7 +326,7 @@ export default function SyncInspector(props: Props) {
     return () => clearTimeout(t);
   }, [specKey]);
   const canAudition = !!spec.masterUrl;
-  const auditionReason = !project.master_audio ? "No master audio yet" : project.master_offline ? "Master audio is offline" : null;
+  const auditionReason = !project.master_audio ? "No music yet" : project.master_offline ? "The music is offline" : null;
   const clipLen = ranges.master.end - ranges.master.start;
 
   const specLen = useRef(clipLen);
@@ -520,7 +520,7 @@ export default function SyncInspector(props: Props) {
         if (nudgeKey && k.lineUpShown) {
           // the flow sets the offset; a nudge would move the old fit underneath it
           e.preventDefault();
-          k.say("Nudges are off while lining up by hand.");
+          k.say("Moving is off while lining up by hand.");
         } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
           e.preventDefault();
           const sign = e.key === "ArrowRight" ? 1 : -1;
@@ -581,7 +581,7 @@ export default function SyncInspector(props: Props) {
   // a synced row points on: accent "Next to review", or Continue when it would go straight on
   const showNext = (stored === "ok" || stored === "manual") && !failedJob && !lineUpShown;
   const details: [string, string][] = [
-    ...(fitted && sync ? detailsRows(sync, rec.duration_s, fps) : stored === "manual" ? [["In numbers", `offset ${offsetText(effective)}`] as [string, string]] : []),
+    ...(fitted && sync ? detailsRows(sync, rec.duration_s, fps) : stored === "manual" ? [["In numbers", `Start ${offsetText(effective)}`] as [string, string]] : []),
     ...(showResultBody ? [["Listening span", `${offsetText(win.start)} – ${offsetText(win.end)} (music)`] as [string, string]] : []),
   ];
 
@@ -590,7 +590,7 @@ export default function SyncInspector(props: Props) {
   // a fine result that was placed from the camera's clock, not matched by sound, and that nobody has decided on
   const byClock = status === "ok" && placedByClock(sync) && (sync?.decision_rev ?? 0) === 0;
   // a sync without its files can only fail, and a failed job reads "couldn't sync" on a good row
-  const rerunOffline = project.master_audio && project.master_offline ? "Master audio is offline. Connect its drive." : rec.offline ? "This recording is offline. Connect its drive." : null;
+  const rerunOffline = project.master_audio && project.master_offline ? "The music is offline. Connect its drive." : rec.offline ? "This recording is offline. Connect its drive." : null;
   const menuItems = [
     // while lining up by hand there are no moves to reset
     ...(lineUpShown ? [] : [{ label: "Reset my moves", disabled: !(canNudge && hasNudge), onSelect: resetNudge }]),
@@ -623,7 +623,7 @@ export default function SyncInspector(props: Props) {
       frameS={frame}
       // lining up by hand needs the exact frame; listening needs one readable time (timecode on hover)
       caption={lineUpShown ? `Camera ${plainTime(camT)}` : `Music ${shortTime(masterT)}`}
-      captionTitle={lineUpShown ? undefined : `Master timecode ${formatTimecode(Math.max(0, masterT), fps)}`}
+      captionTitle={lineUpShown ? undefined : `Music timecode ${formatTimecode(Math.max(0, masterT), fps)}`}
       label={`${camera.label} frame`}
     />
   );
@@ -650,7 +650,7 @@ export default function SyncInspector(props: Props) {
         camera={camSpan}
         ticks={ticks}
         loading={loadingMaster || loadingCam}
-        label={`Master and ${camera.label} ${noun === "beats" ? "beats" : "waveforms"}, ${ZOOM_LABEL[zoom]} around the selected spot`}
+        label={`Music and ${camera.label} ${noun === "beats" ? "beats" : "waveforms"}, ${ZOOM_LABEL[zoom]} around the selected spot`}
         playhead={null}
         playheadRef={playheadEl}
         onWidth={onWidth}
@@ -690,7 +690,7 @@ export default function SyncInspector(props: Props) {
             </>
           ) : undefined
         }
-        actions={showResultBody && menuItems.length > 0 && <MenuButton label="Recording actions" trigger="⋯" items={menuItems} />}
+        actions={showResultBody && menuItems.length > 0 && <MenuButton label="Recording actions" trigger="more" items={menuItems} />}
       >
       <div className="sync-body">
         {running && (
@@ -773,7 +773,7 @@ export default function SyncInspector(props: Props) {
                       </p>
                     )}
                     <div className="row wrap audition">
-                      <Button className="sync-listen" data-space="audition" aria-pressed={playing} title="Play (Space)" disabled={!canAudition} onClick={toggleAudition}>
+                      <Button size="sm" className="sync-listen" data-space="audition" aria-pressed={playing} title="Play (Space)" disabled={!canAudition} onClick={toggleAudition}>
                         <Icon name={playing ? "stop" : "play"} /> {playing ? "Stop" : "Play"}
                       </Button>
                       {auditionReason ? <span className="muted">{auditionReason}</span> : null}
@@ -909,7 +909,7 @@ export default function SyncInspector(props: Props) {
             setRerunError(null);
           }}
         >
-          {`Sync ${camera.label} ${fileShort} again? ${stored === "manual" ? "The offset set by hand will be replaced." : `Your moves (${movesPhrase(sync?.nudge_s ?? 0, fps)}) will be replaced.`}`}
+          {`Sync ${camera.label} ${fileShort} again? ${stored === "manual" ? "The start time set by hand will be replaced." : `Your moves (${movesPhrase(sync?.nudge_s ?? 0, fps)}) will be replaced.`}`}
         </ConfirmDialog>
       )}
     </div>

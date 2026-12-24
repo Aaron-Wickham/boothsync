@@ -34,10 +34,10 @@ export function clock(t: number): string {
 /** The sizes people call by a word; any other is said as W×H. */
 const SIZE_WORDS: Record<string, string> = { "7680x4320": "8K", "4096x2160": "4K", "3840x2160": "4K", "2560x1440": "1440p", "1920x1080": "1080p", "1280x720": "720p" };
 
-/** The exported sequence in one line: "4K · 29.97 fps · 33:44". */
+/** The exported sequence in one line: "4K · 33:44". */
 export function sequenceText(s: ExportSequenceFacts): string {
   const size = SIZE_WORDS[`${s.width}x${s.height}`] ?? `${s.width}×${s.height}`;
-  return `${size} · ${Math.round(s.fps * 1000) / 1000} fps · ${clock(s.duration_s)}`;
+  return `${size} · ${clock(s.duration_s)}`;
 }
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -119,7 +119,7 @@ export function blockedText(reason: ExportBlockedReason | null): { title: string
     case "no_synced_camera":
       return { title: "Sync a camera first", body: "Export needs at least one synced camera.", link: "sync" };
     case "master_offline":
-      return { title: "The master audio is offline", body: "Reconnect its drive, then export." };
+      return { title: "The music is offline", body: "Reconnect its drive, then export." };
     case "music_too_short":
       return { title: "The music is too short for these fades", body: "Make the fades shorter, then export." };
     default:
@@ -139,7 +139,7 @@ const EXPORT_WORDS: Record<string, string> = {
   no_edit: "Make your cut first, then export.",
   edit_stale: "Your cut is out of date. Update it on Cuts, then export.",
   no_analysis: "Wait for the music analysis to finish, then export.",
-  master_offline: "The master audio is offline. Reconnect it, then export.",
+  master_offline: "The music is offline. Reconnect it, then export.",
   music_too_short: "The music is too short for these fades. Make the fades shorter, then export.",
 };
 
@@ -147,7 +147,7 @@ const EXPORT_WORDS: Record<string, string> = {
 export function exportErrorText(e: unknown): ErrorWords {
   if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
   if (e.code === "timeout") return { text: "The export took too long and was stopped. Try again.", raw: null };
-  if (e.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
+  if (e.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };
   const known = EXPORT_WORDS[e.code];
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: rawOf(e) };
 }
@@ -157,6 +157,6 @@ export function changeErrorText(err: ApiError): ErrorWords {
   if (err.code === "no_sound" && err.detail) return { text: err.detail, raw: null };
   const slow = timeoutText(err);
   if (slow) return { text: slow, raw: null };
-  if (err.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
+  if (err.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };
   return { text: "Couldn't save that change. Try again.", raw: rawOf(err) };
 }

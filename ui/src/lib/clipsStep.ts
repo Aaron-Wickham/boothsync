@@ -86,7 +86,7 @@ export const FADE_OUT_CEIL = "4 s at most.";
 /** Done (✓) once there is a clip and every clip has been exported since it last changed. */
 export const clipsStepDone = (clips: Clip[]) => clips.length > 0 && clips.every((c) => c.export_state === "current");
 
-export type ClipsStripState = { kind: "no-analysis" } | { kind: "empty" } | { kind: "list"; count: number } | { kind: "open" } | { kind: "exported" };
+export type ClipsStripState = { kind: "no-analysis" } | { kind: "empty" } | { kind: "list" } | { kind: "open" } | { kind: "exported" };
 
 const LIST_BODY = "Each clip is its own vertical edit: changing a clip never changes your full set.";
 
@@ -98,11 +98,11 @@ export function clipsStrip(s: ClipsStripState): { title: string; body: string; l
     case "empty":
       return { title: "No clips yet", body: LIST_BODY };
     case "list":
-      return { title: plural(s.count, "clip"), body: LIST_BODY };
+      return { title: "Open a clip to trim or frame it", body: LIST_BODY };
     case "open":
       return { title: "The bright part is your clip", body: "The lit window is exactly what Premiere gets: 1080×1920, with this clip’s own cuts and Motion." };
     case "exported":
-      return { title: "Exported · in Premiere, File › Import", body: "Change a clip and export again: each export is a new file." };
+      return { title: "Exported. In Premiere, choose File, then Import", body: "Change a clip and export again: each export is a new file." };
   }
 }
 
@@ -110,14 +110,14 @@ const EXPORT_WORDS: Record<string, string> = {
   nothing_to_export: "No clip can go yet: each one is left out, and the list says why.",
   no_analysis: "Wait for the music analysis to finish, then export.",
   no_synced_camera: "No camera is synced yet. Sync one, then export.",
-  master_offline: "The master audio is offline. Reconnect it, then export.",
+  master_offline: "The music is offline. Reconnect it, then export.",
 };
 
 /** A refused or failed clips export: the known refusals in plain words; anything else says to try again, with the engine's words for Details. */
 export function clipsExportErrorText(e: unknown): ErrorWords {
   if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
   if (e.code === "timeout") return { text: "The export took too long and was stopped. Try again.", raw: null };
-  if (e.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
+  if (e.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };
   const known = EXPORT_WORDS[e.code];
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: e.detail ? `${e.code}: ${e.detail}` : e.code };
 }
@@ -138,7 +138,7 @@ export function addEveryDropText(added: Clip["id"][] | string | null, clips: Cli
 export function addEveryDropError(e: ApiError | null): string {
   if (e?.code === "no_analysis") return "Wait for the music analysis to finish, then add the clips.";
   if (e?.code === "timeout") return CHANGE_TIMEOUT_COPY;
-  if (e?.status === 0) return "Can't reach the engine. Try again once it's back.";
+  if (e?.status === 0) return "BoothSync isn't responding. Try again in a moment.";
   if (e?.code === "invalid_op" && e.detail) return e.detail; // the engine's plain reason (the bank is full)
   return "Couldn't add the clips. Try again.";
 }

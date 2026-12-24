@@ -184,11 +184,11 @@ export default function SyncReview() {
     }
   };
   const rerunReason = readOnly
-    ? "Read-only until the engine is back."
+    ? "Changes are off until BoothSync is back."
     : !project.master_audio
       ? null // the notice below says what to do
       : project.master_offline
-        ? "Master audio is offline. Connect its drive."
+        ? "The music is offline. Connect its drive."
       : syncActive
         ? null // the button says "Sync running…"
         : plan.count === 0
@@ -382,7 +382,7 @@ export default function SyncReview() {
       {noRecordings && !project.master_audio && (
         <div className="stack-gap">
           <Notice tone="info" role="status" action={<Link to={`/p/${project.id}/import`}>Go to Import</Link>}>
-            Set the master audio on Import to sync.
+            Add the music on Import to sync.
           </Notice>
         </div>
       )}

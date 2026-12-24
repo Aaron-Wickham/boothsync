@@ -78,7 +78,7 @@ describe("SetFolderDrop", () => {
   it("lists what it found, finished videos unticked, and what it left out", async () => {
     const { region } = await showPlan();
     expect(a.sortFolder).toHaveBeenCalledWith("p1", "/Volumes/T7/SET 014");
-    expect(region.getByRole("checkbox", { name: /Master Master\.wav/ })).toBeChecked();
+    expect(region.getByRole("checkbox", { name: /Music Master\.wav/ })).toBeChecked();
     expect(region.getByRole("checkbox", { name: /Camera GOPRO 1 HERO13 Black · 2 clips/ })).toBeChecked();
     expect(region.getByRole("checkbox", { name: /Camera Clips .*looks like finished videos/ })).not.toBeChecked();
     expect(region.getByRole("checkbox", { name: /Tracks 2 track files/ })).toBeChecked();
@@ -129,7 +129,7 @@ describe("SetFolderDrop", () => {
     await userEvent.click(region.getByRole("button", { name: "Start import" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add GOPRO 2.");
     // what went in is ticked off and can't be sent again
-    expect(region.getByRole("checkbox", { name: /Master Master\.wav.*Added/ })).toBeDisabled();
+    expect(region.getByRole("checkbox", { name: /Music Master\.wav.*Added/ })).toBeDisabled();
     expect(region.getByRole("checkbox", { name: /Camera GOPRO 1 .*Added/ })).toBeDisabled();
     expect(region.getByRole("checkbox", { name: /Camera GOPRO 2/ })).toBeEnabled();
     expect(region.getByRole("checkbox", { name: /Tracks 2 track files.*Added/ })).toBeDisabled();

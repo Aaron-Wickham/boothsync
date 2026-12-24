@@ -7,7 +7,7 @@ import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
 import { baseName, recordingWarnings, specLine, specShort, type WarningEnv } from "../lib/mediaWarnings";
 import { audioWarningLine } from "../lib/exportExtras";
-import { importStatusLabel, statusDot } from "../lib/status";
+import { statusLabel, statusDot } from "../lib/status";
 import RecSuffix from "./RecSuffix";
 import JobProgress from "./JobProgress";
 import ConfirmDialog from "./ConfirmDialog";
@@ -143,7 +143,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
   let syncCell;
   // while the proxy is made, the bar is the one status: no "Not synced" badge beside it
   const proxyPending = !rec.proxy_path && (pj?.status === "running" || pj?.status === "queued" || rebuilding);
-  if (!project.master_audio) syncCell = <span className="muted">Waits for master audio</span>;
+  if (!project.master_audio) syncCell = <span className="muted">Waits for the music</span>;
   else if (proxyPending && (project.sync[rec.id]?.status ?? "pending") === "pending" && sj?.status !== "running" && sj?.status !== "failed") syncCell = null;
   else {
     const shown = res?.status ?? "pending";
@@ -158,7 +158,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         {!failed && shown === "pending" && failedJobs.length > 0 ? (
           <span className="muted">Skipped</span>
         ) : (
-          !(failed && shown === "pending") && <span className="rec-status"><StatusDot kind={statusDot(shown)} /> {importStatusLabel(shown)}</span>
+          !(failed && shown === "pending") && <span className="rec-status"><StatusDot kind={statusDot(shown)} /> {statusLabel(shown)}</span>
         )}
         {placedByClock(res) && (
           <span className="muted rec-clock" role="img" aria-label="Note: placed using camera clock" title="Placed using the camera's clock">
@@ -205,7 +205,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         </div>
         <div className="rec-cell proxy">{proxy}</div>
         <div className="rec-cell syncc">{syncCell}</div>
-        <MenuButton label={`Actions for ${shortName}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={rowItems} singleIcon="delete" singleLabel={`Remove ${shortName}…`} />
+        <MenuButton label={`Actions for ${shortName}`} trigger="more" triggerClass="btn ghost" disabled={readOnly} items={rowItems} singleIcon="delete" singleLabel={`Remove ${shortName}…`} />
       </div>
       <div className="t-caption rec-spec" title={specLine(rec)}>
         {specShort(rec)}

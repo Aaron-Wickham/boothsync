@@ -16,7 +16,7 @@ import { MixEditor, Why, type MixCam } from "../EditControls";
 export const MIXED = -1;
 export type RatePick = number | null;
 
-const RESET = " · ↺ Reset";
+const RESET = " · Reset";
 
 /** Whose ladder the levels are in, and its song map (the Cuts and Motion panels provide it): a clip's says "whole clip" and has no song or section type level. */
 export const LadderScopeContext = createContext<{ scope: LadderScope; data: Pick<AnalysisData, "songs" | "parts" | "drops"> | null }>({ scope: "set", data: null });

@@ -147,11 +147,11 @@ export function motionQuestion(beneath: MotionBeneath[], at?: Level): Question |
   if (beneath.length === 1) {
     const b = beneath[0];
     const own = `${b.label} has its own Motion (${motionValue(b.value)})`;
-    if (kindUnderSong) return { text: `${own}, which wins over a song's setting.`, change: `Change ${b.label} too — every song`, keep: `Keep ${possessive(b.label)}` };
+    if (kindUnderSong) return { text: `${own}, which wins over a song's setting.`, change: `Change ${b.label} too, in every song`, keep: `Keep ${possessive(b.label)}` };
     return { text: `${own}, which wins over this.`, change: "Change it too", keep: `Keep ${possessive(b.label)}` };
   }
   if (kindUnderSong)
-    return { text: `${beneath.length} settings below have their own Motion. Section types win over a song's setting.`, change: "Change them too — section types in every song", keep: "Keep theirs" };
+    return { text: `${beneath.length} settings below have their own Motion. Section types win over a song's setting.`, change: "Change the section types too, in every song", keep: "Keep theirs" };
   const kinds = new Set(beneath.map((b) => b.kind));
   const noun = kinds.size > 1 ? "settings below" : NOUN[beneath[0].kind];
   return { text: `${beneath.length} ${noun} have their own Motion.`, change: "Change them too", keep: "Keep theirs" };

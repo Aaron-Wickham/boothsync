@@ -275,7 +275,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         else:
             seqs, _notes, ctx = _clip_seqs(es, project_id, [clip_id])
             if not seqs:
-                raise ValueError("This clip can't be rendered yet: it is too short or too long, or its cuts are out of date.")
+                raise ValueError("This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
             seq = seqs[0]
             what = f"· {ex._safe_name(seq.name)}"
         stamp = ex.now()
@@ -301,7 +301,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
 @router.get("/render/{job_id}")
 def render_result(project_id: str, job_id: str) -> dict:
     if job_id not in _RENDERS:
-        raise ApiError(404, {"error": "not_ready", "detail": "That render hasn't finished."})
+        raise ApiError(404, {"error": "not_ready", "detail": "That video isn't finished."})
     return _RENDERS[job_id]
 
 
@@ -312,10 +312,10 @@ def play_render(project_id: str, name: str, svc: Services = Depends(get_services
     answers Range requests (206) itself, so the player can seek. 404 when it isn't there."""
     exports = (svc.store.project_dir(project_id) / "exports").resolve()
     if name != Path(name).name or name.startswith(".") or Path(name).suffix.lower() != ".mp4":
-        raise ApiError(404, {"error": "not_found", "detail": "That render isn't there."})
+        raise ApiError(404, {"error": "not_found", "detail": "That video isn't there."})
     path = (exports / name).resolve()
     if path.parent != exports:
         raise ApiError(403, {"error": "forbidden", "detail": "outside the project's exports folder"})
     if not path.is_file():
-        raise ApiError(404, {"error": "not_found", "detail": "That render isn't there. It may have been moved or deleted."})
+        raise ApiError(404, {"error": "not_found", "detail": "That video isn't there. It may have been moved or deleted."})
     return FileResponse(path, media_type="video/mp4")

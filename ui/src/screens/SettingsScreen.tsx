@@ -141,17 +141,15 @@ export default function SettingsScreen() {
               {ready ? "Ready" : health.analysis.detail}
             </span>
           ) : healthFailed ? (
-            <CheckFailed what="the engine" onRetry={checkHealth} />
+            <CheckFailed what="the music analysis" onRetry={checkHealth} />
           ) : (
             <span className="grow muted">Checking…</span>
           )}
           {app?.showLogs && <Button onClick={() => void app.showLogs?.()}>Show logs</Button>}
         </Row>
-        {(version || ffmpeg) && (
+        {version && (
           <ul className="plain settings-versions t-caption" aria-label="Versions">
-            {version && <li>BoothSync {version}</li>}
-            {ffmpeg && <li>ffmpeg {ffmpeg}</li>}
-            {ready && <li>Runs on {health.analysis.device === "mps" ? "the Apple GPU" : "the CPU"}</li>}
+            <li title={ffmpeg ? `ffmpeg ${ffmpeg}` : undefined}>BoothSync {version}</li>
           </ul>
         )}
       </Section>
@@ -258,8 +256,8 @@ export function MusicCard() {
   const status = !m.learn_from_answers ? "" : m.learning.in_use ? " · in use" : n < m.learning.needed ? ` · needs ${m.learning.needed}` : m.learning.updating ? " · learning…" : "";
   const answersLine = n ? `Based on ${n} ${n === 1 ? "answer" : "answers"}${status}` : "No answers yet";
   const answersTitle = m.learning.in_use
-    ? "Your Keep and Not a drop answers tune which possible drops are offered first."
-    : `Used once there are ${m.learning.needed} answers. Your Keep and Not a drop answers tune which possible drops are offered first.`;
+    ? "Your Yes and No answers tune which possible drops are offered first."
+    : `Used once there are ${m.learning.needed} answers. Your Yes and No answers tune which possible drops are offered first.`;
   const typing = !app && (!m.library_folder || editFolder);
   return (
     <Section title="Music">

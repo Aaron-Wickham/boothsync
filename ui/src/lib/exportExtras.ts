@@ -50,19 +50,19 @@ export function micReason(m: RoomMic | undefined): string | null {
   return why;
 }
 
-/** "−18.2 LUFS · peak −0.8 dB": the mix as measured before any trim. */
+/** "Now −18.2": the mix as measured, on the scale the choices use ("YouTube −14"). The full figures are the tooltip. */
 export function loudnessLine(info: LoudnessInfo): string | null {
-  if (info.measured_lufs === null) return "Silent mix";
-  const peak = info.measured_true_peak_db === null ? "" : ` · peak ${num(info.measured_true_peak_db, 1, true)} dB`;
-  return `${num(info.measured_lufs)} LUFS${peak}`;
+  return info.measured_lufs === null ? "The mix is silent" : `Now ${num(info.measured_lufs)}`;
 }
 
 /** The tooltip under that line: where the trim lands it. */
 export function loudnessTitle(info: LoudnessInfo, mode: LoudnessMode): string {
-  const measured = `Measured ${loudnessLine(info)}.`;
+  if (info.measured_lufs === null) return "The mix is silent.";
+  const top = info.measured_true_peak_db === null ? "" : `, loudest moment ${num(info.measured_true_peak_db, 1, true)} dB`;
+  const measured = `Now ${num(info.measured_lufs)} LUFS${top}.`;
   if (mode === "off" || info.lufs === null) return measured;
-  const peak = info.true_peak_db === null ? "" : `, peak ${num(info.true_peak_db, 1, true)} dB`;
-  return `${measured} After the trim (${num(info.trim_db, 1, true)} dB): ${num(info.lufs)} LUFS${peak}.`;
+  const peak = info.true_peak_db === null ? "" : `, loudest moment ${num(info.true_peak_db, 1, true)} dB`;
+  return `${measured} Your export: ${num(info.lufs)} LUFS${peak}.`;
 }
 
 /** The written files as short rows: what it is, and the path Show in Finder opens. */
@@ -109,10 +109,10 @@ export function loweredTarget(lufs: number, db: number): number {
   return Math.min(-6, Math.max(-30, Math.floor(lufs - db + 1e-9)));
 }
 
-/** An export warning in one short line ("Peaks at +1.3 dB: lower the mix 2.3 dB"); anything else as it is. */
+/** An export warning in one short line ("The music and crowd are too loud together"); anything else as it is. */
 export function warningLine(w: string): string {
   let m = PEAK.exec(w);
-  if (m) return `Peaks at ${num(Number(m[1].replace("−", "-")), 1, true)} dB: lower the mix ${num(Number(m[2]))} dB`;
+  if (m) return "The music and crowd are too loud together";
   m = CROWD_UNREAD.exec(w);
   if (m) return `Can't read ${m[1]}'s sound: no crowd`;
   m = LEVEL_UNREAD.exec(w);
@@ -120,7 +120,7 @@ export function warningLine(w: string): string {
   m = STILLS.exec(w);
   if (m) return m[1] ? `${m[1]} held frames are empty` : "A held frame is empty";
   m = LANDS.exec(w);
-  if (m) return `Lands at ${num(Number(m[1]))} LUFS: louder would clip`;
+  if (m) return "A little quieter than you asked: louder would distort";
   return w;
 }
 

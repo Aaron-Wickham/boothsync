@@ -65,7 +65,7 @@ export function OfflineNotice({ project, onCheck }: { project: Project; onCheck:
 
   const parts: string[] = [];
   if (offline.length) parts.push(`${offline.length} ${offline.length === 1 ? "recording is" : "recordings are"} offline`);
-  if (project.master_offline) parts.push("Master audio is offline");
+  if (project.master_offline) parts.push("The music is offline");
   const where = missingLocations([
     ...offline.flatMap((r) => r.files),
     ...(project.master_offline && project.master_audio ? [project.master_audio.path] : []),

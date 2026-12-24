@@ -65,7 +65,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, hook, r
     <>
       <Section
         title="Crowd sound"
-        tip="A little of a camera's room sound under the master, in every clip."
+        tip="A little of a camera's room sound under the music, in every clip."
         action={
           <Button
             variant="ghost"

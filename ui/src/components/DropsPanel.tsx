@@ -30,26 +30,26 @@ export const dropsUsable = (s: MapState): s is MapState & { data: AnalysisData }
 /** An analysis with no drops: nothing to answer, only the suggestions and Mark drop. */
 export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0;
 
-/** The Drops strip's title: one count, the same as the step's badge and the song map's "to check". */
+/** The Drops header: what to do. The count is the panel's, so it is said once. */
 export const dropsStripTitle = (p: DropsProgress | null) =>
-  !p ? "Analysing the music" : noDropsFound(p) ? "No drops found" : p.done ? `All ${p.found} drops checked` : `${p.confirmed} of ${p.found} drops checked`;
+  !p ? "Analysing the music" : noDropsFound(p) ? "No drops found" : p.done ? "Every drop is checked" : "Check each drop";
 
 /** The Drops strip's line under the title. */
 export const dropsStripBody = (p: DropsProgress | null) =>
   !p
     ? "The drops show here once the music is analysed."
     : noDropsFound(p) || p.done
-      ? "Missed any? See the suggestions, or press D as a drop hits."
+      ? "Missed any? See the possible drops, or press D as a drop hits."
       : "Is each one a drop? Yes keeps it, No removes it.";
 
 /** Shown under the panel's actions while the engine is away (the map is read-only). */
-export const DROPS_ENGINE_WAIT = "Reconnecting to the engine…";
+export const DROPS_ENGINE_WAIT = "Reconnecting…";
 
 /** The Drops tour: shown once on a first visit, replayed from Help → Show the Drops tour. */
 export const DROPS_TOUR: TourStep[] = [
   { target: ".drops-cards", title: "Is it a drop?", body: "Y: yes, keep it. N: no, remove it. ⌥← ⌥→ moves it a bar." },
   { target: ".drops-play", title: "Play through", body: "Hear each drop in turn and answer as it plays." },
-  { target: ".drops-mark", title: "Missed one?", body: "Once every drop is checked, suggestions show here. Or press D as a drop hits." },
+  { target: ".drops-mark", title: "Missed one?", body: "Once every drop is checked, possible drops show here. Or press D as a drop hits." },
   { target: ".drops-strip", title: "When every drop is checked", body: "Continue to Cuts. The cuts and Motion follow your drops." },
 ];
 
@@ -165,7 +165,7 @@ type Suggestion = { t: number; what: string; drop: EffectiveDrop | null };
 type Answered = { t: number; label: "Added" | "Not a drop" };
 
 /** The open suggestion's one line: how likely, and what BoothSync heard. */
-const whyOf = (sg: Suggestion) => (sg.drop ? `${likelihood(sg.drop) ?? "Maybe a drop"} · ${likelihoodWhy(sg.drop)}` : "Bass jumps here");
+const whyOf = (sg: Suggestion) => (sg.drop ? `${likelihood(sg.drop) ?? "Possible drop"} · ${likelihoodWhy(sg.drop)}` : "Bass jumps here");
 
 /**
  * The Drops step: first every drop BoothSync found gets a yes (kept, confirmed) or a no (removed);
@@ -226,7 +226,7 @@ function DropsPanel(props: Props) {
   const allSuggestions = useMemo<Suggestion[]>(() => {
     if (!a) return [];
     // one list for the panel and the transport's Suggestions chip (lib/dropsWalk openSuggestions)
-    return openSuggestions(a).map((x) => ({ ...x, what: x.drop ? (likelihood(x.drop) ?? "Maybe a drop") : "Bass jumps" }));
+    return openSuggestions(a).map((x) => ({ ...x, what: x.drop ? (likelihood(x.drop) ?? "Possible drop") : "Bass jumps" }));
   }, [a]);
 
   // where this review was (feature 34): kept per project across step changes and reloads (lib/dropsWalk readWalk)
@@ -425,7 +425,7 @@ function DropsPanel(props: Props) {
   const likely = suggestions.filter((sg) => sg.drop && (sg.drop.score ?? 0) >= LIKELY).map((sg) => sg.drop!);
   const menu: MenuItem[] = [
     ...(progress.done && likely.length > 1
-      ? [{ label: `Add the ${likely.length} likely suggestions`, disabled: locked, onSelect: () => { edit(edits.promoteMany(a, likely)); clearSelection(); } }]
+      ? [{ label: `Add the ${likely.length} likely drops`, disabled: locked, onSelect: () => { edit(edits.promoteMany(a, likely)); clearSelection(); } }]
       : []),
     { label: "Song map summary", onSelect: props.onSummary, divider: progress.done && likely.length > 1 },
   ];
@@ -444,8 +444,8 @@ function DropsPanel(props: Props) {
       className="tl-side edit-panel drops-panel"
       title="Drops"
       icon="drops"
-      count={progress.found > 0 ? (progress.done ? progress.found : `${progress.confirmed} of ${progress.found}`) : undefined}
-      actions={<MenuButton label="Drops actions" trigger="⋯" singleIcon="info" items={menu} />}
+      count={progress.found > 0 && !progress.done ? `${progress.confirmed} of ${progress.found}` : undefined}
+      actions={<MenuButton label="Drops actions" trigger="more" singleIcon="info" items={menu} />}
       foot={
         <Button className="drops-mark" disabled={locked} onClick={dropHere} title="Marks a drop at the playhead, on the nearest bar">
           <Icon name="add" />
@@ -558,7 +558,7 @@ function DropsPanel(props: Props) {
             )
           }
         >
-          <p className="t-caption">{suggestions.length ? plural(suggestions.length, "suggestion") + " left" : "No suggestions left"}</p>
+          <p className="t-caption">{suggestions.length ? plural(suggestions.length, "possible drop") + " left" : "No possible drops left"}</p>
         </Section>
       )}
       {progress.done && total + hiddenUnlikely > 0 && !skipped && (
@@ -579,7 +579,7 @@ function DropsPanel(props: Props) {
               <li key={`a-${x.t}`} className="drop-card answered">
                 <span className="drop-card-main" aria-label={`${fmtShort(x.t)}: ${x.label}`}>
                   <DropFrame projectId={projectId} t={x.t} />
-                  <CardText t={x.t} name={songOf(x.t) || "Suggestion"} line={<span className="drops-answer">{x.label}</span>} />
+                  <CardText t={x.t} name={songOf(x.t) || "Possible drop"} line={<span className="drops-answer">{x.label}</span>} />
                 </span>
               </li>
             ))}
@@ -587,9 +587,9 @@ function DropsPanel(props: Props) {
               const on = sg === openSug && !dropsOpen;
               return (
                 <li key={`s-${sg.t}`} className={`drop-card${on ? " on" : ""}`}>
-                  <button type="button" className="drop-card-main" aria-current={on ? "true" : undefined} aria-label={`Suggestion at ${fmtShort(sg.t)}${songOf(sg.t) ? `, ${songOf(sg.t)}` : ""}, ${sg.what}`} onClick={() => openSuggestion(sg)}>
+                  <button type="button" className="drop-card-main" aria-current={on ? "true" : undefined} aria-label={`Possible drop at ${fmtShort(sg.t)}${songOf(sg.t) ? `, ${songOf(sg.t)}` : ""}, ${sg.what}`} onClick={() => openSuggestion(sg)}>
                     <DropFrame projectId={projectId} t={sg.t} />
-                    <CardText t={sg.t} name={songOf(sg.t) || "Suggestion"} line={<span title={whyOf(sg)}>{sg.what}</span>} />
+                    <CardText t={sg.t} name={songOf(sg.t) || "Possible drop"} line={<span title={whyOf(sg)}>{sg.what}</span>} />
                   </button>
                   {on && (
                     <div className="group drop-card-acts" role="group" aria-label={`Is ${fmtShort(sg.t)} a drop?`}>
@@ -614,7 +614,7 @@ function DropsPanel(props: Props) {
               );
             })}
           </ul>
-          {suggestions.length === 0 && !hiddenUnlikely && <p className="t-caption">No more suggestions.</p>}
+          {suggestions.length === 0 && !hiddenUnlikely && <p className="t-caption">No more possible drops.</p>}
           {unlikelyCount > 0 && (
             <Button className="drops-unlikely" aria-expanded={showUnlikely} onClick={() => setShowUnlikely((v) => !v)}>
               {showUnlikely ? "Hide the unlikely" : `Show ${unlikelyCount} unlikely`}

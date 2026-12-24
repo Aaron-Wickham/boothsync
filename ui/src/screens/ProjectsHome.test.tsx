@@ -198,7 +198,7 @@ describe("ProjectsHome", () => {
     expect(document.querySelectorAll(".btn.primary")).toEqual(expect.objectContaining({ length: 1 }));
     expect(document.querySelector(".btn.primary")).toBe(choose);
     expect(within(screen.getByRole("list", { name: "What's in a set folder" })).getAllByRole("listitem").map((li) => li.querySelector(".welcome-part-name")?.textContent)).toEqual([
-      "Master audio", "Cameras", "Tracks (optional)",
+      "Music", "Cameras", "Tracks (optional)",
     ]);
     expect(screen.queryByRole("navigation", { name: "Projects home" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Start an empty project instead" }));
@@ -215,11 +215,11 @@ describe("ProjectsHome", () => {
     expect(await screen.findByText(/import screen/)).toBeInTheDocument();
   });
 
-  it("shows an error with Try again and the BoothSync.command hint", async () => {
+  it("shows an error with Try again and what to do", async () => {
     listProjects.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     listProjects.mockResolvedValueOnce([summary({ home: home() })]);
     renderHome();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Start it with BoothSync.command");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Quit and reopen it");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("region", { name: "Warehouse set" })).toBeInTheDocument();
   });
@@ -250,7 +250,7 @@ describe("ProjectsHome", () => {
     renderHome();
     const btn = await screen.findByRole("button", { name: /New project/ });
     expect(btn).toBeDisabled();
-    expect(document.getElementById(btn.getAttribute("aria-describedby")!)).toHaveTextContent("Can't reach the engine");
+    expect(document.getElementById(btn.getAttribute("aria-describedby")!)).toHaveTextContent("BoothSync isn't responding");
     await userEvent.keyboard("n");
     expect(screen.queryByRole("dialog")).toBeNull();
   });

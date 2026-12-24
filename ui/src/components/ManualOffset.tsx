@@ -10,7 +10,7 @@ import ConfirmDialog from "./ConfirmDialog";
 
 const FORMAT_ERROR = "Use H:MM:SS.mmm, e.g. -0:00:07.250";
 const REPLACE_COPY = "This replaces BoothSync's sync for this recording. Sync it again to get that back.";
-const SAVE_ERROR = "Couldn't save the offset. Try again.";
+const SAVE_ERROR = "Couldn't save the start time. Try again.";
 /** PageUp/PageDown on the two scrubs: one second, to get close before stepping frames. */
 const BIG_STEP_S = 1;
 
@@ -60,8 +60,8 @@ function TypedOffset({ replacesFit, current, disabled, inputRef, onSubmit, savin
       }}
     >
       <div className="field">
-        <label htmlFor={inputId} title="Offset: the master time at the recording's start">
-          Offset<span className="sr-only"> (master time at recording start)</span>
+        <label htmlFor={inputId} title="Start time: where the recording starts in the music">
+          Start time<span className="sr-only"> (where the recording starts in the music)</span>
         </label>
         {replacesFit && <p className="hint">{REPLACE_COPY}</p>}
         <div className="row">
@@ -81,7 +81,7 @@ function TypedOffset({ replacesFit, current, disabled, inputRef, onSubmit, savin
             onBlur={() => setFormatError(text.trim() !== "" && parseOffset(text) === null)}
           />
           <button type="submit" className="btn" disabled={disabled || saving}>
-            {saving ? "Saving…" : "Set offset"}
+            {saving ? "Saving…" : "Set start time"}
           </button>
         </div>
         <p id={helpId} className="sr-only">
@@ -192,7 +192,7 @@ export default function LineUpByHand(props: Props) {
             Music<span className="sr-only">: move the music to where you hear it</span>
           </h3>
           {props.masterView}
-          <TimeBar value={masterT} durationS={props.masterDurationS} label="Master time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(masterT)} disabled={disabled} onPick={props.onMasterT} />
+          <TimeBar value={masterT} durationS={props.masterDurationS} label="Music time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(masterT)} disabled={disabled} onPick={props.onMasterT} />
           {/* the timecode never breaks in two: when the half is narrow it drops whole under the button */}
           <div className="row wrap">
             <button type="button" className="btn" data-space="audition" aria-pressed={props.playing} title="Space" disabled={!props.canPlay} onClick={props.onPlay}>
@@ -231,14 +231,14 @@ export default function LineUpByHand(props: Props) {
           {saveError}
         </p>
       )}
-      <Disclosure title="Type an offset instead" summary="if you already know the number" open={props.typedOpen} onOpenChange={props.onTypedOpen}>
+      <Disclosure title="Type the start time instead" summary="if you already know the number" open={props.typedOpen} onOpenChange={props.onTypedOpen}>
         <TypedOffset replacesFit={replacesFit} current={props.current} disabled={disabled} inputRef={props.inputRef} onSubmit={submitWith(true)} saving={saving} />
       </Disclosure>
 
       {confirming !== null && (
         <ConfirmDialog
-          title={confirming.typed ? "Set this offset by hand?" : `Line up ${props.cameraLabel} by hand?`}
-          confirmLabel={confirming.typed ? "Set offset" : "Line up by hand"}
+          title={confirming.typed ? "Set this start time by hand?" : `Line up ${props.cameraLabel} by hand?`}
+          confirmLabel={confirming.typed ? "Set start time" : "Line up by hand"}
           busyLabel="Saving…"
           busy={saving}
           error={saveError}

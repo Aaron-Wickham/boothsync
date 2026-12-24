@@ -121,7 +121,7 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
       </Button>
       <Button
         busy={rendering.some((k) => renders.active(k) || renders.state(k).starting)}
-        busyLabel="Rendering…"
+        busyLabel="Saving…"
         disabled={!goes.length || !!blocked}
         aria-describedby={noteIds}
         title="One 1080×1920 MP4 per clip, from your original files"
@@ -144,7 +144,7 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
       count={clips.length > 0 ? clips.length : undefined}
       actions={
         ready &&
-        clips.length > 0 && <MenuButton label="Clips actions" trigger="⋯" singleIcon="add" disabled={!!blocked || adding} items={[{ label: adding ? "Adding…" : "Add a clip for every drop", onSelect: () => void addEvery() }]} />
+        clips.length > 0 && <MenuButton label="Clips actions" trigger="more" singleIcon="add" disabled={!!blocked || adding} items={[{ label: adding ? "Adding…" : "Add a clip for every drop", onSelect: () => void addEvery() }]} />
       }
       foot={foot}
     >

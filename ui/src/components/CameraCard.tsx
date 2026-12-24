@@ -382,7 +382,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           <StatusDot kind={TONE_DOT[recStatus.tone]} />
           {recStatus.label}
         </span>
-        <MenuButton label={`Actions for ${view.label}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={menuItems} />
+        <MenuButton label={`Actions for ${view.label}`} trigger="more" triggerClass="btn ghost" disabled={readOnly} items={menuItems} />
       </div>
       <div className="cam-role-body">
         {newRole === null ? (

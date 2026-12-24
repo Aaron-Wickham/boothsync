@@ -20,7 +20,7 @@ const open = () =>
 const SECTIONS = [
   "Logo", "Button", "IconButton", "Field", "Segmented", "Switch", "ChoiceTiles", "Labels fit", "MenuButton", "ContextMenu", "Popover",
   "Dialog", "Toast", "Notice", "Type", "Badge", "Progress", "Skeleton", "EmptyState", "KeyHint", "Panel", "Tile", "StatusDot", "Disclosure",
-  "Tabs", "PageHeader", "NextStepStrip", "Ladder", "StepTrail", "InfoTip", "Tour", "Tokens",
+  "PageHeader", "NextStepStrip", "Ladder", "StepTrail", "InfoTip", "Tour", "Tokens",
 ];
 
 describe("/_design showcase", () => {
@@ -39,7 +39,6 @@ describe("/_design showcase", () => {
     // no sliders and no number spinners anywhere in the system (DESIGN §9, Calm screens)
     expect(screen.queryAllByRole("slider")).toHaveLength(0);
     expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
-    expect(screen.getAllByRole("tab").length).toBeGreaterThan(1);
     expect(screen.getAllByRole("progressbar").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("img", { name: /boothsync/i }).length).toBeGreaterThanOrEqual(2);
   });

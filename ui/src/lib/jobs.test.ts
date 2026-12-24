@@ -63,7 +63,7 @@ describe("jobTitle", () => {
     expect(jobTitle(job("1", { kind: "proxy", target: "r1" }), p)).toBe("Preview · Cam 1 · GX010021");
     expect(jobTitle(job("2", { kind: "sync", target: "r1" }), p)).toBe("Sync · Cam 1 · GX010021");
     expect(jobTitle(job("3", { kind: "import", target: "c1" }), p)).toBe("Import · Cam 1");
-    expect(jobTitle(job("4", { kind: "probe", target: null }), p)).toBe("Probe");
+    expect(jobTitle(job("4", { kind: "probe", target: null }), p)).toBe("File check");
   });
   it("names place jobs by their camera's clock", () => {
     expect(jobTitle(job("5", { kind: "place", target: "c1" }), p)).toBe("Clock check · Cam 1");

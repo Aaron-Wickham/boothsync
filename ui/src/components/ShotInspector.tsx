@@ -161,7 +161,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
       </div>
       {s.flags.length > 0 && (
         <ul className="reasons">
-          {s.flags.includes("no_footage") && <Note as="li" level="warn">{noFootageWords ?? `No camera has footage from ${clockWords(gapFrom)} to ${clockWords(gapTo)}. The program shows a slate there.`}</Note>}
+          {s.flags.includes("no_footage") && <Note as="li" level="warn">{noFootageWords ?? `No camera has footage from ${clockWords(gapFrom)} to ${clockWords(gapTo)}. The picture is blank there.`}</Note>}
           {s.flags.includes("held_unsure") && <Note as="li">Held through a stretch where the beat is unsure: there's no safe place to cut.</Note>}
           {s.flags.includes("held_frame") && <Note as="li">No camera has picture here. A still frame holds.</Note>}
           {s.flags.includes("held_ratio") && <Note as="li">Held longer to keep the camera mix on target.</Note>}

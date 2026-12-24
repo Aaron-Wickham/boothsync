@@ -32,7 +32,7 @@ export function ExportExtras({ songs, multicam, posters, codec, onChange, disabl
   return (
     <Section title="Extras">
       <Switch label="Sequence per song" title="One more sequence for each song, in the same file" checked={songs} disabled={disabled} onChange={() => onChange({ song_sequences: !songs })} />
-      <Switch label="Multicam sequence" title="One more sequence with every camera on its own track, over the master" checked={multicam} disabled={disabled} onChange={() => onChange({ multicam_sequence: !multicam })} />
+      <Switch label="Multicam sequence" title="One more sequence with every camera on its own track, over the music" checked={multicam} disabled={disabled} onChange={() => onChange({ multicam_sequence: !multicam })} />
       <Switch label="Poster frames" title="A picture per song, just after its drop, beside the export" checked={posters} disabled={disabled} onChange={() => onChange({ posters: !posters })} />
       <Row label="MP4 picture" aligned>
         <Segmented<RenderCodec>
@@ -89,7 +89,7 @@ export function ExportWarnings({ warnings, onLower, lowered, lowering }: { warni
             </li>
           );
         const short = warningLine(w);
-        const fix = db !== null && onLower ? (lowering ? { label: "Lowering…", onClick: () => {} } : { label: `Lower ${db} dB`, onClick: () => onLower(db) }) : undefined;
+        const fix = db !== null && onLower ? (lowering ? { label: "Lowering…", onClick: () => {} } : { label: "Lower the mix", onClick: () => onLower(db) }) : undefined;
         return (
           <li key={w}>
             <Notice tone="warning" action={fix}>
@@ -111,9 +111,9 @@ export function ExportWarnings({ warnings, onLower, lowered, lowering }: { warni
   );
 }
 
-/** An MP4 render: its bar and Cancel while it runs; then "Rendered {file}" with Play (it plays here, from the engine) and
+/** An MP4 render: its bar and Cancel while it runs; then "Saved {file}" with Play (it plays here, from the engine) and
  * Show in Finder; or what went wrong. */
-export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Rendering MP4" }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string }) {
+export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving MP4" }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string }) {
   const { job, result, error } = state;
   const [playing, setPlaying] = useState<string | null>(null); // the path whose player is open
   let body: ReactNode = null;
@@ -149,7 +149,7 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Re
             <Icon name="check" />
           </span>
           <span>
-            Rendered <span className="file-name">{fileName(result.path)}</span>
+            Saved <span className="file-name">{fileName(result.path)}</span>
           </span>
         </p>
         <div className="btn-row">
@@ -162,7 +162,7 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Re
           </Button>
         </div>
         {playing === result.path && (
-          <video className="render-player" src={api.renderUrl(projectId, result.path)} controls autoPlay playsInline aria-label={`Rendered ${fileName(result.path)}`} />
+          <video className="render-player" src={api.renderUrl(projectId, result.path)} controls autoPlay playsInline aria-label={`Saved ${fileName(result.path)}`} />
         )}
       </>
     ) : (
@@ -170,14 +170,14 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Re
         <span className="ok-text">
           <Icon name="check" />
         </span>
-        Rendered
+        Saved
       </p>
     );
   } else if (job.status === "failed") {
     body = (
       <div className="notice error" role="alert">
         <div className="grow stack-tight">
-          <p>Couldn't render. Try again.</p>
+          <p>Couldn't save the MP4. Try again.</p>
           {job.error && (
             <details className="reason-why warn-more">
               <summary>Details</summary>
@@ -190,12 +190,12 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Re
   } else {
     body = (
       <p className="t-caption render-file" role="status">
-        Render stopped.
+        MP4 stopped
       </p>
     );
   }
   return (
-    <div className="render-status group" role="group" aria-label="Render">
+    <div className="render-status group" role="group" aria-label="MP4">
       {body}
     </div>
   );

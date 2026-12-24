@@ -5,7 +5,8 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { api } from "../api/client";
 import type { AnalysisData, Clip } from "../api/types";
-import { clipLabel, hms, NAME_TOO_LONG, renameFailure } from "../lib/clipBank";
+import { fmtShort } from "../lib/songMap";
+import { clipLabel, NAME_TOO_LONG, renameFailure } from "../lib/clipBank";
 import { cleanClipName, CLIP_NAME_MAX } from "../lib/clips";
 import { clipRowState, clipTime } from "../lib/clipsStep";
 import type { ClipUi } from "../lib/useClipBank";
@@ -50,7 +51,7 @@ export function tileName(name: string): { song: string; part: string } {
 }
 
 /** The automatic name a blank field returns to: a drop clip's "{song} · Drop n", a range clip's time range. */
-const blankHelp = (c: Clip, autoName: string) => (c.source === "drop" ? `${autoName} if left empty.` : `${hms(c.start)}–${hms(c.end)} if left empty.`);
+const blankHelp = (c: Clip, autoName: string) => (c.source === "drop" ? `${autoName} if left empty.` : `${fmtShort(c.start)}–${fmtShort(c.end)} if left empty.`);
 
 /** The automatic name a clip left empty goes back to: "{Song} · Drop {n}", or "Drop at m:ss" once its drop is gone. */
 export function clipAutoName(c: Clip): string {
@@ -92,7 +93,7 @@ export function RenameField({ clip, autoName, hook, say = () => {}, onDone }: { 
         aria-invalid={err ? true : undefined}
         value={value}
         maxLength={CLIP_NAME_MAX}
-        placeholder={clip.source === "drop" ? autoName : `${hms(clip.start)}–${hms(clip.end)}`}
+        placeholder={clip.source === "drop" ? autoName : `${fmtShort(clip.start)}–${fmtShort(clip.end)}`}
         onChange={(e) => {
           setValue(e.target.value.replace(/\n/g, " "));
           setErr(null);

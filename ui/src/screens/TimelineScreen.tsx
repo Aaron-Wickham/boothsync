@@ -22,7 +22,7 @@ import { useFadePreview } from "../lib/useFadePreview";
 import { useEngineEvents } from "../lib/engine";
 import { useToast } from "../ui/Toast";
 import { useLadderLevel } from "../lib/useLadderLevel";
-import { customMarks, cutCount, motionMarks, whyText } from "../lib/ladder";
+import { customMarks, motionMarks, whyText } from "../lib/ladder";
 import { useAsk } from "../components/cuts/Ask";
 import { askResetMix } from "../components/cuts/levels";
 
@@ -469,11 +469,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   const playBlocked =
     master === "unset"
-      ? "Set the master audio to play."
+      ? "Add the music to play."
       : master === "offline"
-        ? "Master audio is offline. Connect the drive."
+        ? "The music is offline. Connect its drive."
         : loadError
-          ? "Couldn't load the master audio."
+          ? "Couldn't load the music."
           : null;
   const play = useCallback(() => {
     stopPreview.current(); // the set takes over from a playing intro / outro
@@ -1382,7 +1382,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // a question belongs to the step it was asked on too: another step drops it
   const { cancel: cancelAsk } = asker;
   useEffect(() => cancelAsk(), [step, cancelAsk]);
-  // the ⋯ menu's Reset camera mix: on Cuts it asks like the panel's Reset to equal (at the whole set)
+  // the ⋯ menu's Reset camera mix: on Cuts it asks like the panel's (at the whole set)
   resetMix.current = () => {
     if (step !== "cuts" || !editView?.edit) return actions.setRatios({});
     cuts.setLevel({ kind: "set" });
@@ -1542,7 +1542,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const editSlot = showEditLane
     ? {
         chips,
-        motionLabel: clipOpen ? "Clip Motion" : undefined,
+        motionLabel: clipOpen ? "Clip motion" : undefined,
         head: <EditLaneHead label={clipOpen ? "Clip cuts" : undefined} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
         lane: (
           <EditLane
@@ -1690,14 +1690,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
   // the panel's own accent: Generate edit with no edit, Update edit on a stale one
   const panelAmber = !!editView && (!editView.edit || editView.status === "stale");
-  // one count everywhere: the Cuts row and its tour call each block a cut
-  const cutsN = cutCount(shots);
   // while the edit loads (or fails to) the panel stands alone; with no edit the panel's Generate edit is the accent
   const cutsStrip =
     step === "cuts" && master !== "unset" && lanes.length > 0 && editView ? (
       <PageHeader
         className="step-strip cuts-strip"
-        status={!editView.edit ? (actions.generating ? "Making your cut…" : "No cuts yet") : `${plural(cutsN, "cut")} on the beat`}
+        status={!editView.edit ? (actions.generating ? "Making your cut…" : "No cuts yet") : "Your cut is ready"}
         links={
           (goDrops || (editView.waiting_sync ?? 0) > 0) && (
             <>
@@ -1759,7 +1757,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           ? { kind: "open" }
           : !clipsHook.clips.length
             ? { kind: "empty" }
-            : { kind: "list", count: clipsHook.clips.length };
+            : { kind: "list" };
   const clipsWords = clipsStripWords(clipsState);
   const clipsStrip = clipsOn ? (
     <PageHeader
@@ -1927,7 +1925,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     exportBlock ? (
       <PageHeader
         className="step-strip export-strip"
-        status={`${exportBlock.title}.`}
+        status={exportBlock.title}
         detail={exportBlock.body}
         links={
           exportBlock.link && (
@@ -1942,7 +1940,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       <PageHeader
         className="step-strip export-strip"
         status={exportedTo ? "Exported to Premiere" : "Set the start, end and room sound, then export"}
-        detail={exportedTo ? "Change anything and export again: each export is a new file." : "The picture fades up from black and the room sound rises, then hands over to your master as the music starts."}
+        detail={exportedTo ? "Change anything and export again: each export is a new file." : "The picture fades up from black and the room sound rises, then hands over to your music."}
         secondary={continueTo("clips", "Clips")}
       />
     )
@@ -2164,7 +2162,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         lanes={lanes}
         projectId={project.id}
         sync={project.sync}
-        fps={fps}
         outputAspect={outputAspect}
         selectedCam={selectedCam}
         maximised={maximised}
@@ -2242,7 +2239,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         fps={fps}
         blocked={playBlocked}
         onRetryLoad={loadError && master === "ok" ? retryLoad : null}
-        note={playError ? "Couldn't play the master audio. Press Play to try again." : masterBuffering ? "Buffering master…" : null}
+        note={playError ? "Couldn't play the music. Press Play to try again." : masterBuffering ? "Loading the music…" : null}
         onToggle={toggle}
         zoomPos={spanToSlider(span, minS, maxS)}
         visibleS={span}
@@ -2305,7 +2302,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
       {master === "unset" && lanes.length > 0 && (
         <div className="notice stack-gap" role="status">
-          <span className="grow">Set the master audio on Import. It's the clock for this timeline.</span>
+          <span className="grow">Add the music on Import. Everything lines up to it.</span>
           <Link to={`/p/${project.id}/import`}>Go to Import</Link>
         </div>
       )}
@@ -2315,7 +2312,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           <EmptyState
             icon="footage"
             title={master === "unset" ? "Nothing imported yet" : "No footage yet"}
-            hint={master === "unset" ? "Add the master audio and your cameras on Import. The timeline starts from them." : "Add your cameras on Import. The master audio is already in."}
+            hint={master === "unset" ? "Add the music and your cameras on Import." : "Add your cameras on Import. The music is already in."}
             action={
               <Link className={master === "unset" ? "btn primary" : "btn"} to={`/p/${project.id}/import`}>
                 Go to Import

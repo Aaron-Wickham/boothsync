@@ -155,7 +155,7 @@ describe("Export this clip", () => {
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
     // the strip after export
     const strip = within(screen.getByRole("region", { name: "Next step" }));
-    expect(await strip.findByText("Exported · in Premiere, File › Import")).toBeInTheDocument();
+    expect(await strip.findByText("Exported. In Premiere, choose File, then Import")).toBeInTheDocument();
     a.revealExport.mockClear();
     fireEvent.click(strip.getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
@@ -320,9 +320,9 @@ describe("the list's export (carried review fixes)", () => {
     const go = await l.findByRole("button", { name: "Export all to Premiere" });
     loseEngine();
     await waitFor(() => expect(go).toBeDisabled());
-    expect(go).toHaveAccessibleDescription("Reconnecting to the engine…");
+    expect(go).toHaveAccessibleDescription("Reconnecting…");
     expect(l.getByRole("button", { name: "Add a clip for every drop" })).toBeDisabled();
-    expect(l.getByText("Reconnecting to the engine…")).toBeVisible();
+    expect(l.getByText("Reconnecting…")).toBeVisible();
   });
 
   it("says Every drop already has a clip only when the engine says it added none", async () => {
@@ -427,14 +427,14 @@ describe("Clips: MP4 renders and written files", () => {
     fireEvent.click(go);
     expect(startRender).toHaveBeenCalledWith("p1", { clip_id: "c" });
     act(() => emit({ type: "job", job: job({ status: "running", progress: 0.5 }) }));
-    expect(await p.findByRole("progressbar", { name: "Rendering MP4" })).toHaveAttribute("aria-valuenow", "50");
+    expect(await p.findByRole("progressbar", { name: "Saving MP4" })).toHaveAttribute("aria-valuenow", "50");
     expect(p.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     act(() => emit({ type: "job", job: job({ status: "done", progress: 1 }) }));
     expect(await p.findByText("SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4")).toBeInTheDocument();
-    fireEvent.click(within(p.getByRole("group", { name: "Render" })).getByRole("button", { name: "Show in Finder" }));
+    fireEvent.click(within(p.getByRole("group", { name: "MP4" })).getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", "/x/exports/SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4");
-    fireEvent.click(within(p.getByRole("group", { name: "Render" })).getByRole("button", { name: "Play" }));
-    expect(p.getByLabelText("Rendered SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4").getAttribute("src"))
+    fireEvent.click(within(p.getByRole("group", { name: "MP4" })).getByRole("button", { name: "Play" }));
+    expect(p.getByLabelText("Saved SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4").getAttribute("src"))
       .toBe(`/api/projects/p1/export/renders/${encodeURIComponent("SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4")}`);
   });
 
@@ -448,10 +448,10 @@ describe("Clips: MP4 renders and written files", () => {
     await waitFor(() => expect(vi.mocked(startRender).mock.calls.map(([, w]) => w)).toEqual([{ clip_id: "c" }, { clip_id: "d" }]));
     act(() => emit({ type: "job", job: job({ id: "j-c", status: "done", progress: 1 }) }));
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "running", progress: 0.5 }) }));
-    expect(await l.findByRole("progressbar", { name: "Rendering MP4s" })).toHaveAttribute("aria-valuenow", "75");
-    expect(l.getByText("Rendering 2 of 2")).toBeInTheDocument();
+    expect(await l.findByRole("progressbar", { name: "Saving MP4s" })).toHaveAttribute("aria-valuenow", "75");
+    expect(l.getByText("Saving 2 of 2")).toBeInTheDocument();
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "done", progress: 1 }) }));
-    expect(await l.findByText("2 MP4s rendered")).toBeInTheDocument();
+    expect(await l.findByText("2 MP4s saved")).toBeInTheDocument();
   });
 
   it("a clip export lists its poster frames and keeps the crowd folder line only with the crowd on", async () => {

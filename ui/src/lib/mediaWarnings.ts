@@ -1,5 +1,5 @@
 import type { Camera, ColorProfile, Fps, MediaInfo, Project, Recording } from "../api/types";
-import { formatOffset } from "./timecode";
+import { formatDuration } from "./timecode";
 
 export interface Warning {
   level: "info" | "warn" | "error";
@@ -49,7 +49,7 @@ export function specLine(rec: Recording): string {
   const parts = [`${m.width}×${m.height}`, m.aspect_label];
   if (m.fps) parts.push(`${fpsLabel(m.fps)} fps${m.variable_fps ? " (variable)" : ""}`);
   if (m.bit_depth != null) parts.push(`${m.bit_depth}-bit`);
-  parts.push(colorLabel(rec, m), formatOffset(rec.duration_s), `${rec.media.length} ${rec.media.length === 1 ? "chapter" : "chapters"}`);
+  parts.push(colorLabel(rec, m), formatDuration(rec.duration_s), `${rec.media.length} ${rec.media.length === 1 ? "chapter" : "chapters"}`);
   return parts.join(" · ");
 }
 
@@ -83,16 +83,16 @@ export function recordingWarnings(rec: Recording, project: Project, env?: Warnin
   const pf = project.settings.fps;
   if (rec.offline) out.push({ level: "error", text: `Offline. Connect the drive with ${dirName(rec.files[0] ?? "")}.` });
   if (m) {
-    if (m.fps && pf && !sameFps(m.fps, pf)) out.push({ level: "warn", text: `${fpsLabel(m.fps)} fps; project is ${fpsLabel(pf)} fps. Will be conformed.` });
-    if (m.variable_fps) out.push({ level: "warn", text: `Variable frame rate. Will be conformed to ${pf ? `${fpsLabel(pf)} fps` : "the project frame rate"}.` });
+    if (m.fps && pf && !sameFps(m.fps, pf)) out.push({ level: "warn", text: `Filmed at ${fpsLabel(m.fps)} frames a second. It will be matched to the project's ${fpsLabel(pf)}.` });
+    if (m.variable_fps) out.push({ level: "warn", text: "The frame rate changes in this file. It will be evened out." });
     if (m.color_profile === "gp_log" && rec.color_override === null && m.color_confidence < 0.8)
       out.push({ level: "warn", text: "Looks like GP-Log, the flat, grey-looking GoPro picture. Is it?", action: "confirm-color" });
     if (effectiveColor(rec, m) === "gp_log" && env && !env.gplogLut)
-      out.push({ level: "error", text: `GP-Log LUT missing. Put it at ${LUT_PATH}`, action: "check-lut" });
+      out.push({ level: "error", text: `GP-Log colour file missing. Put it at ${LUT_PATH}`, action: "check-lut" });
     if (m.width < project.settings.width)
-      out.push({ level: "warn", text: `${m.width}×${m.height} is below the project's ${project.settings.width}×${project.settings.height}. Will be upscaled.` });
-    if (m.aspect_label === "8:7" || m.aspect_label === "4:3") out.push({ level: "info", text: "Centre-cropped to 16:9 for the long-form." });
-    if (!m.has_audio) out.push({ level: "error", text: "No audio. Sync must be set by hand." });
+      out.push({ level: "warn", text: `${m.width}×${m.height} is below the project's ${project.settings.width}×${project.settings.height}. It will be scaled up.` });
+    if (m.aspect_label === "8:7" || m.aspect_label === "4:3") out.push({ level: "info", text: "Cropped to 16:9 in the full set." });
+    if (!m.has_audio) out.push({ level: "error", text: "No sound. Line it up by hand." });
     if (rec.media.some((c) => c.width !== m.width || c.height !== m.height || (c.fps && m.fps && !sameFps(c.fps, m.fps))))
       out.push({ level: "warn", text: "Chapters differ in resolution or frame rate. Showing the first chapter." });
   }

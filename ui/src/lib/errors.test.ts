@@ -5,7 +5,7 @@ import { describeError, jobErrorReason, plainImportError, plainJobError } from "
 describe("describeError", () => {
   it("names the engine when it cannot be reached", () => {
     expect(describeError(new ApiError(0, "network", "Failed to fetch"), "x")).toBe(
-      "Can't reach the engine. Start it with BoothSync.command, then try again.",
+      "BoothSync isn't responding. Quit and reopen it, then try again.",
     );
   });
   it("maps known codes to plain copy", () => {
@@ -29,7 +29,7 @@ describe("describeError", () => {
     );
     expect(describeError(new ApiError(404, "project_offline", ""), "x", plain)).toBe("Project folder is offline. Connect its drive, then try again.");
     expect(describeError(new ApiError(0, "network", "Failed to fetch"), "x", plain)).toBe(
-      "Can't reach the engine. Start it with BoothSync.command, then try again.",
+      "BoothSync isn't responding. Quit and reopen it, then try again.",
     );
   });
 });
@@ -52,7 +52,7 @@ describe("jobErrorReason", () => {
     ["Invalid data found when processing input", "BoothSync can't read this file. Remove it, or convert it and add it again."],
     ["Could not find codec parameters", "BoothSync can't read this file. Remove it, or convert it and add it again."],
     ["unsupported codec hevc_foo", "BoothSync can't read this file. Remove it, or convert it and add it again."],
-    ["No master audio set", "There's no master audio yet."],
+    ["No master audio set", "There's no music yet."],
     ["encoder busy", "Something went wrong. Try again; if it keeps failing, remove this recording."],
   ] as const)("%s", (raw, line) => {
     expect(jobErrorReason(raw)).toBe(line);

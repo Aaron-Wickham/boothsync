@@ -152,7 +152,7 @@ describe("Booth tokens", () => {
     // an input and a switch are known by their shape, so they carry it
     for (const sel of [".input", ".switch-track"]) expect(rule(sel), sel).toMatch(/var\(--control-edge\)/);
     // everything else is known by its words or its picture: no edge at rest (DESIGN §8)
-    for (const sel of [".btn", ".segmented", ".chip-toggle", ".choice-tile", ".ui-tile", ".ladder-pill", ".panel"]) {
+    for (const sel of [".btn", ".segmented", ".choice-tile", ".ui-tile", ".ladder-pill", ".panel"]) {
       expect(rule(sel), sel).not.toBe("");
       expect(rule(sel), sel).not.toMatch(/border: 1px|control-edge/);
     }

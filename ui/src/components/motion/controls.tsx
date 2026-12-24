@@ -52,7 +52,7 @@ export function MotionControl({
   const mixed = zoom === "Mixed";
   const mc = motionChoice(setting);
   return (
-    <Section title="Motion">
+    <Section title="Strength">
       <div data-testid="fx-motion">
         <Segmented
           label={label}

@@ -209,7 +209,7 @@ export function ClipPanel(p: Props) {
         {p.blocked && <Why id={blockedId!}>{p.blocked}</Why>}
         {p.loadFailed && (
           <Notice tone="error" id={`${uid}-loadfail`} action={{ label: "Try again", onClick: p.onRetryEdit }}>
-            Couldn't load this clip's edit.
+            Couldn't load this clip's cuts.
           </Notice>
         )}
         {p.making && !edit && (
@@ -304,7 +304,7 @@ export function ClipPanel(p: Props) {
         </Button>
         <Button
           busy={renders.state(clip.id).starting || renders.active(clip.id)}
-          busyLabel="Rendering…"
+          busyLabel="Saving…"
           disabled={!!reason || !edit || !!p.blocked}
           aria-describedby={thisIds}
           title="This clip as a 1080×1920 MP4, from your original files"

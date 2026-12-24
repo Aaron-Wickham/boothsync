@@ -48,7 +48,7 @@ FILES: dict[str, tuple[int, str]] = {
 }
 TOTAL_BYTES = sum(size for size, _ in FILES.values())
 SIZE_LABEL = f"{round(TOTAL_BYTES / 1_000_000)} MB"
-MESSAGE = f"Downloading the stem model ({SIZE_LABEL}) once…"
+MESSAGE = f"Downloading the song splitter ({SIZE_LABEL}) once…"
 RETRIES = 3
 TIMEOUT_S = 30.0
 BLOCK = 1 << 20
@@ -137,7 +137,7 @@ def ensure(on_progress: ProgressFn | None = None, opener: Opener | None = None) 
         report(1.0, MESSAGE)
         found = locate()
         if found is None:  # every file was checked as it landed: only a vanished folder gets here
-            raise ModelDownloadFailed("The stem model was downloaded but then couldn't be found. Try again.")
+            raise ModelDownloadFailed("The song splitter was downloaded but then couldn't be found. Try again.")
         return found
 
 
@@ -163,10 +163,10 @@ def _download(name: str, dest: Path, before: int, report: ProgressFn, opener: Op
         return
     if last is None:
         raise ModelDownloadFailed(
-            f"The stem model downloaded from {PAGE} didn't match the expected file, so it wasn't used. Try again later.")
+            f"The song splitter downloaded from {PAGE} didn't match the expected file, so it wasn't used. Try again later.")
     why = _plain(last)
     hint = "Free some space and try again." if why == "the disk is full" else "Check the internet connection and try again."
-    raise ModelDownloadFailed(f"Couldn't download the stem model ({SIZE_LABEL}) from {PAGE}: {why}. {hint}")
+    raise ModelDownloadFailed(f"Couldn't download the song splitter ({SIZE_LABEL}) from {PAGE}: {why}. {hint}")
 
 
 def _plain(exc: Exception) -> str:
@@ -225,7 +225,7 @@ def load(dev: str):
 
     paths = locate()
     if paths is None:
-        raise models.ModelUnavailable("The stem model isn't on this Mac.")
+        raise models.ModelUnavailable("The song splitter isn't on this Mac.")
     bag = yaml.safe_load(paths[BAG].read_text())
     loaded = [load_safetensors_model(paths[f"{sig}.safetensors"]) for sig in bag["models"]]
     model = BagOfModels(loaded, bag.get("weights"), bag.get("segment"))

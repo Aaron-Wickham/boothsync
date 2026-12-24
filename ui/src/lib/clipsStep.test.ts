@@ -77,16 +77,15 @@ describe("clipsStepDone", () => {
 describe("clipsStrip", () => {
   it("says the spec's lines verbatim", () => {
     expect(clipsStrip({ kind: "empty" }).title).toBe("No clips yet");
-    expect(clipsStrip({ kind: "list", count: 6 }).title).toBe("6 clips");
-    expect(clipsStrip({ kind: "list", count: 1 }).title).toBe("1 clip");
+    expect(clipsStrip({ kind: "list" }).title).toBe("Open a clip to trim or frame it");
     expect(clipsStrip({ kind: "open" }).title).toBe("The bright part is your clip");
-    expect(clipsStrip({ kind: "exported" }).title).toBe("Exported · in Premiere, File › Import");
+    expect(clipsStrip({ kind: "exported" }).title).toBe("Exported. In Premiere, choose File, then Import");
     const first = clipsStrip({ kind: "no-analysis" });
     expect(first.title).toBe("Find your drops first");
     expect(first.link).toBe("drops");
   });
   it("says a clip never changes the full set while listing", () => {
-    expect(clipsStrip({ kind: "list", count: 6 }).body).toBe("Each clip is its own vertical edit: changing a clip never changes your full set.");
+    expect(clipsStrip({ kind: "list" }).body).toBe("Each clip is its own vertical edit: changing a clip never changes your full set.");
   });
 });
 
@@ -94,10 +93,10 @@ describe("clipsExportErrorText", () => {
   it("says the known refusals plainly and anything else to try again, with the engine's words for Details", () => {
     const text = (e: unknown) => clipsExportErrorText(e).text;
     expect(text(new ApiError(409, "nothing_to_export", ""))).toBe("No clip can go yet: each one is left out, and the list says why.");
-    expect(text(new ApiError(409, "master_offline", ""))).toBe("The master audio is offline. Reconnect it, then export.");
+    expect(text(new ApiError(409, "master_offline", ""))).toBe("The music is offline. Reconnect it, then export.");
     expect(text(new ApiError(409, "no_synced_camera", ""))).toBe("No camera is synced yet. Sync one, then export.");
     expect(text(new ApiError(409, "no_analysis", ""))).toBe("Wait for the music analysis to finish, then export.");
-    expect(clipsExportErrorText(new ApiError(0, "network", "down"))).toEqual({ text: "Can't reach the engine. Try again once it's back.", raw: null });
+    expect(clipsExportErrorText(new ApiError(0, "network", "down"))).toEqual({ text: "BoothSync isn't responding. Try again in a moment.", raw: null });
     expect(clipsExportErrorText(new ApiError(500, "export_failed", "boom"))).toEqual({ text: "Couldn't export. Try again.", raw: "export_failed: boom" });
     expect(clipsExportErrorText(new Error("x"))).toEqual({ text: "Couldn't export. Try again.", raw: "x" });
   });
@@ -123,7 +122,7 @@ describe("addEveryDropError", () => {
     expect(addEveryDropError(new ApiError(400, "invalid_op", "A set holds at most 1000 clips. Remove some first."))).toBe(
       "A set holds at most 1000 clips. Remove some first.",
     );
-    expect(addEveryDropError(new ApiError(0, "network", "down"))).toBe("Can't reach the engine. Try again once it's back.");
+    expect(addEveryDropError(new ApiError(0, "network", "down"))).toBe("BoothSync isn't responding. Try again in a moment.");
     expect(addEveryDropError(new ApiError(500, "boom", "x"))).toBe("Couldn't add the clips. Try again.");
     expect(addEveryDropError(null)).toBe("Couldn't add the clips. Try again.");
   });

@@ -16,7 +16,7 @@ import type {
   PartKind,
   Span,
 } from "../api/types";
-import { formatOffset } from "./timecode";
+import { formatClock, formatDuration } from "./timecode";
 import { timeToX, type View } from "./timeline";
 
 /** Hit-testing radius for markers: half of `--hit-min`. Markers sit ~13 px apart at fit zoom. */
@@ -43,16 +43,10 @@ const EPS = 1e-6;
 const KIND_WORD: Record<PartKind, string> = {
   intro: "Intro", verse: "Verse", hook: "Hook", groove: "Groove", build: "Build", drop: "Drop", breakdown: "Breakdown", outro: "Outro", mix: "Mix",
 };
-const KIND_GLYPH: Record<PartKind, string> = { intro: "", verse: "", hook: "", groove: "", build: "↗", drop: "", breakdown: "", outro: "", mix: "⇄" };
 
 export const kindWord = (k: PartKind) => KIND_WORD[k];
-/** "Build ↗", "Mix ⇄"; a user name replaces the word and keeps the glyph ("Riser ↗"). */
-export function partLabel(p: Pick<EffectivePart, "kind" | "name">): string {
-  const g = KIND_GLYPH[p.kind];
-  return `${p.name || KIND_WORD[p.kind]}${g ? ` ${g}` : ""}`;
-}
-/** The glyph alone, for a part too narrow for its label ("" for kinds without one). */
-export const partShortLabel = (p: Pick<EffectivePart, "kind">) => KIND_GLYPH[p.kind];
+/** "Build", or the name the user gave it. */
+export const partLabel = (p: Pick<EffectivePart, "kind" | "name">): string => p.name || KIND_WORD[p.kind];
 
 /** Estimated width of a label (default `--fs-sm`, 12 px): 0.6 em per character (no layout in a canvas-free test DOM). */
 export const textWidth = (text: string, fontPx = 12) => [...text].length * fontPx * 0.6;
@@ -70,12 +64,12 @@ const median = (v: number[]) => {
   return s[Math.floor(s.length / 2)];
 };
 
-/** "140.0 BPM", or "139.1 → 142.9 BPM" when the values span more than 1 BPM. */
+/** "140.0 BPM", or "139.1 to 142.9 BPM" when the values span more than 1 BPM. */
 export function bpmText(values: number[], single?: number): string {
   if (!values.length) return single ? `${single.toFixed(1)} BPM` : "";
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  if (hi - lo > 1) return `${lo.toFixed(1)} → ${hi.toFixed(1)} BPM`;
+  if (hi - lo > 1) return `${lo.toFixed(1)} to ${hi.toFixed(1)} BPM`;
   return `${(single || median(values)).toFixed(1)} BPM`;
 }
 
@@ -208,23 +202,16 @@ export function dropReasons(d: EffectiveDrop): DropReason[] {
 
 export const needsCheck = (d: EffectiveDrop) => d.off_downbeat || (!d.confirmed && (!d.timed || d.phase_contested));
 
-export const fmtTime = (t: number) => formatOffset(t);
-/** H:MM:SS, seconds floored: for lists. */
-export const fmtShort = (t: number) => formatOffset(Math.floor(t + EPS)).replace(/\.\d+$/, "");
+/** "6:50.0": to the tenth. */
+export const fmtTime = formatClock;
+/** "6:50", seconds floored: for lists. */
+export const fmtShort = (t: number) => formatDuration(Math.floor(t + EPS));
 /** m:ss */
 export function fmtMinSec(seconds: number): string {
   const s = Math.round(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
-/** "6:50.0", "1:02:05.5": a cut's edge, to the tenth. */
-const fmtEdge = (t: number) => {
-  const tenths = Math.round(Math.max(0, t) * 10);
-  const s = Math.floor(tenths / 10);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}.${tenths % 10}`;
-};
-export const fmtRange = (a: number, b: number) => `${fmtEdge(a)} – ${fmtEdge(b)}`;
+export const fmtRange = (a: number, b: number) => `${formatClock(a)} – ${formatClock(b)}`;
 
 export function dropAccessibleName(a: AnalysisData, d: EffectiveDrop): string {
   const time = fmtTime(d.t);
@@ -464,7 +451,7 @@ export function toCheck(a: AnalysisData): CheckItem[] {
     const why = dropReasons(d).find((r) => r.level === "warn")?.short ?? "not checked yet";
     items.push({ kind: "drop", t: d.t, label: `${songNameAt(a, d.t)} · Drop ${dropNumber(a, d)}: ${why}` });
   }
-  for (const [s, e] of a.grid.contested) items.push({ kind: "contested", t: s, t2: e, label: `Bar start unsure at ${fmtShort(s).replace(/^0:0?/, "")}` });
+  for (const [s, e] of a.grid.contested) items.push({ kind: "contested", t: s, t2: e, label: `Bar start unsure at ${fmtShort(s)}` });
   return items.sort((x, y) => x.t - y.t);
 }
 
@@ -515,7 +502,7 @@ const ORPHAN_TEXT: [OverrideKey, (e: OverrideEntry) => string][] = [
   ["bar_shifts", (e) => `Beat 1 moved in ${fmtShort(num(e, "start"))} – ${fmtShort(num(e, "end"))}: no beats there now`],
   ["bars_confirmed", (e) => `Bar lines confirmed in ${fmtShort(num(e, "start"))} – ${fmtShort(num(e, "end"))}: no bar start unsure stretch there now`],
   ["drops_confirmed", (e) => `Drop time confirmed at ${fmtShort(num(e, "t"))}: no drop found there now`],
-  ["drops_dismissed", () => "A \u201cnot a drop\u201d you marked no longer matches a suggestion."],
+  ["drops_dismissed", () => "A \u201cnot a drop\u201d you marked no longer matches a possible drop."],
   ["missed_dismissed", () => "A \u201cnot a drop\u201d you marked on a bass jump no longer matches one."],
   ["part_edits", (e) => `Section edit at ${fmtShort(num(e, "t"))}: no section there now`],
 ];
@@ -534,26 +521,26 @@ export const editCount = (ov: AnalysisData["overrides"]) => Object.values(ov).re
 export const COPY = {
   queued: "Music analysis is queued.",
   running: "Analysing the music…",
-  newMaster: "Analysing the new master.",
+  newMaster: "Analysing the new music.",
   failed: "Music analysis failed.",
-  stale: "Master changed. Showing the previous analysis until the new one is ready.",
-  staleIdle: "Master changed.",
-  noMaster: "No master audio yet.",
-  offline: "Connect the master's drive to analyse the music.",
-  noBeats: "No steady beat found in this master.",
-  modelUnavailable: "Couldn't load the analysis models. Connect to the internet once so BoothSync can download them, then try again.",
-  modelDownload: "Couldn't download the stem model (84 MB, needed once). Connect to the internet, then try again.",
+  stale: "The music changed. Showing the last song map until the new one is ready.",
+  staleIdle: "The music changed.",
+  noMaster: "No music yet.",
+  offline: "Connect the music's drive to analyse it.",
+  noBeats: "No steady beat found in this music.",
+  modelUnavailable: "BoothSync needs one download to find your drops. Connect to the internet, then try again.",
+  modelDownload: "Couldn't download what BoothSync needs to find drops (84 MB, once). Connect to the internet, then try again.",
   unreadable: "The saved analysis couldn't be read. Re-run it to rebuild the map.",
-  staleNotice: "Master changed: this is the old map, read-only. Your edits come back after the new analysis.",
+  staleNotice: "The music changed: this is the old map, read-only. Your edits come back after the new analysis.",
   staleUpgrade: "BoothSync got better at finding drops: re-analysing. Showing the previous map until then.",
   staleUpgradeIdle: "BoothSync got better at finding drops.",
   staleUpgradeNotice: "BoothSync got better at finding drops. Your drops and edits stay.",
   /** the progress line under the stale notice, per reason */
-  staleProgress: "Analysing the new master…",
+  staleProgress: "Analysing the new music…",
   staleUpgradeProgress: "Re-analysing…",
   rerunOffline: "Connect the drive to re-run.",
   cancelled: "Music analysis was cancelled.",
-  engineLost: "Can't reach the engine. Start it with BoothSync.command, then try again.",
+  engineLost: "BoothSync isn't responding. Quit and reopen it, then try again.",
   loadFailed: "Couldn't load the song map.",
   rerunRunning: "Music analysis is already running.",
   beatUnsure: "Beat lost here: the cut holds through it.",
@@ -686,14 +673,14 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
         staleProgress: v.stale_reason === "version" ? COPY.staleUpgradeProgress : COPY.staleProgress,
       };
     // another master path: the engine queues the new analysis
-    if (ctx.masterOffline && !live) return { ...s, phase: "offline", head: "Master offline", note: { text: COPY.offline } };
+    if (ctx.masterOffline && !live) return { ...s, phase: "offline", head: "Music offline", note: { text: COPY.offline } };
     if (v.job_id && !live) return cancelled(s);
     return live && (v.progress ?? 0) > 0
       ? { ...s, phase: "running", head: `Analysing… ${pct}%`, note: { text: COPY.newMaster } }
       : { ...s, phase: "queued", head: "Queued", note: { text: COPY.newMaster } };
   }
   if (v.status === "pending") {
-    if (v.detail === "master_offline" || (ctx.masterOffline && !live)) return { ...s, phase: "offline", head: "Master offline", note: { text: COPY.offline } };
+    if (v.detail === "master_offline" || (ctx.masterOffline && !live)) return { ...s, phase: "offline", head: "Music offline", note: { text: COPY.offline } };
     // the job is gone without a result (cancelled): the engine won't queue it again by itself
     if (v.job_id && !live) return cancelled(s);
     return { ...s, phase: "queued", head: "Queued", note: { text: COPY.queued } };

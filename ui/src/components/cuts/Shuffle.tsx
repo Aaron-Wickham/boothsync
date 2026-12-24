@@ -65,7 +65,7 @@ export function ShuffleDialog({ project, clipId, range, actions, onClose }: { pr
     setState({ kind: "loading" });
     shuffleEdit(project.id, range.start, range.end, clipId).then(
       (result) => live.current && setState({ kind: "ready", result }),
-      (e: unknown) => live.current && setState({ kind: "failed", reason: e instanceof ApiError && e.detail ? e.detail : "Couldn't reach the engine." }),
+      (e: unknown) => live.current && setState({ kind: "failed", reason: e instanceof ApiError && e.detail ? e.detail : "BoothSync isn't responding." }),
     );
     return () => {
       live.current = false;

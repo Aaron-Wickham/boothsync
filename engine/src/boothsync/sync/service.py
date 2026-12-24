@@ -156,13 +156,13 @@ def sync_arrays(
     the result is manual_required rather than a guess the user could accept."""
     if _silent(rec, sr):
         return _no_usable_audio(
-            "This recording's audio is silent, so it can't be matched to the master. "
-            "Set its offset by hand."
+            "This recording's audio is silent, so it can't be matched to the music. "
+            "Line it up by hand."
         )
     if _silent(master, sr):
         return _no_usable_audio(
-            "The master is silent, so nothing can be matched to it. "
-            "Check the master, or set this offset by hand."
+            "The music is silent, so nothing can be matched to it. "
+            "Check the music, or line this up by hand."
         )
     on_progress(0.0, "coarse alignment")
     coarse, peak_ratio = coarse_offset(master, rec, sr)
@@ -228,8 +228,8 @@ def sync_arrays(
     if n and max(w[2] for w in windows) <= 0 and peak_ratio <= 1.0:
         # No positive score anywhere, coarse or fine: the "offset" is wherever argmax fell.
         return _no_usable_audio(
-            f"None of the {n} spots checked found this audio in the master. "
-            "Set its offset by hand."
+            f"None of the {n} spots checked found this sound in the music. "
+            "Line it up by hand."
         )
     reasons: list[SyncReason] = []
     if n and confidence < MIN_CONFIDENCE:  # with no check points, few_check_points says it
@@ -288,12 +288,12 @@ def sync_recording(
             confidence=0.0,
             status="manual_required",
             reasons=[SyncReason(code="no_audio", short="No camera audio", detail=(
-                "This recording has no audio track, so it can't be matched to the master. "
-                "Set its offset by hand."
+                "This recording has no audio track, so it can't be matched to the music. "
+                "Line it up by hand."
             ), level="warn")],
         )
     with cancel_with(cancel_check(on_progress)):  # a cancel ends the decode, not just the matching after it
-        on_progress(0.0, "loading master audio")
+        on_progress(0.0, "loading the music")
         master = _load_master(master_path, SYNC_SR)
         on_progress(0.0, "loading recording audio")
         rec_audio = load_audio([Path(f) for f in rec.files], SYNC_SR)

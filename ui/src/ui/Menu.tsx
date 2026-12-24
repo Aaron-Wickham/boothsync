@@ -144,7 +144,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
             )}
           </span>
           {/* older labels still type their own arrow */}
-          {m.submenu && !m.label.endsWith("▸") && <Icon name="chevronRight" className="menu-go" />}
+          {m.submenu && <Icon name="chevronRight" className="menu-go" />}
         </button>
         {m.hint && (
           <span role="none" id={hid} className="menu-note">
@@ -299,7 +299,7 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
       <button
         ref={btn}
         type="button"
-        className={trigger === "⋯" ? `${triggerClass ?? "btn ghost"} icon-btn` : (triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn"))}
+        className={trigger === "more" ? `${triggerClass ?? "btn ghost"} icon-btn` : (triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn"))}
         aria-label={triggerLabel ?? (trigger ? label : undefined)}
         title={triggerTitle ?? (trigger ? (triggerLabel ?? label) : undefined)}
         aria-haspopup={direct ? "dialog" : "menu"}
@@ -312,7 +312,7 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
           setOpen(!open);
         }}
       >
-        {trigger === "⋯" ? <Icon name="more" /> : (trigger ?? label)}
+        {trigger === "more" ? <Icon name="more" /> : (trigger ?? label)}
       </button>
       {open && !direct && (
         <div

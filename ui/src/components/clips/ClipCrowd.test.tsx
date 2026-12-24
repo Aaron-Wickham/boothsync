@@ -47,7 +47,7 @@ describe("Clip panel: crowd sound", () => {
   it("Hear the crowd plays this clip's mix from the engine", async () => {
     crowd = { camera_id: "c1", level: "high", custom_db: -15 };
     mount();
-    expect(screen.getByText("6 dB under the master.")).toBeInTheDocument();
+    expect(screen.getByText("6 dB under the music.")).toBeInTheDocument();
     expect(screen.getByText("Same in every clip")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
     await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=clip&clip_id=k1", cameraUrl: null, loop: false }));
@@ -81,7 +81,7 @@ describe("Clip panel: the clips' sound", () => {
     expect(within(loud).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(within(loud).getByRole("radio", { name: "YouTube −14" }));
     expect(setCrowd).toHaveBeenCalledWith({ loudness: "youtube" });
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Loudness, LUFS" })).getByRole("radio", { name: "−12" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Loudness level" })).getByRole("radio", { name: "−12" }));
     expect(setCrowd).toHaveBeenCalledWith({ loudness_custom_lufs: -12 });
   });
 });

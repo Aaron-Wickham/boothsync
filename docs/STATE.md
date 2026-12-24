@@ -18,13 +18,16 @@ Updated 2026-12-24. Read this first in any new session; update it when something
   - **Cut generator v4** (`GENERATOR_VERSION` 4, so existing full-set edits are remade on open; seed and locked cuts kept): shot lengths vary around the pace, drops cut at 4 beats and open on a longer shot, A-B-A-B runs down from 68 to 11 on #014, the three commonest lengths from 91% to 75% of shots.
   - **Clips**: unframed cameras get Follow the DJ, lengths run 22 to 45 s by drop size, clips are scored and listed best first with a Best tag. Existing clips keep their length; framing is per camera, so an old unframed project reframes when a new clip is made.
   - **Words**: Re-roll is now Re-cut ("Try another" on one cut), "Return" is "Bass returns", "Proxies" is "Previews", "median" is "about every".
-- **Left for Aaron to decide** (found by the fresh review, not done):
-  - Export's accent button is "Export to Premiere". A DJ with no editor would want "Save video (MP4)" as the main button. DESIGN.md makes Premiere the accent, so this is a product call.
-  - The app's font is Inter; the brand kit says Geist. Switching needs the font files added.
-  - Sync shows its hand-adjust tools even when every camera is synced; they could fold under "Adjust by hand".
-  - Drop pace: drops now cut every 4 beats at Normal. If that feels frantic, `RATE["drop"]` in `engine/src/boothsync/edit/cadence.py` and `KIND_RATE.drop` in `ui/src/lib/editPanel.ts` change together.
+- **Round 3: one design language**, built on the same local branch (not pushed). Rules are in DESIGN.md.
+  - **Same parts everywhere**: every side panel is built from the same panel, section, row and tile. No outlines at rest, one white button per screen for the way forward, Geist and Geist Mono, drawn icons only.
+  - **Same frame on the five edit steps**: the picture, transport and timeline rows keep their place and size when you change step.
+  - **Plain words**: "music", not "master"; "preview", not "proxy"; "starts 1:05 before the music", not an offset; "Make cuts" and "Update cuts"; times read 2:35. Counts are said once per screen. The menu bar and the engine's messages match.
+  - **Kept that way by tests**: `ui/src/styles/language.test.ts` fails on a typed icon or a raw font size.
+- **Left for Aaron to decide**: Export's white button is "Export to Premiere". A DJ with no editor would want "Save as MP4" there. DESIGN.md makes Premiere the main one, so this is a product call.
+- **Drop pace, also yours to decide**: drops cut every 4 beats at Normal. If that feels frantic, `RATE["drop"]` in `engine/src/boothsync/edit/cadence.py` and `KIND_RATE.drop` in `ui/src/lib/editPanel.ts` change together.
+- **New in round 3, say if you disagree**: drops are red (`--rec` #FF3B30) on the timeline and step bar; the timeline rows no longer change size per step; a delete confirm is red words, not a red fill. The old Inter font files are still in `ui/src/assets/fonts/` and unused: OK to delete?
 - **Not done yet from the prompt**: save your own Look, per-section preview on your own footage, detection accuracy, and the tool spikes (Mediabunny, SAM 3, demucs-mlx, SongFormer, Premiere UXP).
-- One UI test (a chapter name field in the Export tests) failed once in a full run and passed on the next two: flaky, not looked into yet.
+- Two UI tests in `TimelineScreen.test.tsx` and the Export tests have each failed once in a full run and passed on the next: they look load-dependent, cause not found yet.
 
 ## Waiting on Aaron
 - [ ] Polish pass: try the branch (try-list in the session's last message), then say whether to push and open the pull request.

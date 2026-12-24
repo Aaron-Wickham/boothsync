@@ -207,7 +207,7 @@ def import_history(project_id: str, body: HistoryBody, svc: Services = Depends(g
         raise ApiError(400, {"error": "invalid_history", "detail": str(exc)}) from None
     project = svc.load(project_id)
     if project.master_audio is None:
-        raise ApiError(409, {"error": "no_master", "detail": "Set the master audio first."})
+        raise ApiError(409, {"error": "no_master", "detail": "Add the music first."})
 
     def run(progress: ProgressFn) -> None:
         p = svc.load(project_id)
@@ -273,7 +273,7 @@ def find_from_library(project_id: str, body: LibraryBody, svc: Services = Depend
         music_settings.update_settings(library_folder=str(folder_p))
     project = svc.load(project_id)
     if project.master_audio is None:
-        raise ApiError(409, {"error": "no_master", "detail": "Set the master audio first."})
+        raise ApiError(409, {"error": "no_master", "detail": "Add the music first."})
     out_path = _found_path(svc, project_id)
 
     def run(progress: ProgressFn) -> None:

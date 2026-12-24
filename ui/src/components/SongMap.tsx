@@ -21,7 +21,6 @@ import {
   kindWord,
   needsCheck,
   partLabel,
-  partShortLabel,
   partSong,
   songBpmText,
   songName,
@@ -449,7 +448,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
   for (const p of data.parts) {
     if (!inView(p.start, p.end, view)) continue;
     const g = span(p.start, p.end, view, widthPx);
-    const label = fitLabel(g.width, [partLabel(p), partShortLabel(p)]);
+    const label = fitLabel(g.width, [partLabel(p)]);
     const bars = barsIn(data.grid, p.start, p.end);
     const song = songOf(p);
     const current = inRange(p);
@@ -906,7 +905,7 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
             {state.data!.songs.length}
           </span>
         )}
-        <MenuButton label="Song map actions" trigger="⋯" items={items} onOpen={onMenuOpen} />
+        <MenuButton label="Song map actions" trigger="more" items={items} onOpen={onMenuOpen} />
       </TrackHead>
       <TrackHead icon="drops" name="Sections" title={ready && idleHead ? state.head : undefined} className="sections-head">
         {ready && idleHead && <span className="sr-only">{state.head}</span>}

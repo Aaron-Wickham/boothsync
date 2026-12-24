@@ -44,8 +44,8 @@ describe("FramingSection", () => {
   });
 
   it("a recording without a proxy says so in place of the usual note", () => {
-    mount(target({ framing: { mode: "follow", x: 0.5 }, fallback: true, noProxy: "GOPRO 2 has no proxy yet: framed fixed." }));
-    expect(screen.getByRole("status")).toHaveTextContent("GOPRO 2 has no proxy yet: framed fixed.");
+    mount(target({ framing: { mode: "follow", x: 0.5 }, fallback: true, noProxy: "GOPRO 2 has no preview yet, so the frame stays still." }));
+    expect(screen.getByRole("status")).toHaveTextContent("GOPRO 2 has no preview yet, so the frame stays still.");
     expect(screen.queryByText(FALLBACK_NOTE)).toBeNull();
   });
 

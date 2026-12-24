@@ -68,7 +68,7 @@ function songMapEditCount(project: Project): number {
 
 function editsCopy(n: number): string {
   if (n === 0) return "";
-  return ` Your ${n} song map ${n === 1 ? "edit is" : "edits are"} kept with the old master and ${n === 1 ? "comes" : "come"} back if you switch back.`;
+  return ` Your ${n} song map ${n === 1 ? "edit is" : "edits are"} kept with the old music and ${n === 1 ? "comes" : "come"} back if you switch back.`;
 }
 
 function replaceCopy(total: number, offline: number): string {
@@ -78,7 +78,7 @@ function replaceCopy(total: number, offline: number): string {
     offline === 0
       ? ""
       : ` ${offline} offline ${offline === 1 ? "recording" : "recordings"} ${offline === 1 ? "stays" : "stay"} unsynced until you connect ${offline === 1 ? "its" : "their"} drive and sync ${offline === 1 ? "it" : "them"}.`;
-  return `Every sync result is cleared, including nudges and manual offsets. ${resync}${waiting} Your footage files are not touched.`;
+  return `Every sync result is cleared, including moves and start times set by hand. ${resync}${waiting} Your footage files are not touched.`;
 }
 
 export default function MasterPanel({ project, readOnly, onChanged, handle, primary }: Props) {
@@ -106,7 +106,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
     if (!pathOpen && hasMaster && refocusPaste.current) {
       refocusPaste.current = false;
       // the field opened from the ⋯ menu (or was the only way in): focus goes to that menu
-      cardRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Master audio actions"]')?.focus();
+      cardRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Music actions"]')?.focus();
     }
   }, [pathOpen, hasMaster]);
   const foldPath = () => {
@@ -131,7 +131,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
       if (needs) await api.resync(project.id);
       setSyncError(null);
     } catch (e) {
-      setSyncError(`Master audio set, but sync didn't start. ${describeError(e, "")}`.trim());
+      setSyncError(`Music added, but sync didn't start. ${describeError(e, "")}`.trim());
     } finally {
       await onChanged();
     }
@@ -180,7 +180,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
     try {
       await requestMaster(path);
     } catch (e) {
-      setPickError(describeError(e, "Couldn't set the master audio. Try again."));
+      setPickError(describeError(e, "Couldn't add the music. Try again."));
     }
   }
 
@@ -224,7 +224,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
       settle.current?.();
       settle.current = null;
     } catch (e) {
-      setReplaceError(describeError(e, "Couldn't replace the master audio. Try again."));
+      setReplaceError(describeError(e, "Couldn't replace the music. Try again."));
     } finally {
       setBusy(false);
     }
@@ -289,18 +289,18 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
         <div className="master-line">
           <Icon name="music" className="master-icon" />
           <h2 id={titleId} className="sr-only">
-            Master audio
+            Music
           </h2>
           <span className="strong master-name" title={[master.path, kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null].filter(Boolean).join(" · ")}>
             {name}
           </span>
           <span className="t-data muted">{formatDuration(master.duration_s)}</span>
           {project.master_offline && <span className="badge offline">Offline</span>}
-          {(picking || applying) && <span className="muted">{picking ? "Waiting for Finder…" : "Setting master…"}</span>}
+          {(picking || applying) && <span className="muted">{picking ? "Waiting for Finder…" : "Adding the music…"}</span>}
           <span className="grow" />
           <MenuButton
-            label="Master audio actions"
-            trigger="⋯"
+            label="Music actions"
+            trigger="more"
             triggerClass="btn ghost"
             disabled={readOnly}
             items={[
@@ -312,11 +312,11 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
         </div>
       ) : (
         <>
-          <h2 id={titleId}>Master audio</h2>
+          <h2 id={titleId}>Music</h2>
           <p className="hint">The full-set recording from your mixer. WAV, AIFF, FLAC or MP3.</p>
           <div>
             <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!idle} onClick={() => void choose()}>
-              {picking ? "Waiting for Finder…" : applying ? "Setting master…" : "Choose master audio…"}
+              {picking ? "Waiting for Finder…" : applying ? "Adding the music…" : "Choose music…"}
             </button>
           </div>
         </>
@@ -336,8 +336,8 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
           )}
           {(!master || pathOpen) && (
             <PathInput
-              label={master ? "Path to a replacement master" : "Path to the master audio"}
-              placeholder="/Volumes/… paste a path to the master audio"
+              label={master ? "Path to the new music" : "Path to the music"}
+              placeholder="/Volumes/… paste a path to the music"
               disabled={readOnly || applying}
               autoFocus={pathOpen}
               onCancel={master ? foldPath : undefined}
@@ -360,7 +360,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
       )}
       {replacePath && (
         <ConfirmDialog
-          title={`Replace master audio with ${replacePath.slice(replacePath.lastIndexOf("/") + 1)}?`}
+          title={`Replace the music with ${replacePath.slice(replacePath.lastIndexOf("/") + 1)}?`}
           confirmLabel="Replace and re-sync"
           busyLabel="Replacing…"
           busy={busy}

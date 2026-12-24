@@ -212,12 +212,12 @@ describe("motionQuestion: the inline question", () => {
     const kindOnly = fxs({ kinds: { drop: ON(40) } });
     expect(motionQuestion(motionBeneath(SONG2, kindOnly, DATA, null), SONG2)).toEqual({
       text: "All drops has its own Motion (custom), which wins over a song's setting.",
-      change: "Change All drops too — every song",
+      change: "Change All drops too, in every song",
       keep: "Keep All drops'",
     });
     expect(motionQuestion(motionBeneath(SONG2, FULL, DATA, EDIT), SONG2)).toEqual({
       text: "3 settings below have their own Motion. Section types win over a song's setting.",
-      change: "Change them too — section types in every song",
+      change: "Change the section types too, in every song",
       keep: "Keep theirs",
     });
   });

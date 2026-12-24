@@ -217,7 +217,7 @@ function pointRate(t: number, s: EditSettings, a: Data): Resolved<RateVal> {
   return songRate(s, a, containing(a.songs, t) ?? null) ?? fromSet({ beats: scaleRate(OUTSIDE_RATE, s.energy) });
 }
 
-const rateValue = (v: RateVal) => ("beats" in v ? `${v.beats} beats` : "ramp" in v ? `${v.ramp[0]} → ${v.ramp[1]} beats` : "by section type");
+const rateValue = (v: RateVal) => ("beats" in v ? `${v.beats} beats` : "ramp" in v ? `${v.ramp[0]} to ${v.ramp[1]} beats` : "by section type");
 
 function rateLine(r: Resolved<RateVal>, energy: number): string {
   const v = r.val;
@@ -225,12 +225,12 @@ function rateLine(r: Resolved<RateVal>, energy: number): string {
     "beats" in v
       ? `Cut every ${v.beats} beats · from ${r.source}`
       : "ramp" in v
-        ? `Speed up into the drop: ${v.ramp[0]} → ${v.ramp[1]} beats · from ${r.source}`
+        ? `Speed up into the drop: ${v.ramp[0]} to ${v.ramp[1]} beats · from ${r.source}`
         : "Each section type has its own rate";
   return r.from === "set" ? `${head} · ${energyWord(energy)} energy` : head;
 }
 
-const customLine = (levelName: string, next: { name: string }, value: string) => `Custom for ${levelName} · ${next.name}: ${value} · ↺ Reset`;
+const customLine = (levelName: string, next: { name: string }, value: string) => `Custom for ${levelName} · ${next.name}: ${value} · Reset`;
 
 function rateResult(r: Resolved<RateVal>, text: string): RateResult {
   const v = r.val;

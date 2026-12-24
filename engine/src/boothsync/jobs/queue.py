@@ -128,11 +128,11 @@ class JobQueue:
         return self._cancel_unscheduled(job.id)
 
     def _cancel_unscheduled(self, job_id: str) -> Job:
-        """A job that never ran because the engine is stopping: cancelled, with its done callbacks fired."""
+        """A job that never ran because BoothSync is closing: cancelled, with its done callbacks fired."""
         with self._lock:
             job = self._jobs[job_id]
             job.status = "cancelled"
-            job.message = "the engine is stopping"
+            job.message = "BoothSync is closing"
             self._finish(job)
             snapshot = job.model_copy()
         self._fire_done(snapshot)

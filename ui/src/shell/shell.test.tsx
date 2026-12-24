@@ -616,7 +616,7 @@ describe("help menu", () => {
     await userEvent.keyboard("?");
     const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
     expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Cuts", "Timeline"]);
-    expect(group(sheet, "Cuts").getByText("Re-cut the selected cut, range or part")).toBeInTheDocument();
+    expect(group(sheet, "Cuts").getByText("Re-cut the selected cut, range or section")).toBeInTheDocument();
     const timeline = group(sheet, "Timeline");
     for (const t of ["Play or pause", "Zoom to fit", "Undo or redo (one history for everything)", "Go to Clips, or back to the step you were on"])
       expect(timeline.getByText(t)).toBeInTheDocument();
@@ -644,8 +644,8 @@ describe("help menu", () => {
     expect(within(sheet).getAllByRole("heading", { level: 3 })[0]).toHaveTextContent("Drops");
     const drops = group(sheet, "Drops");
     const rows = drops.getAllByRole("row").map((r) => r.textContent);
-    expect(rows.slice(0, 3)).toEqual(["YYes: it's right, or make it a drop", "NNot a drop (Maybe)", "DAdd a drop at the playhead"]);
-    expect(drops.getByText("Previous or next maybe (possible drop)")).toBeInTheDocument();
+    expect(rows.slice(0, 3)).toEqual(["YYes: it's right, or make it a drop", "NNot a drop", "DAdd a drop at the playhead"]);
+    expect(drops.getByText("Previous or next possible drop")).toBeInTheDocument();
     expect(drops.queryByText("Play or pause")).toBeNull();
   });
 
@@ -700,21 +700,21 @@ describe("notices", () => {
   it("hides the offline notice while the engine is lost", async () => {
     getProject.mockResolvedValue(project({ master_offline: true }));
     renderAt();
-    await screen.findByText(/Master audio is offline/);
+    await screen.findByText(/The music is offline/);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await send({ type: "disconnected" });
     act(() => vi.advanceTimersByTime(3000));
     expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(screen.queryByText(/Master audio is offline/)).toBeNull();
+    expect(screen.queryByText(/The music is offline/)).toBeNull();
     await send({ type: "reconnected" });
     vi.useRealTimers();
-    expect(await screen.findByText(/Master audio is offline/)).toBeInTheDocument();
+    expect(await screen.findByText(/The music is offline/)).toBeInTheDocument();
   });
 
   it("names offline master audio", async () => {
     getProject.mockResolvedValue(project({ master_offline: true }));
     renderAt();
-    expect(await screen.findByText(/Master audio is offline/)).toBeInTheDocument();
+    expect(await screen.findByText(/The music is offline/)).toBeInTheDocument();
   });
 
   it("refetches on window focus", async () => {
@@ -735,7 +735,7 @@ describe("notices", () => {
     act(() => vi.advanceTimersByTime(2999));
     expect(screen.queryByRole("alert")).toBeNull();
     act(() => vi.advanceTimersByTime(1));
-    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the engine. Start it with BoothSync.command, then try again.");
+    expect(screen.getByRole("alert")).toHaveTextContent("BoothSync isn't responding. Quit and reopen it, then try again.");
     // last known data stays on screen
     expect(screen.getByText("#012 Warehouse")).toBeInTheDocument();
     const before = getProject.mock.calls.length;
@@ -838,7 +838,7 @@ describe("keyboard, title and announcements", () => {
     const live = document.querySelector("[aria-live='polite']") as HTMLElement;
     expect(live.textContent).toBe("");
     await send({ type: "job", job: job("s", { kind: "sync", target: "r1", status: "done", progress: 1 }) });
-    await waitFor(() => expect(live).toHaveTextContent("Sync done for Cam 2: Needs review."));
+    await waitFor(() => expect(live).toHaveTextContent("Sync done for Cam 2: Needs a listen."));
   });
 });
 

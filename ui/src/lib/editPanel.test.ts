@@ -22,12 +22,12 @@ import {
 const share = (camera_id: string, target: number, actual: number): CameraShare => ({ camera_id, target, actual, no_footage_s: 0 });
 
 describe("mixReason: why the actual share differs from the target", () => {
-  const notes: EditNote[] = [{ code: "x", text: "Cam 3 has no footage before 0:12:00.", camera_id: "c3" }];
+  const notes: EditNote[] = [{ code: "x", text: "Cam 3 has no footage before 12:00.", camera_id: "c3" }];
   it("is empty within 5 percentage points", () => {
     expect(mixReason(share("c1", 0.4, 0.44), { notes, coverage: 1, locks: false })).toBeNull();
   });
   it("takes the engine's note for the camera first", () => {
-    expect(mixReason(share("c3", 0.4, 0.11), { notes, coverage: 0.5, locks: true })).toBe("Cam 3 has no footage before 0:12:00.");
+    expect(mixReason(share("c3", 0.4, 0.11), { notes, coverage: 0.5, locks: true })).toBe("Cam 3 has no footage before 12:00.");
   });
   it("then coverage, a zero target, locks, and the general line", () => {
     expect(mixReason(share("c1", 0.4, 0.11), { notes: [], coverage: 0.58, locks: true })).toBe("Has footage for 58% of the set.");
@@ -58,7 +58,7 @@ describe("copy", () => {
     expect(energyHelp(2)).toBe("Drops cut every 2 beats.");
   });
   it("Cut every: Auto help line per part kind", () => {
-    expect(autoRateText("build", 1)).toBe("Auto: 16 → 2, faster toward the drop.");
+    expect(autoRateText("build", 1)).toBe("Auto: 16 to 2, faster toward the drop.");
     expect(autoRateText("drop", 1)).toBe("Auto: 4 beats at Normal.");
     expect(autoRateText("breakdown", 2)).toBe("Auto: 8 beats at Faster.");
   });
@@ -83,13 +83,13 @@ describe("part overrides are keyed by a time inside the part", () => {
   });
 });
 
-describe("generateBlock: why Generate edit is disabled", () => {
+describe("generateBlock: why Make cuts is disabled", () => {
   const v = (over: Partial<EditView>): EditView => ({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over });
   it("names the analysis state, or sync", () => {
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "running", pct: 42 })).toEqual({ text: "Waiting for the music analysis (42%).", link: false });
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "queued", pct: null })?.text).toBe("Music analysis is queued.");
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "failed", pct: null })?.text).toBe("Fix the music analysis in the song map first.");
-    expect(generateBlock(v({ blocked_reason: "no_synced_camera" }), { phase: "ready", pct: null })).toEqual({ text: "Sync at least one camera to generate an edit.", link: true });
+    expect(generateBlock(v({ blocked_reason: "no_synced_camera" }), { phase: "ready", pct: null })).toEqual({ text: "Sync at least one camera first.", link: true });
     expect(generateBlock(v({ status: "none" }), { phase: "ready", pct: null })).toBeNull();
   });
 });

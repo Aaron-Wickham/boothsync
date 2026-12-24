@@ -216,7 +216,7 @@ def test_sync_and_a_second_import_do_not_wait_for_proxies(client, media, tmp_pat
 
     def slow_proxy(rec, project_dir, progress):
         while not release.wait(0.05):
-            progress(0.0, "Encoding proxy")  # still cancellable
+            progress(0.0, "Making the preview")  # still cancellable
         return real(rec, project_dir, progress)
 
     monkeypatch.setattr(services_mod, "make_proxy", slow_proxy)
@@ -527,7 +527,7 @@ def _fake_run(returncode=0, stdout="", stderr="", raises=None, calls=None):
 @pytest.mark.parametrize("kind,needle", [
     ("files", 'choose file with prompt "Add camera footage" with multiple selections allowed'),
     ("folder", 'choose folder with prompt "Add camera folder"'),
-    ("audio", 'choose file with prompt "Choose master audio" of type {"public.audio"}'),
+    ("audio", 'choose file with prompt "Choose music" of type {"public.audio"}'),
     ("history", 'choose file with prompt "Choose your DJ history" of type {"xml", "txt", "csv", "nml", "cue"}'),
 ])
 def test_pick_runs_osascript_and_returns_paths(client, monkeypatch, kind, needle):

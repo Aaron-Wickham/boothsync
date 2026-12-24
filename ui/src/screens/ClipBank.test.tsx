@@ -147,7 +147,7 @@ describe("Add as clip", () => {
     expect(playhead()).toBe(before);
     // the list shows the row, with its length
     const tab = await openClips();
-    expect(tab.getByRole("button", { name: /^Open Song 1 · Drop 1, Song 1, 24 bars, 0:06:34 to 0:07:22, Not exported yet$/ })).toBeInTheDocument();
+    expect(tab.getByRole("button", { name: /^Open Song 1 · Drop 1, Song 1, 24 bars, 6:34 to 7:22, Not exported yet$/ })).toBeInTheDocument();
     expect(tab.getByRole("listitem")).toHaveAttribute("aria-current", "true"); // the new row is the current one
   });
 
@@ -186,12 +186,12 @@ describe("Add as clip", () => {
   });
 
   it("a part adds a fixed-name span clip", async () => {
-    a.patchClips.mockResolvedValue(result([clip("c2", { start: 300, end: 410, name: "Song 1 · Build ↗", auto_name: false, source: "span", drop_t: null, drop_n: null, bars: 56 })], "c2"));
+    a.patchClips.mockResolvedValue(result([clip("c2", { start: 300, end: 410, name: "Song 1 · Build", auto_name: false, source: "span", drop_t: null, drop_n: null, bars: 56 })], "c2"));
     renderScreen();
     const s = await selectBuild();
     fireEvent.click(s.getByRole("button", { name: "Add as clip" }));
-    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_span", start: 300, end: 410, name: "Song 1 · Build ↗" }]));
-    expect(await s.findByText("In clips as Song 1 · Build ↗.")).toBeInTheDocument();
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_span", start: 300, end: 410, name: "Song 1 · Build" }]));
+    expect(await s.findByText("In clips as Song 1 · Build.")).toBeInTheDocument();
   });
 
   it("a range of shots adds a span clip with the engine's time-range name; a single shot has none", async () => {
@@ -222,7 +222,7 @@ describe("Add as clip", () => {
     renderScreen();
     await editLane();
     key("KeyC");
-    expect(live()).toHaveTextContent("Select a drop, part or range to add a clip.");
+    expect(live()).toHaveTextContent("Select a drop, section or range to add a clip.");
     expect(a.patchClips).not.toHaveBeenCalled();
   });
 
@@ -259,7 +259,7 @@ describe("Add as clip", () => {
     });
     vi.useRealTimers();
     await waitFor(() => expect(s.getByRole("button", { name: "Add as clip" })).toBeDisabled());
-    expect(s.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0);
+    expect(s.getAllByText("Reconnecting…").length).toBeGreaterThan(0);
   });
 });
 
@@ -316,7 +316,7 @@ describe("Clips step", () => {
     expect(rows.map((r) => within(r).getByRole("button", { name: /^Open / }).textContent)).toEqual(["Song 1Drop 10:48", "Late0:48"]);
     expect(within(rows[0]).getByText("Drop 1")).toHaveClass("clip-part");
     expect(within(rows[0]).getByText("Song 1")).toHaveAttribute("title", "Song 1 · Drop 1");
-    expect(within(rows[1]).getByRole("button", { name: "Open Late, Song 2, 24 bars, 0:18:20 to 0:19:08, Not exported yet" })).toBeInTheDocument();
+    expect(within(rows[1]).getByRole("button", { name: "Open Late, Song 2, 24 bars, 18:20 to 19:08, Not exported yet" })).toBeInTheDocument();
     expect(within(rows[0]).getByText("Its drop is gone from the song map.")).toBeInTheDocument();
     expect(within(rows[1]).queryByText(/drop is gone/)).toBeNull();
   });
@@ -501,7 +501,7 @@ describe("Clips step", () => {
     fireEvent.click(await tab.findByRole("button", { name: "Actions for Song 1 · Drop 1" }));
     fireEvent.click(tab.getByRole("menuitem", { name: "Jump to" }));
     await waitFor(() => expect(playhead()).toBe(320));
-    expect(await screen.findByRole("heading", { level: 2, name: "2 parts selected" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "2 sections selected" })).toBeInTheDocument();
   });
 
   it("marks sit on the ruler, one per clip, and are not targets", async () => {

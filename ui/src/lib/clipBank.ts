@@ -6,13 +6,13 @@
 import type { AnalysisData, Clip, ClipOp, EffectiveDrop, EffectivePart, Grid } from "../api/types";
 import type { ApiError } from "../api/client";
 import type { EditSelection } from "./editSelection";
-import { beatPeriod, partLabel, partSong, songAt, songName, type Resolved } from "./songMap";
+import { beatPeriod, fmtShort, partLabel, partSong, songAt, songName, type Resolved } from "./songMap";
 
 /** A clip is at least 4 beats (the engine's MIN_BEATS). */
 export const CLIP_MIN_BEATS = 4;
 export const TOO_SHORT = "A clip needs at least 4 beats.";
-export const ENGINE_DOWN = "Reconnecting to the engine…";
-export const NO_CLIP_SELECTION = "Select a drop, part or range to add a clip.";
+export const ENGINE_DOWN = "Reconnecting…";
+export const NO_CLIP_SELECTION = "Select a drop, section or range to add a clip.";
 /** the engine's drop match window (clips.py DROP_MATCH_S) */
 const DROP_MATCH_S = 0.05;
 
@@ -61,20 +61,12 @@ export function existingClip(clips: Clip[], s: ClipSpec, a: AnalysisData | null,
   return clips.find((c) => c.source === "span" && Math.abs(c.start - s.start) <= tol && Math.abs(c.end - s.end) <= tol) ?? null;
 }
 
-/** H:MM:SS, whole seconds (the list; the range inspector has the milliseconds). */
-export function hms(t: number): string {
-  const s = Math.max(0, Math.floor(t + 1e-6));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return `${h}:${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
-
 /** "Song 1", "Song A → Song B", or "Song unknown". */
 export function clipSong(c: Clip, a: AnalysisData | null): string {
   if (a) {
     const first = songAt(a, c.start);
     const last = songAt(a, Math.max(c.start, c.end - 1e-3));
-    if (first && last && first.index !== last.index) return `${songName(first.song, first.index)} → ${songName(last.song, last.index)}`;
+    if (first && last && first.index !== last.index) return `${songName(first.song, first.index)} to ${songName(last.song, last.index)}`;
   }
   return c.song_label || "Song unknown";
 }
@@ -88,7 +80,7 @@ export function clipLength(c: Clip, a: AnalysisData | null): string {
 
 /** The row button's accessible name. */
 export const clipLabel = (c: Clip, a: AnalysisData | null) =>
-  `${c.name}, ${clipSong(c, a)}, ${clipLength(c, a)}, ${hms(c.start)} to ${hms(c.end)}${c.drop_missing ? ", its drop is gone from the song map" : ""}`;
+  `${c.name}, ${clipSong(c, a)}, ${clipLength(c, a)}, ${fmtShort(c.start)} to ${fmtShort(c.end)}${c.drop_missing ? ", its drop is gone from the song map" : ""}`;
 
 /** Does a selection's span equal the clip's (±1 frame)? That clip is the "current" one. */
 export const sameSpan = (c: Clip, start: number, end: number, frame: number) =>

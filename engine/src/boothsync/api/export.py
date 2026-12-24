@@ -96,7 +96,7 @@ def _master_path(project: Project) -> Path:
     info = project.master_audio
     if info is None or project.master_offline or not Path(info.path).is_file():
         raise ApiError(409, {"error": "master_offline",
-                             "detail": "The master audio file is offline. Reconnect it, then export."})
+                             "detail": "The music is offline. Connect its drive, then export."})
     return Path(info.path)
 
 

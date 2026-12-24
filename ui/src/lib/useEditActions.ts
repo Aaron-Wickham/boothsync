@@ -10,7 +10,7 @@ import { songName } from "./songMap";
 import { clockWords, clampTyped, generateBlock, plural, withPartOverride, planWord, type AnalysisBrief, type Energy } from "./editPanel";
 import type { EditHook, GenerateOptions } from "./useEdit";
 
-export const ENGINE_WAIT = "Reconnecting to the engine…";
+export const ENGINE_WAIT = "Reconnecting…";
 export const ALL_LOCKED = "Every cut is locked. Unlock some to re-cut.";
 export const NO_SELECTION_SAY = "Select cuts to re-cut, or use Re-cut all.";
 
@@ -206,7 +206,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
         ok,
         (err) => {
           setGenFail({ detail: err?.detail ?? "" });
-          live.current.speak("Couldn't generate the edit. Your last edit is unchanged.");
+          live.current.speak("Couldn't make the cuts. Your last cuts are unchanged.");
         },
         !live.current.edit.view?.edit,
       );
@@ -216,10 +216,10 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   const kept = (locked: number) => (locked > 0 ? ` ${plural(locked, "locked cut")} kept.` : "");
   const generate = useCallback(
-    () => doGenerate({}, (v) => `Edit ready: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Liveliness ${Math.round(v?.edit?.stats.alive ?? 0)}.`),
+    () => doGenerate({}, (v) => `Your cut is ready: ${plural(v?.edit?.shots.length ?? 0, "cut")}.`),
     [doGenerate],
   );
-  const updateEdit = useCallback(() => doGenerate({ keepSeed: true }, (v) => `Edit updated: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Liveliness ${Math.round(v?.edit?.stats.alive ?? 0)}.`), [doGenerate]);
+  const updateEdit = useCallback(() => doGenerate({ keepSeed: true }, (v) => `Your cut is updated: ${plural(v?.edit?.shots.length ?? 0, "cut")}.`), [doGenerate]);
   const reroll = useCallback(
     (range: EditRange | "all") => {
       const all = live.current.shots;
@@ -439,7 +439,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const cur = live.current.edit.view?.settings.part_overrides ?? [];
       const ratios = change.ratios ? Object.fromEntries(Object.entries(change.ratios).map(([k, v]) => [k, clampTyped(v)])) : change.ratios;
       const next = withPartOverride(cur, part, "ratios" in change ? { ...change, ratios } : change);
-      settings({ part_overrides: next }, "ratios" in change ? "Part camera mix changed." : "Part cut rate changed.", "ratios" in change ? "Change camera mix" : "Change part cut rate");
+      settings({ part_overrides: next }, "ratios" in change ? "Section camera mix changed." : "Section cut rate changed.", "ratios" in change ? "Change camera mix" : "Change section cut rate");
     },
     [settings],
   );

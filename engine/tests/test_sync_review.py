@@ -69,7 +69,7 @@ def test_no_audio_reason(tmp_path):
     assert res.status == "manual_required"
     assert [(r.code, r.short, r.level) for r in res.reasons] == [("no_audio", "No camera audio", "warn")]
     assert res.reasons[0].detail == (
-        "This recording has no audio track, so it can't be matched to the master. Set its offset by hand."
+        "This recording has no audio track, so it can't be matched to the music. Line it up by hand."
     )
 
 

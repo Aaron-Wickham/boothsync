@@ -205,7 +205,7 @@ describe("Motion section", () => {
     a.getEdit.mockResolvedValue(mkView(BASE, FX, { status: "none", edit: null }));
     renderScreen();
     const e = await effects();
-    const reason = e.getByText("Generate an edit to use Motion.");
+    const reason = e.getByText("Make cuts to use Motion.");
     const row = e.getByRole("radiogroup", { name: "Motion" });
     for (const r of within(row).getAllByRole("radio")) expect(r).toBeDisabled();
     expect(row.getAttribute("aria-describedby")).toBe(reason.id);
@@ -216,7 +216,7 @@ describe("Motion section", () => {
     a.getEdit.mockResolvedValue(mkView(BASE, FX, { status: "stale" }));
     renderScreen();
     const e = await effects();
-    expect(e.getByText("Motion already follows the song map. Cuts update when you click Update edit.")).toBeInTheDocument();
+    expect(e.getByText("Motion already follows the song map. Cuts update when you click Update cuts.")).toBeInTheDocument();
     expect(await opt("High")).toBeEnabled();
   });
 
@@ -230,7 +230,7 @@ describe("Motion section", () => {
     });
     vi.useRealTimers();
     await waitFor(async () => expect(await opt("High")).toBeDisabled());
-    expect(screen.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Reconnecting…").length).toBeGreaterThan(0);
     expect((await effects()).getByRole("radiogroup", { name: "Motion" }).getAttribute("aria-describedby")).toBeTruthy();
   });
 });
@@ -272,7 +272,7 @@ describe("Use these settings for new projects", () => {
       vi.advanceTimersByTime(3100);
     });
     vi.useRealTimers();
-    await waitFor(() => expect(screen.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText("Reconnecting…").length).toBeGreaterThan(0));
     expect(item()).toBeDisabled();
   });
 

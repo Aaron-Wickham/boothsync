@@ -372,7 +372,7 @@ describe("Motion panel: precedence through the UI (Review Focus 2)", () => {
     fireEvent.click(p.getByRole("button", { name: "Keep All drops'" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { songs: [{ t: 505, motion: OFF(50) }] }));
     pick(p, "Medium");
-    fireEvent.click(await p.findByRole("button", { name: "Change All drops too — every song" }));
+    fireEvent.click(await p.findByRole("button", { name: "Change All drops too, in every song" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(2));
     expect(a.patchEffects).toHaveBeenLastCalledWith("p1", { songs: [{ t: 505, motion: ON(50) }], parts: [], kinds: {} });
   });

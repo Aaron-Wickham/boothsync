@@ -81,7 +81,7 @@ describe("undo labels", () => {
   it("labels settings by what changed", () => {
     expect(settingsLabel({ energy: 2 })).toBe("Change Energy");
     expect(settingsLabel({ ratios: { a: 50 } })).toBe("Change camera mix");
-    expect(settingsLabel({ part_overrides: [] })).toBe("Change part cut rate");
+    expect(settingsLabel({ part_overrides: [] })).toBe("Change section cut rate");
   });
   it("labels the cut ops by the cut's number", () => {
     expect(opsLabel([{ op: "set_length", t: 12, beats: 4 }], shots)).toBe("Change Cut 2 length");

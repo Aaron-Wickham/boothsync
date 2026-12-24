@@ -134,7 +134,7 @@ describe("Cuts panel: whole set", () => {
     const tiles = within(p.getByRole("list", { name: "Cut about every" })).getAllByRole("button");
     expect(tiles.map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Intro 16 beats", "Groove 8 beats", "Build 16 to 2 beats", "Drop 4 beats", "Mix 16 beats"]);
     // one quiet footer: cuts and about how often they come; the liveliness score is its tooltip and for screen readers, never a bare number on screen
-    const foot = p.getByText(/^\d+ cuts? · about every \d+ beats/);
+    const foot = p.getByText(/^A cut about every \d+ beats/);
     expect(foot).toHaveAttribute("title", expect.stringMatching(/^Liveliness \d+ of 100: how much moves on screen\.$/));
     expect(within(foot).getByText(/liveliness \d+ of 100/)).toHaveClass("sr-only");
     expect(p.queryByText(/How much moves on screen/)).toBeNull();
@@ -326,7 +326,7 @@ describe("Cuts panel: a song and a section", () => {
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { song_overrides: [{ t: 505, rate: 16 }] }));
     // Change All drops too: the kind's rate goes, in every song (no pins)
     fireEvent.click(radio(p, "Cut every", "8"));
-    fireEvent.click(await p.findByRole("button", { name: "Change All drops too — every song" }));
+    fireEvent.click(await p.findByRole("button", { name: "Change All drops too, in every song" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledTimes(2));
     expect(a.patchEditSettings).toHaveBeenLastCalledWith("p1", { song_overrides: [{ t: 505, rate: 8 }], part_overrides: [], kind_overrides: {} });
   });
@@ -588,7 +588,7 @@ describe("Cuts panel: review fixes", () => {
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_length", t: 455, beats: 8 }]));
   });
 
-  it("the ⋯ menu's Reset camera mix asks like Reset to equal", async () => {
+  it("the ⋯ menu's Reset camera mix asks like the panel's", async () => {
     a.getEdit.mockResolvedValue(mkView({ ...base, ratios: { c1: 60, c2: 40 }, part_overrides: [{ t: 410, ratios: { c1: 80, c2: 20 } }] }));
     renderScreen();
     await press(230);
@@ -625,8 +625,8 @@ describe("Cuts panel: review fixes", () => {
     fireEvent.click(p.getByRole("button", { name: /^Groove / }));
     fireEvent.click(p.getByRole("button", { name: "Re-cut all grooves" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(2));
-    expect(await p.findByText("Couldn't generate the edit.")).toBeInTheDocument();
-    expect(p.getByText("Your last edit is unchanged.").closest("details")).not.toBeNull();
+    expect(await p.findByText("Couldn't make the cuts.")).toBeInTheDocument();
+    expect(p.getByText("Your last cuts are unchanged.").closest("details")).not.toBeNull();
     undoKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
     expect((a.patchShots.mock.calls[0][1][0] as { op: string }).op).toBe("restore");

@@ -66,7 +66,7 @@ export default function HomeRail({ current, lost, lostId, onNew, onOpen, newRef 
       {lost && (
         <span className="rail-lost" id={lostId}>
           <StatusDot kind="review" />
-          Can't reach the engine
+          BoothSync isn't responding
         </span>
       )}
     </nav>

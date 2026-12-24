@@ -50,6 +50,13 @@ export function parseOffset(text: string): number | null {
   return m[1] === "-" ? -secs : secs;
 }
 
+/** `M:SS.d` (`H:MM:SS.d` from an hour): a place in the music, to the tenth. */
+export function formatClock(seconds: number): string {
+  const tenths = Math.round(Math.abs(seconds) * 10);
+  const s = Math.floor(tenths / 10);
+  return `${seconds < 0 && tenths > 0 ? "\u2212" : ""}${formatDuration(s)}.${tenths % 10}`;
+}
+
 /** `M:SS` (or `H:MM:SS` from an hour) rounded to the second: for summaries where milliseconds are noise. */
 export function formatDuration(seconds: number): string {
   const t = Math.round(Math.max(0, seconds));

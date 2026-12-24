@@ -56,8 +56,8 @@ describe("snapping", () => {
   });
 
   it("reads out the drag target", () => {
-    expect(dragReadout(data.grid, 410, snapDownbeat(data.grid, 412)!)).toEqual({ line1: "Bar 202 · 0:06:52.000", line2: "1 bar later" });
-    expect(dragReadout(data.grid, 410, snapDownbeat(data.grid, 394)!)).toEqual({ line1: "Bar 193 · 0:06:34.000", line2: "8 bars earlier" });
+    expect(dragReadout(data.grid, 410, snapDownbeat(data.grid, 412)!)).toEqual({ line1: "Bar 202 · 6:52.0", line2: "1 bar later" });
+    expect(dragReadout(data.grid, 410, snapDownbeat(data.grid, 394)!)).toEqual({ line1: "Bar 193 · 6:34.0", line2: "8 bars earlier" });
     expect(dragReadout(data.grid, 410, snapDownbeat(data.grid, 410)!).line2).toBe("");
   });
 });
@@ -67,7 +67,7 @@ describe("edits: one gesture, one PATCH, one undo step", () => {
     const e = edits.moveDrop(data, d(810), snapDownbeat(data.grid, 812)!);
     expect(e.ops).toEqual([{ op: "move_drop", t: 810, to: 812 }]);
     expect(e.label).toBe("Move Drop 2");
-    expect(e.done).toBe("Drop 2 moved to bar 402, 0:13:32.000.");
+    expect(e.done).toBe("Drop 2 moved to bar 402, 13:32.0.");
     expect(e.select).toEqual({ kind: "drop", t: 812 });
     expect(e.optimistic).toEqual({ kind: "move", from: 810, to: 812 });
   });
@@ -162,7 +162,7 @@ describe("rejections, snapshots, undo", () => {
   it("maps known engine details to the copy table", () => {
     const mv = edits.moveDrop(data, d(410), snapDownbeat(data.grid, 600)!);
     expect(rejectionText("there is already a drop at 10:00.0", mv, data.grid)).toBe("Not saved: there's already a drop at bar 296.");
-    expect(rejectionText("no downbeat near 33:15.0", edits.addDrop(data, 1995) ?? mv, data.grid)).toMatch(/^Not saved: there's no bar line near 0:\d\d:\d\d\.\d{3}\.$/);
+    expect(rejectionText("no downbeat near 33:15.0", edits.addDrop(data, 1995) ?? mv, data.grid)).toMatch(/^Not saved: there's no bar line near \d+:\d\d\.\d\.$/);
     expect(rejectionText("name longer than 80 characters", mv, data.grid)).toBe("Couldn't make that change: name longer than 80 characters");
   });
 

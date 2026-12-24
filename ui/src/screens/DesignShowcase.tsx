@@ -3,7 +3,7 @@ import tokensCss from "../styles/tokens.css?raw";
 import {
   Badge, Button, ChoiceTiles, ContextMenu, Dialog, Disclosure, EmptyState, Field, Icon, IconButton, InfoTip, KeyHint, Ladder, Logo,
   MenuButton, NextStepStrip, Notice, PageHeader, Panel, Popover, Progress, Row, Section, Segmented, Skeleton, StatusDot, StepTrail, Switch,
-  Tabs, Tile, TileGrid, Tour, useToast, type BadgeTone, type MenuItem,
+  Tile, TileGrid, Tour, useToast, type BadgeTone, type MenuItem,
 } from "../ui";
 
 /** name/value pairs read from tokens.css at build time, so the table cannot drift from the file. */
@@ -49,7 +49,6 @@ export default function DesignShowcase() {
   const [on, setOn] = useState(true);
   const [tile, setTile] = useState<string | null>(null);
   const [look, setLook] = useState("one");
-  const [tab, setTab] = useState("one");
   const [level, setLevel] = useState("two");
   const [dialog, setDialog] = useState(false);
   const [pop, setPop] = useState(false);
@@ -220,7 +219,7 @@ export default function DesignShowcase() {
             title="Sample panel"
             icon="drops"
             count={12}
-            actions={<MenuButton label="Panel actions" trigger="⋯" items={MENU} />}
+            actions={<MenuButton label="Panel actions" trigger="more" items={MENU} />}
             foot={<><Button variant="primary" size="lg">The one primary</Button><Button>Undo</Button><Button>Reset</Button></>}
           >
             <Section title="Aligned rows">
@@ -265,11 +264,6 @@ export default function DesignShowcase() {
       <Part title="Disclosure">
         <Disclosure title="Closed disclosure" summary="a summary"><p>Hidden body.</p></Disclosure>
         <Disclosure title="Open disclosure" defaultOpen><p>Visible body.</p></Disclosure>
-      </Part>
-
-      <Part title="Tabs">
-        <Tabs label="Sample tabs" idPrefix="ds" value={tab} onChange={setTab} tabs={[{ id: "one", label: "One" }, { id: "two", label: "Two", count: 3 }, { id: "three", label: "Three" }]} />
-        <div role="tabpanel" aria-labelledby={`ds-tab-${tab}`} id={`ds-panel-${tab}`}>Panel for {tab}</div>
       </Part>
 
       <Part title="PageHeader">

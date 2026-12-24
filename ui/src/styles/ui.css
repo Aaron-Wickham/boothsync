@@ -104,7 +104,7 @@
   display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--hit-min); padding: 0;
   background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left;
 }
-.disclosure-btn:focus-visible, .panel-tab:focus-visible, .ladder-pill:focus-visible, .trail-step:focus-visible, .info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.disclosure-btn:focus-visible, .ladder-pill:focus-visible, .trail-step:focus-visible, .info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .disclosure-title { font: var(--type-heading); }
 .disclosure-summary { flex: 1; min-width: 0; font-size: var(--fs-sm); }
 /* a fold's chevron: at the right, pointing right when closed and down when open */
@@ -189,9 +189,9 @@
 
 /* ---- Tiles: --surface-2, no edge at rest, one step up under the pointer. The chosen one has a 2px white ring drawn
    over everything in it, so a picture never covers it. (The older tiles share the ring until they become Tile.) ---- */
-.ui-tile, .choice-tile, .cam-tile, .look-tile, .cam-choice-tile, .ws-tile, .tile-palette .tile-pick, .colour-moment { position: relative; }
+.ui-tile, .choice-tile, .cam-tile, .ws-tile, .tile-palette .tile-pick, .colour-moment { position: relative; }
 .ui-tile[aria-checked="true"]::after, .ui-tile[aria-pressed="true"]::after, .choice-tile[aria-checked="true"]::after, .cam-tile[aria-pressed="true"]::after,
-.look-tile.on::after, .cam-choice-tile.on::after, .ws-tile.on::after, .clip-row.clip-tile.current::after, .tile-palette .tile-pick[aria-pressed="true"]::after,
+.ws-tile.on::after, .tile-palette .tile-pick[aria-pressed="true"]::after,
 .colour-moment[aria-checked="true"]::after {
   content: ""; position: absolute; inset: 0; z-index: var(--z-1); border: 2px solid var(--accent); border-radius: inherit; pointer-events: none;
 }

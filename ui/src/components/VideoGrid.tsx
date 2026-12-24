@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "../ui/Icon";
 import { api } from "../api/client";
-import type { Fps, SyncResult } from "../api/types";
+import type { SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
 import { cropGuide, gridLayout, parseAspect, syncReadout, type CoverageBlock, type LaneInfo } from "../lib/timeline";
 import CamChip from "./CamChip";
@@ -22,16 +22,15 @@ export interface VideoEvents {
 /** Slate for the active recording when it has no playable proxy, by cause. */
 function proxySlate(b: CoverageBlock): string {
   if (b.offline) return "Offline. Connect the drive.";
-  if (b.proxyJob === "running" || b.proxyJob === "queued") return "Proxy is still building. It will play when it's ready.";
+  if (b.proxyJob === "running" || b.proxyJob === "queued") return "The preview is still being made. It plays when it's ready.";
   if (b.proxyJob === "failed") return "Couldn't make the preview. Try again from the jobs list.";
-  return "No proxy yet.";
+  return "No preview yet.";
 }
 
 interface TileProps {
   lane: LaneInfo;
   projectId: string;
   sync: Record<string, SyncResult>;
-  fps: Fps;
   /** Recording under the playhead, null when the camera has no footage there. */
   activeRec: string | null;
   outputAspect: number;
@@ -57,7 +56,7 @@ interface TileProps {
 
 /** One camera. Memoised (audit U4): it renders when its own recording, its on-air state or its lane changes, not when another camera's does. */
 const CameraTile = memo(function CameraTile(p: TileProps) {
-  const { lane, projectId, sync, fps, activeRec, outputAspect, selected, maximised, hiddenCount, hidden, program, onAir, chip, gridColumn, onSelect, onToggleMax, events } = p;
+  const { lane, projectId, sync, activeRec, outputAspect, selected, maximised, hiddenCount, hidden, program, onAir, chip, gridColumn, onSelect, onToggleMax, events } = p;
   const style = useMemo<CSSProperties | undefined>(() => (gridColumn ? { gridColumn } : undefined), [gridColumn]);
   const { camera, blocks, badge } = lane;
   const name = `${camera.label}, ${roleLabel(camera.role)}`;
@@ -216,7 +215,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
             <span className="clamp tile-cap-name" title={`${camera.label} · ${roleLabel(camera.role)}`}>{`${camera.label} · ${roleLabel(camera.role)}`}</span>
             {badge && <span className={`badge ${statusClass(badge)}`}>{statusLabel(badge)}</span>}
           </div>
-          {readoutSync && blocks.length > 0 && <div className="tile-readout mono">{syncReadout(readoutSync, fps)}</div>}
+          {readoutSync && blocks.length > 0 && <div className="tile-readout">{syncReadout(readoutSync)}</div>}
           {active?.reason && <div className="tile-reason">{active.reason}</div>}
         </div>
         )}
@@ -243,7 +242,6 @@ interface Props {
   lanes: LaneInfo[];
   projectId: string;
   sync: Record<string, SyncResult>;
-  fps: Fps;
   /** camera id -> recording under the playhead */
   active: Record<string, string | null>;
   outputAspect: number;
@@ -269,7 +267,7 @@ interface Props {
 }
 
 /** Every camera at once: 1–3 in a row, 4 as 2×2, 5 as 3 + 2. A tile can be maximised (button, double-click or ↵). */
-function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events, mode = "cameras", program = null, chips, fx, effectsOff = false, opacity = null, overlay = null }: Props) {
+function VideoGrid({ lanes, projectId, sync, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events, mode = "cameras", program = null, chips, fx, effectsOff = false, opacity = null, overlay = null }: Props) {
   const isProgram = mode === "program";
   const max = !isProgram && maximised && lanes.some((l) => l.camera.id === maximised) ? maximised : null;
   const layout = gridLayout(max || isProgram ? 1 : lanes.length);
@@ -299,7 +297,6 @@ function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selected
             lane={l}
             projectId={projectId}
             sync={sync}
-            fps={fps}
             activeRec={active[l.camera.id] ?? null}
             outputAspect={outputAspect}
             selected={l.camera.id === selectedCam}

@@ -504,11 +504,11 @@ export default EditLane;
 
 /** Words in the lane itself when there is no edit to draw. */
 export function editLaneNote(view: EditView | null, error: ApiError | null): string | null {
-  if (!view) return error ? "Couldn't load the edit." : null;
+  if (!view) return error ? "Couldn't load your cuts." : null;
   if (view.edit) return null;
-  if (view.warning?.code === "edit_unreadable") return "The saved edit couldn't be read. Generate edit to make a new one.";
-  if (view.status === "blocked") return "No edit yet.";
-  return "No edit yet. Generate one to see the cut here.";
+  if (view.warning?.code === "edit_unreadable") return "The saved cuts couldn't be read. Make cuts to start again.";
+  if (view.status === "blocked") return "No cuts yet.";
+  return "No cuts yet";
 }
 
 interface HeadProps {
@@ -539,7 +539,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
   const loadFailed = !!error && (!view || errorKind === "load");
-  const failWords = loadFailed ? "Couldn't load the edit. " : genFailed && onRetryGenerate ? "Couldn't generate the edit. " : "Not saved. ";
+  const failWords = loadFailed ? "Couldn't load your cuts. " : genFailed && onRetryGenerate ? "Couldn't make the cuts. " : "Not saved. ";
   const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
   const count = edit ? cutCount(edit.shots) : 0;
   const state = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : null;
@@ -559,7 +559,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
           <span className="sr-only">{` ${count === 1 ? "cut" : "cuts"}${locked > 0 ? ` · ${locked} locked` : ""}`}</span>
         </span>
       ) : error && !view ? null : (
-        !state && <span className="sr-only">No edit yet.</span>
+        !state && <span className="sr-only">No cuts yet.</span>
       )}
       {menu}
       {error && (

@@ -170,8 +170,8 @@ function musicMenuItems(view: ExportView, music: MusicEdges | undefined): MenuIt
   const [m0, m1] = view.music;
   const off = !!music.off;
   const items: MenuItem[] = [
-    { label: "Music starts at the master's start", detail: "0:00", disabled: off || m0 <= 0.05, hint: off ? music.off ?? undefined : undefined, onSelect: () => music.set("start", 0) },
-    { label: "Music ends at the master's end", detail: fmtClock(music.duration), disabled: off || m1 >= music.duration - 0.05, onSelect: () => music.set("end", music.duration) },
+    { label: "Music starts at the start of the file", detail: "0:00", disabled: off || m0 <= 0.05, hint: off ? music.off ?? undefined : undefined, onSelect: () => music.set("start", 0) },
+    { label: "Music ends at the end of the file", detail: fmtClock(music.duration), disabled: off || m1 >= music.duration - 0.05, onSelect: () => music.set("end", music.duration) },
   ];
   if (music.edited.start || music.edited.end)
     items.push({
@@ -339,7 +339,7 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
     <>
       <Section
         title="Room sound"
-        tip="The camera mic you hear before the music starts and after it ends. Only the master plays during the music."
+        tip="The camera mic you hear before the music starts and after it ends. During the music you hear only the music."
         action={
           <Button variant="ghost" size="sm" onClick={hear} disabled={!listen && hearing !== "room"} aria-label={hearing === "room" ? "Stop" : "Hear it"} aria-describedby={noListen ? why : undefined}>
             <Icon name={hearing === "room" ? "stop" : "play"} />
@@ -367,7 +367,7 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
       </Section>
       <Section
         title="Crowd under the music"
-        tip="Keeps a little of the room under your master the whole way through, so the set sounds live."
+        tip="Keeps a little of the room under your music the whole way through, so the set sounds live."
         action={
           <Button
             variant="ghost"
@@ -633,7 +633,7 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
           )}
           {mine && <SavedFiles files={files} onReveal={reveal} />}
           {mine && crowdOn && (
-            <p className="t-caption" title="The crowd sound is a file in exports/crowd: Premiere finds it beside the XML.">
+            <p className="t-caption" title="The crowd sound is a file in exports/crowd: Premiere looks for it beside the export.">
               Keep the crowd folder with this file.
             </p>
           )}
@@ -651,21 +651,21 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
           variant={last ? "secondary" : "primary"}
           size="lg"
           busy={exporting}
-          busyLabel={progress?.step ? `${progress.step}…` : crowdOn ? "Rendering the crowd sound…" : "Exporting…"}
+          busyLabel={progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…"}
           disabled={exp.saving}
           title={view.last_export ? "Each export is a new file." : undefined}
           onClick={() => void run()}
         >
           {view.last_export ? "Export again" : "Export to Premiere"}
         </Button>
-        <Button busy={fcp.busy} busyLabel="Exporting…" disabled={exp.saving || exporting} title="An FCPXML for DaVinci Resolve or Final Cut Pro, beside the Premiere files" onClick={() => void writeFcp()}>
+        <Button busy={fcp.busy} busyLabel="Exporting…" disabled={exp.saving || exporting} title="A file for DaVinci Resolve or Final Cut Pro, beside the Premiere files" onClick={() => void writeFcp()}>
           Resolve / Final Cut
         </Button>
         <Button
           busy={render.starting || renders.active(FULL_SET)}
-          busyLabel="Rendering…"
+          busyLabel="Saving…"
           disabled={exp.saving}
-          title={`The whole set as one ${sound.codec === "hevc" ? "HEVC" : "H.264"} MP4, from your original files`}
+          title={"The whole set as one video, from your original files"}
           onClick={() => void renders.start(FULL_SET)}
         >
           Save as MP4
@@ -681,7 +681,7 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
       icon="export"
       actions={
         menu.length > 0 && (
-          <MenuButton label="Export actions" trigger="⋯" items={menu} />
+          <MenuButton label="Export actions" trigger="more" items={menu} />
         )
       }
       foot={foot}

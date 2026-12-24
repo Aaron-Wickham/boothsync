@@ -70,10 +70,10 @@ def fingerprint(master: Path, start: float, seconds: float = SAMPLE_S, fpcalc: s
                               "-t", f"{seconds:.3f}", "-i", str(master), "-vn", "-ac", "2", "-ar", "44100", str(wav)],
                              capture_output=True, timeout=120)
         if cut.returncode != 0 or not wav.is_file():
-            raise LookupError_("BoothSync couldn't read that part of the master.")
+            raise LookupError_("BoothSync couldn't read that part of the music.")
         out = subprocess.run([fp, "-json", "-length", str(int(seconds) + 1), str(wav)], capture_output=True, text=True, timeout=60)
     if out.returncode != 0:
-        raise LookupError_("fpcalc couldn't fingerprint the master.")
+        raise LookupError_("That part of the music couldn't be looked up.")
     try:
         data = json.loads(out.stdout)
         return int(round(float(data["duration"]))), str(data["fingerprint"])

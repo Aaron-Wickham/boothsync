@@ -6,7 +6,7 @@ import CamChip from "./CamChip";
 import { roleLabel } from "./Lane";
 import RecSuffix from "./RecSuffix";
 
-export const OUTSIDE_SLATE = "Outside the edit. The program starts at 0:00:00.000.";
+export const OUTSIDE_SLATE = "No cuts here. Your video starts at 0:00.";
 export const NO_FOOTAGE_SLATE = "No camera has footage here.";
 
 /** What the program shows at one moment: the shot, the camera on air, or a slate in its place. */

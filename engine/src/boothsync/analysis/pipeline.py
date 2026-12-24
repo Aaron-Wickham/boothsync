@@ -140,7 +140,7 @@ def analyze_project(master_path: Path, project_dir: Path, progress: ProgressFn,
         st.begin("envelopes")
         kick, kick_rate = steps.kick_envelope(stems.paths["drums"], G.ENV_RATE)
         kick_fine, fine_rate = steps.kick_envelope(stems.paths["drums"], G.ALIGN_RATE)
-        st.sub(0.4, "Measuring the master's bands")
+        st.sub(0.4, "Measuring the music")
         bands, band_rate = steps.band_envelopes(master_path, G.ALIGN_RATE)
         B.forget(master_path)
         B.forget(stems.paths["drums"])

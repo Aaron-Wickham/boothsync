@@ -123,7 +123,7 @@ describe("Song map editing: dragging a drop", () => {
     fireEvent.pointerDown(parts(), { clientX: 205, pointerId: 1, button: 0 }); // Drop 1, 410 s
     fireEvent.pointerMove(window, { clientX: 215.3, pointerId: 1 }); // 430.6 s -> bar line 430
     const readout = await within(strip()).findByRole("status");
-    expect(readout).toHaveTextContent("Bar 211 · 0:07:10.000");
+    expect(readout).toHaveTextContent("Bar 211 · 7:10.0");
     expect(readout).toHaveTextContent("10 bars later");
     expect(readout).toHaveClass("popover", "drag-readout");
     expect(parts().querySelector(".drag-origin")).not.toBeNull();
@@ -141,10 +141,10 @@ describe("Song map editing: dragging a drop", () => {
       })),
     );
     await waitFor(() => expect(head()).toHaveTextContent("Saved"));
-    await waitFor(() => expect(live()).toHaveTextContent("Drop 1 moved to bar 211, 0:07:10.000."));
+    await waitFor(() => expect(live()).toHaveTextContent("Drop 1 moved to bar 211, 7:10.0."));
     // the selection follows the drop by kind and time, though its id changed
     expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1");
-    expect(side()).toHaveTextContent("0:07:10.000");
+    expect(side()).toHaveTextContent("7:10.0");
     expect(side()).toHaveTextContent("Moved by you.");
   });
 
@@ -273,7 +273,7 @@ describe("Song map editing: possible drops", () => {
     renderScreen();
     await loaded();
     showMarks();
-    const btn = within(parts()).getByRole("button", { name: "Possible drop, bar 296, 0:10:00.000, only the kick comes back." });
+    const btn = within(parts()).getByRole("button", { name: "Possible drop, bar 296, 10:00.0, only the kick comes back." });
     btn.focus();
     fireEvent.click(btn); // keyboard activation: detail 0
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
@@ -490,7 +490,7 @@ describe("Song map editing: side panel and menus", () => {
     await waitFor(() => expect(sideTitle()).toHaveTextContent(/^Groove/));
     expect(within(side()).queryByRole("button", { name: "Bar lines are right" })).toBeNull();
     fireEvent.pointerDown(parts(), { clientX: 520, pointerId: 1, button: 0, shiftKey: true }); // back to the mix: a range
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("2 parts selected"));
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("2 sections selected"));
     fireEvent.click(within(side()).getByRole("button", { name: "Bar lines are right" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "confirm_bars", start: 900, end: 1990 }]));
   });
@@ -571,7 +571,7 @@ describe("Song map editing: side panel and menus", () => {
     fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Free up disk space" }));
     await waitFor(() => expect(a.deleteStems).toHaveBeenCalledWith("p1"));
-    await waitFor(() => expect(screen.getByRole("menu")).toHaveTextContent("Freed 334 MB. Stems are rebuilt on the next analysis."));
+    await waitFor(() => expect(screen.getByRole("menu")).toHaveTextContent("Freed 334 MB. BoothSync makes those files again on the next analysis."));
   });
 });
 
@@ -750,7 +750,7 @@ describe("Song map editing: fix round 1", () => {
     await loaded();
     key("d", { code: "KeyD" });
     key("s", { code: "KeyS" });
-    await waitFor(() => expect(live()).toHaveTextContent("No steady beat found in this master."));
+    await waitFor(() => expect(live()).toHaveTextContent("No steady beat found in this music."));
     fireEvent.contextMenu(parts(), { clientX: 405, clientY: 10 });
     expect(await screen.findByRole("menuitem", { name: "Remove drop" })).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "Play from 2 bars before" })).toBeEnabled();
@@ -900,7 +900,7 @@ describe("Song map editing: No on the Drops step", () => {
     fireEvent.click(await within(drops).findByRole("button", { name: /^No\b/ }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "remove_drop", t: 410 }]));
     await waitFor(() => expect(head()).toHaveTextContent("Saved"));
-    const toast = (await screen.findByText("Drop at 0:06:50 removed")).closest(".toast") as HTMLElement;
+    const toast = (await screen.findByText("Drop at 6:50 removed")).closest(".toast") as HTMLElement;
     fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
     expect(a.patchOverrides.mock.calls[1][1]).toEqual([{ op: "restore", overrides: expect.objectContaining({ drops_removed: [] }) }]);

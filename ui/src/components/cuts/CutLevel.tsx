@@ -53,7 +53,7 @@ function noFootageWords(s: Shot, c: LevelCtx, blocks: CutProps["blocks"]): strin
   const othersHave = Object.entries(blocks).some(([id, b]) => id !== camera?.id && spans(b).some(([a, z]) => a < to - 1e-6 && z > from + 1e-6));
   if (camera && s.locked) return `${l.label} has no footage here. The cut is locked to it.`;
   if (camera && othersHave) return `No beat to cut on while ${l.label} hands over: ${clockWords(from)}–${clockWords(to)} has no picture.`;
-  return `No camera has footage from ${clockWords(from)} to ${clockWords(to)}. The program shows a slate there.`;
+  return `No camera has footage from ${clockWords(from)} to ${clockWords(to)}. The picture is blank there.`;
 }
 
 export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: CutProps) {

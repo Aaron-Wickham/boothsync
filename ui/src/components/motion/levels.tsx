@@ -122,7 +122,7 @@ export function SetLevel({ c, defaults, noEdit }: { c: MotionCtx; defaults?: Sav
     <>
       <AskedControl c={c} r={r} level={level} send={(next, cover) => c.actions.motionSet(next, cover)} />
       {noEdit}
-      {stale && <Note>Motion already follows the song map. Cuts update when you click Update edit.</Note>}
+      {stale && <Note>Motion already follows the song map. Cuts update when you click Update cuts.</Note>}
       <MotionStyle fx={c.fx} actions={c.actions} disabled={c.disabled} describedBy={c.describedBy} />
       <FineTune on={!clip && kinds.length > 0} name="motion">
         {kinds.length > 0 && <KindRows title="Zoom by section" rows={kinds.map((k) => kindRow(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
@@ -298,5 +298,5 @@ export function CutLevel({ c, shot: s }: { c: MotionCtx; shot: Shot }) {
   );
 }
 
-/** "Generate an edit to use Motion." (the reason the whole set's controls are off with no edit) */
-export const NoEditWhy = ({ id }: { id: string }) => <Why id={id}>Generate an edit to use Motion.</Why>;
+/** "Make cuts to use Motion." (the reason the whole set's controls are off with no edit) */
+export const NoEditWhy = ({ id }: { id: string }) => <Why id={id}>Make cuts to use Motion.</Why>;

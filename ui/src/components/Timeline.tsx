@@ -411,8 +411,8 @@ function Timeline(props: Props) {
           )}
           {songMap?.masterOverlay}
           <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
-          {master === "offline" && <span className="lane-note">Master audio is offline. Connect the drive.</span>}
-          {master === "unset" && <span className="lane-note">No master audio yet.</span>}
+          {master === "offline" && <span className="lane-note">The music is offline. Connect its drive.</span>}
+          {master === "unset" && <span className="lane-note">No music yet.</span>}
           {master === "ok" && peaks.error && (
             <span className="lane-note">
               Waveform unavailable.{" "}

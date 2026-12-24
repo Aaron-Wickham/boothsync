@@ -1,6 +1,6 @@
 import { ApiError } from "../api/client";
 
-export const ENGINE_LOST_COPY = "Can't reach the engine. Start it with BoothSync.command, then try again.";
+export const ENGINE_LOST_COPY = "BoothSync isn't responding. Quit and reopen it, then try again.";
 /** A change that ran out of time: it wasn't confirmed, so the screen shows what was there before it. */
 export const CHANGE_TIMEOUT_COPY = "That took too long, so the change wasn't saved. Try again.";
 export const READ_TIMEOUT_COPY = "That took too long to load. Try again.";
@@ -38,7 +38,7 @@ const JOB_ERRORS: Array<[string[], string]> = [
   [["no space left"], "the disk is full. Free some space, then Try again."],
   [["no such file", "does not exist"], "the file isn't where it was. Connect its drive, then Try again."],
   [["invalid data found", "could not find codec", "unsupported codec"], "BoothSync can't read this file. Remove it, or convert it and add it again."],
-  [["no master audio"], "there's no master audio yet."],
+  [["no master audio"], "there's no music yet."],
 ];
 
 /**

@@ -48,6 +48,8 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
     <div
       className={`vertical-window${dragging ? " dragging" : ""}${blocked ? " off" : ""}`}
       data-testid="vertical-window"
+      // the wider dimmed side: the camera's name sits there, clear of the window
+      data-room={w.left > 1 - w.left - w.width ? "left" : "right"}
       role="img"
       aria-label={`${PREMIERE_CHIP}. ${blocked ?? dragNote}`}
       aria-keyshortcuts="ArrowLeft ArrowRight"
@@ -79,6 +81,7 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
       <div className="vw-dim" style={{ left: 0, width: pct(Math.max(0, w.left)) }} />
       <div className="vw-dim" style={{ left: pct(w.left + w.width), right: 0 }} />
       <div className="vw-window" data-testid="vw-window" style={{ left: pct(w.left), width: pct(w.width) }}>
+        <span className="vw-chip vw-premiere mono">{PREMIERE_CHIP}</span>
         {phone && (
           <>
             <span className="vw-phone top" data-testid="vw-phone-top" style={{ height: pct(PHONE_TOP) }} />
@@ -104,7 +107,6 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
       )}
       {holding && <span className="vw-chip vw-holding" role="status">{NOBODY_TEXT}</span>}
       {dragging && <span className="vw-chip vw-tip">{`Drag ${view.dragTip}`}</span>}
-      <span className="vw-chip vw-premiere mono">{PREMIERE_CHIP}</span>
     </div>
   );
 }

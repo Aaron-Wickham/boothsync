@@ -69,7 +69,7 @@ export function readiness(project: Project, allJobs: Job[]): Readiness {
 
   const none: ReadinessReason = { text: "", action: null, note: "" };
   let reason = none;
-  if (!project.master_audio) reason = { ...none, text: "Set the master audio to start syncing" };
+  if (!project.master_audio) reason = { ...none, text: "Add the music to start syncing" };
   else if (recs.length === 0) reason = { ...none, text: "Add a camera and its footage" };
   else if (active.length === 0) reason = { ...none, text: "All recordings are offline. Connect the drive." };
   else if (usable.length === 0) reason = { ...none, text: "Every recording failed", action: "jobs" };
@@ -127,7 +127,7 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
 
   if (!project.master_audio) {
     return {
-      ...base, action: "master", reason: r.reason.text, title: "Add your master audio.",
+      ...base, action: "master", reason: r.reason.text, title: "Add your music.",
       body: "The full-set recording from the mixer or XDJ: WAV, AIFF, FLAC or MP3. Every camera syncs to it.",
     };
   }
@@ -145,8 +145,8 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
   }
   if (project.master_offline && !r.ready) {
     return {
-      ...base, action: "continue", enabled: false, reason: "The master audio is offline",
-      title: "Connect the drive with your master audio.", body: "Syncing waits until BoothSync can read the master audio.",
+      ...base, action: "continue", enabled: false, reason: "The music is offline",
+      title: "Connect the drive with your music.", body: "Syncing waits until BoothSync can read the music.",
     };
   }
   if (r.stuckIds.length > 0) {

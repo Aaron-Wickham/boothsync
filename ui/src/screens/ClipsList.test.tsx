@@ -219,7 +219,7 @@ describe("the Clips list", () => {
     renderAt("/p/p1/clips");
     const p = await panel();
     fireEvent.click(await p.findByRole("button", { name: "Export all to Premiere" }));
-    expect(await p.findByText("The master audio is offline. Reconnect it, then export.")).toBeInTheDocument();
+    expect(await p.findByText("The music is offline. Reconnect it, then export.")).toBeInTheDocument();
   });
 
   it("with no clip that can go, Export all is off", async () => {
@@ -296,7 +296,7 @@ describe("the Clips list", () => {
     a.getClips.mockResolvedValue({ clips: ALL });
     renderAt("/p/p1/clips");
     await panel();
-    await waitFor(() => expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("6 clips"));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("Open a clip to trim or frame it"));
   });
 
   it("once every clip is exported the strip says so and offers Show in Finder", async () => {
@@ -304,7 +304,7 @@ describe("the Clips list", () => {
     renderAt("/p/p1/clips");
     await panel();
     const strip = within(await screen.findByRole("region", { name: "Next step" }));
-    expect(await strip.findByText("Exported · in Premiere, File › Import")).toBeInTheDocument();
+    expect(await strip.findByText("Exported. In Premiere, choose File, then Import")).toBeInTheDocument();
     fireEvent.click(strip.getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", "/x/exports/SET 012 · Clips 2026-11-18 2140.xml");
   });

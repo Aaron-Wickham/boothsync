@@ -204,7 +204,7 @@ export default function ImportScreen() {
       case "master":
         return (
           <button type="button" className={`btn${fresh ? "" : " primary"}`} disabled={readOnly} onClick={() => master.current?.choose()}>
-            Choose master audio…
+            Choose music…
           </button>
         );
       case "camera":
@@ -250,6 +250,7 @@ export default function ImportScreen() {
       </button>
     ) : null;
 
+  const readyCams = project.cameras.filter((c) => c.recordings.length > 0).length;
   const allIn = step.action === "continue" && step.enabled;
   const needs = (k: number) => (k === 1 ? "needs" : "need");
   const reviewLink = [
@@ -264,7 +265,7 @@ export default function ImportScreen() {
       <h1 className="sr-only">Import</h1>
       <PageHeader
         className="import-header"
-        status={planShown ? "Check the list, then Start import" : allIn ? `${r.syncTotal} ${r.syncTotal === 1 ? "recording" : "recordings"} ready` : step.title}
+        status={planShown ? "Check the list, then Start import" : allIn ? `${readyCams} ${readyCams === 1 ? "camera" : "cameras"} ready` : step.title}
         detail={
           <>
             {!planShown && <span>{step.body}</span>} <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span> <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>

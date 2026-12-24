@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 describe("Settings", () => {
-  it("shows what new projects start from, SoundCloud, where projects live and the versions", async () => {
+  it("shows what new projects start from, SoundCloud, and where projects live", async () => {
     render(<SettingsScreen />);
     const plan = await screen.findByRole("radiogroup", { name: "Shot plan" });
     expect(within(plan).getByRole("radio", { name: "Club" })).toBeChecked();
@@ -41,7 +41,7 @@ describe("Settings", () => {
     expect(screen.getByText("~/.boothsync/projects").parentElement).toHaveClass("path-tail");
     expect(screen.getByText("~/.boothsync/projects").parentElement).toHaveAttribute("title", expect.stringContaining("/Users/me/.boothsync/projects"));
     expect(screen.getByText("Ready")).toBeInTheDocument();
-    expect(screen.getByText("ffmpeg 9.0.2")).toBeInTheDocument();
+    expect(screen.queryByText(/ffmpeg/)).toBeNull();
     expect(screen.queryByText(/Each keeps its analysis/)).toBeNull();
     expect(document.title).toBe("Settings · BoothSync");
   });
@@ -51,7 +51,7 @@ describe("Settings", () => {
     a.soundcloudStatus.mockRejectedValueOnce(new Error("down"));
     render(<SettingsScreen />);
     const engine = within(await screen.findByRole("region", { name: "About" }));
-    expect(await engine.findByText("Couldn't reach the engine")).toBeInTheDocument();
+    expect(await engine.findByText("Couldn't reach the music analysis")).toBeInTheDocument();
     const sc = within(screen.getByRole("region", { name: "SoundCloud" }));
     expect(sc.getByText("Couldn't reach SoundCloud")).toBeInTheDocument();
     fireEvent.click(engine.getByRole("button", { name: "Try again" }));

@@ -65,10 +65,10 @@ const cuts_ = (n: number) => `${n} cut${n === 1 ? "" : "s"}`;
 export const overlapping = (shots: Shot[], start: number, end: number): number =>
   cutCount(shots.filter((s) => s.end > start + EPS && s.start < end - EPS));
 
-export const GENERATE_LABEL = "Generate edit";
+export const GENERATE_LABEL = "Make cuts";
 export const REROLL_ALL_LABEL = "Re-cut all";
 export const EFFECTS_LABEL = "Change effects";
-export const UPDATE_LABEL = "Update edit";
+export const UPDATE_LABEL = "Update cuts";
 /** a clip's edit: set_span */
 export const SPAN_LABEL = "Change the clip's length";
 export const rerollLabel = (n: number) => `Re-cut ${cuts_(n)}`;
@@ -139,11 +139,11 @@ export function settingsLabel(patch: EditSettingsPatch, ctx?: SettingsContext): 
     if (diff.length > 1) return `Change ${diff.length} songs`;
   }
   if (patch.part_overrides !== undefined) {
-    if (!ctx) return "Change part cut rate";
+    if (!ctx) return "Change section cut rate";
     const diff = changed(ctx.data.parts, ctx.settings.part_overrides, patch.part_overrides);
     if (diff.length === 1) return `Change ${sectionName(diff[0], ctx.data, true)}`;
     if (diff.length > 1) return `Change ${diff.length} sections`;
-    return "Change part cut rate";
+    return "Change section cut rate";
   }
   return "Change settings";
 }

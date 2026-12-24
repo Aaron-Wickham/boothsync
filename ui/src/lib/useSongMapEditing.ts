@@ -204,7 +204,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
   const reload = useCallback(() => void analysis.refetch(), [analysis]);
   const freeStems = useCallback(async () => {
     const r = await api.deleteStems(project.id);
-    const text = r.deleted ? `Freed ${sizeText(r.freed_bytes)}. Stems are rebuilt on the next analysis.` : "No stems to free.";
+    const text = r.deleted ? `Freed ${sizeText(r.freed_bytes)}. BoothSync makes those files again on the next analysis.` : "Nothing to free.";
     say(text);
     return text;
   }, [project.id, say]);
@@ -265,7 +265,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
       if (e.altKey) return false;
       if (e.shiftKey && e.code === "KeyN") return handled(k.checkNext);
       if (!e.shiftKey && e.code === "KeyA" && sel) return handled(() => k.playFrom(selectionTime(sel)));
-      // B / ⇧B: move beat 1 one beat later / earlier in the selected part, range or stretch
+      // B / ⇧B: move beat 1 one beat later / earlier in the selected section, range or stretch
       if (e.code === "KeyB") {
         const range =
           sel?.kind === "part" ? [sel.part.start, sel.part.end] : sel?.kind === "range" ? [sel.start, sel.end] : sel?.kind === "contested" ? sel.span : null;

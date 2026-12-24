@@ -245,13 +245,13 @@ export const edits = {
   promoteMany: (_a: AnalysisData, ds: EffectiveDrop[]): Edit => ({
     ops: ds.flatMap((d) => [{ op: "promote_drop" as const, t: d.t }, ...(d.off_downbeat ? [] : [{ op: "confirm_drop" as const, t: d.t }])]),
     label: `Make ${ds.length} drops`,
-    done: `Made ${ds.length} likely ${ds.length === 1 ? "one a drop" : "ones drops"}.`,
+    done: `Added ${ds.length} likely ${ds.length === 1 ? "drop" : "drops"}.`,
   }),
   /** Drops › Maybe "Mark the unlikely ones not drops": one undo step */
   dismissMany: (_a: AnalysisData, ds: EffectiveDrop[]): Edit => ({
     ops: ds.map((d) => ({ op: "dismiss_possible" as const, t: d.t })),
     label: `Not drops (${ds.length})`,
-    done: `Marked ${ds.length} unlikely ${ds.length === 1 ? "one" : "ones"} not a drop.`,
+    done: `Marked ${ds.length} unlikely ${ds.length === 1 ? "drop" : "drops"} as not a drop.`,
   }),
   /** A possible song change: start a new song there (a split), or say it isn't one */
   acceptSongMaybe: (_a: AnalysisData, t: number): Edit => ({
@@ -403,7 +403,7 @@ export const edits = {
     return {
       ops: [{ op: "rename_part", t: mid(p), name: n }],
       label: `Rename ${p.name || p.kind.charAt(0).toUpperCase() + p.kind.slice(1)}`,
-      done: n ? `Part renamed to ${n}.` : "Part name cleared.",
+      done: n ? `Section renamed to ${n}.` : "Section name cleared.",
     };
   },
   shiftBars: (start: number, end: number, shift: -1 | 1): Edit => ({

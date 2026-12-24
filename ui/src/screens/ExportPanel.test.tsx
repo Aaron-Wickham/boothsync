@@ -302,7 +302,7 @@ describe("Export panel: export", () => {
     expect(open).toHaveClass("primary");
     expect(open).toHaveAttribute("title", "Open in Adobe Premiere Pro 2026");
     expect(within(box).getByRole("button", { name: "Show in Finder" })).not.toHaveClass("primary");
-    expect(facts(box)).toEqual(["Sequence: 4K · 29.97 fps · 33:44", "Markers: 15 songs, 23 drops"]);
+    expect(facts(box)).toEqual(["Sequence: 4K · 33:44", "Markers: 15 songs, 23 drops"]);
     expect(box).not.toHaveTextContent("Changed something?");
     expect(within(panel()).getByRole("button", { name: "Export again" })).toHaveAttribute("title", "Each export is a new file.");
     expect(box).not.toHaveTextContent("File › Import");
@@ -398,7 +398,7 @@ describe("Export panel: export", () => {
     a.exportPremiere.mockRejectedValue(new ApiError(0, "network", "Failed to fetch"));
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
-    const line = await within(panel()).findByText("Can't reach the engine. Try again once it's back.");
+    const line = await within(panel()).findByText("BoothSync isn't responding. Try again in a moment.");
     expect(line.closest(".notice")!.querySelector("details")).toBeNull();
   });
 
@@ -563,9 +563,9 @@ describe("Export panel: YouTube chapters", () => {
   });
 
   it("while renames can't run, the names are disabled with the reason", async () => {
-    renameOff = "Reconnecting to the engine…";
+    renameOff = "Reconnecting…";
     const list = await mountChapters();
-    const reason = within(section()).getByText("Reconnecting to the engine…");
+    const reason = within(section()).getByText("Reconnecting…");
     for (const f of within(list).getAllByRole("textbox")) {
       expect(f).toBeDisabled();
       expect(f).toHaveAttribute("aria-describedby", reason.id);
@@ -642,10 +642,10 @@ describe("Export panel: crowd under the music", () => {
     expect(within(levels).getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
     const hear = within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" });
     expect(hear).toBeDisabled();
-    expect(within(panel()).getByText("Only the master during the music.")).toBeInTheDocument();
+    expect(within(panel()).getByText("Only your music, no crowd.")).toBeInTheDocument();
     fireEvent.click(within(levels).getByRole("radio", { name: "Medium" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { crowd_level: "medium" }));
-    await waitFor(() => expect(within(panel()).getByText("12 dB under the master.")).toBeInTheDocument());
+    await waitFor(() => expect(within(panel()).getByText("12 dB under the music.")).toBeInTheDocument());
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" }));
     await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=crowd", cameraUrl: null, loop: false }));
     expect(within(panel()).getByRole("button", { name: "Stop" })).toBeInTheDocument();
@@ -721,8 +721,8 @@ describe("Export panel: the crowd's level", () => {
     expect(within(levels()).getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
     cleanup();
     await mount({ crowd_level: "custom", crowd_custom_db: -21 });
-    expect(within(levels()).getByRole("radio", { name: "−21 dB" })).toHaveAttribute("aria-checked", "true");
-    expect(within(panel()).getByText("Custom · 21 dB under the master.")).toHaveClass("sr-only");
+    expect(within(levels()).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
+    expect(within(panel()).getByText("Custom · 21 dB under the music.")).toHaveClass("sr-only");
   });
 });
 
@@ -756,10 +756,10 @@ describe("Export panel: where the music starts and ends", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "End at playhead" }));
     expect(set).toHaveBeenLastCalledWith("end", 5.4);
     fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Music starts at the master's start/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Music starts at the start of the file/ }));
     expect(set).toHaveBeenLastCalledWith("start", 0);
     fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
-    expect(screen.getByRole("menuitem", { name: /Music ends at the master's end/ })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Music ends at the end of the file/ })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Back to what BoothSync found/ })).toBeNull();
     unmount();
     render(
@@ -853,19 +853,19 @@ describe("Export panel: crowd shaping and loudness", () => {
     expect(within(loud).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "YouTube −14", "Custom"]);
     fireEvent.click(within(loud).getByRole("radio", { name: "Custom" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { loudness: "custom" }));
-    const lufs = await within(panel()).findByRole("radiogroup", { name: "Loudness, LUFS" });
+    const lufs = await within(panel()).findByRole("radiogroup", { name: "Loudness level" });
     expect(within(lufs).getAllByRole("radio").map((r) => r.textContent)).toEqual(["−16", "−14", "−12", "−9"]);
     fireEvent.click(within(lufs).getByRole("radio", { name: "−9" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { loudness_custom_lufs: -9 }));
     expect(within(panel()).queryByRole("spinbutton")).toBeNull();
   });
 
-  it("Measure the mix shows the measured loudness and peak in one line", async () => {
+  it("Measure the mix shows the measured loudness, the full figures in its tooltip", async () => {
     vi.mocked(getLoudness).mockResolvedValue({ target: -14, measured_lufs: -18.24, measured_true_peak_db: -0.8, trim_db: 4.2, lufs: -14, true_peak_db: -1, peak_limited: false });
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "Measure the mix" }));
-    const line = await within(panel()).findByText("Now −18.2 LUFS · peak −0.8 dB");
-    expect(line.closest("p")).toHaveAttribute("title", "Measured −18.2 LUFS · peak −0.8 dB.");
+    const line = await within(panel()).findByText("Now −18.2");
+    expect(line.closest("p")).toHaveAttribute("title", "Now −18.2 LUFS, loudest moment −0.8 dB.");
   });
 });
 
@@ -896,13 +896,13 @@ describe("Export panel: progress and the clipping fix", () => {
     await mount({ crowd_level: "high" });
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
     const warns = await within(panel()).findByRole("list", { name: "Warnings" });
-    expect(within(warns).getByText("Peaks at +2 dB: lower the mix 3 dB")).toBeInTheDocument();
-    fireEvent.click(within(warns).getByRole("button", { name: "Lower 3 dB" }));
+    expect(within(warns).getByText("The music and crowd are too loud together")).toBeInTheDocument();
+    fireEvent.click(within(warns).getByRole("button", { name: "Lower the mix" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { loudness: "custom", loudness_custom_lufs: -14 }));
     // measured again with the new trim, and the warning says what is left to do
     await waitFor(() => expect(getLoudness).toHaveBeenCalledTimes(2));
     expect(await within(panel()).findByText("Mix lowered. Export again.")).toBeInTheDocument();
-    expect(within(panel()).queryByRole("button", { name: "Lower 3 dB" })).toBeNull();
+    expect(within(panel()).queryByRole("button", { name: "Lower the mix" })).toBeNull();
   });
 });
 
@@ -934,7 +934,7 @@ describe("Export panel: extras and other outputs", () => {
     await mount({ crowd_level: "low" });
     const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
     fireEvent.click(go);
-    expect(go).toHaveTextContent("Rendering the crowd sound…");
+    expect(go).toHaveTextContent("Making the crowd sound…");
     const fold = await within(panel()).findByRole("button", { name: /Also saved/ });
     expect(fold).toHaveTextContent("4 files · 2 posters");
     fireEvent.click(fold);
@@ -945,7 +945,7 @@ describe("Export panel: extras and other outputs", () => {
     expect(within(panel()).getByText("Keep the crowd folder with this file.")).toBeInTheDocument();
     // the warnings, one short line each; the engine's words stay for screen readers
     const warns = within(panel()).getByRole("list", { name: "Warnings" });
-    expect(within(warns).getByText("Peaks at +1.3 dB: lower the mix 2.3 dB")).toBeInTheDocument();
+    expect(within(warns).getByText("The music and crowd are too loud together")).toBeInTheDocument();
     expect(within(warns).getByText("Can't read GOPRO 2's sound: no crowd")).toBeInTheDocument();
     expect(within(warns).getByText("2 held frames are empty")).toBeInTheDocument();
     expect(within(warns).getByText(/Lower the mix by 2.3 dB in Premiere/)).toHaveClass("sr-only");
@@ -996,25 +996,25 @@ describe("Export panel: Save as MP4", () => {
     expect(startRender).toHaveBeenCalledWith("p1", { full_set: true });
     jobs = [job({ status: "running", progress: 0.4, message: "Rendering 40%" })];
     r.rerender(jobsTree());
-    const bar = await within(panel()).findByRole("progressbar", { name: "Rendering MP4" });
+    const bar = await within(panel()).findByRole("progressbar", { name: "Saving MP4" });
     expect(bar).toHaveAttribute("aria-valuenow", "40");
-    expect(within(panel()).getByRole("button", { name: "Rendering…" })).toBeDisabled();
+    expect(within(panel()).getByRole("button", { name: "Saving…" })).toBeDisabled();
     fireEvent.click(within(panel()).getByRole("button", { name: "Cancel" }));
     expect(a.cancelJob).toHaveBeenCalledWith("j1");
     jobs = [job({ status: "done", progress: 1 })];
     r.rerender(jobsTree());
     expect(await within(panel()).findByText("SET full set 2026-11-22 1600.mp4")).toHaveClass("file-name");
     expect(renderResult).toHaveBeenCalledWith("p1", "j1");
-    const box = within(panel()).getByRole("group", { name: "Render" });
+    const box = within(panel()).getByRole("group", { name: "MP4" });
     fireEvent.click(within(box).getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenLastCalledWith("p1", "/x/SET full set 2026-11-22 1600.mp4");
     // Play: the render plays right here, from the engine's exports route
     fireEvent.click(within(box).getByRole("button", { name: "Play" }));
-    const video = within(box).getByLabelText("Rendered SET full set 2026-11-22 1600.mp4");
+    const video = within(box).getByLabelText("Saved SET full set 2026-11-22 1600.mp4");
     expect(video).toHaveAttribute("src", "/api/projects/p1/export/renders/SET%20full%20set%202026-11-22%201600.mp4");
     expect(within(box).getByRole("button", { name: "Play" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(box).getByRole("button", { name: "Play" }));
-    expect(within(box).queryByLabelText("Rendered SET full set 2026-11-22 1600.mp4")).toBeNull();
+    expect(within(box).queryByLabelText("Saved SET full set 2026-11-22 1600.mp4")).toBeNull();
     expect(within(panel()).getByRole("button", { name: "Save as MP4" })).toBeEnabled();
   });
 
@@ -1023,12 +1023,12 @@ describe("Export panel: Save as MP4", () => {
     state = { ...DEFAULTS };
     const r = render(jobsTree());
     await screen.findByRole("heading", { name: "Export" });
-    const box = within(panel()).getByRole("group", { name: "Render" });
-    expect(box).toHaveTextContent("Couldn't render. Try again.");
+    const box = within(panel()).getByRole("group", { name: "MP4" });
+    expect(box).toHaveTextContent("Couldn't save the MP4. Try again.");
     expect(within(box).getByText("ffmpeg exited 1")).toBeInTheDocument();
     jobs = [job({ status: "cancelled" })];
     r.rerender(jobsTree());
-    expect(within(panel()).getByRole("group", { name: "Render" })).toHaveTextContent("Render stopped.");
+    expect(within(panel()).getByRole("group", { name: "MP4" })).toHaveTextContent("MP4 stopped");
   });
 
   it("a refused start says what to do", async () => {

@@ -1,6 +1,6 @@
 /** Pure helpers for the generator controls, the shot inspector and the part additions (UX spec: Edit panel, Copy). */
 import type { Camera, CameraShare, CutKind, EditNote, EditView, PartOverride, PartRate, PartKind, Project, ShotPlan } from "../api/types";
-import { spanTime } from "../components/Lane";
+import { formatDuration } from "./timecode";
 import type { CoverageBlock } from "./timeline";
 
 export const ENERGIES = [
@@ -86,7 +86,7 @@ export const energyHelp = (e: number) => `Drops cut every ${clampBeats(KIND_RATE
 export function autoRateText(kind: PartKind, energy: number): string {
   if (kind === "build") {
     const [a, , , z] = BUILD_STEPS.map((n) => clampBeats(n / energy));
-    return `Auto: ${a} → ${z}, faster toward the drop.`;
+    return `Auto: ${a} to ${z}, faster toward the drop.`;
   }
   return `Auto: ${clampBeats(KIND_RATE[kind] / energy)} beats at ${energyWord(energy)}.`;
 }
@@ -204,7 +204,7 @@ export interface Block {
 /** Why Generate edit is disabled, as text; null when it can run. */
 export function generateBlock(view: EditView, analysis: AnalysisBrief): Block | null {
   if (view.status !== "blocked") return null;
-  if (view.blocked_reason === "no_synced_camera") return { text: "Sync at least one camera to generate an edit.", link: true };
+  if (view.blocked_reason === "no_synced_camera") return { text: "Sync at least one camera first.", link: true };
   const p = analysis.phase;
   if (p === "running") return { text: `Waiting for the music analysis${analysis.pct !== null ? ` (${analysis.pct}%)` : ""}.`, link: false };
   if (p === "queued" || p === "loading") return { text: "Music analysis is queued.", link: false };
@@ -220,5 +220,5 @@ export function syncedCameras(project: Pick<Project, "cameras" | "sync">): Camer
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** "0:22:41" (a time in a sentence) */
-export const clockWords = (t: number) => spanTime(t).replace(/\.\d+$/, "");
+export const clockWords = (t: number) => formatDuration(Math.floor(t + 1e-6));
 

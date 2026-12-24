@@ -204,7 +204,7 @@ export function valueText(level: Level, s: EditSettings, a: Data, field: Field):
   }
   const r = effectiveRate(level, s, a);
   if (typeof r.beats === "number") return `every ${r.beats} beats`;
-  if (r.beats === "ramp" && r.ramp) return `${r.ramp[0]} → ${r.ramp[1]} beats`;
+  if (r.beats === "ramp" && r.ramp) return `${r.ramp[0]} to ${r.ramp[1]} beats`;
   return r.beats;
 }
 
@@ -238,11 +238,11 @@ export function beneathQuestion(beneath: Beneath[], s: EditSettings, a: Data, fi
     const lv = beneathLevel(b, a);
     const value = lv ? ` (${valueText(lv, s, a, field)})` : "";
     if (kindUnderSong)
-      return { text: `${b.label} has its own setting${value}, which wins over a song's setting.`, change: `Change ${b.label} too — every song`, keep: `Keep ${possessive(b.label)}` };
+      return { text: `${b.label} has its own setting${value}, which wins over a song's setting.`, change: `Change ${b.label} too, in every song`, keep: `Keep ${possessive(b.label)}` };
     return { text: `${b.label} has its own setting${value}.`, change: "Change it too", keep: `Keep ${possessive(b.label)}` };
   }
   if (kindUnderSong)
-    return { text: `${beneath.length} settings below have their own setting. Section types win over a song's setting.`, change: "Change them too — section types in every song", keep: "Keep theirs" };
+    return { text: `${beneath.length} settings below have their own setting. Section types win over a song's setting.`, change: "Change the section types too, in every song", keep: "Keep theirs" };
   const kinds = new Set(beneath.map((b) => b.kind));
   const noun = kinds.size > 1 ? "settings below" : kinds.has("song") ? "songs" : kinds.has("kindOf") ? "section types" : "sections";
   return { text: `${beneath.length} ${noun} have their own setting.`, change: "Change them too", keep: "Keep theirs" };

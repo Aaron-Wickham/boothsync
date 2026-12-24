@@ -129,7 +129,7 @@ export default function SetFolderDrop({
         await api.setMaster(project.id, plan.master.path);
         done.master = true;
       } catch (e) {
-        failed.push(`the master (${describeError(e, "", { plainOnly: true })})`.replace(" ()", ""));
+        failed.push(`the music (${describeError(e, "", { plainOnly: true })})`.replace(" ()", ""));
       }
     }
     for (const [i, cam] of plan.cameras.entries()) {
@@ -189,10 +189,10 @@ export default function SetFolderDrop({
           aria-busy={reading}
         >
           <Icon name="folderOpen" size={20} className="set-drop-icon" />
-          <h2 id={titleId} title="BoothSync finds the master audio, each camera's footage and any track files, then syncs everything by itself.">
+          <h2 id={titleId} title="BoothSync finds the music, each camera's footage and any track files, then syncs everything by itself.">
             {reading ? "Reading the folder…" : "Drop the whole set folder"}
           </h2>
-          <p className="sr-only">BoothSync finds the master audio, each camera's footage and any track files, then syncs everything by itself.</p>
+          <p className="sr-only">BoothSync finds the music, each camera's footage and any track files, then syncs everything by itself.</p>
           <div className="row">
             <button type="button" className="btn primary lg" disabled={readOnly || reading} onClick={() => void choose()}>
               {reading ? "Reading…" : "Choose set folder…"}
@@ -210,7 +210,7 @@ export default function SetFolderDrop({
               <li>
                 <label className="check">
                   <input type="checkbox" checked={useMaster} disabled={added.master || starting} onChange={(e) => setUseMaster(e.target.checked)} />
-                  <span className="set-plan-kind">Master</span>{" "}
+                  <span className="set-plan-kind">Music</span>{" "}
                   <span>{baseName(plan.master.path)}</span>{" "}
                   <span className="muted mono">{formatDuration(plan.master.duration_s)}</span>
                   {added.master && addedMark}
@@ -218,7 +218,7 @@ export default function SetFolderDrop({
               </li>
             )}
             {!plan.master && (
-              <li className="muted" title="Choose the master audio below after the import.">No master audio found</li>
+              <li className="muted" title="Choose the music below after the import.">No music found</li>
             )}
             {plan.cameras.map((c, i) => (
               <li key={`${c.label}-${i}`}>

@@ -183,7 +183,7 @@ describe("useEdit actions", () => {
     mocked.generateEdit.mockResolvedValueOnce(view(e1));
     await act(async () => void (await hook.result.current.generate({ keepSeed: true })));
     expect(mocked.generateEdit).toHaveBeenLastCalledWith("p1", { keep_seed: true });
-    expect(hook.result.current.undoLabel).toBe("Update edit");
+    expect(hook.result.current.undoLabel).toBe("Update cuts");
 
     mocked.patchShots.mockResolvedValueOnce(view(e1));
     await act(async () => void (await hook.result.current.undo()));
@@ -208,7 +208,7 @@ describe("useEdit actions", () => {
     expect(mocked.patchShots.mock.calls[1][1][0].edit.inputs_hash).toBe("h-energy-2");
   });
 
-  it("undo of Update edit restores the out-of-date edit's inputs_hash, so it is stale again", async () => {
+  it("undo of Update cuts restores the out-of-date edit's inputs_hash, so it is stale again", async () => {
     const old = { ...base(), inputs_hash: "h-before-nudge" };
     const hook = await mount(view(old, "stale"));
     const updated = { ...base(), inputs_hash: "h-after-nudge" };

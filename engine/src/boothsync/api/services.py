@@ -418,7 +418,7 @@ class Services:
         the master and gives the track files at once), else 409 analysis_not_ready."""
         project = self.load(project_id)
         if project.master_audio is None:
-            raise ApiError(409, {"error": "no_master", "detail": "Set the master audio first."})
+            raise ApiError(409, {"error": "no_master", "detail": "Add the music first."})
         if not trackfiles.audio_files(paths):
             raise ApiError(400, {"error": "no_audio_files", "detail": "No audio files there. Pick the tracks you played (MP3, WAV, AIFF, FLAC or M4A)."})
 
@@ -702,7 +702,7 @@ class Services:
                 return load_audio([Path(f) for f in rec.files], SYNC_SR)
 
             with cancel_with(cancel_check(progress)):  # a cancel ends a decode under way
-                progress(0.0, "loading master audio")
+                progress(0.0, "loading the music")
                 master = _load_master(Path(master_path), SYNC_SR)
                 changes = place_camera(project, cam, master, load, progress)
             if not changes:

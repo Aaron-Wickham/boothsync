@@ -1,7 +1,7 @@
 /**
  * The generator controls (UX spec `<EditPanel>`, `.panel.edit-panel`): Generate edit / Re-cut, Energy,
  * the camera mix with actual shares and their reasons, Alive, the stale and footage-check notices.
- * Also the part inspector's additions (Cut every, Cameras, Re-cut this part) and the Unlock all dialog.
+ * Also the part inspector's additions (Cut every, Cameras, Re-cut this section) and the Unlock all dialog.
  */
 import { IssueList } from "./IssueList";
 import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
@@ -227,7 +227,7 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
       {onReset && !equal && (
         <Button variant="ghost" size="sm" disabled={disabled} aria-describedby={disabled ? describedBy : undefined} onClick={onReset}>
           <Icon name="reset" />
-          Reset to equal
+          Reset camera mix
         </Button>
       )}
       {/* one quiet line, whatever the camera count: what the cut came to, in bar order, with a dot when something
@@ -308,7 +308,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
     const rec = cam?.recordings.find((r) => r.id === recId);
     if (!cam || !rec) continue;
     const who = `${cam.label} ${labelText(recordingLabel(rec, cam, project))}`;
-    out.push(st === "failed" ? `Footage check failed for ${who}. Its footage counts as usable. Try again from the jobs list.` : `${who} has no proxy yet, so it isn't checked.`);
+    out.push(st === "failed" ? `Footage check failed for ${who}. Its footage counts as usable. Try again from the jobs list.` : `${who} has no preview yet, so it isn't checked.`);
   }
   return out;
 };
@@ -328,7 +328,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
       <Panel className="edit-panel" title={name.title} label={name.label} icon={step}>
         {error && (
           <Notice tone="error" action={{ label: "Try again", onClick: onRetryLoad }}>
-            Couldn't load the edit.
+            Couldn't load your cuts.
           </Notice>
         )}
       </Panel>
@@ -419,8 +419,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
 
   const foot = !onCuts ? undefined : !edit ? (
     <>
-      <Button variant="primary" size="lg" disabled={!!block || !!blocked} busy={a.generating} busyLabel="Generating…" aria-describedby={block && !engineDown ? reasonIds.gen : bid} onClick={a.generate}>
-        Generate edit
+      <Button variant="primary" size="lg" disabled={!!block || !!blocked} busy={a.generating} busyLabel="Making cuts…" aria-describedby={block && !engineDown ? reasonIds.gen : bid} onClick={a.generate}>
+        Make cuts
       </Button>
       {block && !engineDown && (
         <Why id={reasonIds.gen}>
@@ -443,11 +443,11 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
     <>
       {stale && (
         <Button variant="primary" size="lg" title="Locked cuts stay." disabled={!!blocked || a.generating} aria-describedby={bid} onClick={a.updateEdit}>
-          Update edit
+          Update cuts
         </Button>
       )}
       <p className="t-caption" title={`Liveliness ${Math.round(edit.stats.alive)} of 100: how much moves on screen.`}>
-        {`${plural(edit.stats.shots, "cut")} · about every ${plural(edit.stats.median_shot_beats, "beat")}`}
+        {`A cut about every ${plural(edit.stats.median_shot_beats, "beat")}`}
         <span className="sr-only">{` · liveliness ${Math.round(edit.stats.alive)} of 100`}</span>
       </p>
     </>
@@ -479,17 +479,17 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           )}
         </Why>
       )}
-      {onCuts && unreadable && <Note level="warn">The saved edit couldn't be read. Generate edit to make a new one.</Note>}
+      {onCuts && unreadable && <Note level="warn">The saved cuts couldn't be read. Make cuts to start again.</Note>}
 
       {onCuts && a.genFail && (
         <Notice
           tone="error"
           action={{ label: "Try again", onClick: a.retryGenerate, disabled: !!blocked }}
         >
-          Couldn't generate the edit.
+          Couldn't make the cuts.
           <details className="reason-why warn-more">
             <summary>Details</summary>
-            <p>{edit ? "Your last edit is unchanged." : "Try again, or check the jobs list."}</p>
+            <p>{edit ? "Your last cuts are unchanged." : "Try again, or check the jobs list."}</p>
             {a.genFail.detail && <p>{`Why: ${a.genFail.detail}`}</p>}
           </details>
         </Notice>
@@ -502,17 +502,17 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
       {onCuts && edit && (
         <>
           {stale && (
-            <p className="t-label" title="Music, sync or footage check changed since this edit.">
-              The music or sync changed<span className="sr-only">: music, sync or footage check changed since this edit.</span>
+            <p className="t-label" title="Music, sync or footage check changed since these cuts were made.">
+              The music or sync changed<span className="sr-only">: music, sync or footage check changed since these cuts were made.</span>
             </p>
           )}
           {checking && (
-            <div className="group" title="Black or blocked footage isn't skipped yet. Update the edit when the check finishes.">
+            <div className="group" title="Black or blocked footage isn't skipped yet. Update your cuts when the check finishes.">
               <Row label="Checking footage">
                 <span className="t-data">{`${checked} of ${footage.length}`}</span>
               </Row>
               <ProgressBar pct={footage.length ? (checked / footage.length) * 100 : 0} label="Footage check" />
-              <span className="sr-only">Black or blocked footage isn't skipped yet. Update the edit when the check finishes.</span>
+              <span className="sr-only">Black or blocked footage isn't skipped yet. Update your cuts when the check finishes.</span>
             </div>
           )}
           {oneCamera && <Note>{oneNote?.text}</Note>}
@@ -584,7 +584,7 @@ interface PartProps {
 
 type RateValue = PartRate | null;
 
-/** "Cut every", "Cameras" and "Re-cut this part", below the 2a part panel. */
+/** "Cut every", "Cameras" and "Re-cut this section", below the 2a part panel. */
 function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a, projectId }: PartProps) {
   const uid = useId();
   const range: EditRange = { start: part.start, end: part.end };
@@ -594,7 +594,7 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
   const blocked = a.blocked;
   const inPart = shotsIn(shots, range);
   const allLocked = inPart.length > 0 && inPart.every((s) => s.locked);
-  const reroll = blocked ?? (allLocked ? ALL_LOCKED : inPart.length === 0 ? "No cuts in this part yet." : null);
+  const reroll = blocked ?? (allLocked ? ALL_LOCKED : inPart.length === 0 ? "No cuts in this section yet." : null);
   const values = Object.fromEntries(cams.map((c) => [c.id, ov?.ratios?.[c.id] ?? projectMix[c.id] ?? 0]));
   const oneCam = cams.length < 2;
   const bid = blocked ? `${uid}-blocked` : undefined;
@@ -614,7 +614,7 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
           />
           <span className="t-label">beats</span>
         </div>
-        <p className="sr-only">{rate === null ? autoRateText(part.kind, settings.energy) : `Every ${rate} beats in this part.`}</p>
+        <p className="sr-only">{rate === null ? autoRateText(part.kind, settings.energy) : `Every ${rate} beats in this section.`}</p>
       </RateSection>
       <Section title="Cameras">
         <Segmented<boolean>
@@ -634,7 +634,7 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
       <div className="btn-row">
         <Button disabled={!!reroll} aria-describedby={blocked ? bid : reroll ? `${uid}-rr` : undefined} onClick={() => a.rerollRange(range)}>
           <Icon name="reroll" />
-          Re-cut this part
+          Re-cut this section
         </Button>
         {reroll && !blocked && <Why id={`${uid}-rr`}>{reroll}</Why>}
       </div>

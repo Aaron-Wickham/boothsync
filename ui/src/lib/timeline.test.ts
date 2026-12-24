@@ -339,17 +339,17 @@ describe("signed timecode", () => {
 });
 
 describe("sync readout", () => {
-  it("offset, drift, nudge in frames and confidence, in one mono line", () => {
+  it("where the camera starts and how sure, in plain words", () => {
     const s = fitted({ offset_s: -64.68, drift_ppm: -17.84, nudge_s: 2 * (1001 / 30000), confidence: 0.951 });
-    expect(syncReadout(s, FPS)).toBe("offset −1:04.680 · −17.8 ppm · nudge +2 f · 95%");
-    expect(syncReadout(fitted({ offset_s: 3725.5, drift_ppm: 0, confidence: 1 }), FPS)).toBe("offset 1:02:05.500 · +0.0 ppm · nudge +0 f · 100%");
+    expect(syncReadout(s)).toBe("Starts 1:05 before the music · 95% sure");
+    expect(syncReadout(fitted({ offset_s: 3725.5, drift_ppm: 0, confidence: 1 }))).toBe("Starts 62:06 after the music · 100% sure");
   });
 });
 
 describe("soft gate copy", () => {
   it("counts each status on its own", () => {
-    expect(gateText({ needs_review: 1, manual_required: 1, failed: 0 })).toBe("1 needs review · 1 needs offset");
-    expect(gateText({ needs_review: 2, manual_required: 0, failed: 3 })).toBe("2 need review · 3 syncs failed");
+    expect(gateText({ needs_review: 1, manual_required: 1, failed: 0 })).toBe("1 needs a listen · 1 needs lining up");
+    expect(gateText({ needs_review: 2, manual_required: 0, failed: 3 })).toBe("2 need a listen · 3 syncs failed");
     expect(gateText({ needs_review: 0, manual_required: 0, failed: 1 })).toBe("1 sync failed");
     expect(gateText({ needs_review: 0, manual_required: 0, failed: 0 })).toBe("");
   });

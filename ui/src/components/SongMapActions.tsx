@@ -338,7 +338,7 @@ export function PanelMenu({ items, readOnly, reason, label = "Item actions" }: {
   if (!items.length) return null;
   return (
     <div className="menu-wrap" ref={wrap}>
-      <MenuButton label={label} trigger="⋯" items={toUi(items, readOnly, setTiles)} note={readOnlyNote(items, readOnly, reason)} />
+      <MenuButton label={label} trigger="more" items={toUi(items, readOnly, setTiles)} note={readOnlyNote(items, readOnly, reason)} />
       {tiles && (
         <TilePalette
           item={tiles}
@@ -475,7 +475,7 @@ function PartActions({ p, c, focus }: { p: EffectivePart; c: EditCtx; focus: Nam
       <Section title="Type">
         <ChoiceTiles<PartKind> label="Section type" columns={3} value={p.kind} options={KINDS.map((k) => ({ value: k, label: kindWord(k) }))} onChange={(k) => k !== p.kind && c.onEdit(edits.setPartKind(p, k))} />
       </Section>
-      <MoveBeat label="Move beat 1 in this part" range={[p.start, p.end]} c={c} />
+      <MoveBeat label="Move beat 1 in this section" range={[p.start, p.end]} c={c} />
       {p.kind === "mix" && (
         <Button
           onClick={() => {
@@ -561,7 +561,7 @@ function itemActions({ item, c, focus }: { item: Resolved; c: EditCtx; focus: Na
     case "range":
       return (
         <>
-          <MoveBeat label="Move beat 1 in these parts" range={[item.start, item.end]} c={c} />
+          <MoveBeat label="Move beat 1 in these sections" range={[item.start, item.end]} c={c} />
           {contestedIn(a, item.start, item.end) && (
             <Button onClick={() => c.onEdit(edits.confirmBars(item.start, item.end))}>
               Bar lines are right

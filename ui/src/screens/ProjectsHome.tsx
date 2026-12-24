@@ -733,7 +733,7 @@ function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: 
       <ol className="welcome-parts" aria-label="What's in a set folder">
         <li>
           <Icon name="music" size={20} />
-          <span className="welcome-part-name">Master audio</span>
+          <span className="welcome-part-name">Music</span>
           <span className="muted">The recording from your mixer</span>
         </li>
         <li>
@@ -759,7 +759,7 @@ function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: 
         {lost ? (
           <span className="home-status" role="status">
             <StatusDot kind="review" />
-            Can't reach the engine
+            BoothSync isn't responding
           </span>
         ) : (
           <span className="t-caption">Everything stays on your Mac. Your footage is never changed.</span>
