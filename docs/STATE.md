@@ -29,6 +29,32 @@ Updated 2026-12-24. Read this first in any new session; update it when something
 - **Not done yet from the prompt**: save your own Look, per-section preview on your own footage, detection accuracy, and the tool spikes (Mediabunny, SAM 3, demucs-mlx, SongFormer, Premiere UXP).
 - Two UI tests in `TimelineScreen.test.tsx` and the Export tests have each failed once in a full run and passed on the next: they look load-dependent, cause not found yet.
 
+## Round 4: Aaron's list after trying round 3 (2026-12-24)
+His notes, in his order. Tick when built and checked.
+- [ ] Home: the whole project card opens the project. Continue is the white button for a returning user; one project shouldn't leave the screen empty.
+- [ ] Import: the important details show without opening anything; advanced ones (log or not, frame rate, colour) sit under details. No dead space under the role chips.
+- [ ] No sharp corners anywhere (the hover on a camera's details row had them).
+- [ ] Sync: hard to understand and unclear why anyone would adjust by hand. Make it clear, easy, better laid out. No empty area beside the picture.
+- [ ] Room sound from a separate audio file (his is a Zoom H5 Studio), mixed in like a camera's sound.
+- [ ] "Continue to …" and "Watch drop" buttons: he doesn't like where they sit (Drops, Cuts, Motion).
+- [ ] Drops panel: the line at the top reads as a stray line, not a progress meter.
+- [ ] Timeline rows: drag to resize each one, double-click the bar to reset, collapse and reopen.
+- [ ] Sections as accurate as possible: rekordbox-style phrase analysis and labels.
+- [ ] With the video folded away, small leftover boxes show (Program and Cameras).
+- [ ] Timeline zoom: a fit-width button, a fit-height button, and a slider for each.
+- [ ] "Follow" is confusing: say what it does or remove it.
+- [ ] Motion: smart presets plus full manual control: finer zoom amounts, more good-looking effects.
+- [ ] Export: how colour works for log footage; check no useful option is missing.
+- [ ] Clips: their own full page without the main timeline, edited apart from the main edit.
+- [ ] Follow the DJ loses a DJ who moves around.
+- [ ] Clip open at 1100: the camera label wraps. Drops count shows in three places.
+- [ ] Jargon left: dB, LUFS and frame rates in tooltips, `brew install chromaprint`, "Sends fingerprints", the typed start time in H:MM:SS.mmm.
+- [ ] About window and website still use Inter.
+- [ ] Not checked yet: hover, pressed, error and loading states; failed and running jobs; first-launch welcome; Home with several projects; the real Mac app; keyboard focus and contrast now buttons have no outlines; panel dragging by Aaron.
+- [ ] Flaky test: TimelineScreen "a focused handle takes ← and →" failed once in two full runs.
+- [ ] From the first prompt: save your own Look; preview a Look on your footage; detection accuracy scored on #013; tool trials (Mediabunny, SAM 3, demucs-mlx, SongFormer, Premiere plugin).
+- Decisions still his: red for drops (#FF3B30); Export's white button (Premiere or MP4); drop pace (4 beats); fixed timeline rows; a row per camera.
+
 ## Waiting on Aaron
 - [ ] Polish pass: try the branch (try-list in the session's last message), then say whether to push and open the pull request.
 - [ ] Premiere test: open an export in Premiere (needs your Adobe sign-in).
