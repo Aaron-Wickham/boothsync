@@ -225,11 +225,18 @@ function audioAdapter(el: HTMLAudioElement): AudioLike {
   };
 }
 
-/** Stop a media element downloading once it leaves the page. */
+/**
+ * Stop a media element downloading once it leaves the page. Checked a moment later, and only if it really left:
+ * React's StrictMode (the dev server) detaches every ref once and attaches it again to the same element, and
+ * dropping `src` then left every picture blank in dev.
+ */
 function release(el: HTMLMediaElement) {
-  el.pause();
-  el.removeAttribute("src");
-  el.load();
+  queueMicrotask(() => {
+    if (el.isConnected) return;
+    el.pause();
+    el.removeAttribute("src");
+    el.load();
+  });
 }
 
 /** P with a clip open: the monitor stays vertical */

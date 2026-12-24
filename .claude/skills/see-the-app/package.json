@@ -1,0 +1,7 @@
+{
+  "name": "see-the-app",
+  "private": true,
+  "type": "module",
+  "description": "Screenshots of every BoothSync screen, for .claude/skills/see-the-app",
+  "dependencies": { "playwright": "^1.66.1" }
+}

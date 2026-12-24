@@ -9,3 +9,6 @@ ui/dist/
 # tsc -b build info
 ui/tsconfig.tsbuildinfo
 .design-steward/
+
+# scratch engines and screenshots (.claude/skills/see-the-app)
+.scratch/

@@ -21,6 +21,9 @@ const hasNote = (text) => {
 function problem({ tool_name: tool, tool_input: input = {}, cwd = process.cwd() }) {
   const missing =
     'This pull request has no "Release note:" line. Start its description with one or more, in plain words for the people using BoothSync, or "Release note: none" if nobody using the app would notice the change.';
+  // only Bash and a connector's create_pull_request are pull requests: the matcher in settings.json is not
+  // anchored everywhere, and a "stop this background task" call was once refused as a pull request with no note
+  if (tool !== "Bash" && !/__create_pull_request$/.test(String(tool))) return null;
   if (tool !== "Bash") {
     if (input.repo && !["multicut", "boothsync"].includes(input.repo.toLowerCase())) return null;
     return hasNote(input.body) ? null : missing;
