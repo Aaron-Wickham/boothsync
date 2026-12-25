@@ -10,15 +10,18 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
 from boothsync.analysis.effective import EffectiveAnalysis
+from boothsync.camera_colour import is_log, profile_of
 from boothsync.edit.footage import recording_spans
-from boothsync.edit.models import Shot
+from boothsync.edit.models import NO_ZOOM_STYLES, Shot
 from boothsync.export.crowd_stem import Stem
-from boothsync.export.timeline import ClipItem, Keyframe, Lumetri, Marker, Media, Param, Transition
+from boothsync.export.timeline import ClipItem, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
+from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.project.models import Fps, MediaInfo, Project, Recording
 from boothsync.sync.service import to_master, to_recording
 
@@ -31,7 +34,6 @@ _LABEL = {"intro": "Intro", "verse": "Verse", "hook": "Hook", "groove": "Groove"
           "drop": "Drop", "breakdown": "Breakdown", "outro": "Outro", "mix": "Mix"}
 _COLOUR = {
     "standard": "no LUT",
-    "gp_log": "GP-Log: apply GoPro's Log to Rec.709 LUT",
     "hdr_hlg": "HDR: tone-map to Rec.709",
     "hdr_pq": "HDR: tone-map to Rec.709",
 }
@@ -195,6 +197,7 @@ class MediaTable:
             self.by_path[m.path] = Media(
                 id=f"file-{len(self.by_path) + 1}", path=m.path, duration=round(m.duration_s * self.fps),
                 width=m.width, height=m.height, audio_channels=self.count(m.path) if m.has_audio else 0,
+                hdr={"hdr_hlg": "hlg", "hdr_pq": "pq"}.get(profile_of(rec)),
             )
         return self.by_path[m.path].id
 
@@ -257,8 +260,9 @@ _MIDDLE = (0.5, 0.5)
 def motion_of(shot: Shot, fa: int, fb: int, frame: Callable[[float], int]) -> Motion | None:
     """The cut's Motion over its sequence frames [fa, fb), as straight-line segments (one per Motion event:
     two when a drop falls inside the cut, split at the drop's frame; a keyed event, one per pair of its keys);
-    None when the cut holds still at full picture. A flash is no Motion (not here)."""
-    ev = sorted((e for e in shot.effects if e.kind == "motion" and e.style != "flash"), key=lambda e: e.start)
+    None when the cut holds still at full picture. A flash is no Motion (not here). A `joined` event's keys are
+    one line: each segment ends where the next begins, so the Scale is keyed once per key."""
+    ev = sorted((e for e in shot.effects if e.kind == "motion" and e.style not in NO_ZOOM_STYLES), key=lambda e: e.start)
     if not ev or all(abs((e.scale_from or 1.0) - 1.0) <= 1e-9 and abs((e.scale_to or 1.0) - 1.0) <= 1e-9
                      and not e.keys for e in ev):
         return None
@@ -274,8 +278,12 @@ def motion_of(shot: Shot, fa: int, fb: int, frame: Callable[[float], int]) -> Mo
         ks = e.keys
         frames = [ea, *(min(max(frame(k.t), ea), eb) for k in ks[1:-1]), eb]
         for k0, k1, f0, f1 in zip(ks, ks[1:], frames, frames[1:]):
-            if f1 > f0:
-                segs.append((f0, f1, k0.scale, k1.scale, k0.x, k0.y, k1.x, k1.y))
+            if f1 <= f0:
+                continue
+            a, z = (k0.scale, k0.x, k0.y), (k1.scale, k1.x, k1.y)
+            if e.joined and k1 is not ks[-1]:  # at f1 - 1 the line is one frame short of the key on f1
+                z = tuple(p + (q - p) * (f1 - 1 - f0) / (f1 - f0) for p, q in zip(a, z))
+            segs.append((f0, f1, a[0], z[0], a[1], a[2], z[1], z[2]))
     return tuple(segs) or None
 
 
@@ -307,11 +315,23 @@ def centre_at(motion: Motion | None, frame: float) -> tuple[float, float]:
 def motion_frames(motion: Motion | None, f0: int, f1: int) -> list[int]:
     """The frames in [f0, f1] the Scale is keyed on: f0, f1 and, where a segment starts inside, its frame and the one before."""
     out = {f0, f1}
-    for seg in (motion or ())[1:]:
+    segs = motion or ()
+    for prev, seg in zip(segs, segs[1:]):
         fa = seg[0]
         if f0 < fa <= f1:
-            out |= {fa - 1, fa}
+            out |= {fa} if _runs_on(prev, seg) else {fa - 1, fa}
     return sorted(out)
+
+
+def _runs_on(a: MotionSeg, b: MotionSeg) -> bool:
+    """Whether `b` takes up `a`'s own moving line on its first frame: one key says it all."""
+    n = a[1] - 1 - a[0]
+    if len(a) < 8 or len(b) < 8 or a[1] != b[0]:
+        return False
+    if n < 1:  # one frame long: its key is its start, and the next key is the next frame
+        return True
+    v0, v1, w = (a[2], a[4], a[5]), (a[3], a[6], a[7]), (b[2], b[4], b[5])
+    return v0 != v1 and all(abs(p + (q - p) * (n + 1) / n - r) < 1e-7 for p, q, r in zip(v0, v1, w))
 
 
 def _moves_window(motion: Motion | None) -> bool:
@@ -365,10 +385,79 @@ def flash_transitions(shots: list[Shot], frame: Callable[[float], int], duration
     return out
 
 
+_LIGHTS = {"flash": "drop_in", "light": "light", "split": "split"}
+
+
+def lights_of(shots: list[Shot], frame: Callable[[float], int], duration: int) -> list[Light]:
+    """The lights of the cuts inside sequence frames [0, duration), in order."""
+    out = []
+    for shot in shots:
+        for e in shot.effects:
+            if e.kind == "motion" and e.style in _LIGHTS and e.amount > 0:
+                f = frame(e.start)
+                n = min(max(1, frame(e.end) - f), duration - f)
+                if f >= 0 and n > 0:
+                    out.append(Light(frame=f, frames=n, amount=min(1.0, e.amount), kind=_LIGHTS[e.style]))
+    return sorted(out, key=lambda x: x.frame)
+
+
+WHITE = "Flash"  # the white still's name on the track above the cuts
+
+
+def write_white(path: Path, width: int, height: int) -> None:
+    """A white PNG."""
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return len(data).to_bytes(4, "big") + tag + data + zlib.crc32(tag + data).to_bytes(4, "big")
+
+    head = width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes((8, 0, 0, 0, 0))  # 8-bit grey
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head)
+                     + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff" * width) * height, 9)) + chunk(b"IEND", b""))
+
+
+def flash_items(lights: list[Light], media: "MediaTable", stills: Path | None, width: int, height: int) -> list[ClipItem]:
+    """The white lights as the editors draw them: a white still over the picture for each, its Opacity falling
+    from the light's strength to nothing. One ends where the next begins. Empty when the still can't be written."""
+    white = [x for x in lights if x.kind != "split"]
+    if not white:
+        return []
+    name = f"white-{width}x{height}.png"
+    path = stills / name if stills is not None else Path("stills") / name
+    if stills is not None and not path.exists():
+        try:
+            write_white(path, width, height)
+        except OSError as exc:
+            log.warning("couldn't write %s: %s", path, exc)
+            return []
+    mid = media.still(str(path), width, height)
+    out: list[ClipItem] = []
+    for x, after in zip(white, [*white[1:], None]):
+        n = x.frames if after is None else min(x.frames, after.frame - x.frame)
+        if n < 1:
+            continue
+        keys = [Keyframe(frame=x.frame + i, value=round(100 * x.amount * (1 - i / x.frames), 3)) for i in ((0, n - 1) if n > 1 else (0,))]
+        out.append(ClipItem(name=WHITE, media_id=mid, start=x.frame, end=x.frame + n, src_in=0, src_out=n, params=[
+            Param(name="scale", value=100.0), Param(name="opacity", value=keys[0].value, keys=keys if n > 1 else [])]))
+    return out
+
+
+def not_carried(shots: list[Shot]) -> list[dict]:
+    """What Motion draws that Premiere, Resolve and Final Cut can't be handed (only the MP4 has it)."""
+    n = sum(1 for s in shots for e in s.effects if e.kind == "motion" and e.style == "split")
+    return [{"effect": "split", "name": "Colour split", "count": n}] if n else []
+
+
+def not_carried_notes(items: list[dict]) -> list[str]:
+    return [f"{x['name']} is only in the MP4, not in Premiere, Resolve or Final Cut." for x in items]
+
+
 def apply_colour(project: Project, video: list[ClipItem], colour: dict[str, Lumetri]) -> None:
-    """Each video item of a camera in `colour` (camera id -> Lumetri) gets that camera's Lumetri."""
+    """Each video item of a camera in `colour` (camera id -> Lumetri) gets that camera's Lumetri, and one
+    of a camera filmed in log says so (its editor gets a note instead: the match only fits normal colour)."""
     owner = {r.id: c.id for c in project.cameras for r in c.recordings}
+    flat = {r.id: LOG_PROFILES[profile_of(r)].name for c in project.cameras for r in c.recordings if is_log(profile_of(r))}
     for item in video:
+        item.log = flat.get(item.rec_id or "")
         lum = colour.get(owner.get(item.rec_id or "", ""))
         if lum is not None:
             item.lumetri = lum
@@ -384,8 +473,12 @@ def colour_marker(project: Project) -> Marker:
         if not cam.recordings or not cam.recordings[0].media:
             continue
         rec = cam.recordings[0]
-        profile = rec.color_override or rec.media[0].color_profile
-        lines.append(f"{cam.label}: {_COLOUR.get(profile, 'colour not known, check by eye')}")
+        profile = profile_of(rec)
+        if is_log(profile):
+            curve = LOG_PROFILES[profile].name if profile != "log" else "log"
+            lines.append(f"{cam.label}: filmed in {curve}, add its colour file (saved beside this export)")
+        else:
+            lines.append(f"{cam.label}: {_COLOUR.get(profile, 'colour not known, check by eye')}")
     return Marker(frame=0, name="Colour", comment="\n".join(lines), kind="colour")
 
 

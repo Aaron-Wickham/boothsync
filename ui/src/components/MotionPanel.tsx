@@ -11,9 +11,13 @@ import { shotAt } from "../lib/edit";
 import { crumbs, inScope, type LadderScope, type Level } from "../lib/ladder";
 import { motionPartialText, type EditActions } from "../lib/useEditActions";
 import type { SaveDefaults } from "../lib/useSaveDefaults";
+import { Button } from "../ui/Button";
 import { Ladder } from "../ui/Ladder";
 import { LadderScopeContext } from "./cuts/controls";
 import type { Asker } from "./cuts/Ask";
+import { PreviewSwitch } from "./motion/controls";
+import { useMotionCatalogue } from "../lib/useMotionCatalogue";
+import { CutPlace, KindPlace, RangePlace, SectionPlace, SetPlace, SongPlace } from "./motion/NumberLevels";
 import { CutLevel, KindLevel, NoEditWhy, RangeLevel, SectionLevel, SetLevel, SongLevel, type MotionCtx } from "./motion/levels";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
@@ -53,6 +57,8 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
   const level = edit ? want : SET;
   const levelKey = JSON.stringify(level);
   const noEditId = `${uid}-noedit`;
+  // read here too, so the names of presets below are right as soon as they are known
+  useMotionCatalogue(!!view.motion);
   const ctx: MotionCtx = {
     view,
     fx: view.effects,
@@ -72,51 +78,53 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
   const cut = level.kind === "cut" ? shotAt(shots, level.t + 1e-6) : null;
   const state = a.fxSave ? (a.busy ?? (a.saveFail || a.motionPartial ? null : a.changed ? "Saved" : "")) : "";
 
+  // an engine without Motion's numbers keeps the older panel: a strength, the style switches, a zoom per camera
+  const numbers = !!view.motion;
   let body;
   switch (level.kind) {
     case "set":
-      body = <SetLevel c={ctx} defaults={defaults} engineDown={engineDown} noEdit={!edit ? <NoEditWhy id={noEditId} /> : undefined} />;
+      body = numbers ? <SetPlace c={ctx} defaults={defaults} noEdit={!edit ? <NoEditWhy id={noEditId} /> : undefined} /> : <SetLevel c={ctx} defaults={defaults} engineDown={engineDown} noEdit={!edit ? <NoEditWhy id={noEditId} /> : undefined} />;
       break;
     case "kind":
-      body = <KindLevel c={ctx} kind={level.part} />;
+      body = numbers ? <KindPlace c={ctx} kind={level.part} /> : <KindLevel c={ctx} kind={level.part} />;
       break;
     case "song":
-      body = <SongLevel c={ctx} songId={level.songId} />;
+      body = numbers ? <SongPlace c={ctx} songId={level.songId} /> : <SongLevel c={ctx} songId={level.songId} />;
       break;
     case "section":
-      body = <SectionLevel c={ctx} partId={level.partId} />;
+      body = numbers ? <SectionPlace c={ctx} partId={level.partId} /> : <SectionLevel c={ctx} partId={level.partId} />;
       break;
-    case "range":
-      body = <RangeLevel c={ctx} range={{ start: Math.min(level.start, level.end), end: Math.max(level.start, level.end) }} />;
+    case "range": {
+      const range = { start: Math.min(level.start, level.end), end: Math.max(level.start, level.end) };
+      body = numbers ? <RangePlace c={ctx} range={range} /> : <RangeLevel c={ctx} range={range} />;
       break;
+    }
     case "cut":
-      body = cut ? <CutLevel c={ctx} shot={cut} /> : null;
+      body = !cut ? null : numbers ? <CutPlace c={ctx} shot={cut} /> : <CutLevel c={ctx} shot={cut} />;
       break;
   }
   return (
     <LadderScopeContext.Provider value={{ scope, data: d }}>
-      <div className="stack cuts-ladder motion-ladder" data-testid="effects">
-        <div className="stack-tight cuts-head">
-          <div className="mix-head">
-            <span className="sr-only">Editing</span>
-            <span className="grow" />
-            <span className="save-state muted" data-testid="fx-save">
-              {state ?? (
-                <>
-                  <span className="danger-text">{a.motionPartial ? motionPartialText(a.motionPartial).replace(/Try again\.$/, "") : "Not saved. "}</span>
-                  <button type="button" className="btn ghost inline-btn danger-text" onClick={a.retrySave}>
-                    Try again
-                  </button>
-                </>
-              )}
-            </span>
-          </div>
-          <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />
-        </div>
+      <div className="sections" data-testid="effects">
+        <span className="sr-only">Editing</span>
+        {path.length > 1 && <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />}
         {/* keyed by the level: a pending strength change flushes into its own level, never the next one */}
-        <div key={levelKey} className="stack">
+        <div key={levelKey} className="sections">
           {body}
         </div>
+        <PreviewSwitch actions={a} />
+        {state !== "" && (
+          <p className="save-state t-caption" data-testid="fx-save">
+            {state ?? (
+              <>
+                <span className="danger-text">{a.motionPartial ? motionPartialText(a.motionPartial).replace(/Try again\.$/, "") : "Not saved. "}</span>
+                <Button variant="danger" size="sm" onClick={a.retrySave}>
+                  Try again
+                </Button>
+              </>
+            )}
+          </p>
+        )}
       </div>
     </LadderScopeContext.Provider>
   );

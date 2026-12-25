@@ -49,12 +49,12 @@ def beats_of(cs):
     return [c.beat for c in cs]
 
 
-def test_drop_part_cuts_every_8_beats_from_the_drop():
+def test_drop_part_cuts_every_4_beats_from_the_drop():
     a = make(100, parts=[("drop", 16, 80)], drops=[dict(beat=16)])
     cs = [c for c in candidates(a, EditSettings()) if 16 <= c.beat < 80]
-    assert beats_of(cs) == list(range(16, 80, 8))
+    assert beats_of(cs) == list(range(16, 80, 4))
     assert cs[0].kind == "drop" and cs[0].forced and cs[0].t == 16 * P
-    assert all(c.kind == "beat" and not c.forced and c.rate == 8 for c in cs[1:])
+    assert all(c.kind == "beat" and not c.forced and c.rate == 4 for c in cs[1:])
 
 
 def test_build_quarters_count_back_from_the_drop():
@@ -69,8 +69,8 @@ def test_build_quarters_count_back_from_the_drop():
 
 def test_energy_scales_rate_and_clamps():
     a = make(100, parts=[("drop", 16, 100)], drops=[dict(beat=16)])
-    assert [x for x in beats_of(candidates(a, EditSettings(energy=2))) if x >= 16][:4] == [16, 20, 24, 28]
-    assert [x for x in beats_of(candidates(a, EditSettings(energy=0.5))) if x >= 16][:3] == [16, 32, 48]
+    assert [x for x in beats_of(candidates(a, EditSettings(energy=2))) if x >= 16][:4] == [16, 18, 20, 22]
+    assert [x for x in beats_of(candidates(a, EditSettings(energy=0.5))) if x >= 16][:3] == [16, 24, 32]
     r = rate_per_beat(make(10, parts=[("breakdown", 0, 10)]), EditSettings(energy=0.5))
     assert set(r) == {32}  # 16 x 2, at the cap
     b = make(80, parts=[("build", 0, 64)])
@@ -80,14 +80,14 @@ def test_energy_scales_rate_and_clamps():
 
 def test_part_override_replaces_rate_and_ignores_energy():
     a = make(100, parts=[("drop", 16, 100)], drops=[dict(beat=16)])
-    s = EditSettings(energy=2, part_overrides=[PartOverride(t=30 * P, rate=4)])
-    assert [x for x in beats_of(candidates(a, s)) if x >= 16][:4] == [16, 20, 24, 28]
-    s = EditSettings(energy=0.5, part_overrides=[PartOverride(t=30 * P, rate=4)])
-    assert [x for x in beats_of(candidates(a, s)) if x >= 16][:4] == [16, 20, 24, 28]
-    assert set(rate_per_beat(a, s)[16:100]) == {4}
-    # an override whose time is in no part has no effect
-    s = EditSettings(part_overrides=[PartOverride(t=999.0, rate=4)])
+    s = EditSettings(energy=2, part_overrides=[PartOverride(t=30 * P, rate=8)])
+    assert [x for x in beats_of(candidates(a, s)) if x >= 16][:4] == [16, 24, 32, 40]
+    s = EditSettings(energy=0.5, part_overrides=[PartOverride(t=30 * P, rate=8)])
+    assert [x for x in beats_of(candidates(a, s)) if x >= 16][:4] == [16, 24, 32, 40]
     assert set(rate_per_beat(a, s)[16:100]) == {8}
+    # an override whose time is in no part has no effect
+    s = EditSettings(part_overrides=[PartOverride(t=999.0, rate=8)])
+    assert set(rate_per_beat(a, s)[16:100]) == {4}
 
 
 def test_rates_for_every_part_kind_and_outside():
@@ -95,7 +95,7 @@ def test_rates_for_every_part_kind_and_outside():
     r = rate_per_beat(a, EditSettings())
     assert r[5] == 16 and r[15] == 8 and r[25] == 16 and r[45] == 16
     # (a build ramps: its own tests)
-    want = {"intro": 16, "verse": 8, "hook": 8, "groove": 8, "drop": 8, "breakdown": 16, "outro": 16, "mix": 16}
+    want = {"intro": 16, "verse": 8, "hook": 8, "groove": 8, "drop": 4, "breakdown": 16, "outro": 16, "mix": 16}
     for kind, rate in want.items():
         assert set(rate_per_beat(make(10, parts=[(kind, 0, 10)]), EditSettings())) == {rate}, kind
 
@@ -106,8 +106,8 @@ def test_contested_phase_does_not_shift_the_drop_rhythm():
     a.grid.beats = [b.model_copy(update={"beat_in_bar": (b.beat_in_bar + 1) % 4 + 1 if 30 <= i < 50 else b.beat_in_bar})
                     for i, b in enumerate(a.grid.beats)]
     b = beats_of(candidates(a, EditSettings()))
-    assert all((x - 50) % 8 == 0 for x in b if x >= 50)
-    assert 50 in b and 58 in b
+    assert all((x - 50) % 4 == 0 for x in b if x >= 50)
+    assert 50 in b and 54 in b
 
 
 def test_unsure_span_with_kicks_cuts_on_the_kicks():
@@ -166,8 +166,8 @@ def test_untimed_and_off_downbeat_drops_are_held_through():
 
 
 def test_forced_cut_removes_nearby_beat_candidates():
-    # drop at beat 21 (grid cadence from beat 0 would put 16 and 24 around it)
-    a = make(100, parts=[("drop", 0, 100)], drops=[dict(beat=0), dict(beat=21)])
+    # a drop at beat 21 over a groove every 8 (the cadence from beat 0 would put 16 and 24 around it)
+    a = make(100, parts=[("groove", 0, 100)], drops=[dict(beat=0), dict(beat=21)])
     cs = candidates(a, EditSettings())
     assert [c.beat for c in cs if 16 < c.beat < 26] == [21]
 
@@ -275,7 +275,7 @@ def test_rate_precedence_section_kind_song_whole_set():
     assert set(r[s1]) == {2} and set(r[s2_part]) == {32} and set(r[50:100]) == {16}
     no_song = no_kind.model_copy(update={"song_overrides": []})
     r = rate_per_beat(a, no_song)
-    assert set(r[s1]) == {8} and set(r[s2_out]) == {16}
+    assert set(r[s1]) == {4} and set(r[s2_out]) == {16}
 
 
 def test_kind_and_song_rates_scale_with_energy_but_section_does_not():
@@ -329,7 +329,7 @@ def test_midpoint_keyed_song_override_survives_a_boundary_move():
 def test_song_override_outside_every_song_is_ignored():
     a = make(100, parts=[("drop", 0, 100)], songs=[(0, 100)])
     s = EditSettings(song_overrides=[SongOverride(t=999.0, rate=2)])
-    assert set(rate_per_beat(a, s)) == {8}
+    assert set(rate_per_beat(a, s)) == {4}
 
 
 def test_kind_and_song_settings_contract():

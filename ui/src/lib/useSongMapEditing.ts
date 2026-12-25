@@ -8,6 +8,7 @@ import {
   COPY,
   mapState,
   nextCheck,
+  noDropThatWay,
   preRoll,
   resolveSelection,
   selectionTime,
@@ -34,6 +35,8 @@ interface Options {
   play: () => void;
   /** the playhead now (read at key time) */
   now: () => number;
+  /** it is playing now (read at key time) */
+  playing?: () => boolean;
   /** the playhead (Split at playhead reads the song under it, re-rendering only when that song changes) */
   playhead: PlayheadStore;
 }
@@ -150,13 +153,12 @@ export function useSongMapEditing(o: Options): SongMapEditing {
   );
   const checkNext = useCallback(() => {
     if (!data) return;
-    const ref = resolved && (resolved.kind === "drop" || resolved.kind === "contested") ? selectionTime(resolved) : opts.current.now();
     // the drops waiting for a yes or no first (what "{k} to check" counts), then the unsure bar starts
     const items = toCheck(data);
     const drops = items.filter((x) => x.kind === "drop");
-    const c = nextCheck(drops.length ? drops : items, ref);
+    const c = nextCheck(drops.length ? drops : items, opts.current.now());
     if (c) select({ kind: c.kind, t: c.t }, c.t);
-  }, [data, resolved, select]);
+  }, [data, select]);
 
   const noBeats = !!data && data.grid.beats.length === 0;
   const submit = queue.submit;
@@ -204,7 +206,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
   const reload = useCallback(() => void analysis.refetch(), [analysis]);
   const freeStems = useCallback(async () => {
     const r = await api.deleteStems(project.id);
-    const text = r.deleted ? `Freed ${sizeText(r.freed_bytes)}. Stems are rebuilt on the next analysis.` : "No stems to free.";
+    const text = r.deleted ? `Freed ${sizeText(r.freed_bytes)}. BoothSync makes those files again on the next analysis.` : "Nothing to free.";
     say(text);
     return text;
   }, [project.id, say]);
@@ -255,17 +257,18 @@ export function useSongMapEditing(o: Options): SongMapEditing {
           }
         });
       }
-      const dropRef = sel && (sel.kind === "drop" || sel.kind === "possible") ? sel.drop.t : now;
-      // [ ] step through the drops; ⌥[ ⌥] through the possible drops
+      // [ ] step through the drops from the playhead; ⌥[ ⌥] through the possible drops
       if (!e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight"))
         return handled(() => {
-          const d = stepDrop(a.drops, dropRef, e.code === "BracketRight" ? 1 : -1, e.altKey ? "possible" : "drop");
+          const dir = e.code === "BracketRight" ? 1 : -1;
+          const d = stepDrop(a.drops, now, dir, e.altKey ? "possible" : "drop", opts.current.playing?.());
           if (d) k.select({ kind: d.visible ? "drop" : "possible", t: d.t }, d.t);
+          else k.say(noDropThatWay(dir, e.altKey ? "possible drop" : "drop"));
         });
       if (e.altKey) return false;
       if (e.shiftKey && e.code === "KeyN") return handled(k.checkNext);
       if (!e.shiftKey && e.code === "KeyA" && sel) return handled(() => k.playFrom(selectionTime(sel)));
-      // B / ⇧B: move beat 1 one beat later / earlier in the selected part, range or stretch
+      // B / ⇧B: move beat 1 one beat later / earlier in the selected section, range or stretch
       if (e.code === "KeyB") {
         const range =
           sel?.kind === "part" ? [sel.part.start, sel.part.end] : sel?.kind === "range" ? [sel.start, sel.end] : sel?.kind === "contested" ? sel.span : null;

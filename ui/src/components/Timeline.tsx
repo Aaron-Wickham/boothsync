@@ -1,8 +1,9 @@
-import { memo, useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { usePlayhead, type PlayheadStore } from "../lib/playhead";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import PlayheadLine from "./PlayheadLine";
+import { usePlayheadSelect, type PlayheadStore } from "../lib/playhead";
 import type { Fps, Grid } from "../api/types";
 import { peakScale, prepare, token } from "../lib/canvas";
-import { beatLines } from "../lib/songMap";
+import { beatLines, textWidth } from "../lib/songMap";
 import {
   frameTicks,
   signedTimecode,
@@ -20,13 +21,13 @@ import { rowAttrs, type StepRows } from "../lib/stepRows";
 import { bandHeights, bandScale, usableBands } from "../lib/waveBands";
 import { MotionLaneHead } from "./MotionLane";
 import { useCanvasSize } from "./CheckPointStrip";
-import Lane, { LaneHead, type CamChipInfo } from "./Lane";
-import { LaneGrip } from "./LaneGrip";
+import Lane, { autoHeadW, CoverageLine, LaneHead, type CamChipInfo } from "./Lane";
+import { FoldButton, TrackHead } from "./TrackHead";
 import { useWindowDrag } from "./useWindowDrag";
 import { Divider } from "../ui/Divider";
-import { HEAD_W, laneVars, type LaneSizesApi } from "../lib/laneSizes";
+import type { RoomRow } from "../lib/useRoomSound";
+import { CAMERAS, cameraGroup, camRow, defaultHeight, foldedRows, HEAD_W, isFolded, laneVars, rowVar, RowToolsContext, type LaneSizesApi, type RowTools } from "../lib/laneSizes";
 import { Icon } from "../ui/Icon";
-import type { TimelineRow } from "../lib/stepRows";
 
 export type MasterState = "ok" | "offline" | "unset";
 
@@ -36,7 +37,7 @@ export interface SongMapSlots {
   head: ReactNode;
   /** songs row + parts row, between the ruler and the master lane */
   strip: ReactNode;
-  /** drop lines through the master lane */
+  /** drop lines through the Music row (the Cuts row draws its own; no other row has them) */
   masterOverlay: ReactNode;
   /** the effective beat grid, drawn in the master waveform canvas */
   grid: Grid | null;
@@ -44,6 +45,8 @@ export interface SongMapSlots {
   gridDim: boolean;
 }
 
+/** room between a ruler line and its time (px; `.tick`) */
+const TICK_PAD_PX = 8;
 /** a press that moves less than this is a click, not a scrub */
 const CLICK_SLOP_PX = 4;
 
@@ -77,19 +80,27 @@ interface Props {
   /** Pan, seconds. */
   onPan: (dt: number) => void;
   songMap?: SongMapSlots;
+  /** the room sound under the music (folded until opened); absent when the project has none */
+  room?: RoomRow | null;
   /**
    * The EDIT lane (Phase 2b): its head cell and its track row, between the master lane and the camera lanes;
    * `motion` is the Motion row under it.
    */
-  edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; motionLabel?: string; chips?: Record<string, CamChipInfo> } | null;
-  /** which rows the step lights, and their sizes (lib/stepRows); absent: every row lit at full size */
+  edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; chips?: Record<string, CamChipInfo> } | null;
+  /** which rows the step lights (lib/stepRows); absent: every row lit */
   rows?: StepRows;
-  /** clip bookmarks along the top of the ruler (decorative; the Clips list is how you act on them) */
-  clipMarks?: { id: string; start: number; end: number; current: boolean }[];
+  /** the master time the ruler reads 0:00 at (an open clip's start); 0: the set's own time */
+  clockFrom?: number;
+  /** false: no songs and sections rows (one clip's own timeline) */
+  songRows?: boolean;
+  /** words the overlay puts in the ruler (`before`: they end at `t`): a time that would run under them is left out */
+  rulerLabels?: { t: number; text: string; before?: boolean }[];
   /** drawn over every row under the playhead (the Export step's Start and End handles) */
   overlay?: ReactNode;
-  /** lane heights and the names column's width (absent: the design's sizes, nothing to drag) */
+  /** the rows' heights, which are folded, and the names column's width (absent: the design's sizes, nothing to drag) */
   sizing?: LaneSizesApi;
+  /** the view stopped following the playhead (it was panned away): bring it back and follow again; null while it follows */
+  onFollow?: (() => void) | null;
 }
 
 /** Pinch (ctrl + wheel) deltas are small; a ⌘/⌥ + wheel is a mouse wheel. */
@@ -106,7 +117,7 @@ interface WaveProps {
 }
 
 /** The master waveform; the beat grid is drawn under the peaks once a beat is at least 8 px wide. */
-function MasterWave({ span, view, widthPx, dim, grid, gridDim }: WaveProps) {
+export function MasterWave({ span, view, widthPx, dim, grid, gridDim }: WaveProps) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useCanvasSize(box);
@@ -182,15 +193,26 @@ export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; w
   );
 }
 
-/** The 1px playhead line: the one part of the timeline that renders per frame of playback. */
-function PlayheadLine({ playhead, view, widthPx }: { playhead: PlayheadStore; view: View; widthPx: number }) {
-  const t = usePlayhead(playhead);
-  const x = widthPx > 0 ? timeToX(t, view, widthPx) : -1;
-  return x >= 0 && x <= widthPx ? <div className="tl-playhead" data-testid="playhead" style={{ left: `${x}px` }} aria-hidden="true" /> : null;
+/**
+ * While playing with the view left behind (he panned away), a pill at the edge the playhead left through: it points
+ * that way, and brings the view back to the playhead and follows it again.
+ */
+function PlayheadPill({ playhead, view, onFollow }: { playhead: PlayheadStore; view: View; onFollow: () => void }) {
+  const { start, end } = view;
+  const select = useCallback((t: number) => (t < start ? "left" : t > end ? "right" : null), [start, end]);
+  const side = usePlayheadSelect(playhead, select);
+  if (!side) return null;
+  return (
+    <button type="button" className={`btn sm tl-playhead-pill ${side}`} aria-label="Go to the playhead" title="Go to the playhead and follow it" onPointerDown={(e) => e.stopPropagation()} onClick={onFollow}>
+      {side === "left" && <Icon name="arrowLeft" size={14} />}
+      Playhead
+      {side === "right" && <Icon name="arrowRight" size={14} />}
+    </button>
+  );
 }
 
 /** The ruler's slider value follows the playhead without rendering the ruler: written straight to its attributes. */
-function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadStore, playing: boolean, fps: Fps) {
+function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadStore, playing: boolean, fps: Fps, from: number) {
   useLayoutEffect(() => {
     const write = () => {
       const el = ref.current;
@@ -200,36 +222,21 @@ function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadS
       const now = String(Math.round(ariaT * 1000) / 1000);
       if (el.getAttribute("aria-valuenow") === now) return;
       el.setAttribute("aria-valuenow", now);
-      el.setAttribute("aria-valuetext", signedTimecode(ariaT, fps));
+      el.setAttribute("aria-valuetext", signedTimecode(ariaT - from, fps));
     };
     write();
     return playhead.subscribe(write);
-  }, [ref, playhead, playing, fps]);
+  }, [ref, playhead, playing, fps, from]);
 }
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows, overlay, dragGuide, sizing } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, clockFrom = 0, rulerLabels, rows, overlay, dragGuide, sizing, onFollow } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
-  // The folded camera line may wrap in the head column; the tracks column follows its height so the
-  // coverage bars stay level with their chips (heads and tracks are separate columns).
-  const camHeads = useRef<HTMLDivElement>(null);
-  const hasLanes = lanes.length > 0;
-  const camTracks = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const head = camHeads.current;
-    const track = camTracks.current;
-    if (!head || !track || typeof ResizeObserver === "undefined") return;
-    const sync = () => track.style.setProperty("--cam-line-actual", `${head.getBoundingClientRect().height}px`);
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(head);
-    return () => ro.disconnect();
-  }, [hasLanes]);
   const size = useCanvasSize(tracks);
   const ruler = useRef<HTMLDivElement>(null);
-  usePlayheadAria(ruler, playhead, playing, fps);
+  usePlayheadAria(ruler, playhead, playing, fps, clockFrom);
   const live = useRef(props);
   live.current = props;
 
@@ -237,7 +244,7 @@ function Timeline(props: Props) {
     if (tracks.current) onWidth(tracks.current.clientWidth);
   }, [size, onWidth]);
 
-  // Zoom needs a modifier (pinch is ctrl + wheel on a trackpad), so a plain wheel still scrolls the page.
+  // Zoom needs a modifier (pinch is ctrl + wheel on a trackpad), so a plain wheel still scrolls the rows.
   // The listener sits on the whole timeline (heads, ruler and tracks), and any sideways part of a swipe is taken here,
   // so a two-finger swipe over the timeline pans it and never becomes the browser's Back gesture.
   useEffect(() => {
@@ -253,7 +260,7 @@ function Timeline(props: Props) {
       const dy = wheelPixels(e.deltaY, e.deltaMode, p.widthPx);
       const secPerPx = (p.view.end - p.view.start) / p.widthPx;
       if (e.altKey && !e.ctrlKey && !e.metaKey && p.sizing) {
-        // ⌥ + scroll: every lane taller or shorter
+        // ⌥ + scroll: every row taller or shorter
         e.preventDefault();
         if (dy) p.sizing.scaleBy(Math.exp(-dy * WHEEL_ZOOM));
       } else if (e.ctrlKey || e.metaKey || e.altKey) {
@@ -265,9 +272,9 @@ function Timeline(props: Props) {
         e.preventDefault();
         p.onPan((e.shiftKey && !dx ? dy : dx) * secPerPx);
       } else if (dx !== 0) {
-        // mostly vertical with a little sideways drift: scroll the page ourselves, without the drift
+        // mostly vertical with a little sideways drift: scroll the rows ourselves, without the drift
         e.preventDefault();
-        window.scrollBy(0, dy);
+        el.scrollTop += dy;
       }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -309,55 +316,81 @@ function Timeline(props: Props) {
     });
   };
 
-  const frames = frameTicks(view, widthPx, fps);
-  const step = widthPx > 0 && !frames ? tickStep(view.end - view.start, widthPx) : 0;
-  const ticks = step ? tickTimes(view, step) : [];
+  // ticks and their words count from clockFrom
+  const own = { start: view.start - clockFrom, end: view.end - clockFrom };
+  const frames = frameTicks(own, widthPx, fps);
+  const step = widthPx > 0 && !frames?.labels.length ? tickStep(view.end - view.start, widthPx) : 0;
+  const ticks = step ? tickTimes(own, step) : [];
+  // a time shows whole or not at all: not cut by the ruler's end, not under the overlay's words
+  const tickFits = (t: number, text: string) => {
+    const x0 = timeToX(t, own, widthPx);
+    const x1 = x0 + TICK_PAD_PX + textWidth(text);
+    if (x1 > widthPx) return false;
+    return !rulerLabels?.some((l) => {
+      const at = timeToX(l.t, view, widthPx);
+      const w = textWidth(l.text) + 2 * TICK_PAD_PX;
+      return x1 > (l.before ? at - w : at) && x0 < (l.before ? at : at + w);
+    });
+  };
   const guideX = widthPx > 0 && dragGuide != null ? timeToX(dragGuide, view, widthPx) : -1;
 
-  const grip = (row: TimelineRow, name: string) =>
-    sizing ? <LaneGrip name={name} factor={sizing.sizes.rows[row] ?? 1} onChange={(f) => sizing.setRow(row, f)} /> : null;
-  const headW = sizing?.sizes.headW ?? HEAD_W.def;
+  const headW = sizing?.sizes.headW ?? autoHeadW(lanes);
+  const cameraIds = useMemo(() => lanes.map((l) => l.camera.id), [lanes]);
+  const tools = useMemo<RowTools | null>(() => (sizing ? { ...sizing, cameraIds } : null), [sizing, cameraIds]);
+  const group = !!sizing && cameraGroup(cameraIds);
+  const camsFolded = group && isFolded(sizing.sizes, CAMERAS);
+  const laneStyle = (id: string) => (sizing ? ({ "--lane-h": `var(${rowVar(camRow(id), cameraIds)})` } as CSSProperties) : undefined);
+  const style = {
+    ...(sizing ? laneVars(sizing.sizes, cameraIds) : null),
+    "--lane-head-w": `${headW}px`,
+    // the timeline's own height until the picture's divider is dragged: its rows as designed, whatever they are now
+    "--tl-default-h": `${defaultHeight(cameraIds, !!edit, !!edit?.motion, songRows, !!room)}px`,
+  } as CSSProperties;
 
   return (
-    <section ref={root} className="timeline panel" aria-label="Timeline" style={sizing ? laneVars(sizing.sizes) : undefined}>
+    <RowToolsContext.Provider value={tools}>
+    <section ref={root} className="timeline panel" aria-label="Timeline" style={style} data-folded={(sizing && foldedRows(sizing.sizes, !!room).join(" ")) || undefined}>
       <div className="tl-heads">
         <div className="tl-head ruler-head" />
-        {songMap && (
-          <div className="tl-row lane-sized" {...rowAttrs("sections", rows?.sections)}>
+        {songMap && songRows && (
+          <div className="tl-row" {...rowAttrs("sections", rows)}>
             {songMap.head}
-            {grip("sections", "Song map")}
           </div>
         )}
-        <div className="tl-head master-head strong lane-sized" {...rowAttrs("music", rows?.music)}>
-          <Icon name="music" className="lane-icon" />
-          Music
-          {grip("music", "Music")}
+        <div className="tl-row" {...rowAttrs("music", rows)}>
+          <TrackHead row="music" icon="music" name="Music" className="master-head" />
         </div>
+        {room && (
+          <div className="tl-row" {...rowAttrs("room", rows)}>
+            <TrackHead row="room" icon="roomSound" name="Room" title={room.name} className="room-head" />
+          </div>
+        )}
         {edit && (
-          <div className="tl-row lane-sized" {...rowAttrs("cuts", rows?.cuts)}>
+          <div className="tl-row" {...rowAttrs("cuts", rows)}>
             {edit.head}
-            {grip("cuts", "Cuts")}
           </div>
         )}
         {edit?.motion && (
-          <div className="tl-row lane-sized" {...rowAttrs("motion", rows?.motion)}>
-            <MotionLaneHead label={edit.motionLabel} />
-            {grip("motion", "Motion")}
+          <div className="tl-row" {...rowAttrs("motion", rows)}>
+            <MotionLaneHead />
           </div>
         )}
         {lanes.length > 0 && (
-          <div ref={camHeads} className="tl-row tl-cam-heads lane-sized" {...rowAttrs("cameras", rows?.cameras)}>
-            {lanes.map((l) => (
-              <LaneHead
-                key={l.camera.id}
-                lane={l}
-                projectId={projectId}
-                selected={l.camera.id === selectedCam}
-                chip={edit?.chips?.[l.camera.id] ?? null}
-                compact={rows?.cameras.size === "line"}
-              />
+          <div className="tl-row tl-cam-heads" {...rowAttrs("cameras", rows)}>
+            {group && (
+              <div className="tl-head cams-head">
+                <FoldButton what="all cameras" folded={camsFolded} onToggle={() => sizing.toggleFold(CAMERAS)} />
+                <span className="tl-head-icon" aria-hidden="true">
+                  <Icon name="camera" />
+                </span>
+                <span className="tl-head-name">Cameras</span>
+              </div>
+            )}
+            {!camsFolded && lanes.map((l) => (
+              <div key={l.camera.id} style={laneStyle(l.camera.id)}>
+                <LaneHead lane={l} projectId={projectId} selected={l.camera.id === selectedCam} chip={edit?.chips?.[l.camera.id] ?? null} headW={headW} />
+              </div>
             ))}
-            {grip("cameras", "Cameras")}
           </div>
         )}
         {sizing && (
@@ -384,39 +417,36 @@ function Timeline(props: Props) {
           aria-valuemin={Math.round(extent.start * 1000) / 1000}
           aria-valuemax={Math.round(extent.end * 1000) / 1000}
         >
-          {clipMarks?.map((c) => {
-            const x0 = Math.max(0, timeToX(c.start, view, widthPx));
-            const x1 = Math.min(widthPx, timeToX(c.end, view, widthPx));
-            return x1 - x0 >= 1 ? <span key={c.id} className={c.current ? "clip-mark current" : "clip-mark"} style={{ left: `${x0}px`, width: `${x1 - x0}px` }} aria-hidden="true" /> : null;
-          })}
           <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
           {frames?.lines.map((s) => (
-            <span key={`f${s}`} className="frame-line" style={{ left: `${timeToX(s, view, widthPx)}px` }} aria-hidden="true" />
+            <span key={`f${s}`} className="frame-line" style={{ left: `${timeToX(s, own, widthPx)}px` }} aria-hidden="true" />
           ))}
           {frames?.labels.map((l) => (
-            <span key={`l${l.t}`} className="tick mono" style={{ left: `${timeToX(l.t, view, widthPx)}px` }}>
-              {l.text}
+            <span key={`l${l.t}`} className="tick mono" style={{ left: `${timeToX(l.t, own, widthPx)}px` }}>
+              {tickFits(l.t, l.text) && <span className="tick-time">{l.text}</span>}
             </span>
           ))}
           {ticks.map((s) => (
-            <span key={s} className="tick mono" style={{ left: `${timeToX(s, view, widthPx)}px` }}>
-              {tickLabel(s)}
+            <span key={s} className="tick mono" style={{ left: `${timeToX(s, own, widthPx)}px` }}>
+              {tickFits(s, tickLabel(s)) && <span className="tick-time">{tickLabel(s)}</span>}
             </span>
           ))}
         </div>
-        {songMap && (
-          <div className="tl-row" {...rowAttrs("sections", rows?.sections)}>
+        {/* pinned under the ruler however far the rows are scrolled */}
+        <div className="tl-pins">{onFollow && playing && dragGuide == null && <PlayheadPill playhead={playhead} view={view} onFollow={onFollow} />}</div>
+        {songMap && songRows && (
+          <div className="tl-row" {...rowAttrs("sections", rows)}>
             {songMap.strip}
           </div>
         )}
-        <div className={`tl-master${master === "offline" ? " hatch-offline" : ""}`} data-testid="master-lane" {...rowAttrs("music", rows?.music)}>
+        <div className={`tl-master${master === "offline" ? " hatch-offline" : ""}`} data-testid="master-lane" {...rowAttrs("music", rows)}>
           {master === "ok" && (
             <MasterWave span={peaks.span} view={view} widthPx={widthPx} dim={peaks.error} grid={songMap?.grid ?? null} gridDim={songMap?.gridDim ?? false} />
           )}
           {songMap?.masterOverlay}
           <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
-          {master === "offline" && <span className="lane-note">Master audio is offline. Connect the drive.</span>}
-          {master === "unset" && <span className="lane-note">No master audio yet.</span>}
+          {master === "offline" && <span className="lane-note">The music is offline. Connect its drive.</span>}
+          {master === "unset" && <span className="lane-note">No music yet.</span>}
           {master === "ok" && peaks.error && (
             <span className="lane-note">
               Waveform unavailable.{" "}
@@ -426,22 +456,36 @@ function Timeline(props: Props) {
             </span>
           )}
         </div>
+        {room && (
+          <div className="tl-room" data-testid="room-lane" role="group" aria-label={`Room sound: ${room.name}`} {...rowAttrs("room", rows)}>
+            {room.spans.map((s) => (
+              <MasterWave key={s.start} span={s} view={view} widthPx={widthPx} dim={false} grid={null} gridDim={false} />
+            ))}
+            {room.note && <span className="lane-note">{room.note}</span>}
+          </div>
+        )}
         {edit && (
-          <div className="tl-row" {...rowAttrs("cuts", rows?.cuts)}>
+          <div className="tl-row" {...rowAttrs("cuts", rows)}>
             {edit.lane}
           </div>
         )}
         {edit?.motion && (
-          <div className="tl-row" {...rowAttrs("motion", rows?.motion)}>
+          <div className="tl-row" {...rowAttrs("motion", rows)}>
             {edit.motion}
           </div>
         )}
         {lanes.length > 0 && (
-          <div ref={camTracks} className="tl-row tl-cams" {...rowAttrs("cameras", rows?.cameras)}>
-            {lanes.map((l) => (
-              <Lane key={l.camera.id} lane={l} view={view} widthPx={widthPx} onSeek={onSeek} color={edit?.chips?.[l.camera.id]?.color} />
+          <div className="tl-row tl-cams" {...rowAttrs("cameras", rows)}>
+            {group && (
+              <div className="tl-cams-line">
+                {camsFolded && lanes.map((l) => <CoverageLine key={l.camera.id} lane={l} view={view} widthPx={widthPx} />)}
+              </div>
+            )}
+            {!camsFolded && lanes.map((l) => (
+              <div key={l.camera.id} style={laneStyle(l.camera.id)}>
+                <Lane lane={l} view={view} widthPx={widthPx} folded={!!sizing && isFolded(sizing.sizes, camRow(l.camera.id))} onSeek={onSeek} />
+              </div>
             ))}
-            {songMap?.masterOverlay}
           </div>
         )}
         {overlay}
@@ -450,9 +494,10 @@ function Timeline(props: Props) {
             <span className="tl-drag-guide-time mono">{signedTimecode(dragGuide ?? 0, fps)}</span>
           </div>
         )}
-        <PlayheadLine playhead={playhead} view={view} widthPx={widthPx} />
+        <PlayheadLine playhead={playhead} view={view} widthPx={widthPx} playing={playing} />
       </div>
     </section>
+    </RowToolsContext.Provider>
   );
 }
 

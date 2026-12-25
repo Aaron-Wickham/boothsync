@@ -16,7 +16,7 @@ def _wls(x: np.ndarray, y: np.ndarray, w: np.ndarray) -> tuple[float, float]:
     """Weighted least-squares line y = a + b x. Returns (a, b)."""
     if w.sum() <= 0:
         w = np.ones_like(w)
-    if len(x) == 1 or np.ptp(x) == 0:
+    if len(x) == 1 or np.ptp(x[w > 0]) == 0:  # one place in the recording: no slope to be had
         return float(np.average(y, weights=w)), 0.0
     xm = np.average(x, weights=w)
     ym = np.average(y, weights=w)

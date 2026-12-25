@@ -87,7 +87,7 @@ def test_pins_are_the_real_files():
         "htdemucs.yaml": (21, "239c445d0b14454d541ad8bd9bb271c9e536d267e8a4625208744cbb2e7bb66c"),
         "955717e8.safetensors": (84025440, "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd"),
     }
-    assert real.MESSAGE == "Downloading the stem model (84 MB) once…"
+    assert real.MESSAGE == "Downloading the song splitter (84 MB) once…"
     assert issubclass(real.ModelDownloadFailed, models.ModelUnavailable)
 
 
@@ -148,7 +148,7 @@ def test_offline_fails_with_a_plain_message_and_can_be_tried_again():
     with pytest.raises(SM.ModelDownloadFailed) as ei:
         SM.ensure(opener=server)
     assert len(server.requests) == SM.RETRIES
-    assert "Couldn't download the stem model" in ei.value.detail
+    assert "Couldn't download the song splitter" in ei.value.detail
     assert "couldn't be reached" in ei.value.detail and "try again" in ei.value.detail
     assert SM.locate() is None
     assert SM.ensure(opener=Server())  # back online: Try again works

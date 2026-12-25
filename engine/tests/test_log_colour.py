@@ -1,0 +1,265 @@
+"""Log footage: what cameras write in their files, the makers' curves, and the way back to normal colour."""
+from __future__ import annotations
+
+import struct
+import subprocess
+
+import numpy as np
+import pytest
+
+from boothsync.camera_colour import camera_state, preview_is_normal, profile_of
+from boothsync.colour_match import Sample, Seen, apply, at_strength, match_one, refine, room_lit, to_lab
+from boothsync.export.timeline import Lumetri
+from boothsync.looks import LOOKS, apply_look
+from boothsync.media.camera_notes import camera_notes, gpmf_text
+from boothsync.media.log_curves import LOG_PROFILES, compress_gamut, to_linear_light, to_normal
+from boothsync.media.probe import probe_file
+from boothsync.media.proxy import make_proxy
+from boothsync.project.models import Camera, ColourLook, ColourMatch, Project, Recording
+from conftest import make_video
+
+
+# -- the camera's own notes -------------------------------------------------------------------------
+
+
+def _klv(key: str, text: str) -> bytes:
+    data = text.encode() + b"\0"
+    return struct.pack(">4sBBH", key.encode(), ord("c"), 1, len(data)) + data + b"\0" * (-len(data) % 4)
+
+
+def _box(kind: bytes, body: bytes) -> bytes:
+    return struct.pack(">I4s", 8 + len(body), kind) + body
+
+
+def _gopro_file(tmp_path, colour: str, model: str = "HERO13 Black"):
+    """An ordinary video with GoPro's notes put in its header, as the camera writes them."""
+    p = make_video(tmp_path, "GX010001.MP4", seconds=1.0)
+    inner = _klv("MINF", model) + _klv("PTCL", colour)
+    gpmf = struct.pack(">4sBBH", b"DEVC", 0, 1, len(inner)) + inner
+    raw = p.read_bytes()
+    at = raw.index(b"moov") - 4
+    size = struct.unpack(">I", raw[at:at + 4])[0]
+    moov = raw[at + 8: at + size] + _box(b"udta", _box(b"FIRM", b"H24") + _box(b"GPMF", gpmf))
+    p.write_bytes(raw[:at] + raw[at + size:] + _box(b"moov", moov)) if at + size == len(raw) else \
+        p.write_bytes(raw[:at] + _box(b"free", raw[at + 8: at + size]) + raw[at + size:] + _box(b"moov", moov))
+    return p
+
+
+@pytest.mark.parametrize(("colour", "model", "profile", "name"), [
+    ("LOG", "HERO13 Black", "gp_log", "GP-Log"),
+    ("LOG", "MISSION 1", "gp_log2", "GP-Log2"),
+    ("FLAT", "HERO12 Black", "standard", None),
+    ("NATURAL", "HERO13 Black", "standard", None),
+])
+def test_gopro_says_how_it_filmed(tmp_path, colour, model, profile, name):
+    p = _gopro_file(tmp_path, colour, model)
+    assert camera_notes(p).gopro_colour == colour
+    m = probe_file(p)
+    assert (m.color_profile, m.color_confidence, m.log_profile) == (profile, 1.0, name)
+
+
+def test_sony_xml_and_apple_log_are_read(tmp_path):
+    p = tmp_path / "sony.mp4"
+    xml = b'<Group name="CameraUnitMetadataSet"><Item name="CaptureGammaEquation" value="s-log3-cine"/></Group>'
+    p.write_bytes(_box(b"ftyp", b"XAVC") + _box(b"meta", b"\0\0\0\0" + _box(b"xml ", xml)))
+    assert camera_notes(p).gamma == "s-log3-cine"
+    stsd = _box(b"stsd", b"\0" * 8 + b"apcn" + b"com.apple.log.apple-log\0")
+    trak = _box(b"trak", _box(b"mdia", _box(b"minf", _box(b"stbl", stsd))))
+    q = tmp_path / "iphone.mov"
+    q.write_bytes(_box(b"moov", trak))
+    assert camera_notes(q).gamma == "Apple Log"
+
+
+def test_a_gopros_serial_number_is_read(tmp_path):
+    notes = gpmf_text(_klv("CASN", "C3530000000001") + _klv("MINF", "HERO13 Black"), {b"CASN"})
+    assert notes == {"CASN": "C3530000000001"}
+    assert camera_notes(_gopro_file(tmp_path, "LOG")).serial is None  # a file that doesn't say
+
+
+def test_broken_and_missing_notes_are_no_notes(tmp_path):
+    p = tmp_path / "x.mp4"
+    for raw in (b"", b"\0\0\0\1moov", _box(b"moov", _box(b"udta", _box(b"GPMF", b"PTCLc\1\xff\xff"))), b"\xff" * 100):
+        p.write_bytes(raw)
+        assert camera_notes(p) == camera_notes(tmp_path / "gone.mp4")
+    assert gpmf_text(b"PTCL", {b"PTCL"}) == {}
+
+
+# -- the curves ---------------------------------------------------------------------------------------
+
+# 18 % grey as each maker's document (and the colour-science library's own checks) stores it
+GREY = {"slog3": 420 / 1023, "slog2": 0.3395325, "vlog": 0.4233114, "clog3": 0.3433894, "clog2": 0.3982547,
+        "dlog": 0.3987646, "apple_log": 0.4882725}
+
+
+@pytest.mark.parametrize(("profile", "code"), GREY.items())
+def test_middle_grey_comes_back_as_middle_grey(profile, code):
+    assert to_linear_light(profile, np.array([code]), full_range=True)[0] == pytest.approx(0.18, abs=2e-4)
+    # the same light in a video-range file, as ffmpeg hands it over
+    v = (code * 1023 - 64) / 876 if LOG_PROFILES[profile].codes else code
+    assert to_linear_light(profile, np.array([v]))[0] == pytest.approx(0.18, abs=2e-4)
+
+
+def test_gopro_labs_own_check_values():
+    lin = to_linear_light("gp_log2", np.array([0.0, 0.542, 0.784, 0.892, 1.0])) / 2 ** 1.8
+    assert lin == pytest.approx([0.0, 0.0517, 0.25, 0.5, 1.0], abs=2e-3)
+
+
+@pytest.mark.parametrize("profile", LOG_PROFILES)
+def test_every_curve_rises_and_keeps_greys_grey(profile):
+    x = np.repeat(np.linspace(0, 1, 400)[:, None], 3, axis=1)
+    y = to_normal(profile, x)
+    assert (np.diff(y, axis=0) >= -1e-9).all()
+    assert np.ptp(y, axis=1).max() < 2e-3
+    assert y[0].max() < 0.03 and y[-1].min() > 0.99
+    assert y[int(0.8 * 400)].max() < 0.99  # bright light is rolled off, not clipped
+
+
+def test_gp_log_looks_the_way_gopros_own_file_does():
+    """A few colours measured off GoPro's HERO13 file, within the distance the model is known to have."""
+    x = np.array([[8, 8, 8], [16, 16, 16], [24, 24, 24], [14, 12, 12], [12, 12, 14], [20, 22, 20]]) / 32
+    want = [[0.10, 0.10, 0.10], [0.37, 0.37, 0.37], [0.75, 0.75, 0.75],
+            [0.34, 0.18, 0.20], [0.16, 0.18, 0.33], [0.44, 0.72, 0.42]]
+    assert to_normal("gp_log", x) == pytest.approx(np.array(want), abs=0.05)
+    assert LOG_PROFILES["gp_log"].approximate  # strong club light is eased in, where GoPro's file cuts it off
+
+
+@pytest.mark.parametrize("profile", ["gp_log", "dlog_m"])
+def test_a_wall_in_club_light_keeps_its_texture(profile):
+    """Small differences on a strongly lit wall are still there, and no channel is cut to nothing."""
+    for wall in ([0.42, 0.52, 0.80], [0.80, 0.45, 0.60], [0.40, 0.75, 0.60]):
+        y = to_normal(profile, np.array(wall) + np.linspace(-0.03, 0.03, 7)[:, None])
+        assert y.min() > 1 / 255
+        assert (np.diff(y @ [0.2126, 0.7152, 0.0722]) > 1 / 255).all()
+
+
+@pytest.mark.parametrize("profile", ["gp_log", "dlog_m"])
+def test_log_stays_in_range_and_has_no_jumps_under_club_light(profile):
+    ramp = np.linspace(0, 1, 512)
+    for light in ((0.3, 0.3, 1.0), (1.0, 0.3, 0.3), (0.3, 1.0, 0.3), (1.0, 0.3, 1.0)):
+        y = to_normal(profile, ramp[:, None] * np.array(light))
+        assert np.isfinite(y).all() and y.min() >= 0 and y.max() <= 1
+        assert np.abs(np.diff(y, axis=0)).max() < 0.05
+
+
+def test_dlog_m_looks_the_way_djis_own_file_does():
+    """A few colours measured off DJI's Osmo Pocket 3 file, within the distance the model is known to have."""
+    x = np.array([[8, 8, 8], [16, 16, 16], [24, 24, 24], [18, 14, 12], [10, 14, 18], [12, 18, 12], [8, 10, 22], [22, 10, 10]]) / 32
+    want = [[0.19, 0.19, 0.19], [0.49, 0.49, 0.49], [0.77, 0.77, 0.77], [0.60, 0.41, 0.30],
+            [0.20, 0.43, 0.63], [0.26, 0.58, 0.28], [0.20, 0.22, 0.85], [0.81, 0.18, 0.21]]
+    assert to_normal("dlog_m", x) == pytest.approx(np.array(want), abs=0.035)
+    assert LOG_PROFILES["dlog_m"].approximate  # until a real D-Log M recording has been looked at
+
+
+def test_a_colour_outside_the_picture_is_eased_in_not_cut_off():
+    lin = np.array([[0.5, -0.05, 0.02], [0.5, -0.02, 0.02], [0.5, 0.5, 0.5], [0.4, 0.3, 0.2]])
+    out = compress_gamut(lin)
+    assert (out >= 0).all() and out[0, 1] < out[1, 1]  # still two colours
+    assert np.allclose(out[2:], lin[2:])  # ordinary colours aren't touched
+
+
+# -- previews ---------------------------------------------------------------------------------------------
+
+
+def _log_recording(tmp_path) -> Recording:
+    p = make_video(tmp_path, "a.mp4", seconds=1.0)
+    m = probe_file(p).model_copy(update={"color_profile": "gp_log", "color_confidence": 1.0})
+    return Recording(id="r1", files=[str(p)], media=[m], duration_s=1.0)
+
+
+def test_a_preview_from_before_its_colour_was_known_is_told_apart(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+    rec = _log_recording(tmp_path)
+    rec.color_override = "standard"
+    rec.proxy_path = str(make_proxy(rec, tmp_path, lambda _f, _m: None))
+    assert preview_is_normal(rec)
+    rec.color_override = None
+    assert profile_of(rec) == "gp_log" and not preview_is_normal(rec)
+    assert camera_state(Camera(id="c", label="A", recordings=[rec]))["stale"] is True
+    make_proxy(rec, tmp_path, lambda _f, _m: None)
+    assert preview_is_normal(rec)
+
+
+# -- match and looks -----------------------------------------------------------------------------------------
+
+
+def _scene(seed: int, n: int = 6000) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    return np.clip(rng.beta(1.6, 3.0, (n, 1)) * (0.55 + 0.9 * rng.random((n, 3))), 0, 1)
+
+
+def test_club_light_moves_brightness_and_only_half_the_white_balance():
+    ref = Seen([], [], {float(t): _scene(t) for t in range(4)})
+    off = Lumetri(temperature=-12.0, tint=10.0, exposure=-0.4)
+    cam = Seen([], [], {t: apply(px, off) for t, px in ref.pixels.items()})
+    got = refine(ref, cam, Lumetri(temperature=12.0, tint=-10.0, exposure=0.2))
+    assert got is not None and (got.temperature, got.tint) == (6.0, -5.0) and got.exposure > 0.25
+
+    def gap(px):
+        return np.linalg.norm(to_lab(px).mean(axis=0) - to_lab(ref.pixels[0.0]).mean(axis=0))
+
+    assert gap(apply(cam.pixels[0.0], got)) < gap(cam.pixels[0.0])
+    alone = refine(ref, cam, None)  # nothing neutral to read: brightness and contrast only
+    assert alone is not None and alone.temperature == alone.tint == 0 and alone.exposure > 0.05
+    assert refine(ref, Seen([], [], {}), None) is None
+    bright = apply(np.linspace(0.8, 0.99, 20)[:, None].repeat(3, 1), Lumetri(exposure=1.0))
+    assert (np.diff(bright, axis=0) > 0).all() and bright.max() < 1.0  # rolled off, still told apart
+
+
+def test_a_white_wall_in_room_light_decides_whatever_the_club_light_says():
+    """Averages of two cameras that look at different lights must not tint the walls (they turned #014's green)."""
+    rng = np.random.default_rng(3)
+    wall = np.clip(0.75 + rng.normal(0, 0.03, (90, 160, 1)) + rng.normal(0, 0.01, (90, 160, 3)), 0, 1)
+    off = Lumetri(temperature=-15.0, tint=8.0, exposure=0.2)
+    lit = [room_lit(wall), room_lit(apply(wall, off))]
+    assert lit[0] is not None and lit[1] is not None
+    green, red = _scene(1) * [0.2, 1.0, 0.3], _scene(2) * [1.0, 0.2, 0.3]  # what each camera sees in the club
+    assert room_lit(green) is None
+    ref = Seen([], [Sample(t, *lit[0]) for t in range(3)], {float(t): green for t in range(9, 15)})
+    cam = Seen([], [Sample(t, *lit[1]) for t in range(3)], {float(t): red for t in range(9, 15)})
+    got = match_one(ref, cam)
+    assert got is not None
+    fixed = to_lab(apply(apply(wall, off), got).reshape(-1, 3)).mean(axis=0) - to_lab(wall.reshape(-1, 3)).mean(axis=0)
+    assert np.abs(fixed).max() < 1.5
+
+
+def test_match_strength_scales_the_move():
+    lum = Lumetri(temperature=10.0, tint=-4.0, exposure=0.5, contrast=0.1)
+    assert at_strength(lum, 100) == lum
+    assert at_strength(lum, 50) == Lumetri(temperature=5.0, tint=-2.0, exposure=0.25, contrast=0.05)
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_looks_leave_black_and_white_alone_and_fade_with_strength(name):
+    ends = np.array([[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]])
+    assert np.allclose(apply_look(ends, ColourLook(name=name)), ends, atol=1e-6)
+    px = _scene(9)
+    full, half, none = (apply_look(px, ColourLook(name=name, strength=s)) for s in (100, 50, 0))
+    assert np.allclose(none, px)
+    if name == "natural":
+        assert np.allclose(full, px)
+    else:
+        assert 0 < np.abs(half - px).mean() < np.abs(full - px).mean()
+        ramp = apply_look(np.linspace(0, 1, 200)[:, None].repeat(3, 1), ColourLook(name=name))
+        assert (np.diff(ramp, axis=0) > 0).all()
+
+
+def test_projects_from_before_read_and_save_the_same():
+    from datetime import datetime
+
+    p = Project.model_validate({"id": "p", "name": "A", "created_at": datetime(2026, 1, 1).isoformat()})
+    out = p.model_dump(mode="json")
+    assert "colour_look" not in out and "strength" not in out["colour_match"]
+    assert ColourMatch.model_validate({"on": True}).strength == 100
+
+
+def test_the_saved_table_is_the_maths(tmp_path, monkeypatch):
+    """A log colour through ffmpeg's own reading of the .cube is what the formula says."""
+    from boothsync.media.color import lut_for
+
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path))
+    px = np.array([[0.35, 0.3, 0.42], [0.6, 0.55, 0.5], [0.2, 0.25, 0.2], [0.7, 0.4, 0.35]])
+    raw = (px * 65535).round().astype("<u2")
+    got = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", "4x1", "-i", "-", "-vf",
+                          f"lut3d=file={lut_for('gp_log')}", "-pix_fmt", "rgb48le", "-f", "rawvideo", "-"],
+                         input=raw.tobytes(), capture_output=True, check=True).stdout
+    assert np.frombuffer(got, "<u2").reshape(4, 3) / 65535 == pytest.approx(to_normal("gp_log", px), abs=0.004)

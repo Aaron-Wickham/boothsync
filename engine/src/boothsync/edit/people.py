@@ -7,33 +7,46 @@ recording time). Boxes are fractions of the picture: `x` is the box centre acros
 edge), `y` down (0 = top), `w` / `h` its width and height. In the same pass Vision's face-rectangles
 and body-pose requests find heads: each box takes the centre of the face inside it (`fx`, `fy`),
 else of its body pose's head points (nose, eyes, ears; the neck at worst), so the vertical window
-can follow the face rather than the torso. Boxes saved before carry None for those. Vision is
-imported lazily, inside `detect`, so the module imports anywhere and tests replace `detect` without it.
+can follow the face rather than the torso. Boxes saved before carry None for those. The body poses are
+kept too (`poses`): they often find someone bent over or turned away whom the rectangles miss, and their
+head and shoulders tell whose head is whose. Vision is imported lazily, inside `detect`, so the module
+imports anywhere and tests replace `detect` without it.
 """
 from __future__ import annotations
 
 import logging
+import math
 import os
 import subprocess
 import tempfile
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel, ValidationError, model_serializer
+from pydantic import BaseModel, PrivateAttr, ValidationError, model_serializer
 
+from boothsync import aside
+from boothsync.edit.dj_track import Pin, Seen, dj_track
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
 
 log = logging.getLogger(__name__)
 
 RATE = 4.0  # frames (= samples) per second of recording time
 POSE_CONF = 0.3  # a body-pose head point at least this sure counts
+BODY_CONF = 0.1  # ... and one at least this sure for `poses`, where who it can be is checked against the samples around it
+NECK_CONF = 0.3  # without both shoulders, the neck has to be this sure to tell how big someone is
+NECK_MAX = 0.15  # picture widths from head to neck: more is a pose gone wrong
+LAG_S = 0.11  # sample i is taken this long after i / RATE: ffmpeg's fps filter hands over the newest frame (measured)
 W = 640  # decode width in px; the height keeps the proxy's aspect
 
+ASIDE_FROM = 1200  # samples (5 minutes): following the DJ through more than this is done beside the engine (aside.run)
+
 ProgressFn = Callable[[float, str], None]
+
+_track_lock = threading.Lock()  # one track worked out at a time: who asks for the same one waits for it
 
 
 class Box(BaseModel):
@@ -49,6 +62,39 @@ class Box(BaseModel):
     def _no_unfound(self, handler):
         """y / fx / fy left out when not found: the boxes read as they did before they existed."""
         return {k: v for k, v in handler(self).items() if not (k in ("y", "fx", "fy") and v is None)}
+
+
+class Found(list):
+    """The boxes of one frame, with the people its body poses found (`poses`)."""
+
+    poses: list[Box]
+
+
+def pose_box(head: list[tuple[float, float, float]], neck: tuple[float, float, float] | None,
+             shoulders: list[tuple[float, float, float]], aspect: float) -> Box | None:
+    """The upper-body box of a body pose, from its (across, down, sure) points: around the head (nose, eyes, ears),
+    as big as the shoulders are wide or, side on, as the neck is long. `aspect`: the picture's width / height.
+    None when the points don't tell where the head is or how big they are."""
+    head = [p for p in head if p[2] >= BODY_CONF]
+    if not head:
+        return None
+    sure = sum(p[2] for p in head)
+    x, y = (sum(p[k] * p[2] for p in head) / sure for k in (0, 1))
+    size = 0.0
+    if len(shoulders) == 2 and min(p[2] for p in shoulders) >= BODY_CONF:
+        (ax, ay, _), (bx, by, _) = shoulders
+        size = math.hypot(ax - bx, (ay - by) / aspect)
+    if neck is not None and neck[2] >= (BODY_CONF if size else NECK_CONF):
+        long = math.hypot(neck[0] - x, (neck[1] - y) / aspect)
+        if long <= NECK_MAX:
+            size = max(size, 1.7 * long)
+    if size <= 0:
+        return None
+    w, h = 1.4 * size, 2.4 * size * aspect  # as the rectangles are around people standing upright
+    low = min(1.0, y + 0.78 * h)
+    h = max(low - (y - 0.22 * h), 0.0)
+    return Box(x=round(x, 4), w=round(w, 4), h=round(h, 4), conf=round(min(1.0, max(p[2] for p in head)), 3),
+               y=round(low - h / 2, 4), fx=round(x, 4), fy=round(y, 4))
 
 
 def attach_heads(boxes: list[Box], heads: list[tuple[float, float]]) -> list[Box]:
@@ -76,6 +122,42 @@ class PeopleAnalysis(BaseModel):
     proxy_mtime_ns: int
     rate: float = RATE
     samples: list[list[Box]]
+    poses: list[list[Box]] | None = None  # the people each sample's body poses found (None: found before they were kept)
+    _tracks: dict = PrivateAttr(default_factory=dict)
+    _file: tuple[Path, Path] | None = PrivateAttr(default=None)  # (the check's file, its proxy) it was read from
+    _memo: dict = PrivateAttr(default_factory=dict)  # what others work out from the samples once (footage._dj_there)
+
+    def __eq__(self, other: object) -> bool:
+        """The same check, whatever has been worked out from it since."""
+        return isinstance(other, PeopleAnalysis) and self.model_dump() == other.model_dump()
+
+    def track(self, role: str = "", pins: Sequence[Pin] = ()) -> list[Seen | None]:
+        """The DJ in each sample (`dj_track`), worked out once per role and pins. A long recording's takes a
+        good part of a second of solid work: that is done beside the engine, which keeps answering."""
+        key = (role, tuple(pins))
+        hit = self._tracks.get(key)
+        if hit is not None:
+            return hit
+        with _track_lock:
+            hit = self._tracks.get(key)
+            if hit is not None:
+                return hit
+            got = None
+            if self._file is not None and len(self.samples) >= ASIDE_FROM:
+                got = aside.run(_track_of, *self._file, self.rec_id, len(self.samples), role, key[1])
+            if got is None:
+                got = dj_track(self.samples, self.rate, role, pins, LAG_S, self.poses)
+            if len(self._tracks) >= 4:  # pins being placed one after the other
+                self._tracks.clear()
+            self._tracks[key] = got
+            return got
+
+
+def _track_of(path: Path, proxy: Path, rec_id: str, n: int, role: str, pins: Sequence[Pin]) -> list[Seen | None] | None:
+    """`track` from the check's own file (run in the helper process). None when the file is no longer the
+    check that was asked about."""
+    pa = _read_people(path, proxy, rec_id)
+    return dj_track(pa.samples, pa.rate, role, pins, LAG_S, pa.poses) if pa is not None and len(pa.samples) == n else None
 
 
 def people_path(project_dir: Path, rec_id: str) -> Path:
@@ -102,9 +184,17 @@ def save_people(project_dir: Path, pa: PeopleAnalysis) -> Path:
 def load_people(project_dir: Path, rec_id: str, proxy: Path) -> PeopleAnalysis | None:
     """The stored boxes, or None when missing, unreadable, of another recording, or not of this
     proxy file (the proxy was replaced: its mtime differs)."""
+    path = people_path(project_dir, rec_id)
+    pa = _read_people(path, Path(proxy), rec_id)
+    if pa is not None:
+        pa._file = (path, Path(proxy))
+    return pa
+
+
+def _read_people(path: Path, proxy: Path, rec_id: str) -> PeopleAnalysis | None:
     try:
-        pa = PeopleAnalysis.model_validate_json(people_path(project_dir, rec_id).read_text(encoding="utf-8"))
-        mtime = Path(proxy).stat().st_mtime_ns
+        pa = PeopleAnalysis.model_validate_json(path.read_text(encoding="utf-8"))
+        mtime = proxy.stat().st_mtime_ns
     except (OSError, ValueError, ValidationError):
         return None
     if pa.rec_id != rec_id or pa.proxy_mtime_ns != mtime:
@@ -114,10 +204,27 @@ def load_people(project_dir: Path, rec_id: str, proxy: Path) -> PeopleAnalysis |
 
 # -- Vision -----------------------------------------------------------------------------------
 _colour_space = None
+_JOINTS = ("Nose", "LeftEye", "RightEye", "LeftEar", "RightEar", "Neck", "LeftShoulder", "RightShoulder")
+
+
+_warm = False
+_warm_lock = threading.Lock()
 
 
 def detect(frame_rgba: np.ndarray) -> list[Box]:
-    """Upper-body boxes in one H x W x 4 uint8 frame, via Apple Vision (macOS only)."""
+    """Upper-body boxes in one H x W x 4 uint8 frame, via Apple Vision (macOS only). The first call
+    runs alone: PyObjC looks each Quartz and Vision name up on first use, and two job threads doing
+    that at once could fail with a KeyError for a name that is there."""
+    global _warm
+    if _warm:
+        return _detect(frame_rgba)
+    with _warm_lock:
+        out = _detect(frame_rgba)
+        _warm = True
+    return out
+
+
+def _detect(frame_rgba: np.ndarray) -> list[Box]:
     global _colour_space
     import objc
     import Quartz
@@ -150,27 +257,32 @@ def detect(frame_rgba: np.ndarray) -> list[Box]:
         for f in faces.results() or []:
             bb = f.boundingBox()
             heads.append((bb.origin.x + bb.size.width / 2, 1.0 - (bb.origin.y + bb.size.height / 2)))
-        names = [getattr(Vision, n, None) for n in (
-            "VNHumanBodyPoseObservationJointNameNose", "VNHumanBodyPoseObservationJointNameLeftEye",
-            "VNHumanBodyPoseObservationJointNameRightEye", "VNHumanBodyPoseObservationJointNameLeftEar",
-            "VNHumanBodyPoseObservationJointNameRightEar", "VNHumanBodyPoseObservationJointNameNeck")]
+        names = [getattr(Vision, "VNHumanBodyPoseObservationJointName" + n, None) for n in _JOINTS]
         poses = []
+        bodies = []
         for p in pose.results() or []:
-            pts = []
-            for n in (n for n in names if n is not None):
+            points: dict[str, tuple[float, float, float]] = {}
+            for joint, n in zip(_JOINTS, names):
+                if n is None:
+                    continue
                 try:
                     got = p.recognizedPointForJointName_error_(n, None)
                 except Exception:  # noqa: BLE001 - a pose point Vision cannot give is a head not found, never a failed job
                     continue
                 pt = got[0] if isinstance(got, tuple) else got
-                if pt is not None and float(pt.confidence()) >= POSE_CONF:
+                if pt is not None and float(pt.confidence()) >= BODY_CONF:
                     loc = pt.location()
-                    pts.append((float(loc.x), 1.0 - float(loc.y)))
-                    if len(pts) >= 3:
-                        break
+                    points[joint] = (float(loc.x), 1.0 - float(loc.y), float(pt.confidence()))
+            pts = [points[j] for j in _JOINTS[:6] if j in points and points[j][2] >= POSE_CONF][:3]
             if pts:
-                poses.append((sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts)))
-        return attach_heads(attach_heads(out, heads), poses)
+                poses.append((sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts)))
+            body = pose_box([points[j] for j in _JOINTS[:5] if j in points], points.get("Neck"),
+                            [points[j] for j in _JOINTS[6:] if j in points], w / h)
+            if body is not None:
+                bodies.append(body)
+        found = Found(attach_heads(attach_heads(out, heads), poses))
+        found.poses = bodies
+        return found
 
 
 # -- decode -----------------------------------------------------------------------------------
@@ -206,6 +318,7 @@ def analyze_people(proxy: Path, rec_id: str, on_progress: ProgressFn) -> PeopleA
     t.start()
     size = W * h * 4
     samples: list[list[Box]] = []
+    poses: list[list[Box]] = []
     try:
         on_progress(0.0, "Finding people")
         assert proc.stdout is not None
@@ -213,7 +326,9 @@ def analyze_people(proxy: Path, rec_id: str, on_progress: ProgressFn) -> PeopleA
             buf = proc.stdout.read(size)
             if len(buf) < size:
                 break
-            samples.append(detect(np.frombuffer(buf, np.uint8).reshape(h, W, 4)))
+            found = detect(np.frombuffer(buf, np.uint8).reshape(h, W, 4))
+            samples.append(list(found))
+            poses.append(getattr(found, "poses", []))
             if len(samples) % 20 == 0 and duration > 0:
                 on_progress(min(0.99, len(samples) / RATE / duration), "Finding people")
         proc.wait()
@@ -228,4 +343,4 @@ def analyze_people(proxy: Path, rec_id: str, on_progress: ProgressFn) -> PeopleA
     if not samples:
         raise FFmpegError("no video frames decoded")
     on_progress(1.0, "People found")
-    return PeopleAnalysis(rec_id=rec_id, proxy_mtime_ns=mtime, samples=samples)
+    return PeopleAnalysis(rec_id=rec_id, proxy_mtime_ns=mtime, samples=samples, poses=poses)

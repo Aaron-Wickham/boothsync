@@ -80,6 +80,9 @@ describe("Timeline: the playhead renders only what reads it (audit U1)", () => {
     );
     await screen.findByTestId("playhead");
     await act(async () => {}); // settle the loads
+    // one step off where it opened (the music's start, a song's edge: crossing that may render the screen)
+    fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight", shiftKey: true });
+    await act(async () => {});
     const before = renders.n;
     expect(before).toBeGreaterThan(0); // the counter sees the screen's renders
     const line = screen.getByTestId("playhead");

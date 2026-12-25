@@ -21,5 +21,16 @@ describe("IconButton", () => {
     render(<IconButton label="Close">x</IconButton>);
     const b = screen.getByRole("button", { name: "Close" });
     expect(b).toHaveClass("btn", "ghost", "icon-btn");
+    expect(b).toHaveAttribute("title", "Close");
   });
+});
+
+it("turned off while it works, then on again: the keyboard's focus comes back to it", () => {
+  const { rerender } = render(<Button>Add</Button>);
+  const b = screen.getByRole("button");
+  b.focus();
+  rerender(<Button busy>Add</Button>);
+  b.blur(); // what a browser does to a focused button that is disabled
+  rerender(<Button>Add</Button>);
+  expect(b).toHaveFocus();
 });

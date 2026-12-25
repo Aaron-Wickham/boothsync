@@ -82,6 +82,14 @@ def test_fcpxml_of_the_full_set_and_of_clips(client, rig3, clock):
     text = Path(body["path"]).read_text("utf-8")
     root = ET.fromstring(text.split("<!DOCTYPE fcpxml>")[1])
     assert root.get("version") == "1.10" and root.find("library/event/project/sequence/spine/gap") is not None
+    # kept, as a Premiere export and an MP4 are: the step reads as done until something changes
+    v = client.get(url(pid)).json()
+    assert v["editor_done"] and v["last_editor"]["path"] == body["path"] and not v["done"]
+    assert "last_editor" not in v["settings"]
+    assert "export" in client.get(f"/api/projects/{pid}/steps").json()["done"]
+    client.patch(url(pid, "/settings"), json={"lead_s": 5})
+    assert not client.get(url(pid)).json()["editor_done"]
+    client.patch(url(pid, "/settings"), json={"lead_s": 15})
     assert client.post(url(pid, "/fcpxml"), json={"ids": "nope"}).status_code == 400
     assert client.post(url(pid, "/fcpxml"), json={"ids": []}).json()["error"] == "nothing_to_export"
 
@@ -145,7 +153,7 @@ def test_a_clip_renders_to_an_mp4_beside_the_xmls(client, live, clock, monkeypat
     assert client.post(url(pid, "/render"), json={"clip_id": "nope"}).status_code == 404
     assert client.post(url(pid, "/render"), json={"what": 1}).status_code == 400
     job = client.post(url(pid, "/render"), json={"clip_id": cid}).json()
-    assert job["kind"] == "render"
+    assert job["kind"] == "render" and job["label"]  # the clip's name, for the Jobs list
     done = _wait(client, pid, job["id"], 120)
     assert done["status"] == "done", done
     res = client.get(url(pid, f"/render/{job['id']}")).json()
@@ -156,6 +164,48 @@ def test_a_clip_renders_to_an_mp4_beside_the_xmls(client, live, clock, monkeypat
                             str(out)], capture_output=True, text=True).stdout.split()
     assert "video,1080,1920" in probe and "audio" in probe
     assert not list(out.parent.glob("boothsync-render-*"))
+
+    # the clip reads as saved, to that video, until something in it changes
+    def saved():
+        return next(x for x in client.get(f"/api/projects/{pid}/clips").json()["clips"] if x["id"] == cid)
+
+    assert saved()["export_state"] == "current" and saved()["last_export"]["path"] == str(out)
+    client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "set_fade_out", "id": cid, "seconds": 0}]})
+    assert saved()["export_state"] == "changed"
+
+
+def test_a_saved_full_set_video_finishes_the_export_step_until_something_in_it_changes(client, live, clock, monkeypatch):
+    from types import SimpleNamespace
+
+    from boothsync.api import export_features as features
+
+    pid, _cam, _wav = live
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 0.0)
+
+    def fake(seq, dest, *a, **k):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"mp4")
+        return SimpleNamespace(path=dest, seconds=1.0, encoder="fake", frames=10, notes=[])
+
+    monkeypatch.setattr(features, "render_mp4", fake)
+    gen(client, pid)
+    view = lambda: client.get(url(pid)).json()  # noqa: E731
+    steps = lambda: client.get(f"/api/projects/{pid}/steps").json()["done"]  # noqa: E731
+    assert view()["last_video"] is None and not view()["video_done"] and "export" not in steps()
+    job = client.post(url(pid, "/render"), json={"full_set": True}).json()
+    assert _wait(client, pid, job["id"], 60)["status"] == "done"
+    v = view()
+    assert v["video_done"] and v["last_video"]["path"].endswith(".mp4") and "export" in steps()
+    assert v["last_export"] is None and not v["done"]  # no file for an editor was written
+    assert "last_video" not in v["settings"]
+    # what only the MP4 follows counts too; back as it was, the video is still the one
+    client.patch(url(pid, "/settings"), json={"render_quality": "best"})
+    assert not view()["video_done"] and "export" not in steps()
+    client.patch(url(pid, "/settings"), json={"render_quality": "standard"})
+    assert view()["video_done"]
+    client.patch(url(pid, "/settings"), json={"lead_s": 5})
+    assert not view()["video_done"]
+    assert client.patch(url(pid, "/settings"), json={"last_video": None}).status_code == 400
 
 
 def test_a_finished_render_plays_from_the_exports_folder_and_nothing_else_does(client, tmp_path):

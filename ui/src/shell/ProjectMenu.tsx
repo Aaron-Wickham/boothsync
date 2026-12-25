@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import type { Project, ProjectSummary } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
-import { ago, clock, RemoveProjectDialog } from "../screens/ProjectsHome";
+import { ago, lengthWords, RemoveProjectDialog } from "../screens/ProjectsHome";
 import { useLayer } from "../ui/layers";
 import { Popover } from "../ui/Popover";
 
@@ -13,6 +13,9 @@ import { Popover } from "../ui/Popover";
 const RECENT = 3;
 
 type List = { state: "idle" | "loading" | "error" } | { state: "ready"; projects: ProjectSummary[] };
+
+/** its own folder can't be read; footage on an unplugged drive still opens */
+const gone = (p: ProjectSummary) => p.offline && !p.sync_summary;
 
 const thumb = (p: ProjectSummary) => (p.home?.thumb_key ? `/api/projects/${p.id}/thumb?k=${p.home.thumb_key}` : null);
 const touched = (p: ProjectSummary) => p.home?.modified_at ?? p.created_at;
@@ -82,7 +85,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
     .sort((a, b) => touched(b).localeCompare(touched(a)))
     .slice(0, RECENT);
   const fact = me?.home
-    ? [me.home.songs ? `${me.home.songs} ${me.home.songs === 1 ? "song" : "songs"}` : null, me.home.duration_s ? clock(me.home.duration_s) : null].filter(Boolean).join(" · ")
+    ? [me.home.songs ? `${me.home.songs} ${me.home.songs === 1 ? "song" : "songs"}` : null, me.home.duration_s ? lengthWords(me.home.duration_s) : null].filter(Boolean).join(" · ")
     : null;
 
   async function save() {
@@ -122,9 +125,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
         onClick={toggle}
       >
         <span className="project-name">{shownName}</span>
-        <span className="caret" aria-hidden="true">
-          ▾
-        </span>
+        <Icon name="chevronDown" className="caret" />
       </button>
       <Popover id={cardId} anchorRef={anchor} open={open} onClose={close} label="Project">
         <div className="project-card">
@@ -196,10 +197,10 @@ export default function ProjectMenu({ project }: { project: Project }) {
               <ul className="plain" aria-labelledby={`${cardId}-recent`}>
                 {others.map((p) => (
                   <li key={p.id}>
-                    <button type="button" className="pm-row" disabled={p.offline} title={p.offline ? "Its drive isn't connected." : undefined} onClick={() => go(`/p/${p.id}/import`)}>
+                    <button type="button" className="pm-row" disabled={gone(p)} title={gone(p) ? "Its drive isn't connected." : undefined} onClick={() => go(`/p/${p.id}/import`)}>
                       <Pic p={p} small />
                       <span className="pm-row-name">{p.name}</span>
-                      <span className="muted pm-row-when">{p.offline ? "offline" : ago(touched(p))}</span>
+                      <span className="muted pm-row-when">{gone(p) ? "offline" : ago(touched(p))}</span>
                     </button>
                   </li>
                 ))}

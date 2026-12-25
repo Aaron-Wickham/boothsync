@@ -1,43 +1,64 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api/client";
-import type { ColorProfile, Job, Project, Recording } from "../api/types";
+import type { Camera, ColorProfile, Job, MediaInfo, MoveTo, Project, Recording } from "../api/types";
 import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
-import { latestJob } from "../lib/jobs";
-import { baseName, recordingWarnings, specLine, specShort, type WarningEnv } from "../lib/mediaWarnings";
+import { latestJob, runAgain } from "../lib/jobs";
+import { baseName, colourText, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
 import { audioWarningLine } from "../lib/exportExtras";
-import { importStatusLabel, statusClass } from "../lib/status";
-import RecSuffix from "./RecSuffix";
+import { useSettingSteps } from "../lib/settingSteps";
+import { statusLabel } from "../lib/status";
+import ErrorDetails from "./ErrorDetails";
 import JobProgress from "./JobProgress";
 import ConfirmDialog from "./ConfirmDialog";
-import { MenuButton, type MenuItem } from "../ui/Menu";
-import { Segmented } from "../ui/Segmented";
+import { Button } from "../ui/Button";
+import { Row } from "../ui/Row";
+import { Icon } from "../ui/Icon";
+import { StatusDot } from "../ui/StatusDot";
 
 interface Props {
   rec: Recording;
   project: Project;
   jobs: Job[];
   jobEta: Record<string, number>;
-  env?: WarningEnv;
   readOnly: boolean;
-  checkingLut: boolean;
   onChanged: () => Promise<unknown>;
   upsertJob: (job: Job) => void;
-  onCheckLut: () => void;
+  /** The camera's Details are open: every fact. Closed, only what needs the DJ shows. */
+  open: boolean;
   /** The recording is gone: put focus somewhere that still exists (its camera's actions button). */
   onRemoved?: () => void;
 }
 
 const PREFIX = { error: "Error: ", warn: "Warning: ", info: "Note: " } as const;
-const GLYPH = { error: "✕", warn: "▲", info: "ⓘ" } as const;
-const COLOR_CHOICES: Array<{ label: string; profile: ColorProfile | null }> = [
-  { label: "GP-Log", profile: "gp_log" },
-  { label: "Normal colour", profile: "standard" },
-  { label: "Let BoothSync decide", profile: null },
-];
+const DOT = { error: "failed", warn: "review", info: "offline" } as const;
 
-export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly, checkingLut, onChanged, upsertJob, onCheckLut, onRemoved }: Props) {
+/** A sound file's own facts: what the recorder wrote. */
+function SoundFacts({ m, rec }: { m: MediaInfo; rec: Recording }) {
+  const rate = m.audio_sample_rate;
+  const gain = Math.round(rec.audio_gain_db ?? 0);
+  return (
+    <>
+      <Row aligned label="Channels">
+        <span className="t-label">{soundText(m)}</span>
+      </Row>
+      <Row aligned label="Sample rate">
+        <span className="t-label">{rate ? `${Number((rate / 1000).toFixed(1))} kHz` : "Not known"}</span>
+      </Row>
+      <Row aligned label="Bit depth">
+        <span className="t-label">{m.bit_depth ? `${m.bit_depth}-bit${m.audio_float ? " float" : ""}` : "Not known"}</span>
+      </Row>
+      {gain !== 0 && (
+        <Row aligned label="Level">
+          <span className="t-label">{`Turned ${gain > 0 ? "up" : "down"} ${Math.abs(gain)} dB`}</span>
+        </Row>
+      )}
+    </>
+  );
+}
+
+export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onChanged, upsertJob, open, onRemoved }: Props) {
   const [colorBusy, setColorBusy] = useState(false);
   const [colorError, setColorError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -48,11 +69,45 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
   const [requeuedAfter, setRequeuedAfter] = useState<{ jobId: string | null } | null>(null);
   const name = baseName(rec.files[0] ?? rec.id);
   const camera = project.cameras.find((c) => c.recordings.some((r) => r.id === rec.id));
+  const room = camera ? null : (project.room_sounds?.find((x) => x.recordings.some((r) => r.id === rec.id)) ?? null);
+  const owner = camera ?? room;
   const label = camera ? recordingLabel(rec, camera, project) : { name: name.replace(/\.[^.]+$/, ""), suffix: null };
   const stem = stemText(label);
   /** The file name as the row shows it, without its extension: "GX010044". */
   const shortName = name.replace(/\.[^.]+$/, "");
-  const warnings = recordingWarnings(rec, project, env);
+  const warnings = recordingWarnings(rec, project).filter((w) => open || isUrgent(w));
+
+  const steps = useSettingSteps();
+  const [moving, setMoving] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const live = useRef(project);
+  live.current = project;
+  /** To another camera, or (null) one of its own. Its undo puts it, and a camera left empty by it, back as they were. */
+  async function move(to: Camera | null) {
+    setMoving(true);
+    setMoveError(null);
+    const send = async (where: MoveTo) => {
+      const at = await api.moveRecording(project.id, rec.id, where);
+      await onChanged().catch(() => undefined); // moved: the next refetch catches up
+      return at;
+    };
+    try {
+      await steps.change(to ? `Move ${shortName} to ${to.label}` : `Make ${shortName} its own camera`, async () => {
+        const cameras = live.current.cameras; // now: an undo pressed just before has landed
+        const from = cameras.findIndex((c) => c.recordings.some((r) => r.id === rec.id));
+        if (from < 0) return null;
+        const back: MoveTo = { camera: { ...cameras[from], recordings: [] }, camera_at: from, at: cameras[from].recordings.findIndex((r) => r.id === rec.id) };
+        const made = await send(to ? { camera_id: to.id } : {});
+        const again: MoveTo = to ? { camera_id: to.id } : { camera: { ...made, recordings: [] }, camera_at: from + 1 };
+        return { undo: () => send(back).then(() => true), redo: () => send(again).then(() => true) };
+      });
+      onRemoved?.();
+    } catch (e) {
+      setMoveError(describeError(e, "Couldn't move it. Try again."));
+    } finally {
+      setMoving(false);
+    }
+  }
 
   async function setColor(profile: ColorProfile | null) {
     setColorBusy(true);
@@ -71,7 +126,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
   async function retry(...failedJobs: Job[]) {
     setRetryError(null);
     try {
-      for (const job of failedJobs) upsertJob(await api.retryJob(job.id));
+      for (const job of failedJobs) (await runAgain(job)).forEach(upsertJob);
     } catch (e) {
       setRetryError(describeError(e, "Couldn't start it again. Try again."));
     }
@@ -98,138 +153,150 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
     onRemoved?.();
   }
 
-  /** A failed job's cell: what failed and Try again. Why it failed is a full-width line under the row. */
-  const failure = (job: Job, badge: string, note?: string) => (
-    <>
-      <span className="badge failed">{badge}</span>
-      <button
-        type="button"
-        className="btn ghost"
-        disabled={readOnly}
-        aria-label={`Try again: ${job.kind === "sync" ? "sync" : "proxy"} for ${stem}`}
-        onClick={() => void retry(job)}
-      >
-        Try again
-      </button>
-      {note && <span className="muted clamp">{note}</span>}
-    </>
-  );
-
   const pj = latestJob(jobs, "proxy", rec.id);
   const sj = latestJob(jobs, "sync", rec.id);
   const failedJobs = [pj, sj].filter((j): j is Job => j?.status === "failed");
   const rebuilding = requeuedAfter !== null && (pj?.id ?? null) === requeuedAfter.jobId;
-  let proxy;
+  // the preview's own row, only while there is something to say about it
+  let preview;
   if (pj?.status === "running") {
     const eta = jobEta[pj.id];
-    proxy = (
+    preview = (
       <>
-        <div className="grow">
-          <JobProgress job={{ ...pj, message: "" }} label={`Proxy for ${stem}`} />
-        </div>
-        <span className="mono">
-          {Math.round(pj.progress * 100)}%{eta != null ? ` · ~${eta} min` : ""}
+        <span className="grow">
+          <JobProgress job={{ ...pj, message: "" }} label={`Preview for ${stem}`} />
         </span>
+        <span className="t-data">{`${Math.round(pj.progress * 100)}%${eta != null ? `, about ${eta} min left` : ""}`}</span>
       </>
     );
-  } else if (pj?.status === "queued" || rebuilding) proxy = <span className="muted">Proxy queued</span>;
-  else if (pj?.status === "failed") proxy = failure(pj, "Proxy failed", rec.proxy_path ? "Showing the previous proxy" : undefined);
-  else if (rec.proxy_path) proxy = <span className="muted">Proxy ready</span>;
-  else proxy = <span className="muted">No proxy yet</span>;
+  } else if (room && pj?.status === "failed") preview = null; // its own line says so
+  else if (pj?.status === "queued" || rebuilding) preview = "Waiting its turn";
+  else if (pj?.status === "failed") preview = rec.proxy_path ? "Showing the previous one" : "Failed";
+  else if (!rec.proxy_path) preview = "Not made yet";
 
   const res = project.sync[rec.id];
-  let syncCell;
-  // while the proxy is made, the bar is the one status: no "Not synced" badge beside it
-  const proxyPending = !rec.proxy_path && (pj?.status === "running" || pj?.status === "queued" || rebuilding);
-  if (!project.master_audio) syncCell = <span className="muted">Waits for master audio</span>;
-  else if (proxyPending && (project.sync[rec.id]?.status ?? "pending") === "pending" && sj?.status !== "running" && sj?.status !== "failed") syncCell = null;
-  else {
-    const shown = res?.status ?? "pending";
-    const failed = sj?.status === "failed";
-    const warn = openWarn(res);
-    const showConfidence = res && (res.status === "ok" || res.status === "needs_review");
-    syncCell = (
-      <>
-        {sj?.status === "running" && <span className="badge running">Running</span>}
-        {failed && failure(sj, "Sync failed")}
-        {/* a failed proxy: the recording is skipped, as the Ready strip counts it */}
-        {!failed && shown === "pending" && failedJobs.length > 0 ? (
-          <span className="muted">Skipped</span>
-        ) : (
-          !(failed && shown === "pending") && <span className={`badge ${statusClass(shown)}`}>{importStatusLabel(shown)}</span>
-        )}
-        {placedByClock(res) && (
-          <span className="muted" role="img" aria-label="Note: placed using camera clock">
-            ⓘ
-          </span>
-        )}
-        {warn && (
-          <span className="muted reason-line" title={warn.detail || undefined}>
-            {reasonText(warn, project)}
-          </span>
-        )}
-        {showConfidence && (
-          <>
-            <span className="mono" title="Sync confidence" aria-hidden="true">
-              {Math.round(res.confidence * 100)}% sure
-            </span>
-            <span className="sr-only">confidence {Math.round(res.confidence * 100)} percent</span>
-          </>
-        )}
-      </>
-    );
-  }
-
-  const failureLines = failedJobs.map((j) => ({ job: j, text: plainJobError(j.kind === "sync" ? "sync" : "proxy", j.error, camera?.label) }));
-  const rowItems: MenuItem[] = [
-    ...(failedJobs.length > 0 ? [{ label: "Try again", onSelect: () => void retry(...failedJobs) }] : []),
-    { label: "Remove recording…", danger: true, onSelect: () => setRemoving(true) },
-  ];
+  const warn = openWarn(res);
+  const syncText = !project.master_audio
+    ? "Waits for the music"
+    : sj?.status === "running"
+      ? "Syncing"
+      : sj?.status === "failed"
+        ? "Failed"
+        : (res?.status === "ok" || res?.status === "needs_review")
+          ? `${Math.round(res.confidence * 100)}% sure`
+          : statusLabel(res?.status ?? "pending");
+  const failureLines = failedJobs.map((j) => ({ job: j, text: room && j.kind !== "sync" ? `Couldn't read ${room.label}.` : plainJobError(j.kind === "sync" ? "sync" : "proxy", owner?.label) }));
+  const m = rec.media[0];
+  const several = (owner?.recordings.length ?? 0) > 1;
+  // one camera can't film two files at once: a second camera's files came in with this one's
+  const over = camera && res?.status === "needs_review" ? res.reasons.find((r) => r.code === "overlaps_recording") : undefined;
+  const overRec = over && camera?.recordings.find((r) => r.id === over.ref_recording_id);
+  const others = camera ? project.cameras.filter((c) => c.id !== camera.id) : [];
+  if (!open && warnings.length + failureLines.length === 0 && !overRec && !retryError && !colorError && !moveError) return null;
 
   return (
     <li className={rec.offline ? "offline" : undefined}>
-      <div className="rec-line">
-        <div className="rec-id">
-          <span className="mono rec-name" title={rec.files[0]}>
-            {name}
-          </span>
-          <RecSuffix suffix={label.suffix} />
-          {rec.files.length > 1 && (
-            <span className="muted">
-              +{rec.files.length - 1} {rec.files.length === 2 ? "chapter" : "chapters"}
-            </span>
-          )}
-          {rec.offline && <span className="badge offline">Offline</span>}
+      {open && several && (
+        <div className="rec-head">
+          <h3 className="t-heading" title={rec.files[0]}>
+            {`Part ${(owner?.recordings.findIndex((r) => r.id === rec.id) ?? 0) + 1}`}
+          </h3>
+          {label.suffix && <span className="t-label muted">{label.suffix}</span>}
+          <span className="t-data muted">{lengthLabel(rec.duration_s)}</span>
         </div>
-        <div className="rec-cell proxy">{proxy}</div>
-        <div className="rec-cell syncc">{syncCell}</div>
-        <MenuButton label={`Actions for ${shortName}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={rowItems} singleIcon="delete" singleLabel={`Remove ${shortName}…`} />
-      </div>
-      <div className="mono rec-spec" title={specLine(rec)}>
-        {specShort(rec)}
-        <span className="sr-only">{` · ${specLine(rec)}`}</span>
-      </div>
-      {warnings.length + failureLines.length > 0 && (
+      )}
+      {open && (
+        <div className="rec-facts">
+          <Row aligned label={rec.files.length === 1 ? "File" : "Files"} className="top">
+            <span className="rec-files t-label">
+              {rec.files.map((f) => (
+                <span key={f} title={f}>
+                  {baseName(f)}
+                </span>
+              ))}
+              {rec.files.length > 1 && <span className="muted">{`${rec.files.length} ${room ? "parts" : "chapters"}`}</span>}
+            </span>
+          </Row>
+          {m && room && <SoundFacts m={m} rec={rec} />}
+          {m && !room && (
+            <>
+              <Row aligned label="Picture">
+                <span className="t-label">{`${m.width}×${m.height}${m.bit_depth != null ? `, ${m.bit_depth}-bit` : ""}`}</span>
+              </Row>
+              <Row aligned label="Frame rate">
+                <span className="t-label">{m.fps ? `${fpsLabel(m.fps)} a second${m.variable_fps ? ", not steady" : ""}` : "Not known"}</span>
+              </Row>
+              <Row aligned label="Colour">
+                <span className="t-label">{colourText(rec, m)}</span>
+              </Row>
+              <Row aligned label="Sound">
+                <span className="t-label">{soundText(m)}</span>
+              </Row>
+            </>
+          )}
+          <Row aligned label="Sync">
+            <span className="t-label">{syncText}</span>
+            {placedByClock(res) && (
+              <span className="muted rec-clock" role="img" aria-label="Note: placed using camera clock" title="Placed using the camera's clock">
+                <Icon name="info" />
+              </span>
+            )}
+            {warn && (
+              <span className="t-label muted" title={warn.detail || undefined}>
+                {reasonText(warn, project)}
+              </span>
+            )}
+          </Row>
+          {preview != null && (
+            <Row aligned label={room ? "Getting ready" : "Preview"}>
+              {typeof preview === "string" ? <span className="t-label">{preview}</span> : preview}
+            </Row>
+          )}
+          {camera && (several || others.length > 0) && (
+            <Row aligned label="Move to" className="top">
+              <span className="rec-move" role="group" aria-label={`Move ${shortName} to`}>
+                {others.map((c) => (
+                  <Button key={c.id} size="sm" disabled={readOnly || moving} onClick={() => void move(c)}>
+                    {c.label}
+                  </Button>
+                ))}
+                {several && (
+                  <Button size="sm" disabled={readOnly || moving} onClick={() => void move(null)}>
+                    <Icon name="add" />
+                    New camera
+                  </Button>
+                )}
+              </span>
+            </Row>
+          )}
+        </div>
+      )}
+      {warnings.length + failureLines.length + (overRec ? 1 : 0) > 0 && (
         <ul className="warnings" aria-label={`Warnings for ${stem}`}>
           {failureLines.map(({ job, text }) => (
             <li key={job.id}>
-              <span className="wi error" aria-hidden="true">
-                {GLYPH.error}
-              </span>
+              <StatusDot kind="failed" />
               <span className="sr-only">{PREFIX.error}</span>
               <span>{text}</span>
-              <details className="reason-why warn-more">
-                <summary>Details</summary>
-                <p>{jobErrorReason(job.error)}</p>
-                {job.error && <pre className="mono">{job.error}</pre>}
-              </details>
+              <button type="button" className="btn" disabled={readOnly} aria-label={`Try again: ${job.kind === "sync" ? "sync" : "preview"} for ${stem}`} onClick={() => void retry(job)}>
+                Try again
+              </button>
+              <ErrorDetails raw={job.error} why={jobErrorReason({ ...job, retryable: true })} />
             </li>
           ))}
+          {overRec && (
+            <li>
+              <StatusDot kind="review" />
+              <span className="sr-only">{PREFIX.warn}</span>
+              <span title={over?.detail}>{`${shortName} was filmed at the same time as ${stemText(recordingLabel(overRec, camera!, project))}`}</span>
+              <button type="button" className="btn" disabled={readOnly || moving} onClick={() => void move(null)}>
+                Make it its own camera
+              </button>
+            </li>
+          )}
           {warnings.map((w, i) => (
             <li key={i}>
-              <span className={`wi ${w.level}`} aria-hidden="true">
-                {GLYPH[w.level]}
-              </span>
+              <StatusDot kind={DOT[w.level]} />
               <span className="sr-only">{PREFIX[w.level]}</span>
               {audioWarningLine(w.text) === w.text ? (
                 <span>{w.text}</span>
@@ -240,31 +307,16 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
                   <span className="sr-only">{w.text}</span>
                 </span>
               )}
-              {w.action === "check-lut" && (
-                <button type="button" className="btn ghost" disabled={checkingLut} onClick={onCheckLut}>
-                  {checkingLut ? "Checking…" : "Check again"}
-                </button>
-              )}
               {w.action === "confirm-color" && (
                 <>
-                  <button type="button" className="btn" disabled={readOnly || colorBusy} onClick={() => void setColor("gp_log")}>
-                    Yes, it's GP-Log
+                  <button type="button" className="btn" disabled={readOnly || colorBusy} onClick={() => void setColor(m?.color_profile ?? "log")}>
+                    Yes, it's log
                   </button>
                   <button type="button" className="btn" disabled={readOnly || colorBusy} onClick={() => void setColor("standard")}>
                     No, normal colour
                   </button>
-                  <span className="muted warn-more">Your answer rebuilds this proxy (a few minutes).</span>
+                  <span className="muted warn-more">Your answer makes this preview again (a few minutes).</span>
                 </>
-              )}
-              {w.action === "change-color" && (
-                <Segmented
-                  label={`Colour profile for ${stem}`}
-                  size="sm"
-                  disabled={readOnly || colorBusy}
-                  options={COLOR_CHOICES.map((c) => ({ value: c.profile, label: c.label }))}
-                  value={rec.color_override}
-                  onChange={(v) => void setColor(v)}
-                />
               )}
             </li>
           ))}
@@ -275,14 +327,25 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
           {retryError}
         </p>
       )}
+      {moveError && (
+        <p className="field-error" role="alert">
+          {moveError}
+        </p>
+      )}
       {colorError && (
         <p className="field-error" role="alert">
           {colorError}
         </p>
       )}
+      {open && (
+        <Button variant="ghost" className="rec-remove" disabled={readOnly} aria-label={`Remove ${shortName}…`} onClick={() => setRemoving(true)}>
+          <Icon name="delete" />
+          {several ? "Remove this recording" : "Remove recording"}
+        </Button>
+      )}
       {removing && (
         <ConfirmDialog
-          title={`Remove ${shortName}${camera ? ` from ${camera.label}` : ""}?`}
+          title={`Remove ${shortName}${owner ? ` from ${owner.label}` : ""}?`}
           confirmLabel="Remove recording"
           busyLabel="Removing…"
           busy={removeBusy}

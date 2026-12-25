@@ -1,5 +1,6 @@
 import type { Project, SyncReason } from "../api/types";
 import { reasonText } from "../lib/reasons";
+import { StatusDot } from "../ui/StatusDot";
 
 interface Props {
   project: Project;
@@ -13,19 +14,24 @@ interface Props {
 
 /**
  * The engine's words and numbers, quietly: a warning that still needs you shows with its Why?; the rest is
- * one footer line ("Drift about 1 frame · 60 of 63 spots agree") with every number in its tooltip.
+ * one footer line ("Slips about 1 frame by the end · 60 of 63 spots agree") with every number in its tooltip.
  */
 export default function SyncDetails({ project, reasons, checked, decided, rows }: Props) {
   const get = (k: string) => rows.find(([key]) => key === k)?.[1];
-  const drift = get("Drift");
+  const drift = get("Slip");
   const spots = get("Spots checked");
+  // two facts at most; every number is in the tooltip
   const line = [
-    drift && (drift.startsWith("About") ? `Drift ${drift.replace(/^About/, "about").replace(/ over the whole recording$/, "")}` : "No drift"),
+    checked ? "Checked by you" : null,
+    drift && (drift.startsWith("About") ? `Slips ${drift.replace(/^About/, "about").replace(/ over the whole recording$/, "")} by the end` : "Stays in time"),
     spots && `${spots} spots agree`,
-    checked ? "checked by you" : null,
-  ].filter(Boolean) as string[];
+  ]
+    .filter((x): x is string => !!x)
+    .slice(0, 2);
   const warns = reasons.filter((r) => r.level === "warn" && !checked && !decided);
   const notes = reasons.filter((r) => !warns.includes(r));
+  // the one note with its own line: BoothSync moved this camera by itself, and a set already exported now reads as changed
+  const closer = notes.find((r) => r.code === "lined_up_closer");
   const tip = [...rows.map(([k, v]) => `${k}: ${v}`), ...notes.map((r) => reasonText(r, project))].join("\n");
   return (
     <div className="stack-tight sync-details">
@@ -35,9 +41,7 @@ export default function SyncDetails({ project, reasons, checked, decided, rows }
             const text = reasonText(r, project);
             return (
               <li key={`${r.code}:${i}`} className="reason warn">
-                <span className="wi warn" aria-hidden="true">
-                  ▲
-                </span>
+                <StatusDot kind="review" />
                 <span className="sr-only">Warning: </span>
                 <span className="reason-short">{text}</span>
                 {r.detail && (
@@ -51,8 +55,13 @@ export default function SyncDetails({ project, reasons, checked, decided, rows }
           })}
         </ul>
       )}
+      {closer && (
+        <p className="t-caption" title={closer.detail ?? undefined}>
+          {reasonText(closer, project)}
+        </p>
+      )}
       {(line.length > 0 || rows.length > 0) && (
-        <p className="muted sync-foot" title={tip}>
+        <p className="t-caption sync-foot" title={tip}>
           {line.length ? line.join(" · ") : rows[0] ? `${rows[0][0]}: ${rows[0][1]}` : null}
         </p>
       )}
@@ -64,7 +73,7 @@ export default function SyncDetails({ project, reasons, checked, decided, rows }
             <dd>{v}</dd>
           </div>
         ))}
-        {notes.map((r, i) => (
+        {notes.filter((r) => r !== closer).map((r, i) => (
           <div key={`n${i}`}>
             <dt>Note</dt>
             <dd>{reasonText(r, project)}</dd>

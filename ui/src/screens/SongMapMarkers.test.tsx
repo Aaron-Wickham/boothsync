@@ -115,17 +115,17 @@ describe("Song map markers: section edges", () => {
     fireEvent.keyDown(within(parts()).getByRole("button", { name: /^Edge between Intro and Build/ }), { key: "ArrowLeft", altKey: true });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
     expect(lastOps()).toEqual([{ op: "move_part_edge", t: 300, to: 299.5 }]);
-    expect(Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"))).toBe(0);
+    expect(Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"))).toBe(10); // where it opened: the music's start
   });
 });
 
 describe("Song map markers: section menu and delete", () => {
-  it("right-click a section: Type ▸ shows the kinds as tiles and one sets its kind", async () => {
+  it("right-click a section: Type… shows the kinds as tiles and one sets its kind", async () => {
     renderScreen();
     await loaded();
     fireEvent.contextMenu(parts(), { clientX: 175, clientY: 10 }); // the build, 300..410
     const menu = await screen.findByRole("menu", { name: "Song map item" });
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Type ▸" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Type…" }));
     const tiles = screen.getByRole("group", { name: "Section type" });
     expect(screen.queryByRole("menu", { name: "Song map item" })).toBeNull();
     const build = within(tiles).getByRole("button", { name: "Build" });

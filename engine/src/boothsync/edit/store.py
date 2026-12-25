@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 
 _CLIP_ID = re.compile(r"[A-Za-z0-9_-]+")
-GENERATOR_VERSION: int | None = 3  # hashed with the settings (`_settings_doc`)
+GENERATOR_VERSION: int | None = 4  # hashed with the settings (`_settings_doc`)
 _FEATURES = ("hero_drops", "strobe", "pace_from_energy", "role_rules")
 
 
@@ -155,7 +155,7 @@ def _settings_doc(s: EditSettings) -> dict:
             del doc[key]
     # ... and the generator's own version is: an edit made by an older one is made again (same seed,
     # locks kept). v2: half-rate shots on phrase lines, punch-ins, hero drop openers, strobe, energy
-    # pace, role rules. v3: the same camera never jumps (no two shots in a row on one camera, no punch-ins).
+    # pace, role rules. v3: the same camera never jumps (no two shots in a row on one camera, no punch-ins). v4: shot lengths vary around the pace, drops cut at 4 beats and open on a longer shot, less back-and-forth between two cameras.
     # (None hashes as before versions existed.)
     if GENERATOR_VERSION is not None:
         doc["generator"] = GENERATOR_VERSION
@@ -205,7 +205,7 @@ def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAn
                 continue
             va = videos.get(rec.id)
             placed.append([cam.id, rec.id, rec.duration_s, sync.offset_s, sync.drift_ppm, sync.nudge_s,
-                           va.proxy_mtime_ns if va is not None else None])
+                           va.picture if va is not None else None])
             # left out of the automatic edit (boothsync.edit.guard): only then, so other edits keep their hash
             if not confirmed(project, rec):
                 placed[-1].append("waits")

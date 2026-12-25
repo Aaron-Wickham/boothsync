@@ -4,8 +4,6 @@ import { prepare, token } from "../lib/canvas";
 import { residualMark } from "../lib/syncReview";
 import { formatDuration } from "../lib/timecode";
 
-const MINUS = "−";
-
 /** "Spot at 2:10, 4.0 ms above the line, listened": the legend's words (on the line = agrees, faded = listened). */
 export function pointName(w: SyncWindow, residual: number, visited = false): string {
   const ms = residual * 1000;
@@ -135,10 +133,10 @@ export default function CheckPointStrip({ windows, residuals, frameS, durationS,
 
   return (
     <div className="strip">
-      <div className="strip-y mono" aria-hidden="true">
-        <span>+½f</span>
-        <span>0</span>
-        <span>{MINUS}½f</span>
+      <div className="strip-y" aria-hidden="true">
+        <span>Late</span>
+        <span>In time</span>
+        <span>Early</span>
       </div>
       <div
         ref={box}

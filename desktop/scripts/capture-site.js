@@ -34,9 +34,9 @@ const LIMIT_MS = Number(process.env.BOOTHSYNC_CAPTURE_LIMIT_S || 1800) * 1000; /
 const SHOTS = [
   { name: "cuts", path: `/p/${pid}/cuts`, keys: ["]", "]", "]"], alt: "The Cuts step: the program monitor on a drop, the song map, the cut on the beat and both cameras' footage on one timeline." },
   { name: "drops", path: `/p/${pid}/drops`, keys: ["]"], alt: "The Drops step: each drop the music analysis found, with a picture of the moment, to hear and answer yes or no." },
-  { name: "sync", path: `/p/${pid}/sync`, alt: "The Sync step: every camera recording lined up with the mixer recording, each marked Synced." },
+  { name: "sync", path: `/p/${pid}/sync`, alt: "The Sync step: every camera recording lined up with the mixer recording, each marked In time." },
   { name: "motion", path: `/p/${pid}/motion`, keys: ["]", "]"], alt: "The Motion step: slow zooms that build into each drop, per camera." },
-  { name: "export", path: `/p/${pid}/export`, alt: "The Export step: the Premiere Pro project, the crowd mix, matched colour and YouTube chapters." },
+  { name: "export", path: `/p/${pid}/export`, alt: "The Export step: the set's start and end, sound, colour and YouTube chapters, with the export buttons under them." },
   { name: "clips", path: `/p/${pid}/clips`, alt: "The Clips step: vertical clips for socials around the drops." },
   { name: "import", path: `/p/${pid}/import`, alt: "The Import step: the mixer recording and each camera's files from the set folder." },
   { name: "clip", path: `/p/${pid}/clips/{clip}`, keys: ["]"], alt: "A vertical 9:16 clip around a drop, framed on the DJ, as it goes to Instagram or TikTok." },

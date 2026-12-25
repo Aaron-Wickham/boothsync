@@ -33,7 +33,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from boothsync import acoustid, history_import, library, music_settings
+from boothsync import acoustid, history_import, library, music_settings, rekordbox
 from boothsync.analysis import learning
 from boothsync.analysis.store import is_current
 from boothsync.api.services import ApiError, Services, get_services, require_path
@@ -55,6 +55,7 @@ class SettingsPatch(BaseModel):
     learn_from_answers: bool | None = None
     library_folder: str | None = None
     acoustid_key: str | None = None
+    rekordbox_phrases: bool | None = None
 
 
 def _learning_view(svc: Services) -> dict:
@@ -81,7 +82,7 @@ def _learning_view(svc: Services) -> dict:
 def _settings_view(svc: Services) -> dict:
     s = music_settings.load_settings()
     return {**music_settings.public(s), "learning": _learning_view(svc), "library": library.status(s.library_folder),
-            "lookup": acoustid.available(s.acoustid_key)}
+            "lookup": acoustid.available(s.acoustid_key), "rekordbox_found": rekordbox.available()}
 
 
 @router.get("/api/music/settings")
@@ -100,6 +101,8 @@ def patch_settings(body: SettingsPatch, svc: Services = Depends(get_services)) -
     if "acoustid_key" in changes:
         changes["acoustid_key"] = (changes["acoustid_key"] or "").strip()
     music_settings.update_settings(**changes)  # the effective analyses refresh on their own (learning.model_stamp)
+    if changes.get("rekordbox_phrases"):
+        svc.rekordbox_again()
     if changes.get("learn_from_answers"):
         svc.learner.schedule(0)  # switched on: catch up with answers given while it was off
     return _settings_view(svc)
@@ -207,7 +210,7 @@ def import_history(project_id: str, body: HistoryBody, svc: Services = Depends(g
         raise ApiError(400, {"error": "invalid_history", "detail": str(exc)}) from None
     project = svc.load(project_id)
     if project.master_audio is None:
-        raise ApiError(409, {"error": "no_master", "detail": "Set the master audio first."})
+        raise ApiError(409, {"error": "no_master", "detail": "Add the music first."})
 
     def run(progress: ProgressFn) -> None:
         p = svc.load(project_id)
@@ -273,7 +276,7 @@ def find_from_library(project_id: str, body: LibraryBody, svc: Services = Depend
         music_settings.update_settings(library_folder=str(folder_p))
     project = svc.load(project_id)
     if project.master_audio is None:
-        raise ApiError(409, {"error": "no_master", "detail": "Set the master audio first."})
+        raise ApiError(409, {"error": "no_master", "detail": "Add the music first."})
     out_path = _found_path(svc, project_id)
 
     def run(progress: ProgressFn) -> None:

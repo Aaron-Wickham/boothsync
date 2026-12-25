@@ -6,7 +6,11 @@ import CamChip from "./CamChip";
 import { roleLabel } from "./Lane";
 import RecSuffix from "./RecSuffix";
 
-export const OUTSIDE_SLATE = "Outside the edit. The program starts at 0:00:00.000.";
+export const OUTSIDE_SLATE = "No cuts here. Your video starts at 0:00.";
+/** after the last cut */
+export const AFTER_SLATE = "No cuts here. Your video ends before this.";
+/** the same, on a clip's own page */
+export const OUTSIDE_CLIP_SLATE = "Outside your clip";
 export const NO_FOOTAGE_SLATE = "No camera has footage here.";
 
 /** What the program shows at one moment: the shot, the camera on air, or a slate in its place. */
@@ -36,7 +40,7 @@ export interface ProgramState {
  */
 export function programState(shots: Shot[], project: Pick<Project, "cameras"> & Partial<Project>, active: Record<string, string | null>, t: number): ProgramState {
   const shot = shotAt(shots, t);
-  if (!shot) return { shot: null, cameraId: null, slate: OUTSIDE_SLATE, caption: null };
+  if (!shot) return { shot: null, cameraId: null, slate: shots.length && t >= shots[shots.length - 1].end ? AFTER_SLATE : OUTSIDE_SLATE, caption: null };
   const l = shotLabel(shot, project);
   const caption = l.camera
     ? { number: l.number, color: l.color, reuse: l.reuse, label: l.label, role: roleLabel(l.camera.role), suffix: l.suffix, locked: shot.locked }
@@ -58,7 +62,7 @@ export function ProgramOverlay({ state, effectsOff = false, projectId }: { state
   const still = state.still && projectId ? api.stillUrl(projectId, state.still.recId, state.still.t) : null;
   return (
     <div className="program-overlay">
-      {still && <img className="program-still" src={still} alt="Held frame" draggable={false} />}
+      {still && <img className="program-still" data-camera={state.shot?.camera_id ?? undefined} src={still} alt="Held frame" draggable={false} />}
       {state.slate && (
         <div className="slate">
           <span>{state.slate}</span>
@@ -68,7 +72,7 @@ export function ProgramOverlay({ state, effectsOff = false, projectId }: { state
         <div className="tile-cap">
           <div className="row">
             <CamChip n={c.number} color={c.color} reuse={c.reuse} />
-            <span className="clamp tile-cap-name" title={`${c.label} · ${c.role}`}>{`${c.label} · ${c.role}`}</span>
+            <span className="clamp tile-cap-name" title={`${c.label} · ${c.role}`}>{c.label}<span className="tile-cap-role">{` · ${c.role}`}</span></span>
             <RecSuffix suffix={c.suffix} />
             {c.locked && <span className="muted cap-locked">Locked</span>}
             {state.still && <span className="muted cap-locked">Held frame</span>}

@@ -1,20 +1,9 @@
-/* Music features: drop intensity and shape, track match confidence, the tracklist's music sources, Settings › Music. */
-
-/* a drop card's third line: a small quiet bar for how big it lands, then its shape in words */
-.drop-card-meta { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); }
-.drop-intensity { display: inline-block; flex: none; width: 32px; height: 4px; border-radius: var(--r-pill); background: var(--border-strong); overflow: hidden; }
-.drop-intensity > span { display: block; height: 100%; border-radius: inherit; background: var(--text-muted); }
-.drop-meta-line { display: flex; align-items: center; gap: var(--sp-2); }
-
-/* a song's key beside its BPM on the song map */
-.song-key { margin-left: var(--sp-1); }
+/* Music features: track match confidence, the tracklist's music sources, Settings › Music. */
 
 /* tracklist: one line a track; the marker says sure or not, the places it is heard show on hover and focus */
 .tracklist-rows.calm > li { position: relative; align-items: baseline; }
 .tracklist-rows.calm > li .tl-name { flex: 1; }
 .tl-sure { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; }
-.tl-sure .dot { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--st-ok); }
-.tl-sure.unsure .dot { background: transparent; border: 1px solid var(--st-review); }
 .tracklist-rows.calm > li[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 .tl-heard {
   display: none; position: absolute; right: 0; top: 100%; z-index: var(--z-popover); margin-top: 2px; padding: var(--sp-1) var(--sp-2);
@@ -23,10 +12,9 @@
 .tracklist-rows.calm > li:hover .tl-heard, .tracklist-rows.calm > li:focus-visible .tl-heard { display: block; }
 
 /* the tracklist's music sources: DJ history, music folder, online lookup */
-.tracklist-sources { padding-top: var(--sp-2); border-top: 1px solid var(--border); }
-.tracklist-sources .disabled-reason { font-size: var(--fs-sm); margin: 0; }
+.tracklist-sources p { margin: 0; }
 .tracklist-align { font-size: var(--fs-sm); margin: 0; }
-.tracklist-history .path-input { flex: 1 1 260px; }
+.tracklist-history .input { flex: 1 1 260px; }
 /* a lookup's names, one a song: where the song started, the name, Use this name */
 .tl-lookup { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .tl-lookup > li { align-items: center; gap: var(--sp-2); }
@@ -35,7 +23,7 @@
 .tl-lookup .btn { flex: none; white-space: nowrap; }
 
 /* Settings › Music */
-.music-settings .settings-row + .settings-row { margin-top: var(--sp-3); }
 .music-key { display: flex; gap: var(--sp-2); flex: 1 1 220px; }
 .music-key .input { flex: 1; min-width: 0; }
-.music-note { font-size: var(--fs-sm); margin: var(--sp-1) 0 0; }
+.settings-screen .music-note { margin: 0 0 0 calc(104px + var(--sp-2)); }
+.setup-line { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--surface-2); user-select: text; }

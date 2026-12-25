@@ -1,58 +1,79 @@
-/* Design-system primitives (Button, Field, Segmented, Switch, ChoiceTiles, Menu, Popover, Dialog, Toast). Loaded after app.css. */
+/* Design-system primitives (ui/src/ui): one of each, used by every screen. Loaded after app.css. */
 
 /* Button: md 32px, sm 28px, lg 40px */
-.btn.sm { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
-.btn.lg { height: var(--btn-h-lg); padding: 0 var(--sp-4); }
+.btn.sm { height: var(--ctl-h-sm); padding: 0 var(--sp-3); }
+.btn.lg { height: var(--btn-h-lg); padding: 0 var(--sp-5); }
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled, .btn[aria-busy="true"] { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .btn.primary:active:not(:disabled) { background: color-mix(in oklab, var(--accent) 78%, var(--bg)); }
 .btn.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 14%, transparent); }
-.icon-btn { display: inline-flex; align-items: center; justify-content: center; height: var(--icon-hit); min-width: var(--icon-hit); padding: 0 var(--sp-1); }
+/* IconButton: a 28px circle; wider only when a trigger carries words */
+.icon-btn { height: var(--icon-hit); min-width: var(--icon-hit); padding: 0 var(--sp-1); }
 
 /* Field */
 .field-hint { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
 .field-error { margin: 0; }
 .input:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 
-/* Segmented: ghost buttons in one bordered group; checked shows on surface-3 and stays there on hover */
-.segmented { display: inline-flex; border: 1px solid var(--control-edge); border-radius: var(--r-sm); overflow: hidden; }
-.segmented .btn { height: var(--ctl-h); padding: 0 var(--sp-2); border-radius: 0; font-size: var(--fs-sm); }
+/* Segmented: a pill track, no edge; the checked segment is a pill one step up, and stays there on hover.
+   --r-lg is half the 32px height: a full pill on one line, a rounded box when a long row wraps */
+.segmented { display: inline-flex; padding: var(--seg-inset); background: var(--surface-2); border-radius: var(--r-lg); }
+.segmented .btn { height: calc(var(--ctl-h) - 2 * var(--seg-inset)); padding: 0 var(--sp-3); }
 .segmented .btn[aria-checked="true"] { background: var(--surface-3); color: var(--text); }
 .segmented .btn.ghost[aria-checked="true"]:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
-.segmented.sm .btn { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
+.segmented.sm .btn { height: calc(var(--ctl-h-sm) - 2 * var(--seg-inset)); padding: 0 var(--sp-2); }
+/* a header and the transport hold many controls on one line: small pills there */
+.panel-head .btn:not(.icon-btn) { height: var(--ctl-h-sm); padding: 0 var(--sp-3); }
+.panel-head .btn.ghost:not(.icon-btn) { padding: 0 var(--sp-2); }
 /* one highlighted state per row: the fill is for a value chosen here. A value the row only follows (from a level
    above) gets a quiet underline in the same weight, never a second fill or bold; hover on the others stays a step below. */
-.segmented.inherited .btn[aria-checked="true"], .segmented.inherited .btn.ghost[aria-checked="true"]:hover:not(:disabled) { background: transparent; color: var(--text); box-shadow: inset 0 -2px 0 var(--text-muted); }
-.segmented .btn { font-weight: 500; }
-.segmented .btn.ghost:not([aria-checked="true"]):hover:not(:disabled) { background: var(--surface-2); color: var(--text-muted); }
+.segmented.inherited .btn[aria-checked="true"], .segmented.inherited .btn.ghost[aria-checked="true"]:hover:not(:disabled) { background: transparent; color: var(--text); text-decoration: underline 2px var(--text-muted); text-underline-offset: var(--sp-1); }
+.segmented .btn.ghost:not([aria-checked="true"]):hover:not(:disabled) { background: color-mix(in oklab, var(--surface-3) 55%, var(--surface-2)); color: var(--text); }
 
 /* Switch */
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .switch:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 
+/* Slider: a thin track and a round thumb. `fill`: an amount, the track lit up to the thumb (whose middle runs from
+   half a thumb in at each end) */
+.slider { appearance: none; flex: 1 1 0; width: 0; min-width: var(--zoom-slider-min-w); height: var(--hit-min); margin: 0; background: transparent; border-radius: var(--r-pill); cursor: pointer; }
+.slider::-webkit-slider-runnable-track { height: var(--sp-1); border-radius: var(--r-pill); background: var(--control-edge); }
+.slider.fill::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--text) calc(var(--sp-3) / 2 + var(--at) * (100% - var(--sp-3))), var(--control-edge) 0); }
+.slider::-webkit-slider-thumb { appearance: none; width: var(--sp-3); height: var(--sp-3); margin-top: calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-pill); background: var(--text); }
+.slider:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+
 /* ChoiceTiles: a pick-one choice as tiles, always on screen. An icon or picture over a name that wraps, never cut. */
-.choice-tiles { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: var(--sp-1); }
+.choice-tiles { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: var(--sp-2); }
 .choice-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1);
   min-width: 0; min-height: var(--ctl-h); padding: var(--sp-2) var(--sp-1);
-  background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--control-edge); border-radius: var(--r-sm);
-  font: 500 var(--fs-sm)/1.25 var(--font-ui); text-align: center; overflow-wrap: anywhere; cursor: pointer;
-  transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);
+  background: var(--surface-2); color: var(--text-muted); border: 0; border-radius: var(--r-md);
+  font: var(--type-control); text-align: center; overflow-wrap: anywhere; cursor: pointer;
+  transition: background var(--t-fast), color var(--t-fast);
 }
 .choice-tile:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
 .choice-tile:active:not(:disabled) { transform: translateY(1px); }
-.choice-tile[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
+.choice-tile[aria-checked="true"] { color: var(--text); }
 .choice-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .choice-tile:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .choice-tile-icon { display: inline-flex; }
+/* the same choice as a line of chips, where a grid of tiles would be the loudest thing on the row: the chosen one is filled */
+.choice-tiles.chips { display: contents; }
+.chips > .choice-tile { flex-direction: row; gap: var(--sp-1); min-height: var(--ctl-h-sm); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: transparent; white-space: nowrap; }
+.chips > .choice-tile:hover:not(:disabled) { background: var(--surface-2); }
+.chips > .choice-tile[aria-checked="true"] { background: var(--surface-3); }
+.chips > .choice-tile[aria-checked="true"]::after { content: none; }
 
-/* Overlays: one elevation (--shadow-pop, --r-md), stacked menu < popover < dialog < toast */
+/* Overlays: one elevation (--shadow-pop, --r-md), stacked menu < popover < dialog < toast. No outline: what floats
+   sits one surface up, and so does everything inside it */
+.menu, .popover, .tour-card, .toast { --surface: var(--float-1); --surface-2: var(--float-2); --surface-3: var(--float-3); --surface-4: var(--float-4); background: var(--surface); }
 .menu { z-index: var(--z-menu); border-radius: var(--r-md); box-shadow: var(--shadow-pop); }
 .menu.menu-start { right: auto; left: 0; }
 /* an open menu is placed in the window from its trigger (placeMenu): never clipped by a panel, never off screen */
 .menu.menu-placed { position: fixed; right: auto; max-height: calc(100vh - 16px); overflow-y: auto; }
-.menu-item { display: flex; align-items: center; gap: var(--sp-1); }
-.menu-item .menu-check { flex: none; width: 1em; text-align: center; }
+.menu-item { display: flex; justify-content: flex-start; height: auto; min-height: var(--ctl-h); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); }
+.menu-item .menu-check { flex: none; display: inline-flex; width: var(--sp-4); }
+.menu:not(:has(.menu-check .icon)) .menu-check { display: none; } /* no check column where nothing is checked */
 .menu-item .menu-label { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; } /* wraps, never "…" */
 .menu { width: max-content; max-width: calc(100vw - 2 * var(--sp-4)); }
 .menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -64,7 +85,7 @@
 .overlay { z-index: var(--z-dialog); }
 .dialog {
   display: flex; flex-direction: column; max-height: calc(100dvh - 15vh - var(--sp-4));
-  border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
 }
 .dialog > h2, .dialog-actions { flex: none; }
 .dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -77,61 +98,64 @@
 }
 .toast {
   display: flex; align-items: center; gap: var(--sp-2); min-height: var(--ctl-h); max-width: 100%; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
-  background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-md);
+  background: var(--surface-2); color: var(--text); border-radius: var(--r-md);
   box-shadow: var(--shadow-pop); font-size: var(--fs-md); pointer-events: auto;
 }
 .toast-msg { min-width: 0; overflow-wrap: anywhere; }
-.toast .toast-close { min-width: 0; padding: 0 var(--sp-2); color: var(--text-muted); }
-.toast .toast-close:hover { color: var(--text); }
 
 /* Feedback, layout and guidance */
-.notice.warning { border-color: var(--st-review); }
 .progress-bar.indeterminate > span { width: 40%; animation: ui-indeterminate var(--sweep); }
 @keyframes ui-indeterminate { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @media (prefers-reduced-motion: reduce) { .progress-bar.indeterminate > span { animation: none; width: 100%; opacity: 0.4; } }
-.empty-title { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.empty-title { margin: 0; font: var(--type-title); }
 .disclosure-btn {
-  display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--hit-min); padding: 0;
-  background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left;
+  display: flex; align-items: center; gap: var(--sp-2); width: calc(100% + 2 * var(--sp-2)); min-height: var(--hit-min); padding: 0 var(--sp-2); margin-inline: calc(-1 * var(--sp-2));
+  background: none; border: 0; border-radius: var(--r-sm); color: var(--text); font: inherit; cursor: pointer; text-align: left;
 }
-.disclosure-btn:focus-visible, .panel-tab:focus-visible, .ladder-pill:focus-visible, .trail-step:focus-visible, .info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.disclosure-title { font-weight: 500; }
+.disclosure-btn:focus-visible, .ladder-pill:focus-visible, .trail-step:focus-visible, .info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.disclosure-title { font: var(--type-heading); }
 .disclosure-summary { flex: 1; min-width: 0; font-size: var(--fs-sm); }
-.disclosure-glyph { margin-left: auto; color: var(--text-muted); }
-.next-step { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
-.next-step-text { display: flex; flex-direction: column; gap: 2px; }
+/* a fold's chevron: at the right, pointing right when closed and down when open */
+.disclosure-glyph { display: inline-flex; flex: none; margin-left: auto; color: var(--text-muted); transition: transform var(--t-fast); }
+[aria-expanded="true"] > .disclosure-glyph { transform: rotate(90deg); }
+/* PageHeader: one unboxed line at the top of a screen: what is true now, quiet links, then the way forward.
+   .next-step is the same row where a screen still lays it out itself */
+.page-header, .next-step { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; min-height: var(--head-h); }
+.page-header-status, .next-step-text { flex: 1; min-width: 0; font-weight: 500; }
+.page-header-status strong, .next-step-text strong { font-weight: 500; }
+.page-header-links { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; font: var(--type-label); }
 .ladder { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
-.ladder-sep { color: var(--text-muted); }
+.ladder-sep { display: inline-flex; color: var(--text-muted); }
 .ladder-pill {
-  /* --r-lg is a full pill on one line (24px tall); a long song name that wraps gets a rounded box, not a capsule */
-  min-height: var(--hit-min); padding: 2px var(--sp-3); border: 1px solid var(--control-edge); border-radius: var(--r-lg);
-  background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-sm); line-height: 1.3; cursor: pointer;
+  /* --r-lg is a full pill on one line; a long song name that wraps gets a rounded box, not a capsule */
+  min-height: var(--ctl-h-sm); padding: var(--sp-1) var(--sp-3); border: 0; border-radius: var(--r-lg);
+  background: transparent; color: var(--text-muted); font: var(--type-control); cursor: pointer; transition: background var(--t-fast), color var(--t-fast);
   max-width: 100%; text-align: left; overflow-wrap: anywhere;
 }
-.ladder-pill:hover { color: var(--text); }
-.ladder-pill[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.ladder-pill:hover { background: var(--surface-2); color: var(--text); }
+.ladder-pill:active { transform: translateY(1px); }
+.ladder-pill[aria-current="true"] { background: var(--surface-3); color: var(--text); }
 .step-trail { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
-.trail-step { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-min); color: var(--text-muted); text-decoration: none; font-size: var(--fs-md); }
+.trail-step { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-min); color: var(--text-muted); text-decoration: none; font: var(--type-control); transition: color var(--t-fast); }
 .trail-step:hover { color: var(--text); }
-.trail-step.done .trail-check { color: var(--st-ok); }
-.trail-step.current { color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+
+.trail-step.current { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
 .info-tip {
   display: inline-flex; align-items: center; justify-content: center; width: var(--hit-min); height: var(--hit-min); padding: 0;
   background: none; border: 0; border-radius: var(--r-pill); color: var(--text-muted); font: inherit; cursor: pointer;
 }
-.info-tip:hover { color: var(--text); }
+.info-tip:hover { background: var(--surface-2); color: var(--text); }
 .info-tip-body { max-width: 280px; padding: var(--sp-3); font-size: var(--fs-sm); }
 .tour-card {
   position: fixed; z-index: var(--z-popover); width: 280px; max-width: calc(100vw - 2 * var(--sp-2)); padding: var(--sp-3);
-  background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+  border-radius: var(--r-md); box-shadow: var(--shadow-pop);
 }
 .tour-card p, .tour-card h3 { margin: 0; }
-.tour-skip { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 0; padding: 0 var(--sp-2); color: var(--text-muted); font-size: var(--fs-md); line-height: 1; }
-.tour-skip:hover { color: var(--text); }
+.btn.tour-skip { position: absolute; top: var(--sp-2); right: var(--sp-2); }
 .tour-dots { display: flex; align-items: center; gap: var(--sp-1); }
 .tour-dots span { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--border-strong); }
 .tour-dots span.on { background: var(--accent); }
-.tour-title { margin-top: 0; padding-right: var(--sp-5); font-size: var(--fs-md); font-weight: 600; }
+.tour-title { margin-top: 0; padding-right: var(--sp-5); font: var(--type-heading); }
 .tour-body { margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
 .tour-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); margin-top: var(--sp-3); }
 .tour-nav { display: flex; gap: var(--sp-2); }
@@ -155,7 +179,8 @@
 .song, .part, .drop-flag, .disclosure-btn { transition: filter var(--t-fast), background-color var(--t-fast), color var(--t-fast); }
 .song:not(.selected):hover, .part:not(.selected):hover { filter: brightness(1.35); color: var(--text); }
 .drop-flag:not(.selected):hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
-.disclosure-btn:hover .disclosure-title { text-decoration: underline; text-underline-offset: 2px; }
+/* the highlight reaches a little past the words and is round like every other one */
+.disclosure-btn:hover { background: var(--surface-2); }
 .song:active, .part:active, .shot:active, .motion-cut:active, .cam-tile:active { transform: translateY(1px); }
 .shot:focus-visible, .block:focus-visible, .motion-cut:focus-visible { outline-offset: -2px; z-index: var(--z-3); }
 .segmented .btn:focus-visible, .tl-head .btn:focus-visible { outline-offset: -2px; }
@@ -165,7 +190,100 @@
 }
 .empty.with-icon { align-items: center; text-align: center; padding: var(--sp-5) var(--sp-4); }
 .empty-icon { color: var(--text-muted); }
-.menu-item .menu-label > .icon { margin-right: var(--sp-2); vertical-align: -3px; color: var(--text-muted); }
+.menu-item > .menu-go { margin-left: auto; color: var(--text-muted); }
+.menu-item .menu-label > .icon { margin-right: var(--sp-2); color: var(--text-muted); }
 .menu-item:hover .menu-label > .icon, .menu-item:focus-visible .menu-label > .icon { color: var(--text); }
 .menu-item.danger-text .menu-label > .icon { color: inherit; }
 .trail-step .trail-icon { opacity: 0.8; }
+
+/* ---- Tiles: --surface-2, no edge at rest, one step up under the pointer. The chosen one has a 2px white ring drawn
+   over everything in it, so a picture never covers it. (The older tiles share the ring until they become Tile.) ---- */
+.ui-tile, .choice-tile, .cam-tile, .ws-tile, .tile-palette .tile-pick, .colour-moment { position: relative; }
+.ui-tile[aria-checked="true"]::after, .ui-tile[aria-pressed="true"]::after, .choice-tile[aria-checked="true"]::after, .cam-tile[aria-pressed="true"]::after,
+.ws-tile.on::after, .tile-palette .tile-pick[aria-pressed="true"]::after,
+.colour-moment[aria-checked="true"]::after {
+  content: ""; position: absolute; inset: 0; z-index: var(--z-1); border: 2px solid var(--accent); border-radius: inherit; pointer-events: none;
+}
+.ui-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-min, 128px), 100%), 1fr)); gap: var(--sp-2); }
+.ui-tile-box { position: relative; min-width: 0; display: grid; }
+.ui-tile {
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); width: 100%; min-width: 0; min-height: var(--ctl-h); padding: var(--sp-2);
+  background: var(--surface-2); color: var(--text); border: 0; border-radius: var(--r-md); font: var(--type-control); text-align: left; cursor: pointer;
+  transition: background var(--t-fast);
+}
+.ui-tile:hover:not(:disabled) { background: var(--surface-3); }
+.ui-tile:active:not(:disabled) { transform: translateY(1px); }
+.ui-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-tile:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+.ui-tile-picture { position: relative; display: block; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r-sm); background: var(--bg); }
+.ui-tile-picture > img, .ui-tile-picture > video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ui-tile-badge { position: absolute; top: var(--sp-1); left: var(--sp-1); display: inline-flex; }
+.ui-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ui-tile-name { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.ui-tile-caption { overflow-wrap: anywhere; }
+/* a 9:16 clip: the picture runs to the tile's own edges */
+.ui-tile.tall { padding: 0; gap: 0; overflow: hidden; }
+.ui-tile.tall .ui-tile-picture { aspect-ratio: 9 / 16; border-radius: 0; }
+.ui-tile.tall .ui-tile-text { padding: var(--sp-2); }
+/* a tile's own buttons (rename, more) sit on its top right corner, beside its button and not inside it */
+.ui-tile-tools { position: absolute; top: var(--sp-1); right: var(--sp-1); z-index: var(--z-2); display: flex; gap: var(--sp-1); }
+.ui-tile-tools .btn { background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--text); }
+
+/* ---- Section: a title and its content, 8px apart. 24px between sections, no rule ---- */
+.ui-section { min-width: 0; }
+.ui-section + .ui-section { margin-top: var(--sp-5); }
+.ui-section-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-min); }
+.ui-section-head > .t-heading { flex: 1; min-width: 0; }
+.ui-section-toggle { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--hit-min); padding: 0; background: none; border: 0; border-radius: var(--r-sm); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ui-section-toggle:hover .disclosure-glyph { color: var(--text); }
+.ui-section-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-section-body { margin-top: var(--sp-2); }
+
+/* ---- Row: a label at the left, its value or control at the right. `aligned` gives the label the panel's one label
+   column, so controls start on one line. A row that opens something is one button with a chevron at the far right ---- */
+.ui-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--row-h); }
+.ui-row > .ui-row-label { flex: 1; }
+.ui-row-label { min-width: 0; overflow-wrap: anywhere; }
+.ui-row-value { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
+.ui-row.aligned > .ui-row-label, .ui-row.aligned > .ui-row-hit > .ui-row-label { flex: none; width: var(--label-w); }
+.ui-row.aligned .ui-row-value { flex: 1; justify-content: flex-start; }
+/* where a side panel is too narrow for both, a row's choices go under its label, whole */
+.side-panel .ui-row.aligned { flex-wrap: wrap; row-gap: 0; }
+.side-panel .ui-row.aligned > .ui-row-value:has(> [role="radiogroup"], > .seg-unit) { flex: 1 1 max-content; }
+/* in the gap after the label, so the value beside it keeps its column */
+.ui-row.aligned .ui-row-dot { margin-left: calc(-1 * (var(--dot) + var(--sp-2))); }
+.ui-row-dot { flex: none; width: var(--dot); height: var(--dot); border-radius: var(--r-pill); background: var(--accent); }
+.ui-row.opens { margin-inline: calc(-1 * var(--sp-2)); padding-inline: var(--sp-2); border-radius: var(--r-sm); transition: background var(--t-fast); }
+.ui-row.opens:hover:not([data-disabled]) { background: var(--surface-2); }
+.ui-row.opens[data-current] { background: var(--surface-3); }
+.ui-row.opens[data-disabled] { opacity: var(--disabled-opacity); }
+.ui-row-hit { flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--row-h); padding: 0; background: none; border: 0; color: var(--text); font: var(--type-label); text-align: left; cursor: pointer; }
+.ui-row-hit:disabled { cursor: not-allowed; }
+.ui-row-hit > .ui-row-label { flex: 1; color: var(--text); }
+.ui-row-hit > .ui-row-value { color: var(--text-muted); }
+/* the whole row is the button, except what sits in the action slot over it */
+.ui-row-hit::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-sm); }
+.ui-row-hit:focus-visible { outline: none; }
+.ui-row-hit:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ui-row-action { position: relative; z-index: var(--z-1); display: inline-flex; }
+.ui-row-go { display: inline-flex; color: var(--text-muted); }
+
+/* ---- Panel: header, a body that scrolls, an optional foot ---- */
+.side-panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.side-panel > .panel-head, .side-panel > .panel-foot { flex: none; }
+.side-panel > .panel-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: var(--sp-2); }
+.panel-count { color: var(--text-muted); }
+/* the foot: the one primary button the full width, the others in equal columns under it */
+.side-panel > .panel-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-4); border-top: 1px solid var(--border); }
+.side-panel > .panel-foot > .btn { flex: 1 1 0; min-width: 0; padding-inline: var(--sp-2); }
+.side-panel > .panel-foot > .btn.lg, .side-panel > .panel-foot > :not(.btn) { flex: 1 0 100%; min-width: 0; }
+
+/* ---- StatusDot: 6px, always beside its words (or with them as its hidden label) ---- */
+.status-dot { display: inline-block; flex: none; width: var(--dot); height: var(--dot); border-radius: var(--r-pill); background: var(--st-offline); }
+.status-dot.ok { background: var(--st-ok); }
+.status-dot.review { background: var(--st-review); }
+.status-dot.failed { background: var(--st-failed); }
+.status-dot.running { background: var(--st-running); animation: status-pulse var(--pulse); }
+.status-dot.rec { background: var(--rec); animation: status-pulse var(--pulse); }
+@keyframes status-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .status-dot { animation: none; } .disclosure-glyph { transition: none; } }

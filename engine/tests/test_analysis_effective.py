@@ -438,6 +438,14 @@ def test_confirm_bars_clears_contested_without_shifting(stored):
     assert apply(stored, ov, {"op": "reset"}) == AnalysisOverrides()
 
 
+def test_a_checked_stretch_leaves_no_sliver_to_check(stored):
+    """Stretches are stored to the millisecond, beats aren't: a real one's answer left 0.5 ms "0 bars" stretches."""
+    a, b = bar_t(60) - 0.0004, bar_t(64) + 0.0004
+    stored.grid.contested = [(a, b)]
+    for op in ({"op": "confirm_bars", "start": a, "end": b}, {"op": "shift_bars", "start": a, "end": b, "shift": 1}):
+        assert effective_analysis(stored, apply(stored, EMPTY, op)).grid.contested == []
+
+
 def test_confirm_bars_clears_the_contested_flag_of_drops_inside(stored):
     contested = Drop(id="d1", t=bar_t(61), bar=61, confidence="medium", kind="full", phase_contested=True, timed=False)
     s = make_stored(drops=[contested])

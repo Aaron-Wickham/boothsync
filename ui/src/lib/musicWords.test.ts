@@ -3,7 +3,7 @@ import { alignmentDetail, alignmentLine, heardText, intensityWord, shapeWord, so
 
 describe("music in words", () => {
   it("a drop's shape and size as words", () => {
-    expect([shapeWord("return"), shapeWord("roll"), shapeWord("break"), shapeWord(undefined)]).toEqual(["Return", "Kick roll", "Break", null]);
+    expect([shapeWord("return"), shapeWord("roll"), shapeWord("break"), shapeWord(undefined)]).toEqual(["Bass returns", "Kick roll", "Break", null]);
     expect([0.1, 0.3, 0.6, 0.9].map(intensityWord)).toEqual(["gentle", "medium", "big", "huge"]);
     expect(intensityWord(null)).toBeNull();
   });

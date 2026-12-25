@@ -1,9 +1,11 @@
 import mimetypes
 import subprocess
+import tempfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, Response
+from starlette.background import BackgroundTask
 
 from boothsync.api.services import ApiError, Services, find_recording, get_services
 from boothsync.media.ffmpeg import FFmpegError
@@ -31,14 +33,16 @@ def stream_proxy(project_id: str, rec_id: str, svc: Services = Depends(get_servi
         raise ApiError(403, {"error": "forbidden", "detail": "outside the project's proxies folder"})
     if not path.is_file():
         raise ApiError(404, {"error": "not_found", "detail": "proxy file missing"})
-    return _file(path, "video/mp4")
+    res = _file(path, "audio/flac" if path.suffix == ".flac" else "video/mp4")
+    res.headers["Cache-Control"] = "private, no-cache"  # made again under the same address when its colour changes
+    return res
 
 
 @router.get("/proxies/{rec_id}/still")
 def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=86400.0),
                 svc: Services = Depends(get_services)) -> FileResponse:
     """The JPEG of recording time `t` (s) from the proxy: a held frame, where no camera has picture
-    (boothsync.edit.picture). Written once under analysis/stills; the same `t` is always the same frame."""
+    (boothsync.edit.picture). Written once under analysis/stills; made again when the proxy is."""
     project = svc.load(project_id)
     rec = find_recording(project, rec_id)
     pdir = svc.store.project_dir(project_id)
@@ -48,7 +52,8 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
         raise ApiError(404, {"error": "not_found", "detail": "proxy not ready"})
     t = min(t, max(0.0, rec.duration_s - 0.05))
     out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}.jpg"
-    if not out.is_file():
+    # a preview made again (its camera's colour changed) has other frames
+    if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".part.jpg")
         try:
@@ -58,7 +63,54 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
         except (OSError, subprocess.SubprocessError) as exc:
             tmp.unlink(missing_ok=True)
             raise ApiError(422, {"error": "still_failed", "detail": str(exc)}) from None
-    return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+    return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+
+MAX_PART_S = 60.0
+
+
+def _picture(svc: Services, project_id: str, rec_id: str) -> Path:
+    src = Path(stream_proxy(project_id, rec_id, svc).path)
+    if src.suffix != ".mp4":
+        raise ApiError(404, {"error": "not_found", "detail": "no picture in this proxy"})
+    return src
+
+
+@router.get("/proxies/{rec_id}/key")
+def proxy_key(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=86400.0), svc: Services = Depends(get_services)) -> dict:
+    """{t}: the key frame of the proxy at or before recording time `t`: where a part of it can begin (/part)."""
+    src = _picture(svc, project_id, rec_id)
+    try:
+        # the seek lands on that key frame, so the first packet read is it
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0",
+                              "-read_intervals", f"{t:.6f}%+#1", str(src)], check=True, capture_output=True, text=True, timeout=30)
+        return {"t": float(out.stdout.split()[0].rstrip(","))}
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as exc:
+        raise ApiError(422, {"error": "part_failed", "detail": str(exc)}) from None
+
+
+@router.get("/proxies/{rec_id}/part")
+def proxy_part(project_id: str, rec_id: str, start: float = Query(..., ge=0.0, le=86400.0), end: float = Query(..., gt=0.0, le=86400.0),
+               svc: Services = Depends(get_services)) -> FileResponse:
+    """The proxy's picture over [start, end] of recording time, as a small MP4 of its own (copied, not made again; at most
+    MAX_PART_S). `start` is a key frame's time (/key); from any other the file begins on the key frame before it.
+
+    For a short preview beside the timeline's own players: small enough to be read whole, so its connection is let go. A
+    browser has six per address, and those players hold most of them for as long as they are on screen."""
+    if end <= start or end - start > MAX_PART_S + 1e-9:
+        raise ApiError(400, {"error": "bad_range", "detail": f"end must be after start, by at most {MAX_PART_S:g} s"})
+    src = _picture(svc, project_id, rec_id)
+    tmp = tempfile.TemporaryDirectory(prefix="boothsync-part-")
+    out = Path(tmp.name) / "part.mp4"
+    try:
+        # a hair after the key frame, so rounding can't pick the one before
+        subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-y", "-ss", f"{start + 0.0005:.6f}", "-i", str(src),
+                        "-t", f"{end - start:.3f}", "-map", "0:v:0", "-c", "copy", "-movflags", "+faststart", str(out)],
+                       check=True, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        tmp.cleanup()
+        raise ApiError(422, {"error": "part_failed", "detail": str(exc)}) from None
+    return FileResponse(out, media_type="video/mp4", headers={"Cache-Control": "no-store"}, background=BackgroundTask(tmp.cleanup))
 
 
 @router.get("/master")

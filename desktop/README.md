@@ -23,6 +23,18 @@ npm run install-local   # builds ui/, packs BoothSync.app, puts it in ~/Applicat
 
 `npm start` runs it straight from source (dev tools in the View menu).
 
+To try it beside the real app, give it its own settings and port. It then never reads `~/.boothsync`, never uses the
+engine on 8765, and keeps its window, logs and storage in `<that folder>/desktop`:
+
+```sh
+BOOTHSYNC_HOME=/path/to/scratch/home BOOTHSYNC_PORT=8790 npx electron .
+```
+
+A packed app does the same when it is launched from a terminal with both set (and the port isn't 8765):
+`…/BoothSync.app/Contents/MacOS/BoothSync`. A scratch copy says "Scratch copy" at the top of its window and in its
+title, and never checks for updates. An installed app with only `BOOTHSYNC_HOME` set is not one: it is the real
+app with its data kept elsewhere.
+
 Once `npm run setup-auto-release` has run (below), this Mac's BoothSync runs from its own clean copy of
 main (`~/.boothsync-release/app`) instead, and keeps itself up to date: no `install-local` needed after a merge.
 
@@ -168,7 +180,7 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
 (`app.boothsync.auto-release`) that runs every 15 minutes and at login. When main has moved:
 
 1. **The installer**, at most once a day: a clean copy of main (`~/.boothsync-release/build`) is tested, builds
-   the `.dmg`, numbered `0.1.<commits on main>`, and publishes it with `latest.json` as a release of the
+   the `.dmg`, numbered `1.0.<merges to main since 1.0>` (`0.1.<commits on main>` before that; `version_of` in the script), and publishes it with `latest.json` as a release of the
    public repo [Aaron-Wickham/boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases)
    (installers only; the source stays private). Every shared copy's update check reads
    `releases/latest/download/latest.json` there (package.json `"updateFeed"`).
@@ -247,7 +259,7 @@ Copies built before `"updateFeed"` was set (0.1.0) never check.
 
 `site/` is BoothSync's public website, **https://aaron-wickham.github.io/boothsync-releases/**: what BoothSync
 does for multicam DJ sets, how, the seven steps, and the download. `index.html`, `site.css`, `site.js`,
-`licences.html`, the icon and Inter's files; nothing loads from anywhere else (no fonts, scripts or
+`licences.html`, the icon and Geist's files; nothing loads from anywhere else (no fonts, scripts or
 trackers from other sites, and a strict content security policy).
 
 - **Download, version, notes, checksum**: from `latest.json` beside the page, the same file the app's
@@ -303,7 +315,7 @@ local page with no Node in it; its preload reaches only those. Esc closes it.
 - `scripts/licences/native.json`, kept by hand, for what no lock file names: FFmpeg (its version and
   configure flags are read from `scripts/build-ffmpeg.sh`), the LGPL libraries inside the audio packages
   (libsndfile, LAME, mpg123, libsoxr) with the offer to send their source, Python, OpenSSL, Chromium,
-  Node.js, LLVM, Inter, the model weights and what their authors say about them, and the libraries the
+  Node.js, LLVM, Geist, the model weights and what their authors say about them, and the libraries the
   frozen engine leaves out.
 
 Each library's licence and copyright holders are in `scripts/licences/python.json` and `npm.json`;

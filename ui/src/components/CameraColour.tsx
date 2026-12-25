@@ -1,0 +1,128 @@
+/**
+ * How a camera was filmed (Import's Details and Export's Colour section): Auto, Normal or Log side by side; which
+ * log once it is chosen by hand; the maker's own colour file when the user has it. One plain line says what
+ * BoothSync does with it. A preview made before its colour was known gets one button that makes it again.
+ */
+import "../styles/export-extras.css";
+import { useContext, useId } from "react";
+import { api, colourApi } from "../api/client";
+import type { CameraColour, ColorProfile, Job, LogProfileId } from "../api/types";
+import { filmedText, isLog, maker, type ColourHook } from "../lib/colour";
+import { JobsContext } from "../lib/useProject";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { Notice } from "../ui/Notice";
+import { Row } from "../ui/Row";
+import { Segmented } from "../ui/Segmented";
+import { TileGrid } from "../ui/Tile";
+import { useToast } from "../ui/Toast";
+
+const NO_JOBS: Job[] = [];
+type Way = "auto" | "standard" | "log";
+const HDR: ColorProfile[] = ["hdr_hlg", "hdr_pq"];
+
+export function CameraColourSetting({ projectId, state, label, colour, readOnly, heading = "Filmed in", closed, recIds = [] }: {
+  projectId: string;
+  state: CameraColour;
+  /** the camera's name */
+  label: string;
+  colour: ColourHook;
+  readOnly?: boolean;
+  /** the row's own words: "Filmed in" on Import, the camera's name on Export */
+  heading?: string;
+  /** On Import, whose card says "Making preview" itself: true = Details is closed, so only what needs an answer */
+  closed?: boolean;
+  /** the camera's recordings: while one's preview is being made again, it says so instead of asking */
+  recIds?: string[];
+}) {
+  const id = useId();
+  const toast = useToast();
+  const jobs = useContext(JobsContext) ?? NO_JOBS;
+  const { view, busy, run } = colour;
+  const off = readOnly || busy;
+  const log = isLog(state);
+  const byHand = state.choice !== null && log;
+  const way: Way = state.choice === null || HDR.includes(state.choice) || state.choice === "unknown" ? "auto" : log ? "log" : "standard";
+  const profile = view?.profiles.find((p) => p.id === state.profile) ?? null;
+
+  const set = async (p: ColorProfile | null) => {
+    if (!(await run((pid) => colourApi.setCamera(pid, state.camera_id, p)))) toast("Couldn't save the colour. Try again.");
+  };
+  const choose = (w: Way) => {
+    if (w === "auto") return void set(null);
+    if (w === "standard") return void set("standard");
+    // the log its file names, else "we don't know whose"
+    const known = view?.profiles.some((p) => p.id === state.auto);
+    void set(known ? state.auto : "log");
+  };
+  const pickFile = async () => {
+    const { paths } = await api.pick("colour").catch(() => ({ paths: [] as string[] }));
+    if (!paths.length) return;
+    const ok = await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, paths[0]));
+    toast(ok ? "Using your colour file" : "That file can't be used. Choose a .cube file.");
+  };
+  const dropFile = async () => {
+    if (!(await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, null)))) toast("Couldn't change the colour file. Try again.");
+  };
+  const who = profile ? maker(profile.id) : null;
+  const making = jobs.some((j) => j.kind === "proxy" && (j.status === "running" || j.status === "queued") && j.target !== null && recIds.includes(j.target));
+  const ask = making && state.stale ? closed === undefined && (
+    <p className="t-caption" role="status">
+      Making its preview again with this colour…
+    </p>
+  ) : (state.found || state.stale) && (
+    <Notice tone="info" action={{ label: "Add its colour", disabled: off, onClick: () => void set(state.choice) }}>
+      {state.found ? "Filmed flat (log). BoothSync can add the normal colour back." : "Its preview still shows the old colour."}
+    </Notice>
+  );
+  if (closed) return ask || null;
+
+  return (
+    <div className="cam-colour group" role="group" aria-label={`${label}, colour`} data-project={projectId}>
+      <Row label={heading} aligned>
+        <Segmented<Way>
+          label={`${label}, how it was filmed`}
+          size="sm"
+          value={way}
+          disabled={off}
+          describedBy={state.found ? undefined : `${id}-say`}
+          options={[
+            { value: "auto", label: "Auto", title: "What the camera wrote in its files" },
+            { value: "standard", label: "Normal", title: "The colour is used as it was filmed" },
+            { value: "log", label: "Log", title: "Filmed flat, to add the colour later" },
+          ]}
+          onChange={choose}
+        />
+      </Row>
+      {!state.found && (
+        <p id={`${id}-say`} className="t-caption" title={state.name ?? undefined}>
+          {filmedText(state)}
+        </p>
+      )}
+      {byHand && view && (
+        <TileGrid<LogProfileId>
+          label={`${label}, which log`}
+          min={96}
+          disabled={off}
+          options={view.profiles.map((p) => ({ value: p.id, name: p.name }))}
+          value={state.profile as LogProfileId}
+          onChange={(p) => void set(p)}
+        />
+      )}
+      {log && profile && (
+        <Row label={state.name ?? "Log"} aligned>
+          <span className="t-label muted" title={profile.own_file ?? (state.approximate ? (who ? `Close to ${who}'s own colours, not exact` : "A general conversion, not matched to one camera") : undefined)}>
+            {state.own_file ? "Your colour file" : state.approximate ? "Approximate" : "Exact"}
+          </span>
+        </Row>
+      )}
+      {log && profile && (
+        <Button variant="ghost" size="sm" className="cam-colour-file" disabled={off} title="Used for this kind of log in every project" onClick={() => void (state.own_file ? dropFile() : pickFile())}>
+          {!state.own_file && <Icon name="folder" />}
+          {state.own_file ? "Stop using your colour file" : who ? `Choose ${who}'s colour file…` : "Choose a colour file…"}
+        </Button>
+      )}
+      {ask}
+    </div>
+  );
+}

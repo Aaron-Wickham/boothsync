@@ -3,7 +3,6 @@ from datetime import datetime
 from pathlib import Path
 
 import hashlib
-import math
 
 import pytest
 
@@ -178,10 +177,10 @@ def test_clip_position_follow_keys():
     assert all(clamp_x(x, W, H, 1.0) == pytest.approx(x) for x in xs)  # every key inside the picture
     assert xs[0] == pytest.approx(clamp_x(0.1, W, H, 1.0)) and xs[-1] == pytest.approx(clamp_x(0.95, W, H, 1.0))
     steps = zip(zip(frames, xs), zip(frames[1:], xs[1:]))
-    moving = [(f0, f1) for (f0, x0), (f1, x1) in steps if x1 != pytest.approx(x0)]
+    moving = [(f0, f1) for (f0, x0), (f1, x1) in steps if abs(x1 - x0) > 0.001]  # over 3 px
     assert len(moving) >= 3
-    assert all(f1 - f0 <= math.ceil(0.5 * FPS) for f0, f1 in moving)  # a key every 0.5 s while moving
-    assert f(to_master(sync, 60.0)) <= moving[0][0]  # it moves once the DJ has moved
+    assert moving[0][0] < f(to_master(sync, 60.0)) < moving[-1][1]  # already on its way as the DJ goes
+    assert moving[-1][1] - moving[0][0] < 3 * FPS
     assert _param(item, "scale").keys == []  # no Motion: Scale holds
 
 

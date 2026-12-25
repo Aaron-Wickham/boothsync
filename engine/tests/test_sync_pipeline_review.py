@@ -55,3 +55,38 @@ def test_review_writeback_does_not_invalidate_inflight_sync(tmp_path, monkeypatc
         assert final["r2"].status == "ok" and final["r1"].status == "ok"
     finally:
         jobs.shutdown()
+
+
+def test_a_new_sync_replaces_the_one_waiting_for_the_same_recording(tmp_path, monkeypatch):
+    """A take's tracks turned on and off queued one full sync each, all run one after the other."""
+    master = tmp_path / "master.wav"
+    master.write_bytes(b"x")
+    store = ProjectStore(tmp_path / "projects")
+    jobs = JobQueue(max_workers=1)
+    svc = Services(store, jobs)
+    try:
+        p = store.create("Gig")
+        p.master_audio = _media(str(master))
+        p.cameras = [Camera(id="c", label="c", recordings=[_rec([_media("A.mp4", dur=100.0)], rid="r1"), _rec([_media("B.mp4", dur=82.0)], rid="r2")])]
+        store.save(p)
+        release = threading.Event()
+        ran = []
+
+        def fake(project, rec, master_path, progress):
+            ran.append(rec.id)
+            release.wait(10)
+            return _res(5.0)
+
+        monkeypatch.setattr(services_mod, "sync_recording", fake)
+        busy = svc.submit_sync(p.id, "r2")
+        first = svc.submit_sync(p.id, "r1")
+        listen = svc.submit_sync(p.id, "r1", listen_only=True)
+        assert jobs.get(first.id).status == "queued"  # one that only listens never replaces one that finds the place
+        last = svc.submit_sync(p.id, "r1")
+        assert [jobs.get(j.id).status for j in (first, listen)] == ["cancelled", "cancelled"]
+        assert jobs.get(busy.id).status != "cancelled"  # another recording's sync is left alone
+        release.set()
+        assert jobs.wait(last.id, 10) and ran == ["r2", "r1"]
+        assert store.load(p.id).sync["r1"].offset_s == 5.0
+    finally:
+        jobs.shutdown()

@@ -1,3 +1,4 @@
+import os
 import uuid
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from boothsync.jobs.queue import Job
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.probe import probe_file
 from boothsync.project.models import (
-    AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
+    AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, MediaInfo, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
     standard_fps,
 )
 from boothsync.project.store import ProjectExistsError, ProjectOpenError
@@ -44,6 +45,7 @@ class CameraPatch(BaseModel):
     role: Role | None = None
     motion: Motion | None = None
     zoom: CameraZoom | None = None  # the camera's Motion: full, half or off (the mount's default until set)
+    motion_pct: int | None = Field(default=None, ge=0, le=100)  # ... as a % instead; setting `zoom` clears it
     full_set: bool | None = None  # "Use in the full set" (a portrait or odd-shaped camera is left out until set)
 
 
@@ -82,14 +84,25 @@ class SettingsPatch(BaseModel):
 
 
 @router.get("")
-def list_projects(svc: Services = Depends(get_services)) -> list[ProjectSummary]:
-    """Every project, newest first, each with what the Projects home shows (`home`, boothsync.home)."""
+def list_projects(request: Request, svc: Services = Depends(get_services)) -> list[ProjectSummary]:
+    """Every project, newest first, each with what the Projects home shows (`home`, boothsync.home) and the
+    steps it has done (`home.steps`, as the app bar marks them: boothsync.api.steps)."""
+    from boothsync.api.steps import home_steps
+
     out = []
     for s in svc.store.list():
-        home = None if s.offline else svc.home_overview(s.id)
+        # footage on a drive that is away still leaves a project to open: its previews, cuts and sound are here
+        home = svc.home_overview(s.id, s.offline_folder) if s.sync_summary is not None else None
         if home and home["stage"]["key"] == "analysing" and not svc.analysis_running(s.id):
             # out of date, not running: it runs when the project is opened
             home = {**home, "stage": {**home["stage"], "label": "Music to analyse", "tone": "muted"}}
+        if home:
+            done = home_steps(request, s.id)
+            home = {**home, "steps": done or []}
+            if done is not None and home["stage"]["key"] in ("export", "exported"):
+                # the Export step's own rule: a file newer than the edit can still be of other settings
+                label, tone = ("Exported", "muted") if "export" in done else ("Ready to export", "ok")
+                home["stage"] = {"key": "exported" if "export" in done else "export", "label": label, "tone": tone, "step": "export"}
         out.append(s.model_copy(update={"home": home}))
     return out
 
@@ -164,8 +177,11 @@ def remove_project(project_id: str, svc: Services = Depends(get_services)) -> di
 
 
 @router.get("/{project_id}")
-def get_project(project_id: str, svc: Services = Depends(get_services)) -> Project:
-    return project_view(svc.load(project_id))
+def get_project(project_id: str, request: Request, svc: Services = Depends(get_services)) -> Project:
+    project = svc.load(project_id)
+    request.app.state.tighten.look(project)  # synced by an older BoothSync: lined up closer, in the background
+    svc.refresh_people(project)  # people found by an older BoothSync: found again with body poses, in the background
+    return project_view(project)
 
 
 @router.patch("/{project_id}")
@@ -208,24 +224,37 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
         # sync decision (accepts, nudges, offsets set by hand) stays
         return project_view(current)
 
-    def set_it(p: Project) -> None:
-        if p.master_audio is not None and p.master_audio.path != info.path:
-            # Another file is another set: the analysis edits were about the old one, so
-            # they are kept with the old path and come back if that path is set again. A
-            # same-path re-export keeps them in place (re-snapped to the new analysis).
-            if p.analysis_overrides != AnalysisOverrides():
-                p.analysis_overrides_by_master[p.master_audio.path] = p.analysis_overrides
-            p.analysis_overrides = p.analysis_overrides_by_master.pop(info.path, AnalysisOverrides())
-            if p.tracklist is not None:  # where each track was found was in the old set
-                p.tracklist = p.tracklist.model_copy(update={"tracks": [t.model_copy(update=_UNPLACED) for t in p.tracklist.tracks]})
-        p.master_audio = info
-        # Every result belongs to the old master: start over (offline recordings, which
-        # cannot be re-synced now, stay pending rather than keep a stale offset).
-        p.sync = {rid: pending_result() for rid in p.sync}
+    before = current.master_audio
+    svc.mutate(project_id, lambda p: use_master(p, info))
+    return after_master(project_id, before, svc)
 
-    before = svc.load(project_id).master_audio
-    svc.mutate(project_id, set_it)
+
+def use_master(p: Project, info: MediaInfo | None) -> None:
+    """Make `info` the project's music (None: no music), in place."""
+    path = info.path if info is not None else None
+    if p.master_audio is not None and p.master_audio.path != path:
+        # Another file is another set: the analysis edits were about the old one, so
+        # they are kept with the old path and come back if that path is set again. A
+        # same-path re-export keeps them in place (re-snapped to the new analysis).
+        if p.analysis_overrides != AnalysisOverrides():
+            p.analysis_overrides_by_master[p.master_audio.path] = p.analysis_overrides
+        p.analysis_overrides = AnalysisOverrides()
+        if p.tracklist is not None:  # where each track was found was in the old set
+            p.tracklist = p.tracklist.model_copy(update={"tracks": [t.model_copy(update=_UNPLACED) for t in p.tracklist.tracks]})
+    if path is not None and p.analysis_overrides == AnalysisOverrides():
+        p.analysis_overrides = p.analysis_overrides_by_master.pop(path, AnalysisOverrides())
+    p.master_audio = info
+    # Every result belongs to the old master: start over (offline recordings, which
+    # cannot be re-synced now, stay pending rather than keep a stale offset).
+    p.sync = {rid: pending_result() for rid in p.sync}
+
+
+def after_master(project_id: str, before: MediaInfo | None, svc: Services) -> Project:
+    """The work a new master brings: every recording synced to it, the music analysed, the tracks found again."""
     project = svc.load(project_id)
+    info = project.master_audio
+    if info is None:
+        return project_view(project)
     svc.sync_recordings(project)
     svc.analyze_if_needed(project_id)  # beside the sync pipeline, on its own lane
     if before is not None and before.path != info.path and project.tracklist is not None:
@@ -324,6 +353,7 @@ def set_frame(project_id: str, t: float, svc: Services = Depends(get_services)):
 
 class FolderBody(BaseModel):
     path: str
+    files: list[str] | None = None  # files dropped without their folder: only these are sorted
 
 
 @router.post("/{project_id}/sort-folder")
@@ -335,22 +365,29 @@ def sort_set_folder(project_id: str, body: FolderBody, svc: Services = Depends(g
 
     svc.load(project_id)
     path = require_path(body.path)
+    files = None
     if not path.is_dir():
-        raise ApiError(400, {"error": "not_a_folder", "detail": "Drop a folder, or add files to a camera."})
+        if not body.files:
+            raise ApiError(400, {"error": "not_a_folder", "detail": "Drop a folder, or add files to a camera."})
+        files = [require_path(f) for f in body.files]
+        path = Path(os.path.commonpath([f.parent for f in files]))
     try:
-        return sort_folder(path)
+        return sort_folder(path, files)
     except FolderError as exc:
         raise ApiError(400, {"error": "no_media", "detail": str(exc)}) from None
 
 
 @router.patch("/{project_id}/cameras/{cam_id}")
 def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services = Depends(get_services)) -> Camera:
-    changes = body.model_dump(exclude_none=True)
+    # null is an answer only where nothing picked is a state of its own (an undo of the first pick)
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in ("zoom", "motion_pct", "full_set")}
 
     def patch(p: Project) -> Camera:
         cam = find_camera(p, cam_id)
         for k, v in changes.items():
             setattr(cam, k, v)
+        if "zoom" in changes and "motion_pct" not in changes:
+            cam.motion_pct = None
         return cam.model_copy(deep=True)
 
     return svc.mutate(project_id, patch)
@@ -391,6 +428,19 @@ def set_color(project_id: str, rec_id: str, body: ColorBody, svc: Services = Dep
 def delete_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> dict:
     svc.remove_recording(project_id, rec_id)
     return {"ok": True}
+
+
+class MoveBody(BaseModel):
+    camera_id: str | None = None  # an existing camera; None: one of its own
+    camera: Camera | None = None  # ... made as this one was (its recordings are ignored), for an undo or redo
+    at: int | None = Field(default=None, ge=0)  # its place among the camera's recordings (None: by filming time)
+    camera_at: int | None = Field(default=None, ge=0)  # the made camera's place among the cameras
+
+
+@router.post("/{project_id}/recordings/{rec_id}/move")
+def move_recording(project_id: str, rec_id: str, body: MoveBody, svc: Services = Depends(get_services)) -> Camera:
+    """Two cameras' files came in as one, or one camera's as two: the recording goes to another camera."""
+    return svc.move_recording(project_id, rec_id, body.camera_id, body.camera, body.at, body.camera_at)
 
 
 @router.post("/{project_id}/recordings/{rec_id}/process")

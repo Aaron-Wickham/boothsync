@@ -1,21 +1,32 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import type { Camera, Health, Job } from "../api/types";
+import type { Camera, Job } from "../api/types";
+import { useColour } from "../lib/colour";
 import CameraCard, { roleUnset } from "../components/CameraCard";
 import MasterPanel from "../components/MasterPanel";
+import RoomCard from "../components/RoomCard";
 import { useSteadyStats } from "../components/useSteadyStats";
 import SetFolderDrop from "../components/SetFolderDrop";
 import TracklistPanel from "../components/TracklistPanel";
 import { describeError, ENGINE_LOST_COPY } from "../lib/errors";
+import { desktop } from "../lib/desktop";
 import { useHelpTour } from "../lib/help";
 import { useJobStats } from "../lib/jobs";
 import { baseName } from "../lib/mediaWarnings";
 import { nextStep, readiness, type NextStep } from "../lib/readiness";
+import { isAudioPath, soundRows } from "../lib/roomSound";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
+import { Notice } from "../ui/Notice";
+import { NextStepButton } from "../shell/NextStep";
+import { PageHeader } from "../ui/PageHeader";
+import { StatusDot } from "../ui/StatusDot";
 import { Tour, useTour } from "../ui/Tour";
+import { SettingStepsContext } from "../lib/settingSteps";
+import { useImportHistory } from "../lib/useImportHistory";
 import { useProjectContext } from "../lib/useProject";
 import { IMPORT_TOUR } from "./importTour";
 
@@ -47,36 +58,18 @@ function writePending(projectId: string, ids: Map<string, string>) {
   }
 }
 
-/** A stage's dot: done (all of them), review (some need the DJ), else running. */
-const stageTone = (done: number, total: number, review = 0) => (review > 0 ? "review" : total > 0 && done >= total ? "done" : total === 0 ? "idle" : "running");
-
 export default function ImportScreen() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
   const navigate = useNavigate();
   const stats = useSteadyStats(useJobStats(jobs, project));
   const r = readiness(project, jobs);
   const step = nextStep(project, jobs, stats.etaMin);
-  const reasonId = useId();
   const master = useRef<{ choose(): void } | null>(null);
   const tour = useTour("import");
   useHelpTour("Show the Import tour", tour.start);
 
-  const [health, setHealth] = useState<Health | null>(null);
-  const [checking, setChecking] = useState(false);
-  const checkLut = useCallback(async () => {
-    setChecking(true);
-    try {
-      setHealth(await api.health());
-    } catch {
-      /* unknown stays unknown: no LUT warning is better than a wrong one */
-    } finally {
-      setChecking(false);
-    }
-  }, []);
-  useEffect(() => {
-    void checkLut();
-  }, [checkLut]);
-  const env = health ? { gplogLut: health.gplog_lut } : undefined;
+  const colour = useColour(project.id);
+  const { steps, said } = useImportHistory(readOnly);
 
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -125,6 +118,45 @@ export default function ImportScreen() {
     }
   }
 
+  // sound files: the music when there is none yet, else room sounds (the engine's rule)
+  const [soundBusy, setSoundBusy] = useState(false);
+  const [soundError, setSoundError] = useState<string | null>(null);
+  async function addSounds(paths: string[]) {
+    setSoundBusy(true);
+    setSoundError(null);
+    try {
+      const got = await api.addSounds(project.id, paths);
+      if (got.unreadable.length) setSoundError(`Couldn't read ${got.unreadable.join(", ")}.`);
+      await refetch();
+    } catch (e) {
+      setSoundError(describeError(e, "Couldn't add the sound. Try again."));
+    } finally {
+      setSoundBusy(false);
+    }
+  }
+  async function chooseSounds() {
+    setSoundError(null);
+    try {
+      const { paths } = await api.pick("sounds");
+      if (paths.length) await addSounds(paths);
+    } catch (e) {
+      setSoundError(describeError(e, "Couldn't open the picker. Try again."));
+    }
+  }
+  const [over, setOver] = useState(false);
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    setOver(false);
+    const app = desktop();
+    const files = [...e.dataTransfer.files];
+    if (!files.length || readOnly || soundBusy) return;
+    if (!app) return setSoundError("A browser can't tell where a dropped file is. Press Add room sound instead.");
+    const paths = files.map((f) => app.pathForFile(f));
+    const sounds = paths.filter(isAudioPath);
+    if (sounds.length) void addSounds(sounds);
+    else setSoundError("Drop sound files here. Video goes in with a camera's Add files.");
+  }
+
   const [starting, setStarting] = useState(false);
   const [startErrors, setStartErrors] = useState<string[]>([]);
   /** Queue whatever each stuck recording is missing; one failure doesn't stop the others. */
@@ -132,7 +164,7 @@ export default function ImportScreen() {
     if (starting || readOnly) return;
     setStarting(true);
     setStartErrors([]);
-    const recs = project.cameras.flatMap((c) => c.recordings);
+    const recs = soundRows(project).flatMap((c) => c.recordings);
     const ids = r.stuckIds;
     const results = await Promise.allSettled(ids.map((id) => api.processRecording(project.id, id)));
     // per recording: its name, then the plain reason; a lost engine is said once, not per recording
@@ -189,12 +221,19 @@ export default function ImportScreen() {
   // the folder's list stays up after a part of it failed (the project is no longer empty then), so Try again has it
   const [planOpen, setPlanOpen] = useState(false);
   // a new set: the folder drop is the way in (its button is the accent one)
-  const fresh = noCameras && !project.master_audio;
+  const fresh = noCameras && !project.master_audio && !project.room_sounds?.length;
   // the set folder picked in New project (router state): sorted straight away by SetFolderDrop
   const setFolder = (useLocation().state as { setFolder?: string } | null)?.setFolder ?? null;
   const addButton = (
-    <button type="button" className="btn" disabled={adding || readOnly} onClick={() => void addCamera()}>
+    <Button disabled={adding || readOnly} onClick={() => void addCamera()}>
       {adding ? "Adding…" : <><Icon name="add" />Add camera</>}
+    </Button>
+  );
+  const rooms = project.room_sounds ?? [];
+  // before there is music the first sound file is the music, so its own button comes first
+  const soundButton = (project.master_audio || rooms.length > 0) && (
+    <button type="button" className="btn" title="A recorder in the room: WAV, MP3, M4A, AIFF or FLAC" disabled={soundBusy || readOnly} onClick={() => void chooseSounds()}>
+      {soundBusy ? "Adding…" : <><Icon name="add" />Add room sound</>}
     </button>
   );
   const goSync = () => navigate(`/p/${project.id}/sync`);
@@ -204,7 +243,7 @@ export default function ImportScreen() {
       case "master":
         return (
           <button type="button" className={`btn${fresh ? "" : " primary"}`} disabled={readOnly} onClick={() => master.current?.choose()}>
-            Choose master audio…
+            Choose music…
           </button>
         );
       case "camera":
@@ -220,28 +259,15 @@ export default function ImportScreen() {
           </button>
         );
       case "continue":
-        return (
-          <>
-            {/* "Waiting on 2 proxies…" repeats the header's "Making proxies · ~14 min": heard, and on hover, not shown */}
-            {!s.enabled && s.reason && (
-              <span id={reasonId} className={/^Waiting on /.test(s.reason) ? "sr-only" : "next-step-reason muted"}>
-                {s.reason}
-              </span>
-            )}
-            <span title={!s.enabled && s.reason ? s.reason : undefined}>
-              <button type="button" className="btn primary" disabled={!s.enabled} aria-describedby={!s.enabled && s.reason ? reasonId : undefined} onClick={goSync}>
-                Continue to Sync
-              </button>
-            </span>
-          </>
-        );
+        return null; // the app bar's Next: Sync
     }
   }
 
   const secondary =
     step.secondary?.kind === "review" ? (
       <Link to={`/p/${project.id}/sync`} className="next-step-link">
-        {`Check the ${step.secondary.count} that are done ›`}
+        {`Check the ${step.secondary.count} that ${step.secondary.count === 1 ? "is" : "are"} done`}
+        <Icon name="chevronRight" />
       </Link>
     ) : step.secondary?.kind === "jobs" ? (
       <button type="button" className="btn ghost" onClick={openJobs}>
@@ -249,70 +275,81 @@ export default function ImportScreen() {
       </button>
     ) : null;
 
+  const withFootage = project.cameras.filter((c) => c.recordings.length > 0);
+  // a camera whose drive is away isn't ready: its row says File missing
+  const readyCams = withFootage.filter((c) => !c.recordings.some((x) => x.offline)).length;
+  const readyText = `${readyCams === withFootage.length ? "" : `${readyCams} of `}${withFootage.length} ${withFootage.length === 1 ? "camera" : "cameras"} ready`;
+  const allIn = step.action === "continue" && step.enabled;
   const needs = (k: number) => (k === 1 ? "needs" : "need");
   const reviewLink = [
-    r.needsReview > 0 && `${r.needsReview} ${needs(r.needsReview)} a listen`,
-    r.needsOffset > 0 && `${r.needsOffset} ${needs(r.needsOffset)} ${r.needsOffset === 1 ? "an offset" : "offsets"}`,
+    r.needsReview > 0 && `${r.needsReview} ${needs(r.needsReview)} a look`,
+    r.needsOffset > 0 && `${r.needsOffset} ${needs(r.needsOffset)} lining up`,
   ]
     .filter(Boolean)
     .join(" · ");
 
   return (
-    <>
-      <div className="import-top">
-        <h1>Import</h1>
-        <ol className="import-progress" aria-label="Progress">
-          <li className={`stage ${stageTone(r.proxyDone, r.proxyTotal)}`}>
-            <span className="dot" aria-hidden="true" />
-            <span>{`Proxies ${r.proxyDone} of ${r.proxyTotal}`}</span>
-          </li>
-          <li className={`stage ${stageTone(r.syncDone, r.syncTotal, r.needsReview + r.needsOffset)}`}>
-            <span className="dot" aria-hidden="true" />
-            <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>
-          </li>
-          {reviewLink && (
-            <li className="stage review">
-              <Link to={`/p/${project.id}/sync`} className="counts-link">
-                {`${reviewLink} ›`}
-              </Link>
-            </li>
-          )}
-          {r.reason.note && <li className="stage note">{r.reason.note}</li>}
-        </ol>
-        <div className="next-step compact" role="region" aria-label="Next step">
-          <div className="next-step-text grow">
-            {/* "Ready: continue to Sync." says no more than its button: read out, not shown */}
-            {planShown ? (
-              <strong>Check the list, then Start import</strong>
-            ) : (
-              <>
-                <strong className={step.action === "continue" && step.enabled ? "sr-only" : undefined}>{step.title}</strong>
-                <span className="sr-only">{step.body}</span>
-              </>
-            )}
-          </div>
-          {!planShown && secondary}
-          {!planShown && stripAction(step)}
-        </div>
-      </div>
+    <SettingStepsContext.Provider value={steps}>
+      <h1 className="sr-only">Import</h1>
+      <p className="sr-only" role="status">
+        {said}
+      </p>
+      {/* white once it can be pressed; while the set-folder list is open its Start import is */}
+      <NextStepButton name="Sync" primary={!planShown} disabled={!allIn} reason={step.action === "continue" ? step.reason : step.title} onClick={goSync} />
+      <PageHeader
+        className="import-header"
+        status={planShown ? "Check the list, then Start import" : allIn ? readyText : step.title}
+        detail={
+          <>
+            {!planShown && <span>{step.body}</span>} <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span> <span>{`In time ${r.syncDone} of ${r.syncTotal}`}</span>
+          </>
+        }
+        links={
+          !planShown && (reviewLink || r.reason.note) ? (
+            <>
+              {reviewLink && (
+                <Link to={`/p/${project.id}/sync`} className="counts-link">
+                  <StatusDot kind="review" />
+                  {reviewLink}
+                </Link>
+              )}
+              {r.reason.note && <span className="muted">{r.reason.note}</span>}
+            </>
+          ) : undefined
+        }
+        secondary={!planShown && secondary}
+        action={!planShown && stripAction(step)}
+      />
       {startErrors.length > 0 && (
-        <p className="field-error" role="alert">
+        <Notice tone="error" role="alert">
           {startErrors.join(" ")}
-        </p>
+        </Notice>
       )}
 
-      {(fresh || planOpen) && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} initialFolder={setFolder} onPlanShown={setPlanShown} onOpen={setPlanOpen} />}
+      {(fresh || planOpen) && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} initialFolder={setFolder} onPlanShown={setPlanShown} onOpen={setPlanOpen} onSounds={(paths) => void addSounds(paths)} />}
       {!(planShown && fresh) && (
       <div className={`import-layout${project.master_audio ? " with-side" : ""}`}>
-        <div className="stack-lg import-main">
+        <div
+          className={`stack-lg import-main${over ? " over" : ""}`}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+          onDrop={onDrop}
+        >
           <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
-          {noCameras ? (
+          {noCameras && rooms.length === 0 ? (
             <div className="panel panel-body empty import-empty">
-              <p>No cameras yet. Add one for each camera you filmed with.</p>
-              {addButton}
+              <p>No cameras yet</p>
+              <div className="row wrap">
+                {addButton}
+                {soundButton}
+              </div>
             </div>
           ) : (
-            <section className="stack" aria-label="Cameras">
+            <section className="stack" aria-label={rooms.length ? "Cameras and room sound" : "Cameras"}>
               <div className="cam-grid">
                 {project.cameras.map((c) => (
                   <CameraCard
@@ -321,22 +358,29 @@ export default function ImportScreen() {
                     camera={c}
                     jobs={jobs}
                     jobEta={stats.jobEta}
-                    env={env}
+                    colour={colour}
                     readOnly={readOnly}
                     autoEdit={focusCam === c.id}
                     onEditStarted={clearFocus}
-                    checkingLut={checking}
-                    onCheckLut={() => void checkLut()}
                     onChanged={refetch}
                     upsertJob={upsertJob}
                   />
                 ))}
+                {rooms.map((room) => (
+                  <RoomCard key={room.id} project={project} room={room} jobs={jobs} jobEta={stats.jobEta} readOnly={readOnly} onChanged={refetch} upsertJob={upsertJob} />
+                ))}
                 <div className="cam-add">
                   {addButton}
+                  {soundButton}
                   {project.cameras.length >= 5 && <span className="hint">Most sets use 2–5 cameras.</span>}
                 </div>
               </div>
             </section>
+          )}
+          {soundError && (
+            <p className="field-error" role="alert">
+              {soundError}
+            </p>
           )}
           {addError && (
             <p className="field-error" role="alert">
@@ -351,7 +395,8 @@ export default function ImportScreen() {
         )}
       </div>
       )}
-      <Tour id="import" steps={IMPORT_TOUR} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
-    </>
+      {/* it points at the rows, which the set folder's list replaces: it waits for them */}
+      <Tour id="import" steps={IMPORT_TOUR} open={tour.open && !planShown} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
+    </SettingStepsContext.Provider>
   );
 }

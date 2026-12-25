@@ -2,7 +2,7 @@
  * Shuffle with choices: a few different ways to cut a stretch, shown before one is kept. "Shuffle…" asks
  * the engine for up to three cuts of the range (nothing is saved), shows them side by side as small
  * filmstrips (a few frames of each, the cameras as a thin bar), and "Use this" keeps one: the range is cut
- * again from that choice's seed, one undo step. Locked cuts stay, as with Re-roll.
+ * again from that choice's seed, one undo step. Locked cuts stay, as with Re-cut.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, shuffleEdit } from "../../api/client";
@@ -11,7 +11,9 @@ import { cameraColor, cameraNumber, cameraReuses } from "../../lib/edit";
 import { plural } from "../../lib/editPanel";
 import { toRecording } from "../../lib/syncMap";
 import type { EditActions } from "../../lib/useEditActions";
+import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { Notice } from "../../ui/Notice";
 import CamChip from "../CamChip";
 import { Icon } from "../../ui/Icon";
 import "../../styles/cutfeatures.css";
@@ -38,16 +40,16 @@ export function shotStill(project: Pick<Project, "id" | "sync">, s: Shot): strin
 
 type State = { kind: "loading" } | { kind: "ready"; result: ShuffleResult } | { kind: "failed"; reason: string };
 
-/** "Shuffle…" beside a Re-roll, with its reason when it can't. */
+/** "Shuffle…" beside a Re-cut, with its reason when it can't. */
 export function ShuffleButton({ project, clipId, range, actions, reason, blockedId }: { project: Project; clipId: string | null; range: EditRange; actions: EditActions; reason: string | null; blockedId?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      {/* its reason is the Re-roll's beside it (the same one), so it is not said twice on screen */}
-      <button type="button" className="btn ghost" disabled={!!blockedId || !!reason} aria-describedby={blockedId} aria-description={!blockedId && reason ? reason : undefined} title={reason ?? "Three other ways to cut this. Pick one."} onClick={() => setOpen(true)}>
+      {/* its reason is the Re-cut's beside it (the same one), so it is not said twice on screen */}
+      <Button disabled={!!blockedId || !!reason} aria-describedby={blockedId} aria-description={!blockedId && reason ? reason : undefined} title={reason ?? "Three other ways to cut this. Pick one."} onClick={() => setOpen(true)}>
         <Icon name="reroll" />
         Shuffle…
-      </button>
+      </Button>
       {open && <ShuffleDialog project={project} clipId={clipId} range={range} actions={actions} onClose={() => setOpen(false)} />}
     </>
   );
@@ -63,7 +65,7 @@ export function ShuffleDialog({ project, clipId, range, actions, onClose }: { pr
     setState({ kind: "loading" });
     shuffleEdit(project.id, range.start, range.end, clipId).then(
       (result) => live.current && setState({ kind: "ready", result }),
-      (e: unknown) => live.current && setState({ kind: "failed", reason: e instanceof ApiError && e.detail ? e.detail : "Couldn't reach the engine." }),
+      (e: unknown) => live.current && setState({ kind: "failed", reason: e instanceof ApiError && e.detail ? e.detail : "BoothSync isn't responding." }),
     );
     return () => {
       live.current = false;
@@ -84,9 +86,9 @@ export function ShuffleDialog({ project, clipId, range, actions, onClose }: { pr
       actions={
         <>
           <span className="grow" />
-          <button type="button" className="btn" onClick={onClose}>
+          <Button onClick={onClose}>
             Cancel
-          </button>
+          </Button>
         </>
       }
     >
@@ -101,12 +103,7 @@ export function ShuffleDialog({ project, clipId, range, actions, onClose }: { pr
         </ul>
       )}
       {state.kind === "failed" && (
-        <div className="notice error row">
-          <p className="grow">{`Couldn't shuffle. ${state.reason}`}</p>
-          <button type="button" className="btn" onClick={() => setTries((n) => n + 1)}>
-            Try again
-          </button>
-        </div>
+        <Notice tone="error" action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }}>{`Couldn't shuffle. ${state.reason}`}</Notice>
       )}
       {choices.length > 0 && (
         <ul className="shuffle-choices" style={{ ["--choices" as string]: choices.length }} aria-label="Choices">
@@ -155,7 +152,7 @@ function Choice({ n, shots, project, start, end, onUse }: { n: number; shots: Sh
         })}
       </div>
       {/* each fact whole: the line breaks between them, never inside one */}
-      <p className="muted shuffle-choice-meta" data-testid="choice-meta">
+      <p className="t-caption shuffle-choice-meta" data-testid="choice-meta">
         {meta.map((m, i) => (
           <span key={m} className="nowrap">
             {i > 0 && " · "}
@@ -163,9 +160,9 @@ function Choice({ n, shots, project, start, end, onUse }: { n: number; shots: Sh
           </span>
         ))}
       </p>
-      <button type="button" className="btn" aria-label={`Use choice ${n}`} onClick={onUse}>
+      <Button aria-label={`Use choice ${n}`} onClick={onUse}>
         Use this
-      </button>
+      </Button>
     </li>
   );
 }

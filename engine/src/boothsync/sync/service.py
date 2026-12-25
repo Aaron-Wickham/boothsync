@@ -9,16 +9,18 @@ from __future__ import annotations
 import math
 import threading
 from collections import defaultdict
+from collections.abc import Callable
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
 from boothsync.jobs.queue import ProgressFn, cancel_check
-from boothsync.project.models import Fps, Project, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
+from boothsync.project.models import SYNC_VERSION, Fps, Project, ReasonCode, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
 from boothsync.sync.review import fmt_mss
+from boothsync.sync.arrival import clip_arrival, one_arrival
 from boothsync.sync.audio import cancel_with, load_audio
-from boothsync.sync.correlate import PEAK_EXCLUDE_S, coarse_offset, fine_offset
+from boothsync.sync.correlate import PEAK_EXCLUDE_S, clip_offset, coarse_offset, fine_offset
 from boothsync.sync.drift import fit_drift
 
 SYNC_SR = 16000
@@ -29,6 +31,9 @@ LOCKED_SEARCH_S = 0.05  # once predicting from the fit
 LOCK_MIN_WINDOWS = 3
 LOCK_MIN_SCORE = 0.3
 REFIT_EVERY = 5
+CLIP_S = 70.0  # shorter: too few check points to compare, so the clip is matched whole (`_sync_clip`)
+CLIP_MIN_RATIO = 1.2  # the music must explain a clip this much better there than anywhere else (an exact repeat: 1.0 to 1.1)
+STEADY_PASSES = 2  # windows measured again with the drift taken out
 PEAK_RATIO_CAP = 1e6
 MIN_CONFIDENCE = 0.6
 MIN_PEAK_RATIO = 2.0
@@ -138,13 +143,63 @@ def _silent(audio: np.ndarray, sr: int) -> bool:
 
 def _no_usable_audio(detail: str) -> SyncResult:
     """manual_required with the reason the row and inspector show (as for no audio track)."""
+    return _not_placed("no_audio", "No usable audio", detail)
+
+
+def _not_placed(code: ReasonCode, short: str, detail: str) -> SyncResult:
     return SyncResult(
         offset_s=0.0,
         drift_ppm=0.0,
         confidence=0.0,
         status="manual_required",
-        reasons=[SyncReason(code="no_audio", short="No usable audio", detail=detail, level="warn")],
+        reasons=[SyncReason(code=code, short=short, detail=detail, level="warn")],
     )
+
+
+def steady_windows(master: np.ndarray, rec: np.ndarray, sr: int, windows: list[tuple[float, float, float]], fps: float,
+                   on_progress: Callable[[float], None]) -> list[tuple[float, float, float]]:
+    """Check points already close to one line, measured again with the drift taken out and then put on the first
+    arrival (boothsync.sync.arrival). As they were when too few agree on a line."""
+    for k in range(STEADY_PASSES):
+        on_progress(k / STEADY_PASSES)  # a cancel is heard here too
+        a, d_ppm, _, inl = fit_drift(windows, fps)
+        if sum(inl) < LOCK_MIN_WINDOWS:
+            break
+        d = d_ppm * 1e-6
+        windows = [
+            (t, *fine_offset(master, rec, sr, t, a + t * d, WINDOW_S, LOCKED_SEARCH_S, drift=d)) for t, _, _ in windows
+        ]
+    # each check point has picked its strongest sound, and in a room that is not always the same one
+    a, d_ppm, _, inl = fit_drift(windows, fps)
+    if sum(inl) >= LOCK_MIN_WINDOWS:
+        windows = one_arrival(master, rec, sr, windows, a, d_ppm * 1e-6, WINDOW_S, LOCKED_SEARCH_S, LOCK_MIN_SCORE)
+    return windows
+
+
+def _sync_clip(master: np.ndarray, rec: np.ndarray, sr: int, on_progress: ProgressFn) -> SyncResult:
+    """A clip under CLIP_S: its place by its whole sound, on the first arrival in it. When the music isn't heard in it
+    (it is silent then, or the crowd drowns it) no place is made up: the clip waits to be lined up, or for its
+    camera's clock to place it."""
+    at, ratio, heard = clip_offset(master, rec, sr)
+    on_progress(0.7, "checking the match")
+    if not heard:
+        return _not_placed("music_not_heard", "Music not heard in this clip",
+                           "The music is too quiet or too short in this clip to find its place. Line it up by hand.")
+    direct = clip_arrival(master, rec, sr, at)
+    if direct is None:
+        direct = (at, 0.0)  # its place is sure, which of the sounds there came first is not
+    offset, drift = direct
+    rec_len = len(rec) / sr
+    win = min(WINDOW_S, rec_len)
+    windows, heard = [], []
+    for t in np.arange(win / 2, rec_len - win / 2 + 1e-6, WINDOW_STEP_S):
+        line = offset + float(t) * drift
+        off, score = fine_offset(master, rec, sr, float(t), line, win, LOCKED_SEARCH_S)
+        heard.append(score > 0)
+        windows.append((float(t), line if score > 0 else off, score))
+    confidence = sum(heard) / len(windows) * float(np.median([w[2] for w in windows if w[2] > 0] or [0.0]))
+    on_progress(1.0, "done")
+    return _result(offset, drift * 1e6, confidence, windows, heard, ratio if ratio < CLIP_MIN_RATIO else None, rec_len)
 
 
 def sync_arrays(
@@ -152,19 +207,25 @@ def sync_arrays(
 ) -> SyncResult:
     """Coarse + fine sync of decoded `rec` against `master` (mono, `sr`).
 
+    Once the drift is known, every window is measured again with it taken out: a camera's or a recorder's
+    clock 70 ppm off smears a window enough for an echo a few ms away to pass for the direct sound. Then all of
+    them are put on the same sound, the first to reach the mic (boothsync.sync.arrival).
+
     Silent audio on either side has nothing to match: any offset found would be made up, so
     the result is manual_required rather than a guess the user could accept."""
     if _silent(rec, sr):
         return _no_usable_audio(
-            "This recording's audio is silent, so it can't be matched to the master. "
-            "Set its offset by hand."
+            "This recording's audio is silent, so it can't be matched to the music. "
+            "Line it up by hand."
         )
     if _silent(master, sr):
         return _no_usable_audio(
-            "The master is silent, so nothing can be matched to it. "
-            "Check the master, or set this offset by hand."
+            "The music is silent, so nothing can be matched to it. "
+            "Check the music, or line this up by hand."
         )
     on_progress(0.0, "coarse alignment")
+    if len(rec) / sr < CLIP_S:
+        return _sync_clip(master, rec, sr, on_progress)
     coarse, peak_ratio = coarse_offset(master, rec, sr)
     coarse = _finite(coarse)
     peak_ratio = _finite(peak_ratio, 1.0)
@@ -200,7 +261,7 @@ def sync_arrays(
                 a, d_ppm, _, inl = fit_drift(good, fps)
                 if sum(inl) >= LOCK_MIN_WINDOWS:
                     fit = (a, d_ppm * 1e-6)
-        on_progress(0.05 + 0.95 * (i + 1) / len(schedule), f"window {i + 1}/{len(schedule)}")
+        on_progress(0.05 + 0.75 * (i + 1) / len(schedule), f"window {i + 1}/{len(schedule)}")
 
     if fit is not None and seeded:
         # The coarse offset is the recording's average: on a long recording with drift its start
@@ -217,6 +278,9 @@ def sync_arrays(
             if abs(off - pred) > LOCKED_SEARCH_S / 2:
                 windows[i] = (rec_t, *fine_offset(master, rec, sr, rec_t, pred, WINDOW_S, LOCKED_SEARCH_S))
 
+    if fit is not None:
+        windows = steady_windows(master, rec, sr, windows, fps, lambda f: on_progress(0.8 + 0.2 * f, "checking the match"))
+
     if windows:
         offset, drift_ppm, confidence, inliers = fit_drift(windows, fps)
     else:
@@ -228,30 +292,38 @@ def sync_arrays(
     if n and max(w[2] for w in windows) <= 0 and peak_ratio <= 1.0:
         # No positive score anywhere, coarse or fine: the "offset" is wherever argmax fell.
         return _no_usable_audio(
-            f"None of the {n} spots checked found this audio in the master. "
-            "Set its offset by hand."
-        )
-    reasons: list[SyncReason] = []
-    if n and confidence < MIN_CONFIDENCE:  # with no check points, few_check_points says it
-        reasons.append(
-            SyncReason(
-                code="low_agreement",
-                short="Check points disagree",
-                detail=f"{n_inliers} of {n} check points agree.",
-                level="warn",
-            )
+            f"None of the {n} spots checked found this sound in the music. "
+            "Line it up by hand."
         )
     # Drift smears the whole-recording match over |drift| x length: once that is wider than the
     # stretch left out around the best match, the "next best" is the same match, not a repeat of
     # the music. The check points then decide (they follow the drift), so no warning from this.
     smeared = (abs(drift_ppm) * 1e-6 * rec_len > PEAK_EXCLUDE_S and confidence >= MIN_CONFIDENCE
                and n_inliers >= SMEAR_MIN_AGREE * n)
-    if peak_ratio < MIN_PEAK_RATIO and not smeared:
+    repeats = peak_ratio if peak_ratio < MIN_PEAK_RATIO and not smeared else None
+    return _result(offset, drift_ppm, confidence, windows, inliers, repeats, rec_len)
+
+
+def _result(offset: float, drift_ppm: float, confidence: float, windows: list[tuple[float, float, float]],
+            inliers: list[bool], repeats: float | None, rec_len: float) -> SyncResult:
+    """The result with every doubt about it. `repeats`: how little the match stands above the next, when too little."""
+    n_inliers, n = sum(inliers), len(windows)
+    reasons: list[SyncReason] = []
+    if repeats is not None:
         reasons.append(
             SyncReason(
                 code="ambiguous_match",
                 short="Music repeats; match unsure",
-                detail=f"The best match is only {peak_ratio:.1f}\u00d7 stronger than the next.",
+                detail=f"The best match is only {repeats:.1f}\u00d7 stronger than the next.",
+                level="warn",
+            )
+        )
+    if n and confidence < MIN_CONFIDENCE:  # with no check points, few_check_points says it
+        reasons.append(
+            SyncReason(
+                code="low_agreement",
+                short="Check points disagree",
+                detail=f"{n_inliers} of {n} check points agree.",
                 level="warn",
             )
         )
@@ -271,11 +343,34 @@ def sync_arrays(
         confidence=_finite(confidence),
         status=status,
         reasons=reasons,
+        sync_version=SYNC_VERSION,
         windows=[
             SyncWindow(rec_t=_finite(w[0]), offset_s=_finite(w[1]), score=_finite(w[2]), inlier=ok)
             for w, ok in zip(windows, inliers)
         ],
     )
+
+
+def load_recording(rec: Recording, sr: int = SYNC_SR, room: bool = False) -> np.ndarray:
+    """A recording's sound for matching. Room sound (`room`): its picked pair or tracks, at an even level, since a
+    32-bit float recording can sit so low that it would read as silent."""
+    from boothsync.room import DEAD_DB, heard_tracks, pair_filter
+
+    if not room:
+        return load_audio([Path(f) for f in rec.files], sr)
+    x = np.zeros(0, dtype=np.float32)
+    for h in heard_tracks(rec):  # the tracks that are on, added together as they will be heard
+        y = load_audio([Path(f) for f in h.files], sr, pan=pair_filter(h, mono=True))
+        if not len(x):
+            x = y
+        else:
+            n = min(len(x), len(y))
+            x = x[:n] + y[:n]
+    if len(x):
+        peak = float(np.nanmax(np.abs(x)))
+        if peak > 10 ** (DEAD_DB / 20):
+            x = x * np.float32(0.9 / peak)
+    return x
 
 
 def sync_recording(
@@ -288,14 +383,15 @@ def sync_recording(
             confidence=0.0,
             status="manual_required",
             reasons=[SyncReason(code="no_audio", short="No camera audio", detail=(
-                "This recording has no audio track, so it can't be matched to the master. "
-                "Set its offset by hand."
+                "This recording has no audio track, so it can't be matched to the music. "
+                "Line it up by hand."
             ), level="warn")],
         )
     with cancel_with(cancel_check(on_progress)):  # a cancel ends the decode, not just the matching after it
-        on_progress(0.0, "loading master audio")
+        on_progress(0.0, "loading the music")
         master = _load_master(master_path, SYNC_SR)
         on_progress(0.0, "loading recording audio")
-        rec_audio = load_audio([Path(f) for f in rec.files], SYNC_SR)
+        room = any(r.id == rec.id for s in project.room_sounds for r in s.recordings)
+        rec_audio = load_recording(rec, SYNC_SR, room)
     fps = project.settings.fps or default_project_fps(project)
     return sync_arrays(master, rec_audio, SYNC_SR, fps.value, on_progress)

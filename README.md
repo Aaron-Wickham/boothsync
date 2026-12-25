@@ -12,7 +12,7 @@
   <img alt="macOS 13+ on Apple silicon" src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20silicon-070708">
 </p>
 
-BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. Premiere Pro opens it finished. It all runs on your Mac; your footage never leaves it.
+BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. It saves the finished video, or a project for Premiere Pro, Resolve or Final Cut. It all runs on your Mac; your footage never leaves it.
 
 <p align="center"><img src="site/shots/cameras.jpg" alt="BoothSync on a real set: both cameras side by side on the same moment, the song map with every drop, and the cut on one timeline." width="880"></p>
 
@@ -25,13 +25,13 @@ General video editors treat a DJ set like any long recording. BoothSync is built
 - **The mixer is the clock.** Every camera is synced to the mixer recording, drift included, even GoPros that overheated, restarted or split their files. On the test sets every check point landed within one frame.
 - **The drops are the moments.** The music is analysed (beats, bars, songs, stems) and the drops are found where the bass and kick come back. You hear each one and keep it or not.
 - **Cuts land on the beat.** The edit cuts on beats and kicks, never on a beat it isn't sure of, with the camera mix you set. Zooms build into each drop and release on it.
-- **The finish is Premiere.** One Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched colour, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
+- **The finish is a video, ready to upload.** Save as MP4 writes the whole set. To keep editing, export one Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched colour, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
 
 ## Download
 
 **[Download the latest BoothSync](https://aaron-wickham.github.io/boothsync-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/boothsync-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
 
-Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later, and Premiere Pro to finish the edit.
+Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later. Premiere Pro, Resolve and Final Cut are optional.
 
 ## How it works
 
@@ -39,12 +39,12 @@ A project walks through seven steps, each a tab in the app:
 
 | Step | What happens |
 |---|---|
-| **Import** | Pick the set folder: the mixer recording (the master) and each camera's clips. Split camera chapters are chained, media is read (size, frame rate, colour profile) and light proxies are made for playback. |
-| **Sync** | Every recording is lined up with the master audio, drift included, and checked against the camera clocks. Each one reads "Synced" or asks for a look. |
+| **Import** | Pick the set folder: the mixer recording (the master) and each camera's clips. Split camera chapters are chained, media is read (size, frame rate, colour profile) and light proxies are made for playback. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
+| **Sync** | Every recording is lined up with the master audio, drift included, and checked against the camera clocks. Each one reads "In time" or asks for a look. |
 | **Drops** | The music is analysed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
 | **Cuts** | The edit is generated: cuts on beats and kicks, a camera mix you set, never a cut on a beat it isn't sure of. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |
 | **Motion** | Slow zooms that build into each drop and release on it, per camera (full, half or off), in presets that mean the same at every energy level. |
-| **Export** | One Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from the room camera, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. |
+| **Export** | **Save as MP4** writes the finished video. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. |
 | **Clips** | Vertical 9:16 clips for socials from any drop or range, framed to follow the DJ, exported the same way. |
 
 Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. Only BoothSync's own windows can talk to the engine (a per-launch key).
@@ -103,11 +103,11 @@ BoothSync was called SetCut. The older `SETCUT_*` names of these variables still
 
 - **App data** (`~/.boothsync/`): `projects.json` (the registry: each project's folder), the analysis models, logs and LUTs.
 - **Each project** has its own folder, named after it, wherever you chose (an external drive is fine; default `~/.boothsync/projects/`): `project.json` (cameras, recordings, sync, settings), `analysis/`, `proxies/`, the edit, and `exports/`. Your original recordings are never changed.
-- **GP-Log footage**: to preview GoPro GP-Log in Rec.709, put a `.cube` LUT at `~/.boothsync/luts/gplog_to_rec709.cube`.
+- **Log footage** (GP-Log, S-Log3, Apple Log and others): the engine makes its own conversion to normal colour, as `.cube` files under `~/.boothsync/luts/`. To use the camera maker's file instead, choose it in a camera's Details on Import.
 
 ## Releases
 
-`main` is released by itself, at most once a day: a Mac set up with `npm run setup-auto-release` runs the engine, UI and desktop tests on a clean copy of `main`, builds the installer, numbered `0.1.<commits on main>`, starts its frozen engine once to check it, and publishes it to [boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases/releases), where the app's update check looks. Merges within a day of the last release go out together (the app isn't signed yet, so every update asks its users to allow it once). That Mac's own BoothSync runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#main-released-once-a-day-the-auto-release).
+`main` is released by itself, at most once a day: a Mac set up with `npm run setup-auto-release` runs the engine, UI and desktop tests on a clean copy of `main`, builds the installer, numbered `1.0.<merges to main since 1.0>`, starts its frozen engine once to check it, and publishes it to [boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases/releases), where the app's update check looks. Merges within a day of the last release go out together (the app isn't signed yet, so every update asks its users to allow it once). That Mac's own BoothSync runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#main-released-once-a-day-the-auto-release).
 
 ## Project layout
 

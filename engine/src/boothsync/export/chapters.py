@@ -7,8 +7,8 @@ from pydantic import BaseModel
 from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.export.common import Builder, song_title
 from boothsync.export.full_set import effective, limits
+from boothsync.export.rate import export_fps
 from boothsync.project.models import ExportSettings, Project
-from boothsync.sync.service import default_project_fps
 
 MIN_CHAPTER_S = 10
 MIN_CHAPTERS = 3
@@ -39,7 +39,7 @@ def fmt_time(seconds: int, long: bool) -> str:
 
 def chapter_list(project: Project, a: EffectiveAnalysis, settings: ExportSettings) -> Chapters:
     eff = effective(settings, limits(project, settings, a.music_span), a.music_span)
-    fps = project.settings.fps or default_project_fps(project)
+    fps = export_fps(project)
     b = Builder(project, fps, eff.start)
     num, den = fps.num, fps.den
     duration = b.frame(eff.end)

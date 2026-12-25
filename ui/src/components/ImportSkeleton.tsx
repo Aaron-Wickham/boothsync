@@ -1,19 +1,27 @@
-/** Loading layout for Import: the master panel and two camera cards, in their final shape. */
+/** Loading layout for Import: the header, the music and three camera rows, in their final shape. */
 export default function ImportSkeleton() {
   return (
-    <div className="stack-lg" aria-hidden="true">
-      <span className="skeleton sk-bar" />
-      <div className="panel panel-body stack">
+    <div aria-hidden="true">
+      <div className="page-header">
         <span className="skeleton sk-head" />
-        <span className="skeleton sk-block" />
       </div>
-      {[0, 1].map((i) => (
-        <div key={i} className="panel panel-body stack">
+      <div className="stack">
+        <div className="panel master-line">
+          <span className="skeleton master-pic" />
           <span className="skeleton sk-head" />
-          <span className="skeleton sk-block" />
-          <span className="skeleton sk-block" />
         </div>
-      ))}
+        <div className="cam-grid">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="panel cam-card">
+              <span className="skeleton cam-pic" />
+              <div className="cam-main">
+                <span className="skeleton sk-head" />
+                <span className="skeleton sk-block" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

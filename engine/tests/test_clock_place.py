@@ -164,6 +164,18 @@ def test_short_clip_is_placed_by_clock(signals):
     assert all(r.level == "info" for r in r3.reasons)
 
 
+def test_a_clip_placed_by_clock_lands_on_the_direct_sound_not_the_louder_echo(signals, monkeypatch):
+    master, recs = signals
+    monkeypatch.setitem(SPANS, "r3", (125.0, 133.0))
+    whole = make_camera(master, sr=SR, start_s=CAM_START, seconds=250, drift_ppm=DRIFT_PPM, seed=5)
+    clean, late = whole[125 * SR : 133 * SR], round(0.009 * SR)
+    r3 = 0.9 * clean
+    r3[late:] += clean[:-late]
+    cam = _camera("start")
+    out = place_camera(_project(cam, _base_sync(signals)), cam, master, _loader({**recs, "r3": r3}), _noop)
+    assert abs(out["r3"].offset_s - true_offset("r3")) < 0.002 and out["r3"].status == "ok"
+
+
 def test_end_convention_camera_is_detected_and_placed(signals):
     master, recs = signals
     cam = _camera("end")
@@ -229,6 +241,19 @@ def test_unconfirmed_clip_is_flagged_at_clock_estimate(signals):
 
 
 # -- review fixes: disagreeing evidence must never become a silent ok -----------------
+
+
+def test_a_clip_without_its_music_goes_where_the_clock_puts_it_for_a_look(signals):
+    """The engine didn't hear the music in it (the set hadn't started): its camera's other files know when it was."""
+    master, recs = signals
+    recs = {**recs, "r3": noise_bursts(2.5, SR, seed=99)}
+    cam = _camera()
+    sync = _base_sync(signals)
+    sync["r3"] = sync_arrays(master, recs["r3"], SR, FPS, _noop)
+    assert sync["r3"].status == "manual_required" and [r.code for r in sync["r3"].reasons] == ["music_not_heard"]
+    out = place_camera(_project(cam, sync), cam, master, _loader(recs), _noop)
+    assert out["r3"].status == "needs_review" and abs(out["r3"].offset_s - true_offset("r3")) < 1.0
+    assert {r.code for r in out["r3"].reasons} >= {"music_not_heard", "clock_estimate_only"}
 
 
 def test_disagreeing_windows_do_not_confirm():

@@ -1,11 +1,12 @@
 /**
  * The timeline steps' workspace pieces: the rails a folded panel or picture leaves behind, the side panel's slot
- * (its collapse button on the divider edge, and dragging its title to the other side), and the Layout picker beside
- * Fit (Edit / Timeline / Watch / My layout tiles, Side: Left / Right, Reset layout).
+ * (its collapse button on the divider edge, and dragging its title to the other side), and the layout choices in the
+ * View menu (Edit / Timeline / Watch / My layout tiles, Panel side: Left / Right, Reset layout).
  */
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect } from "react";
 import type { LayoutPreset, PanelSide, WorkspaceApi } from "../lib/useWorkspaceLayout";
-import { Popover } from "../ui/Popover";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { Segmented } from "../ui/Segmented";
 
 /** The key that folds or opens the side panels (Backslash alone is Zoom to fit). */
@@ -16,7 +17,7 @@ export function SideRail({ name, side, attention, onOpen }: { name: string; side
   return (
     <button type="button" className="ws-rail ws-rail-side" data-side={side} aria-expanded={false} aria-label={`Show ${name}`} title={`Show ${name} (${SIDE_KEY_LABEL})`} onClick={onOpen}>
       <span className="ws-rail-chev" aria-hidden="true">
-        {side === "right" ? "‹" : "›"}
+        <Icon name={side === "right" ? "chevronLeft" : "chevronRight"} size={14} />
       </span>
       <span className="ws-rail-name">{name}</span>
       {attention && <span className="ws-rail-dot" aria-hidden="true" />}
@@ -30,64 +31,104 @@ export function VideoRail({ onOpen }: { onOpen: () => void }) {
   return (
     <button type="button" className="ws-rail ws-rail-video" aria-expanded={false} aria-label="Show video" title="Show video" onClick={onOpen}>
       <span>Video</span>
-      <span aria-hidden="true">›</span>
+      <Icon name="chevronDown" size={14} />
     </button>
   );
 }
 
-const NOT_DRAG = "button, a, input, textarea, select, [role='menu'], [role='radiogroup'], [role='tablist'], [contenteditable]";
+const NOT_DRAG = "button, a, input, textarea, select, [role='menu'], [role='radiogroup'], [role='tablist'], [role='slider'], [contenteditable]";
+/** A press becomes a move once the pointer has travelled this far (px), so a click on the title stays a click. */
+const MOVE_AFTER = 6;
+
+interface MoveState {
+  /** the workspace's box */
+  box: { left: number; top: number; width: number; height: number };
+  /** where the pointer is */
+  x: number;
+  y: number;
+  to: PanelSide;
+}
 
 /**
  * A side panel's slot: the panel, its collapse button on the divider edge, and moving it by dragging its title
- * (`.panel-head`) past the screen's middle; a hint shows where it will land.
+ * (`.panel-head`). While it moves, both places it can go are outlined at the panel's own width, the nearer one
+ * lit, and a tag with the panel's name follows the pointer. Escape, or letting go where it already is, leaves it.
  */
-export function SideSlot({ name, side, onCollapse, onMove, screenRef, children, className }: { name: string; side: PanelSide; onCollapse: () => void; onMove: (s: PanelSide) => void; screenRef: React.RefObject<HTMLElement | null>; children: ReactNode; className?: string }) {
-  const drag = useRef<{ x: number; id: number; moving: boolean } | null>(null);
-  const [hint, setHint] = useState<{ left: number; top: number; width: number; height: number; to: PanelSide } | null>(null);
+export function SideSlot({ name, side, width, onCollapse, onMove, screenRef, children, className }: { name: string; side: PanelSide; width: number; onCollapse: () => void; onMove: (s: PanelSide) => void; screenRef: React.RefObject<HTMLElement | null>; children: ReactNode; className?: string }) {
+  const drag = useRef<{ x: number; y: number; id: number; moving: boolean } | null>(null);
+  const [move, setMove] = useState<MoveState | null>(null);
 
-  const target = (x: number): { to: PanelSide; rect: DOMRect } | null => {
+  const at = (x: number, y: number): MoveState | null => {
     const r = screenRef.current?.getBoundingClientRect();
     if (!r) return null;
-    return { to: x < r.left + r.width / 2 ? "left" : "right", rect: r };
+    return { box: { left: r.left, top: r.top, width: r.width, height: r.height }, x, y, to: x < r.left + r.width / 2 ? "left" : "right" };
   };
+  const stop = (el: HTMLElement | null) => {
+    const d = drag.current;
+    drag.current = null;
+    setMove(null);
+    if (d) el?.releasePointerCapture?.(d.id);
+    if (d?.moving) document.body.classList.remove("ws-moving");
+    return d;
+  };
+  // Escape puts it back; unmounted mid-move, the page's cursor goes with it
+  useEffect(() => {
+    if (!move) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      stop(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [move !== null]);
+  useEffect(() => () => document.body.classList.remove("ws-moving"), []);
+
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement;
     if (e.button !== 0 || !t.closest(".panel-head") || t.closest(NOT_DRAG)) return;
-    drag.current = { x: e.clientX, id: e.pointerId, moving: false };
+    drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, moving: false };
+    // from the first press: a quick pull is off the panel before its first move is heard
+    e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d) return;
     if (!d.moving) {
-      if (Math.abs(e.clientX - d.x) < 8) return;
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < MOVE_AFTER) return;
       d.moving = true;
-      e.currentTarget.setPointerCapture?.(d.id);
-      document.body.classList.add("ws-dragging-x");
+      document.body.classList.add("ws-moving");
     }
-    const tg = target(e.clientX);
-    if (!tg) return;
-    const half = tg.rect.width / 2;
-    setHint({ left: tg.to === "left" ? tg.rect.left : tg.rect.left + half, top: tg.rect.top, width: half, height: tg.rect.height, to: tg.to });
+    setMove(at(e.clientX, e.clientY));
   };
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    drag.current = null;
-    setHint(null);
-    if (!d?.moving) return;
-    document.body.classList.remove("ws-dragging-x");
-    e.currentTarget.releasePointerCapture?.(d.id);
-    const tg = target(e.clientX);
-    if (tg && tg.to !== side) onMove(tg.to);
+    const d = stop(e.currentTarget);
+    if (!d?.moving || e.type === "pointercancel") return;
+    const m = at(e.clientX, e.clientY);
+    if (m && m.to !== side) onMove(m.to);
+  };
+  const zone = (z: PanelSide, m: MoveState) => {
+    const w = Math.min(width, m.box.width / 2);
+    return (
+      <div key={z} className={m.to === z ? "ws-zone on" : "ws-zone"} style={{ left: z === "left" ? m.box.left : m.box.left + m.box.width - w, top: m.box.top, width: w, height: m.box.height }}>
+        <span>{z === side ? "Stays here" : z === "left" ? "Left" : "Right"}</span>
+      </div>
+    );
   };
   return (
-    <div className={`ws-side-slot${className ? ` ${className}` : ""}`} data-side={side} data-panel={name} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+    <div className={`ws-side-slot${move ? " ws-lifted" : ""}${className ? ` ${className}` : ""}`} data-side={side} data-panel={name} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
       <button type="button" className="ws-collapse" aria-expanded={true} aria-label={`Collapse ${name}`} title={`Collapse ${name} (${SIDE_KEY_LABEL})`} onClick={onCollapse}>
-        <span aria-hidden="true">{side === "right" ? "›" : "‹"}</span>
+        <Icon name={side === "right" ? "chevronRight" : "chevronLeft"} size={14} />
       </button>
       {children}
-      {hint && (
-        <div className="ws-drop-hint" aria-hidden="true" style={{ left: hint.left, top: hint.top, width: hint.width, height: hint.height }}>
-          <span>{hint.to === side ? "Stays here" : `Move ${name} to the ${hint.to}`}</span>
+      {move && (
+        <div className="ws-move" aria-hidden="true">
+          {zone("left", move)}
+          {zone("right", move)}
+          <div className="ws-ghost" style={{ left: move.x, top: move.y }}>
+            {name}
+          </div>
         </div>
       )}
     </div>
@@ -160,40 +201,27 @@ function LayoutTiles({ value, hasMine, onPick }: { value: LayoutPreset; hasMine:
   );
 }
 
-/** The grid button beside Fit and its popover. */
-export function LayoutPicker({ ws }: { ws: WorkspaceApi }) {
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+/** The workspace's arrangement, in the View menu: the layout tiles, which side the panel sits on, Reset. */
+export function LayoutChoices({ ws }: { ws: WorkspaceApi }) {
   return (
-    <>
-      <button ref={anchor} type="button" className="btn icon-btn ws-layout-btn" aria-label="Layout" title="Layout" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}>
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-          <rect x="1.5" y="2" width="13" height="12" rx="1.5" />
-          <path d="M10 2v7M1.5 9h13" />
-        </svg>
-      </button>
-      <Popover anchorRef={anchor} open={open} onClose={() => setOpen(false)} label="Layout">
-        <div className="ws-picker stack-tight">
-          <LayoutTiles value={ws.layout.preset} hasMine={!!ws.mine} onPick={ws.applyPreset} />
-          <div className="row ws-picker-foot">
-            <span className="muted term">Side</span>
-            <Segmented<PanelSide>
-              label="Side"
-              size="sm"
-              options={[
-                { value: "left", label: "Left" },
-                { value: "right", label: "Right" },
-              ]}
-              value={ws.layout.side}
-              onChange={ws.setSide}
-            />
-            <span className="grow" />
-            <button type="button" className="btn ghost sm" onClick={ws.reset}>
-              Reset layout
-            </button>
-          </div>
-        </div>
-      </Popover>
-    </>
+    <div className="view-section ws-picker">
+      <LayoutTiles value={ws.layout.preset} hasMine={!!ws.mine} onPick={ws.applyPreset} />
+      <div className="view-row">
+        <span>Panel side</span>
+        <Segmented<PanelSide>
+          label="Panel side"
+          size="sm"
+          options={[
+            { value: "left", label: "Left" },
+            { value: "right", label: "Right" },
+          ]}
+          value={ws.layout.side}
+          onChange={ws.setSide}
+        />
+      </div>
+      <Button size="sm" variant="ghost" onClick={ws.reset}>
+        Reset layout
+      </Button>
+    </div>
   );
 }

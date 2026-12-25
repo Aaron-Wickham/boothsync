@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Question } from "../../lib/cutsEdit";
+import { Button } from "../../ui/Button";
 
 export interface Pending {
   /** the control it belongs to (data-ask): its value shows the pending one */
@@ -41,10 +42,15 @@ export function useAsk(levelKey: string): Asker {
   const pending = held && held.level === levelKey ? held : null;
   useEffect(() => {
     if (!pending) return;
-    // a click anywhere outside the control and its question cancels
+    // a click anywhere outside the control and its question cancels. Only once the click is through: the question
+    // going on the press moved what was under it, so the click landed on nothing
+    let after: ReturnType<typeof setTimeout> | undefined;
+    const up = () => {
+      after = setTimeout(() => setHeld((h) => (h === pending ? null : h)), 0);
+    };
     const down = (e: PointerEvent) => {
       const el = e.target instanceof Element ? e.target : null;
-      if (!el?.closest(`[data-ask="${pending.id}"]`)) setHeld(null);
+      if (!el?.closest(`[data-ask="${pending.id}"]`)) window.addEventListener("pointerup", up, { once: true, capture: true });
     };
     // Esc cancels (and goes no further: it doesn't also clear the selection); a timeline key cancels and then acts
     const key = (e: KeyboardEvent) => {
@@ -61,6 +67,8 @@ export function useAsk(levelKey: string): Asker {
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("keydown", key, true);
     return () => {
+      clearTimeout(after);
+      window.removeEventListener("pointerup", up, true);
       document.removeEventListener("pointerdown", down, true);
       window.removeEventListener("keydown", key, true);
     };
@@ -78,6 +86,9 @@ export function useAsk(levelKey: string): Asker {
   return useMemo(() => ({ pending, shown, ask, cancel }), [pending, shown, ask, cancel]);
 }
 
+/** A question that opened under a tall control comes into view: unseen, it looks as if nothing happened. */
+export const showQuestion = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
+
 /** A control with its question under it while one is pending for it. */
 export function Asked({ id, asker, children }: { id: string; asker: Asker; children: ReactNode }) {
   const p = asker.pending?.id === id ? asker.pending : null;
@@ -87,19 +98,19 @@ export function Asked({ id, asker, children }: { id: string; asker: Asker; child
     p.send(cover);
   };
   return (
-    <div className="stack-tight" data-ask={id}>
+    <div className="group" data-ask={id}>
       {children}
       {p && (
-        <div className="ask stack-tight" role="group" aria-label="Before this changes">
-          <p className="muted">{`${p.preview} · not changed yet`}</p>
+        <div ref={showQuestion} className="ask group" role="group" aria-label="Before this changes">
+          <p className="t-label">{`${p.preview} · not changed yet`}</p>
           <p aria-live="polite">{p.question.text}</p>
-          <div className="row wrap">
-            <button type="button" className="btn" onClick={() => answer(true)}>
+          <div className="ask-answers">
+            <Button onClick={() => answer(true)}>
               {p.question.change}
-            </button>
-            <button type="button" className="btn" onClick={() => answer(false)}>
+            </Button>
+            <Button onClick={() => answer(false)}>
               {p.question.keep}
-            </button>
+            </Button>
           </div>
         </div>
       )}

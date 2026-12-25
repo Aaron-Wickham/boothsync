@@ -2,14 +2,19 @@ import { useEffect, useId, useImperativeHandle, useRef, useState, type RefObject
 import { api } from "../api/client";
 import type { Fps, Project } from "../api/types";
 import { describeError } from "../lib/errors";
-import { fpsLabel } from "../lib/mediaWarnings";
+import { fpsLabel, lengthLabel } from "../lib/mediaWarnings";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { MenuButton } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
-import { formatDuration } from "../lib/timecode";
+import { Icon } from "../ui/Icon";
+import { Notice } from "../ui/Notice";
+import { Row } from "../ui/Row";
+import { StatusDot } from "../ui/StatusDot";
 import ConfirmDialog from "./ConfirmDialog";
 import PathInput from "./PathInput";
+import SoundKind from "./SoundKind";
+import { soundRows } from "../lib/roomSound";
 
 const RESOLUTIONS: [number, number][] = [
   [3840, 2160],
@@ -65,17 +70,17 @@ function songMapEditCount(project: Project): number {
 
 function editsCopy(n: number): string {
   if (n === 0) return "";
-  return ` Your ${n} song map ${n === 1 ? "edit is" : "edits are"} kept with the old master and ${n === 1 ? "comes" : "come"} back if you switch back.`;
+  return ` Your ${n} song map ${n === 1 ? "edit is" : "edits are"} kept with the old music and ${n === 1 ? "comes" : "come"} back if you switch back.`;
 }
 
 function replaceCopy(total: number, offline: number): string {
   const online = total - offline;
-  const resync = offline === 0 ? `All ${recordings(total)} will be re-synced to the new file.` : `${recordings(online)} will be re-synced to the new file.`;
+  const resync = offline === 0 ? `All ${recordings(total)} will be lined up with the new file.` : `${recordings(online)} will be lined up with the new file.`;
   const waiting =
     offline === 0
       ? ""
-      : ` ${offline} offline ${offline === 1 ? "recording" : "recordings"} ${offline === 1 ? "stays" : "stay"} unsynced until you connect ${offline === 1 ? "its" : "their"} drive and sync ${offline === 1 ? "it" : "them"}.`;
-  return `Every sync result is cleared, including nudges and manual offsets. ${resync}${waiting} Your footage files are not touched.`;
+      : ` ${offline} offline ${offline === 1 ? "recording" : "recordings"} ${offline === 1 ? "waits" : "wait"} until you connect ${offline === 1 ? "its" : "their"} drive and sync ${offline === 1 ? "it" : "them"}.`;
+  return `Every sync result is cleared, including moves and start times set by hand. ${resync}${waiting} Your footage files are not touched.`;
 }
 
 export default function MasterPanel({ project, readOnly, onChanged, handle, primary }: Props) {
@@ -103,7 +108,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
     if (!pathOpen && hasMaster && refocusPaste.current) {
       refocusPaste.current = false;
       // the field opened from the ⋯ menu (or was the only way in): focus goes to that menu
-      cardRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Master audio actions"]')?.focus();
+      cardRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Music actions"]')?.focus();
     }
   }, [pathOpen, hasMaster]);
   const foldPath = () => {
@@ -122,13 +127,13 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
         (js) => new Set(js.filter((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running")).map((j) => j.target)),
         () => new Set<string | null>(),
       );
-      const needs = p.cameras.flatMap((c) => c.recordings).some(
+      const needs = soundRows(p).flatMap((c) => c.recordings).some(
         (r) => !r.offline && r.proxy_path && (p.sync[r.id]?.status ?? "pending") === "pending" && !active.has(r.id),
       );
       if (needs) await api.resync(project.id);
       setSyncError(null);
     } catch (e) {
-      setSyncError(`Master audio set, but sync didn't start. ${describeError(e, "")}`.trim());
+      setSyncError(`Music added, but sync didn't start. ${describeError(e, "")}`.trim());
     } finally {
       await onChanged();
     }
@@ -177,7 +182,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
     try {
       await requestMaster(path);
     } catch (e) {
-      setPickError(describeError(e, "Couldn't set the master audio. Try again."));
+      setPickError(describeError(e, "Couldn't add the music. Try again."));
     }
   }
 
@@ -221,7 +226,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
       settle.current?.();
       settle.current = null;
     } catch (e) {
-      setReplaceError(describeError(e, "Couldn't replace the master audio. Try again."));
+      setReplaceError(describeError(e, "Couldn't replace the music. Try again."));
     } finally {
       setBusy(false);
     }
@@ -246,17 +251,15 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
   const fps = fmt.fps ?? s.fps;
   const resOptions = RESOLUTIONS.some(([w, h]) => w === width && h === height) ? RESOLUTIONS : [...RESOLUTIONS, [width, height] as [number, number]];
   const fpsOptions = fps && !FPS.some((f) => fpsLabel(f) === fpsLabel(fps)) ? [...FPS, fps] : FPS;
-  const recCount = project.cameras.reduce((n, c) => n + c.recordings.length, 0);
-  const offlineCount = project.cameras.reduce((n, c) => n + c.recordings.filter((r) => r.offline).length, 0);
+  const recCount = soundRows(project).reduce((n, c) => n + c.recordings.length, 0);
+  const offlineCount = soundRows(project).reduce((n, c) => n + c.recordings.filter((r) => r.offline).length, 0);
   const commonFps = mostCommonFps(project);
   const name = master ? master.path.slice(master.path.lastIndexOf("/") + 1) : "";
 
   const shortRes = (w: number, h: number) => (w === 3840 && h === 2160 ? "4K" : w === 1920 && h === 1080 ? "1080p" : w === 5312 && h === 2988 ? "5.3K" : resLabel(w, h));
-  const formatSummary = `${shortRes(width, height)}${fps ? ` · ${fpsLabel(fps)}` : ""}`;
   const formatEditor = (
     <div className="master-format" role="group" aria-label="Project format">
-      <div className="master-format-row">
-        <span className="muted">Resolution</span>
+      <Row aligned label="Resolution">
         <Segmented
           label="Resolution"
           size="sm"
@@ -268,9 +271,8 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
             void saveFormat({ width: w, height: h });
           }}
         />
-      </div>
-      <div className="master-format-row">
-        <span className="muted">Frame rate</span>
+      </Row>
+      <Row aligned label="Frame rate">
         <Segmented
           label="Frame rate"
           size="sm"
@@ -279,7 +281,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
           options={fpsOptions.map((f) => ({ value: fpsLabel(f), label: fpsLabel(f), title: commonFps && fpsLabel(f) === fpsLabel(commonFps) ? "Most of your cameras" : undefined }))}
           onChange={(v) => void saveFormat({ fps: fpsOptions.find((f) => fpsLabel(f) === v)! })}
         />
-      </div>
+      </Row>
     </div>
   );
 
@@ -287,41 +289,49 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
     <section ref={cardRef} className={`panel import-master${master ? " slim" : " panel-body stack"}`} aria-labelledby={titleId}>
       {master ? (
         <div className="master-line">
-          <span className="master-icon" aria-hidden="true">
-            ∿
+          <span className="master-pic" aria-hidden="true">
+            <Icon name="music" size={20} />
           </span>
           <h2 id={titleId} className="sr-only">
-            Master audio
+            Music
           </h2>
-          <span className="strong master-name" title={[master.path, kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null].filter(Boolean).join(" · ")}>
+          <span className="t-title master-name" title={[master.path, kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null].filter(Boolean).join(" · ")}>
             {name}
           </span>
-          <span className="mono muted">{formatDuration(master.duration_s)}</span>
-          {project.master_offline && <span className="badge offline">Offline</span>}
-          {(picking || applying) && <span className="muted">{picking ? "Waiting for Finder…" : "Setting master…"}</span>}
-          <span className="grow" />
-          <button type="button" className="btn ghost sm master-format-btn" aria-expanded={fmtOpen} onClick={() => setFmtOpen((o) => !o)} title="Project format">
-            {formatSummary}
-          </button>
+          <SoundKind project={project} id="music" name={name} disabled={!idle} onChanged={onChanged} />
+          <span className="t-label muted cam-spec">{lengthLabel(master.duration_s)}</span>
+          <span className="cam-status">
+            {picking || applying ? (
+              <>
+                <StatusDot kind="running" />
+                {picking ? "Waiting for Finder…" : "Adding the music…"}
+              </>
+            ) : (
+              <>
+                <StatusDot kind={project.master_offline ? "failed" : "ok"} />
+                {project.master_offline ? "File missing" : "Ready"}
+              </>
+            )}
+          </span>
           <MenuButton
-            label="Master audio actions"
-            trigger="⋯"
+            label="Music actions"
+            trigger="more"
             triggerClass="btn ghost"
             disabled={readOnly}
             items={[
               { label: "Replace…", disabled: !idle, onSelect: () => void choose() },
               { label: "Paste a path…", onSelect: () => setPathOpen(true) },
-              { label: "Project format…", onSelect: () => setFmtOpen(true) },
+              { label: fmtOpen ? "Hide project format" : "Project format…", onSelect: () => setFmtOpen((o) => !o) },
             ]}
           />
         </div>
       ) : (
         <>
-          <h2 id={titleId}>Master audio</h2>
+          <h2 id={titleId}>Music</h2>
           <p className="hint">The full-set recording from your mixer. WAV, AIFF, FLAC or MP3.</p>
           <div>
             <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!idle} onClick={() => void choose()}>
-              {picking ? "Waiting for Finder…" : applying ? "Setting master…" : "Choose master audio…"}
+              {picking ? "Waiting for Finder…" : applying ? "Adding the music…" : "Choose music…"}
             </button>
           </div>
         </>
@@ -330,12 +340,9 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
         <div className={master ? "panel-body stack master-extra" : "stack"}>
           {picking && <p className="hint">The Finder picker may be behind this window.</p>}
           {syncError && (
-            <div className="notice error" role="alert">
-              <span className="grow">{syncError}</span>
-              <button type="button" className="btn" disabled={readOnly || applying} onClick={() => void retrySync()}>
-                Try again
-              </button>
-            </div>
+            <Notice tone="error" role="alert" action={{ label: "Try again", disabled: readOnly || applying, onClick: () => void retrySync() }}>
+              {syncError}
+            </Notice>
           )}
           {pickError && (
             <p className="field-error" role="alert">
@@ -344,8 +351,8 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
           )}
           {(!master || pathOpen) && (
             <PathInput
-              label={master ? "Path to a replacement master" : "Path to the master audio"}
-              placeholder="/Volumes/… paste a path to the master audio"
+              label={master ? "Path to the new music" : "Path to the music"}
+              placeholder="/Volumes/… paste a path to the music"
               disabled={readOnly || applying}
               autoFocus={pathOpen}
               onCancel={master ? foldPath : undefined}
@@ -368,7 +375,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
       )}
       {replacePath && (
         <ConfirmDialog
-          title={`Replace master audio with ${replacePath.slice(replacePath.lastIndexOf("/") + 1)}?`}
+          title={`Replace the music with ${replacePath.slice(replacePath.lastIndexOf("/") + 1)}?`}
           confirmLabel="Replace and re-sync"
           busyLabel="Replacing…"
           busy={busy}

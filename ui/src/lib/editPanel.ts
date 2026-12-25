@@ -1,6 +1,6 @@
 /** Pure helpers for the generator controls, the shot inspector and the part additions (UX spec: Edit panel, Copy). */
 import type { Camera, CameraShare, CutKind, EditNote, EditView, PartOverride, PartRate, PartKind, Project, ShotPlan } from "../api/types";
-import { spanTime } from "../components/Lane";
+import { formatDuration } from "./timecode";
 import type { CoverageBlock } from "./timeline";
 
 export const ENERGIES = [
@@ -24,7 +24,7 @@ export const energyWord = (e: number) => ENERGIES.find((x) => x.value === e)?.la
 const EDGE_BEATS = { min: 2, max: 32 };
 const clampBeats = (n: number) => Math.min(EDGE_BEATS.max, Math.max(EDGE_BEATS.min, Math.round(n)));
 /** The engine's rates at Normal (cadence.RATE), divided by Energy. */
-export const KIND_RATE: Record<PartKind, number> = { intro: 16, verse: 8, hook: 8, groove: 8, build: 16, drop: 8, breakdown: 16, outro: 16, mix: 16 };
+export const KIND_RATE: Record<PartKind, number> = { intro: 16, verse: 8, hook: 8, groove: 8, build: 16, drop: 4, breakdown: 16, outro: 16, mix: 16 };
 /** Beats per shot outside any section, at Normal (cadence.RATE["outside"]). */
 export const OUTSIDE_RATE = 16;
 /** A build's default quarters, earliest first (cadence.BUILD_STEPS): the ramp 16 → 2. */
@@ -79,14 +79,14 @@ const sameRatios = (a: Record<string, number>, b: Record<string, number>) => {
   return [...keys].every((k) => (a[k] ?? 0) === (b[k] ?? 0));
 };
 
-/** "Drops cut every {n} beats.": the drop rate at that Energy (Calmer 16, Normal 8, Faster 4). */
+/** "Drops cut every {n} beats.": the drop rate at that Energy (Calmer 8, Normal 4, Faster 2). */
 export const energyHelp = (e: number) => `Drops cut every ${clampBeats(KIND_RATE.drop / e)} beats.`;
 
 /** The Auto help line under "Cut every". */
 export function autoRateText(kind: PartKind, energy: number): string {
   if (kind === "build") {
     const [a, , , z] = BUILD_STEPS.map((n) => clampBeats(n / energy));
-    return `Auto: ${a} → ${z}, faster toward the drop.`;
+    return `Auto: ${a} to ${z}, faster toward the drop.`;
   }
   return `Auto: ${clampBeats(KIND_RATE[kind] / energy)} beats at ${energyWord(energy)}.`;
 }
@@ -95,7 +95,7 @@ export const PART_RATES: PartRate[] = [2, 4, 8, 16, 32];
 
 const WHY: Record<CutKind, string> = {
   beat: "On the beat",
-  kick: "On a kick (beat unsure)",
+  kick: "On a kick, where the beat is unclear",
   drop: "Drop",
   start: "Start of the set",
   lock: "Next to a locked cut",
@@ -158,7 +158,7 @@ export function mixReason(s: CameraShare, c: { notes: EditNote[]; coverage: numb
   if (c.coverage < 0.95) return `Has footage for ${Math.round(c.coverage * 100)}% of the set.`;
   if (s.target === 0) return "Used only where no other camera has footage.";
   if (c.locks) return "Locked cuts fix part of the mix.";
-  return "Drops and beat-unsure holds pull it off target.";
+  return "Drops, and parts with no clear beat, pull it off target.";
 }
 
 // ---- part overrides -----------------------------------------------------------------------------------
@@ -204,7 +204,7 @@ export interface Block {
 /** Why Generate edit is disabled, as text; null when it can run. */
 export function generateBlock(view: EditView, analysis: AnalysisBrief): Block | null {
   if (view.status !== "blocked") return null;
-  if (view.blocked_reason === "no_synced_camera") return { text: "Sync at least one camera to generate an edit.", link: true };
+  if (view.blocked_reason === "no_synced_camera") return { text: "Sync at least one camera first.", link: true };
   const p = analysis.phase;
   if (p === "running") return { text: `Waiting for the music analysis${analysis.pct !== null ? ` (${analysis.pct}%)` : ""}.`, link: false };
   if (p === "queued" || p === "loading") return { text: "Music analysis is queued.", link: false };
@@ -220,5 +220,8 @@ export function syncedCameras(project: Pick<Project, "cameras" | "sync">): Camer
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** "0:22:41" (a time in a sentence) */
-export const clockWords = (t: number) => spanTime(t).replace(/\.\d+$/, "");
+export const clockWords = (t: number) => formatDuration(Math.floor(t + 1e-6));
 
+
+/** A label inside a sentence: small letters, but DJ stays DJ ("Aim: at the DJ"). */
+export const inSentence = (label: string): string => label.toLowerCase().replace(/\bdj\b/g, "DJ");

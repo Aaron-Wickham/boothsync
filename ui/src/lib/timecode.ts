@@ -39,6 +39,16 @@ export function formatOffset(seconds: number): string {
   return `${sign}${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(milli).padStart(3, "0")}`;
 }
 
+/**
+ * A start time as people type it: `-M:SS.s` (`-H:MM:SS.s` from an hour), to the tenth. `exact` keeps the
+ * milliseconds a more precise time has ("0:07.25"), so what is confirmed is what is saved.
+ */
+export function formatStart(seconds: number, exact = false): string {
+  const ms = exact ? Math.round(Math.abs(seconds) * 1000) : Math.round(Math.abs(seconds) * 10) * 100;
+  const frac = String(ms % 1000).padStart(3, "0").replace(/0{1,2}$/, "");
+  return `${seconds < 0 && ms > 0 ? "-" : ""}${formatDuration(Math.floor(ms / 1000))}.${frac}`;
+}
+
 /** Accepts `-H:MM:SS.mmm`, `-M:SS.mmm` or plain seconds (a leading + is fine). Null when unparseable. */
 export function parseOffset(text: string): number | null {
   const m = /^([+-])?(\d+(?::\d{1,2}){0,2})(\.\d+)?$/.exec(text.trim());
@@ -48,6 +58,13 @@ export function parseOffset(text: string): number | null {
   for (let i = 1; i < parts.length; i++) if (parts[i] >= 60) return null;
   const secs = parts.reduce((acc, p) => acc * 60 + p, 0) + (m[3] ? Number(m[3]) : 0);
   return m[1] === "-" ? -secs : secs;
+}
+
+/** `M:SS.d` (`H:MM:SS.d` from an hour): a place in the music, to the tenth. */
+export function formatClock(seconds: number): string {
+  const tenths = Math.round(Math.abs(seconds) * 10);
+  const s = Math.floor(tenths / 10);
+  return `${seconds < 0 && tenths > 0 ? "\u2212" : ""}${formatDuration(s)}.${tenths % 10}`;
 }
 
 /** `M:SS` (or `H:MM:SS` from an hour) rounded to the second: for summaries where milliseconds are noise. */

@@ -21,7 +21,9 @@ read, so overrides survive a re-analysis -- each is re-resolved against the grid
   (at `t`; both pieces must last a bar), delete (the part containing `t` joins the part before; the
   first joins the next) and set_kind. Parts stay contiguous; a part keeps its id through edits, a
   split's right piece gets one from its start time, and a part whose span changed takes the song
-  holding its midpoint.
+  holding its midpoint. An edit names the sections it was made on (PartEdit.on); read when the sections
+  are made another way (the phrase grid came after it, or the user has since turned rekordbox's phrases
+  on or off), what it changed there is laid over today's sections (`_edited_parts`), so it stays.
 - Names (song / part) apply to whatever song / part contains their time.
 - bars_confirmed: the user says the bar lines in [start, end) are right. The range is re-snapped
   to the nearest grid beats and subtracted from `contested` (no shift); a drop inside that was
@@ -54,9 +56,10 @@ from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
 from boothsync.analysis.builds import BuildInfo, SetLevels, bar_index, build_at, intensity_at
 from boothsync.analysis.grid import BEATS_PER_BAR, CONF_THRESHOLD, Grid, GridBeat
+from boothsync.analysis.phrases import change_strength, energy_level, phrase_lines
 from boothsync.analysis.store import AnalysisStamp, GridStats, StoredAnalysis
 from boothsync.analysis.structure import (
-    BUILD_MAX, BUILD_MIN, MIN_SONG_BARS, SONG_SNAP_BARS, Drop, Song, parts as make_parts, song_bounds_k,
+    BUILD_MAX, BUILD_MIN, MIN_SONG_BARS, SONG_SNAP_BARS, Drop, Song, _tone as tone_of, legacy_parts, parts as make_parts, song_bounds_k,
 )
 from boothsync.project.models import (
     AnalysisOverrides, BarRange, BarShift, DropMove, DropRef, MusicBound, NameOverride, PartEdit, PartKind, SongCut, Tracklist, legacy_kind,
@@ -75,6 +78,7 @@ MISSED_CLEAR_BARS = 8  # not within this many bars of a drop or possible drop
 MISSED_MAX = 8
 MISSED_FLOOR = 0.05  # the previous mean is floored here (features are 0-1), so near-silence -> quiet is not "2x"
 _EPS = 1e-6
+SLIVER_S = 0.05  # a leftover of a bar-start-unsure stretch shorter than this is rounding, not a stretch
 
 
 class EffectiveDrop(BaseModel):
@@ -129,6 +133,7 @@ class EffectivePart(BaseModel):
     end: float
     song_id: str | None = None
     name: str | None = None
+    energy: Literal["high", "mid", "low"] | None = None  # how hard it plays (boothsync.analysis.phrases)
 
 
 class MissedMoment(BaseModel):
@@ -194,14 +199,16 @@ def _inside(t: float, spans) -> bool:
 
 
 def _subtract(spans, cut: tuple[float, float]):
+    """`spans` without `cut`. A stretch is stored to the millisecond and a cut runs beat to beat, so an edge can
+    be a fraction of a millisecond short: a leftover shorter than SLIVER_S is that, not a stretch to check."""
     out = []
     for a, b in spans:
         if b <= cut[0] or a >= cut[1]:
             out.append((a, b))
             continue
-        if a < cut[0]:
+        if cut[0] - a > SLIVER_S:
             out.append((a, cut[0]))
-        if b > cut[1]:
+        if b - cut[1] > SLIVER_S:
             out.append((cut[1], b))
     return out
 
@@ -378,6 +385,98 @@ def apply_part_edits(parts: list, edits: list[PartEdit], g: Grid, songs: list, f
     return out
 
 
+def _laid_over(parts: list, before: list, after: list, bar_s: float) -> list:
+    """`parts` with what the user changed from `before` to `after` (the same sections before and after their
+    edits): where a section's kind changed, the edited section stands; an edge they made is there, one they
+    took away isn't. The rest of `parts` is untouched."""
+    def edges(ps):
+        return [p.start for p in ps[1:]]
+
+    def kind(ps, t):
+        p = _containing(ps, t)
+        return p.kind if p is not None else None
+
+    def near(xs, t):
+        return any(abs(x - t) < bar_s - _EPS for x in xs)
+
+    made = [t for t in edges(after) if not any(abs(t - x) <= _EPS for x in edges(before))]
+    gone = [t for t in edges(before) if not any(abs(t - x) <= _EPS for x in edges(after))]
+    cuts = sorted({parts[0].start, parts[-1].end, *edges(before), *edges(after)})
+    changed: list[tuple[float, float, str]] = []  # (start, end, the kind the user gave it)
+    for a, b in zip(cuts, cuts[1:]):
+        k = kind(after, (a + b) / 2)
+        if k is not None and k != kind(before, (a + b) / 2):
+            if changed and changed[-1][1] == a and changed[-1][2] == k and not any(abs(a - t) <= _EPS for t in made):
+                changed[-1] = (changed[-1][0], b, k)
+            else:
+                changed.append((a, b, k))
+    if not made and not gone and not changed:
+        return parts
+
+    def home(t):  # an end of a changed stretch that is no edge of theirs: today's edge there, when one is near
+        if any(abs(t - x) <= _EPS for x in made):
+            return t
+        close = [x for x in edges(parts) if abs(x - t) <= SONG_LINE_BARS * bar_s + _EPS and not near(gone, x)]
+        return min(close, key=lambda x: abs(x - t)) if close else t
+
+    changed = [(x, z, k) for x, z, k in ((home(a), home(b), k) for a, b, k in changed) if z - x >= bar_s - _EPS]
+    hard = [*made, *(x for a, b, _ in changed for x in (a, b))]
+
+    def stays(t):
+        return not (near(hard, t) or near(gone, t) or any(a < t < b for a, b, _ in changed))
+
+    start, end = parts[0].start, parts[-1].end
+    inner = sorted({t for t in [*hard, *(t for t in edges(parts) if stays(t))] if start + _EPS < t < end - _EPS})
+    out: list = []
+    for a, b in zip([start, *inner], [*inner, end]):
+        mid = (a + b) / 2
+        old = _containing(parts, mid)
+        mine = next((k for x, z, k in changed if x <= mid < z), None)
+        if out and (mine or old.kind) == out[-1].kind and not any(abs(a - t) <= _EPS for t in made) and (
+                near(gone, a) or not any(abs(a - t) <= _EPS for t in edges(parts))):
+            out[-1].end = b  # it goes on as what is before it: no edge there, or one the user took away
+            continue
+        p = old.model_copy(update={"start": a, "end": b, "kind": mine or old.kind})
+        if any(q.id == p.id for q in out):
+            p.id = _part_id(out, a)
+        out.append(p)
+    return out
+
+
+def _edited_parts(make, on: str | None, edits: list[PartEdit], g: Grid, songs: list, flags: list[bool]) -> list:
+    """The sections with the user's edits. `make(on)`: the automatic sections made one way (PartEdit.on);
+    `on`: the way they are made now. A run of edits made another way is applied to the sections it was made
+    on, and what it changed is laid over today's (`_laid_over`)."""
+    bar_s = BEATS_PER_BAR * _period(g)
+    runs: list[list[int]] = []
+    for i, e in enumerate(edits):
+        if runs and edits[runs[-1][0]].on == e.on:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    known: dict = {}
+
+    def at(way, k: int) -> list:
+        """The sections made `way`, after the first k runs."""
+        if (way, k) in known:
+            return known[way, k]
+        if k == 0:
+            out = make(way)
+        else:
+            run = runs[k - 1]
+            theirs = edits[run[0]].on
+            before = at(theirs, k - 1)
+            f = [False] * len(run)
+            after = apply_part_edits(before, [edits[i] for i in run], g, songs, f)
+            for i, x in zip(run, f):
+                flags[i] = x
+            out = after if theirs == way else _laid_over([p.model_copy() for p in at(way, k - 1)], before, after, bar_s)
+        known[way, k] = out
+        return out
+
+    return at(on, len(runs))
+
+
 def _energy(stored: StoredAnalysis, g: Grid, shifted) -> list[tuple[int, float]]:
     """Per effective bar: the energy of the analysed bar starting nearest its downbeat (so bar
     numbers always match the effective grid)."""
@@ -424,6 +523,23 @@ def _file_windows(songs: list[EffectiveSong], tl: Tracklist | None) -> list[tupl
         return []
     return [(i, s.start, s.end) for s, i in zip(songs, song_tracks(songs, tl))
             if i is not None and tl.tracks[i].found_by == "file"]
+
+
+def _rekordbox_phrases(songs: list[EffectiveSong], tl: Tracklist | None, g: Grid) -> list[tuple[float, float, str]]:
+    """(start, end, word) of rekordbox's phrases of the tracks placed by their own files, each kept to where
+    its track is heard in its own song (elsewhere the set's own sound decides). A track whose phrases don't
+    start on the set's bar lines (half of them more than a beat off) gives none: its bars are counted
+    another way in rekordbox, and every section would start mid-bar."""
+    downs = np.array([b.t for b in _downbeats(g)])
+    out: list[tuple[float, float, str]] = []
+    for i, lo, hi in _file_windows(songs, tl) if len(downs) else []:
+        t = tl.tracks[i]
+        a, b = t.heard or (lo, hi)
+        lo, hi = max(lo, a), min(hi, b)
+        mine = [p for p in (t.rekordbox.phrases if t.rekordbox else []) if p[1] > lo and p[0] < hi]
+        if mine and np.median([np.min(np.abs(downs - p[0])) for p in mine]) <= 1.1 * _period(g):
+            out += [(max(x, lo), min(y, hi), w) for x, y, w in mine]
+    return sorted(out)
 
 
 def _file_sung(songs: list[EffectiveSong], tl: Tracklist | None) -> tuple[list, list]:
@@ -838,8 +954,40 @@ def _fit_handovers(pairs: list[tuple[float, float]], windows: list[tuple[float, 
     return out
 
 
+SONG_LINE_BARS = 4  # a song start moves at most this far to its phrase line
+
+
+def _on_phrase_lines(pairs: list[tuple[float, float]], stored: StoredAnalysis, drops: list[EffectiveDrop], bar_s: float,
+                     told: set[float], shifted) -> list[tuple[float, float, float]]:
+    """(analysed, at its drop's build, on its phrase line) for each song start: the tone tells where the
+    songs change only to a few bars, and a section can't start mid-phrase. The nearest phrase line
+    (boothsync.analysis.phrases) within SONG_LINE_BARS, when it is the next bar or more changes there; a
+    time the tracklist gave, or one in a stretch the user shifted, stays."""
+    feats = stored.features
+    if not pairs or not feats:
+        return [(a, b, b) for a, b in pairs]
+    starts = np.array([f.start for f in feats])
+    at = [int(np.argmin(np.abs(starts - d.t))) for d in drops if d.visible]
+    tone = tone_of(feats)
+    lines, gain = phrase_lines(feats, at, tone), change_strength(feats, tone)
+    out: list[tuple[float, float, float]] = []
+    for a, b in pairs:
+        to = b
+        if b not in told and not _inside(b, shifted) and lines:
+            i = int(np.argmin(np.abs(starts - b)))
+            j = min(lines, key=lambda x: abs(x - i))
+            near = float(starts[j])
+            if (abs(j - i) <= 1 or (abs(j - i) <= SONG_LINE_BARS and gain[j] > gain[i])) and (
+                    not out or near - out[-1][2] > bar_s):
+                to = near
+        out.append((a, b, to))
+    return out
+
+
 def _effective_songs(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, flags: dict,
-                     drops: list[EffectiveDrop] | None = None, tl: Tracklist | None = None) -> list[EffectiveSong]:
+                     drops: list[EffectiveDrop] | None = None, tl: Tracklist | None = None,
+                     on_lines: bool = True) -> list[EffectiveSong]:
+    """`on_lines=False`: song starts as they were before they sat on phrase lines."""
     if not stored.songs:
         for k in ("song_splits", "song_merges"):
             flags[k] = [True] * len(flags[k])
@@ -865,13 +1013,16 @@ def _effective_songs(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, fla
     if windows is not None:  # every track placed: one song start per change of track
         pairs = [(a0, b) for a0, b in _fit_handovers(pairs, windows, g, drops or []) if start + _EPS < b < end - _EPS]
     bar_s = BEATS_PER_BAR * _period(g)
+    pairs = (_on_phrase_lines(pairs, stored, drops or [], bar_s, {b for b in own if own[b]}, shifted) if on_lines
+             else [(a, b, b) for a, b in pairs])
     for i, e in enumerate(ov.song_merges):
         # a merge names the boundary where it was when merged: as analysed, or where a drop moved it
-        near = [p for p in pairs if min(abs(p[0] - e.t), abs(p[1] - e.t)) <= bar_s + _EPS]
+        # (or, before song starts sat on phrase lines, a few bars from one)
+        near = [p for p in pairs if min(abs(x - e.t) for x in p) <= bar_s + _EPS]
         flags["song_merges"][i] = not near
         if near:
-            pairs.remove(min(near, key=lambda p: min(abs(p[0] - e.t), abs(p[1] - e.t))))
-    bounds = sorted({b for _, b in pairs})
+            pairs.remove(min(near, key=lambda p: min(abs(x - e.t) for x in p)))
+    bounds = sorted({p[-1] for p in pairs})
     for i, e in enumerate(ov.song_splits):
         db = snap_downbeat(g, e.t)
         ok = db is not None and start + _EPS < db.t < end - _EPS and all(abs(db.t - b) > _EPS for b in bounds)
@@ -997,9 +1148,10 @@ def _keys(stored: StoredAnalysis, songs: list[EffectiveSong]) -> None:
 
 
 def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist: Tracklist | None = None,
-                       learned="auto") -> EffectiveAnalysis:
+                       learned="auto", rekordbox: bool | None = None) -> EffectiveAnalysis:
     """`learned`: the drop model blended into the scores (boothsync.analysis.learning) -- "auto": the kept one
-    when learning is on and has enough answers; None: the analysis' own scores."""
+    when learning is on and has enough answers; None: the analysis' own scores. `rekordbox`: sections from
+    rekordbox's phrases where the tracklist has them; None: as the user set it (MusicSettings)."""
     if learned == "auto":
         from boothsync.analysis.learning import active_model
 
@@ -1032,11 +1184,22 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
     song_list = [Song(id=s.id, start=s.start, end=s.end, bpm=s.bpm) for s in songs]
     shifted = _applied(ov, flags)
     sung, cover = _file_sung(own, tracklist)
-    parts = _snap_parts([EffectivePart(**p.model_dump()) for p in
-                         make_parts(stored.features, g, as_drops, song_list=song_list or None, mix=stored.mix,
-                                    sung=sung, sung_cover=cover)],
-                        g, shifted)
-    parts = apply_part_edits(parts, ov.part_edits, g, songs, flags["part_edits"])
+    on = _sections_on(tracklist, rekordbox)
+
+    def make(way: str | None) -> list:
+        if way is None:  # as before the phrase grid
+            before = _effective_songs(stored, ov, g, {k: v[:] for k, v in flags.items()}, drops, tracklist, on_lines=False)
+            made = legacy_parts(stored.features, g, as_drops, mix=stored.mix, sung=sung, sung_cover=cover,
+                                song_list=[Song(id=s.id, start=s.start, end=s.end, bpm=s.bpm) for s in before] or None)
+        else:
+            given = _rekordbox_phrases(own, tracklist, g) if way == "rekordbox" else None
+            made = make_parts(stored.features, g, as_drops, song_list=song_list or None, mix=stored.mix,
+                              sung=sung, sung_cover=cover, given=given)
+        return _snap_parts([EffectivePart(**p.model_dump()) for p in made], g, shifted)
+
+    parts = _edited_parts(make, on, ov.part_edits, g, songs, flags["part_edits"])
+    for p in parts:
+        p.energy = energy_level([f for f in stored.features if p.start - _EPS <= f.start < p.end - _EPS])
     note = None
     if tracklist is not None and tracklist.tracks and songs:
         for s, name in zip(songs, song_names(songs, tracklist)):
@@ -1289,6 +1452,17 @@ def _restore(stored: StoredAnalysis, ov: AnalysisOverrides, snap: AnalysisOverri
         setattr(ov, k, [x.model_copy() for x in getattr(snap, k)])
 
 
+def _sections_on(tracklist: Tracklist | None, rekordbox: bool | None = None) -> str:
+    """How the sections are made now (PartEdit.on)."""
+    if tracklist is None or not any(t.rekordbox is not None and t.rekordbox.phrases for t in tracklist.tracks):
+        return "phrases"
+    if rekordbox is None:
+        from boothsync.music_settings import load_settings
+
+        rekordbox = load_settings().rekordbox_phrases
+    return "rekordbox" if rekordbox else "phrases"
+
+
 def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op, tracklist: Tracklist | None = None) -> None:
     for k in ("t", "to", "start", "end"):
         _check_time(stored, k, getattr(op, k, None))
@@ -1475,7 +1649,7 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op, tracklist: Tra
         if not any(abs(e.t - t) <= _EPS for e in ov.song_maybes_dismissed):
             ov.song_maybes_dismissed.append(SongCut(t=t))
     elif isinstance(op, MovePartEdge):
-        parts = eff.parts
+        parts, on = eff.parts, _sections_on(tracklist)
         j = _edge_near(parts, op.t, 0.5 * _period(g))
         if j is None:
             raise ValueError(f"no section edge near {_fmt(op.t)}")
@@ -1484,22 +1658,22 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op, tracklist: Tra
             raise ValueError("a section must last at least one bar")
         to = round(_clamp_edge(g, op.to, lo, hi), 4)
         if abs(to - parts[j].start) > _EPS:
-            ov.part_edits.append(PartEdit(op="move_edge", t=parts[j].start, to=to))
+            ov.part_edits.append(PartEdit(op="move_edge", t=parts[j].start, to=to, on=on))
     elif isinstance(op, (SplitPart, DeletePart, SetPartKind)):
         p = _containing(eff.parts, op.t)
         if p is None:
             raise ValueError(f"no section at {_fmt(op.t)}")
-        mid = round((p.start + p.end) / 2, 4)
+        mid, on = round((p.start + p.end) / 2, 4), _sections_on(tracklist)
         if isinstance(op, SplitPart):
             if not _split_ok(p, op.t, BEATS_PER_BAR * _period(g)):
                 raise ValueError("a section must last at least one bar")
-            ov.part_edits.append(PartEdit(op="split", t=op.t, kind=op.kind))
+            ov.part_edits.append(PartEdit(op="split", t=op.t, kind=op.kind, on=on))
         elif isinstance(op, DeletePart):
             if len(eff.parts) < 2:
                 raise ValueError("the only section can't be deleted")
-            ov.part_edits.append(PartEdit(op="delete", t=mid))
+            ov.part_edits.append(PartEdit(op="delete", t=mid, on=on))
         elif p.kind != op.kind:
-            ov.part_edits.append(PartEdit(op="set_kind", t=mid, kind=op.kind))
+            ov.part_edits.append(PartEdit(op="set_kind", t=mid, kind=op.kind, on=on))
 
 
 def apply_ops(stored: StoredAnalysis, ov: AnalysisOverrides, ops: list, tracklist: Tracklist | None = None) -> AnalysisOverrides:

@@ -19,12 +19,20 @@ from pydantic import BaseModel, Field
 from boothsync.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectiveSong
 from boothsync.project.models import Clip, EditSettings, EffectSettings, LastExport
 
+POSTER_EDGE_S = 0.02  # under one frame at 30 fps
 NAME_MAX = 80
 MAX_OPS = 100
 MAX_CLIPS = 1000
 DROP_MATCH_S = 0.05  # a clip's drop_t names a drop within this many seconds of its anchor
-BEFORE_BEATS = 8  # a drop clip runs 2 bars before the drop ...
-AFTER_BEATS = 64  # ... to 16 bars after it
+# A drop clip's shape, in bars around the drop (`drop_clip_bars`): what leads in, then how long it stays.
+LEAD_BARS, LEAD_MEDIUM_BARS, LEAD_MAX_BARS = 2, 4, 8  # no real build / a fair one (its last phrase) / at most
+BUILD_STRONG, BUILD_FAIR = 0.6, 0.4  # build.strength: a strong build is heard from where it starts
+PHRASE_BARS = 4
+STAY_MIN_BARS, STAY_BARS = 8, 16  # after the drop: at least one 8-bar phrase, two for a big drop
+INTENSITY_BIG, INTENSITY_FAIR = 0.7, 0.6  # a big drop stays 16 bars, a fair one 12, a smaller one 8
+FALL = 0.7  # the drop is over where the low end stays under this share of its first 8 bars for 2 phrases
+FIT_MAX_S = 45.5  # a drop clip is made 15 to about 45 seconds long
+SCORE_INTENSITY, SCORE_BUILD = 0.8, 0.2  # a clip's score, 0-1 (the intensity already has the build in it, a little)
 CLIP_MIN_S = 15.0  # a clip's edit is 15 to 60 seconds long
 CLIP_MAX_S = 60.0
 SNAP_BEATS = 4  # a span end snaps to a downbeat at most this many beats away
@@ -63,6 +71,7 @@ class ClipView(BaseModel):
     has_edit: bool
     export_state: Literal["never", "current", "changed"]
     fade_out_s: float
+    poster_t: float | None = Field(default=None, exclude_if=lambda v: v is None)  # the picked poster (master seconds)
     drop_t: float | None  # the drop's anchor time (a drop clip), so the UI can send `restore` for undo / redo
     created_at: datetime
     # as stored on the clip (None when unset), so a `restore` from the UI's undo puts them back unchanged
@@ -71,6 +80,8 @@ class ClipView(BaseModel):
     last_export: LastExport | None
     # the picture thumbnail's cache key (GET .../clips/{id}/thumb?k=...); None: no picture (boothsync.clips_thumb)
     thumb_key: str | None = None
+    score: float | None = None  # a drop clip's, 0-1 (drop_score); None: a range, or its drop is gone
+    rank: int | None = None  # 1 = the best score of the bank's clips; None without a score
 
 
 # ------------------------------------------------------------------ helpers
@@ -135,15 +146,78 @@ def range_name(a: EffectiveAnalysis | None, start: float, end: float, limit: int
 
 # ------------------------------------------------------------------ spans
 
+def _stay_bars(a: EffectiveAnalysis, drop: EffectiveDrop, k: int) -> int:
+    """Bars a drop clip stays after the drop at grid beat `k`: by how big it lands, cut short on a phrase
+    where its low end goes for good, or at the end of its drop section."""
+    size = drop.intensity
+    stay = STAY_BARS if size is None or size >= INTENSITY_BIG else 12 if size >= INTENSITY_FAIR else STAY_MIN_BARS
+    low = dict(a.energy)
+    bar = a.grid.beats[k].bar
+
+    def level(first: int, n: int) -> float | None:
+        v = [low[b] for b in range(bar + first, bar + first + n) if b in low]
+        return sum(v) / len(v) if v else None
+
+    full = level(0, STAY_MIN_BARS)
+    for q in range(STAY_MIN_BARS, stay, PHRASE_BARS):
+        two = [level(q, PHRASE_BARS), level(q + PHRASE_BARS, PHRASE_BARS)]  # one low phrase is only a fill
+        if full and all(x is not None and x < FALL * full for x in two):
+            stay = q
+            break
+    part = next((p for p in a.parts if p.kind == "drop" and p.start - 0.05 <= drop.t < p.end), None)
+    if part is not None:
+        long = round((_nearest_beat(a, part.end) - k) / 4)
+        if STAY_MIN_BARS <= long < stay:
+            stay = long
+    return stay
+
+
+def drop_clip_bars(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[int, int]:
+    """(bars before, bars after) the drop for its clip, from the music. A strong build is heard from where it
+    starts (4 to 8 bars), a fair one for its last 4 bars, else 2 bars lead in; `_stay_bars` is how long it
+    stays. Trimmed (the end first, by phrases) to 45 seconds and lengthened to 15."""
+    beats = a.grid.beats
+    k = _nearest_beat(a, drop.t)
+    build = drop.build
+    lead = LEAD_BARS
+    if build is not None and build.strength >= BUILD_STRONG:
+        lead = min(max(build.bars or LEAD_MAX_BARS, LEAD_MEDIUM_BARS), LEAD_MAX_BARS)
+    elif build is not None and build.strength >= BUILD_FAIR:
+        lead = LEAD_MEDIUM_BARS
+    stay = _stay_bars(a, drop, k)
+    room_before, room_after = k // 4, (len(beats) - 1 - k) // 4
+
+    def seconds() -> float:
+        return beats[min(k + 4 * stay, len(beats) - 1)].t - beats[max(k - 4 * lead, 0)].t
+
+    while seconds() > FIT_MAX_S and stay - PHRASE_BARS >= STAY_MIN_BARS:
+        stay -= PHRASE_BARS
+    while seconds() > FIT_MAX_S and lead > LEAD_BARS:
+        lead -= 1
+    while seconds() < CLIP_MIN_S and stay < room_after:
+        stay += PHRASE_BARS
+    while seconds() < CLIP_MIN_S and lead < min(room_before, LEAD_MAX_BARS):
+        lead += 1
+    return lead, stay
+
+
 def drop_clip_span(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[float, float]:
-    """2 bars before to 16 bars after the drop's grid beat, clamped to the grid ends and [0, duration]."""
+    """The drop's clip (`drop_clip_bars` around the drop's grid beat), clamped to the grid ends and [0, duration]."""
     beats = a.grid.beats
     if not beats:
         return max(0.0, drop.t), min(a.duration_s, drop.t)
     k = _nearest_beat(a, drop.t)
-    lo = beats[max(k - BEFORE_BEATS, 0)].t
-    hi = beats[min(k + AFTER_BEATS, len(beats) - 1)].t
+    lead, stay = drop_clip_bars(a, drop)
+    lo = beats[max(k - 4 * lead, 0)].t
+    hi = beats[min(k + 4 * stay, len(beats) - 1)].t
     return max(0.0, lo), min(a.duration_s, hi)
+
+
+def drop_score(drop: EffectiveDrop) -> float | None:
+    """How good a clip the drop makes, 0-1: how big it lands and the build into it. None without a reading."""
+    if drop.intensity is None:
+        return None
+    return round(SCORE_INTENSITY * drop.intensity + SCORE_BUILD * (drop.build.strength if drop.build else 0.0), 3)
 
 
 def _snap_end(a: EffectiveAnalysis, t: float) -> float:
@@ -216,7 +290,7 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
                thumb_keys: dict[str, str] | None = None) -> list[ClipView]:
     """`edit_states` {clip id: (has_edit, stale)}, `fingerprints` {clip id: export fingerprint} and
     `thumb_keys` {clip id: thumbnail key} are facts the caller computed; a clip missing from them has no
-    edit / no known fingerprint / no picture."""
+    edit / no known fingerprint / no picture. In set order; `rank` says which is best."""
     edit_states = edit_states or {}
     thumb_keys = thumb_keys or {}
     fingerprints = fingerprints or {}
@@ -225,12 +299,14 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
         is_drop = c.source == "drop" and c.drop_t is not None
         song, label = _song_of(a, c.drop_t if is_drop else c.start)
         drop_n: int | None = None
+        score: float | None = None
         missing = False
         if c.source == "drop":
             match = None
             if a is not None and is_drop:
                 match = next((d for d in a.drops if d.visible and abs(_anchor(d) - c.drop_t) <= DROP_MATCH_S), None)
             missing = match is None
+            score = drop_score(match) if match is not None else None
             if match is not None and song is not None:
                 inside = sorted((d for d in a.drops if d.visible and song.start <= d.t < song.end), key=lambda d: d.t)
                 drop_n = next((i + 1 for i, d in enumerate(inside) if d is match), None)
@@ -250,10 +326,13 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
                             song_id=song.id if song else None, song_label=label, drop_n=drop_n,
                             bars=bars, drop_missing=missing, drop_t=c.drop_t, created_at=c.created_at,
                             seconds=seconds, in_range=CLIP_MIN_S - 1e-6 <= seconds <= CLIP_MAX_S + 1e-6,
-                            stale=stale, has_edit=has_edit, fade_out_s=c.fade_out_s,
+                            stale=stale, has_edit=has_edit, fade_out_s=c.fade_out_s, poster_t=c.poster_t,
                             edit_settings=c.edit_settings, effect_settings=c.effect_settings, last_export=c.last_export,
                             export_state=export_state_of(c, fingerprints.get(c.id)),
-                            thumb_key=thumb_keys.get(c.id)))
+                            thumb_key=thumb_keys.get(c.id), score=score))
+    scored = sorted((v for v in out if v.score is not None), key=lambda v: (-v.score, v.start))
+    for n, v in enumerate(scored, 1):
+        v.rank = n
     return out
 
 
@@ -297,11 +376,17 @@ class SetFadeOut(_Op):
     seconds: float
 
 
+class SetPoster(_Op):
+    op: Literal["set_poster"]
+    id: str
+    t: float | None  # master seconds inside the clip; None: back to the app's own pick
+
+
 class AddEveryDrop(_Op):
     op: Literal["add_every_drop"]
 
 
-Op = Annotated[Union[AddDrop, AddSpan, Rename, Remove, Restore, SetFadeOut, AddEveryDrop], Field(discriminator="op")]
+Op = Annotated[Union[AddDrop, AddSpan, Rename, Remove, Restore, SetFadeOut, SetPoster, AddEveryDrop], Field(discriminator="op")]
 
 
 class OpsBody(BaseModel):
@@ -408,6 +493,19 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             if not 0 <= op.seconds <= 4 or abs(op.seconds * 2 - round(op.seconds * 2)) > 1e-9:
                 raise InvalidOp(i, "Use a fade out of 0 to 4 seconds, in steps of 0.5.")
             cur[idx] = cur[idx].model_copy(update={"fade_out_s": op.seconds})
+        elif isinstance(op, SetPoster):
+            idx = next((k for k, c in enumerate(cur) if c.id == op.id), None)
+            if idx is None:
+                raise InvalidOp(i, "That clip is no longer in the bank.")
+            t = op.t
+            if t is not None:
+                c0 = cur[idx]
+                # the playhead at the clip's very first or last frame is rounded to a millisecond on its
+                # way here, and may land a hair outside: still that frame
+                if not c0.start - POSTER_EDGE_S <= t <= c0.end + POSTER_EDGE_S:
+                    raise InvalidOp(i, "Pick a moment inside the clip.")
+                t = min(max(t, c0.start), max(c0.start, c0.end - POSTER_EDGE_S))
+            cur[idx] = cur[idx].model_copy(update={"poster_t": t})
         elif isinstance(op, AddEveryDrop):
             assert a is not None
             if not a.grid.beats:
@@ -430,8 +528,8 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
         else:
             _check_restore(i, op.clips, duration if duration is not None else (a.duration_s if a else None))
             now_by_id = {c.id: c for c in cur}
-            # the bank owns only a clip's name and fade out; a clip still in the bank keeps its span, settings
+            # the bank owns only a clip's name, fade out and poster; a clip still in the bank keeps its span, settings
             # and export state as its own edit left them. A clip coming back takes its snapshot whole.
-            cur = [now_by_id[c.id].model_copy(update={"name": c.name, "fade_out_s": c.fade_out_s})
+            cur = [now_by_id[c.id].model_copy(update={"name": c.name, "fade_out_s": c.fade_out_s, "poster_t": c.poster_t})
                    if c.id in now_by_id else c.model_copy() for c in op.clips]
     return cur, added, existing

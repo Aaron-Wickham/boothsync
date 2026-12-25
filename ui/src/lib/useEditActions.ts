@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import type { AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSetting, EffectSettings, EffectSettingsPatch, PartKind, PartRate, Project, Shot, ShotOp, ShotPlan } from "../api/types";
+import type { AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSetting, EffectSettings, EffectSettingsPatch, MotionPreset, PartKind, PartRate, Project, Shot, ShotOp, ShotPlan } from "../api/types";
 import { energyPatch, kindPatch, rangePatch, setMixPatch, songPatch, type KindChange, type SectionChange, type SongChange } from "./cutsEdit";
 import { settingsLabel } from "./edit";
 import { cutLabel, kindName, sectionName } from "./ladder";
@@ -10,9 +10,9 @@ import { songName } from "./songMap";
 import { clockWords, clampTyped, generateBlock, plural, withPartOverride, planWord, type AnalysisBrief, type Energy } from "./editPanel";
 import type { EditHook, GenerateOptions } from "./useEdit";
 
-export const ENGINE_WAIT = "Reconnecting to the engine…";
-export const ALL_LOCKED = "Every cut is locked. Unlock some to re-roll.";
-export const NO_SELECTION_SAY = "Select cuts to re-roll, or use Re-roll all.";
+export const ENGINE_WAIT = "Reconnecting…";
+export const ALL_LOCKED = "Every cut is locked. Unlock some to re-cut.";
+export const NO_SELECTION_SAY = "Select cuts to re-cut, or use Re-cut all.";
 
 const EPS = 1e-6;
 export const shotsIn = (shots: Shot[], r: EditRange): Shot[] => shots.filter((s) => s.end > r.start + EPS && s.start < r.end - EPS);
@@ -34,7 +34,7 @@ export interface EditActions {
   generating: boolean;
   /** something was changed in this session (the save state then reads Saved) */
   changed: boolean;
-  /** a generate / re-roll / update that failed (the last edit is unchanged) */
+  /** a generate / re-cut / update that failed (the last edit is unchanged) */
   genFail: { detail: string } | null;
   /** a "Not saved" reason for any other failed request: null, or the words after "Not saved." */
   saveFail: string | null;
@@ -58,7 +58,7 @@ export interface EditActions {
   setCamera: (shot: Shot, cameraId: string) => void;
   /** open the "Unlock all cuts?" dialog for a range */
   askUnlock: (r: EditRange) => void;
-  unlockAsk: { range: EditRange; k: number } | null;
+  unlockAsk: { range: EditRange; k: number; all: boolean } | null;
   confirmUnlock: () => void;
   cancelUnlock: () => void;
   /** `cover`: "Change them too" (also clears what the change would not reach); one request, one undo step */
@@ -72,7 +72,7 @@ export interface EditActions {
   setSong: (songId: string, change: SongChange, cover?: boolean) => void;
   /** written to every section the range covers (a section is a range of one) */
   setRange: (range: EditRange, change: SectionChange) => void;
-  /** re-roll several ranges as one step ("Re-roll all drops") */
+  /** re-cut several ranges as one step ("Re-cut all drops") */
   rerollMany: (ranges: EditRange[], label: string) => void;
   /** shot ops: each locks the cuts it touches */
   setLength: (shot: Shot, beats: number) => void;
@@ -92,14 +92,19 @@ export interface EditActions {
   /**
    * Motion, the Motion step's ladder. `cover`: "Change them too" (also clears the more specific Motion
    * beneath, cuts included); settings and cut clears go as one undo step. A null setting is ↺ Reset.
+   * `what`: the one number that changed, in words ("Shake 40%"), said in place of the preset's name.
    */
-  motionSet: (setting: EffectSetting, cover?: boolean) => void;
-  motionKind: (kind: PartKind, setting: EffectSetting | null, cover?: boolean) => void;
-  motionSong: (songId: string, setting: EffectSetting | null, cover?: boolean) => void;
+  motionSet: (setting: EffectSetting, cover?: boolean, what?: string) => void;
+  motionKind: (kind: PartKind, setting: EffectSetting | null, cover?: boolean, what?: string) => void;
+  motionSong: (songId: string, setting: EffectSetting | null, cover?: boolean, what?: string) => void;
   /** each section its own override (a range keeps each section's strength when switched on or off) */
-  motionSections: (parts: EditRange[], setting: (part: EditRange) => EffectSetting | null, cover?: boolean) => void;
+  motionSections: (parts: EditRange[], setting: (part: EditRange) => EffectSetting | null, cover?: boolean, what?: string) => void;
   /** cuts' own Motion (null: back to what the settings say); the engine locks them */
-  motionCuts: (shots: Shot[], setting: (shot: Shot) => EffectSetting | null) => void;
+  motionCuts: (shots: Shot[], setting: (shot: Shot) => EffectSetting | null, what?: string) => void;
+  /** a preset for the whole set or clip; `cover`: every song, section type, section and cut follows it */
+  motionPreset: (preset: MotionPreset, cover?: boolean) => void;
+  /** every song, section type, section and cut follows the whole set (or clip) again */
+  motionClear: () => void;
   say: (text: string) => void;
   /** a cut feature of the whole set or clip (hero drops, strobe, pace, camera rules): the cut is made again, one undo step */
   setCutFeature: (patch: EditSettingsPatch, ok: string, label: string) => void;
@@ -142,7 +147,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const [motionPartial, setMotionPartial] = useState<number | null>(null);
   /** the cuts a half-saved "Change them too" still has to clear (their times), for Try again */
   const partialAt = useRef<number[] | null>(null);
-  const [unlockAsk, setUnlockAsk] = useState<{ range: EditRange; k: number } | null>(null);
+  const [unlockAsk, setUnlockAsk] = useState<{ range: EditRange; k: number; all: boolean } | null>(null);
   const [kind, setKind] = useState<"Saving…" | "Updating…">("Saving…");
   const lastGen = useRef<GenerateOptions>({});
   const [generating, setGenerating] = useState(false);
@@ -206,7 +211,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
         ok,
         (err) => {
           setGenFail({ detail: err?.detail ?? "" });
-          live.current.speak("Couldn't generate the edit. Your last edit is unchanged.");
+          live.current.speak("Couldn't make the cuts. Your last cuts are unchanged.");
         },
         !live.current.edit.view?.edit,
       );
@@ -216,16 +221,16 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   const kept = (locked: number) => (locked > 0 ? ` ${plural(locked, "locked cut")} kept.` : "");
   const generate = useCallback(
-    () => doGenerate({}, (v) => `Edit ready: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Liveliness ${Math.round(v?.edit?.stats.alive ?? 0)}.`),
+    () => doGenerate({}, (v) => `Your cut is ready: ${plural(v?.edit?.shots.length ?? 0, "cut")}.`),
     [doGenerate],
   );
-  const updateEdit = useCallback(() => doGenerate({ keepSeed: true }, (v) => `Edit updated: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Liveliness ${Math.round(v?.edit?.stats.alive ?? 0)}.`), [doGenerate]);
+  const updateEdit = useCallback(() => doGenerate({ keepSeed: true }, (v) => `Your cut is updated: ${plural(v?.edit?.shots.length ?? 0, "cut")}.`), [doGenerate]);
   const reroll = useCallback(
     (range: EditRange | "all") => {
       const all = live.current.shots;
       const inRange = range === "all" ? all : shotsIn(all, range);
       const locked = inRange.filter((s) => s.locked).length;
-      doGenerate({ reroll: range }, () => `Re-rolled ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
+      doGenerate({ reroll: range }, () => `Re-cut ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
     },
     [doGenerate],
   );
@@ -240,7 +245,8 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   const lockOp = useCallback(
     (r: EditRange, locking: boolean) => {
-      const n = shotsIn(live.current.shots, r).length;
+      // what changes: cuts already that way aren't counted
+      const n = shotsIn(live.current.shots, r).filter((s) => !!s.locked !== locking).length;
       run(
         "Saving…",
         () => live.current.edit.applyOps([{ op: locking ? "lock" : "unlock", start: r.start, end: r.end }]),
@@ -275,7 +281,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   const askUnlock = useCallback((r: EditRange) => {
     const k = shotsIn(live.current.shots, r).filter((s) => s.locked).length;
-    if (k > 0) setUnlockAsk({ range: r, k });
+    if (k > 0) setUnlockAsk({ range: r, k, all: k === live.current.shots.filter((s) => s.locked).length });
     else live.current.speak("No locked cuts.");
   }, []);
   const askRef = useRef(unlockAsk);
@@ -377,7 +383,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const all = live.current.shots;
       const inRange = all.filter((s) => ranges.some((r) => s.end > r.start + EPS && s.start < r.end - EPS));
       const locked = inRange.filter((s) => s.locked).length;
-      doGenerate({ rerolls: ranges, label }, () => `Re-rolled ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
+      doGenerate({ rerolls: ranges, label }, () => `Re-cut ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
     },
     [doGenerate],
   );
@@ -439,7 +445,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const cur = live.current.edit.view?.settings.part_overrides ?? [];
       const ratios = change.ratios ? Object.fromEntries(Object.entries(change.ratios).map(([k, v]) => [k, clampTyped(v)])) : change.ratios;
       const next = withPartOverride(cur, part, "ratios" in change ? { ...change, ratios } : change);
-      settings({ part_overrides: next }, "ratios" in change ? "Part camera mix changed." : "Part cut rate changed.", "ratios" in change ? "Change camera mix" : "Change part cut rate");
+      settings({ part_overrides: next }, "ratios" in change ? "Section camera mix changed." : "Section cut rate changed.", "ratios" in change ? "Change camera mix" : "Change section cut rate");
     },
     [settings],
   );
@@ -462,17 +468,19 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   );
 
   // ---- Motion ----
-  const clampFx = (x: EffectSetting): EffectSetting => ({ on: x.on, intensity: Math.min(100, Math.max(0, Math.round(x.intensity))) });
-  const words = (x: EffectSetting) => `Motion ${presetName(x).toLowerCase()}`;
+  const clampFx = (x: EffectSetting): EffectSetting => ({ ...x, intensity: Math.min(100, Math.max(0, Math.round(x.intensity))) });
+  const words = (x: EffectSetting, what?: string) => what ?? presetName(x);
   /** one Motion change: the settings patch and the cuts it clears, one request or one undo step */
   const motionRun = useCallback(
-    (change: MotionChange, label: string, ok: string) => {
+    (change: MotionChange, label: string, ok: string, preset?: MotionPreset, cover = false) => {
       const ops = change.cuts.map((t) => cutMotionOp(t, null));
       if (!Object.keys(change.patch).length && !ops.length) return;
       let partial = false;
       run(
         "Saving…",
-        () => (ops.length ? live.current.edit.setEffectsAndOps(change.patch, ops, label, () => (partial = true)) : live.current.edit.setEffects(change.patch, label)),
+        () =>
+          preset ? live.current.edit.applyMotionPreset(preset, cover, ops, label, () => (partial = true))
+          : (ops.length ? live.current.edit.setEffectsAndOps(change.patch, ops, label, () => (partial = true)) : live.current.edit.setEffects(change.patch, label)),
         () => ok,
         (err) => {
           // the settings took, the cuts' clears did not: not "Not saved"
@@ -498,40 +506,51 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
     return v ? { fx: v.effects, d: live.current.data, e: v.edit } : null;
   }, []);
   const motionSet = useCallback<EditActions["motionSet"]>(
-    (setting, cover = false) => {
+    (setting, cover = false, what) => {
       const m = motionNow();
       if (!m) return;
       const next = clampFx(setting);
       const cur = m.fx.motion;
-      const ok = next.on !== cur.on ? `Motion ${next.on ? "on" : "off"}.` : `Motion ${presetName(next).toLowerCase()}.`;
+      const ok = what ? `${what}.` : next.on !== cur.on ? `Motion ${next.on ? "on" : "off"}.` : `Motion: ${presetName(next)}.`;
       motionRun(setMotionChange(m.fx, m.d, m.e, next, cover), "Change Motion", ok);
     },
     [motionRun, motionNow],
   );
+  const motionPreset = useCallback<EditActions["motionPreset"]>(
+    (preset, cover = false) => {
+      const m = motionNow();
+      if (m) motionRun(setMotionChange(m.fx, m.d, m.e, preset.setting, cover), "Change Motion", `Motion: ${preset.name}.`, preset, cover);
+    },
+    [motionRun, motionNow],
+  );
+  const motionClear = useCallback(() => {
+    const m = motionNow();
+    if (m) motionRun(setMotionChange(m.fx, m.d, m.e, m.fx.motion, true), "Clear own Motion", "Everything uses the same Motion again.");
+  }, [motionRun, motionNow]);
   const motionKind = useCallback<EditActions["motionKind"]>(
-    (k, setting, cover = false) => {
+    (k, setting, cover = false, what) => {
       const m = motionNow();
       if (!m) return;
       const next = setting && clampFx(setting);
       const name = kindName(k);
-      motionRun(kindMotionChange(m.fx, m.d, m.e, k, next, cover), `${next ? "Change" : "Reset"} Motion for ${name.toLowerCase()}`, next ? `${name}: ${words(next)}.` : `${name}: Motion reset.`);
+      motionRun(kindMotionChange(m.fx, m.d, m.e, k, next, cover), `${next ? "Change" : "Reset"} Motion for ${name.toLowerCase()}`, next ? `${name}: ${words(next, what)}.` : `${name}: Motion reset.`);
     },
     [motionRun, motionNow],
   );
   const motionSong = useCallback<EditActions["motionSong"]>(
-    (id, setting, cover = false) => {
+    (id, setting, cover = false, what) => {
       const m = motionNow();
       if (!m) return;
       const i = m.d.songs.findIndex((x) => x.id === id);
       if (i < 0) return;
       const next = setting && clampFx(setting);
       const name = songName(m.d.songs[i], i);
-      motionRun(songMotionChange(m.fx, m.d, m.e, id, next, cover), `${next ? "Change" : "Reset"} Motion for ${name}`, next ? `${name}: ${words(next)}.` : `${name}: Motion reset.`);
+      motionRun(songMotionChange(m.fx, m.d, m.e, id, next, cover), `${next ? "Change" : "Reset"} Motion for ${name}`, next ? `${name}: ${words(next, what)}.` : `${name}: Motion reset.`);
     },
     [motionRun, motionNow],
   );
   const motionSections = useCallback<EditActions["motionSections"]>(
-    (parts, setting, cover = false) => {
+    (parts, setting, cover = false, what) => {
       const m = motionNow();
       if (!m || !parts.length) return;
       // each section its own setting: one change after the other, against the list the last one left
@@ -547,12 +566,12 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const name = first ? sectionName(first, m.d, true) : plural(parts.length, "section");
       const s0 = setting(parts[0]);
       const reset = parts.every((p) => setting(p) == null);
-      motionRun({ patch: { parts: fx.parts }, cuts }, `${reset ? "Reset" : "Change"} Motion for ${name}`, reset || !s0 ? `${name}: Motion reset.` : `${name}: ${words(clampFx(s0))}.`);
+      motionRun({ patch: { parts: fx.parts }, cuts }, `${reset ? "Reset" : "Change"} Motion for ${name}`, reset || !s0 ? `${name}: Motion reset.` : `${name}: ${words(clampFx(s0), what)}.`);
     },
     [motionRun, motionNow],
   );
   const motionCuts = useCallback<EditActions["motionCuts"]>(
-    (picked, setting) => {
+    (picked, setting, what) => {
       if (!picked.length) return;
       const shots = live.current.shots;
       const ops = picked.map((x) => {
@@ -561,7 +580,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       });
       const name = picked.length === 1 ? cutLabel(picked[0], { shots }) : plural(picked.length, "cut");
       const s0 = setting(picked[0]);
-      const ok = s0 ? `${name}: ${words(clampFx(s0))}, locked.` : `${name} uses the section's Motion.`;
+      const ok = s0 ? `${name}: ${words(clampFx(s0), what)}, locked.` : `${name} uses the section's Motion.`;
       // setting a cut's own Motion is a hand change ("Locked: set by hand" on Cuts); clearing it is not
       opRun("set_motion", ops, () => ok, () => (s0 ? picked.map((x) => x.start) : []));
       setFxSave(true);
@@ -573,9 +592,9 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   return useMemo(
     () => ({
       blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
-      toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say, setCutFeature, setMotionStyle, keepShuffle,
+      toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, motionPreset, motionClear, say, setCutFeature, setMotionStyle, keepShuffle,
       setKind: setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts,
     }),
-    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say, setCutFeature, setMotionStyle, keepShuffle, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
+    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, motionPreset, motionClear, say, setCutFeature, setMotionStyle, keepShuffle, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
   );
 }

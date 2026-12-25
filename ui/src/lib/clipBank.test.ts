@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "../api/types";
 import { analysisData } from "../test/analysisFixtures";
-import { addFailure, clipLength, clipSong, existingClip, hms, partClipName, specFor, tooShort } from "./clipBank";
+import { addFailure, clipLength, clipSong, existingClip, partClipName, specFor, tooShort } from "./clipBank";
 import { ApiError } from "../api/client";
 
 const a = analysisData();
@@ -12,8 +12,8 @@ const clip = (o: Partial<Clip> = {}): Clip => ({
 
 describe("clip bank rules", () => {
   it("a part clip is named '{song} · {part label}'", () => {
-    expect(partClipName(a, a.parts[1])).toBe("Song 1 · Build ↗");
-    expect(partClipName(a, a.parts[4])).toBe("Song 2 · Mix ⇄");
+    expect(partClipName(a, a.parts[1])).toBe("Song 1 · Build");
+    expect(partClipName(a, a.parts[4])).toBe("Song 2 · Mix");
   });
   it("specFor: a drop, a part, a range; never a possible drop or a single shot", () => {
     expect(specFor(a, { kind: "drop", drop: a.drops[0] }, null)).toEqual({ kind: "drop", t: 410 });
@@ -34,9 +34,8 @@ describe("clip bank rules", () => {
     expect(existingClip([s], { kind: "span", start: 300.02, end: 410 }, a, 1 / 30)).not.toBeNull();
     expect(existingClip([s], { kind: "span", start: 300.2, end: 410 }, a, 1 / 30)).toBeNull();
   });
-  it("row text: H:MM:SS, two songs as A → B, seconds over an unsure grid", () => {
-    expect(hms(3725.9)).toBe("1:02:05");
-    expect(clipSong(clip({ start: 900, end: 1100 }), a)).toBe("Song 1 → Song 2");
+  it("row text: two songs as A to B, seconds over an unsure grid", () => {
+    expect(clipSong(clip({ start: 900, end: 1100 }), a)).toBe("Song 1 to Song 2");
     expect(clipSong(clip({ song_label: "" , start: 5000, end: 5100 }), a)).toBe("Song unknown");
     expect(clipLength(clip(), a)).toBe("24 bars");
     expect(clipLength(clip({ start: 1490, end: 1540 }), a)).toBe("50 s");

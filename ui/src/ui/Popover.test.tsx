@@ -44,6 +44,29 @@ describe("Popover", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("stays under its anchor when a change made in it moves the anchor", async () => {
+    let top = 100;
+    vi.spyOn(HTMLButtonElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(500, top, 100, 30));
+    function Moves() {
+      const anchor = useRef<HTMLButtonElement>(null);
+      const [, again] = useState(0);
+      return (
+        <>
+          <button ref={anchor}>View</button>
+          <Popover anchorRef={anchor} open onClose={() => {}} label="View">
+            <button onClick={() => { top = 300; again(1); }}>Watch</button>
+          </Popover>
+        </>
+      );
+    }
+    render(<MemoryRouter><Moves /></MemoryRouter>);
+    const pop = screen.getByRole("dialog", { name: "View" });
+    expect(pop.style.top).toBe("134px");
+    fireEvent.click(screen.getByRole("button", { name: "Watch" }));
+    expect(pop.style.top).toBe("334px");
+    vi.restoreAllMocks();
+  });
+
   it("closes on navigation", async () => {
     renderDemo();
     await userEvent.click(screen.getByRole("button", { name: "Jobs" }));

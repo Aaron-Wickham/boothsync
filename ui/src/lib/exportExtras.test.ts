@@ -20,15 +20,17 @@ describe("export extras: words", () => {
 
   it("the loudness line and its tooltip", () => {
     const info = { target: -14, measured_lufs: -18.24, measured_true_peak_db: -0.8, trim_db: 4.24, lufs: -14, true_peak_db: -1, peak_limited: false };
-    expect(loudnessLine(info)).toBe("−18.2 LUFS · peak −0.8 dB");
-    expect(loudnessTitle(info, "off")).toBe("Measured −18.2 LUFS · peak −0.8 dB.");
-    expect(loudnessTitle(info, "youtube")).toBe("Measured −18.2 LUFS · peak −0.8 dB. After the trim (+4.2 dB): −14 LUFS, peak −1 dB.");
-    expect(loudnessLine({ ...info, measured_lufs: null })).toBe("Silent mix");
+    expect(loudnessLine(info)).toBe("Now quieter than YouTube");
+    expect(loudnessLine({ ...info, measured_lufs: -14.6 })).toBe("Now as loud as YouTube");
+    expect(loudnessLine({ ...info, measured_lufs: -9 })).toBe("Now louder than YouTube");
+    expect(loudnessTitle(info, "off")).toBe("Now −18.2 LUFS, loudest moment −0.8 dB.");
+    expect(loudnessTitle(info, "youtube")).toBe("Now −18.2 LUFS, loudest moment −0.8 dB. Your export: −14 LUFS, loudest moment −1 dB.");
+    expect(loudnessLine({ ...info, measured_lufs: null })).toBe("The mix is silent");
   });
 
   it("an older engine's settings read as the defaults", () => {
     expect(soundSettings({ lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 })).toEqual({
-      removePa: true, paMethod: "subtract", ride: true, loudness: "off", customLufs: -14, songSequences: false, multicam: false, posters: true, codec: "h264",
+      removePa: true, paMethod: "subtract", ride: true, loudness: "off", customLufs: -14, songSequences: false, multicam: false, posters: true, codec: "h264", size: "project", quality: "standard", fps: "source", mp3: "high",
     });
   });
 
@@ -46,7 +48,7 @@ describe("export extras: words", () => {
 describe("export extras: warnings in one short line", () => {
   it("true peak keeps the dB to lower", () => {
     expect(warningLine("The master and the crowd together can peak at about +1.3 dB. Lower the mix by 2.3 dB in Premiere (or pick a lower crowd level) so it doesn't clip.")).toBe(
-      "Peaks at +1.3 dB: lower the mix 2.3 dB",
+      "The music and crowd are too loud together",
     );
   });
   it("unreadable camera sound", () => {
@@ -58,7 +60,7 @@ describe("export extras: warnings in one short line", () => {
     expect(warningLine("3 held frames' pictures couldn't be saved, so the picture is empty there.")).toBe("3 held frames are empty");
   });
   it("a loudness that couldn't be reached", () => {
-    expect(warningLine("The mix lands at -15.2 LUFS, not -14: louder would peak over -1 dB. A limiter in Premiere can take it the rest of the way.")).toBe("Lands at −15.2 LUFS: louder would clip");
+    expect(warningLine("The mix lands at -15.2 LUFS, not -14: louder would peak over -1 dB. A limiter in Premiere can take it the rest of the way.")).toBe("A little quieter than you asked: louder would distort");
   });
   it("anything else as it is", () => {
     expect(warningLine("GOPRO 2's files are offline: Premiere will ask you to find them.")).toBe("GOPRO 2's files are offline: Premiere will ask you to find them.");

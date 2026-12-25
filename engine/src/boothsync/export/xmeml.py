@@ -6,6 +6,8 @@ from decimal import Decimal
 from typing import NamedTuple
 from urllib.parse import quote
 
+from boothsync.export.common import WHITE
+from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Media, Param, Rate, Transition
 
 _HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'
@@ -46,6 +48,16 @@ def _rate(parent: ET.Element, rate: Rate) -> None:
     el = ET.SubElement(parent, "rate")
     _text(el, "timebase", rate.timebase)
     _text(el, "ntsc", _bool(rate.ntsc))
+
+
+def _frame_size(parent: ET.Element, width: int, height: int) -> None:
+    """Width and height, and that the pixels are square and progressive. Left out, Premiere guesses the
+    shape from the frame rate: at 25 fps it takes PAL's 768:702 and stretches the picture 9% wide."""
+    _text(parent, "width", width)
+    _text(parent, "height", height)
+    _text(parent, "anamorphic", "FALSE")
+    _text(parent, "pixelaspectratio", "square")
+    _text(parent, "fielddominance", "none")
 
 
 def _file_audio_format(media_el: ET.Element, channels: int) -> None:
@@ -173,8 +185,7 @@ def _file(parent: ET.Element, media: Media, rate: Rate, written: set[str]) -> No
     if media.width and media.height:
         video = ET.SubElement(media_el, "video")
         sc = ET.SubElement(video, "samplecharacteristics")
-        _text(sc, "width", media.width)
-        _text(sc, "height", media.height)
+        _frame_size(sc, media.width, media.height)
     if media.audio_channels > 0:
         _file_audio_format(media_el, media.audio_channels)
 
@@ -192,6 +203,8 @@ def _clipitem(
     el = ET.SubElement(track, "clipitem", id=f"clipitem-{counter[0]}")
     source = media[item.media_id]
     _text(el, "name", item.name)
+    if not item.enabled:
+        _text(el, "enabled", "FALSE")
     _text(el, "duration", source.duration)
     _rate(el, rate)
     _text(el, "start", -1 if head else item.start)
@@ -206,7 +219,10 @@ def _clipitem(
     if pan is not None:
         _pan_filter(el, pan)
     _filters(el, item, source)
-    if kind == "video" and item.lumetri is not None:
+    if kind == "video" and item.log is not None:
+        note = "Filmed flat (log)" if item.log == LOG_PROFILES["log"].name else f"Filmed in {item.log} (log)"
+        _text(ET.SubElement(el, "logginginfo"), "lognote", f"{note}: add this camera's colour file, saved beside this export.")
+    elif kind == "video" and item.lumetri is not None:
         _lumetri_filter(el, item.lumetri)
     return el
 
@@ -258,10 +274,30 @@ def _transitionitem(track: ET.Element, start: int, end: int, rate: Rate) -> None
         _text(value, tag, v)
 
 
+def _one_per_frame(markers: list[Marker]) -> list[Marker]:
+    """Markers on the same frame as one, named for all of them ("Song · Drop 1", "Song · Intro"): Premiere
+    keeps one marker a frame and drops the rest, so a song that starts on its drop lost the drop."""
+    out: dict[int, Marker] = {}
+    for m in markers:
+        have = out.get(m.frame)
+        if have is None:
+            out[m.frame] = m
+            continue
+        if m.name == have.name or m.name.startswith(have.name + " · "):
+            name = m.name  # a drop's name already says its song
+        elif have.name.startswith(m.name + " · "):
+            name = have.name
+        else:
+            name = f"{have.name} · {m.name}"
+        comment = "\n".join(c for c in (have.comment, m.comment) if c)
+        out[m.frame] = have.model_copy(update={"name": name, "comment": comment})
+    return list(out.values())
+
+
 def _marker(parent: ET.Element, marker: Marker) -> None:
     el = ET.SubElement(parent, "marker")
     _text(el, "name", marker.name)
-    _text(el, "comment", marker.comment)
+    _text(el, "comment", " · ".join(marker.comment.splitlines()))  # Premiere runs separate lines together
     _text(el, "in", marker.frame)
     _text(el, "out", -1)
 
@@ -288,21 +324,31 @@ def _audio_tracks(
     """A model track becomes one xmeml track, or two (dual mono, panned hard L/R)
     when it holds stereo media: Premiere only takes the left channel of a stereo clip
     on one track. Stereo items go on both tracks; mono items only on the first."""
-    stereo = any(media[i.media_id].audio_channels == 2 for i in items if i.media_id in media)
+    def sides(item: ClipItem) -> int:
+        """1 or 2: how many of its file's channels the item plays."""
+        if item.media_id not in media:
+            return 2
+        n = media[item.media_id].audio_channels
+        if item.first_channel is not None:
+            return max(1, min(2, n - item.first_channel))
+        return 2 if n == 2 else 1
+
+    stereo = any(sides(i) == 2 for i in items if i.media_id in media)
     if not stereo:
         track = ET.SubElement(audio, "track")
         for item in items:
-            _clipitem(track, item, "audio", media, rate, written, counter)
+            _clipitem(track, item, "audio", media, rate, written, counter, 1 + (item.first_channel or 0))
         return
     for channel, pan in ((1, -100), (2, 100)):
         track = ET.SubElement(audio, "track")
         _text(track, "outputchannelindex", channel)
         for item in items:
-            if item.media_id in media and media[item.media_id].audio_channels != 2:
+            first = item.first_channel or 0
+            if sides(item) == 1:
                 if channel == 1:
-                    _clipitem(track, item, "audio", media, rate, written, counter)
+                    _clipitem(track, item, "audio", media, rate, written, counter, 1 + first)
             else:
-                _clipitem(track, item, "audio", media, rate, written, counter, channel, pan)
+                _clipitem(track, item, "audio", media, rate, written, counter, channel + first, pan)
 
 
 def drop_frame(rate: Rate) -> bool:
@@ -336,11 +382,16 @@ def _sequence(
     video = ET.SubElement(media_el, "video")
     fmt = ET.SubElement(ET.SubElement(video, "format"), "samplecharacteristics")
     _rate(fmt, seq.rate)
-    _text(fmt, "width", seq.width)
-    _text(fmt, "height", seq.height)
+    _frame_size(fmt, seq.width, seq.height)
+    first = _placed_transitions(seq.video[0], seq.transitions, media) if seq.video and seq.transitions else {}
+    dips = {(s + e) // 2 for s, e, _ in first.values()} & {x.frame for x in seq.lights if x.kind == "drop_in"}
     for n, items in enumerate(seq.video):
+        if n > 0 and dips:  # a flash into a drop written as a Dip to White needs no white still as well
+            items = [i for i in items if not (i.name == WHITE and i.start in dips)]
+            if not items:
+                continue
         track = ET.SubElement(video, "track")
-        placed = _placed_transitions(items, seq.transitions, media) if n == 0 and seq.transitions else {}
+        placed = first if n == 0 else {}
         for i, item in enumerate(items):
             head = placed[i - 1][2] if i - 1 in placed else 0
             tail = placed[i][2] if i in placed else 0
@@ -354,7 +405,7 @@ def _sequence(
         _audio_tracks(audio, items, media, seq.rate, written, counter)
 
     _timecode(el, seq.rate)
-    for marker in seq.markers:
+    for marker in _one_per_frame(seq.markers):
         _marker(el, marker)
     return el
 

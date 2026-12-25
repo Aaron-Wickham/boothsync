@@ -232,3 +232,33 @@ def test_lookup_needs_a_key_and_fpcalc_and_keeps_its_suggestions(client, media, 
     assert seen == [("KEY", ["s1", "s2"])]
     res = client.get(f"/api/projects/{pid}/music/lookup").json()
     assert res["available"]["ready"] and [x["song_id"] for x in res["results"]] == ["s1", "s2"]
+
+
+def test_rekordbox_phrases_are_off_until_turned_on_then_read_once(client, media, fake, monkeypatch):
+    """Off by default. Turned on, a project whose tracks were found before gets its phrases in the background,
+    once, and the sections follow."""
+    from boothsync.project.models import TrackPhrases
+
+    pid = ready(client, media, fake)
+    store = client.app.state.store
+    p = store.load(pid)
+    p.tracklist = Tracklist(tracks=[Track(title="One", file="/x/One.mp3", found_by="file", found_t=1.0, found_end=90.0, found_score=0.9)])
+    store.save(p)
+    calls = []
+
+    def add(tracks, master, beats, progress=None):
+        calls.append(len(beats))
+        for t in tracks:
+            t.rekordbox = TrackPhrases(mood="high", phrases=[(bar_t(65), bar_t(85), "up"), (bar_t(85), bar_t(129), "down")])
+
+    monkeypatch.setattr(trackfiles, "add_rekordbox", add)
+    s = client.get("/api/music/settings").json()
+    assert s["rekordbox_phrases"] is False and isinstance(s["rekordbox_found"], bool)
+    client.get(f"/api/projects/{pid}/analysis")
+    assert calls == []
+    assert client.patch("/api/music/settings", json={"rekordbox_phrases": True}).json()["rekordbox_phrases"] is True
+    client.get(f"/api/projects/{pid}/analysis")
+    wait_for(lambda: store.load(pid).tracklist.tracks[0].rekordbox, "the phrases")
+    for _ in range(3):
+        client.get(f"/api/projects/{pid}/analysis")
+    assert len(calls) == 1

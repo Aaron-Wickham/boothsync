@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Request
 
 from boothsync.api.services import Services, get_services
 from boothsync.jobs.queue import Job
+from boothsync.room import sound_rows
 
 router = APIRouter(prefix="/api/jobs")
 
@@ -30,7 +31,7 @@ def _targets(svc: Services, project_id: str) -> dict[str, str]:
     except (OSError, ValueError, KeyError):
         return {}
     out: dict[str, str] = {}
-    for cam in project.cameras:
+    for cam in sound_rows(project):
         out[cam.id] = cam.label
         for rec in cam.recordings:
             out[rec.id] = cam.label

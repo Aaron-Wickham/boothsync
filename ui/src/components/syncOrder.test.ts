@@ -12,7 +12,7 @@ describe("listOrder", () => {
         { id: "c1", recordings: [rec("late", "2026-05-01T23:10:00Z"), rec("early", "2026-05-01T22:00:00Z")] },
         { id: "c2", recordings: [rec("only", "2026-05-01T21:00:00Z")] },
       ],
-      // one needing a listen stays where the set's order puts it
+      // one needing a look stays where the set's order puts it
       { early: { status: "ok", offset_s: 0, nudge_s: 0 }, late: { status: "needs_review", offset_s: 4200, nudge_s: 0 } },
     );
     expect(listOrder(p)).toEqual(["early", "late", "only"]);

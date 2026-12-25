@@ -137,8 +137,8 @@ describe("EDIT lane", () => {
     expect(shots).toHaveLength(SHOTS.length);
     expect(shots[0]).toHaveStyle({ left: "50px", width: "150px" });
     expect(shots[2]).toHaveStyle({ left: "250px", width: "250px" });
-    expect(shots[0]).toHaveAccessibleName(/^Cut 1, Cam 1 Wide from CardA, 0:01:40\.000 to 0:06:40\.000/);
-    expect(shots[1]).toHaveAccessibleName(/^Cut 2, Cam 2 DJ face, 0:06:40\.000 to 0:08:20\.000.*cut on a drop.*locked/);
+    expect(shots[0]).toHaveAccessibleName(/^Cut 1, Cam 1 Wide from CardA, 1:40.0 to 6:40.0/);
+    expect(shots[1]).toHaveAccessibleName(/^Cut 2, Cam 2 DJ face, 6:40.0 to 8:20.0.*cut on a drop.*locked/);
     expect(shots[0]).toHaveTextContent("Cam 1"); // camera chip and label
     expect(shots[0].querySelector(".cam-chip")).toHaveTextContent("1");
     expect(shots[1].querySelector(".cam-chip")).toHaveTextContent("2");
@@ -174,7 +174,7 @@ describe("EDIT lane", () => {
     expect(shots[1].querySelector("svg")).not.toBeNull();
     expect(shots[3]).toHaveClass("no-footage");
     expect(shots[3]).toHaveTextContent("No footage");
-    expect(shots[3]).toHaveAccessibleName(/no footage from 0:16:40\.000 to 0:20:00\.000/);
+    expect(shots[3]).toHaveAccessibleName(/no footage from 16:40.0 to 20:00.0/);
     expect(shots[0]).not.toHaveClass("locked");
   });
 
@@ -298,17 +298,17 @@ describe("EDIT lane states", () => {
     a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
     renderScreen();
     const lane = await editLane();
-    expect(within(lane).getByText("No edit yet. Generate one to see the cut here.")).toBeInTheDocument();
-    expect(screen.getByTestId("edit-head")).toHaveTextContent("No edit yet.");
+    expect(within(lane).getByText("No cuts yet")).toBeInTheDocument();
+    expect(screen.getByTestId("edit-head")).toHaveTextContent("No cuts yet.");
     expect(screen.queryByRole("radiogroup", { name: "Video view" })).toBeNull();
     expect(screen.getByRole("region", { name: "Cameras" })).toBeInTheDocument();
   });
 
-  it("blocked: the lane says No edit yet.", async () => {
+  it("blocked: the lane says No cuts yet.", async () => {
     a.getEdit.mockResolvedValue(mkView({ status: "blocked", edit: null, blocked_reason: "no_analysis" }));
     renderScreen();
     const lane = await editLane();
-    expect(within(lane).getByText("No edit yet.")).toBeInTheDocument();
+    expect(within(lane).getByText("No cuts yet.")).toBeInTheDocument();
   });
 
   it("footage check running: the head says so", async () => {
@@ -322,20 +322,20 @@ describe("EDIT lane states", () => {
     a.getEdit.mockResolvedValue(mkView({ status: "stale" }));
     renderScreen();
     const shots = await shotButtons();
-    expect(within(screen.getByTestId("edit-head")).getByText("Out of date")).toHaveClass("badge", "review");
+    expect(within(screen.getByTestId("edit-head")).getByText("Out of date").parentElement).toHaveClass("lane-dot", "review");
     expect(shots).toHaveLength(SHOTS.length);
     await press(125);
     expect(shots[0]).toHaveAttribute("aria-current", "true");
   });
 
-  it("head: cuts (on the Cuts step) and locked; liveliness in the tooltip; quiet when saved", async () => {
+  it("head: how many cuts, the locked ones read out; liveliness in the tooltip; quiet when saved", async () => {
     renderScreen();
     await editLane();
     const head = screen.getByTestId("edit-head");
-    expect(head).toHaveTextContent("5 cuts · 1 locked");
+    expect(head).toHaveTextContent("Cuts5 cuts · 1 locked");
     expect(head).not.toHaveTextContent("Liveliness");
     expect(head).not.toHaveTextContent("Saved");
-    expect(head.querySelector(".lane-head-note")).toHaveAttribute("title", "5 cuts · Liveliness 64");
+    expect(head.querySelector(".t-data")).toHaveAttribute("title", "5 cuts · 1 locked · Liveliness 64");
   });
 
   it("unreadable edit.json says how to recover", async () => {
@@ -344,24 +344,24 @@ describe("EDIT lane states", () => {
     );
     renderScreen();
     const lane = await editLane();
-    expect(within(lane).getByText("The saved edit couldn't be read. Generate edit to make a new one.")).toBeInTheDocument();
+    expect(within(lane).getByText("The saved cuts couldn't be read. Make cuts to start again.")).toBeInTheDocument();
   });
 
-  it("a failed load reads Couldn't load the edit. Try again in the head, and Retry asks the engine again", async () => {
+  it("a failed load reads Couldn't load your cuts. Try again in the head, and Retry asks the engine again", async () => {
     renderScreen();
     const shots = await shotButtons();
     expect(shots).toHaveLength(5);
     a.getEdit.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     await act(async () => emit({ type: "reconnected" }));
     const head = screen.getByTestId("edit-head");
-    await waitFor(() => expect(head).toHaveTextContent("Couldn't load the edit. Try again"));
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't load your cuts. Try again"));
     expect(head).not.toHaveTextContent("Not saved");
     a.getEdit.mockResolvedValue(mkView());
     fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(head).not.toHaveTextContent("Couldn't load"));
   });
 
-  it("a change the engine refused reads Not saved. Try again; a failed re-roll reads Couldn't generate the edit. Try again", async () => {
+  it("a change the engine refused reads Not saved. Try again; a failed re-cut reads Couldn't make the cuts. Try again", async () => {
     renderScreen();
     await shotButtons();
     const head = screen.getByTestId("edit-head");
@@ -371,20 +371,20 @@ describe("EDIT lane states", () => {
     await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));
 
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
-    // a cut is selected: the Cuts panel shows that cut; Re-roll all is on the whole set
+    // a cut is selected: the Cuts panel shows that cut; Re-cut all is on the whole set
     fireEvent.click(within(screen.getByRole("navigation", { name: "Editing level" })).getByRole("button", { name: "Whole set" }));
-    fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" }));
-    await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Try again"));
+    fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-cut all" }));
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't make the cuts. Try again"));
     expect(head).not.toHaveTextContent("Not saved");
     a.generateEdit.mockResolvedValueOnce(mkView());
     fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenLastCalledWith("p1", { reroll: "all" }));
     await waitFor(() => expect(head).not.toHaveTextContent("Couldn't generate"));
 
-    // a failed re-roll followed by a failed save reads as the save, not the old generate
+    // a failed re-cut followed by a failed save reads as the save, not the old generate
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
-    fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" }));
-    await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Try again"));
+    fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-cut all" }));
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't make the cuts. Try again"));
     a.patchShots.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     fireEvent.keyDown(window, { code: "KeyL", key: "L", shiftKey: true });
     await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));
@@ -394,7 +394,7 @@ describe("EDIT lane states", () => {
   it("master unset: no edit lane and no toggle", async () => {
     a.getProject.mockResolvedValue(set012({ master_audio: null }));
     renderScreen();
-    await screen.findByText(/Set the master audio on Import/);
+    await screen.findByText(/Add the music on Import/);
     expect(screen.queryByRole("group", { name: "Cuts" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Video view" })).toBeNull();
   });
@@ -477,7 +477,7 @@ describe("Program monitor", () => {
     renderScreen();
     await screen.findByRole("region", { name: "Program" });
     seekPx(25); // 50 s: before the first shot
-    expect(within(screen.getByRole("region", { name: "Program" })).getByText("Outside the edit. The program starts at 0:00:00.000.")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Program" })).getByText("No cuts here. Your video starts at 0:00.")).toBeInTheDocument();
     expect(onAir()).toEqual([]);
   });
 
@@ -548,11 +548,14 @@ describe("Program monitor", () => {
 
   it("the toggle appears when the first edit does, and switches to Program once", async () => {
     a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
+    // the first cut makes itself on arrival; held here so the screen can be seen before it lands
+    let land: (v: ReturnType<typeof mkView>) => void = () => {};
+    a.generateEdit.mockReturnValue(new Promise((r) => (land = r)));
     renderScreen();
     await editLane();
     expect(screen.queryByRole("radiogroup", { name: "Video view" })).toBeNull();
     a.getEdit.mockResolvedValue(mkView());
-    await act(async () => emit({ type: "project_changed", project_id: "p1" }));
+    await act(async () => land(mkView()));
     await screen.findByRole("region", { name: "Program" });
     fireEvent.click(screen.getByRole("radio", { name: "Cameras" }));
     await act(async () => emit({ type: "project_changed", project_id: "p1" }));
@@ -585,6 +588,7 @@ describe("programState", () => {
     expect(screen.getByText("Held frame", { selector: "span" })).toBeTruthy();
   });
   it("is empty outside the edit", () => {
-    expect(programState(SHOTS, p, active(), 50)).toMatchObject({ shot: null, cameraId: null, slate: "Outside the edit. The program starts at 0:00:00.000." });
+    expect(programState(SHOTS, p, active(), 50)).toMatchObject({ shot: null, cameraId: null, slate: "No cuts here. Your video starts at 0:00." });
+    expect(programState(SHOTS, p, active(), 99999).slate).toBe("No cuts here. Your video ends before this.");
   });
 });

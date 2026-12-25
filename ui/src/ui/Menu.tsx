@@ -7,7 +7,7 @@ export type MenuItem = {
   label: string;
   onSelect?: () => void;
   disabled?: boolean;
-  /** Muted line under the item, e.g. why it is disabled ("Unlock it to re-roll."). */
+  /** Muted line under the item, e.g. why it is disabled ("Unlock it to re-cut."). */
   hint?: string;
   danger?: boolean;
   /** Replaces the list in place, with a Back item first. */
@@ -130,7 +130,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
           }}
         >
           <span className="menu-check" aria-hidden="true">
-            {m.checked ? "✓" : ""}
+            {m.checked && <Icon name="check" />}
           </span>
           <span className="menu-label">
             {m.icon ?? (auto ? <Icon name={auto} /> : null)}
@@ -143,6 +143,8 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
               </>
             )}
           </span>
+          {/* older labels still type their own arrow */}
+          {m.submenu && <Icon name="chevronRight" className="menu-go" />}
         </button>
         {m.hint && (
           <span role="none" id={hid} className="menu-note">
@@ -160,7 +162,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
             setSubAt(null);
           }}>
           <span className="menu-check" aria-hidden="true">
-            ◂
+            <Icon name="chevronLeft" />
           </span>
           <span className="menu-label">Back</span>
         </button>
@@ -182,7 +184,7 @@ interface MenuButtonProps {
   /** The menu's name, and the trigger's when it has no text of its own. */
   label: string;
   items: MenuItem[];
-  /** Icon or content for the trigger; without it the trigger reads `label`. */
+  /** Icon or content for the trigger; without it the trigger reads `label`. "⋯" draws the More icon button, whatever `triggerClass` says. */
   trigger?: ReactNode;
   align?: "start" | "end";
   /** The trigger's accessible name when it differs from the menu's (e.g. "Camera, Cam 2"). */
@@ -269,6 +271,8 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
   const wrap = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // a result under an item ("Freed 449 MB.") makes an open menu taller: it is placed again
+  const notes = items.map((m) => m.hint ?? "").join("\n");
   useLayoutEffect(() => {
     if (!open) return setPos(null);
     const place = () => {
@@ -284,7 +288,7 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open, align, items.length]);
+  }, [open, align, items.length, notes]);
   const close = (focus = true) => {
     setOpen(false);
     if (focus) btn.current?.focus();
@@ -297,7 +301,7 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
       <button
         ref={btn}
         type="button"
-        className={triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn")}
+        className={trigger === "more" ? `${triggerClass ?? "btn ghost"} icon-btn` : (triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn"))}
         aria-label={triggerLabel ?? (trigger ? label : undefined)}
         title={triggerTitle ?? (trigger ? (triggerLabel ?? label) : undefined)}
         aria-haspopup={direct ? "dialog" : "menu"}
@@ -310,7 +314,7 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
           setOpen(!open);
         }}
       >
-        {trigger === "⋯" ? <Icon name="more" /> : (trigger ?? label)}
+        {trigger === "more" ? <Icon name="more" /> : (trigger ?? label)}
       </button>
       {open && !direct && (
         <div
@@ -318,7 +322,7 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
           className={`menu menu-placed${align === "start" ? " menu-start" : ""}`}
           role="menu"
           aria-label={label}
-          style={pos ? { left: `${pos.left}px`, top: `${pos.top}px` } : { visibility: "hidden" }}
+          style={pos ? { left: `${pos.left}px`, top: `${pos.top}px` } : { opacity: 0 }} // not `visibility`: a hidden item can't take the focus that opening gives it
           onPointerDown={(e) => e.stopPropagation()}
         >
           <MenuList items={items} rootRef={menu} onDone={close} />

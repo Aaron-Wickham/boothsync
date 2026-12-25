@@ -130,9 +130,6 @@ export const rangeMotionChange = (fx: EffectSettings, a: Data, edit: Shots | nul
 
 // ---- the inline question ------------------------------------------------------------------------------
 
-/** "30", or "off" */
-export const motionValue = (s: EffectSetting) => presetName(s).toLowerCase();
-
 const possessive = (label: string) => (label.endsWith("s") ? `${label}'` : `${label}'s`);
 
 const NOUN: Record<MotionBeneath["kind"], string> = { section: "sections", cut: "cuts", song: "songs", kindOf: "section types" };
@@ -146,12 +143,15 @@ export function motionQuestion(beneath: MotionBeneath[], at?: Level): Question |
   const kindUnderSong = at?.kind === "song" && beneath.some((b) => b.kind === "kindOf");
   if (beneath.length === 1) {
     const b = beneath[0];
-    const own = `${b.label} has its own Motion (${motionValue(b.value)})`;
-    if (kindUnderSong) return { text: `${own}, which wins over a song's setting.`, change: `Change ${b.label} too — every song`, keep: `Keep ${possessive(b.label)}` };
-    return { text: `${own}, which wins over this.`, change: "Change it too", keep: `Keep ${possessive(b.label)}` };
+    // a section type is many ("All drops have their own")
+    const many = b.kind === "kindOf";
+    const own = `${b.label} ${many ? "have their" : "has its"} own Motion (${presetName(b.value)}), which wins over`;
+    const keep = many ? "Keep theirs" : `Keep ${possessive(b.label)}`;
+    if (kindUnderSong) return { text: `${own} a song's setting.`, change: `Change ${b.label.toLowerCase()} too, in every song`, keep };
+    return { text: `${own} this.`, change: many ? "Change them too" : "Change it too", keep };
   }
   if (kindUnderSong)
-    return { text: `${beneath.length} settings below have their own Motion. Section types win over a song's setting.`, change: "Change them too — section types in every song", keep: "Keep theirs" };
+    return { text: `${beneath.length} settings below have their own Motion. Section types win over a song's setting.`, change: "Change the section types too, in every song", keep: "Keep theirs" };
   const kinds = new Set(beneath.map((b) => b.kind));
   const noun = kinds.size > 1 ? "settings below" : NOUN[beneath[0].kind];
   return { text: `${beneath.length} ${noun} have their own Motion.`, change: "Change them too", keep: "Keep theirs" };

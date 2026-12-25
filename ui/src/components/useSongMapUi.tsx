@@ -26,7 +26,7 @@ interface Screen {
 
 export interface SongMapUi {
   stripEditor: StripEditor;
-  /** head line 3 after "{k} to check" */
+  /** beside the Sections head: a change that was refused or not saved */
   saveNote: ReactNode;
   /** head ⋯ menu items, and what to do when the menu opens */
   headMenu: { items: MenuItem[]; onOpen: () => void };
@@ -74,7 +74,7 @@ export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
     [ctx, map.resolved],
   );
   const q = map.edits;
-  const saveNote = <SaveNote save={q.save} onRetry={q.retry} sep={!!data && !ms.dim && ms.toCheck > 0} />;
+  const saveNote = <SaveNote save={q.save} onRetry={q.retry} />;
   const headMenu = useHeadMenuItems({
     undoLabel: history ? history.undoLabel : q.undoLabel,
     redoLabel: history ? history.redoLabel : q.redoLabel,

@@ -8,13 +8,14 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from boothsync import paths
+from boothsync import aside, paths
 from boothsync.analysis import models
 from boothsync.api import analysis, clip_edit as clip_edit_api, clips as clips_api, defaults as defaults_api, edit, export as export_api, framing as framing_api, jobs as jobs_api, media, projects, soundcloud_api, sync, system, ws
-from boothsync.api import music_features
+from boothsync.api import music_features, rooms
 from boothsync.api.edit_service import EditService
 from boothsync.api.export_watch import ExportRegistry, ExportWatch
 from boothsync.api.services import ApiError, Services
+from boothsync.api.tighten import Tightener
 from boothsync.jobs.queue import JobQueue
 from boothsync.local_guard import LOCAL_HOSTS, OriginGuard, TokenGuard, allowed_origins, engine_port, engine_token
 from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
@@ -136,7 +137,9 @@ def create_app(
         app.state.services.learner.schedule()  # learn from answers given since the model was kept
         yield
         app.state.services.learner.stop()
+        app.state.tighten.stop()
         jobs.shutdown()
+        aside.stop()
 
     app = FastAPI(title="BoothSync engine", lifespan=lifespan)
     # Innermost: exports under way count as active work (GET /api/jobs) and are followed by pruning
@@ -155,6 +158,7 @@ def create_app(
     app.state.store = ProjectStore(data_dir if data_dir is not None else paths.app_dir() / "projects")
     app.state.services = Services(app.state.store, jobs)
     app.state.edit = EditService(app.state.services)
+    app.state.tighten = Tightener(app.state.services, app.state.edit, app.state.exports)
 
     @app.exception_handler(KeyError)
     async def _not_found(request: Request, exc: KeyError) -> JSONResponse:
@@ -177,6 +181,7 @@ def create_app(
 
     app.include_router(system.router)
     app.include_router(projects.router)
+    app.include_router(rooms.router)
     app.include_router(media.router)
     app.include_router(sync.router)
     app.include_router(analysis.router)
@@ -184,12 +189,17 @@ def create_app(
     app.include_router(edit.router)
     app.include_router(export_api.router)
     app.include_router(__import__("boothsync.api.export_features", fromlist=["router"]).router)
+    app.include_router(__import__("boothsync.api.export_publish", fromlist=["router"]).router)
+    app.include_router(__import__("boothsync.api.colour", fromlist=["router"]).router)
     app.include_router(clips_api.router)
     app.include_router(clip_edit_api.router)
     app.include_router(framing_api.router)
     app.include_router(soundcloud_api.router)
     app.include_router(defaults_api.router)
+    app.include_router(__import__("boothsync.api.motion", fromlist=["router"]).router)
+    app.include_router(__import__("boothsync.api.looks", fromlist=["router"]).router)
     app.include_router(jobs_api.router)
+    app.include_router(__import__("boothsync.api.steps", fromlist=["router"]).router)
     app.include_router(ws.router)
     app.include_router(__import__("boothsync.api.cut_features", fromlist=["router"]).router)  # shuffle with choices
     dist = _resolve_ui_dist(ui_dist)

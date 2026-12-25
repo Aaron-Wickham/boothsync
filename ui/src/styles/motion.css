@@ -1,0 +1,42 @@
+/* The Motion panel: the presets' pictures, and one line per number. */
+
+/* ---- a preset's picture: a small booth, the zoom drawn over it, the drop in the middle ---- */
+.motion-presets .ui-tile-picture { aspect-ratio: auto; height: 48px; }
+.motion-art { display: block; width: 100%; height: 100%; }
+.motion-art-scene { fill: var(--surface-3); transform-origin: 64px 24px; }
+.motion-art-line { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.motion-art-line.split { stroke: var(--text-muted); opacity: 0.6; }
+.motion-art-drop { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.motion-art-light, .motion-art-flash { fill: var(--text); }
+.motion-art-flash { opacity: 0; }
+.motion-art-head { stroke: var(--text-muted); stroke-width: 1; opacity: 0; vector-effect: non-scaling-stroke; }
+
+/* ---- one number per line: its name, the slider, the number typed, its unit; the name goes above it in a narrow panel ---- */
+.motion-numbers { container-type: inline-size; }
+.amount { display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-2); min-height: var(--row-h); }
+.amount.lead { grid-template-columns: auto calc(var(--label-w) - var(--sp-4)) minmax(0, 1fr) auto; }
+.amount > .t-label { min-width: 0; overflow-wrap: anywhere; }
+.amount > .slider { width: 100%; }
+.amount-value { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
+.amount-value > .input { width: calc(4ch + var(--sp-4)); min-width: 0; height: var(--ctl-h-sm); padding: 0 var(--sp-1); text-align: right; font: var(--type-data); }
+.amount-unit { min-width: 2ch; color: var(--text-muted); font: var(--type-caption); white-space: nowrap; }
+.amount-unit.word { min-width: 5.5ch; }
+.amount.off > .t-label, .amount.off .amount-unit, .choice-line.off > .t-label { opacity: var(--disabled-opacity); }
+@container (max-width: 270px) {
+  .amount { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; padding-block: var(--sp-1); }
+  .amount.lead { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .amount > .slider { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* ---- a choice: beside its name where it fits, else on the line under it ---- */
+.choice-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-height: var(--row-h); }
+.choice-line > .t-label { flex: none; width: var(--label-w); overflow-wrap: anywhere; }
+.choice-line > .segmented { flex: 1 1 max-content; width: auto; }
+.choice-line.stacked > .t-label { width: auto; flex: 1; }
+.choice-line.stacked > .choice-tiles { flex: 1 0 100%; }
+.choice-line > .btn.icon-btn { margin-left: auto; }
+.motion-numbers .choice-tile { padding-inline: 2px; font: var(--type-caption); overflow-wrap: normal; }
+.motion-numbers .choice-tile-icon svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* section types: which ones pulse (any number of them), or the way to one's own Motion */
+.kind-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); flex: 1 1 0; min-width: 160px; }
+.kind-chips > .btn[aria-pressed="false"]:not(:hover) { background: var(--surface-2); color: var(--text-muted); }

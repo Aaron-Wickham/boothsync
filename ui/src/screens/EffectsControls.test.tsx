@@ -71,6 +71,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
+    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
+    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }
@@ -125,7 +127,7 @@ describe("Motion section", () => {
     expect((await motion()).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
     expect(await opt("Medium")).toBeChecked();
     expect(e.getAllByTestId("fx-motion")).toHaveLength(1);
-    expect(e.getByText("In and out · up to 6% per 8 beats on drops")).toBeInTheDocument();
+    expect(e.getByTitle("In and out · up to 6% per 8 beats on drops")).toBeInTheDocument();
     expect(e.queryByRole("slider")).toBeNull();
     expect(e.queryByRole("switch", { name: "Motion" })).toBeNull(); // Motion is presets; the switches are the Style group's
     expect(await eye()).toHaveAttribute("aria-checked", "true");
@@ -160,7 +162,7 @@ describe("Motion section", () => {
     fireEvent.click(await opt("High"));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
     expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: true, intensity: 75 } });
-    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion high."));
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion: High."));
   });
 
   it("an arrow key on the row picks the next preset at once", async () => {
@@ -203,7 +205,7 @@ describe("Motion section", () => {
     a.getEdit.mockResolvedValue(mkView(BASE, FX, { status: "none", edit: null }));
     renderScreen();
     const e = await effects();
-    const reason = e.getByText("Generate an edit to use Motion.");
+    const reason = e.getByText("Make cuts to use Motion.");
     const row = e.getByRole("radiogroup", { name: "Motion" });
     for (const r of within(row).getAllByRole("radio")) expect(r).toBeDisabled();
     expect(row.getAttribute("aria-describedby")).toBe(reason.id);
@@ -214,7 +216,7 @@ describe("Motion section", () => {
     a.getEdit.mockResolvedValue(mkView(BASE, FX, { status: "stale" }));
     renderScreen();
     const e = await effects();
-    expect(e.getByText("Motion already follows the song map. Cuts update when you click Update edit.")).toBeInTheDocument();
+    expect(e.getByText("Motion already follows the song map. Cuts update when you click Update cuts.")).toBeInTheDocument();
     expect(await opt("High")).toBeEnabled();
   });
 
@@ -228,7 +230,7 @@ describe("Motion section", () => {
     });
     vi.useRealTimers();
     await waitFor(async () => expect(await opt("High")).toBeDisabled());
-    expect(screen.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Reconnecting…").length).toBeGreaterThan(0);
     expect((await effects()).getByRole("radiogroup", { name: "Motion" }).getAttribute("aria-describedby")).toBeTruthy();
   });
 });
@@ -246,8 +248,8 @@ describe("Use these settings for new projects", () => {
     renderScreen();
     expect((await effects()).queryByRole("button", { name: "Use these settings for new projects" })).toBeNull();
     const item = await menuItem();
-    // the Motion panel's menu: re-rolling, unlocking and the camera mix belong to Cuts
-    for (const cutsOnly of ["Re-roll all", "Unlock all cuts…", "Reset camera mix"]) expect(screen.queryByRole("menuitem", { name: cutsOnly })).toBeNull();
+    // the Motion panel's menu: re-cutting, unlocking and the camera mix belong to Cuts
+    for (const cutsOnly of ["Re-cut all", "Unlock all cuts…", "Reset camera mix"]) expect(screen.queryByRole("menuitem", { name: cutsOnly })).toBeNull();
     fireEvent.click(item);
     await waitFor(() => expect(a.saveDefaultsFromProject).toHaveBeenCalledWith("p1"));
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Saved for new projects."));
@@ -270,7 +272,7 @@ describe("Use these settings for new projects", () => {
       vi.advanceTimersByTime(3100);
     });
     vi.useRealTimers();
-    await waitFor(() => expect(screen.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText("Reconnecting…").length).toBeGreaterThan(0));
     expect(item()).toBeDisabled();
   });
 
@@ -294,7 +296,7 @@ describe("Part inspector: no Motion of its own (Motion is set on the Motion step
     expect(screen.queryByTestId("effects")).toBeNull();
     const cuts = within(screen.getByRole("region", { name: "Edit controls" }));
     expect(cuts.getByRole("radiogroup", { name: "Cut every" })).toBeInTheDocument();
-    expect(cuts.getByRole("button", { name: "Re-roll this section" })).toBeInTheDocument();
+    expect(cuts.getByRole("button", { name: "Re-cut this section" })).toBeInTheDocument();
   });
 
   it("on Motion the part has neither Motion here nor Cut every: the section is a level of the panel", async () => {
@@ -307,7 +309,7 @@ describe("Part inspector: no Motion of its own (Motion is set on the Motion step
   });
 });
 
-// on Cuts and Motion a cut is a level of the panel; the shot inspector shows on the other steps (Clips here)
+// on Cuts and Motion a cut is a level of the panel; the shot inspector shows on the other steps (Export here)
 describe("Shot inspector: the effects line", () => {
   const selectShot = async () => {
     const lane = await screen.findByRole("group", { name: "Cuts" });
@@ -319,31 +321,31 @@ describe("Shot inspector: the effects line", () => {
 
   it("names Motion with its direction", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
-    renderScreen("/p/p1/clips");
+    renderScreen("/p/p1/export");
     const side = await selectShot();
-    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom in)");
+    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Motion (zoom in)");
     expect(within(side).getByTestId("shot-effects")).not.toHaveTextContent("off in preview");
   });
 
   it("says off in preview when the preview switch is off", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
-    renderScreen("/p/p1/clips");
+    renderScreen("/p/p1/export");
     await selectShot();
     key("KeyE", { key: "E", shiftKey: true });
-    await waitFor(() => expect(screen.getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom in) · off in preview"));
+    await waitFor(() => expect(screen.getByTestId("shot-effects")).toHaveTextContent("Motion (zoom in) · off in preview"));
   });
 
   it("says zoom out for an out shot", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany("out")));
-    renderScreen("/p/p1/clips");
+    renderScreen("/p/p1/export");
     const side = await selectShot();
-    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom out)");
+    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Motion (zoom out)");
   });
 
   it("None for a shot without effects", async () => {
-    renderScreen("/p/p1/clips");
+    renderScreen("/p/p1/export");
     const side = await selectShot();
-    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: None");
+    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("None");
   });
 });
 

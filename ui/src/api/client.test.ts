@@ -29,6 +29,24 @@ describe("api errors", () => {
   });
 });
 
+it("Motion's presets: applied to the set or to one clip, saved, renamed and deleted app-wide", async () => {
+  const fetchMock = vi.fn().mockImplementation(async () => new Response("{}", { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await api.applyMotionPreset("p1", { preset_id: "club", clear_overrides: true });
+  await api.clipEdit("p1", "k1").applyMotionPreset({ preset_id: "still" });
+  await api.saveMotionPreset("Friday", { on: true, intensity: 50 });
+  await api.renameMotionPreset("user-1", "Peak");
+  await api.deleteMotionPreset("user-1");
+  const sent = fetchMock.mock.calls.map(([url, init]) => [init.method, new URL(String(url), "http://x").pathname, init.body && JSON.parse(init.body)]);
+  expect(sent).toEqual([
+    ["POST", "/api/projects/p1/edit/effects/preset", { preset_id: "club", clear_overrides: true }],
+    ["POST", "/api/projects/p1/clips/k1/edit/effects/preset", { preset_id: "still" }],
+    ["POST", "/api/motion/presets", { name: "Friday", setting: { on: true, intensity: 50 } }],
+    ["PATCH", "/api/motion/presets/user-1", { name: "Peak" }],
+    ["DELETE", "/api/motion/presets/user-1", undefined],
+  ]);
+});
+
 describe("getEnvelope", () => {
   it("requests the beat envelope for a window and returns its values", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ values: [0, 0.5, 1] }), { status: 200 }));
@@ -237,11 +255,11 @@ describe("export", () => {
     await expect(api.revealExport("p1", "/x")).rejects.toMatchObject({ status: 0, code: "network" });
   });
 
-  it("POSTs the export with no body and answers its result", async () => {
+  it("POSTs the export, asking first when the file is there, and answers its result", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ path: "/e/a.xml", warnings: [] }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     expect(await api.exportPremiere("p1")).toEqual({ path: "/e/a.xml", warnings: [] });
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", headers: undefined, body: undefined });
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", body: JSON.stringify({ exists: "ask" }) });
   });
 });
 

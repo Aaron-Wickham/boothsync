@@ -25,6 +25,8 @@ export interface NameFieldProps {
   label?: string;
   /** a field with no visible label (a row in a list): its accessible name */
   ariaLabel?: string;
+  /** the most characters taken; absent: a song's (NAME_MAX) */
+  maxLength?: number;
   disabled?: boolean;
   /** id of the line that says why it is disabled */
   describedBy?: string;
@@ -33,7 +35,7 @@ export interface NameFieldProps {
 }
 
 /** Name `.input`: ↵ or blur saves, `Esc` reverts, empty restores the default. Key it per item: typed text belongs to that item. */
-export function NameField({ name, placeholder, onSave, focus, label = "Name", ariaLabel, disabled, describedBy, onEscape }: NameFieldProps) {
+export function NameField({ name, placeholder, onSave, focus, label = "Name", ariaLabel, maxLength = NAME_MAX, disabled, describedBy, onEscape }: NameFieldProps) {
   const [value, setValue] = useState(name ?? "");
   const input = useRef<HTMLTextAreaElement>(null);
   const skipBlur = useRef(false);
@@ -74,7 +76,7 @@ export function NameField({ name, placeholder, onSave, focus, label = "Name", ar
       rows={1}
       value={value}
       placeholder={placeholder}
-      maxLength={NAME_MAX}
+      maxLength={maxLength}
       aria-label={ariaLabel}
       disabled={disabled}
       aria-describedby={describedBy}

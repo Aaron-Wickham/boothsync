@@ -1,134 +1,202 @@
 /**
- * The timeline's lane heights, like Premiere: one size for every lane (S, M, L, or ⌥ + scroll in between), each
- * lane's own height on top (drag its bottom edge; double-click puts it back), and the lane names' column width.
- * Kept on this Mac; storage can be missing or throw, and the timeline still works with the defaults.
+ * The timeline's row heights: every row (Songs, Sections, Music, Cuts, Motion, each camera) has its own, set by
+ * dragging its bottom edge; double-click puts that one back. One zoom (`scale`: the row-height slider, ⌥ + scroll,
+ * Fit all rows) sits on top of them all. A row can be folded to a thin line with its name, and the cameras folded
+ * together into one. Kept per project on this Mac and shown on every step; storage can be missing or throw, and the
+ * timeline still works with the design's sizes.
  */
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
-import type { TimelineRow } from "./stepRows";
+import { createContext, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { flushStorage, readStored, writeSoon } from "./storage";
 
+export type RowId = "songs" | "sections" | "music" | "room" | "cuts" | "motion" | `cam:${string}`;
+
 export interface LaneSizes {
-  /** every lane's height, times its own (1: the design's sizes) */
+  /** the zoom over every open row (1: the design's sizes) */
   scale: number;
-  /** a lane's own factor on top of `scale` (absent: 1) */
-  rows: Partial<Record<TimelineRow, number>>;
-  /** the lane names' column (px); null: the default */
+  /** a row's own height before `scale` (px); absent: the design's */
+  rows: Record<string, number>;
+  /** rows folded to a line, by id; `CAMERAS` folds all the cameras into one. The Room row is the other way round: it starts folded, and is listed once opened. */
+  folded: string[];
+  /** the row names' column (px); null: the default */
   headW: number | null;
 }
 
-export const SCALE = { min: 0.6, max: 2.5 };
-export const ROW_FACTOR = { min: 0.5, max: 4 };
-export const HEAD_W = { min: 120, max: 360, def: 180 };
-export const DENSITY = { S: 0.75, M: 1, L: 1.4 } as const;
-export type Density = keyof typeof DENSITY;
+/** The fold of the whole camera group, in `folded` beside the rows' own ids. */
+export const CAMERAS = "cameras";
 
-export const DEFAULT_SIZES: LaneSizes = { scale: 1, rows: {}, headW: null };
+export const SCALE = { min: 0.5, max: 4 };
+export const ROW_PX = { min: 20, max: 240 };
+/** A folded row, and the line that heads the cameras (tokens.css --row-folded-h). */
+export const FOLDED_PX = 20;
+export const RULER_PX = 24;
+export const HEAD_W = { min: 160, max: 360, def: 160 };
 
-/** Each row's height tokens and their sizes in the design (tokens.css), tall and short alike. */
-const ROW_VARS: Record<TimelineRow, [string, number][]> = {
-  sections: [
-    ["--song-row-h", 24],
-    ["--part-row-h", 32],
-  ],
-  music: [
-    ["--master-lane-h", 64],
-    ["--master-lane-short-h", 32],
-  ],
-  cuts: [
-    ["--edit-lane-h", 40],
-    ["--edit-lane-short-h", 28],
-  ],
-  motion: [
-    ["--motion-lane-h", 40],
-    ["--motion-lane-short-h", 20],
-  ],
-  cameras: [
-    ["--lane-h", 40],
-    ["--cam-line-h", 40],
-  ],
+export const DEFAULT_SIZES: LaneSizes = { scale: 1, rows: {}, folded: [], headW: null };
+
+/** Each fixed row's height token and its size in the design (tokens.css). */
+const FIXED: Record<Exclude<RowId, `cam:${string}`>, [string, number]> = {
+  songs: ["--song-row-h", 28],
+  sections: ["--part-row-h", 24],
+  music: ["--master-lane-h", 56],
+  room: ["--room-lane-h", 40],
+  cuts: ["--edit-lane-h", 32],
+  motion: ["--motion-lane-h", 24],
 };
-export const LANE_ROWS = Object.keys(ROW_VARS) as TimelineRow[];
+const CAMERA_PX = 28;
+
+export const camRow = (cameraId: string): RowId => `cam:${cameraId}`;
+const isCam = (row: string) => row.startsWith("cam:");
+/** The design's height of a row. */
+export const defaultPx = (row: RowId): number => (isCam(row) ? CAMERA_PX : FIXED[row as keyof typeof FIXED][1]);
+const isRow = (k: string) => isCam(k) || k in FIXED;
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
-const round2 = (n: number) => Math.round(n * 100) / 100;
-export const clampScale = (s: number) => round2(clamp(s, SCALE.min, SCALE.max));
-export const clampFactor = (f: number) => round2(clamp(f, ROW_FACTOR.min, ROW_FACTOR.max));
+export const clampRow = (px: number) => Math.round(clamp(px, ROW_PX.min, ROW_PX.max));
+export const clampScale = (s: number) => clamp(s, SCALE.min, SCALE.max);
 export const clampHeadW = (w: number) => Math.round(clamp(w, HEAD_W.min, HEAD_W.max));
 
-/** The CSS variables the timeline sets on itself; empty for the defaults, so tokens.css stays the source. */
-export function laneVars(s: LaneSizes): CSSProperties {
+export const isFolded = (s: LaneSizes, id: string) => s.folded.includes(id) !== (id === "room");
+/** The rows folded now, for the timeline's `data-folded`. */
+export const foldedRows = (s: LaneSizes, room: boolean): string[] => [...s.folded.filter((id) => id !== "room"), ...(room && isFolded(s, "room") ? ["room"] : [])];
+const openPx = (s: LaneSizes, row: RowId, scale = s.scale) => clampRow((s.rows[row] ?? defaultPx(row)) * scale);
+/** How tall a row is now (px). */
+export const rowPx = (s: LaneSizes, row: RowId) => (isFolded(s, row) ? FOLDED_PX : openPx(s, row));
+
+/** The CSS variable a row's head and track take their height from; a camera's goes by its place in the list. */
+export const rowVar = (row: RowId, cameraIds: readonly string[]): string => (isCam(row) ? `--cam-h-${cameraIds.indexOf(row.slice(4))}` : FIXED[row as keyof typeof FIXED][0]);
+
+/** The variables the timeline sets on itself. A fixed row at the design's size sets nothing: tokens.css stays the source. */
+export function laneVars(s: LaneSizes, cameraIds: readonly string[] = []): CSSProperties {
   const out: Record<string, string> = {};
-  for (const row of LANE_ROWS) {
-    const f = s.scale * (s.rows[row] ?? 1);
-    if (Math.abs(f - 1) < 1e-6) continue;
-    for (const [name, px] of ROW_VARS[row]) out[name] = `${Math.max(12, Math.round(px * f))}px`;
+  for (const row of Object.keys(FIXED) as RowId[]) {
+    const px = rowPx(s, row);
+    // the Room row's token is its folded height
+    if (px !== (row === "room" ? FOLDED_PX : defaultPx(row))) out[rowVar(row, cameraIds)] = `${px}px`;
   }
-  if (s.headW !== null) out["--lane-head-w"] = `${s.headW}px`;
+  for (const id of cameraIds) out[rowVar(camRow(id), cameraIds)] = `${rowPx(s, camRow(id))}px`;
   return out as CSSProperties;
 }
 
-/** The S / M / L the scale matches, if any. */
-export function densityOf(scale: number): Density | null {
-  return (Object.keys(DENSITY) as Density[]).find((k) => Math.abs(DENSITY[k] - scale) < 1e-6) ?? null;
+/** The rows a timeline shows, top to bottom; with the cameras folded together, their rows are not among them. `songs`: off for one clip's own timeline. */
+export function rowsShown(s: LaneSizes, cameraIds: readonly string[], cuts: boolean, motion: boolean, songs = true, room = false): RowId[] {
+  return [...(songs ? (["songs", "sections"] as const) : []), "music", ...(room ? (["room"] as const) : []), ...(cuts ? (["cuts"] as const) : []), ...(motion ? (["motion"] as const) : []), ...(cameraGroup(cameraIds) && isFolded(s, CAMERAS) ? [] : cameraIds.map(camRow))];
 }
+/** Two cameras or more have a line of their own above them, which folds them all. */
+export const cameraGroup = (cameraIds: readonly string[]) => cameraIds.length > 1;
+
+/** The timeline's height with every row at the design's size: what it gets until the picture's divider is dragged. */
+export const defaultHeight = (cameraIds: readonly string[], cuts: boolean, motion: boolean, songs = true, room = false) =>
+  RULER_PX + (cameraGroup(cameraIds) ? FOLDED_PX : 0) + rowsShown(DEFAULT_SIZES, cameraIds, cuts, motion, songs, room).reduce((n, r) => n + rowPx(DEFAULT_SIZES, r), 0);
+
+/**
+ * Every open row taller or shorter together, so `rows` fill `room` px exactly: the rows keep their proportions,
+ * and the few px that rounding leaves go to the tallest one. Rows at their smallest that still don't fit scroll.
+ */
+export function fitRows(s: LaneSizes, rows: readonly RowId[], room: number): LaneSizes {
+  const open = rows.filter((r) => !isFolded(s, r));
+  const left = room - (rows.length - open.length) * FOLDED_PX;
+  if (!open.length || left <= 0) return s;
+  const total = (k: number) => open.reduce((n, r) => n + openPx(s, r, k), 0);
+  let lo = SCALE.min;
+  let hi = SCALE.max;
+  if (total(hi) <= left) lo = hi;
+  else
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (total(mid) <= left) lo = mid;
+      else hi = mid;
+    }
+  const next = { ...s, scale: lo };
+  const spare = left - total(lo);
+  if (spare <= 0) return next;
+  const tallest = open.reduce((a, b) => (openPx(next, b) > openPx(next, a) ? b : a));
+  return { ...next, rows: { ...s.rows, [tallest]: clampRow(openPx(next, tallest) + spare) / lo } };
+}
+
+/** The row-height slider's place (0 to 100) for a scale, and back: even steps feel even at both ends. */
+const SPAN = Math.log(SCALE.max / SCALE.min);
+export const scaleToSlider = (scale: number) => (Math.log(clampScale(scale) / SCALE.min) / SPAN) * 100;
+export const sliderToScale = (pos: number) => clampScale(SCALE.min * Math.exp((clamp(pos, 0, 100) / 100) * SPAN));
+
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 export function sanitizeSizes(v: unknown): LaneSizes {
   if (!v || typeof v !== "object") return DEFAULT_SIZES;
-  const o = v as { scale?: unknown; rows?: unknown; headW?: unknown };
+  const o = v as { scale?: unknown; rows?: unknown; folded?: unknown; headW?: unknown };
+  const scale = num(o.scale) ? clampScale(o.scale) : 1;
   const rows: LaneSizes["rows"] = {};
-  if (o.rows && typeof o.rows === "object") {
-    for (const r of LANE_ROWS) {
-      const f = (o.rows as Record<string, unknown>)[r];
-      if (typeof f === "number" && Number.isFinite(f)) rows[r] = clampFactor(f);
-    }
-  }
+  if (o.rows && typeof o.rows === "object")
+    for (const [k, px] of Object.entries(o.rows)) if (isRow(k) && num(px)) rows[k] = clamp(px, ROW_PX.min / SCALE.max, ROW_PX.max / SCALE.min);
   return {
-    scale: typeof o.scale === "number" && Number.isFinite(o.scale) ? clampScale(o.scale) : 1,
+    scale,
     rows,
-    headW: typeof o.headW === "number" && Number.isFinite(o.headW) ? clampHeadW(o.headW) : null,
+    folded: Array.isArray(o.folded) ? [...new Set(o.folded.filter((k): k is string => typeof k === "string" && (k === CAMERAS || isRow(k))))] : [],
+    headW: num(o.headW) ? clampHeadW(o.headW) : null,
   };
 }
 
-const KEY = "boothsync:lanes";
-function load(): LaneSizes {
-  const raw = readStored(KEY);
-  return raw ? sanitizeSizes(raw) : DEFAULT_SIZES;
-}
-/** Lane sizes change by drag and by ⌥ + scroll: stored once the changes settle, not on every step (lib/storage.ts). */
-const save = (s: LaneSizes) => writeSoon(KEY, s);
+/** Per project (lib/storage PROJECT_KEYS): the cameras are the project's own. */
+const keyOf = (projectId: string) => `boothsync:lanes:${projectId}`;
+const load = (projectId: string) => sanitizeSizes(readStored(keyOf(projectId)));
 
 export interface LaneSizesApi {
   sizes: LaneSizes;
   setScale: (s: number) => void;
-  /** multiply every lane's height (⌥ + scroll) */
+  /** multiply every open row's height (⌥ + scroll) */
   scaleBy: (k: number) => void;
-  setRow: (row: TimelineRow, factor: number | null) => void;
+  /** a row's height as it should look now (px); null: back to its default */
+  setRow: (row: RowId, px: number | null) => void;
+  /** fold or reopen a row, or all the cameras (`CAMERAS`) */
+  toggleFold: (id: string) => void;
+  /** the rows on screen fill this many px */
+  fit: (rows: readonly RowId[], room: number) => void;
+  /** every row open, at the design's height */
+  resetRows: () => void;
   setHeadW: (w: number | null) => void;
 }
 
-export function useLaneSizes(): LaneSizesApi {
-  const [sizes, setSizes] = useState<LaneSizes>(load);
+/** What a row's head needs to size and fold itself (components/TrackHead). */
+export interface RowTools extends LaneSizesApi {
+  cameraIds: readonly string[];
+}
+export const RowToolsContext = createContext<RowTools | null>(null);
+
+export function useLaneSizes(projectId: string): LaneSizesApi {
+  const [entry, setEntry] = useState(() => ({ projectId, sizes: load(projectId) }));
+  // another project under the same screen: its own rows, before anything is drawn
+  let cur = entry;
+  if (entry.projectId !== projectId) {
+    cur = { projectId, sizes: load(projectId) };
+    setEntry(cur);
+  }
+  const { sizes } = cur;
   // a change still settling when the screen goes is written then
   useEffect(() => flushStorage, []);
-  const update = useCallback((fn: (s: LaneSizes) => LaneSizes) => {
-    setSizes((cur) => {
-      const next = fn(cur);
-      save(next);
-      return next;
-    });
-  }, []);
+  const update = useCallback(
+    (fn: (s: LaneSizes) => LaneSizes) =>
+      setEntry((e) => {
+        const next = fn(e.sizes);
+        // drags and sliders: stored once the changes settle, not on every step (lib/storage.ts)
+        writeSoon(keyOf(e.projectId), next);
+        return { ...e, sizes: next };
+      }),
+    [],
+  );
   return useMemo(
     () => ({
       sizes,
       setScale: (s) => update((c) => ({ ...c, scale: clampScale(s) })),
       scaleBy: (k) => update((c) => ({ ...c, scale: clampScale(c.scale * k) })),
-      setRow: (row, f) =>
+      setRow: (row, px) =>
         update((c) => {
           const rows = { ...c.rows };
-          if (f === null || Math.abs(f - 1) < 1e-6) delete rows[row];
-          else rows[row] = clampFactor(f);
+          if (px === null) delete rows[row];
+          else rows[row] = clampRow(px) / c.scale;
           return { ...c, rows };
         }),
+      toggleFold: (id) => update((c) => ({ ...c, folded: c.folded.includes(id) ? c.folded.filter((x) => x !== id) : [...c.folded, id] })),
+      fit: (rows, room) => update((c) => fitRows(c, rows, room)),
+      resetRows: () => update((c) => ({ ...DEFAULT_SIZES, headW: c.headW })),
       setHeadW: (w) => update((c) => ({ ...c, headW: w === null ? null : clampHeadW(w) })),
     }),
     [sizes, update],

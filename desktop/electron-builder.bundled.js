@@ -5,7 +5,7 @@ const base = require("./package.json").build;
 
 module.exports = {
   ...base,
-  // the auto-release (scripts/auto-release.sh) numbers each build: 0.1.<commits on main>
+  // the auto-release (scripts/auto-release.sh) numbers each build: 1.0.<merges to main since 1.0>
   ...((process.env.BOOTHSYNC_VERSION || process.env.MULTICUT_VERSION) ? { extraMetadata: { version: process.env.BOOTHSYNC_VERSION || process.env.MULTICUT_VERSION } } : {}),
   extraResources: [
     ...base.extraResources,

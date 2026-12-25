@@ -56,16 +56,11 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   median tempo of the first vs last GLIDE_END bars of a +-GLIDE_HALF-bar window differs by >=
   GLIDE_BPM, using only bars outside unsure spans where the kick plays (a kickless breakdown's
   tempo is barely measured).
-- `parts(features, grid, drops, *, song_list=None, mix=None)`: contiguous parts covering every
-  feature bar. Base labels from energy: `calm` = energy < CALM_E for >= CALM_MIN_BARS, else
-  `groove` (shorter dips are absorbed into the groove); `mix` = `mix_spans` over that. Only
-  visible or user-promoted drops make parts (possible drops make none): `drop` = from the drop bar
-  for DROP_HOLD bars, then on while the base label stays `groove`, at most DROP_MAX_BARS, stopping
-  at a mix, the next build or sustained low energy; `build` = the build heard leading into such a
-  drop (`Drop.build_bars`, boothsync.analysis.builds), else the 8..16 bars before it (its absence run,
-  clamped), never starting before the previous drop's hold ends. Build and
-  drop hold override mix. With `song_list`, parts are split at song boundaries and carry
-  `song_id`.
+- `parts(features, grid, drops, *, song_list=None, mix=None)`: the sections, contiguous and covering
+  every feature bar, cut on the phrase grid and named from the stems (boothsync.analysis.phrases). Only
+  visible or user-promoted drops make drop and build parts. With `song_list`, parts are split at
+  song boundaries and carry `song_id`. `legacy_parts` is how they were made before, kept to read the
+  section edits users made then.
 - `songs(grid, features, mix, novelty=None)`: songs only at confident boundaries, erring
   toward fewer (the user can split): a sustained tempo change > SONG_BPM (median tempo of the
   SONG_WIN bars after vs before, unsure bars ignored), or -- when a per-bar `novelty` curve (0..1,
@@ -227,6 +222,7 @@ class Part(BaseModel):
     start: float
     end: float
     song_id: str | None = None
+    energy: Literal["high", "mid", "low"] | None = None  # how hard it plays (phrases.energy_level)
 
     _legacy = field_validator("kind", mode="before")(legacy_kind)
 
@@ -862,11 +858,65 @@ def _song_bounds_k(tone: _Tone, k: int) -> list[int] | None:
 
 # ------------------------------------------------------------------ parts
 
+def _drop_bars(starts: np.ndarray, drops: list[Drop]) -> list[tuple[int, Drop]]:
+    """(bar index, drop) of each shown drop, one a bar: a drop timed between downbeats belongs to the
+    nearer bar line."""
+    n, out = len(starts), []
+    for d in sorted((d for d in drops if d.visible or d.promoted), key=lambda d: d.t):
+        i = int(np.clip(np.searchsorted(starts, d.t + 1e-6) - 1, 0, n - 1))
+        if d.t > starts[i] + 1e-6 and i + 1 < n and starts[i + 1] - d.t < d.t - starts[i]:
+            i += 1
+        if not out or i >= out[-1][0] + 1:
+            out.append((i, d))
+    return out
+
+
 def parts(features: list[BarFeatures], grid: Grid, drops: list[Drop], *, song_list: list[Song] | None = None,
           mix: list[tuple[float, float]] | None = None, sung: list[tuple[float, float]] | None = None,
-          sung_cover: list[tuple[float, float]] | None = None) -> list[Part]:
-    """... `sung` / `sung_cover`: where the set is sung, known from the tracks' own files, and the
-    stretches that knowledge covers (there it replaces the guess from the set's own vocals stem)."""
+          sung_cover: list[tuple[float, float]] | None = None,
+          given: list[tuple[float, float, str]] | None = None) -> list[Part]:
+    """The sections, on the phrase grid (boothsync.analysis.phrases): contiguous, covering every bar, split
+    at song starts. `sung` / `sung_cover`: where the set is sung, known from the tracks' own files, and
+    the stretches that knowledge covers (there it replaces the guess from the set's own vocals stem). `given`:
+    (start, end, word) of the phrases rekordbox knows, on the set's time."""
+    from boothsync.analysis.phrases import energy_level, phrase_sections
+
+    n = len(features)
+    if not n:
+        return []
+    starts = np.array([f.start for f in features])
+    if mix is None:
+        mix = mix_spans(grid, features)
+    mixed = np.zeros(n, bool)
+    for a, b in mix:
+        mixed |= (starts >= a - 1e-6) & (starts < b - 1e-6)
+    song_of: list[str | None] = [None] * n
+    if song_list:
+        for i, f in enumerate(features):
+            s_ = next((x for x in song_list if x.start - 1e-6 <= f.start < x.end - 1e-6), song_list[-1])
+            song_of[i] = s_.id
+    song_starts = [0] + [i for i in range(1, n) if song_of[i] != song_of[i - 1]]
+    vocal = _file_vocal(features, _vocal_mask(features), sung, sung_cover)
+    bars = []
+    for a, b, word in sorted(given or []):
+        i, j = (int(np.argmin(np.abs(starts - x))) if x < features[-1].end - 1e-6 else n for x in (a, b))
+        if j > i and (not bars or i >= bars[-1][1]):
+            bars.append((i, j, word))
+    out = []
+    at = [(i, d.build_bars) for i, d in _drop_bars(starts, drops)]
+    for a, z, kind in phrase_sections(features, at, song_starts,
+                                      _energy(features), mixed, vocal, _tone(features), DROP_HOLD, bars):
+        out.append(Part(id=f"p{len(out) + 1}", kind=kind, start=features[a].start,
+                        end=features[z].start if z < n else features[-1].end, song_id=song_of[a],
+                        energy=energy_level(features[a:z])))
+    return out
+
+
+def legacy_parts(features: list[BarFeatures], grid: Grid, drops: list[Drop], *, song_list: list[Song] | None = None,
+                 mix: list[tuple[float, float]] | None = None, sung: list[tuple[float, float]] | None = None,
+                 sung_cover: list[tuple[float, float]] | None = None) -> list[Part]:
+    """The sections as BoothSync made them before the phrase grid. Only the user's section edits from
+    then are read against these: they name the edges and stretches seen then (effective._painted)."""
     n = len(features)
     if not n:
         return []
@@ -880,14 +930,8 @@ def parts(features: list[BarFeatures], grid: Grid, drops: list[Drop], *, song_li
         mix = mix_spans(grid, features)
     for a, b in mix:
         label[(starts >= a - 1e-6) & (starts < b - 1e-6)] = "mix"
-    idx = []
-    for d in sorted((d for d in drops if d.visible or d.promoted), key=lambda d: d.t):
-        i = int(np.clip(np.searchsorted(starts, d.t + 1e-6) - 1, 0, n - 1))
-        if d.t > features[i].start + 1e-6 and i + 1 < n and features[i + 1].start - d.t < d.t - features[i].start:
-            i += 1  # a drop timed between downbeats belongs to the nearer bar line
-        if not idx or i >= idx[-1][0] + 1:
-            blen = d.build_bars if d.build_bars else int(np.clip(d.absence_bars, BUILD_MIN, BUILD_MAX))
-            idx.append((i, blen))
+    idx = [(i, d.build_bars if d.build_bars else int(np.clip(d.absence_bars, BUILD_MIN, BUILD_MAX)))
+           for i, d in _drop_bars(starts, drops)]
     builds, prev_hold = [], 0
     for i, blen in idx:
         builds.append((min(i, max(0, i - blen, prev_hold)), i))

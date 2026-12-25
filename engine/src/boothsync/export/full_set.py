@@ -1,7 +1,8 @@
 """The full-set export: the edit over the master audio as a neutral `ExportSequence`.
 
 Sequence time 0 is the start handle S, moved to the nearest frame of the master (the frame grid and
-picture placement: export/common.py). Model audio track 0 is the master, track 1 the room sound; the
+picture placement: export/common.py). Model audio track 0 is the master, track 1 the room sound (and, for
+a room recording with the PA taken out, track 2 the untouched recording, switched off); the
 writer turns each stereo track into a left/right pair. With the crowd on, track 1 is one item: the
 room camera's sound rendered on the master's clock (export/crowd_stem.py), not the camera's files.
 """
@@ -21,15 +22,18 @@ from boothsync.export.fades import (
     FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_gain, room_level,
 )
 from boothsync.export.common import (
-    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, colour_marker, flash_transitions, gap_markers, has_sound,
-    held_markers, held_recording, item_name, merge_keys, motion_of, music_markers, shot_recording, snap, still_item,
+    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, colour_marker, flash_items, flash_transitions, gap_markers, has_sound,
+    held_markers, held_recording, item_name, lights_of, merge_keys, motion_of, music_markers, shot_recording, snap, still_item,
     still_problems, video_item,
 )
 from boothsync.export.crowd_ride import Ride
 from boothsync.export.crowd_stem import Stem, bed_stretches, edge_gain
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Param, rate_of
+from boothsync.export.rate import export_fps
+from boothsync.export.room_file import original_items
+from boothsync.jobs.failure import SaidError
 from boothsync.project.models import ExportSettings, MediaInfo, Project
-from boothsync.sync.service import default_project_fps
+from boothsync.room import find_room, only_music, room_ids, sound_view
 
 _EPS = 1e-9
 # the music must leave this much between the end of the first crossfade and the start of the second:
@@ -45,6 +49,7 @@ class RoomCamera(BaseModel):
     camera_id: str
     label: str
     has_sound: bool
+    kind: str = "camera"  # "room": sound recorded in the room with its own recorder (boothsync.room)
     lead_max_s: int
     tail_max_s: int
 
@@ -54,6 +59,10 @@ class Limits(BaseModel):
     lead_max: int
     tail_min: int
     tail_max: int
+    # what holds lead_max and tail_max: the room sound's name when it starts later (or stops earlier) than
+    # the cameras' picture does, None when the cameras do
+    lead_room: str | None = None
+    tail_room: str | None = None
 
 
 class Effective(BaseModel):
@@ -68,10 +77,11 @@ class Effective(BaseModel):
 def _check_span(settings: ExportSettings, music_span: tuple[float, float]) -> None:
     m0, m1 = music_span
     if (m1 - settings.crossfade_s) - (m0 + settings.crossfade_s) < MIN_GAP_S - _EPS:
-        raise ValueError("The music is too short for two crossfades; shorten the crossfade or pick longer music.")
+        raise SaidError("The music is too short for two crossfades; shorten the crossfade or pick longer music.")
 
 
 def _sound_reach(project: Project, camera_id: str) -> tuple[float, float] | None:
+    project = sound_view(project)
     spans = recording_spans(project)
     cam = next((c for c in project.cameras if c.id == camera_id), None)
     reach = [spans[r.id] for r in (cam.recordings if cam else []) if r.id in spans and has_sound(r)]
@@ -81,27 +91,45 @@ def _sound_reach(project: Project, camera_id: str) -> tuple[float, float] | None
 
 
 def room_cameras(project: Project, music_span: tuple[float, float]) -> list[RoomCamera]:
+    """What can be the room sound: the room's own recordings, then the cameras."""
     m0, m1 = music_span
     out = []
-    for cam in project.cameras:
+    rooms = room_ids(project)
+    for cam in sound_view(project).cameras:
+        kind = "room" if cam.id in rooms else "camera"
         if not cam.recordings:
             continue  # no footage at all (its only import failed): not a room-sound choice
         reach = _sound_reach(project, cam.id)
         if reach is None:
-            out.append(RoomCamera(camera_id=cam.id, label=cam.label, has_sound=False, lead_max_s=0, tail_max_s=0))
+            out.append(RoomCamera(camera_id=cam.id, label=cam.label, has_sound=False, kind=kind, lead_max_s=0, tail_max_s=0))
         else:
             out.append(RoomCamera(
-                camera_id=cam.id, label=cam.label, has_sound=True,
+                camera_id=cam.id, label=cam.label, has_sound=True, kind=kind,
                 lead_max_s=max(0, math.floor(m0 - reach[0] + _EPS)),
                 tail_max_s=max(0, math.floor(reach[1] - m1 + _EPS)),
             ))
     return out
 
 
+ROOM_MIN = 0.5  # of the music
+
+
+def _heard(project: Project, cam_id: str, music_span: tuple[float, float]) -> float:
+    """How much of the music (0..1) the camera or room sound was recording."""
+    m0, m1 = music_span
+    got = sum(max(0.0, min(s.b, m1) - max(s.a, m0)) for s in bed_stretches(project, cam_id))
+    return got / max(1e-6, m1 - m0)
+
+
 def default_room_camera(project: Project, music_span: tuple[float, float]) -> str | None:
     """"Auto": the camera whose mic scores best (export/room_mic.py: coverage, clipping, rumble,
-    steadiness); when no camera's sound can be read, the first with 15 s handles, else the first with sound."""
+    steadiness); when no camera's sound can be read, the first with 15 s handles, else the first with sound.
+    A recorder that was put in the room for this comes before any camera's mic, when it heard at least
+    ROOM_MIN of the music and has the room on it, not just the music again (a mixer's output)."""
     cams = [c for c in room_cameras(project, music_span) if c.has_sound]
+    rooms = [c for c in cams if c.kind == "room" and not only_music(find_room(project, c.camera_id))
+             and _heard(project, c.camera_id, music_span) >= ROOM_MIN]
+    cams = rooms or [c for c in cams if c.kind != "room"] or cams
     if len(cams) > 1:
         from boothsync.export.room_mic import best_mic, mic_scores
 
@@ -134,10 +162,14 @@ def limits(project: Project, settings: ExportSettings, music_span: tuple[float, 
     last = max(ends) if ends else m1
     room = room_camera_for(project, settings, music_span)
     reach = _sound_reach(project, room) if room else None
+    lead_room = tail_room = None
     if reach:
+        label = next(c.label for c in sound_view(project).cameras if c.id == room)
+        lead_room = label if reach[0] > first + _EPS else None
+        tail_room = label if reach[1] < last - _EPS else None
         first, last = max(first, reach[0]), min(last, reach[1])
     return Limits(
-        lead_min=lo, tail_min=hi,
+        lead_min=lo, tail_min=hi, lead_room=lead_room, tail_room=tail_room,
         lead_max=max(lo, math.floor(m0 - first + _EPS)),
         tail_max=max(hi, math.floor(last - m1 + _EPS)),
     )
@@ -157,7 +189,7 @@ def sequence_window(project: Project, settings: ExportSettings, music_span: tupl
     """The master moment of the sequence's frame 0 (S on the master's frame grid) and the sequence's
     length in seconds: the stretch a crowd stem must cover."""
     eff = effective(settings, limits(project, settings, music_span), music_span)
-    fps = project.settings.fps or default_project_fps(project)
+    fps = export_fps(project)
     start = snap(eff.start, fps)
     return start, round((eff.end - start) * fps.value) / fps.value
 
@@ -205,15 +237,18 @@ def full_set_sequence(
     crowd_stem: Stem | None = None,
     problems: list[str] | None = None,
     ride: Ride | None = None,
+    room_file: bool = False,
 ) -> ExportSequence:
-    """`crowd_db`: the crowd's gain under the music (None: no crowd); `ride`: the crowd's level riding the
+    """`room_file`: a room sound is the recorder's own file on the timeline (the XMLs), not the rendered
+    bed (the MP4, which is placed to the sample); with the PA taken out the bed plays and the file is
+    on a third track, switched off. `crowd_db`: the crowd's gain under the music (None: no crowd); `ride`: the crowd's level riding the
     music (export/crowd_ride.py; None: flat); `colour`: a Lumetri per camera id;
     `stills`: where held frames' still images are written (None: named only, for fingerprints);
     `crowd_stem`: the rendered bed over `sequence_window` (None: named only); `problems`: what went
     wrong that the user should hear about is added to it."""
     m0, m1 = a.music_span
     eff = effective(settings, limits(project, settings, a.music_span), a.music_span)
-    fps_obj = project.settings.fps or default_project_fps(project)
+    fps_obj = export_fps(project)
     rate = rate_of(fps_obj)
     # frame 0 on a frame of the master: its in-point is then that very moment
     s, e = snap(eff.start, fps_obj), eff.end
@@ -227,21 +262,34 @@ def full_set_sequence(
     video = _video_items(b, shots, s, e, width, height, media_id, media)
     _fade_picture(b, video, plan)
     master = _master_item(b, project, plan, media)
-    if crowd_db is not None:
+    more: list[list[ClipItem]] = []
+    cam_id = room_camera_for(project, settings, a.music_span)
+    room_sound = find_room(project, cam_id)
+    if room_sound is not None and room_file:
+        level = _bed_level(b, project, settings, cam_id, plan, room_gain_db, crowd_db, duration, ride)
+        tracks = [] if level is None else original_items(b, project, room_sound, media, duration, *level)
+        room, more = (tracks[0], tracks[1:]) if tracks else ([], [])
+        if crowd_stem is not None and room:
+            more = [[i.model_copy(update={"enabled": False}) for i in t] for t in tracks]
+            room = _crowd_item(b, project, settings, a.music_span, plan, room_gain_db, crowd_db, crowd_stem,
+                               media, duration, ride)
+    elif crowd_db is not None or (room_sound is not None and crowd_stem is not None):
         room = _crowd_item(b, project, settings, a.music_span, plan, room_gain_db, crowd_db, crowd_stem or CROWD_STEM,
                            media, duration, ride)
     else:
         room = _room_items(b, project, settings, a.music_span, plan, room_gain_db, media_id)
-    if colour:
+    if colour is not None:
         apply_colour(project, video, colour)
     if problems is not None:
         problems += still_problems(b)
+    lights = lights_of(shots, b.frame, duration)
+    white = flash_items(lights, media, stills, width, height)
 
     return ExportSequence(
         name=f"{project.name} · full set", width=width, height=height, rate=rate, duration=duration,
-        video=[video], audio=[[master] if master else [], room], media=media.all(),
+        video=[video, white] if white else [video], audio=[[master] if master else [], room, *more], media=media.all(),
         markers=_markers(b, project, video, a, duration, shots),
-        transitions=flash_transitions(shots, b.frame, duration),
+        transitions=flash_transitions(shots, b.frame, duration), lights=lights,
     )
 
 
@@ -413,21 +461,35 @@ def _room_items(
 
 def _crowd_item(
     b: Builder, project: Project, settings: ExportSettings, span: tuple[float, float], plan: FadePlan,
-    db: tuple[float, float], crowd_db: float, stem: Stem, media: MediaTable, duration: int,
+    db: tuple[float, float], crowd_db: float | None, stem: Stem, media: MediaTable, duration: int,
     ride: Ride | None = None,
 ) -> list[ClipItem]:
     """The room track with the crowd on: the rendered bed as one item over the whole sequence, at
     room_level (the louder of room and crowd). Where the camera's sound starts after S, stops before E
     or has a gap mid-set, the level rises from and sinks to those moments over the room fade (the stem
     itself is silent where the camera has nothing). Empty when the camera has no sound in [S, E]."""
-    cam_id = room_camera_for(project, settings, span)
+    level = _bed_level(b, project, settings, room_camera_for(project, settings, span), plan, db, crowd_db, duration, ride)
+    if level is None:
+        return []
+    gain, keys_of = level
+    item = ClipItem(name=item_name(stem.path), media_id=media.stem(stem, duration), start=0, end=duration,
+                    src_in=0, src_out=duration)
+    item.params.append(Param(name="level", value=gain(b.time(0)), keys=keys_of(item, gain)))
+    return [item]
+
+
+def _bed_level(
+    b: Builder, project: Project, settings: ExportSettings, cam_id: str | None, plan: FadePlan,
+    db: tuple[float, float], crowd_db: float | None, duration: int, ride: Ride | None = None,
+):
+    """The room track's level over the whole sequence, as (the level at a master moment, the keys of an
+    item that follows a level). `crowd_db` None: silent under the music. None when there is no sound."""
     t0, t1 = b.time(0), b.time(duration)
     stretches = [s for s in bed_stretches(project, cam_id) if s.b > t0 and s.a < t1]
     if not stretches or duration <= 0:
-        return []
-    intro, outro, crowd = 10 ** (db[0] / 20), 10 ** (db[1] / 20), 10 ** (crowd_db / 20)
-    item = ClipItem(name=item_name(stem.path), media_id=media.stem(stem, duration), start=0, end=duration,
-                    src_in=0, src_out=duration)
+        return None
+    intro, outro = 10 ** (db[0] / 20), 10 ** (db[1] / 20)
+    crowd = 0.0 if crowd_db is None else 10 ** (crowd_db / 20)
     zones = [
         (plan.start, plan.start + plan.room), (plan.music_start, plan.music_start + plan.cross),
         (plan.music_end - plan.cross, plan.music_end), (plan.end - plan.room, plan.end),
@@ -443,18 +505,20 @@ def _crowd_item(
         under = crowd * (ride.gain(t) if ride is not None else 1.0)
         return min(room_level(t, plan, intro, outro, under) * own, LEVEL_MAX)
 
-    keys = _zone_keys(b, item, zones, gain, 1.0)
-    if ride is not None:
+    def keys_of(item: ClipItem, fn: Callable[[float], float]) -> list[Keyframe]:
+        keys = _zone_keys(b, item, zones, fn, 1.0)
+        if ride is None:
+            return keys
         # one key on each of the ride's points (straight between them, as the ride is)
         have = {k.frame for k in keys}
-        for t in ride.times(t0, t1):
-            fr = min(max(b.frame(t), 0), duration - 1)
+        for t in ride.times(max(t0, b.time(item.start)), min(t1, b.time(item.end))):
+            fr = min(max(b.frame(t), item.start), item.end - 1)
             if fr not in have:
-                keys.append(Keyframe(frame=fr, value=gain(b.time(fr))))
+                keys.append(Keyframe(frame=fr, value=fn(b.time(fr))))
                 have.add(fr)
-        keys = merge_keys(sorted(keys, key=lambda k: k.frame))
-    item.params.append(Param(name="level", value=gain(t0), keys=keys))
-    return [item]
+        return merge_keys(sorted(keys, key=lambda k: k.frame))
+
+    return gain, keys_of
 
 
 # -- markers ------------------------------------------------------------------

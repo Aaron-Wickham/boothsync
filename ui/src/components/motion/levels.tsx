@@ -1,24 +1,27 @@
 /**
  * The Motion panel's levels (Phase 4c): the whole set, a section type, a song, a section, a range and
  * one cut. Each shows Motion on/off, its strength, the zoom line and where the value comes from, with
- * ↺ Reset where the level has its own. A change with more specific Motion beneath it asks first
+ * Reset where the level has its own. A change with more specific Motion beneath it asks first
  * (cuts/Ask, Review Focus 3); a cut's own Motion locks it (Review Focus 4).
  */
-import { useId, type ReactNode } from "react";
+import { FineTune, LevelFacts } from "../cuts/levels";
+import type { ReactNode } from "react";
 import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, Edit, EditRange, EditView, EffectSetting, EffectSettings, PartKind, Project, Shot } from "../../api/types";
 import { plural } from "../../lib/editPanel";
-import { cutCount, cutLabel, effectiveMotion, kindName, kindPlural, motionBeneath, rangeTargets, sectionName, type CamZoom, type Level, type MotionResult } from "../../lib/ladder";
+import { cutCount, effectiveMotion, kindPlural, motionBeneath, rangeTargets, type CamZoom, type Level, type MotionResult } from "../../lib/ladder";
 import { presetName } from "../../lib/motionPresets";
 import { motionQuestion } from "../../lib/motionEdit";
-import { fmtRange, kindWord, partSong, songName } from "../../lib/songMap";
+import { fmtRange, kindWord, partSong } from "../../lib/songMap";
 import { shotsIn, type EditActions } from "../../lib/useEditActions";
 import type { SaveDefaults } from "../../lib/useSaveDefaults";
 import { Why } from "../EditControls";
 import { Asked, type Asker } from "../cuts/Ask";
-import { KindTiles, Refused, Source, useLadderScope } from "../cuts/controls";
-import { Info, MotionControl, PreviewSwitch } from "./controls";
-import { LockIcon } from "../cuts/CutLevel";
+import { KindRows, Refused, Source, useLadderScope } from "../cuts/controls";
+import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
+import { Note } from "../Note";
+import { MotionControl } from "./controls";
 import { CameraZoomRows } from "./CameraZoom";
 import { MotionStyle } from "./Styles";
 
@@ -50,7 +53,6 @@ export interface MotionCtx {
 const KIND_ORDER: PartKind[] = PART_KINDS;
 const EPS = 1e-6;
 const span = (x: { start: number; end: number }): EditRange => ({ start: x.start, end: x.end });
-const words = (s: EffectSetting) => `Motion ${presetName(s).toLowerCase()}`;
 const ASK_ID = "motion";
 
 /** The level's result, as `effectiveMotion` reads it now. */
@@ -60,7 +62,7 @@ const questionAt = (c: MotionCtx, level: Level) => motionQuestion(motionBeneath(
 
 /** Send `next` at once when nothing more specific is beneath `level`; otherwise hold it and ask. */
 function askAt(c: MotionCtx, level: Level, next: EffectSetting, send: (cover: boolean) => void) {
-  c.asker.ask({ id: ASK_ID, value: next, preview: words(next), question: questionAt(c, level), send });
+  c.asker.ask({ id: ASK_ID, value: next, preview: presetName(next), question: questionAt(c, level), send });
 }
 
 /**
@@ -98,20 +100,17 @@ function AskedControl({ c, r, level, send, source }: { c: MotionCtx; r: MotionRe
   );
 }
 
-/** A section type's tile: "Drop 6%", "Build Off"; its full name "All drops · in and out · 6%", "All builds · Motion off · custom". */
-function kindTile(k: PartKind, c: MotionCtx) {
+/** A section type's row: "Drop  6%", "Build  Off"; the changed dot when it has its own setting. */
+function kindRow(k: PartKind, c: MotionCtx) {
   const r = resultAt(c, { kind: "kind", part: k });
-  const z = r.zoom.startsWith("In and out") ? `in and out${r.zoom.slice(10)}` : r.zoom;
   const pct = r.zoom.match(/(under 1%|\d+%)/)?.[1];
-  const value = !r.setting.on || !pct ? (r.zoom === "Mixed" ? "Mixed" : "Off") : /zoom out/i.test(r.zoom) ? `out ${pct}` : pct;
-  const own = !!c.fx.kinds[k];
-  return { kind: k, name: kindWord(k), value, own, label: `${kindName(k)} · ${z}${own ? " · custom" : ""}` };
+  const value = !r.setting.on || !pct ? (r.zoom === "Mixed" ? "Mixed" : "Off") : pct;
+  return { kind: k, name: kindWord(k), value, own: !!c.fx.kinds[k] };
 }
 
 // ---- whole set ----------------------------------------------------------------------------------------
 
 export function SetLevel({ c, defaults, noEdit }: { c: MotionCtx; defaults?: SaveDefaults; engineDown?: boolean; noEdit?: ReactNode }) {
-  const uid = useId();
   const level: Level = { kind: "set" };
   const r = resultAt(c, level);
   // a clip's ladder has no section type level, and its settings are its own (not what new projects start from)
@@ -119,25 +118,25 @@ export function SetLevel({ c, defaults, noEdit }: { c: MotionCtx; defaults?: Sav
   const kinds = c.edit && !clip ? KIND_ORDER.filter((k) => c.data.parts.some((p) => p.kind === k)) : [];
   const stale = c.view.status === "stale" && !!c.edit && !clip;
   return (
-    <div className="stack cuts-level motion-level">
+    <>
       <AskedControl c={c} r={r} level={level} send={(next, cover) => c.actions.motionSet(next, cover)} />
       {noEdit}
-      {stale && <Info>Motion already follows the song map. Cuts update when you click Update edit.</Info>}
-      {kinds.length > 0 && <KindTiles id={`${uid}-types`} title="Zoom" tiles={kinds.map((k) => kindTile(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
-      {!clip && c.project && <CameraZoomRows project={c.project} disabled={!!c.readOnly} say={c.actions.say} />}
+      {stale && <Note>Motion already follows the song map. Cuts update when you click Update cuts.</Note>}
       <MotionStyle fx={c.fx} actions={c.actions} disabled={c.disabled} describedBy={c.describedBy} />
-      {/* a clip's panel has no head of its own: its eye sits here */}
-      {clip && <PreviewSwitch actions={c.actions} />}
+      <FineTune on={!clip && kinds.length > 0} name="motion">
+        {kinds.length > 0 && <KindRows title="Zoom by section" rows={kinds.map((k) => kindRow(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
+        {!clip && c.project && <CameraZoomRows project={c.project} disabled={!!c.readOnly} say={c.actions.say} />}
+      </FineTune>
       {/* the ⋯ menu's "Use these settings for new projects" failed: say so where it can be tried again */}
       {!clip && defaults?.state === "failed" && (
         <p className="save-state danger-text">
           Not saved for new projects.{" "}
-          <button type="button" className="btn ghost inline-btn danger-text" onClick={defaults.save}>
+          <Button variant="danger" size="sm" onClick={defaults.save}>
             Try again
-          </button>
+          </Button>
         </p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -150,11 +149,8 @@ export function KindLevel({ c, kind }: { c: MotionCtx; kind: PartKind }) {
   const inKind = c.shots.filter((x) => parts.some((p) => x.end > p.start + EPS && x.start < p.end - EPS));
   const one = kindWord(kind).toLowerCase();
   return (
-    <div className="stack cuts-level motion-level">
-      <div className="stack-tight">
-        <h3 className="cuts-title">{kindName(kind)}</h3>
-        <p className="muted" title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(cutCount(inKind), "cut")}`}</p>
-      </div>
+    <>
+      <LevelFacts title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(cutCount(inKind), "cut")}`}</LevelFacts>
       <AskedControl
         c={c}
         r={r}
@@ -162,23 +158,22 @@ export function KindLevel({ c, kind }: { c: MotionCtx; kind: PartKind }) {
         send={(next, cover) => c.actions.motionKind(kind, next, cover)}
         source={<Source text={r.text} note={r.note} onReset={() => c.actions.motionKind(kind, null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
-    </div>
+    </>
   );
 }
 
 // ---- a song -------------------------------------------------------------------------------------------
 
 export function SongLevel({ c, songId }: { c: MotionCtx; songId: string }) {
-  const i = c.data.songs.findIndex((x) => x.id === songId);
-  const song = c.data.songs[i];
+  const song = c.data.songs.find((x) => x.id === songId);
   if (!song) return null;
   const level: Level = { kind: "song", songId };
   const r = resultAt(c, level);
   const parts = c.data.parts.filter((p) => partSong(c.data as AnalysisData, p)?.song.id === songId);
   const inSong = shotsIn(c.shots, span(song));
   return (
-    <div className="stack cuts-level motion-level">
-      <h3 className="cuts-title">{`${songName(song, i)} · ${plural(parts.length, "section")} · ${plural(cutCount(inSong), "cut")}`}</h3>
+    <>
+      <LevelFacts>{`${plural(parts.length, "section")} · ${plural(cutCount(inSong), "cut")}`}</LevelFacts>
       <AskedControl
         c={c}
         r={r}
@@ -186,7 +181,7 @@ export function SongLevel({ c, songId }: { c: MotionCtx; songId: string }) {
         send={(next, cover) => c.actions.motionSong(songId, next, cover)}
         source={<Source text={r.text} onReset={() => c.actions.motionSong(songId, null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
-    </div>
+    </>
   );
 }
 
@@ -199,8 +194,7 @@ export function SectionLevel({ c, partId }: { c: MotionCtx; partId: string }) {
   const r = resultAt(c, level);
   const range = span(p);
   return (
-    <div className="stack cuts-level motion-level">
-      <h3 className="cuts-title">{sectionName(p, c.data, true)}</h3>
+    <>
       <AskedControl
         c={c}
         r={r}
@@ -208,7 +202,7 @@ export function SectionLevel({ c, partId }: { c: MotionCtx; partId: string }) {
         send={(next, cover) => c.actions.motionSections([range], () => next, cover)}
         source={<Source text={r.text} onReset={() => c.actions.motionSections([range], () => null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
-    </div>
+    </>
   );
 }
 
@@ -235,23 +229,23 @@ export function RangeLevel({ c, range }: { c: MotionCtx; range: EditRange }) {
     const r = cutsResult(c, inRange);
     const shownAt = (s: Shot) => resultAt(c, { kind: "cut", t: s.start }).setting;
     return (
-      <div className="stack cuts-level motion-level">
-        <h3 className="cuts-title">{`Applies to ${plural(cutCount(inRange), "cut")}`}</h3>
+      <>
+        <LevelFacts>{`Applies to ${plural(cutCount(inRange), "cut")}`}</LevelFacts>
         <LevelControl
           c={c}
           r={r}
           onChange={(next) => c.actions.motionCuts(inRange, (s) => (next.on !== r.setting.on ? { ...shownAt(s), on: next.on } : next))}
           source={r.mixed ? undefined : <Source text={r.text} />}
         />
-        <p className="muted help">Changing Motion locks these cuts.</p>
-      </div>
+        <p className="t-caption">Changing Motion locks these cuts.</p>
+      </>
     );
   }
   if (parts.length === 0)
     return (
-      <div className="stack cuts-level motion-level">
-        <p className="muted">Nothing to change here.</p>
-      </div>
+      <>
+        <p className="t-label">Nothing to change here.</p>
+      </>
     );
   const r = resultAt(c, level);
   const shownAt = (p: EditRange) => {
@@ -259,8 +253,8 @@ export function RangeLevel({ c, range }: { c: MotionCtx; range: EditRange }) {
     return part ? resultAt(c, { kind: "section", partId: part.id }).setting : r.setting;
   };
   return (
-    <div className="stack cuts-level motion-level">
-      <h3 className="cuts-title">{`Applies to ${plural(parts.length, "section")}`}</h3>
+    <>
+      <LevelFacts>{`Applies to ${plural(parts.length, "section")}`}</LevelFacts>
       <AskedControl
         c={c}
         r={r}
@@ -268,7 +262,7 @@ export function RangeLevel({ c, range }: { c: MotionCtx; range: EditRange }) {
         send={(next, cover) => c.actions.motionSections(parts.map(span), (p) => (next.on !== r.setting.on ? { ...shownAt(p), on: next.on } : next), cover)}
         source={r.mixed ? undefined : <Source text={r.text} />}
       />
-    </div>
+    </>
   );
 }
 
@@ -278,32 +272,30 @@ export function CutLevel({ c, shot: s }: { c: MotionCtx; shot: Shot }) {
   const r = resultAt(c, { kind: "cut", t: s.start });
   const own = s.motion != null;
   const fail = c.actions.opFail;
-  const lockWhy = own && !s.locked ? "Changing Motion locks the cut. A re-roll replaces this cut's Motion." : "Changing Motion locks the cut.";
+  const lockWhy = own && !s.locked ? "Changing Motion locks the cut. A re-cut replaces this cut's Motion." : "Changing Motion locks the cut.";
   return (
-    <div className="stack cuts-level motion-level cut-level">
-      <div className="stack-tight">
-        <div className="row cut-head">
-          <h3 className="cuts-title grow">{cutLabel(s, { shots: c.shots })}</h3>
-          <span className={`cut-lock-mark${s.locked ? " on" : ""}`} title={s.locked ? `Locked · ${lockWhy}` : lockWhy} aria-hidden="true">
-            <LockIcon open={!s.locked} />
-          </span>
-        </div>
-        <p className="mono muted cut-range">{fmtRange(s.start, s.end)}</p>
+    <>
+      <div className="level-head">
+        <p className="t-data">{fmtRange(s.start, s.end)}</p>
+        <span className="cut-lock-mark" title={s.locked ? `Locked. ${lockWhy}` : lockWhy}>
+          <Icon name={s.locked ? "lock" : "unlock"} />
+        </span>
       </div>
       <LevelControl c={c} r={r} label="Motion on this cut" onChange={(next) => c.actions.motionCuts([s], () => next)} source={<Source text={r.text} />} />
       {own && (
-        <div className="row wrap">
-          <button type="button" className="btn ghost inline-btn" disabled={c.disabled} aria-describedby={c.describedBy} onClick={() => c.actions.motionCuts([s], () => null)}>
-            ↺ Use the section's Motion
-          </button>
+        <div className="btn-row">
+          <Button disabled={c.disabled} aria-describedby={c.describedBy} onClick={() => c.actions.motionCuts([s], () => null)}>
+            <Icon name="reset" />
+            Use the section's Motion
+          </Button>
         </div>
       )}
       <p className="sr-only">Changing Motion locks the cut.</p>
-      {own && !s.locked && <p className="sr-only">A re-roll replaces this cut's Motion.</p>}
+      {own && !s.locked && <p className="sr-only">A re-cut replaces this cut's Motion.</p>}
       <Refused reason={fail && fail.op === "set_motion" ? fail.reason : null} />
-    </div>
+    </>
   );
 }
 
-/** "Generate an edit to use Motion." (the reason the whole set's controls are off with no edit) */
-export const NoEditWhy = ({ id }: { id: string }) => <Why id={id}>Generate an edit to use Motion.</Why>;
+/** "Make cuts to use Motion." (the reason the whole set's controls are off with no edit) */
+export const NoEditWhy = ({ id }: { id: string }) => <Why id={id}>Make cuts to use Motion.</Why>;

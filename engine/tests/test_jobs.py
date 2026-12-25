@@ -256,7 +256,7 @@ def test_a_job_submitted_while_shutting_down_is_cancelled_not_raised():
     assert len(follow_up) == 1
     late = q.get(follow_up[0].id)
     assert late.status == "cancelled"
-    assert late.message == "the engine is stopping"
+    assert late.message == "BoothSync is closing"
 
 
 def test_submit_after_shutdown_returns_a_cancelled_job():
@@ -350,3 +350,60 @@ def test_settled_waits_for_a_done_jobs_callbacks_and_what_they_queue():
         go.set()
         release.set()
         q.shutdown()
+
+
+def _failed_with(queue, exc: Exception):
+    def fn(_progress):
+        raise exc
+
+    return _wait(queue, queue.submit("proxy", "p1", None, fn).id)
+
+
+def test_a_failure_carries_a_code_the_screens_have_words_for(queue):
+    import errno
+
+    from boothsync.api.services import ApiError
+    from boothsync.export.render import RenderFailed
+    from boothsync.jobs.failure import JobError, SaidError
+    from boothsync.media.ffmpeg import FFmpegError
+
+    for exc, code in [
+        (OSError(errno.ENOSPC, "No space left on device"), "disk_full"),
+        (FFmpegError("av_interleaved_write_frame(): No space left on device"), "disk_full"),
+        (FileNotFoundError(errno.ENOENT, "No such file or directory", "/Volumes/T7/x.MP4"), "file_missing"),
+        (FFmpegError("/Volumes/T7/x.MP4: No such file or directory"), "file_missing"),
+        (FileNotFoundError(errno.ENOENT, "No such file or directory", "ffmpeg"), "no_ffmpeg"),
+        (PermissionError(errno.EACCES, "Permission denied"), "no_access"),
+        (FFmpegError("[mov,mp4] moov atom not found\nx.MP4: Invalid data found when processing input"), "cut_short"),
+        (FFmpegError("Invalid data found when processing input"), "unreadable"),
+        (RenderFailed("Conversion failed!"), "ffmpeg_failed"),
+        (MemoryError(), "no_memory"),
+        (JobError("no_music", "no master audio set"), "no_music"),
+        (SaidError("The music is too short."), "said"),
+        (ApiError(404, {"error": "project_offline"}), "file_missing"),
+        (ValueError("boom"), None),
+    ]:
+        job = _failed_with(queue, exc)
+        assert (job.status, job.error_code) == ("failed", code), exc
+    said = _failed_with(queue, ApiError(409, {"error": "edit_stale", "detail": "The cuts are out of date."}))
+    assert said.error_code == "said" and said.error == "ApiError: The cuts are out of date."
+
+
+def test_a_full_disk_behind_another_error_is_still_a_full_disk(queue):
+    import errno
+
+    def fn(_progress):
+        try:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        except OSError as exc:
+            raise RuntimeError("could not save") from exc
+
+    assert _wait(queue, queue.submit("proxy", "p1", None, fn).id).error_code == "disk_full"
+
+
+def test_a_job_says_whether_it_can_be_retried_and_a_closing_app_says_so(queue):
+    assert _wait(queue, queue.submit("proxy", "p1", None, lambda p: None, retryable=True).id).retryable
+    assert not _wait(queue, queue.submit("import", "p1", None, lambda p: None).id).retryable
+    queue.shutdown()
+    late = queue.submit("proxy", "p1", None, lambda p: None)
+    assert (late.status, late.error_code) == ("cancelled", "closing")

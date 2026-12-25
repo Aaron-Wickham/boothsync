@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { listOrder } from "../components/syncOrder";
 import { useSteadyStats } from "../components/useSteadyStats";
-import { useWindowDrag } from "../components/useWindowDrag";
 import SyncInspector from "../components/SyncInspector";
-import SyncTable, { type SyncRow } from "../components/SyncTable";
+import SyncTable, { byCamera, type SyncRow } from "../components/SyncTable";
 import { failedSyncTargets } from "../lib/attention";
 import { describeError } from "../lib/errors";
 import { useHelpTour } from "../lib/help";
@@ -19,33 +18,14 @@ import { continueGateLines, continueGateTitle, type GateNeed, nextToReview, reru
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
 import { EmptyState } from "../ui/EmptyState";
-import { NextStepStrip } from "../ui/NextStepStrip";
+import { Button } from "../ui/Button";
+import { Notice } from "../ui/Notice";
+import { NextStepButton } from "../shell/NextStep";
+import { PageHeader } from "../ui/PageHeader";
+import { Panel } from "../ui/Panel";
 import { Tour, useTour } from "../ui/Tour";
 import { SYNC_TOUR } from "./syncTour";
-
-const PANE_STEP = 16;
-
-/** A px length token from DESIGN.md (`--sync-pane-min`, `--inspector-min`); 0 when the stylesheet isn't loaded. */
-const pxToken = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
-
-const SYNC_LAYOUT_KEY = "boothsync:layout:sync";
-type SyncLayout = { paneW: number | null; collapsed: boolean };
-function readSyncLayout(): SyncLayout {
-  try {
-    const raw = localStorage.getItem(SYNC_LAYOUT_KEY);
-    const v = raw ? (JSON.parse(raw) as Partial<SyncLayout>) : {};
-    return { paneW: typeof v.paneW === "number" && v.paneW > 0 ? v.paneW : null, collapsed: v.collapsed === true };
-  } catch {
-    return { paneW: null, collapsed: false };
-  }
-}
-function writeSyncLayout(v: SyncLayout) {
-  try {
-    localStorage.setItem(SYNC_LAYOUT_KEY, JSON.stringify(v));
-  } catch {
-    /* storage off: the layout lasts this session only */
-  }
-}
+import { soundRows } from "../lib/roomSound";
 
 export default function SyncReview() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
@@ -55,7 +35,6 @@ export default function SyncReview() {
   const queues = useNudgeQueues(project, refetch);
   const failed = useMemo(() => failedSyncTargets(jobs), [jobs]);
   const syncActive = jobs.some((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running"));
-  const reasonId = useId();
 
   // ---- frozen order: set on load and when a re-run finishes, never while he works ----
   const [order, setOrder] = useState<string[]>(() => listOrder(project));
@@ -63,7 +42,7 @@ export default function SyncReview() {
   useEffect(() => {
     // Camera order, then time. While you work nothing already listed moves: new recordings slot in when the set of
     // recordings changes, and a sync that re-places them re-sorts once it has finished (below).
-    const ids = new Set(project.cameras.flatMap((c) => c.recordings.map((r) => r.id)));
+    const ids = new Set(soundRows(project).flatMap((c) => c.recordings.map((r) => r.id)));
     setOrder((cur) => (cur.length === ids.size && cur.every((id) => ids.has(id)) ? cur : listOrder(project)));
   }, [project]);
   useEffect(() => {
@@ -73,7 +52,7 @@ export default function SyncReview() {
   }, [resortPending, syncActive, refetch]);
 
   const rows: SyncRow[] = useMemo(() => {
-    const byId = new Map(project.cameras.flatMap((c) => c.recordings.map((r) => [r.id, { camera: c, recording: r }] as const)));
+    const byId = new Map(soundRows(project).flatMap((c) => c.recordings.map((r) => [r.id, { camera: c, recording: r }] as const)));
     return order.flatMap((id) => {
       const hit = byId.get(id);
       return hit ? [{ ...hit, sync: queues.display(id), syncJob: latestJob(jobs, "sync", id) }] : [];
@@ -88,9 +67,10 @@ export default function SyncReview() {
     return urgent && order.includes(urgent) && needsAttention(project.sync[urgent], failed.has(urgent)) ? urgent : (order[0] ?? null);
   };
   const [selected, setSelected] = useState<string | null>(() => (requested && order.includes(requested) ? requested : firstToOpen()));
-  const selectedNeedsListen = !!selected && rowStatus(project.sync[selected], latestJob(jobs, "sync", selected)) === "needs_review";
-  // the first-run tour points at Listen, Nudge and Accept: open it on its own only once a row that needs a listen is selected
-  const tour = useTour("sync", selectedNeedsListen);
+  const selectedStatus = selected ? rowStatus(project.sync[selected], latestJob(jobs, "sync", selected)) : null;
+  const selectedPlayable = selectedStatus === "ok" || selectedStatus === "manual" || selectedStatus === "needs_review";
+  // the first-run tour points at Play: open it on its own once the camera shown has a result to play
+  const tour = useTour("sync", selectedPlayable);
   useHelpTour("Show the Sync tour", tour.start);
   useEffect(() => {
     if (requested && requested !== selected && order.includes(requested)) setSelected(requested);
@@ -103,9 +83,12 @@ export default function SyncReview() {
     // firstToOpen reads the project as it is when the list or the selection changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order, selected]);
+  /** "Looks off?": the recording whose guided fix is open; another camera closes it. */
+  const [fixing, setFixing] = useState<string | null>(null);
   const select = useCallback(
     (id: string) => {
       setSelected(id);
+      setFixing((cur) => (cur === id ? cur : null));
       setParams((p) => {
         const next = new URLSearchParams(p);
         next.set("rec", id);
@@ -119,6 +102,21 @@ export default function SyncReview() {
     (id: string) => {
       select(id);
       requestAnimationFrame(() => headingRef.current?.focus());
+    },
+    [select],
+  );
+  const looksOff = useCallback(
+    (id: string) => {
+      open(id);
+      setFixing(id);
+    },
+    [open],
+  );
+  /** The panel is a new one for each recording: focus goes back to the part just picked. */
+  const openPart = useCallback(
+    (id: string) => {
+      select(id);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.sync-parts [aria-checked="true"]')?.focus());
     },
     [select],
   );
@@ -138,13 +136,20 @@ export default function SyncReview() {
   const reachable = (r: SyncRow) => !!project.master_audio && r.recording.media.length > 0 && !r.recording.offline;
   const unsynced = rows.filter((r) => statusOf(r) === "pending");
   const notSynced = unsynced.filter(reachable).length;
+  // the verdict counts cameras, each by what it needs most
+  const cams = byCamera(rows);
+  const camsWith = (test: (r: SyncRow) => boolean) => cams.filter((rs) => rs.some(test)).length;
+  const needsLineUp = (r: SyncRow) => statusOf(r) === "manual_required";
+  const hasRooms = !!project.room_sounds?.length;
   const step = syncStrip({
-    attention: attentionRows.length,
-    needsOffset: attentionRows.filter((r) => statusOf(r) === "manual_required").length,
-    failed: attentionRows.filter((r) => statusOf(r) === "failed").length,
-    running: rows.filter((r) => statusOf(r) === "running").length,
-    notSynced,
-    unreachable: unsynced.length - notSynced,
+    cameras: cams.length,
+    rooms: hasRooms,
+    attention: camsWith((r) => attentionRows.includes(r)),
+    needsOffset: camsWith(needsLineUp),
+    failed: cams.filter((rs) => rs.some((r) => statusOf(r) === "failed") && !rs.some((r) => needsLineUp(r) || statusOf(r) === "needs_review")).length,
+    running: camsWith((r) => statusOf(r) === "running"),
+    notSynced: camsWith((r) => statusOf(r) === "pending" && reachable(r)),
+    unreachable: camsWith((r) => statusOf(r) === "pending" && !reachable(r)),
     noMaster: !project.master_audio,
     etaMin: stats.etaMin,
   });
@@ -156,7 +161,7 @@ export default function SyncReview() {
     return st === "manual_required" ? "offset" : st === "failed" ? "failed" : "listen";
   };
   // blocked (running or reachable never-synced) > soft gate > go. While attention > 0 the strip has no primary:
-  // the inspector's Accept (or, after an accept, its "Next to review") is the accent one.
+  // the panel's Looks right (or, after it, "Next: check …") is the accent one.
   const continueMode: "gate" | "blocked" | "go" = !step.enabled ? "blocked" : gateRows.length > 0 ? "gate" : "go";
   const anyResult = rows.some((r) => project.sync[r.recording.id]);
 
@@ -180,11 +185,11 @@ export default function SyncReview() {
     }
   };
   const rerunReason = readOnly
-    ? "Read-only until the engine is back."
+    ? "Changes are off until BoothSync is back."
     : !project.master_audio
       ? null // the notice below says what to do
       : project.master_offline
-        ? "Master audio is offline. Connect its drive."
+        ? "The music is offline. Connect its drive."
       : syncActive
         ? null // the button says "Sync running…"
         : plan.count === 0
@@ -192,6 +197,7 @@ export default function SyncReview() {
             ? "Nothing to sync: every recording is set by hand."
             : "Nothing to sync: no recording is online with media."
           : null;
+  const rerunWhy = rerunReason ?? (anyResult && syncActive && !rerunBusy ? "A sync is running." : null);
   const askRerun = () => {
     setRerunError(null);
     if (plan.needsConfirm) setConfirmRerun(true);
@@ -208,53 +214,7 @@ export default function SyncReview() {
     else toDrops();
   }, [noRecordings, continueMode, toDrops]);
 
-  // ---- resizable split ----
-  // the list's width and whether it is folded away, kept on this Mac (storage may be off: then defaults)
-  const [paneW, setPaneWRaw] = useState<number | null>(() => readSyncLayout().paneW);
-  const [listCollapsed, setListCollapsedRaw] = useState<boolean>(() => readSyncLayout().collapsed);
-  const setPaneW = (w: number | null) => {
-    setPaneWRaw(w);
-    writeSyncLayout({ paneW: w, collapsed: listCollapsed });
-  };
-  const setListCollapsed = (c: boolean) => {
-    setListCollapsedRaw(c);
-    writeSyncLayout({ paneW, collapsed: c });
-  };
-  const splitRef = useRef<HTMLDivElement>(null);
-  // the recordings list sticks under the sticky strip, whose height follows its words: measure it
-  const startDrag = useWindowDrag();
   const rerunWhyId = useId();
-  // one observer while the strip is on screen (a callback ref), not a new one after every render
-  const [stripEl, setStripEl] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!stripEl || typeof ResizeObserver === "undefined") return;
-    const set = () => splitRef.current?.style.setProperty("--sync-strip-h", `${stripEl.getBoundingClientRect().height}px`);
-    set();
-    const ro = new ResizeObserver(set);
-    ro.observe(stripEl);
-    return () => ro.disconnect();
-  }, [stripEl]);
-  const paneLimits = () => {
-    const min = pxToken("--sync-pane-min");
-    const total = splitRef.current?.clientWidth ?? 0;
-    return { min, max: total > 0 ? Math.max(min, total - pxToken("--inspector-min")) : Number.POSITIVE_INFINITY };
-  };
-  const clampPane = (w: number) => {
-    const { min, max } = paneLimits();
-    return Math.round(Math.min(max, Math.max(min, w)));
-  };
-  const onDividerKey = (e: ReactKeyboardEvent) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    e.stopPropagation();
-    const cur = paneW ?? splitRef.current?.querySelector(".sync-pane")?.clientWidth ?? 0;
-    setPaneW(clampPane(cur + (e.key === "ArrowRight" ? PANE_STEP : -PANE_STEP)));
-  };
-  const onDividerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const left = splitRef.current?.getBoundingClientRect().left ?? 0;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    startDrag({ move: (ev) => setPaneW(clampPane(ev.clientX - left)) });
-  };
 
   // ---- screen keys: ↑ ↓ ⇧N ⌘↵ (inspector keys live in the inspector) ----
   const live = useRef({ rows, selected, select, tryContinue, attentionRows });
@@ -297,7 +257,8 @@ export default function SyncReview() {
   const sel = rows.find((r) => r.recording.id === selected);
   const nextId = selected ? nextToReview(rows.map((r) => r.recording.id), selected, new Set(attentionRows.map((r) => r.recording.id))) : null;
   const nextRow = nextId ? rows.find((r) => r.recording.id === nextId) : undefined;
-  const next = nextRow ? { id: nextRow.recording.id, label: `${nextRow.camera.label} · ${stemText(recordingLabel(nextRow.recording, nextRow.camera, project))}` } : null;
+  const next = nextRow ? { id: nextRow.recording.id, label: nextRow.camera.label } : null;
+  const parts = sel ? rows.filter((r) => r.camera.id === sel.camera.id).map((r) => ({ id: r.recording.id, name: stemText(recordingLabel(r.recording, r.camera, project)), needsLook: attentionRows.includes(r) })) : [];
   const blockedReason = continueMode === "blocked" && step.reason ? step.reason : null;
   const syncAllDisabled = readOnly || rerunBusy || syncActive || !project.master_audio || project.master_offline || plan.count === 0;
   // the header's own Sync all: once anything has a result, or while never-synced recordings wait and the strip
@@ -316,125 +277,62 @@ export default function SyncReview() {
         Go to Import
       </Link>
     ) : null;
-  const continueButton = (
-    <>
-      {blockedReason && (
-        <span id={reasonId} className="next-step-reason muted">
-          {blockedReason}
-        </span>
-      )}
-      <button
-        type="button"
-        className={continueMode !== "blocked" && step.action === "continue" ? "btn primary" : "btn"}
-        disabled={continueMode === "blocked"}
-        aria-describedby={blockedReason ? reasonId : undefined}
-        onClick={tryContinue}
-      >
-        Continue to Drops
-      </button>
-    </>
-  );
-
   return (
     <>
-      <div className="sync-head">
-        <h1>Sync</h1>
-        <div className="right">
-          {/* before any result, Sync all is the way forward, so it stays visible; once there are results it is a rare re-run, folded into ⋯ */}
-          {headerSync && !anyResult && rerunReason && <span className="reason muted">{rerunReason}</span>}
-          {headerSync && !anyResult && (
-            <button type="button" className="btn ghost" disabled={syncAllDisabled} onClick={askRerun}>
-              {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : "Sync all"}
-            </button>
-          )}
-          {/* one rare action: a plain quiet button, not a menu of one */}
-          {anyResult && (rerunReason ?? (syncActive && !rerunBusy ? "A sync is running." : null)) && (
-            <span id={rerunWhyId} className="reason muted">
-              {rerunReason ?? "A sync is running."}
-            </span>
-          )}
-          {anyResult && (
-            <button type="button" className="btn ghost" disabled={syncAllDisabled} aria-describedby={syncAllDisabled ? rerunWhyId : undefined} onClick={askRerun}>
-              {rerunBusy ? "Starting…" : "Sync all again…"}
-            </button>
-          )}
-        </div>
-      </div>
+      <h1 className="sr-only">Sync</h1>
+      <NextStepButton
+        name="Drops"
+        primary={step.action === "continue"}
+        disabled={noRecordings || continueMode === "blocked"}
+        reason={noRecordings ? "Add a camera first" : blockedReason}
+        onClick={tryContinue}
+      />
       {!noRecordings && (
-        <div ref={setStripEl} className="sync-strip">
-          <NextStepStrip title={step.title} secondary={stripAction ? continueButton : undefined} action={stripAction ?? continueButton}>
-            {step.body}
-          </NextStepStrip>
+        <div className="sync-strip">
+          <PageHeader
+            status={step.title}
+            detail={step.body}
+            links={
+              headerSync && rerunWhy ? (
+                <span id={rerunWhyId} className="muted">
+                  {rerunWhy}
+                </span>
+              ) : undefined
+            }
+            secondary={
+              // before any result Sync all is the way forward; once there are results it is a rare re-run, a quiet button
+              headerSync && (
+                <Button variant="ghost" disabled={syncAllDisabled} aria-describedby={syncAllDisabled && rerunWhy ? rerunWhyId : undefined} onClick={askRerun}>
+                  {rerunBusy ? "Starting…" : anyResult ? (plan.needsConfirm ? "Sync all again…" : "Sync all again") : syncActive ? "Syncing…" : "Sync all"}
+                </Button>
+              )
+            }
+            action={stripAction}
+          />
         </div>
       )}
 
       {rerunError && !confirmRerun && (
-        <div className="notice error stack-gap" role="alert">
-          <span className="grow">{rerunError}</span>
-          <button type="button" className="btn" onClick={() => void runAll()}>
-            Try again
-          </button>
+        <div className="stack-gap">
+          <Notice tone="error" role="alert" action={{ label: "Try again", onClick: () => void runAll() }}>
+            {rerunError}
+          </Notice>
         </div>
       )}
-      {noRecordings && !project.master_audio && (
-        <div className="notice stack-gap" role="status">
-          <span className="grow">Set the master audio on Import to sync.</span>
-          <Link to={`/p/${project.id}/import`}>Go to Import</Link>
-        </div>
-      )}
-
       {noRecordings ? (
         <div className="panel panel-body">
           <EmptyState
             icon="footage"
-            title="No footage yet"
+            title={project.master_audio ? "No footage yet" : "Nothing imported yet"}
             action={
-              <Link className="btn" to={`/p/${project.id}/import`}>
+              <Link className="btn primary" to={`/p/${project.id}/import`}>
                 Go to Import
               </Link>
             }
           />
         </div>
       ) : (
-        <div
-          ref={splitRef}
-          className={listCollapsed ? "sync-split list-collapsed" : "sync-split"}
-          style={!listCollapsed && paneW ? { gridTemplateColumns: `${paneW}px auto minmax(0, 1fr)` } : undefined}
-        >
-          {listCollapsed ? (
-            <button type="button" className="pane-rail" aria-expanded={false} aria-label="Show the recordings" title="Show the recordings" onClick={() => setListCollapsed(false)}>
-              <span className="pane-rail-chev" aria-hidden="true">
-                ›
-              </span>
-              <span className="pane-rail-name">{`Recordings · ${rows.length}`}</span>
-            </button>
-          ) : (
-            <div className="panel sync-pane">
-              <div className="row sync-pane-head">
-                <span className="muted grow">Recordings</span>
-                <button type="button" className="btn ghost icon-btn sm" aria-expanded={true} aria-label="Hide the recordings" title="Hide the recordings" onClick={() => setListCollapsed(true)}>
-                  ‹
-                </button>
-              </div>
-              <SyncTable rows={rows} project={project} selected={selected} onSelect={select} onOpen={open} />
-            </div>
-          )}
-          {!listCollapsed && (
-            <div
-              className="divider"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize the recordings list"
-              title="Drag to resize · double-click to reset"
-              aria-valuemin={Math.round(pxToken("--sync-pane-min"))}
-              aria-valuemax={Number.isFinite(paneLimits().max) ? Math.round(paneLimits().max) : undefined}
-              aria-valuenow={Math.round(paneW ?? splitRef.current?.querySelector(".sync-pane")?.clientWidth ?? pxToken("--sync-pane-min"))}
-              tabIndex={0}
-              onKeyDown={onDividerKey}
-              onPointerDown={onDividerDown}
-              onDoubleClick={() => setPaneW(null)}
-            />
-          )}
+        <div className="sync-split">
           {sel && (
             <SyncInspector
               key={sel.recording.id}
@@ -454,10 +352,15 @@ export default function SyncReview() {
               headingRef={headingRef}
               next={next}
               onNext={open}
-              continueMode={continueMode}
-              continueReason={step.reason}
+              parts={parts}
+              onPart={openPart}
+              fixing={fixing === sel.recording.id}
+              onFixing={(on) => setFixing(on ? sel.recording.id : null)}
             />
           )}
+          <Panel className="sync-pane" title={hasRooms ? "Cameras and room sound" : "Cameras"}>
+            <SyncTable rows={rows} project={project} selected={selected} fixing={fixing} onSelect={select} onOpen={open} onLooksOff={looksOff} />
+          </Panel>
         </div>
       )}
 
@@ -480,9 +383,9 @@ export default function SyncReview() {
       )}
       {gateOpen && (
         <ConfirmDialog
-          title={continueGateTitle(gateItems)}
+          title={continueGateTitle(gateItems, hasRooms)}
           confirmLabel="Continue"
-          cancelLabel="Check them"
+          cancelLabel={gateItems.length === 1 ? "Check it" : "Check them"}
           tone="default"
           onConfirm={() => {
             setGateOpen(false);

@@ -23,6 +23,7 @@ from pydantic import BaseModel
 
 from boothsync.export.crowd_stem import Bed, bed_stretches
 from boothsync.project.models import Project
+from boothsync.room import sound_view
 
 SR = 16000
 WINDOWS = 12
@@ -69,6 +70,7 @@ def _rms_db(x: np.ndarray) -> float:
 
 
 def score_camera(project: Project, cam_id: str, span: tuple[float, float], master: Path | None) -> MicScore:
+    project = sound_view(project)
     cam = next(c for c in project.cameras if c.id == cam_id)
     key = _key(project, cam_id, span, master)
     if key in _CACHE:

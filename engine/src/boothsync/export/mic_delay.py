@@ -118,7 +118,7 @@ def estimate_delay(project: Project, camera_id: str, span: tuple[float, float]) 
     master = Path(project.master_audio.path) if project.master_audio else None
     if master is None or not master.is_file():
         return DelayEstimate(camera_id=camera_id, delay_ms=None, distance_m=None, windows=[],
-                             reason="The master is offline.")
+                             reason="The music is offline.")
     spans = recording_spans(project)
     m0, m1 = span
     recs = [(r, max(spans[r.id][0], m0), min(spans[r.id][1], m1)) for r in cam.recordings
@@ -126,7 +126,7 @@ def estimate_delay(project: Project, camera_id: str, span: tuple[float, float]) 
     recs = [x for x in recs if x[2] - x[1] > WINDOW_S + 1]
     if not recs:
         return DelayEstimate(camera_id=camera_id, delay_ms=None, distance_m=None, windows=[],
-                             reason="No proxy picture during the music to measure.")
+                             reason="No preview picture during the music to measure.")
     rec, a, b = max(recs, key=lambda x: x[2] - x[1])
     found = []
     for i in range(WINDOWS):

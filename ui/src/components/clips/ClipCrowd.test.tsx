@@ -47,12 +47,46 @@ describe("Clip panel: crowd sound", () => {
   it("Hear the crowd plays this clip's mix from the engine", async () => {
     crowd = { camera_id: "c1", level: "high", custom_db: -15 };
     mount();
-    expect(screen.getByText("6 dB under the master")).toBeInTheDocument();
-    expect(screen.getByText("Level")).toHaveAttribute("title", "Same in every clip.");
+    expect(screen.getByText("6 dB under the music.")).toBeInTheDocument();
+    expect(screen.getByText("Same in every clip")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
     await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=clip&clip_id=k1", cameraUrl: null, loop: false }));
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(player.stop).toHaveBeenCalled();
+  });
+});
+
+describe("Clip panel: one sound at a time", () => {
+  const playing = () => {
+    crowd = { camera_id: "c1", level: "high", custom_db: -15 };
+    const onHear = vi.fn();
+    const el = (setPlays: boolean) => (
+      <ClipCrowdSection projectId="p1" clip={CLIP} cameras={CAMS} hook={{ crowd, setCrowd } as unknown as ClipsHook} roomCameraId="c2" off={false} player={player} setPlays={setPlays} onHear={onHear} />
+    );
+    const r = render(el(false));
+    fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
+    expect(onHear).toHaveBeenCalled(); // the clip stops
+    return { ...r, el };
+  };
+  it("Space stops Hear and never reaches the clip's transport", () => {
+    playing();
+    const transport = vi.fn();
+    window.addEventListener("keydown", transport);
+    fireEvent.keyDown(document.body, { key: " ", code: "Space" });
+    window.removeEventListener("keydown", transport);
+    expect(transport).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Hear the crowd" })).toBeInTheDocument();
+  });
+  it("the clip starting to play, or another level, stops Hear", () => {
+    const { rerender, el } = playing();
+    rerender(el(true));
+    expect(screen.getByRole("button", { name: "Hear the crowd" })).toBeInTheDocument();
+    rerender(el(false));
+    fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    crowd = { ...crowd, level: "low" };
+    rerender(el(false));
+    expect(screen.getByRole("button", { name: "Hear the crowd" })).toBeInTheDocument();
   });
 });
 
@@ -74,14 +108,14 @@ describe("Clip panel: the clips' sound", () => {
     expect(screen.queryByRole("switch", { name: "Ride the music" })).toBeNull();
   });
 
-  it("Loudness: Off / YouTube −14 / Custom, the custom value as presets", () => {
+  it("Loudness: Off / YouTube / Custom, the custom value as presets", () => {
     crowd = { camera_id: null, level: "off", custom_db: -15, loudness: "custom", loudness_custom_lufs: -14 };
     mount();
     const loud = screen.getByRole("radiogroup", { name: "Loudness" });
     expect(within(loud).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(loud).getByRole("radio", { name: "YouTube −14" }));
+    fireEvent.click(within(loud).getByRole("radio", { name: "YouTube" }));
     expect(setCrowd).toHaveBeenCalledWith({ loudness: "youtube" });
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Loudness, LUFS" })).getByRole("radio", { name: "−12" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Loudness level" })).getByRole("radio", { name: "−12" }));
     expect(setCrowd).toHaveBeenCalledWith({ loudness_custom_lufs: -12 });
   });
 });

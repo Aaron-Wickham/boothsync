@@ -6,7 +6,7 @@ import { FX } from "../lib/fxFixture";
 import { ready } from "../test/analysisFixtures";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
-const clipCalls = { getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn() };
+const clipCalls = { getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn(), applyMotionPreset: vi.fn() };
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -135,41 +135,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Export this clip", () => {
-  it("is the one accent; it exports the clip alone, says what it saved, and the row then says Exported", async () => {
+describe("Export to Premiere", () => {
+  it("is a plain button beside Save clip; it exports the clip alone, says what it saved, and its card then says so", async () => {
     a.exportClips.mockResolvedValue(answer());
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export this clip" });
-    expect(go).toHaveClass("primary");
-    expect(p.queryByRole("button", { name: /^Export all/ })).toBeNull(); // on the list, not on an open clip
-    expect(screen.getAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(1);
+    const go = await p.findByRole("button", { name: "Export to Premiere" });
+    expect(go).not.toHaveClass("primary");
+    expect(screen.getAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["Save clip"]);
     a.getClips.mockResolvedValue({ clips: [exported()] });
     fireEvent.click(go);
     await waitFor(() => expect(a.exportClips).toHaveBeenCalledWith("p1", ["c"]));
     const res = within(await p.findByRole("status", { name: "Export result" }));
     expect(res.getByText("SET 012 · Song 1 · Drop 1 2026-11-18 2140.xml")).toBeInTheDocument();
-    // one line: how to open it in Premiere is the strip's (and this line's tooltip)
-    expect(res.queryByText(/In Premiere/)).toBeNull();
     fireEvent.click(res.getByRole("button", { name: /show in Finder/ }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
-    // the strip after export
-    const strip = within(screen.getByRole("region", { name: "Next step" }));
-    expect(await strip.findByText("Exported · in Premiere, File › Import")).toBeInTheDocument();
-    a.revealExport.mockClear();
-    fireEvent.click(strip.getByRole("button", { name: "Show in Finder" }));
-    expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
-    // back on the list, its row says Exported
-    fireEvent.click(p.getByRole("link", { name: "‹ All clips" }));
+    fireEvent.click(screen.getByRole("link", { name: "Back to clips" }));
     const l = await listPanel();
-    expect(await within(await l.findByRole("listitem", { name: "Song 1 · Drop 1" })).findByTitle("Exported")).toHaveClass("clip-dot", "ok");
+    expect(await within(await l.findByRole("listitem", { name: "Song 1 · Drop 1" })).findByText("In a Premiere file")).toBeInTheDocument();
   });
 
   it("is off with the reason shown when the clip is too long", async () => {
     a.getClips.mockResolvedValue({ clips: [clip({ end: 470, seconds: 64, in_range: false, bars: 32 })] });
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export this clip" });
+    const go = await p.findByRole("button", { name: "Export to Premiere" });
     expect(go).toBeDisabled();
     expect(p.getByText("Too long for a Reel: 1:04")).toBeInTheDocument();
     expect(go).toHaveAccessibleDescription("Too long for a Reel: 1:04");
@@ -179,7 +169,7 @@ describe("Export this clip", () => {
     a.getClips.mockResolvedValue({ clips: [clip({ end: 417, seconds: 11, in_range: false, bars: 5 })] });
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export this clip" });
+    const go = await p.findByRole("button", { name: "Export to Premiere" });
     expect(go).toBeDisabled();
     expect(go).toHaveAccessibleDescription("Too short: 0:11");
   });
@@ -189,16 +179,16 @@ describe("Export this clip", () => {
     c.getEdit.mockResolvedValue(clipView({ status: "stale" }));
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export this clip" });
+    const go = await p.findByRole("button", { name: "Export to Premiere" });
     await waitFor(() => expect(go).toBeDisabled());
-    expect(go).toHaveAccessibleDescription("Re-cut it first: something in it changed.");
+    expect(go).toHaveAccessibleDescription("Re-cut it first: the song map or sync changed.");
   });
 
   it("is off while the clip's cuts are loading, and says so", async () => {
     c.getEdit.mockReturnValue(new Promise(() => {}));
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export this clip" });
+    const go = await p.findByRole("button", { name: "Export to Premiere" });
     expect(go).toBeDisabled();
     expect(p.getByText("Loading this clip's cuts…")).toBeInTheDocument();
     expect(go).toHaveAccessibleDescription("Loading this clip's cuts…");
@@ -208,7 +198,7 @@ describe("Export this clip", () => {
     a.exportClips.mockRejectedValue(new ApiError(500, "export_failed", "xmeml writer broke"));
     renderAt();
     const p = await clipPanel();
-    fireEvent.click(await p.findByRole("button", { name: "Export this clip" }));
+    fireEvent.click(await p.findByRole("button", { name: "Export to Premiere" }));
     const alert = within(await p.findByRole("alert"));
     expect(alert.getByText("Couldn't export. Try again.")).toBeInTheDocument();
     expect(alert.getByText("Details")).toBeInTheDocument();
@@ -216,11 +206,14 @@ describe("Export this clip", () => {
   });
 });
 
-/** with clips, Add a clip for every drop is in the list panel's ⋯ */
-async function addEvery(l: ReturnType<typeof within>) {
-  // the panel's one rare action: a plain button, not a menu of one
-  fireEvent.click(await l.findByRole("button", { name: "Add a clip for every drop" }));
+/** with clips, the rarer things are in the page's More menu */
+async function more(l: ReturnType<typeof within>, name: string) {
+  await l.findAllByRole("listitem");
+  fireEvent.click(l.getByRole("button", { name: "More for your clips" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
 }
+const addEvery = (l: ReturnType<typeof within>) => more(l, "Add a clip for every drop");
+const exportAll = (l: ReturnType<typeof within>) => more(l, "Export all to Premiere");
 
 describe("Export all from the list", () => {
   it("exports every clip and lists the ones it left out, in plain words", async () => {
@@ -236,13 +229,13 @@ describe("Export all from the list", () => {
     );
     renderAt("/p/p1/clips");
     const p = await listPanel();
-    fireEvent.click(await p.findByRole("button", { name: "Export all 1" }));
+    await exportAll(p);
     await waitFor(() => expect(a.exportClips).toHaveBeenCalledWith("p1", "all"));
     const res = within(await p.findByRole("status", { name: "Export result" }));
     expect(res.getByText("SET 012 clips 2026-11-18 2141.xml")).toBeInTheDocument();
-    // the list already names what's left out and why: the result doesn't say it twice
-    expect(p.getByText("“Song 1 · 0:12–1:36” is left out: it's longer than 60 s.")).toBeInTheDocument();
-    expect(res.queryByText(/Song 1 · 0:12–1:36/)).toBeNull();
+    // the cards already say why those two didn't go
+    expect(p.getByText("Too long for a Reel: 1:24")).toBeInTheDocument();
+    expect(p.getByText("Too short: 0:11")).toBeInTheDocument();
   });
 });
 
@@ -250,7 +243,7 @@ describe("Fade out at the end", () => {
   it("is a row of presets, each one undo step", async () => {
     renderAt();
     const p = await clipPanel();
-    const g = within(await p.findByRole("group", { name: "Fade out at the end" }));
+    const g = within(await p.findByRole("region", { name: "Fade out" }));
     expect(g.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "1 s", "2 s", "3 s", "4 s"]);
     expect(g.getByRole("radio", { name: "2 s" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(g.getByRole("radio", { name: "3 s" }));
@@ -266,12 +259,12 @@ describe("Fade out at the end", () => {
   it("a half-second fade in use shows as a choice of its own; Off says what it means", async () => {
     a.getClips.mockResolvedValue({ clips: [clip({ fade_out_s: 2.5 })] });
     const { unmount } = renderAt();
-    let g = within(await (await clipPanel()).findByRole("group", { name: "Fade out at the end" }));
+    let g = within(await (await clipPanel()).findByRole("region", { name: "Fade out" }));
     expect(g.getByRole("radio", { name: "2.5 s" })).toHaveAttribute("aria-checked", "true");
     unmount();
     a.getClips.mockResolvedValue({ clips: [clip({ fade_out_s: 0 })] });
     renderAt();
-    g = within(await (await clipPanel()).findByRole("group", { name: "Fade out at the end" }));
+    g = within(await (await clipPanel()).findByRole("region", { name: "Fade out" }));
     const none = g.getByRole("radio", { name: "Off" });
     expect(none).toHaveAttribute("aria-checked", "true");
     expect(none).toHaveAttribute("title", "No fade: the music runs to the end.");
@@ -287,11 +280,11 @@ describe("the list's export (carried review fixes)", () => {
     a.exportClips.mockResolvedValueOnce(answer({ path: ALL_FILE, exported: ["c", "d"] }));
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "Export all 2" }));
+    await exportAll(l);
     expect(await l.findByRole("status", { name: "Export result" })).toBeInTheDocument();
     // a second export: the old result goes as it starts
     a.exportClips.mockImplementationOnce(() => new Promise<ClipsExportResult>((r) => (finish = r)));
-    fireEvent.click(l.getByRole("button", { name: /^Export all/ }));
+    await exportAll(l);
     await waitFor(() => expect(l.queryByRole("status", { name: "Export result" })).toBeNull());
     act(() => finish(answer({ path: ALL_FILE, exported: ["c", "d"] })));
     expect(await l.findByRole("status", { name: "Export result" })).toBeInTheDocument();
@@ -307,22 +300,22 @@ describe("the list's export (carried review fixes)", () => {
     renderAt("/p/p1/clips");
     const l = await listPanel();
     a.getClips.mockResolvedValue({ clips: two.map((x) => ({ ...x, export_state: "current" as const, has_edit: true, last_export: { path: ALL_FILE, at: "t", fingerprint: "f" } })) });
-    fireEvent.click(await l.findByRole("button", { name: "Export all 2" }));
+    await exportAll(l);
     expect(await l.findByRole("status", { name: "Export result" })).toBeInTheDocument();
-    await waitFor(() => expect(within(screen.getByRole("listitem", { name: "Song 2 · Drop 1" })).getByTitle("Exported")).toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole("listitem", { name: "Song 2 · Drop 1" })).getByText("In a Premiere file")).toBeInTheDocument());
     expect(l.getByRole("status", { name: "Export result" })).toBeInTheDocument();
   });
 
-  it("with the engine lost, Add and Export all are off with the reason shown", async () => {
+  it("with the engine lost, adding and saving are off with the reason shown", async () => {
     a.getClips.mockResolvedValue({ clips: two });
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    const go = await l.findByRole("button", { name: "Export all 2" });
+    const go = await l.findByRole("button", { name: "Save all clips" });
     loseEngine();
     await waitFor(() => expect(go).toBeDisabled());
-    expect(go).toHaveAccessibleDescription("Reconnecting to the engine…");
-    expect(l.getByRole("button", { name: "Add a clip for every drop" })).toBeDisabled();
-    expect(l.getByText("Reconnecting to the engine…")).toBeVisible();
+    expect(l.getByRole("button", { name: "Add a clip" })).toBeDisabled();
+    expect(l.getByRole("button", { name: "More for your clips" })).toBeDisabled();
+    expect(l.getByText("Reconnecting…")).toBeVisible();
   });
 
   it("says Every drop already has a clip only when the engine says it added none", async () => {
@@ -332,17 +325,6 @@ describe("the list's export (carried review fixes)", () => {
     const l = await listPanel();
     await addEvery(l);
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Every drop already has a clip."));
-  });
-
-  it("with no drops in the set, says to find drops first and links to Drops", async () => {
-    a.getClips.mockResolvedValue({ clips: [] });
-    a.patchClips.mockResolvedValueOnce({ clips: [], added: [], existing: null });
-    renderAt("/p/p1/clips");
-    const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "Add a clip for every drop" }));
-    expect(await l.findByText("No drops yet. Find drops first.", { exact: false })).toBeVisible();
-    expect(l.getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
-    expect(screen.getByTestId("tl-live")).not.toHaveTextContent("Every drop already has a clip.");
   });
 
   it("a no_analysis refusal says why, with no Try again", async () => {
@@ -369,10 +351,10 @@ describe("the list's export (carried review fixes)", () => {
 });
 
 describe("the Clips tour", () => {
-  it("opens once with a clip open: the clips, the length and framing", async () => {
+  it("opens once with a clip open: the clip, the length and framing", async () => {
     localStorage.removeItem("boothsync:tour:clips");
     renderAt();
-    expect(await screen.findByRole("dialog", { name: "Your clips" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "One clip, on its own" })).toBeInTheDocument();
     for (const n of ["Length", "Framing"]) {
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Next" }));
       expect(await screen.findByRole("dialog", { name: n })).toBeInTheDocument();
@@ -381,7 +363,7 @@ describe("the Clips tour", () => {
     expect(localStorage.getItem("boothsync:tour:clips")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Help" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Show the Clips tour" }));
-    expect(await screen.findByRole("dialog", { name: "Your clips" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "One clip, on its own" })).toBeInTheDocument();
   });
 
   it("does not open on the list: its marks are on an open clip", async () => {
@@ -389,7 +371,7 @@ describe("the Clips tour", () => {
     renderAt("/p/p1/clips");
     await listPanel();
     await screen.findByRole("listitem", { name: "Song 1 · Drop 1" });
-    expect(screen.queryByRole("dialog", { name: "Your clips" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "One clip, on its own" })).toBeNull();
   });
 
   it("is not in Help on the list (its cards would point at nothing)", async () => {
@@ -407,7 +389,7 @@ describe("the Clips tour", () => {
     await clipPanel();
     key("Slash", { key: "?", shiftKey: true });
     const sheet = within(await screen.findByRole("dialog", { name: "Keyboard shortcuts" }));
-    const group = within(sheet.getByRole("heading", { name: "Clips" }).closest("section")!);
+    const group = within(sheet.getByRole("heading", { name: "This clip" }).closest("section")!);
     for (const k of ["[ ]", "F", "Esc"]) expect(group.getByText(k)).toBeInTheDocument();
   });
 });
@@ -415,41 +397,41 @@ describe("the Clips tour", () => {
 describe("Clips: MP4 renders and written files", () => {
   const job = (over: Partial<import("../api/types").Job>): import("../api/types").Job => ({ id: "j1", kind: "render", project_id: "p1", target: "c", status: "queued", progress: 0, message: "", error: null, ...over });
 
-  it("Render MP4 on an open clip starts a render job; its progress shows with Cancel, then the file", async () => {
+  it("Save clip starts a render job; its progress shows with Cancel, then the file", async () => {
     vi.mocked(startRender).mockResolvedValue(job({}));
     vi.mocked(renderResult).mockResolvedValue({ path: "/x/exports/SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4", seconds: 42, encoder: "h264", frames: 1260, notes: [] });
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Render MP4" });
-    expect(go).not.toHaveClass("primary");
+    const go = await p.findByRole("button", { name: "Save clip" });
+    expect(go).toHaveClass("primary");
     fireEvent.click(go);
     expect(startRender).toHaveBeenCalledWith("p1", { clip_id: "c" });
     act(() => emit({ type: "job", job: job({ status: "running", progress: 0.5 }) }));
-    expect(await p.findByRole("progressbar", { name: "Rendering MP4" })).toHaveAttribute("aria-valuenow", "50");
+    expect(await p.findByRole("progressbar", { name: "Saving MP4" })).toHaveAttribute("aria-valuenow", "50");
     expect(p.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     act(() => emit({ type: "job", job: job({ status: "done", progress: 1 }) }));
     expect(await p.findByText("SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4")).toBeInTheDocument();
-    fireEvent.click(within(p.getByRole("group", { name: "Render" })).getByRole("button", { name: "Show in Finder" }));
+    fireEvent.click(within(p.getByRole("group", { name: "MP4" })).getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", "/x/exports/SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4");
-    fireEvent.click(within(p.getByRole("group", { name: "Render" })).getByRole("button", { name: "Play" }));
-    expect(p.getByLabelText("Rendered SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4").getAttribute("src"))
+    fireEvent.click(within(p.getByRole("group", { name: "MP4" })).getByRole("button", { name: "Play" }));
+    expect(p.getByLabelText("Saved SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4").getAttribute("src"))
       .toBe(`/api/projects/p1/export/renders/${encodeURIComponent("SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4")}`);
   });
 
-  it("Render all starts one render per clip that can go, and follows them in one bar", async () => {
+  it("Save starts one render per clip that can go, and follows them in one bar", async () => {
     a.getClips.mockResolvedValue({ clips: [clip(), clip({ id: "d", name: "Song 2 · Drop 1", start: 600, end: 640 }), tooLong] });
     vi.mocked(renderResult).mockResolvedValue({ path: "/x/exports/c.mp4", seconds: 40, encoder: "h264", frames: 1200, notes: [] });
     vi.mocked(startRender).mockImplementation(async (_p, what) => job({ id: `j-${"clip_id" in what ? what.clip_id : "set"}`, target: "clip_id" in what ? what.clip_id : "full_set" }));
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "Render all 2" }));
+    fireEvent.click(await l.findByRole("button", { name: "Save 2 clips" }));
     await waitFor(() => expect(vi.mocked(startRender).mock.calls.map(([, w]) => w)).toEqual([{ clip_id: "c" }, { clip_id: "d" }]));
     act(() => emit({ type: "job", job: job({ id: "j-c", status: "done", progress: 1 }) }));
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "running", progress: 0.5 }) }));
-    expect(await l.findByRole("progressbar", { name: "Rendering MP4s" })).toHaveAttribute("aria-valuenow", "75");
-    expect(l.getByText("Rendering 2 of 2")).toBeInTheDocument();
+    expect(await l.findByRole("progressbar", { name: "Saving MP4s" })).toHaveAttribute("aria-valuenow", "75");
+    expect(l.getByText("Saving 2 of 2")).toBeInTheDocument();
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "done", progress: 1 }) }));
-    expect(await l.findByText("✓ 2 MP4s rendered")).toBeInTheDocument();
+    expect(await l.findByText("2 MP4s saved")).toBeInTheDocument();
   });
 
   it("a clip export lists its poster frames and keeps the crowd folder line only with the crowd on", async () => {
@@ -457,7 +439,7 @@ describe("Clips: MP4 renders and written files", () => {
     a.getClips.mockResolvedValue({ clips: [clip()], crowd: { camera_id: null, level: "low", custom_db: -15 } });
     renderAt();
     const p = await clipPanel();
-    fireEvent.click(await p.findByRole("button", { name: "Export this clip" }));
+    fireEvent.click(await p.findByRole("button", { name: "Export to Premiere" }));
     const fold = await p.findByRole("button", { name: /Also saved/ });
     expect(fold).toHaveTextContent("1 poster");
     expect(p.getByText("Keep the crowd folder with this file.")).toBeInTheDocument();

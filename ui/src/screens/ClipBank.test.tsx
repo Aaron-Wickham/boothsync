@@ -107,7 +107,8 @@ const press = async (x: number, opts: { shift?: boolean } = {}) => {
   fireEvent.pointerUp(window, { clientX: x, pointerId: 1 });
 };
 const side = () => within(screen.getByRole("region", { name: "Song map details" }));
-const stepLink = (name: string) => screen.getByRole("link", { name });
+/** a step in the app bar, done or not */
+const stepLink = (name: string) => screen.getByRole("link", { name: new RegExp(`^${name}(, done)?$`) });
 const playhead = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
 const selectDrop1 = async () => {
   await editLane();
@@ -120,7 +121,7 @@ const selectBuild = async () => {
   await screen.findByRole("region", { name: "Song map details" });
   return side();
 };
-/** The Clips step (the step bar's Clips): its panel beside the video holds the clip list. */
+/** The Clips step (the step bar's Clips): the page of clip cards. */
 const openClips = async () => {
   await editLane();
   fireEvent.click(stepLink("Clips"));
@@ -147,8 +148,7 @@ describe("Add as clip", () => {
     expect(playhead()).toBe(before);
     // the list shows the row, with its length
     const tab = await openClips();
-    expect(tab.getByRole("button", { name: /^Open Song 1 · Drop 1, Song 1, 24 bars, 0:06:34 to 0:07:22, Not exported yet$/ })).toBeInTheDocument();
-    expect(tab.getByRole("listitem")).toHaveAttribute("aria-current", "true"); // the new row is the current one
+    expect(tab.getByRole("button", { name: /^Open Song 1 · Drop 1, Song 1, 24 bars, 6:34 to 7:22, Ready$/ })).toBeInTheDocument();
   });
 
   it("a drop that already has a clip says so: the button is not offered, and C announces it", async () => {
@@ -186,12 +186,12 @@ describe("Add as clip", () => {
   });
 
   it("a part adds a fixed-name span clip", async () => {
-    a.patchClips.mockResolvedValue(result([clip("c2", { start: 300, end: 410, name: "Song 1 · Build ↗", auto_name: false, source: "span", drop_t: null, drop_n: null, bars: 56 })], "c2"));
+    a.patchClips.mockResolvedValue(result([clip("c2", { start: 300, end: 410, name: "Song 1 · Build", auto_name: false, source: "span", drop_t: null, drop_n: null, bars: 56 })], "c2"));
     renderScreen();
     const s = await selectBuild();
     fireEvent.click(s.getByRole("button", { name: "Add as clip" }));
-    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_span", start: 300, end: 410, name: "Song 1 · Build ↗" }]));
-    expect(await s.findByText("In clips as Song 1 · Build ↗.")).toBeInTheDocument();
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_span", start: 300, end: 410, name: "Song 1 · Build" }]));
+    expect(await s.findByText("In clips as Song 1 · Build.")).toBeInTheDocument();
   });
 
   it("a range of shots adds a span clip with the engine's time-range name; a single shot has none", async () => {
@@ -222,7 +222,7 @@ describe("Add as clip", () => {
     renderScreen();
     await editLane();
     key("KeyC");
-    expect(live()).toHaveTextContent("Select a drop, part or range to add a clip.");
+    expect(live()).toHaveTextContent("Select a drop, section or range to add a clip.");
     expect(a.patchClips).not.toHaveBeenCalled();
   });
 
@@ -239,7 +239,7 @@ describe("Add as clip", () => {
     renderScreen();
     await press(75);
     await press(250, { shift: true });
-    await within(await screen.findByRole("region", { name: "Edit controls" })).findByRole("heading", { name: /^Applies to/ });
+    await within(await screen.findByRole("region", { name: "Edit controls" })).findByText(/^Applies to/);
     key("KeyC");
     key("KeyC");
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(1));
@@ -259,13 +259,14 @@ describe("Add as clip", () => {
     });
     vi.useRealTimers();
     await waitFor(() => expect(s.getByRole("button", { name: "Add as clip" })).toBeDisabled());
-    expect(s.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0);
+    expect(s.getAllByText("Reconnecting…").length).toBeGreaterThan(0);
   });
 });
 
 describe("Clips step", () => {
   it("is empty with the spec's copy, and says it needs no edit", async () => {
     a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
+    localStorage.setItem("boothsync:clips-auto:p1", "true"); // its first clips were made, then deleted
     renderScreen();
     const tab = await openClips();
     // Clips spec §5.1: clips are vertical Reels now, not kept for later; the way in is Add a clip for every drop
@@ -274,11 +275,11 @@ describe("Clips step", () => {
     expect(stepLink("Clips")).toHaveAttribute("aria-current", "page");
   });
 
-  it("loading shows two skeleton rows; a failed load says so with Retry", async () => {
+  it("a failed load says so with Try again", async () => {
     a.getClips.mockRejectedValueOnce(new ApiError(0, "network", "down")).mockResolvedValueOnce({ clips: [clip("c1")] });
     renderScreen();
     const tab = await openClips();
-    expect(await tab.findByText("Couldn't load clips.")).toBeInTheDocument();
+    expect(await tab.findByText("Couldn't load your clips.")).toBeInTheDocument();
     fireEvent.click(tab.getByRole("button", { name: "Try again" }));
     expect(await tab.findByRole("button", { name: /^Open Song 1 · Drop 1/ })).toBeInTheDocument();
   });
@@ -304,23 +305,19 @@ describe("Clips step", () => {
     expect(screen.queryByRole("tab", { name: /^Clips/ })).toBeNull();
   });
 
-  it("lists clips by start with length and state (song and times in the name); a clip whose drop is gone says so", async () => {
+  it("shows clips by start with length and state (song and times in the name)", async () => {
     a.getClips.mockResolvedValue({
       clips: [clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null, song_label: "Song 2", bars: 24 }), clip("c1", { drop_missing: true })],
     });
     renderScreen();
     const tab = await openClips();
     const rows = await tab.findAllByRole("listitem");
-    // Clips spec §5.1: each row reads its name, "0:48 · 24 bars" and its state; the song and times stay in its accessible name
-    // each tile reads its name and "0:48 · 24 bars"; the state is its dot (title) and ends its button's name.
+    // each tile reads its name and its length; the song, bars, times and state are in its accessible name.
     // "Drop 1" has its own line under the song (a long song title clamps; the drop never does)
-    expect(rows.map((r) => within(r).getByRole("button", { name: /^Open / }).textContent)).toEqual(["Song 1Drop 10:48 · 24 bars", "Late0:48 · 24 bars"]);
+    expect(rows.map((r) => within(r).getByRole("button", { name: /^Open / }).textContent)).toEqual(["0:48Song 1Drop 1", "0:48LateSong 2"]);
     expect(within(rows[0]).getByText("Drop 1")).toHaveClass("clip-part");
     expect(within(rows[0]).getByText("Song 1")).toHaveAttribute("title", "Song 1 · Drop 1");
-    expect(within(rows[1]).getByRole("button", { name: "Open Late, Song 2, 24 bars, 0:18:20 to 0:19:08, Not exported yet" })).toBeInTheDocument();
-    expect(within(rows[1]).getByTitle("Not exported yet")).toHaveClass("clip-dot");
-    expect(within(rows[0]).getByText("Its drop is gone from the song map.")).toBeInTheDocument();
-    expect(within(rows[1]).queryByText(/drop is gone/)).toBeNull();
+    expect(within(rows[1]).getByRole("button", { name: "Open Late, Song 2, 24 bars, 18:20 to 19:08, Ready" })).toBeInTheDocument();
   });
 
   it("rename is inline: ↵ saves, Esc cancels", async () => {
@@ -329,7 +326,7 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     fireEvent.click(await tab.findByRole("button", { name: "Actions for Song 1 · Drop 1" }));
-    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     let input = tab.getByRole("textbox", { name: "Clip name" });
     expect(input).toHaveValue("Song 1 · Drop 1");
     expect(tab.getByText("Song 1 · Drop 1 if left empty.")).toBeInTheDocument();
@@ -352,7 +349,7 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     fireEvent.click(await tab.findByRole("button", { name: "Actions for Warehouse opener" }));
-    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     expect(tab.getByText("Drop at 6:50 if left empty.")).toBeInTheDocument();
   });
 
@@ -370,7 +367,7 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     fireEvent.click(await tab.findByRole("button", { name: "Actions for Warehouse opener" }));
-    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const input = tab.getByRole("textbox", { name: "Clip name" });
     fireEvent.change(input, { target: { value: "   " } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -384,7 +381,7 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     fireEvent.click(await tab.findByRole("button", { name: "Actions for Song 1 · Drop 1" }));
-    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const input = tab.getByRole("textbox", { name: "Clip name" });
     fireEvent.change(input, { target: { value: "x".repeat(81) } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -401,7 +398,7 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     fireEvent.click(await tab.findByRole("button", { name: "Actions for Song 1 · Drop 1" }));
-    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const input = tab.getByRole("textbox", { name: "Clip name" });
     fireEvent.change(input, { target: { value: "Short" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -420,8 +417,10 @@ describe("Clips step", () => {
     const row = await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
     row.focus();
     fireEvent.keyDown(row, { key: "Delete", code: "Delete" });
+    expect(a.patchClips).not.toHaveBeenCalled(); // always asked first
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete this clip?" })).getByRole("button", { name: "Delete clip" }));
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "remove", id: "c1" }]));
-    await waitFor(() => expect(live()).toHaveTextContent("Deleted clip Song 1 · Drop 1. ⌘Z brings it back."));
+    await waitFor(() => expect(live()).toHaveTextContent("Deleted “Song 1 · Drop 1”. ⌘Z brings it back."));
     expect(tab.queryByRole("button", { name: /^Open Song 1 · Drop 1, / })).toBeNull();
     await waitFor(() => expect(tab.getByRole("button", { name: /^Open Late, / })).toHaveFocus());
     undoKey();
@@ -442,74 +441,74 @@ describe("Clips step", () => {
     const row = await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
     row.focus();
     fireEvent.keyDown(row, { key: "Delete", code: "Delete" });
+    expect(a.patchClips).not.toHaveBeenCalled(); // always asked first
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete this clip?" })).getByRole("button", { name: "Delete clip" }));
     const region = document.querySelector(".toast-region") as HTMLElement;
-    expect(await within(region).findByText("Clip “Song 1 · Drop 1” deleted")).toBeInTheDocument();
+    expect(await within(region).findByText("Deleted “Song 1 · Drop 1”")).toBeInTheDocument();
     fireEvent.click(within(region).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(2));
     expect((a.patchClips.mock.calls[1][1][0] as { op: string }).op).toBe("restore");
     expect(await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / })).toBeInTheDocument();
-    expect(within(region).queryByText(/deleted/)).toBeNull();
+    expect(within(region).queryByText(/^Deleted/)).toBeNull();
   });
 
-  it("a clip is renamed from its tile's pencil, without opening it; the name field wraps", async () => {
+  it("a clip is renamed from its tile's menu, without opening it; the name field wraps", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c1")] });
     renderScreen();
     const tab = await openClips();
     await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
-    fireEvent.click(tab.getByRole("button", { name: "Rename Song 1 · Drop 1" }));
+    fireEvent.click(tab.getByRole("button", { name: "Actions for Song 1 · Drop 1" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const field = tab.getByRole("textbox", { name: "Clip name" });
     expect(field).toHaveFocus();
     expect(field.tagName).toBe("TEXTAREA");
     expect(field).toHaveClass("name-input");
   });
 
-  it("← → move through the tiles without moving the playhead (↑ ↓ go a row of two)", async () => {
+  it("← → ↑ ↓ move through the cards by the columns that fit, and never the playhead", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c1"), clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
     renderScreen();
     const tab = await openClips();
     const first = await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
-    first.focus();
-    const before = playhead();
-    fireEvent.keyDown(first, { key: "ArrowDown", code: "ArrowDown" }); // no tile a row below
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    fireEvent.keyDown(document.body, { key: "ArrowRight", code: "ArrowRight" }); // nothing focused: the first clip
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "ArrowDown", code: "ArrowDown" }); // both on one line: no card below
     expect(first).toHaveFocus();
     fireEvent.keyDown(first, { key: "ArrowRight", code: "ArrowRight" });
     expect(tab.getByRole("button", { name: /^Open Late, / })).toHaveFocus();
     fireEvent.keyDown(tab.getByRole("button", { name: /^Open Late, / }), { key: "ArrowLeft", code: "ArrowLeft" });
     expect(first).toHaveFocus();
-    expect(playhead()).toBe(before);
+    fireEvent.click(screen.getByRole("link", { name: /^Cuts/ }));
+    await editLane();
+    expect(playhead()).toBe(10); // where the music starts, as the project opened
   });
 
-  it("Jump to moves the playhead to the clip's start and selects its shots on the EDIT lane", async () => {
+  it("Show in full set goes to Cuts, at the clip's start, with its cuts selected", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c1", { start: 150, end: 600, name: "Opener", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
     renderScreen();
     const tab = await openClips();
-    expect(playhead()).toBe(0);
     fireEvent.click(await tab.findByRole("button", { name: "Actions for Opener" }));
-    fireEvent.click(tab.getByRole("menuitem", { name: "Jump to" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in full set" }));
+    await waitFor(() => expect(stepLink("Cuts")).toHaveAttribute("aria-current", "page"));
+    await editLane();
     await waitFor(() => expect(playhead()).toBe(150));
-    const insp = await screen.findByRole("region", { name: "Cut details" });
-    expect(within(insp).getByRole("heading", { level: 2 })).toHaveTextContent("2 cuts selected");
-    expect(tab.getByRole("listitem")).toHaveAttribute("aria-current", "true");
-    expect(within(insp).getByText("In clips as Opener.")).toBeInTheDocument();
-    expect(document.querySelectorAll(".clip-mark.current")).toHaveLength(1);
+    expect(await within(await screen.findByRole("region", { name: "Edit controls" })).findByText("In clips as Opener.")).toBeInTheDocument();
   });
 
-  it("without an edit, Jump to selects the covering parts on the song map", async () => {
+  it("without an edit, Show in full set selects the covering sections on the song map", async () => {
     a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
     a.getClips.mockResolvedValue({ clips: [clip("c1", { start: 320, end: 500 })] });
-    renderScreen();
-    const tab = await openClips();
+    render(
+      <MemoryRouter initialEntries={["/p/p1/clips"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    const tab = within(await screen.findByRole("region", { name: "Clips" }));
     fireEvent.click(await tab.findByRole("button", { name: "Actions for Song 1 · Drop 1" }));
-    fireEvent.click(tab.getByRole("menuitem", { name: "Jump to" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in full set" }));
     await waitFor(() => expect(playhead()).toBe(320));
-    expect(await screen.findByRole("heading", { level: 2, name: "2 parts selected" })).toBeInTheDocument();
-  });
-
-  it("marks sit on the ruler, one per clip, and are not targets", async () => {
-    a.getClips.mockResolvedValue({ clips: [clip("c1"), clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
-    renderScreen();
-    await waitFor(() => expect(document.querySelectorAll(".tl-ruler .clip-mark")).toHaveLength(2));
-    for (const m of document.querySelectorAll(".clip-mark")) expect(m).toHaveAttribute("aria-hidden", "true");
+    expect(await screen.findByRole("heading", { level: 2, name: "2 sections selected" })).toBeInTheDocument();
   });
 });
 
@@ -548,6 +547,6 @@ describe("one history", () => {
 describe("shortcuts", () => {
   it("lists C, ⇧C and the list keys", () => {
     const keys = TIMELINE_SHORTCUTS.map((s) => s.keys);
-    expect(keys).toEqual(expect.arrayContaining(["C", "⇧C", "↑ ↓ ↵ R ⌫"]));
+    expect(keys).toEqual(expect.arrayContaining(["C", "⇧C", "← → ↑ ↓", "↵", "R", "⌫ Delete"]));
   });
 });

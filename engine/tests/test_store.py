@@ -90,7 +90,9 @@ def test_missing_media_marked_offline(store, tmp_path):
     assert rec.files == [str(media)]
     assert loaded.master_offline is True
     assert loaded.master_audio.path == str(audio)
-    assert store.list()[0].offline is True
+    (s,) = store.list()
+    assert s.offline is True and s.offline_folder == str(tmp_path)  # the drive to connect, not the project's folder
+    assert s.sync_summary is not None  # the project itself opens
 
 
 def test_unknown_schema_version_rejected(store):

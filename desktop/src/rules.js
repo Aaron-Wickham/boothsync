@@ -2,6 +2,7 @@
 // pages a window may show, what a page may ask the Mac for, whether quitting needs asking, and where
 // the window goes back to.
 "use strict";
+const path = require("node:path");
 
 /** The origin of a URL ("http://127.0.0.1:8765"), or null when it isn't one. */
 function originOf(url) {
@@ -17,6 +18,22 @@ function originOf(url) {
 function sameOrigin(url, origin) {
   const o = originOf(url);
   return o !== null && o === originOf(origin);
+}
+
+/**
+ * A run on scratch settings: BOOTHSYNC_HOME is set, to try BoothSync beside the real app. It must not meet it: its
+ * own folder for what the app itself keeps, and its own engine on `port` (BOOTHSYNC_PORT, or null for any free one;
+ * never 8765, where the real app's engine may be). A packaged app is one only when both are set and the port isn't
+ * 8765 (a build launched from a terminal to try it): an installed app with only BOOTHSYNC_HOME set is someone's
+ * real one, with its data kept elsewhere. Null for every other run.
+ */
+function scratchRun(packaged, env) {
+  const home = env.BOOTHSYNC_HOME;
+  if (!home || !path.isAbsolute(home)) return null;
+  const n = Number(env.BOOTHSYNC_PORT);
+  const port = Number.isInteger(n) && n > 0 && n < 65536 && n !== 8765 ? n : null;
+  if (packaged && port === null) return null;
+  return { home, userData: path.join(home, "desktop"), port, ui: env.BOOTHSYNC_UI_DIST || null };
 }
 
 /**
@@ -39,7 +56,7 @@ const ACTIVE = new Set(["queued", "running"]);
 // in the screens' words (ui/src/lib/jobs.ts), as something still going on
 const KIND_DOING = {
   import: "Importing footage",
-  proxy: "Making proxies",
+  proxy: "Making previews",
   sync: "Syncing cameras",
   probe: "Reading footage",
   place: "Checking camera clocks",
@@ -53,7 +70,7 @@ const KIND_DOING = {
  * What is still running, from the engine's GET /api/jobs (every project's queued and running jobs, and
  * exports being written): [] when nothing is.
  * @param {{kind: string, status: string, project_id?: string, project_name?: string, title?: string}[]} jobs
- * @returns {string[]} one line per project: "Friday set: Music analysis, Making proxies"
+ * @returns {string[]} one line per project: "Friday set: Music analysis, Making previews"
  */
 function runningWork(jobs) {
   const byProject = new Map(); // project id -> {name, kinds}, in the order the engine listed them
@@ -62,7 +79,7 @@ function runningWork(jobs) {
     const key = j.project_id || j.project_name || "";
     if (!byProject.has(key)) byProject.set(key, { name: j.project_name, kinds: [] });
     const p = byProject.get(key);
-    // the kind's general words ("Making proxies", not one line per camera); an export by its own title
+    // the kind's general words ("Making previews", not one line per camera); an export by its own title
     const doing = KIND_DOING[j.kind] || (typeof j.title === "string" && j.title.trim()) || "Working";
     if (!p.kinds.includes(doing)) p.kinds.push(doing);
   }
@@ -150,17 +167,62 @@ function releasesUrl(url) {
     && RELEASES_PATHS.some((p) => u.pathname.toLowerCase().startsWith(p.toLowerCase()));
 }
 
-/** Finder's picker for each kind a page may ask for (app:pick): what it shows and what it lets you choose. */
+/** Finder's picker for each kind a page may ask for (app:pick): what it says and what it lets you choose. */
 const PICK = {
   files: { properties: ["openFile", "multiSelections"], title: "Add camera footage" },
-  folder: { properties: ["openDirectory"], title: "Add camera folder" },
-  audio: { properties: ["openFile"], title: "Choose master audio", filters: [{ name: "Audio", extensions: ["wav", "aif", "aiff", "flac", "mp3", "m4a"] }] },
+  folder: { properties: ["openDirectory"], title: "Choose a folder" },
+  audio: { properties: ["openFile"], title: "Choose the music", filters: [{ name: "Audio", extensions: ["wav", "aif", "aiff", "flac", "mp3", "m4a"] }] },
+  sounds: { properties: ["openFile", "multiSelections"], title: "Choose the room sound", filters: [{ name: "Audio", extensions: ["wav", "bwf", "aif", "aiff", "flac", "mp3", "m4a", "aac"] }] },
   tracks: { properties: ["openFile", "openDirectory", "multiSelections"], title: "Choose the tracks you played (or their folder)" },
   history: {
     properties: ["openFile"],
     title: "Choose your DJ history",
     filters: [{ name: "DJ history (rekordbox, Serato, Traktor, CUE)", extensions: ["xml", "txt", "csv", "nml", "cue"] }],
   },
+  colour: { properties: ["openFile"], title: "Choose the colour file", filters: [{ name: "Colour file (.cube)", extensions: ["cube"] }] },
 };
 
-module.exports = { PICK, originOf, sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };
+/**
+ * What Finder's picker is opened with: the words are its `message`, the line above the files. A picker on a
+ * window is a sheet, and a Mac sheet has no title bar, so a `title` alone is never seen.
+ */
+function pickerOptions(kind, more = {}) {
+  const { title, ...opts } = { ...PICK[kind], ...more };
+  return { ...opts, title, message: title };
+}
+
+/** The screen a page's address is on, for opening it again on a restarted engine; "/" when it isn't one. */
+function pageOf(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" ? u.pathname + u.search : "/";
+  } catch {
+    return "/";
+  }
+}
+
+/** What the Clips step shows at an address: "list" (the clips' cards), "clip" (one open), null anywhere else. */
+function clipsPage(url) {
+  const m = /^\/p\/[^/]+\/clips(\/[^/]+)?\/?$/.exec(pageOf(url).split("?")[0]);
+  return m ? (m[1] ? "clip" : "list") : null;
+}
+
+/**
+ * Where a project's exports are saved, for Show Exports in Finder: its own choice, else the default folder in
+ * Settings, else `exports` in the project's folder (as engine export_saving.folder_of).
+ * @returns {{path: string, chosen: boolean}} chosen: someone picked it, so it may be on a drive that is away
+ */
+function exportsFolder(folder, project, defaults) {
+  const picked = project?.export_settings?.folder || defaults?.export_folder;
+  return picked ? { path: picked, chosen: true } : { path: path.join(folder, "exports"), chosen: false };
+}
+
+/** `p`, or the nearest folder above it that is there: a projects folder nobody has saved in yet isn't made, and Show in Finder still shows where it will be. Null for a path that isn't absolute. */
+function nearestThere(p, exists) {
+  if (typeof p !== "string" || !path.isAbsolute(p)) return null;
+  let at = path.resolve(p);
+  while (!exists(at) && at !== path.dirname(at)) at = path.dirname(at);
+  return at;
+}
+
+module.exports = { pageOf, clipsPage, exportsFolder, nearestThere, PICK, pickerOptions, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };

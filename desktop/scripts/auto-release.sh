@@ -4,7 +4,7 @@
 #
 #   1. The shared installer. When main has moved since the last release, and the last release is at
 #      least a day old (see "One release a day" below), a clean copy of main (~/.boothsync-release/build) is
-#      tested (engine, UI and desktop suites), builds the .dmg numbered 0.1.<commits on main>, starts the
+#      tested (engine, UI and desktop suites), builds the .dmg numbered 1.0.<merges to main since 1.0> (see version_of), starts the
 #      frozen engine once to see that it answers (scripts/smoke-engine.sh, inside `npm run dist`) and only
 #      then publishes it, with latest.json, as a release of the public repo below. Every shared copy's
 #      update check reads that latest.json (package.json "updateFeed"), and so can the download page
@@ -135,7 +135,19 @@ rotate_log() {
 }
 
 state() { cat "$STATE/$1" 2>/dev/null || true; }
-version_of() { echo "0.1.$(git -C "$BUILD" rev-list --count "$1")"; }
+# Version numbers. Up to V1_BASE (the last 0.1 commit on main) a commit is 0.1.<commits on main>, as it
+# always was, so releases already out keep their numbers. After it, main is 1.0.<merges since then>: the
+# first merge is 1.0.0, the next 1.0.1 (counted along main's own line, --first-parent).
+V1_BASE="a6f33f54d68d53af4559db8ed59c357b5cbf8166"
+version_of() {
+  local sha
+  sha=$(git -C "$BUILD" rev-parse "$1" 2>/dev/null) || sha=""
+  if [[ -n "$sha" && "$sha" != "$V1_BASE" ]] && git -C "$BUILD" merge-base --is-ancestor "$V1_BASE" "$sha" 2>/dev/null; then
+    echo "1.0.$(( $(git -C "$BUILD" rev-list --count --first-parent "$V1_BASE..$sha") - 1 ))"
+  else
+    echo "0.1.$(git -C "$BUILD" rev-list --count "$1")"
+  fi
+}
 
 # The version the download page's latest.json (GitHub Pages, what people and the page see) says, or nothing.
 live_site_version() {
@@ -372,6 +384,8 @@ if ! mkdir "$STATE/lock" 2>/dev/null; then
   rm -rf "$STATE/lock" && mkdir "$STATE/lock" || exit 0
 fi
 echo $$ >"$STATE/lock/pid"
+# a Mac that sleeps mid-run fails the tests on timeouts (0.1.527 did): stay awake while this run lives
+if command -v caffeinate >/dev/null 2>&1; then caffeinate -i -s -w $$ & fi
 cleanup() {
   # the demo engine never outlives this run, however it ends
   if [[ -n "$CAPTURE_EPID" ]]; then kill "$CAPTURE_EPID" 2>/dev/null; wait "$CAPTURE_EPID" 2>/dev/null; fi
@@ -383,8 +397,7 @@ trap cleanup EXIT
 
 git -C "$BUILD" fetch -q origin main || { say "fetch failed (offline?)"; exit 0; }
 NEW=$(git -C "$BUILD" rev-parse origin/main)
-COUNT=$(git -C "$BUILD" rev-list --count "$NEW")
-VERSION="0.1.$COUNT"
+VERSION=$(version_of "$NEW")
 
 if needs_migration; then
   migrate_state "$(version_of "$(state released)")" "$(live_site_version)" "$(source_has_release "$(version_of "$(state released)")")"

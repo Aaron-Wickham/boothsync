@@ -94,6 +94,24 @@ def test_the_stacked_sequence_has_every_camera_on_its_own_track():
     write_xmeml([full, st])  # writes
 
 
+@pytest.mark.parametrize("ppm", [-150.0, 5.0, 50.0, 150.0])
+def test_the_stacked_sequence_keeps_every_camera_within_half_a_frame(ppm):
+    """An editor plays a file at its own speed: a camera's clock is followed by going on from the next frame."""
+    cam = Camera(id="c1", label="Wide", recordings=[_rec("r1", [("a1.mp4", 700.0), ("a2.mp4", 2000.0)])])
+    p = _project([cam], {"r1": _sync(-60.0, ppm)})
+    a = _songs()
+    full = full_set_sequence(p, [_shot(100.0, 400.0, cam="c1", rec="r1")], a, ExportSettings(), (0.0, 0.0))
+    full = full.model_copy(update={"duration": 40000})
+    items = stacked_sequence(p, full, a, 85.0, Fps(num=25, den=1)).video[0]
+    assert items[0].start == 0 and items[-1].end == 40000
+    assert all(x.end == y.start for x, y in zip(items, items[1:]))
+    assert len(items) <= 4 + abs(ppm) * 1e-6 * 40000
+    for i in items:
+        for f in (i.start, i.end - 1):
+            rec_t = (85.0 + f / 25 + 60.0) / (1 + ppm * 1e-6) - (700.0 if i.name == "a2.mp4" else 0.0)
+            assert abs(rec_t * 25 - (i.src_in + f - i.start)) <= (1.01 if i.name == "a1.mp4" and i.end - i.start <= 2 else 0.51)
+
+
 @pytest.mark.parametrize("bad", [-5, 10_000])
 def test_a_slice_outside_is_clamped(bad):
     m = Media(id="file-1", path="/v/a.mp4", duration=1000, audio_channels=2)

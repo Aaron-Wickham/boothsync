@@ -1,11 +1,12 @@
 import type { SyncResult, SyncStatus } from "../api/types";
+import type { DotKind } from "../ui/StatusDot";
 
 export type DisplayStatus = SyncStatus | "offline" | "running" | "failed";
 
 const LABELS: Record<DisplayStatus, string> = {
-  ok: "Synced",
-  needs_review: "Needs review",
-  manual_required: "Needs offset",
+  ok: "In time",
+  needs_review: "Needs a look",
+  manual_required: "Line up by hand",
   manual: "Set by hand",
   pending: "Not synced",
   offline: "Offline",
@@ -13,7 +14,7 @@ const LABELS: Record<DisplayStatus, string> = {
   failed: "Failed",
 };
 
-const CLASSES: Record<DisplayStatus, string> = {
+const CLASSES: Record<DisplayStatus, DotKind | "manual"> = {
   ok: "ok",
   manual: "ok",
   needs_review: "review",
@@ -25,22 +26,11 @@ const CLASSES: Record<DisplayStatus, string> = {
 };
 
 export const statusLabel = (s: DisplayStatus): string => LABELS[s];
-/** Import's wording (Phase 2): "Needs a listen" for needs_review; Timeline keeps statusLabel until it is redesigned. */
-export const importStatusLabel = (s: DisplayStatus): string => (s === "needs_review" ? "Needs a listen" : LABELS[s]);
-/** Sync screen wording (Phase 3). */
-const SYNC_LABELS: Record<DisplayStatus, string> = {
-  ok: "Synced",
-  needs_review: "Needs a listen",
-  manual_required: "Line up by hand",
-  manual: "Set by hand",
-  pending: "Not synced",
-  offline: "Offline",
-  running: "Syncing…",
-  failed: "Sync failed",
-};
-export const syncStatusLabel = (s: DisplayStatus): string => SYNC_LABELS[s];
 /** The `.badge.<class>` colour for a status. */
 export const statusClass = (s: DisplayStatus): string => CLASSES[s];
+
+/** The dot beside a sync status's words. */
+export const statusDot = (s: DisplayStatus): DotKind => (CLASSES[s] === "manual" ? "review" : CLASSES[s]);
 
 /** True when a recording's sync needs the user: review, no offset, or its sync job failed. */
 export function needsAttention(result: SyncResult | undefined, syncJobFailed = false): boolean {

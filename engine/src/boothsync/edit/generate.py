@@ -1,7 +1,7 @@
-"""The auto-cut generator: camera assignment, locks and re-roll (pure, synchronous).
+"""The auto-cut generator: camera assignment, locks and re-cut (pure, synchronous).
 
 Cuts only ever land on `cadence.candidates` (confident beats, timed drops, kick cuts), on the
-edges of fixed shots (locks, or the kept shots of a range re-roll) and at 0 (for a clip's edit,
+edges of fixed shots (locks, or the kept shots of a range re-cut) and at 0 (for a clip's edit,
 the start of its span). The generator walks the candidates in time order over the free intervals
 between fixed shots. At each one the cameras with footage for [this cut, next candidate) that
 differ from the camera on screen are scored by how far each is behind its ratio target (within
@@ -10,15 +10,27 @@ whether it would repeat the pattern of the last shots; the pick is drawn from th
 the order is not a rotation.
 
 Shot lengths come from a rhythm laid out before the cameras are picked (`_Rhythm`): each shot runs
-half, one or two times its rate (never under MIN_BEATS), every 8-bar phrase line (16 bars where
-two shots of the rate are longer) and every change of part is a cut, and no three shots of one
-length run in a row where there is a choice. The seed's own row of the beat a shot starts on draws
-its length, weighted so the shots average about the rate; with `pace_from_energy` the bars under it
-tilt the draw (busier than the part's typical bar: shorter; calmer: longer). A build cuts on
-every one of its candidates (it keeps its speed-up); a drop opens for one or two bars
-(`hero_drops`, else at its rate). The walk cuts on the planned candidates and holds through the
-others (the half-rate ones are candidates only for that). Ratios lengthen a shot (flagged `held_ratio`, up to HOLD_MAX x the rate of the beat
-it is held at) only for a camera whose target no order of cuts can reach: more than half the mix.
+half, one, one and a half or two times its rate (never under MIN_BEATS), every 8-bar phrase line
+(16 bars where two shots of the rate are longer) and every change of part is a cut, and no three
+shots of one length run in a row where there is a choice. The seed's own row of the beat a shot
+starts on draws its length: a shot that ends on a bar's start (more so on a four-bar line) is
+likelier than one that leaves the bar, and the further a section's shots have run from their rate,
+the harder the draw pulls back, so they average the rate. With `pace_from_energy` the bars under it
+tilt the draw (busier than the part's typical bar: shorter; calmer: longer). A rate of MIN_BEATS the
+user set has nothing shorter to mix in: it cuts evenly. A build cuts on every one of its candidates
+(it keeps its speed-up, the last bar the fastest); a drop opens on a longer shot (`hero_drops`: two
+bars, three where its rate is two; else its rate), then cuts at its rate or faster. The walk cuts on
+the planned candidates and holds through the others (the half-rate ones are candidates only for that).
+Ratios lengthen a shot (flagged `held_ratio`, up to HOLD_MAX x the rate of the beat it is held at)
+only for a camera whose target no order of cuts can reach: more than half the mix.
+
+No ping-pong: with a third camera to go to, two cameras swap at most once (A B A, then the third),
+and even that is made unlikely; now and then it happens, since never would make three cameras a fixed
+rotation. The third camera must be one the edit wants there: with picture, not at 0 %, not ruled out
+by the role rules, and not one the mix keeps rare (PING_SHARE) that has had its share. A drop's
+opener is picked for the drop, not for this, and the pattern starts over there; the camera the plan
+favours in drops is kept off the last shot before one, so it can open it.
+
 A span through beat-unsure time with no cut point, longer than one nominal shot, stays with the
 camera on screen when it is still furthest behind once the span is counted (a cut would only
 hand the span over). Where no camera has footage the span becomes one shot flagged
@@ -26,14 +38,15 @@ hand the span over). Where no camera has footage the span becomes one shot flagg
 
 The seed's randomness is a table with one row per grid beat, and the ratio accounting starts
 again at every song: a decision reads only its own beat's row and its own song's shots, so a
-hand-picked shot or a re-rolled range changes the cuts around it and leaves the other songs alone.
+hand-picked shot or a re-cut range changes the cuts around it and leaves the other songs alone.
 
 Cut features, from the edit settings:
 - hero drops: a drop's first shot prefers the camera with the DJ in frame (the people check) or a
   DJ / decks camera when the shot plan has no favourite of its own, and is never the camera that
   opened the song's last drop (when another can).
 - role rules: a crowd camera only while its crowd moves (footage check), a crowd shot no longer
-  than its rate (and CROWD_MAX beats), and a wide shot again after WIDE_AFTER shots without one.
+  than its rate (two bars where that is less, and never over CROWD_MAX beats), and a wide shot again
+  after WIDE_AFTER shots without one.
 - strobe: the last bar before a drop flips between two cameras on every (sure) beat.
 
 Opening (the set's start, in the full set or a clip from 0): the first shot is the steadiest wide camera (a camera with role wide when
@@ -81,8 +94,11 @@ HOLD_MAX = 3  # a ratio hold keeps a shot at most this many times the rate where
 DEFICIT_GAIN = 4.0
 ALIVE_FLOOR = 0.25
 PICK_SHARP = 6.0  # how firmly the pick follows the scores (0 = any camera, large = always the best)
-REPEAT_PENALTY = 0.6  # the camera on screen two shots ago, when >= 3 cameras can cover
-PATTERN_PENALTY = 0.3  # a pick that would repeat the last two or three shots in the same order
+RETURN_PENALTY = 0.3  # odds of the camera on screen two shots ago, when a third camera is there for the cut
+PING_PONG = -1e4  # log-odds for a second swap in a row (A B A B): only when no third camera is there
+PING_SHARE = 0.125  # a third camera with less of the mix than this breaks a swap only while it is behind its target
+SAVE_PENALTY = 0.03  # odds of the plan's drop camera on the last shot before a drop
+PATTERN_PENALTY = 0.03  # a pick that would repeat the last three shots in the same order
 NEEDS_HOLD = 0.5  # a target above this share of the mix is out of reach of the pick alone: its shots run longer
 DROP_OPEN = 8  # a shot starting within this many beats after a drop cut is never held: the drop opens at its rate
 PRIOR_BEATS = 16  # the accounting starts each song and stretch as if this much were already on target
@@ -90,8 +106,13 @@ PARTIAL_NEAR = 0.10  # a partial-picture pick prefers a camera off screen within
 ROLE_ORDER = {"dj_face": 0, "crowd": 1, "booth": 2, "behind_dj": 3, "decks": 4, "wide": 5, "other": 6}
 UNREACHABLE_TWO = 0.72  # with two cameras and the HOLD_MAX cap, targets above this may not be met
 UNREACHABLE_SHORT = 0.05  # ... and the note shows when the share falls this far short
-# the rhythm: odds of a shot of half, one and two times the rate, before the bars' energy tilts them
-LEN_WEIGHTS = (0.34, 0.42, 0.24)
+# the rhythm: odds of a shot of half, one, one and a half and two times the rate, before anything tilts them
+LEN_WEIGHTS = (0.32, 0.34, 0.17, 0.17)
+AVERAGE_GAIN = 1.0  # how hard the draw pulls a section's shots back to their rate, per rate they are off
+AVERAGE_MAX = 3.0  # ... counted up to this many rates
+OFF_BAR = 0.35  # odds of a shot that ends inside a bar
+FOUR_BARS = 1.5  # ... and of one that ends on a four-bar line
+OPENER_BEATS = 8  # a drop's first shot runs at least two bars, and longer than the drop's rate
 PHRASE_BEATS = 32  # an 8-bar phrase: every line is a cut (16 bars where two shots of the rate run longer)
 PACE_GAIN = 2.0  # how hard the bars' energy (against the part's typical bar) tilts the lengths
 PACE_RANGE = (0.6, 1.6)
@@ -101,6 +122,7 @@ HERO_GAIN = 2.0  # log-odds a hero camera gets as a drop's opener (after PICK_SH
 CROWD_MOVE = 0.35  # a crowd camera whose movement (0-1, its own footage) is under this is not cut to
 CROWD_STILL = -1e6  # log-odds for it: only when nothing else can be on screen
 CROWD_MAX = 16  # beats: a crowd shot is no longer, nor longer than its rate (never a long shot)
+CROWD_MIN = 8  # ... two bars are short enough whatever the rate
 CROWD_LONG = -1e6  # log-odds for the crowd on a shot the rhythm made longer: only when nothing else can
 WIDE_AFTER = 5  # shots without a wide one before a wide camera is all but sure to come back
 WIDE_GAIN = 3.0
@@ -358,37 +380,55 @@ class _Rhythm:
         lens: list[int] = []
         cur: Candidate | None = None
         target = 0
+        over = 0.0  # how far this section's shots have run past their rate so far, in rates
+        opened = False  # the shot on screen opened a drop
         for c in g.cands:
             kind = kind_of.get(c.part_id)
-            if cur is None or c.forced:
-                if cur is not None:
-                    lens.append(c.beat - cur.beat)
-                self.planned.add((c.t, c.beat))
-                cur, target = c, self.length(c, lens, opener=c.kind == "drop" and c.forced)
-                continue
-            n = c.beat - cur.beat
-            if n < MIN_BEATS:
-                continue
-            new_part = c.part_id != cur.part_id
-            line = not c.half and c.step % self.phrase(c.rate) == 0
-            build = kind == "build" and not c.half
-            if build or new_part or line or n >= target:
-                self.planned.add((c.t, c.beat))
+            n = c.beat - cur.beat if cur is not None else 0
+            if cur is not None and not c.forced:
+                if n < MIN_BEATS:
+                    continue
+                line = not c.half and c.step % self.phrase(c.rate) == 0
+                build = kind == "build" and not c.half
+                if not (build or line or c.part_id != cur.part_id or n >= target):
+                    continue
+            self.planned.add((c.t, c.beat))
+            if cur is not None:
                 lens.append(n)
-                cur, target = c, self.length(c, lens)
+                over += n / cur.rate - 1
+                if (c.part_id, c.rate) != (cur.part_id, cur.rate):
+                    over = 0.0
+            opener = c.kind == "drop" and c.forced
+            cur, target = c, self.opener(c) if opener else self.length(c, lens, over, short=opened)
+            opened = opener
 
     @staticmethod
     def phrase(rate: int) -> int:
         return max(PHRASE_BEATS, 2 * rate)
 
-    def length(self, c: Candidate, lens: list[int], opener: bool = False) -> int:
-        """The beats the shot starting at `c` is planned to run."""
+    def opener(self, c: Candidate) -> int:
+        """The beats a drop's first shot is planned to run (`hero_drops`): two bars, or the first
+        half-rate step past its rate, so it always holds longer than the cuts it opens; its rate
+        where that is long already."""
+        r = c.rate
+        if not self.g.s.hero_drops or r >= CROWD_MAX:
+            return r
+        unit = r // 2 if r % 2 == 0 and r // 2 >= MIN_BEATS else r
+        return next(x for x in range(unit, 4 * CROWD_MAX, unit) if x >= OPENER_BEATS and x > r)
+
+    def length(self, c: Candidate, lens: list[int], over: float = 0.0, short: bool = False) -> int:
+        """The beats the shot starting at `c` is planned to run. `over`: how many rates the section's
+        shots have run past their rate so far. `short`: no longer than the rate (after a drop's opener)."""
         g, r = self.g, c.rate
         ph = self.phrase(r)
         rem = ph - c.step % ph
-        if g.mix.kind_of.get(c.part_id) == "build":
+        if g.mix.kind_of.get(c.part_id) == "build" or (r <= MIN_BEATS and c.level != "set"):
             return r
-        parts = tuple(x for x in ((r // 2 if r % 2 == 0 else 0), r, 2 * r) if x >= MIN_BEATS)
+        half = r // 2 if r % 2 == 0 and r // 2 >= MIN_BEATS else 0
+        w = {r: LEN_WEIGHTS[1], 2 * r: LEN_WEIGHTS[3]}
+        if half:
+            w |= {half: LEN_WEIGHTS[0], 3 * half: LEN_WEIGHTS[2]}
+        parts = tuple(sorted(w))
         last, run = (lens[-1], 1) if lens else (0, 0)
         while run < len(lens) and lens[-1 - run] == last:
             run += 1
@@ -397,25 +437,26 @@ class _Rhythm:
                 and _fits(rem - x, x, run + 1 if x == last else 1, parts)]
         if not opts:
             opts = [x for x in parts if x <= rem and _fits(rem - x, x, 3, parts)] or [x for x in parts if x <= rem]
-        if opener:
-            if not g.s.hero_drops:
-                return r
-            opts = [x for x in opts if 4 <= x <= 8] or [r]
+        if short:
+            opts = [x for x in opts if x <= r] or opts
         if not opts:
             return max(rem, MIN_BEATS)
-        w = {r // 2: LEN_WEIGHTS[0], r: LEN_WEIGHTS[1], 2 * r: LEN_WEIGHTS[2]}
         tilt = 1.0
         if g.s.pace_from_energy and g.energy is not None:
             tilt = min(max(g.energy.ratio(c.t, c.t + r * g.beats.period), PACE_RANGE[0]), PACE_RANGE[1])
+        pull = AVERAGE_GAIN * min(max(over, -AVERAGE_MAX), AVERAGE_MAX)
         row = self.u[min(c.beat, len(self.u) - 1)]
         best, key = opts[0], -math.inf
-        for j, x in enumerate(opts):
-            wt = w.get(x, LEN_WEIGHTS[1])
-            if x < r:
-                wt *= tilt ** PACE_GAIN
-            elif x > r:
-                wt /= tilt ** PACE_GAIN
-            k = math.log(wt) - math.log(-math.log(min(max(row[j], 1e-12), 1 - 1e-12)))
+        for x in opts:
+            lw = math.log(w[x]) - pull * (x / r - 1)
+            if x != r:
+                lw += (PACE_GAIN if x < r else -PACE_GAIN) * math.log(tilt)
+            if (c.step + x) % 4:
+                lw += math.log(OFF_BAR)
+            elif (c.step + x) % 16 == 0:
+                lw += math.log(FOUR_BARS)
+            u = float(row[parts.index(x)])  # each length its own column, so a choice that goes leaves the others' draw
+            k = lw - math.log(-math.log(min(max(u, 1e-12), 1 - 1e-12)))
             if k > key:
                 best, key = x, k
         return best
@@ -462,7 +503,7 @@ class _Gen:
         self.energy = _Energy(a, bars) if bars else None
         nb = len(self.beats.t) + 1
         rng = Generator(PCG64([seed, 0x5E7C]))  # the cut features' own stream: the picks' table stays as it was
-        self.u_len, self.u_feat = rng.random(size=(nb, 3)), rng.random(size=(nb, 3))
+        self.u_len, self.u_feat = rng.random(size=(nb, len(LEN_WEIGHTS))), rng.random(size=(nb, 3))
         self.rhythm = _Rhythm(self, self.u_len)
         self.openers: dict[int, str] = {}  # song index -> the camera that opened its last drop
         self.has_wide = any(t.role == "wide" for t in self.tracks)
@@ -551,14 +592,17 @@ class _Gen:
         """Each camera's log chance of being cut to, plus its random number for this beat: the
         highest is the pick (a draw from those chances that stays put when the others change)."""
         # the first shot of a drop: the camera the plan favours most in drops, when it can
-        fav = None
-        if opener and self.s.plan != "even":
-            w = {c: plans.weight(self.s.plan, "drop", self.by_id[c].role) for c in choices}
-            top = max(w.values())
-            if sum(1 for v in w.values() if v >= top) < len(choices):
-                fav = {c for c in choices if w[c] >= top}
+        fav = self.favourites(choices) if opener else None
+        # the last shot before one: not that camera, or it couldn't open the drop (a cut changes camera)
+        save = self.favourites(pool) if not opener and self.before_drop(t1) else None
         seq = self.seq
         d = self.deficits(t0, choices, targ, t1 - t0)
+        bias = {c: self.feature_bias(c, t0, t1, opener and fav is None, self.needs_hold(c, pool, targ), opener)
+                for c in choices}
+        # a third camera to cut to instead of swapping two (see the module docstring)
+        third = not opener and len(seq) >= 2 and any(
+            c != seq[-2] and c not in (save or ()) and bias[c] > CROWD_LONG / 2
+            and (targ[c] >= PING_SHARE - _EPS or d[c] > 0) for c in choices)
         logw = {}
         for c in choices:
             sc = DEFICIT_GAIN * d[c] + math.log(ALIVE_FLOOR + (1 - ALIVE_FLOOR) * self.alive[c].over(t0, t1))
@@ -566,17 +610,31 @@ class _Gen:
                 sc += math.log(plans.OPENER_GAIN)
             sc *= PICK_SHARP
             if ncover >= 3 and not self.needs_hold(c, pool, targ):  # that one has to come back every other shot
-                if len(seq) >= 2 and c == seq[-2]:
-                    sc += math.log(REPEAT_PENALTY)
-                # the last two (or three) shots, about to be shown again in the same order
-                if any(len(seq) >= 2 * k - 1 and c == seq[-k] and seq[-(k - 1):] == seq[-(2 * k - 1):-k]
-                       for k in (2, 3)):
+                if third and c == seq[-2]:
+                    sc += PING_PONG if len(seq) >= 3 and seq[-1] == seq[-3] else math.log(RETURN_PENALTY)
+                # the last three shots, about to be shown again in the same order
+                if len(seq) >= 5 and c == seq[-3] and seq[-2:] == seq[-5:-3]:
                     sc += math.log(PATTERN_PENALTY)
-            sc += self.feature_bias(c, t0, t1, opener and fav is None, self.needs_hold(c, pool, targ))
+            if save and c in save:
+                sc += math.log(SAVE_PENALTY)
+            sc += bias[c]
             logw[c] = sc
         top = max(logw.values())
         norm = top + math.log(sum(math.exp(v - top) for v in logw.values()))
         return {c: logw[c] - norm + float(row[self.col[c]]) for c in choices}
+
+    def favourites(self, cams: list[str]) -> set[str] | None:
+        """The cameras of `cams` the plan favours most in drops; None when it favours none over the others."""
+        if self.s.plan == "even":
+            return None
+        w = {c: plans.weight(self.s.plan, "drop", self.by_id[c].role) for c in cams}
+        fav = {c for c in cams if w[c] >= max(w.values())}
+        return fav if len(fav) < len(cams) else None
+
+    def before_drop(self, t: float) -> bool:
+        """Whether a drop's cut falls at `t`."""
+        i = int(np.searchsorted(self.drop_cuts, t - _EPS))
+        return i < len(self.drop_cuts) and self.drop_cuts[i] <= t + _EPS
 
     def _mean(self, arr: np.ndarray | None, tr: CamTrack, t0: float, t1: float) -> float | None:
         """Mean of a per-beat array over the beats touching [t0, t1), NaN skipped; None when unmeasured."""
@@ -588,10 +646,12 @@ class _Gen:
         v = v[~np.isnan(v)]
         return float(v.mean()) if len(v) else None
 
-    def feature_bias(self, c: str, t0: float, t1: float, hero: bool, long_ok: bool = False) -> float:
+    def feature_bias(self, c: str, t0: float, t1: float, hero: bool, long_ok: bool = False,
+                     opener: bool = False) -> float:
         """Log-odds the cut features add to cutting to `c` over [t0, t1): the hero drop opener and the
         role rules (see the module docstring). `long_ok`: the camera's target needs long shots (a crowd
-        plan's crowd camera), so a long shot is not held against it."""
+        plan's crowd camera), so a long shot is not held against it. `opener`: a drop's first shot, which
+        is longer than the drop's rate by design (up to CROWD_MAX the crowd may open one)."""
         tr = self.by_id[c]
         out = 0.0
         if hero and self.s.hero_drops:
@@ -604,7 +664,8 @@ class _Gen:
                 if mv is not None and mv < CROWD_MOVE:
                     out += CROWD_STILL
                 end = self.rhythm.end_after(t0)
-                if not long_ok and end is not None and self.beats.beats(t0, end) > min(CROWD_MAX, self.beats.rate_at(t0)) + _EPS:
+                most = CROWD_MAX if opener else min(CROWD_MAX, max(CROWD_MIN, self.beats.rate_at(t0)))
+                if not long_ok and end is not None and self.beats.beats(t0, end) > most + _EPS:
                     out += CROWD_LONG  # the rhythm has a long shot here: not for the crowd
             if self.has_wide and tr.role == "wide":
                 run = 0
@@ -790,7 +851,7 @@ class _Gen:
             can_hold = (not first and cur is not None and cur in pool and cov[cur] == open_.rid
                         and not (cur == avoid and others))
 
-            # after a fixed shot the cut keeps its reason when a candidate sits there (a re-rolled
+            # after a fixed shot the cut keeps its reason when a candidate sits there (a re-cut
             # range that starts on a drop still cuts on the drop); "lock" only where none does
             if first and f0 <= self.t0 + _EPS:
                 kind: CutKind = "start"
@@ -886,9 +947,10 @@ class _Gen:
                     # avoid, so the cuts after it don't depend on how the cuts before it fell
                     self.lens.clear()
                     del self.seq[:-1]
+                    if len(pool) >= 3:
+                        self.seq.clear()  # ... nor on what was on screen, so a change in one song fades out by the next
                     self.account_fix = None
                     if c.kind == "song" and len(pool) >= 3:
-                        self.seq.clear()
                         self.account_fix = self.settle
                     # two cameras only take turns: the song starts on the one its own number favours,
                     # or holds once soon after, so a change in an earlier song never flips this one
@@ -1130,7 +1192,7 @@ def generate(
 ) -> Edit:
     """A full, contiguous edit over [0, duration], or over `span` (a clip's edit: its first shot
     starts at span[0], its last ends at span[1], shares are of the span). `fixed` (locks, and for a
-    range re-roll every shot outside the range) is kept exactly; its edges are forced cuts. With a
+    range re-cut every shot outside the range) is kept exactly; its edges are forced cuts. With a
     span, fixed shots outside it are ignored (one crossing its edge is refused). `bars`: the
     analysis' per-bar features, for the pace from energy (none: every bar typical). `cut_recs`: the
     spans cuts may land on (each recording without its start-up and stop frames; default `recs`), `bad`:
@@ -1155,7 +1217,7 @@ def reroll_window(prev: Edit, start: float, end: float) -> tuple[float, float] |
 
 
 def reroll_range(prev: Edit, start: float, end: float) -> list[Shot]:
-    """The shots to keep fixed when re-rolling [start, end): every locked shot plus every shot
+    """The shots to keep fixed when re-cutting [start, end): every locked shot plus every shot
     entirely outside the range widened to whole shots."""
     w = reroll_window(prev, start, end)
     if w is None:

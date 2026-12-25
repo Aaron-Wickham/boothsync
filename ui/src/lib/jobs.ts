@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { api } from "../api/client";
 import type { Job, JobKind, Project } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
+import { soundRows } from "./roomSound";
 
-export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Render MP4", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
+export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Preview", sync: "Sync", probe: "File check", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Save as MP4", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
 
 export interface EtaSample {
   /** ms timestamp */
@@ -42,6 +44,26 @@ export function overallEta(jobEta: Record<string, number>): number | null {
   return all.length ? Math.max(...all) : null;
 }
 
+/**
+ * The jobs after a fresh read of the list. The engine keeps its jobs only while it runs, so one that was under way
+ * before the read and isn't in the list was lost to a restart: it stays, as failed, rather than vanish without a word.
+ */
+export function keepLostJobs(before: Job[], fresh: Job[]): Job[] {
+  const ids = new Set(fresh.map((j) => j.id));
+  const lost = before
+    .filter((j) => !ids.has(j.id) && (isActive(j) || j.error_code === "restarted"))
+    .map((j): Job => (j.error_code === "restarted" ? j : { ...j, status: "failed", error: null, error_code: "restarted", retryable: j.kind === "proxy" || j.kind === "sync" }));
+  return lost.length ? [...lost, ...fresh] : fresh;
+}
+
+/** Run a failed or cancelled job again. One lost to a restart has no id to retry: its recording is asked for whatever it is missing. */
+export async function runAgain(job: Job): Promise<Job[]> {
+  if (job.error_code !== "restarted" || !job.target) return [await api.retryJob(job.id)];
+  const started = await api.processRecording(job.project_id, job.target);
+  if (!started.some((j) => j.kind === job.kind)) dismissJob(job.id); // it isn't missing any more
+  return started;
+}
+
 const isActive = (j: Job) => j.status === "queued" || j.status === "running";
 
 /**
@@ -74,7 +96,7 @@ const BY_CAMERA: ReadonlySet<JobKind> = new Set(["import", "place"]);
 export function jobsForProject(jobs: Job[], project: Project | null): Job[] {
   if (!project) return jobs;
   const cams = new Set(project.cameras.map((c) => c.id));
-  const recs = new Set(project.cameras.flatMap((c) => c.recordings.map((r) => r.id)));
+  const recs = new Set(soundRows(project).flatMap((c) => c.recordings.map((r) => r.id)));
   const kept = jobs.filter((j) => {
     if (BY_RECORDING.has(j.kind)) return j.target != null && recs.has(j.target);
     if (BY_CAMERA.has(j.kind)) return j.target != null && cams.has(j.target);
@@ -119,9 +141,9 @@ export function groupJobs(jobs: Job[], dismissed: ReadonlySet<string> = NO_DISMI
 /** "{Kind} · {camera label} · {recording label}". Proxy and sync jobs target a recording; import and place target a camera. */
 export function jobTitle(job: Job, project: Project | null): string {
   const parts: string[] = [KIND_LABEL[job.kind]];
-  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : "Clip");
+  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : job.target === "audio" ? "Sound" : job.label || "Clip");
   else if (project && job.target) {
-    for (const cam of project.cameras) {
+    for (const cam of soundRows(project)) {
       const byCamera = job.kind === "import" || job.kind === "place";
       if (byCamera && cam.id === job.target) parts.push(cam.label);
       const r = cam.recordings.find((x) => x.id === job.target);
@@ -132,6 +154,16 @@ export function jobTitle(job: Job, project: Project | null): string {
     }
   }
   return parts.join(" · ");
+}
+
+/** One row of the Jobs list: what it works on first, then the job ("GOPRO 1 · preview", "Song 1 · Drop 1 · save as MP4"). */
+export function jobShort(job: Job, project: Project | null): string {
+  const title = jobTitle(job, project);
+  const kind = KIND_LABEL[job.kind];
+  if (title === kind) return kind;
+  const rest = title.slice(kind.length + 3);
+  const what = job.kind === "render" ? rest : rest.split(" · ")[0];
+  return `${what} · ${kind.charAt(0).toLowerCase()}${kind.slice(1)}`;
 }
 
 export interface JobStats {

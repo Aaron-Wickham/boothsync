@@ -6,16 +6,17 @@ Phase 4; this only keeps the bank. GET .../{clip_id}/thumb serves the clip's pic
 (boothsync.clips_thumb)."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
-from boothsync.analysis.effective import EffectiveAnalysis, effective_analysis
+from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.analysis.store import is_current
 from boothsync.api.edit import get_edit_service
-from boothsync.api.edit_service import EditService
+from boothsync.api.edit_service import EditService, cached_people
 from boothsync.api.export import clip_fingerprints
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.clips import InvalidOp, OpsBody, apply_ops, clean_edges, clip_views, needs_analysis
@@ -25,6 +26,7 @@ from boothsync.edit import store as edit_store
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.export.common import has_sound
 from boothsync.project.models import ClipCrowd, Project
+from boothsync.room import sound_rows
 
 router = APIRouter(prefix="/api/projects/{project_id}/clips")
 
@@ -38,7 +40,13 @@ def _current(svc: Services, pid: str, project: Project) -> EffectiveAnalysis | N
     master = project.master_audio
     if stored is None or master is None or not is_current(stored, master):
         return None
-    return effective_analysis(stored, project.analysis_overrides, project.tracklist)
+    return svc.effective(pid, stored, project.analysis_overrides, project.tracklist)  # kept: read-only
+
+
+def _people(project: Project, project_dir: Path):
+    """The people found in a recording, by its id (parsed once per file); None without."""
+    proxies = {r.id: r.proxy_path for cam in project.cameras for r in cam.recordings if r.proxy_path}
+    return lambda rec_id: cached_people(project_dir, rec_id, Path(proxies[rec_id])) if rec_id in proxies else None
 
 
 @router.get("")
@@ -46,10 +54,11 @@ def get_clips(project_id: str, svc: Services = Depends(get_services),
               es: EditService = Depends(get_edit_service)) -> dict:
     project = svc.load(project_id)
     a = _current(svc, project_id, project)
+    pdir = svc.store.project_dir(project_id)
     # no edit is generated here; a sequence is built only for a clip exported before
     views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
                        fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None,
-                       thumb_keys=thumb_keys(project, svc.store.project_dir(project_id)))
+                       thumb_keys=thumb_keys(project, pdir, _people(project, pdir)))
     return {"clips": [v.model_dump(mode="json") for v in views], "crowd": project.clip_crowd.model_dump(mode="json")}
 
 
@@ -75,7 +84,7 @@ def patch_crowd(project_id: str, body: Any = Body(None), svc: Services = Depends
             raise ApiError(400, {"error": "invalid_body",
                                  "detail": f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg')}"}) from None
         if new.camera_id is not None:
-            cam = next((c for c in p.cameras if c.id == new.camera_id), None)
+            cam = next((c for c in sound_rows(p) if c.id == new.camera_id), None)
             if cam is None:
                 raise ApiError(400, {"error": "invalid_body", "detail": "camera_id: unknown camera"})
             if not any(has_sound(r) for r in cam.recordings):
@@ -93,7 +102,7 @@ _NO_PICTURE = {"error": "no_picture", "detail": "This clip has no picture to sho
 @router.get("/{clip_id}/thumb")
 def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
                    svc: Services = Depends(get_services)) -> FileResponse:
-    """A 108 x 192 JPEG of the clip's first cut (its proxy frame in the cut's vertical window). With
+    """A 360 x 640 JPEG of the clip's first cut (its proxy frame in the cut's vertical window). With
     ?k= (the list's `thumb_key`, which changes whenever the picture does) it may be cached for long, and a
     `k` that is no longer the current key is 404 stale_thumb; without `k` it is sent no-cache.
     404 unknown_clip; 404 no_picture when the first cut has no picture (or no proxy yet);
@@ -101,7 +110,7 @@ def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
     project = svc.load(project_id)
     clip = find_clip(project, clip_id)
     pdir = svc.store.project_dir(project_id)
-    src = thumb_source(project, pdir, clip, first_cut(pdir, clip))
+    src = thumb_source(project, pdir, clip, first_cut(pdir, clip), _people(project, pdir))
     if src is None:
         raise ApiError(404, _NO_PICTURE)
     if k is not None and k != src.key:
@@ -124,10 +133,11 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
     """Body: {"ops": [...]}, applied in order, all or nothing. Ops: add_drop {t} (a visible drop; one that
     already has a clip adds nothing and answers `existing`), add_span {start, end, name?} (ends snap to
     downbeats), rename {id, name | null} (blank = the automatic name), remove {id}, restore {clips}
-    (undo / redo), set_fade_out {id, seconds} (0 to 4 in 0.5 steps), add_every_drop (a clip for each visible
-    drop without one; `added` is then a list of ids). A removed clip's edit file is moved aside and brought
-    back by a restore. Answers {clips, added, existing}. 400 invalid_op with the failing op's index;
-    409 no_analysis for add_drop / add_span without a current analysis."""
+    (undo / redo), set_fade_out {id, seconds} (0 to 4 in 0.5 steps), set_poster {id, t | null}, add_every_drop (a clip for each visible
+    drop without one; `added` is then a list of ids). A new clip also frames each camera nobody has framed yet:
+    on the DJ, once people are found in its footage (Services.frame_new_clips). A removed clip's edit file is
+    moved aside and brought back by a restore. Answers {clips, added, existing}, the clips in set order with
+    their `score` and `rank` (1 = best). 400 invalid_op with the failing op's index; 409 no_analysis for add_drop / add_span without a current analysis."""
     svc.store.project_dir(project_id)  # 404 for unknown projects
     try:
         ops = OpsBody.model_validate(body).ops
@@ -169,7 +179,12 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
             edit_store.move_clip_edit_aside(pdir, cid)
         for cid in after - before:
             edit_store.bring_back_clip_edit(pdir, cid)  # False: no edit was set aside, or it has a newer one
+    if result["added"]:
+        svc.frame_new_clips(project_id)
     project = svc.load(project_id)
-    views = clip_views(project.clips, _current(svc, project_id, project),
-                       edit_states=es.clip_edit_states(project_id), thumb_keys=thumb_keys(project, pdir))
+    a = _current(svc, project_id, project)
+    # the same facts as the list's own GET: without the fingerprints every saved clip read "Changed since saved"
+    views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
+                       fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None,
+                       thumb_keys=thumb_keys(project, pdir, _people(project, pdir)))
     return {"clips": [v.model_dump(mode="json") for v in views], **result}

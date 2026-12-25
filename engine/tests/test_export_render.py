@@ -13,7 +13,7 @@ import pytest
 from boothsync.clips_framing import WINDOW_H, WINDOW_W, fit, offset_px
 from boothsync.colour_match import apply
 from boothsync.export.posters import frame_score, write_poster
-from boothsync.export.render import Look, RenderCancelled, piecewise, render_mp4, value_at
+from boothsync.export.render import Look, RenderCancelled, aac_args, piecewise, render_mp4, value_at
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
 
 RATE = Rate(timebase=30, ntsc=True)
@@ -90,6 +90,19 @@ def test_the_picture_lands_where_the_app_puts_it(src):
     assert cx == pytest.approx(WINDOW_W / 2 + (SX - 960) * s / 100, abs=3)
 
 
+def test_a_fast_move_is_drawn_on_its_own_frame_not_the_next(src):
+    d, path, _ = src
+    s = fit(1920, 1080) * 100
+    keys = [(0, s * 1.5), (5, s), (20, s), (24, s * 1.4)]  # a punch let go in 5 frames, and one coming in
+    item = ClipItem(name="a", media_id="file-1", start=0, end=30, src_in=0, src_out=30, params=[
+        Param(name="scale", value=s, keys=[Keyframe(frame=f, value=v) for f, v in keys]),
+        Param(name="position", point=(-300.0, 0.0))])
+    res = render_mp4(_clip(path, [item], 30), d / "fast.mp4", lambda i: None)
+    for n in (0, 1, 3, 5, 20, 21, 23, 24):
+        cx, _ = _centre(_frame(res.path, n))
+        assert cx == pytest.approx(WINDOW_W / 2 - 300 + (SX - 960) * value_at(keys, n) / 100, abs=3), n
+
+
 def test_the_colour_match_is_the_compare_views_sum(src):
     d, _, gray = src
     lum = Lumetri(temperature=40.0, tint=0.0, exposure=0.5)
@@ -164,3 +177,53 @@ def test_posters_score_from_the_proxy_and_draw_the_poster_small_from_the_origina
                           str(made[0])], capture_output=True, text=True).stdout.strip()
     w = min(1920, WINDOW_W)
     assert img == f"{w},{2 * round(WINDOW_H * w / WINDOW_W / 2)}"
+
+
+def test_a_full_range_camera_still_saves_an_ordinary_file(tmp_path):
+    """A GoPro's own files use the full number range; what is uploaded must not."""
+    import json
+    import subprocess
+
+    from boothsync.export.render import render_mp4
+    from boothsync.export.timeline import ClipItem, ExportSequence, Media, Param, Rate
+
+    src = tmp_path / "cam.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30:d=1", "-vf", "scale=out_range=pc",
+                    "-pix_fmt", "yuvj420p", "-c:v", "libx264", str(src)], check=True)
+    item = ClipItem(name="a", media_id="m", start=0, end=20, src_in=0, src_out=20, params=[Param(name="scale", value=100)], rec_id="r")
+    seq = ExportSequence(name="s", width=320, height=180, rate=Rate(timebase=30, ntsc=False), duration=20, video=[[item]], audio=[],
+                         media=[Media(id="m", path=str(src), duration=30, width=320, height=180, audio_channels=0)])
+    out = render_mp4(seq, tmp_path / "o.mp4", lambda _i: None, lut_folder=tmp_path).path
+    s = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_streams", "-of", "json", str(out)],
+                                  capture_output=True, check=True).stdout)["streams"][0]
+    assert (s["color_range"], s["color_space"], s["color_transfer"], s["color_primaries"]) == ("tv", "bt709", "bt709", "bt709")
+
+
+def test_a_clip_starts_on_the_frame_nearest_its_time_at_another_frame_rate(tmp_path):
+    """29.97 footage in a 25 fps film: a cut lands between two of the camera's frames. Every clip shows the
+    frame nearest the time asked for, not the next one: that put the whole clip up to a frame ahead of its sound."""
+    path = tmp_path / "count.mp4"  # each frame's brightness is its number
+    _ffmpeg("-f", "lavfi", "-i", "color=c=black:s=320x180:r=30000/1001:d=6", "-vf", "geq=lum='30+N':cb=128:cr=128",
+            "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p", str(path))
+    starts = [11, 22, 38, 54, 81, 103]
+    items = [ClipItem(name=str(i), media_id="v", start=i * 10, end=i * 10 + 10, src_in=s, src_out=s + 10,
+                      params=[Param(name="scale", value=100.0)]) for i, s in enumerate(starts)]
+    seq = ExportSequence(name="Film", width=320, height=180, rate=Rate(timebase=25, ntsc=False), duration=60,
+                         video=[items], audio=[], media=[Media(id="v", path=str(path), duration=150, width=320, height=180)])
+    res = render_mp4(seq, tmp_path / "out.mp4", lambda i: None)
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(res.path), "-vf", "extractplanes=y", "-f", "rawvideo",
+                          "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+    shown = np.median(np.frombuffer(raw, np.uint8).reshape(60, -1), axis=1) - 30
+    wanted = np.array([(s + n) / 25 * FPS for s in starts for n in range(10)])
+    off = shown - wanted  # in the camera's frames; the encoder may blur a level or so
+    assert abs(off.mean()) < 0.3 and np.abs(off).max() < 1.2
+
+
+@pytest.mark.parametrize(("listed", "used"), [(" A....D aac  AAC\n A....D aac_at  aac (AudioToolbox)\n", "aac_at"), (" A....D aac  AAC\n", "aac")])
+def test_sound_is_saved_with_apples_encoder_where_ffmpeg_has_it(monkeypatch, listed, used):
+    monkeypatch.setattr("boothsync.export.render.subprocess.run", lambda *a, **k: subprocess.CompletedProcess(a, 0, listed, ""))
+    aac_args.cache_clear()
+    try:
+        assert aac_args() == ["-c:a", used, "-b:a", "320k"]
+    finally:
+        aac_args.cache_clear()

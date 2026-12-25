@@ -17,7 +17,9 @@ RateLevel = Literal["section", "kind", "song", "set"]  # the settings level a cu
 ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure", "held_frame"]
 
 
-MotionStyle = Literal["aim", "pan", "snap", "pulse", "whip", "flash"]
+MotionStyle = Literal["aim", "pan", "snap", "pulse", "whip", "flash", "shake", "light", "split"]
+# events that change the light or colour, not the framing: no scale, no window
+NO_ZOOM_STYLES = ("flash", "light", "split")
 
 
 class MotionKey(BaseModel):
@@ -39,12 +41,17 @@ class ShotEffect(BaseModel):
     scale_to: float | None = None  # scale at the shot's end
     # what shapes the event beyond a straight zoom about the middle (None = that plain zoom): "aim" (zoom toward the DJ), "pan" (a wide drifting sideways), "snap" (a quick
     # zoom on a drop's hit), "pulse" (a push on every beat), "whip" (a fast move into or out of a drop),
-    # "flash" (a white flash into a drop: no Motion, scale_from / scale_to None, `amount` its peak 0-1)
+    # "flash" (a white flash into a drop: no Motion, scale_from / scale_to None, `amount` its peak 0-1),
+    # "shake" (handheld), "light" (a flash on a drop or one of a strobe's: as "flash"), "split" (the colours
+    # pulled apart on a drop's hit, back together by the event's end; only the MP4 draws it)
     style: MotionStyle | None = None
     # the event's path when it is more than one straight line, or the window moves: straight lines
     # through these (time, scale, window centre x / y as fractions of the picture, 0.5 = the middle).
     # Interpolate scale and x / y linearly; scale >= 1 and the window stays inside the picture at every key
     keys: list[MotionKey] | None = None
+    # the export draws this event's keys as one unbroken line (placed from MotionParams); without it each
+    # stretch between two keys ends a frame early, as edits from before were exported
+    joined: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
 class Shot(BaseModel):
@@ -66,7 +73,7 @@ class Shot(BaseModel):
     effects: list[ShotEffect] = Field(default_factory=list)
     motion: EffectSetting | None = None  # this cut's own Motion (set_motion); None = from the settings
     # the zoom direction a locked cut or one with its own Motion keeps (set when effects are placed), so a
-    # re-roll around it never flips it; None for every other cut (its direction follows the drops)
+    # re-cut around it never flips it; None for every other cut (its direction follows the drops)
     zoom_dir: Literal["in", "out"] | None = None
     framing: Framing | None = None  # this shot's own vertical crop; None = the camera's (vertical edits only)
     # a held frame (flag held_frame): where no camera has picture, the recording's frame at this many seconds
@@ -105,7 +112,7 @@ class EditNote(BaseModel):
 
 
 class Reroll(BaseModel):
-    """A range the user re-rolled, and the seed it was made again from."""
+    """A range the user re-cut, and the seed it was made again from."""
 
     start: float
     end: float
@@ -116,7 +123,7 @@ class Edit(BaseModel):
     schema_version: Literal[1] = 1
     created_at: datetime
     seed: int
-    # the ranges re-rolled since the edit was made, in order: made again over the seed's cuts (each
+    # the ranges re-cut since the edit was made, in order: made again over the seed's cuts (each
     # from its own seed) whenever the edit is, so an update keeps the picks (`seed` stays the edit's)
     rerolls: list[Reroll] = Field(default_factory=list)
     inputs_hash: str

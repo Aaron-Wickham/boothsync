@@ -28,8 +28,10 @@ def add_clip(client, pid, op):
 
 
 @pytest.fixture
-def clip(client, rig):
-    """The rig plus a drop clip: 2 bars before the drop at bar 33 to 16 bars after (33.75 s)."""
+def clip(client, rig, monkeypatch):
+    """The rig plus a drop clip: 2 bars before the drop at bar 33 to 16 bars after (33.75 s), whatever the
+    music would pick (test_clips has that)."""
+    monkeypatch.setattr("boothsync.clips.drop_clip_bars", lambda a, drop: (2, 16))
     pid, cams = rig
     return pid, cams, add_clip(client, pid, {"op": "add_drop", "t": bar_t(33)})
 

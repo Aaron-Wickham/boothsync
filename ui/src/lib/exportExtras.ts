@@ -34,6 +34,10 @@ export function soundSettings(s: ExportSettings) {
     multicam: s.multicam_sequence ?? false,
     posters: s.posters ?? true,
     codec: s.render_codec ?? "h264",
+    size: s.render_size ?? "project",
+    quality: s.render_quality ?? "standard",
+    fps: s.fps ?? "source",
+    mp3: s.mp3_quality ?? "high",
   };
 }
 
@@ -41,22 +45,30 @@ export function soundSettings(s: ExportSettings) {
 export function micReason(m: RoomMic | undefined): string | null {
   if (!m) return null;
   if (!m.measured) return "Not measured";
-  return m.why[0] ?? "Clean, steady sound";
+  const why = m.why[0];
+  if (!why) return "Clean, steady sound";
+  // the engine's measures, said plainly (its own words are the tile's tooltip)
+  if (/^Clips in/.test(why)) return "Distorts in places";
+  if (/rumble/i.test(why)) return "Some rumble";
+  if (/level swings/i.test(why)) return "Uneven volume";
+  return why;
 }
 
-/** "−18.2 LUFS · peak −0.8 dB": the mix as measured before any trim. */
+/** The mix as measured, against the loudness YouTube plays at. The figures are the tooltip. */
 export function loudnessLine(info: LoudnessInfo): string | null {
-  if (info.measured_lufs === null) return "Silent mix";
-  const peak = info.measured_true_peak_db === null ? "" : ` · peak ${num(info.measured_true_peak_db, 1, true)} dB`;
-  return `${num(info.measured_lufs)} LUFS${peak}`;
+  if (info.measured_lufs === null) return "The mix is silent";
+  const over = info.measured_lufs - YOUTUBE_LUFS;
+  return Math.abs(over) < 1 ? "Now as loud as YouTube" : over < 0 ? "Now quieter than YouTube" : "Now louder than YouTube";
 }
 
 /** The tooltip under that line: where the trim lands it. */
 export function loudnessTitle(info: LoudnessInfo, mode: LoudnessMode): string {
-  const measured = `Measured ${loudnessLine(info)}.`;
+  if (info.measured_lufs === null) return "The mix is silent.";
+  const top = info.measured_true_peak_db === null ? "" : `, loudest moment ${num(info.measured_true_peak_db, 1, true)} dB`;
+  const measured = `Now ${num(info.measured_lufs)} LUFS${top}.`;
   if (mode === "off" || info.lufs === null) return measured;
-  const peak = info.true_peak_db === null ? "" : `, peak ${num(info.true_peak_db, 1, true)} dB`;
-  return `${measured} After the trim (${num(info.trim_db, 1, true)} dB): ${num(info.lufs)} LUFS${peak}.`;
+  const peak = info.true_peak_db === null ? "" : `, loudest moment ${num(info.true_peak_db, 1, true)} dB`;
+  return `${measured} Your export: ${num(info.lufs)} LUFS${peak}.`;
 }
 
 /** The written files as short rows: what it is, and the path Show in Finder opens. */
@@ -73,6 +85,7 @@ const FILE_LABELS: [keyof ExportFiles, string][] = [
   ["srt", "Captions .srt"],
   ["vtt", "Captions .vtt"],
   ["markers", "Markers .csv"],
+  ["poster", "Poster"],
 ];
 
 export function savedFiles(files: ExportFiles | undefined, posters: string[] | undefined = files?.posters): SavedFile[] {
@@ -81,6 +94,8 @@ export function savedFiles(files: ExportFiles | undefined, posters: string[] | u
     const path = files?.[key];
     if (typeof path === "string") out.push({ key, label, name: fileName(path), path });
   }
+  const colour = files?.colour ?? [];
+  if (colour.length) out.push({ key: "colour", label: colour.length === 1 ? "Colour file" : `${colour.length} colour files`, name: fileName(colour[0]), path: colour[0] });
   if (posters && posters.length)
     out.push({ key: "posters", label: posters.length === 1 ? "1 poster" : `${posters.length} posters`, name: fileName(posters[0]), path: posters[0] });
   return out;
@@ -90,6 +105,7 @@ const PEAK = /together can peak at about ([+\-−]?[\d.]+) dB\. Lower the mix by
 const CROWD_UNREAD = /^(.+?)'s sound could not be read, so the crowd was left out\.?$/;
 const LEVEL_UNREAD = /^(.+?)'s sound could not be read, so its level was not matched\.?$/;
 const STILLS = /^(?:A held frame's picture|(\d+) held frames' pictures) couldn't be saved/;
+const QUIET = /^(.+) was recorded very quietly/;
 const LANDS = /^The mix lands at (-?[\d.]+) LUFS, not (-?[\d.]+)/;
 
 /** How many dB a clipping warning asks the mix to come down (whole dB, rounded up), or null for any other warning. */
@@ -103,10 +119,10 @@ export function loweredTarget(lufs: number, db: number): number {
   return Math.min(-6, Math.max(-30, Math.floor(lufs - db + 1e-9)));
 }
 
-/** An export warning in one short line ("Peaks at +1.3 dB: lower the mix 2.3 dB"); anything else as it is. */
+/** An export warning in one short line ("The music and crowd are too loud together"); anything else as it is. */
 export function warningLine(w: string): string {
   let m = PEAK.exec(w);
-  if (m) return `Peaks at ${num(Number(m[1].replace("−", "-")), 1, true)} dB: lower the mix ${num(Number(m[2]))} dB`;
+  if (m) return "The music and crowd are too loud together";
   m = CROWD_UNREAD.exec(w);
   if (m) return `Can't read ${m[1]}'s sound: no crowd`;
   m = LEVEL_UNREAD.exec(w);
@@ -114,7 +130,9 @@ export function warningLine(w: string): string {
   m = STILLS.exec(w);
   if (m) return m[1] ? `${m[1]} held frames are empty` : "A held frame is empty";
   m = LANDS.exec(w);
-  if (m) return `Lands at ${num(Number(m[1]))} LUFS: louder would clip`;
+  if (m) return "A little quieter than you asked: louder would distort";
+  m = QUIET.exec(w);
+  if (m) return `${m[1]} is very quiet: turn it up in your editor`;
   return w;
 }
 

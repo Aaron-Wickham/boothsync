@@ -114,3 +114,15 @@ describe("the open clip's edit and the framing", () => {
     expect([f.clearClipEditRedo, f.clearFramingRedo]).toEqual([true, false]);
   });
 });
+
+describe("the settings saved outside the edit join the one history", () => {
+  it("the newest step wins, and a fresh one ends the others' redo line", () => {
+    expect(undoSide({ ...none, settingsUndo: 30, editUndo: 20 })).toBe("settings");
+    expect(redoSide({ ...none, settingsRedo: 10, editRedo: 20 })).toBe("settings");
+    expect(redoSide({ ...none, settingsUndo: 40, editRedo: 20 })).toBeNull();
+    const f = freshChange({ ...none, settingsUndo: 40, editRedo: 20 }, 20);
+    expect(f.clearEditRedo && f.clearMapRedo && f.clearExportRedo).toBe(true);
+    expect(f.clearSettingsRedo).toBe(false);
+    expect(freshChange({ ...none, editUndo: 50, settingsRedo: 40 }, 40).clearSettingsRedo).toBe(true);
+  });
+});

@@ -1,3 +1,5 @@
+import { contextLatency } from "./outputLatency";
+
 /**
  * Stereo audition: master in the left ear, camera in the right, sample-aligned.
  *
@@ -16,6 +18,8 @@ export interface AuditionSpec {
   /** URL of the camera clip, or null: master only, both ears. */
   cameraUrl: string | null;
   loop: boolean;
+  /** Both clips together in both ears (music and room sound), not one in each. */
+  mix?: boolean;
 }
 
 export interface AuditionPlayer {
@@ -26,6 +30,8 @@ export interface AuditionPlayer {
   stop(): void;
   /** Seconds into the clip, or null when stopped. */
   position(): number | null;
+  /** Seconds `position()` runs ahead of what is being heard (see lib/outputLatency.ts). */
+  latency?(): number;
   /** A response header of the master clip last started (e.g. the export preview's `X-Window-Start`), or null. */
   header(name: string): string | null;
   /** Called when a non-looping play reaches the end. */
@@ -35,6 +41,7 @@ export interface AuditionPlayer {
 }
 
 const LEAD_S = 0.05;
+const MIX_GAIN = 0.6;
 const CACHE_MAX = 6;
 
 interface Clip {
@@ -47,7 +54,7 @@ class BufferAudition implements AuditionPlayer {
   private cache = new Map<string, Promise<Clip>>();
   private masterHeaders: Headers | null = null;
   private sources: AudioBufferSourceNode[] = [];
-  private merger: ChannelMergerNode | null = null;
+  private merger: AudioNode | null = null;
   private t0 = 0;
   private duration = 0;
   private looping = false;
@@ -103,8 +110,18 @@ class BufferAudition implements AuditionPlayer {
     };
     const m = make(master);
     const srcs = [m];
-    let merger: ChannelMergerNode | null = null;
-    if (camera) {
+    let merger: AudioNode | null = null;
+    if (camera && spec.mix) {
+      // the music and the room, one sound: turned down together so the sum doesn't distort
+      const both = ctx.createGain();
+      both.gain.value = MIX_GAIN;
+      both.connect(ctx.destination);
+      const c = make(camera);
+      m.connect(both);
+      c.connect(both);
+      srcs.push(c);
+      merger = both;
+    } else if (camera) {
       // master left, camera right: each folded to one channel by the merger's mono inputs
       merger = ctx.createChannelMerger(2);
       merger.connect(ctx.destination);
@@ -140,6 +157,10 @@ class BufferAudition implements AuditionPlayer {
     if (!this.ctx || !this.sources.length) return null;
     const t = Math.max(0, this.ctx.currentTime - this.t0);
     return this.looping && this.duration > 0 ? t % this.duration : Math.min(t, this.duration);
+  }
+
+  latency(): number {
+    return contextLatency(this.ctx);
   }
 
   stop() {

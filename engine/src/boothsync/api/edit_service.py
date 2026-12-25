@@ -5,9 +5,10 @@ Every route answers with the same view (`EditService.view`).
 """
 from __future__ import annotations
 
+import gc
 import secrets
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union
@@ -16,13 +17,13 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from boothsync.paths import env
-from boothsync.analysis.effective import EffectiveAnalysis, _containing, effective_analysis
+from boothsync.analysis.effective import EffectiveAnalysis, _containing
 from boothsync.analysis.features import BarFeatures
 from boothsync.analysis.store import is_current
 from boothsync.api import clip_edit_ops as clip_ops
 from boothsync.api.clip_edit_ops import GROUP_FLAGS, Refused, SetFramingOp, SetSpanOp, fit_footage
 from boothsync.api.services import ApiError, Services
-from boothsync.edit import guard, store
+from boothsync.edit import before, guard, motion_presets, store
 from boothsync.edit.continuity import check_edit
 from boothsync.edit.clip_edit import clip_inputs_hash
 from boothsync.edit.effects import anchors_of, effects_hash, place_effects
@@ -32,20 +33,23 @@ from boothsync.edit.footage import PERSON_ROLES, CamTrack, covers, footage_track
 from boothsync.edit.generate import BeatGrid, alive_over, generate, reroll_range, reroll_window, restat, same_cut
 from boothsync.edit.models import Edit, EditNote, Reroll, Shot
 from boothsync.edit.video import VideoAnalysis, load_video, video_path
+from boothsync.export.common import not_carried
 from boothsync.project.models import Clip, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom
 
 EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
 UNREADABLE = {"code": "edit_unreadable",
               "text": "The saved edit could not be read. Update the edit to make a new one; the old file is kept."}
-REROLL_TRIES = 8  # seeds a range re-roll goes through until the range comes out different
+REROLL_TRIES = 8  # seeds a range re-cut goes through until the range comes out different
 
 
 # A recording's analysis, parsed: every route here reads each one several times over (the context,
 # the footage status, the view after a change) and the files are megabytes of JSON. Kept per file
 # and read again only when the file or its proxy changed.
 _parsed: dict[tuple[str, str], tuple[tuple, Any]] = {}
+_anchor_of: dict[str, tuple[Any, tuple[float, float] | None]] = {}  # recording id -> (its people check, where the DJ stands)
 _parsed_guard = threading.Lock()
+_reading: dict[tuple[str, str], threading.Lock] = {}  # held while a file is being parsed
 
 
 def _stamp(path: Path, proxy: Path) -> tuple | None:
@@ -65,17 +69,42 @@ def _cached(kind: str, path: Path, proxy: Path, load):
     key = (kind, str(path))
     with _parsed_guard:
         hit = _parsed.get(key)
+        reading = _reading.setdefault(key, threading.Lock())
     if hit is not None and hit[0] == stamp:
         return hit[1]
-    value = load()
-    with _parsed_guard:
-        _parsed[key] = (stamp, value)
+    with reading:  # asked for from several places at once (a project opening): read once, the others wait for it
+        with _parsed_guard:
+            hit = _parsed.get(key)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        value = load()
+        with _parsed_guard:
+            _parsed[key] = (stamp, value)
+        # A people check is a hundred thousand small objects that stay for good: left to Python's garbage
+        # collector, it walks them all every few answers and an undo now and then takes twice as long.
+        # Set aside from it here (they are still freed when a newer check replaces them).
+        gc.freeze()
     return value
 
 
 def cached_video(project_dir: Path, rec_id: str, proxy: Path) -> VideoAnalysis | None:
     """`load_video`, parsed once per file."""
     return _cached("video", video_path(project_dir, rec_id), proxy, lambda: load_video(project_dir, rec_id, proxy))
+
+
+def _anchors(c) -> dict[str, tuple[float, float]]:
+    """`anchors_of` the project's people checks, worked out once per check (a check already parsed is one object)."""
+    out = {}
+    for rid, pa in _people(c).items():
+        with _parsed_guard:
+            hit = _anchor_of.get(rid)
+        if hit is None or hit[0] is not pa:
+            hit = (pa, anchors_of({rid: pa}).get(rid))
+            with _parsed_guard:
+                _anchor_of[rid] = hit
+        if hit[1] is not None:
+            out[rid] = hit[1]
+    return out
 
 
 def cached_people(project_dir: Path, rec_id: str, proxy: Path):
@@ -99,10 +128,33 @@ def _people(c) -> dict:
 
 def _look(c) -> dict:
     """What Motion's styles read besides the settings: where the DJ stands per recording, each camera's role,
-    and each camera's zoom cap (never past its own pixels in the sequence: boothsync.edit.guard)."""
-    seq = guard.SEQ_SIZE_CLIP if c.clip_id is not None else None
-    return {"dj": anchors_of(_people(c)), "roles": {cam.id: cam.role for cam in c.project.cameras},
-            "caps": guard.zoom_caps(c.project, seq)}
+    and each camera's zoom cap (never past its own pixels in the sequence: boothsync.edit.guard; none when
+    the settings ask for the zoom whatever it costs: EffectSettings.keep_sharp)."""
+    return {"dj": _anchors(c), "roles": {cam.id: cam.role for cam in c.project.cameras},
+            "caps": _caps(c)}
+
+
+def _caps(c) -> dict[str, float]:
+    return guard.zoom_caps(c.project, guard.SEQ_SIZE_CLIP if c.clip_id is not None else None) if c.fx.keep_sharp else {}
+
+
+def _motion_info(c, edit: Edit | None) -> dict:
+    """What the Motion panel shows besides the settings themselves (view's `motion`)."""
+    fx, project = c.fx, c.project
+    pid = motion_presets.preset_of(fx)
+    name = next((p.name for p in motion_presets.all_presets() if p.id == pid), "Custom")
+    sharp = guard.zoom_caps(project, guard.SEQ_SIZE_CLIP if c.clip_id is not None else None)
+    factor = camera_zoom(project.cameras)
+    return {
+        "preset": {"id": pid, "name": name},
+        "numbers": motion_presets.numbers_of(fx),
+        "overrides": {"kinds": len(fx.kinds), "sections": sum(1 for o in fx.parts if "motion" in o.effects),
+                      "songs": len(fx.songs), "cuts": sum(1 for s in edit.shots if s.motion is not None) if edit else 0},
+        "cameras": [{"id": cam.id, "motion_pct": round(factor[cam.id] * 100),
+                     "sharp_zoom_pct": round((sharp[cam.id] - 1) * 100, 1) if cam.id in sharp else None}
+                    for cam in project.cameras],
+        "not_carried": not_carried(edit.shots) if edit else [],
+    }
 
 
 class InvalidOp(Exception):
@@ -245,6 +297,25 @@ class EditService:
         """The project's edit lock, for routes that move edit files (taken before the Services lock, as here)."""
         return self._lock(pid)
 
+    def keep_cuts(self, pid: str, change: Callable[[], object]) -> None:
+        """Run `change`, which moves something edits are made from but not enough to cut any differently (a camera
+        lined up a few ms closer: boothsync.api.tighten). Every edit that was up to date, the set's and each clip's,
+        is up to date after it with the cuts it had, instead of being made again."""
+        with self._lock(pid):
+            fresh = []
+            for clip in [None, *(cl.id for cl in self.svc.load(pid).clips)]:
+                c = self._ctx(pid, clip)
+                edit, _ = self._read(c)
+                if edit is not None and c.a is not None and edit.inputs_hash == c.hash:
+                    fresh.append(clip)
+            change()
+            for clip in fresh:
+                c = self._ctx(pid, clip)
+                edit, _ = self._read(c)
+                if edit is not None and c.hash and edit.inputs_hash != c.hash:
+                    store.save_edit(c.project_dir, edit.model_copy(update={"inputs_hash": c.hash}), clip)
+        self.svc.jobs.publish_project_changed(pid)  # a screen that read a clip's edit in between reads it again
+
     # ------------------------------------------------------------ context
 
     def _ctx(self, pid: str, clip: str | None = None, *, load_videos: bool = True) -> Ctx:
@@ -261,7 +332,7 @@ class EditService:
         master = project.master_audio
         a = None
         if stored is not None and master is not None and is_current(stored, master):
-            a = effective_analysis(stored, project.analysis_overrides, project.tracklist)
+            a = svc.effective(pid, stored, project.analysis_overrides, project.tracklist)  # kept: read-only
         videos: dict[str, VideoAnalysis | None] = {}
         if load_videos:
             for cam in project.cameras:
@@ -352,7 +423,9 @@ class EditService:
     def _keep_current(self, pid: str, clip: str | None, c: Ctx, edit: Edit | None) -> tuple[Edit | None, Ctx]:
         """The set's edit brought up to date when its inputs changed (songs, drops, sync, settings):
         made again from its own seed, locked cuts kept, as Update edit does. A clip's edit keeps its
-        own rules (its range may have moved). Off with BOOTHSYNC_AUTO_UPDATE=0."""
+        own rules (its range may have moved). Inputs that go back to what they were (an undo in the song map)
+        bring back the edit they had (boothsync.edit.before): making it again would not do, since locked
+        cuts steer the cuts around them and the same inputs can give a cut or two more or fewer. Off with BOOTHSYNC_AUTO_UPDATE=0."""
         if (clip is not None or edit is None or c.blocked or c.a is None or edit.inputs_hash == c.hash
                 or env("AUTO_UPDATE", "1") == "0"):
             return edit, c
@@ -360,8 +433,15 @@ class EditService:
             c = self._ctx(pid, clip)
             prev, unreadable = self._read(c)
             if prev is not None and not c.blocked and c.a is not None and prev.inputs_hash != c.hash and not unreadable:
-                fixed, notes = self._fixed(prev, c, None)
-                self._make(pid, c, prev.seed, fixed, notes, rerolls=prev.rerolls)
+                back = before.take_back(c.project_dir, prev, c.hash)
+                if back is not None:
+                    self._save_made(pid, c, back, False)
+                else:
+                    fixed, notes = self._fixed(prev, c, None)
+                    self._make(pid, c, prev.seed, fixed, notes, rerolls=prev.rerolls)
+                    made, _ = self._read(c)
+                    if made is not None:
+                        before.keep(c.project_dir, prev, made)
             edit, _ = self._read(c)
         return edit, c
 
@@ -411,7 +491,7 @@ class EditService:
     @staticmethod
     def issues(edit: Edit, c: Ctx) -> list[dict]:
         """What the continuity check finds in the edit (boothsync.edit.continuity), as the view sends it."""
-        return [i.json() for i in check_edit(edit, c.project, c.a, videos=c.videos, clip=c.clip_id is not None)]
+        return [i.json() for i in check_edit(edit, c.project, c.a, videos=c.videos, clip=c.clip_id is not None, caps=_caps(c))]
 
     @staticmethod
     def _tracks(c: Ctx) -> list[CamTrack]:
@@ -481,6 +561,7 @@ class EditService:
             "edit": self._edit_json(edit, c.project) if edit is not None else None,
             "settings": c.settings.model_dump(mode="json"),
             "effects": c.fx.model_dump(mode="json"),
+            "motion": _motion_info(c, edit),
             "footage": self._footage(pid, c),
             "blocked_reason": c.blocked,
             "warning": UNREADABLE if unreadable else None,
@@ -612,7 +693,7 @@ class EditService:
             window = body.reroll if isinstance(body.reroll, Range) else None
             if window is not None:
                 if prev is None:
-                    raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then re-roll part of it."})
+                    raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then re-cut part of it."})
                 if window.end <= window.start:
                     raise ApiError(400, {"error": "invalid_body", "detail": "reroll: end must come after start"})
             c = self._own(pid, c)  # only once the request is valid: a refused one leaves the clip as it was
@@ -625,21 +706,21 @@ class EditService:
                 # remembers the range, so making it again (an update) makes the same pick
                 tracks = self._gen_tracks(c)
                 wide = reroll_window(prev, window.start, window.end)
-                # an earlier re-roll inside this one's range is made over by it: forgotten, so an
+                # an earlier re-cut inside this one's range is made over by it: forgotten, so an
                 # update doesn't replay cuts that no longer show
                 older = [r for r in prev.rerolls if wide is None
                          or not (r.start >= wide[0] - EPS and r.end <= wide[1] + EPS)]
                 base, notes = prev, []
                 if len(older) < len(prev.rerolls):
-                    # a forgotten re-roll can reach past this range (it was widened to the shots of its
-                    # own day) and the ones after it were cut beside it: the range is re-rolled over the
+                    # a forgotten re-cut can reach past this range (it was widened to the shots of its
+                    # own day) and the ones after it were cut beside it: the range is re-cut over the
                     # edit as an update makes it without them, so an update makes this very edit again
                     locks, notes = self._fixed(prev, c, None)
                     base, more = self._replay(c, tracks, prev.seed, locks, older)
                     notes = [*notes, *more]
                 fixed, more = self._fixed(base, c, window)
                 notes = [*notes, *more]
-                # a re-roll that changes nothing reads as a button that does nothing: the next seeds
+                # a re-cut that changes nothing reads as a button that does nothing: the next seeds
                 # are tried until the range differs (a range with a single way to cut it stays)
                 tries = []
                 for k in range(REROLL_TRIES):
@@ -662,7 +743,7 @@ class EditService:
 
     def _queue_people(self, pid: str) -> None:
         """Start the people check (in the background) for every person camera that hasn't had one:
-        the next Generate, Update or Re-roll keeps the DJ in frame. Best effort: never fails the edit."""
+        the next Generate, Update or Re-cut keeps the DJ in frame. Best effort: never fails the edit."""
         try:
             failed = {j.target for j in self.svc.jobs.list(pid) if j.kind == "people" and j.status == "failed"}
             for cam in self.svc.load(pid).cameras:
@@ -680,8 +761,8 @@ class EditService:
 
     def _make(self, pid: str, c: Ctx, seed: int, fixed: list[Shot], notes: list[EditNote],
               unreadable: bool = False, *, rerolls: Sequence[Reroll] = ()) -> None:
-        """The edit made from `seed` around `fixed`, then each of `rerolls` (the edit's re-rolled
-        ranges) made again in order over those cuts from its own seed, as when it was re-rolled."""
+        """The edit made from `seed` around `fixed`, then each of `rerolls` (the edit's re-cut
+        ranges) made again in order over those cuts from its own seed, as when it was re-cut."""
         edit, more = self._replay(c, self._gen_tracks(c), seed, fixed, rerolls)
         edit = edit.model_copy(update={"seed": seed, "rerolls": list(rerolls)})
         edit.notes.extend([*notes, *more])
@@ -690,7 +771,7 @@ class EditService:
     def _replay(self, c: Ctx, tracks: list[CamTrack], seed: int, fixed: list[Shot],
                 rerolls: Sequence[Reroll]) -> tuple[Edit, list[EditNote]]:
         """The edit made from `seed` around `fixed`, then each of `rerolls` made again in order over
-        those cuts from its own seed; and the notes of the locks the re-rolls could not keep."""
+        those cuts from its own seed; and the notes of the locks the re-cuts could not keep."""
         edit, notes = self._generate(c, tracks, seed, fixed), []
         for r in rerolls:
             kept, more = self._fixed(edit, c, Range(start=r.start, end=r.end))
@@ -741,7 +822,9 @@ class EditService:
     def patch_effects(self, pid: str, body: Any, clip: str | None = None) -> dict:
         """Save a partial EffectSettings (any kind; `parts`, `songs` replace the list, `kinds` the dict) and re-place the effects
         on the current edit. The cut, its status and `inputs_hash` are untouched. For a clip, its own
-        settings (made its own) and its edit."""
+        settings (made its own) and its edit. One of the older switches (aim_at_dj, pan_wides, snap_on_drop,
+        beat_pulse, drop_in) set on its own takes over from the whole set's numbers for the same thing; numbers
+        set on `motion` move the switches along."""
         if not isinstance(body, dict):
             raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with the effect settings to change."})
         with self._lock(pid):
@@ -750,17 +833,44 @@ class EditService:
                 merged = owner.effect_settings.model_dump(mode="json") | {
                     k: v for k, v in body.items() if k in EffectSettings.model_fields}
                 try:
-                    owner.effect_settings = EffectSettings.model_validate(merged)
+                    fx = EffectSettings.model_validate(merged)
+                    fx = (motion_presets.with_motion(fx, fx.motion) if "motion" in body
+                          else motion_presets.switched(fx, body))
+                    owner.effect_settings = fx
                 except ValueError as exc:
                     err = getattr(exc, "errors", lambda: [{"loc": (), "msg": str(exc)}])()[0]
                     where = ".".join(str(x) for x in err.get("loc", ()))
                     raise ApiError(400, {"error": "invalid_body", "detail": f"{where}: {err.get('msg')}"}) from None
 
-            self.svc.mutate(pid, apply)  # 404 unknown_clip from own_settings
-            c = self._ctx(pid, clip)
-            prev, _ = self._read(c)
-            if prev is not None and c.a is not None:
-                store.save_edit(c.project_dir, self._with_effects(prev, c), c.clip_id)
+            self._save_effects(pid, apply, clip)
+        return self.view(pid, clip, check_footage=True)
+
+    def _save_effects(self, pid: str, apply: Callable[[Project], None], clip: str | None) -> None:
+        self.svc.mutate(pid, apply)  # 404 unknown_clip from own_settings
+        c = self._ctx(pid, clip)
+        prev, _ = self._read(c)
+        if prev is not None and c.a is not None:
+            store.save_edit(c.project_dir, self._with_effects(prev, c), c.clip_id)
+
+    def apply_preset(self, pid: str, body: Any, clip: str | None = None) -> dict:
+        """{preset_id, clear_overrides?}: the whole set's (or the clip's) Motion becomes the preset's. The settings of
+        their own on songs, section types and sections stay, unless `clear_overrides`; a cut's own always stays."""
+        if not isinstance(body, dict) or not isinstance(body.get("preset_id"), str) or not isinstance(
+                body.get("clear_overrides", False), bool):
+            raise ApiError(400, {"error": "invalid_body", "detail": "Send {preset_id, clear_overrides?}."})
+        preset = motion_presets.find(body["preset_id"])
+        if preset is None:
+            raise ApiError(404, {"error": "unknown_preset", "detail": "That preset is no longer there."})
+
+        def apply(p: Project) -> None:
+            owner = clip_ops.own_settings(p, clip) if clip is not None else p
+            fx = motion_presets.with_motion(owner.effect_settings, preset.setting.model_copy(deep=True))
+            if body.get("clear_overrides"):
+                fx = fx.model_copy(update={"kinds": {}, "songs": [], "parts": []})
+            owner.effect_settings = fx
+
+        with self._lock(pid):
+            self._save_effects(pid, apply, clip)
         return self.view(pid, clip, check_footage=True)
 
     # ------------------------------------------------------------ shot operations
@@ -781,7 +891,7 @@ class EditService:
                                      "detail": "This clip's range changed since its edit was made. Update the edit first."})
             span0 = c.span
             tracks = self._tracks(c)
-            cur = edit.model_copy(deep=True)
+            cur = edit  # read from disk just now, and every op builds new shots: nothing else holds it, no copy needed
             for i, op in enumerate(ops):
                 # a cut_dropped note names a cut by its number: true only on the op that made it
                 cur = cur.model_copy(update={"notes": [n for n in cur.notes if n.code != "cut_dropped"]})
@@ -914,7 +1024,7 @@ class EditService:
                 raise InvalidOp(i, f"shot {k}: unknown recording")
             if s.recording_id is not None and s.recording_id not in owned.get(s.camera_id, ()):
                 raise InvalidOp(i, f"shot {k}: recording does not belong to its camera")
-        out = e.model_copy(deep=True)
+        out = e.model_copy()  # its shots are the request's own, and are replaced, never changed
         if any(cls._lost(s, c) for s in out.shots):
             by_cam = {t.camera_id: t for t in tracks}
             out.shots = [fit_footage(s, s.start, s.end, c, by_cam) if cls._lost(s, c) else s

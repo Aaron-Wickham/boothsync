@@ -45,6 +45,22 @@ class Loudness:
     true_peak_db: float | None  # None: digital silence
 
 
+RING = 10  # samples at each end of a stretch whose oversampled peak also hears the stretch's own cut end
+
+
+def true_peaks(x: np.ndarray, floor: float = 0.0) -> np.ndarray:
+    """The highest point of the wave (4x oversampled, every channel) round each sample of an (n, channels) block.
+    When no sample reaches 0.7 of `floor` the samples themselves: nothing between them can be over it."""
+    peak = np.abs(x).max(axis=1)
+    if len(x) < 2 or peak.max(initial=0.0) < 0.7 * floor:
+        return peak
+    up = np.abs(resample_poly(np.asarray(x, dtype=np.float64), 4, 1, axis=0)).max(axis=1).reshape(-1, 4)
+    between = up[:, 1:].max(axis=1)  # after each sample, before the next: it counts for both
+    out = np.maximum(peak, between)
+    out[1:] = np.maximum(out[1:], between[:-1])
+    return out
+
+
 class LoudnessMeter:
     """Feed (n, channels) float blocks in order with `add`; `result()` at the end. Channels weigh 1 each
     (left, right: BS.1770's front channels)."""

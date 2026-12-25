@@ -1,11 +1,15 @@
 /** The menu bar's actions that belong to the app frame (projects, steps, files, tours), and its part of the menu state. */
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, isTimeout } from "../api/client";
 import type { Project } from "../api/types";
 import { KEY_ACTIONS, SCREEN_ACTIONS, handlerFor, pressKey, runScreenAction, useMenuState } from "./appMenu";
+import { closeLayers, dialogOpen, topLayerOpen, useDialogOpen } from "../ui/layers";
+import { useToast } from "../ui/Toast";
 import { desktop } from "./desktop";
+import { blockedText } from "./exportPanel";
 import type { HelpTour } from "./help";
+import { isTyping } from "./shortcuts";
 import { STEP_PATHS } from "./steps";
 
 /** The step a path is on ("drops" for /p/x/drops, "clips" for /p/x/clips/c1), "home" off a project. */
@@ -26,6 +30,45 @@ function runWhenReady(id: Parameters<typeof runScreenAction>[0], left = RETRIES)
   later(() => runWhenReady(id, left - 1), RETRY_MS);
 }
 
+/** ms before Copy YouTube Chapters says it is still at it */
+export const CHAPTERS_WAIT_MS = 1000;
+
+/** File › Copy YouTube Chapters, from any step: the list on the clipboard, or one line saying why it isn't. */
+async function copyChapters(pid: string, toast: ReturnType<typeof useToast>) {
+  let dismiss = () => {};
+  const wait = window.setTimeout(() => (dismiss = toast("Getting your chapters. This can take a minute.", { ms: 60_000 })), CHAPTERS_WAIT_MS);
+  let say: string;
+  try {
+    let view;
+    try {
+      view = await api.getExport(pid);
+    } catch (e) {
+      if (!isTimeout(e)) throw e;
+      view = await api.getExport(pid); // a busy Mac just after opening: once more
+    }
+    const text = view.chapters?.text;
+    if (text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        say = "Chapters copied";
+      } catch {
+        say = "Couldn't copy. Copy them from the Export step.";
+      }
+    } else say = view.status === "blocked" ? `No chapters yet. ${blockedText(view.blocked_reason).title}.` : "No chapters yet. They come from your songs.";
+  } catch (e) {
+    say = isTimeout(e) ? "The chapters aren't ready yet. Try again in a minute." : "Couldn't get the chapters. Try again.";
+  } finally {
+    window.clearTimeout(wait);
+    dismiss();
+  }
+  toast(say);
+}
+
+/** Once the layers just closed are really gone (a tick or two later): until then the screens' keys still hold back. */
+function whenClosed(then: () => void, tries = 20) {
+  later(() => (topLayerOpen() && tries > 0 ? whenClosed(then, tries - 1) : dialogOpen() ? undefined : then()), 16);
+}
+
 export function useAppMenu({ projectId, project, pathname, tour }: { projectId?: string; project: Project | null; pathname: string; tour: HelpTour | null }) {
   const navigate = useNavigate();
   const screen = screenOf(pathname);
@@ -35,14 +78,16 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
     screen,
     cameras: project?.cameras.length ?? 0,
     tour: tour?.label ?? null,
+    dialog: useDialogOpen(),
   });
-  const live = useRef({ projectId, screen, tour, navigate });
-  live.current = { projectId, screen, tour, navigate };
+  const toast = useToast();
+  const live = useRef({ projectId, screen, tour, navigate, toast });
+  live.current = { projectId, screen, tour, navigate, toast };
 
   useEffect(() => {
     const app = desktop();
     if (!app?.onMenu) return;
-    return app.onMenu((id: string, arg?: string) => {
+    const run = (id: string, arg?: string) => {
       const { projectId: pid, screen: here, tour: t, navigate: go } = live.current;
       const own = handlerFor(id);
       if (own) return own();
@@ -83,10 +128,7 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
           return step("export");
         case "file.chapters":
           if (!pid) return;
-          return void api.getExport(pid).then((v) => {
-            const text = (v as { chapters?: { text?: string } | null }).chapters?.text;
-            if (text) void navigator.clipboard.writeText(text);
-          }).catch(() => {});
+          return void copyChapters(pid, live.current.toast);
         case "go.step":
           return arg ? step(arg) : undefined;
         case "edit.undo":
@@ -111,6 +153,18 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
       }
       const k = KEY_ACTIONS[id];
       if (k) return k.step ? step(k.step, () => pressKey(k.key)) : pressKey(k.key);
+    };
+    return app.onMenu((id, arg) => {
+      const undo = id === "edit.undo" || id === "edit.redo";
+      // typing in a popover or dialog (a project's new name): Undo is that field's, and nothing closes
+      if (undo && topLayerOpen() && isTyping(document.activeElement)) return void document.execCommand(id === "edit.undo" ? "undo" : "redo");
+      // a dialog is answered first (the menu greys these out; this is for a choice made as one opens)
+      if (dialogOpen()) return;
+      // a menu, popover or tour card closes, as a click on the page would; the screens' keys only act with none open.
+      // Show Jobs folds the jobs popover itself, so with that open it is left for the key
+      if (!topLayerOpen() || (id === "view.jobs" && document.querySelector('.jobs-btn[aria-expanded="true"]'))) return run(id, arg);
+      closeLayers();
+      whenClosed(() => run(id, arg));
     });
   }, []);
 }

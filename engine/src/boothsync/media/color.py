@@ -1,18 +1,80 @@
 from __future__ import annotations
 
+import re
 import subprocess
+import uuid
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
 from boothsync import paths
+from boothsync.media.camera_notes import camera_notes
+from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
+from boothsync.media.log_curves import LOG_PROFILES, to_normal
 from boothsync.project.models import ColorProfile
 
 _SAMPLES = 5
 _WIDTH = 160
 _SPREAD_MAX = 0.55
 _SAT_MAX = 0.12
+
+
+# Log curves cameras name in their tags, the longer names first ("D-Log M" before "D-Log").
+_LOG_NAMES = [
+    (re.compile(rf"(?<![a-z0-9]){pattern}(?![a-z0-9])", re.IGNORECASE), name)
+    for pattern, name in (
+        (r"gp[-_ ]?log", "GP-Log"),
+        (r"d[-_ ]?log[-_ ]?m", "D-Log M"),
+        (r"d[-_ ]?log", "D-Log"),
+        (r"s[-_ ]?log[-_ ]?3", "S-Log3"),
+        (r"s[-_ ]?log[-_ ]?2", "S-Log2"),
+        (r"c(?:anon)?[-_ ]?log[-_ ]?3", "C-Log3"),
+        (r"c(?:anon)?[-_ ]?log[-_ ]?2", "C-Log2"),
+        (r"c(?:anon)?[-_ ]?log", "C-Log"),
+        (r"v[-_ ]?log", "V-Log"),
+        (r"f[-_ ]?log[-_ ]?2", "F-Log2"),
+        (r"f[-_ ]?log", "F-Log"),
+        (r"n[-_ ]?log", "N-Log"),
+        (r"i[-_ ]?log", "I-Log"),
+        (r"apple[-_ ]?log", "Apple Log"),
+    )
+]
+# Tags that hold a name someone typed or a path, not what the camera recorded.
+_FREE_TEXT = {"title", "filename", "description", "synopsis", "album", "artist"}
+
+
+# The names above whose maths media/log_curves.py has; the others are "log", the generic curve.
+_PROFILE_OF = {p.name: k for k, p in LOG_PROFILES.items()}
+
+
+def profile_named(name: str) -> ColorProfile:
+    return _PROFILE_OF.get(name, "log")  # type: ignore[return-value]
+
+
+def named_log_profile(video: dict, fmt: dict, path: Path | None = None) -> str | None:
+    """The log curve the file says it was filmed in: from its tags and colour transfer, then (with `path`)
+    from the camera's own notes (media/camera_notes.py: GoPro, Sony, iPhone). None when it doesn't say."""
+    for tags in (video.get("tags") or {}, fmt.get("tags") or {}):
+        for key, value in tags.items():
+            if key.lower() in _FREE_TEXT:
+                continue
+            for pattern, name in _LOG_NAMES:
+                if pattern.search(str(value)):
+                    return name
+    if video.get("color_transfer") in ("log100", "log316"):
+        return "Log"
+    if path is None:
+        return None
+    notes = camera_notes(path)
+    if notes.gopro_colour and re.fullmatch(r"(GP[-_ ]?)?LOG[-_ ]?2?", notes.gopro_colour):
+        # HERO12 and HERO13 write "LOG" for GP-Log; GP-Log2 came with the cameras after them
+        second = notes.gopro_colour.endswith("2") or "MISSION" in (notes.gopro_model or "").upper()
+        return "GP-Log2" if second else "GP-Log"
+    if notes.gamma:
+        return next((name for pattern, name in _LOG_NAMES if pattern.search(notes.gamma)), None)
+    return None
 
 
 def _sample_frames(path: Path, duration: float) -> list[np.ndarray]:
@@ -35,6 +97,14 @@ def _sample_frames(path: Path, duration: float) -> list[np.ndarray]:
     return frames
 
 
+def _guess_of(video: dict, fmt: dict) -> ColorProfile:
+    """The log curve a flat, grey picture most likely has, by whose camera made it."""
+    says = " ".join(str(v) for t in (video.get("tags"), fmt.get("tags")) for v in (t or {}).values()).lower()
+    if "gopro" in says:
+        return "gp_log"
+    return "dlog_m" if "dji" in says else "log"
+
+
 def detect_color_profile(path: Path, streams: dict) -> tuple[ColorProfile, float]:
     video = next(
         (s for s in streams.get("streams", [])
@@ -51,6 +121,11 @@ def detect_color_profile(path: Path, streams: dict) -> tuple[ColorProfile, float
         return "hdr_pq", 1.0
 
     fmt = streams.get("format") or {}
+    name = named_log_profile(video, fmt, path)
+    if name is not None:
+        return profile_named(name), 1.0
+    if camera_notes(path).gopro_colour is not None:  # GoPro says how it filmed, and it isn't log
+        return "standard", 1.0
     duration = float(fmt.get("duration") or video.get("duration") or 0.0)
     frames = _sample_frames(Path(path), duration)
     if not frames:
@@ -64,9 +139,24 @@ def detect_color_profile(path: Path, streams: dict) -> tuple[ColorProfile, float
 
     if spread < _SPREAD_MAX and sat < _SAT_MAX:
         margin = min((_SPREAD_MAX - spread) / _SPREAD_MAX, (_SAT_MAX - sat) / _SAT_MAX)
-        return "gp_log", 0.55 + 0.3 * float(np.clip(margin, 0.0, 1.0))
+        return _guess_of(video, fmt), 0.55 + 0.3 * float(np.clip(margin, 0.0, 1.0))
     margin = max((spread - _SPREAD_MAX) / _SPREAD_MAX, (sat - _SAT_MAX) / _SAT_MAX)
     return "standard", 0.6 + 0.3 * float(np.clip(margin, 0.0, 1.0))
+
+
+def read_colour(path: Path) -> tuple[ColorProfile, float, str | None, Literal["tv", "pc"] | None] | None:
+    """(profile, confidence, the log curve's name, range) read from the file again; None when it is away."""
+    try:
+        data = run_ffprobe(path)
+    except (FFmpegError, OSError, ValueError):
+        return None
+    video = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"
+                  and (s.get("disposition") or {}).get("attached_pic") != 1), None)
+    if video is None:
+        return None
+    profile, sure = detect_color_profile(path, data)
+    rng = video.get("color_range")
+    return profile, sure, named_log_profile(video, data.get("format") or {}, path), rng if rng in ("tv", "pc") else None
 
 
 # --- LUT generation -------------------------------------------------------
@@ -120,21 +210,107 @@ def write_cube(path: Path, fn: Callable[[np.ndarray], np.ndarray], size: int = 3
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     body = "\n".join(f"{x:.6f} {y:.6f} {z:.6f}" for x, y, z in out)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")  # proxies and renders make it at once
     tmp.write_text(f"LUT_3D_SIZE {size}\n{body}\n")
     tmp.replace(path)
 
 
-def lut_for(profile: ColorProfile) -> Path | None:
-    luts = paths.app_dir() / "luts"
+def read_cube(path: Path) -> np.ndarray:
+    """A 3D .cube file as (n, n, n, 3), indexed [r, g, b]. ValueError when it isn't one that can be used:
+    not a 3D cube, an odd size, a row missing or unreadable, or an input range other than 0 to 1."""
+    size, rows = 0, []
+    if Path(path).stat().st_size > 32 * 1024 * 1024:
+        raise ValueError("the file is too big for a colour file")
+    for raw in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.upper().startswith("TITLE"):
+            continue
+        word, *rest = line.split()
+        key = word.upper()
+        if key == "LUT_3D_SIZE":
+            size = int(rest[0])
+        elif key == "LUT_1D_SIZE":
+            raise ValueError("it holds brightness curves only, not colour")
+        elif key in ("DOMAIN_MIN", "DOMAIN_MAX", "LUT_3D_INPUT_RANGE"):
+            vals = [float(x) for x in rest]
+            want = {"DOMAIN_MIN": [0.0] * 3, "DOMAIN_MAX": [1.0] * 3, "LUT_3D_INPUT_RANGE": [0.0, 1.0]}[key]
+            if len(vals) != len(want) or any(abs(a - b) > 1e-3 for a, b in zip(vals, want)):
+                raise ValueError("it is made for another range of values")
+        elif re.match(r"[-+.\d]", word):
+            rows.append([float(x) for x in line.split()[:3]])
+    if not 2 <= size <= 129 or len(rows) != size ** 3:
+        raise ValueError("it isn't a complete 3D colour file (.cube)")
+    out = np.array(rows, dtype=np.float64)
+    if out.shape[1] != 3 or not np.isfinite(out).all():
+        raise ValueError("it isn't a complete 3D colour file (.cube)")
+    return out.reshape(size, size, size, 3).transpose(2, 1, 0, 3)
+
+
+def apply_cube(cube: np.ndarray, rgb: np.ndarray) -> np.ndarray:
+    """(…, 3) values through a cube from `read_cube`, straight lines between its points."""
+    n = cube.shape[0]
+    x = np.clip(np.asarray(rgb, dtype=np.float64), 0.0, 1.0) * (n - 1)
+    i = np.minimum(x.astype(int), n - 2)
+    f = x - i
+    out = np.zeros(x.shape)
+    for corner in np.ndindex(2, 2, 2):
+        w = np.prod([f[..., c] if corner[c] else 1 - f[..., c] for c in range(3)], axis=0)
+        out += w[..., None] * cube[i[..., 0] + corner[0], i[..., 1] + corner[1], i[..., 2] + corner[2]]
+    return out
+
+
+def own_cube_path(profile: str) -> Path:
+    """Where the maker's own colour file, once chosen by the user, is kept for `profile`."""
     if profile == "gp_log":
-        p = paths.gplog_lut_path()
-        return p if p.exists() else None
+        return paths.gplog_lut_path()  # where it always was: a file put there by hand still counts
+    return paths.app_dir() / "luts" / f"own-{profile}.cube"
+
+
+_CUBES: dict[tuple[str, int], np.ndarray] = {}
+
+
+def _own_cube(profile: str) -> np.ndarray | None:
+    """The user's chosen file for `profile`, None when there is none or it can't be read."""
+    path = own_cube_path(profile)
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+        if key not in _CUBES:
+            _CUBES[key] = read_cube(path)
+        return _CUBES[key]
+    except (OSError, ValueError):
+        return None
+
+
+def converter(profile: str, full_range: bool = False) -> Callable[[np.ndarray], np.ndarray] | None:
+    """(…, 3) picture values as filmed -> normal colour, for a camera filmed in `profile`; None when its
+    picture is already normal. A colour file the user chose for the profile is used over our own maths."""
+    if profile == "hdr_hlg":
+        return hlg_to_rec709
+    if profile == "hdr_pq":
+        return pq_to_rec709
+    if profile not in LOG_PROFILES:
+        return None
+    own = _own_cube(profile)
+    if own is not None:
+        return lambda rgb: np.clip(apply_cube(own, rgb), 0.0, 1.0)
+    return lambda rgb: to_normal(profile, rgb, full_range)
+
+
+def lut_for(profile: ColorProfile, full_range: bool = False) -> Path | None:
+    """The .cube that turns footage filmed in `profile` into normal colour, made the first time it is
+    needed; None when the picture is already normal."""
+    luts = paths.app_dir() / "luts"
     fns = {"hdr_hlg": ("hlg_to_rec709.cube", hlg_to_rec709),
            "hdr_pq": ("pq_to_rec709.cube", pq_to_rec709)}
-    if profile not in fns:
+    if profile in LOG_PROFILES:
+        if _own_cube(profile) is not None:
+            return own_cube_path(profile)
+        wide = full_range and LOG_PROFILES[profile].codes  # the others read the same in both
+        name, fn = f"{profile}{'-full' if wide else ''}-v{LOG_PROFILES[profile].version}.cube", lambda g: to_normal(profile, g, full_range)
+    elif profile in fns:
+        name, fn = fns[profile]
+    else:
         return None
-    name, fn = fns[profile]
     p = luts / name
     if not p.exists():
         write_cube(p, fn)

@@ -1,6 +1,6 @@
 /**
  * Selection on the EDIT lane: one shot or a run of whole shots (UX spec Ruling 17: range selection
- * snaps to whole shots). Kept by time, not by index, so it survives a re-roll that moves shots around.
+ * snaps to whole shots). Kept by time, not by index, so it survives a re-cut that moves shots around.
  * Pure helpers; the state itself lives in TimelineScreen (Task 9 reads it for the inspector and keys).
  */
 import type { Shot } from "../api/types";

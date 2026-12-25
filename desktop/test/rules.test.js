@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
+const { PICK, pageOf, clipsPage, exportsFolder, nearestThere, pickerOptions, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
 
 const APP = "http://127.0.0.1:8765";
 
@@ -30,6 +30,19 @@ test("an engine on the usual port is used only when it takes this launch's key",
   assert.equal(enginePlan({ healthy: false, probe: null, free: false }), "other"); // something else has the port
 });
 
+test("a run on scratch settings keeps clear of the real app; a packaged app is one only with its own folder and port", () => {
+  const env = { BOOTHSYNC_HOME: "/tmp/scratch", BOOTHSYNC_PORT: "8790" };
+  assert.deepEqual(scratchRun(false, env), { home: "/tmp/scratch", userData: "/tmp/scratch/desktop", port: 8790, ui: null });
+  assert.equal(scratchRun(false, { ...env, BOOTHSYNC_PORT: "8765" }).port, null); // the real app's: any free one instead
+  assert.equal(scratchRun(false, { BOOTHSYNC_HOME: "/tmp/scratch" }).port, null);
+  assert.equal(scratchRun(false, { BOOTHSYNC_HOME: "scratch" }), null);
+  assert.equal(scratchRun(false, {}), null);
+  assert.deepEqual(scratchRun(true, env), scratchRun(false, env)); // a build launched from a terminal to try it
+  assert.equal(scratchRun(true, { BOOTHSYNC_HOME: "/tmp/scratch" }), null); // a real app with its data kept elsewhere
+  assert.equal(scratchRun(true, { ...env, BOOTHSYNC_PORT: "8765" }), null);
+  assert.equal(scratchRun(true, {}), null);
+});
+
 test("quitting asks only when work is queued or running, and names it", () => {
   assert.equal(quitQuestion([]), null);
   assert.equal(quitQuestion(null), null);
@@ -45,12 +58,12 @@ test("quitting asks only when work is queued or running, and names it", () => {
     { kind: "export", status: "running", project_id: "b", project_name: "Saturday", title: "Exporting to Premiere" },
     { kind: "import", status: "done", project_id: "b", project_name: "Saturday" },
   ];
-  assert.deepEqual(runningWork(projects), ["Friday: Music analysis, Making proxies", "A project: Working", "Saturday: Exporting to Premiere"]);
+  assert.deepEqual(runningWork(projects), ["Friday: Music analysis, Making previews", "A project: Working", "Saturday: Exporting to Premiere"]);
   const q = quitQuestion(projects);
   assert.deepEqual(q.buttons, ["Keep working", "Quit anyway"]);
   assert.equal(q.defaultId, 0); // Return and Esc both keep working
   assert.equal(q.cancelId, 0);
-  assert.match(q.detail, /Friday: Music analysis, Making proxies/);
+  assert.match(q.detail, /Friday: Music analysis, Making previews/);
 });
 
 test("pages are refused everything but copying and full screen, and only the app's pages get those", () => {
@@ -104,7 +117,7 @@ test("the shipped update feed is in the releases repo", () => {
 
 test("the picker has a kind for a DJ history: one file of the formats the import reads", () => {
   const { PICK } = require("../src/rules.js");
-  assert.deepEqual(Object.keys(PICK).sort(), ["audio", "files", "folder", "history", "tracks"]);
+  assert.deepEqual(Object.keys(PICK).sort(), ["audio", "colour", "files", "folder", "history", "sounds", "tracks"]);
   assert.equal(PICK.history.title, "Choose your DJ history");
   assert.deepEqual(PICK.history.properties, ["openFile"]);
   assert.deepEqual(PICK.history.filters[0].extensions, ["xml", "txt", "csv", "nml", "cue"]);
@@ -129,4 +142,44 @@ test("a menu's dialog goes on the window in front; a screen's action goes to the
   assert.deepEqual(menuTarget("page", null, main), { target: main, bringForward: true });
   assert.deepEqual(menuTarget("page", settings, null), { target: null, bringForward: false });
   assert.deepEqual(menuTarget("page", settings, gone), { target: null, bringForward: false });
+});
+
+test("every picker says what to choose where a Mac sheet shows it: the message, not only the title", () => {
+  for (const kind of Object.keys(PICK)) {
+    const o = pickerOptions(kind);
+    assert.ok(o.message, kind);
+    assert.deepEqual(o.properties, PICK[kind].properties);
+  }
+  assert.equal(pickerOptions("folder", { title: "Open a project folder" }).message, "Open a project folder");
+});
+
+test("a restarted engine opens the screen that was open", () => {
+  assert.equal(pageOf("http://127.0.0.1:8791/projects/ab12/import?x=1"), "/projects/ab12/import?x=1");
+  for (const url of ["", "data:text/html,hi", "file:///x/start.html"]) assert.equal(pageOf(url), "/");
+});
+
+test("the Clips step is the list of clips or one of them, by the address", () => {
+  assert.equal(clipsPage(`${APP}/p/p1/clips`), "list");
+  assert.equal(clipsPage(`${APP}/p/p1/clips/?x=1`), "list");
+  assert.equal(clipsPage(`${APP}/p/p1/clips/c1`), "clip");
+  assert.equal(clipsPage(`${APP}/p/p1/cuts`), null);
+  assert.equal(clipsPage(`${APP}/`), null);
+  assert.equal(clipsPage(""), null);
+});
+
+test("Show Exports in Finder goes where the exports are saved: the project's choice, Settings', else its own folder", () => {
+  const picked = { export_settings: { folder: "/Volumes/Gigs/Out" } };
+  assert.deepEqual(exportsFolder("/p", picked, { export_folder: "/d" }), { path: "/Volumes/Gigs/Out", chosen: true });
+  assert.deepEqual(exportsFolder("/p", { export_settings: { folder: null } }, { export_folder: "/d" }), { path: "/d", chosen: true });
+  assert.deepEqual(exportsFolder("/p", { export_settings: {} }, { export_folder: null }), { path: "/p/exports", chosen: false });
+  assert.deepEqual(exportsFolder("/p", null, null), { path: "/p/exports", chosen: false }); // the engine didn't answer
+});
+
+test("Show in Finder on a folder that isn't made yet shows the nearest one above it", () => {
+  const there = new Set(["/", "/Users", "/Users/dj"]);
+  assert.equal(nearestThere("/Users/dj", (p) => there.has(p)), "/Users/dj");
+  assert.equal(nearestThere("/Users/dj/.boothsync/projects", (p) => there.has(p)), "/Users/dj");
+  assert.equal(nearestThere("/Volumes/Gone/x", (p) => there.has(p)), "/");
+  assert.equal(nearestThere("not/absolute", () => true), null);
+  assert.equal(nearestThere(undefined, () => true), null);
 });

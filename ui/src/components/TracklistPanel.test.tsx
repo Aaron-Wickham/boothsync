@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { Project, Tracklist } from "../api/types";
@@ -51,6 +51,14 @@ const menuItem = async (name: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Tracklist actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name }));
 };
+
+/** The empty card's "Add from…" menu: every other way to get a tracklist in. */
+const openAddFrom = async () => fireEvent.click(await screen.findByRole("button", { name: "Add from…" }));
+const addFrom = async (name: string) => {
+  await openAddFrom();
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+};
+const closeMenu = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
 describe("Tracklist", () => {
   it("a track with no time of its own shows where the song map starts the song it named", async () => {
@@ -136,7 +144,8 @@ describe("Tracklist", () => {
     const link = "https://soundcloud.com/x/sets/y";
     show(project({ tracklist: list({ source: link, complete: false }) }));
     fireEvent.click(await screen.findByRole("button", { name: "Connect SoundCloud…" }));
-    expect(screen.getByRole("link", { name: "Get an API key ›" })).toHaveAttribute("href", OFF.key_help);
+    expect(screen.getByLabelText("Client ID")).toHaveFocus(); // opened below the fold: the first field is where he is
+    expect(screen.getByRole("link", { name: "Get an API key" })).toHaveAttribute("href", OFF.key_help);
     expect(screen.getByLabelText("Client Secret")).toHaveAttribute("type", "password");
     fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "id1" } });
     fireEvent.change(screen.getByLabelText("Client Secret"), { target: { value: "s3" } });
@@ -165,13 +174,15 @@ describe("Tracklist", () => {
     a.addTrackFiles.mockResolvedValue({ id: "j1" } as never);
     const p = project({ master_audio: { path: "/m.wav" } as never });
     const { rerender } = render(<TracklistPanel project={p} readOnly={false} onChanged={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add track files…" }));
+    await addFrom("Add track files…");
     await waitFor(() => expect(a.pick).toHaveBeenCalledWith("tracks"));
     await waitFor(() => expect(a.addTrackFiles).toHaveBeenCalledWith("p1", ["/Users/me/Downloads/set"]));
     const job = { id: "j1", kind: "tracks", project_id: "p1", target: null, status: "running", progress: 0.4, message: "Finding TTML", error: null } as const;
     rerender(<TracklistPanel project={p} readOnly={false} onChanged={vi.fn()} jobs={[job]} />);
     expect(screen.getByRole("status")).toHaveTextContent("Finding TTML · 40%");
-    expect(screen.getByRole("button", { name: "Finding…" })).toBeDisabled();
+    await openAddFrom();
+    expect(await screen.findByRole("menuitem", { name: "Finding track files…" })).toBeDisabled();
+    closeMenu();
     // a list being found stays as it is: no Edit or Remove until the finding is done
     const finding = project({ master_audio: { path: "/m.wav" } as never, tracklist: list() });
     rerender(<TracklistPanel project={finding} readOnly={false} onChanged={vi.fn()} jobs={[job]} />);
@@ -264,12 +275,14 @@ describe("Tracklist: music sources and match confidence", () => {
     expect(second).toHaveAccessibleDescription("Heard 5:00–8:20");
   });
 
-  it("Find in my music folder waits for a folder, with the reason beside it; Look up online shows only with a key", async () => {
+  it("Find in my music folder waits for a folder, with the reason in its tip; Look up online shows only with a key", async () => {
     show(withMaster());
-    const find = await screen.findByRole("button", { name: "Find in my music folder" });
-    await waitFor(() => expect(find).toBeDisabled());
-    expect(find).toHaveAccessibleDescription(/No music folder yet/);
-    expect(screen.queryByRole("button", { name: "Look up online" })).toBeNull();
+    await waitFor(() => expect(mu.settings).toHaveBeenCalled());
+    await openAddFrom();
+    const find = await screen.findByRole("menuitem", { name: /^Find in my music folder/ });
+    expect(find).toBeDisabled();
+    expect(find).toHaveAccessibleDescription("Set the folder in Settings first");
+    expect(screen.queryByRole("menuitem", { name: "Look up online" })).toBeNull();
   });
 
   it("with a folder, starts the find and follows its job; a lookup refused without the tool says why", async () => {
@@ -282,9 +295,9 @@ describe("Tracklist: music sources and match confidence", () => {
         <TracklistPanel project={p} readOnly={false} onChanged={vi.fn().mockResolvedValue(undefined)} />
       </ToastProvider>,
     );
-    const find = await screen.findByRole("button", { name: "Find in my music folder" });
-    await waitFor(() => expect(find).toBeEnabled());
-    fireEvent.click(find);
+    await waitFor(() => expect(mu.settings).toHaveBeenCalled());
+    await act(async () => {});
+    await addFrom("Find in my music folder");
     await waitFor(() => expect(mu.findInLibrary).toHaveBeenCalledWith("p1"));
     const job = { id: "j1", kind: "library" as const, project_id: "p1", target: null, status: "running" as const, progress: 0.4, message: "Reading Delilah.mp3 (3 of 9)", error: null };
     rerender(
@@ -293,15 +306,26 @@ describe("Tracklist: music sources and match confidence", () => {
       </ToastProvider>,
     );
     expect(screen.getByText("Reading Delilah.mp3 (3 of 9) · 40%")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Finding…" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Look up online" }));
+    await addFrom("Look up online");
     expect(await screen.findByRole("alert")).toHaveTextContent("Looking songs up needs Chromaprint's fpcalc.");
+  });
+
+  it("a search that failed says why in plain words, never the engine's error", async () => {
+    mu.settings.mockResolvedValue({ ...SETTINGS, library_folder: "/Users/me/Music" });
+    const failed = { id: "j1", kind: "library" as const, project_id: "p1", target: null, status: "failed" as const, progress: 0.4, message: "", error: "KeyError: 'bpm'", error_code: null };
+    render(
+      <ToastProvider>
+        <TracklistPanel project={withMaster()} readOnly={false} onChanged={vi.fn().mockResolvedValue(undefined)} jobs={[failed]} />
+      </ToastProvider>,
+    );
+    const said = await screen.findByText(/^Couldn't search your music folder\. /);
+    expect(said).not.toHaveTextContent("KeyError");
   });
 
   it("Import DJ history… takes a path, starts the job, and once done shows how sure the times are", async () => {
     mu.importHistory.mockResolvedValue({} as never);
     show(withMaster());
-    fireEvent.click(await screen.findByRole("button", { name: "Import DJ history…" }));
+    await addFrom("Import DJ history…");
     fireEvent.change(screen.getByLabelText("DJ history file"), { target: { value: "'/Users/me/set.cue'" } });
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await waitFor(() => expect(mu.importHistory).toHaveBeenCalledWith("p1", { path: "/Users/me/set.cue" }));
@@ -314,7 +338,7 @@ describe("Tracklist: music sources and match confidence", () => {
     window.boothsync = { isApp: true, version: async () => "0.1.0", pick: vi.fn(), pathForFile: () => "", notify: vi.fn() };
     try {
       show(withMaster());
-      fireEvent.click(await screen.findByRole("button", { name: "Import DJ history…" }));
+      await addFrom("Import DJ history…");
       fireEvent.click(screen.getByRole("button", { name: "Choose…" }));
       await waitFor(() => expect(mu.importHistory).toHaveBeenCalledWith("p1", { path: "/Users/me/Music/rekordbox.xml" }));
       expect(a.pick).toHaveBeenCalledWith("history");

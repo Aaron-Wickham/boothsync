@@ -80,7 +80,7 @@ def test_export_all_skips_and_names(client, bank, clock):
     body = r.json()
     assert body["exported"] == [ids["drop"], ids["good"]]  # in the bank's order
     assert body["skipped"] == [
-        {"id": ids["stale"], "name": names[ids["stale"]], "reason": "Re-cut it first: something in it changed"},
+        {"id": ids["stale"], "name": names[ids["stale"]], "reason": "Re-cut it first: the song map or sync changed"},
         {"id": ids["long"], "name": names[ids["long"]], "reason": "Too long for a Reel: 1:20"},
         {"id": ids["short"], "name": names[ids["short"]], "reason": "Too short: 0:11"},
     ]
@@ -113,6 +113,14 @@ def test_export_state_is_changed_once_the_clip_changes(client, bank, clock):
     r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [op]})
     assert r.status_code == 200
     assert clip_list(client, pid)[ids["good"]]["export_state"] == "changed"
+
+
+def test_changing_one_clip_leaves_the_others_saved(client, bank, clock):
+    """The PATCH's own answer said "changed" for every saved clip, and the app keeps that answer."""
+    pid, ids = bank
+    assert export(client, pid, [ids["good"]]).status_code == 200
+    r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "remove", "id": ids["long"]}]})
+    assert {c["id"]: c["export_state"] for c in r.json()["clips"]}[ids["good"]] == "current"
 
 
 def test_export_state_is_changed_once_the_automatic_colour_reference_moves(client, bank, clock, monkeypatch):
@@ -272,7 +280,7 @@ def test_people_are_read_once_per_request(client, bank, clock, monkeypatch):
         calls.append(rec_id)
         return PeopleAnalysis(rec_id=rec_id, proxy_mtime_ns=0, samples=[])
 
-    monkeypatch.setattr(export_api, "load_people", load)
+    monkeypatch.setattr(export_api, "cached_people", load)
     assert export(client, pid, [ids["drop"], ids["good"]]).status_code == 200  # both clips use GOPRO 1
     assert calls.count("r-loud") == 1
     calls.clear()

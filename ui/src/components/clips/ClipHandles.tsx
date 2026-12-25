@@ -9,6 +9,7 @@ import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Pointe
 import { barsBetween, BEATS_PER_BAR, dragHandle, dropAtLabel, lengthLabel, moveHandle, type ClipEdge, type ClipSpanTimes, type Stopped } from "../../lib/clipHandles";
 import { timeToX, xToTime, type View } from "../../lib/timeline";
 import { topLayerOpen } from "../../ui/layers";
+import { gripShift } from "../ExportHandles";
 
 interface Props {
   view: View;
@@ -25,6 +26,8 @@ interface Props {
   onReveal?: (t: number) => void;
 }
 
+/** how far before the end the last frame is looked at: inside it at 24 to 60 fps */
+const LAST_FRAME_S = 0.01;
 const EDGES: ClipEdge[] = ["start", "end"];
 const LABEL: Record<ClipEdge, string> = {
   start: "Start of the clip. Arrow keys move it one beat, Shift one bar.",
@@ -77,11 +80,13 @@ export default function ClipHandles({ view, widthPx, span: shown, beats, downbea
       const left = box.current?.getBoundingClientRect().left ?? 0;
       return dragHandle(edge, was, ev.shiftKey && downbeats.length ? downbeats : beats, xToTime(ev.clientX - left, view, widthPx));
     };
-    report(edge === "start" ? was.start : was.end);
+    // the picture shows the clip's first frame, or its last: at the end itself the clip is over
+    const frameAt = (s: ClipSpanTimes) => (edge === "start" ? s.start : s.end - LAST_FRAME_S);
+    report(frameAt(was));
     const move = (ev: PointerEvent) => {
       at = toSpan(ev);
       setLocal({ start: at.start, end: at.end });
-      report(edge === "start" ? at.start : at.end);
+      report(frameAt(at));
     };
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move);
@@ -113,8 +118,8 @@ export default function ClipHandles({ view, widthPx, span: shown, beats, downbea
         if (!on(px)) return null;
         return (
           <div key={edge} className={`export-edge ${edge}`} style={{ left: `${px}px` }}>
-            <button type="button" className="export-handle" aria-label={LABEL[edge]} onPointerDown={onDown(edge)} onKeyDown={onKey(edge)}>
-              <span aria-hidden="true">⋮</span>
+            <button type="button" className="export-handle" style={{ marginLeft: `${gripShift(px, widthPx)}px` }} aria-label={LABEL[edge]} onPointerDown={onDown(edge)} onKeyDown={onKey(edge)}>
+              <span className="handle-grip" aria-hidden="true" />
             </button>
             <span className={`export-chip clip-chip ${edge}`} aria-hidden="true">
               {edge === "start" ? "Start" : `End · ${length}`}

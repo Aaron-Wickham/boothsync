@@ -15,6 +15,7 @@ import { useAppMenu } from "../lib/useAppMenu";
 import type { ProjectState } from "../lib/useProject";
 import HelpMenu from "./HelpMenu";
 import JobsButton from "./JobsButton";
+import { NextStepSlot } from "./NextStep";
 import ProjectMenu from "./ProjectMenu";
 import { EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
 import ShortcutSheet from "./ShortcutSheet";
@@ -50,6 +51,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const [tour, setTour] = useState<HelpTour | null>(null);
   const help = useMemo<HelpContextValue>(() => ({ setTour }), []);
   const jobsBtn = useRef<HTMLButtonElement>(null);
+  // the screen puts its "Next: …" button here (shell/NextStep)
+  const [nextSlot, setNextSlot] = useState<HTMLElement | null>(null);
   useAppMenu({ projectId, project, pathname, tour });
   const open = useRef({ jobs: false, help: false });
   open.current = { jobs: jobsOpen, help: helpOpen };
@@ -68,6 +71,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
     const onKey = (e: KeyboardEvent) => {
       // Esc: the jobs popover and the shortcut sheet are on the layer stack, which closes them
       if (isTyping(e.target)) return;
+      // a web page's Select All paints every label blue; there is nothing here to select
+      if ((e.metaKey || e.ctrlKey) && e.code === "KeyA") return e.preventDefault();
       if (e.key === "?" && open.current.help) {
         setHelpOpen(false);
         return;
@@ -118,6 +123,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
         )}
         {projectId && project && <StepNav projectId={projectId} project={project} jobs={jobs} />}
         <div className="app-bar-right">
+          {projectId && <div ref={setNextSlot} className="app-bar-next" />}
           {projectId && project && state && (
             <JobsButton
               stats={stats}
@@ -135,7 +141,9 @@ export default function AppFrame({ projectId, state, children }: Props) {
       </header>
       {lost && <EngineLostNotice onRetry={check} />}
       {!lost && project && state && <OfflineNotice project={project} onCheck={state.refetch} />}
-      <HelpContext.Provider value={help}>{children}</HelpContext.Provider>
+      <HelpContext.Provider value={help}>
+        <NextStepSlot.Provider value={nextSlot}>{children}</NextStepSlot.Provider>
+      </HelpContext.Provider>
       <LiveAnnouncer message={announcement} />
       {helpOpen && <ShortcutSheet pathname={pathname} onClose={() => setHelpOpen(false)} />}
     </>

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from boothsync.project.models import Camera, SyncReason, SyncResult
+from boothsync.project.models import Camera, RoomSound, SyncReason, SyncResult
 
 OVERLAP_S = 0.5
 
@@ -56,7 +56,7 @@ def _disambiguate(rec, group: list, sync: dict[str, SyncResult]) -> str:
     return _ORDINALS[n] if n < len(_ORDINALS) else f"{n + 1}th"
 
 
-def label_in_camera(rec, camera: Camera, sync: dict[str, SyncResult]) -> str:
+def label_in_camera(rec, camera: Camera | RoomSound, sync: dict[str, SyncResult]) -> str:
     """A recording's name in a sentence. When another recording of this camera has the same
     stem (two cards, both GX010001), "GX010001 (Card B)", as the UI's stemText; else the file name."""
     stem = _stem(rec).lower()
@@ -66,7 +66,7 @@ def label_in_camera(rec, camera: Camera, sync: dict[str, SyncResult]) -> str:
     return f"{_stem(rec)} ({_disambiguate(rec, group, sync)})"
 
 
-def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, SyncResult]:
+def review_camera(camera: Camera | RoomSound, sync: dict[str, SyncResult]) -> dict[str, SyncResult]:
     """Re-evaluate one camera: flag the lower-confidence of any two recordings that overlap
     in master time (if one side is manual, the other side). Returns a new dict; untouched
     results are the same objects. Manual results are never changed."""
@@ -97,7 +97,7 @@ def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, Sync
                     code="overlaps_recording",
                     short="Overlaps another clip",
                     detail=(
-                        f"This camera can't record two clips at once; "
+                        f"This {'recorder' if isinstance(camera, RoomSound) else 'camera'} can't record two clips at once; "
                         f"{label_in_camera(loser, camera, sync)} overlaps "
                         f"{label_in_camera(other, camera, sync)} by {overlap:.1f} s."
                     ),

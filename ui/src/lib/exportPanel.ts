@@ -1,8 +1,9 @@
 /** The Export panel's words and limits, kept apart from the component so they read as plain rules. */
 import { ApiError } from "../api/client";
-import type { ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, Project, RoomCamera } from "../api/types";
+import type { ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, LastExport, Project, RoomCamera } from "../api/types";
 import { timeoutText } from "./errors";
 import { toMaster, toRecording } from "./syncMap";
+import { soundRows } from "./roomSound";
 
 /** Where the start and end sit by default, in seconds before and after the music. */
 export const ENDS_DEFAULT_S = 15;
@@ -34,10 +35,10 @@ export function clock(t: number): string {
 /** The sizes people call by a word; any other is said as W×H. */
 const SIZE_WORDS: Record<string, string> = { "7680x4320": "8K", "4096x2160": "4K", "3840x2160": "4K", "2560x1440": "1440p", "1920x1080": "1080p", "1280x720": "720p" };
 
-/** The exported sequence in one line: "4K · 29.97 fps · 33:44". */
+/** The exported sequence in one line: "4K · 33:44". */
 export function sequenceText(s: ExportSequenceFacts): string {
   const size = SIZE_WORDS[`${s.width}x${s.height}`] ?? `${s.width}×${s.height}`;
-  return `${size} · ${Math.round(s.fps * 1000) / 1000} fps · ${clock(s.duration_s)}`;
+  return `${size} · ${clock(s.duration_s)}`;
 }
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -57,8 +58,7 @@ export const roomCamera = (view: ExportView) => view.cameras.find((c) => c.camer
 
 /**
  * Why each of an end's buttons stopped, or why the handle moved: `less` for −, `more` for + (null when it is free).
- * The room camera is named only when its sound is what stops the handle: another camera's sound reaches
- * further (and every camera's picture reaches at least as far as its own sound).
+ * The room camera is named only when its sound is what stops the handle: the cameras' picture reaches further.
  */
 export function endsNotes(view: ExportView, edge: "start" | "end"): { less: string | null; more: string | null } {
   const eff = view.effective;
@@ -73,7 +73,9 @@ export function endsNotes(view: ExportView, edge: "start" | "end"): { less: stri
   if (got < max || want < min) return { less, more: null };
   const room = roomCamera(view);
   const reach = (c: RoomCamera) => (start ? c.lead_max_s : c.tail_max_s);
-  const roomStops = !!room && reach(room) <= max && view.cameras.some((c) => c.has_sound && reach(c) > reach(room));
+  // the engine says it (lead_room, tail_room): a camera without sound can film on where the room sound stops
+  const held = start ? lim.lead_room : lim.tail_room;
+  const roomStops = !!room && (held !== undefined ? held !== null : reach(room) <= max && view.cameras.some((c) => c.has_sound && reach(c) > reach(room)));
   const moved = want > got;
   let more: string;
   if (!roomStops || !room) more = start ? "No camera has picture before this." : "No camera has picture after this.";
@@ -93,7 +95,7 @@ export function fadeMax(view: ExportView, key: keyof typeof FADE_DEFAULTS): numb
  * recording's time (for `/audio`). Null when none of its placed recordings has sound there.
  */
 export function roomListen(project: Project, cameraId: string, m0: number): { recId: string; start: number; end: number } | null {
-  const cam = project.cameras.find((c) => c.id === cameraId);
+  const cam = soundRows(project).find((c) => c.id === cameraId);
   if (!cam) return null;
   const w0 = m0 - HEAR_S;
   let best: { recId: string; start: number; end: number; len: number } | null = null;
@@ -117,9 +119,9 @@ export function blockedText(reason: ExportBlockedReason | null): { title: string
     case "no_analysis":
       return { title: "Waiting for the music analysis", body: "Export can start once the music analysis is done." };
     case "no_synced_camera":
-      return { title: "Sync a camera first", body: "Export needs at least one synced camera.", link: "sync" };
+      return { title: "Sync a camera first", body: "Export needs at least one camera in time with the music.", link: "sync" };
     case "master_offline":
-      return { title: "The master audio is offline", body: "Reconnect its drive, then export." };
+      return { title: "The music is offline", body: "Reconnect its drive, then export." };
     case "music_too_short":
       return { title: "The music is too short for these fades", body: "Make the fades shorter, then export." };
     default:
@@ -139,7 +141,11 @@ const EXPORT_WORDS: Record<string, string> = {
   no_edit: "Make your cut first, then export.",
   edit_stale: "Your cut is out of date. Update it on Cuts, then export.",
   no_analysis: "Wait for the music analysis to finish, then export.",
-  master_offline: "The master audio is offline. Reconnect it, then export.",
+  master_offline: "The music is offline. Reconnect it, then export.",
+  folder_missing: "The folder isn't there. Connect its drive, or change where it saves.",
+  is_original: "That file is one of your recordings, so it stays. Change the name.",
+  no_picture: "There's no picture at that moment. Is the camera's drive connected?",
+  outside_video: "That moment isn't in the video now. Pick another.",
   music_too_short: "The music is too short for these fades. Make the fades shorter, then export.",
 };
 
@@ -147,16 +153,38 @@ const EXPORT_WORDS: Record<string, string> = {
 export function exportErrorText(e: unknown): ErrorWords {
   if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
   if (e.code === "timeout") return { text: "The export took too long and was stopped. Try again.", raw: null };
-  if (e.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
+  if (e.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };
   const known = EXPORT_WORDS[e.code];
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: rawOf(e) };
 }
 
 /** A change the engine refused (or couldn't take): no_sound is the engine's own sentence; anything else says to try again, with Details. */
 export function changeErrorText(err: ApiError): ErrorWords {
-  if (err.code === "no_sound" && err.detail) return { text: err.detail, raw: null };
+  if ((err.code === "no_sound" || err.code === "not_a_folder" || err.code === "read_only") && err.detail) return { text: err.detail, raw: null };
   const slow = timeoutText(err);
   if (slow) return { text: slow, raw: null };
-  if (err.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
+  if (err.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };
   return { text: "Couldn't save that change. Try again.", raw: rawOf(err) };
 }
+
+export type ExportKind = "video" | "premiere" | "editor";
+
+/** The export made last among those nothing has changed since: the line at the top names it, and the panel shows its file. */
+export function latestExport(view: ExportView | null, kinds: ExportKind[] = ["video", "premiere", "editor"]): ExportKind | null {
+  if (!view) return null;
+  const made: [ExportKind, LastExport | null | undefined][] = [
+    ["video", view.video_done ? view.last_video : null],
+    ["premiere", view.done ? view.last_export : null],
+    ["editor", view.editor_done ? view.last_editor : null],
+  ];
+  let best: { kind: ExportKind; at: number } | null = null;
+  for (const [kind, last] of made) {
+    if (!last || !kinds.includes(kind)) continue;
+    const at = Date.parse(last.at) || 0;
+    if (!best || at > best.at) best = { kind, at };
+  }
+  return best?.kind ?? null;
+}
+
+/** The line at the top of the Export step once a file is written. */
+export const EXPORTED_AS: Record<ExportKind, string> = { video: "Saved as MP4", premiere: "Exported to Premiere", editor: "Exported for Resolve / Final Cut" };

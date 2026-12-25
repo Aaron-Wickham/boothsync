@@ -52,12 +52,12 @@ def test_ok_result_has_no_reasons(master900):
     assert res.reasons == []
 
 
-def test_tiny_clip_zero_check_points(master900):
+def test_tiny_clip_is_one_check_point(master900):
     cam = make_camera(master900, start_s=50.0, seconds=2.4)
     res = sync_arrays(master900, cam, SR, FPS, _noop)
     assert res.status == "needs_review"
     few = next(r for r in res.reasons if r.code == "few_check_points")
-    assert few.detail == "Only 0 check points in a 0:02 clip."
+    assert few.detail == "Only 1 check point in a 0:02 clip."
 
 
 def test_no_audio_reason(tmp_path):
@@ -69,7 +69,7 @@ def test_no_audio_reason(tmp_path):
     assert res.status == "manual_required"
     assert [(r.code, r.short, r.level) for r in res.reasons] == [("no_audio", "No camera audio", "warn")]
     assert res.reasons[0].detail == (
-        "This recording has no audio track, so it can't be matched to the master. Set its offset by hand."
+        "This recording has no audio track, so it can't be matched to the music. Line it up by hand."
     )
 
 

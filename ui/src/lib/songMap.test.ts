@@ -18,7 +18,6 @@ import {
   nextCheck,
   orphanLines,
   partLabel,
-  partShortLabel,
   possibleHeadHidden,
   preRoll,
   resolveSelection,
@@ -32,15 +31,13 @@ import {
 const FIT = { start: 0, end: 2000 };
 
 describe("labels", () => {
-  it("names part kinds in sentence case, with ↗ and ⇄ as glyphs; a user name keeps the glyph", () => {
+  it("names part kinds in sentence case; a user name replaces the word", () => {
     expect(partLabel(part("p", "breakdown", 0, 1))).toBe("Breakdown");
     expect(partLabel(part("p", "groove", 0, 1))).toBe("Groove");
-    expect(partLabel(part("p", "build", 0, 1))).toBe("Build ↗");
+    expect(partLabel(part("p", "build", 0, 1))).toBe("Build");
     expect(partLabel(part("p", "drop", 0, 1))).toBe("Drop");
-    expect(partLabel(part("p", "mix", 0, 1))).toBe("Mix ⇄");
-    expect(partLabel(part("p", "build", 0, 1, "s1", "Riser"))).toBe("Riser ↗");
-    expect(partShortLabel(part("p", "build", 0, 1))).toBe("↗");
-    expect(partShortLabel(part("p", "drop", 0, 1))).toBe("");
+    expect(partLabel(part("p", "mix", 0, 1))).toBe("Mix");
+    expect(partLabel(part("p", "build", 0, 1, "s1", "Riser"))).toBe("Riser");
   });
 
   it("fit rule: the full label when it fits with 8 px padding each side, else the short one, else nothing", () => {
@@ -48,17 +45,17 @@ describe("labels", () => {
     expect(fitLabel(200, ["Song 1 · 140.0 BPM", "Song 1"])).toBe("Song 1 · 140.0 BPM");
     expect(fitLabel(60, ["Song 1 · 140.0 BPM", "Song 1"])).toBe("Song 1");
     expect(fitLabel(20, ["Song 1 · 140.0 BPM", "Song 1"])).toBe("");
-    expect(fitLabel(24, ["Build ↗", "↗"])).toBe("↗");
-    expect(fitLabel(23, ["Build ↗", "↗"])).toBe("");
+    expect(fitLabel(24, ["Build", "↗"])).toBe("↗");
+    expect(fitLabel(23, ["Build", "↗"])).toBe("");
   });
 
-  it("BPM text: one value, or min → max when the grid tempo inside the song spans more than 1 BPM", () => {
+  it("BPM text: one value, or min to max when the grid tempo inside the song spans more than 1 BPM", () => {
     expect(bpmText([140, 140.4, 140.9])).toBe("140.4 BPM");
-    expect(bpmText([139.1, 140, 142.9])).toBe("139.1 → 142.9 BPM");
+    expect(bpmText([139.1, 140, 142.9])).toBe("139.1 to 142.9 BPM");
     expect(bpmText([])).toBe("");
     const a = analysisData();
     expect(songBpmText(a.grid, a.songs[0])).toBe("120.0 BPM");
-    expect(songBpmText(a.grid, a.songs[1])).toBe("121.0 → 123.0 BPM");
+    expect(songBpmText(a.grid, a.songs[1])).toBe("121.0 to 123.0 BPM");
     expect(songBpmText(steadyGrid(0, 0), song("s1", 0, 10, 0))).toBe("");
   });
 
@@ -178,7 +175,7 @@ describe("To check and navigation", () => {
     expect(toCheck(a).map((c) => [c.kind, c.t, c.label])).toEqual([
       ["drop", 410, "Song 1 · Drop 1: not checked yet"],
       ["drop", 810, "Song 1 · Drop 2: time not confirmed"],
-      ["contested", 1700, "Bar start unsure · 0:28:20"],
+      ["contested", 1700, "Bar start unsure at 28:20"],
       ["drop", 1710, "Song 2 · Drop 1: bar start unsure"],
     ]);
   });
@@ -200,6 +197,9 @@ describe("To check and navigation", () => {
     expect(stepDrop(a.drops, 0, 1, "possible")?.t).toBe(600);
     expect(stepDrop(a.drops, 600, 1, "possible")).toBeNull();
     expect(stepDrop(a.drops, 1000, -1, "possible")?.t).toBe(600);
+    // playing, just past a drop: previous is the one before it; paused, it is that drop
+    expect(stepDrop(a.drops, 810.5, -1, "drop", true)?.t).toBe(410);
+    expect(stepDrop(a.drops, 810.5, -1)?.t).toBe(810);
   });
 });
 
@@ -240,16 +240,16 @@ describe("summary lines", () => {
         drops_added: [{ t: 65, orphaned: true }],
         names: [{ target: "song", t: 5, name: "Opener", orphaned: true }],
       }),
-    ).toEqual(["Drop moved from 0:22:37: no drop found there now", "Drop added at 0:01:05: no bar line there now", "Name “Opener” at 0:00:05: nothing there now"]);
+    ).toEqual(["Drop moved from 22:37: no drop found there now", "Drop added at 1:05: no bar line there now", "Name “Opener” at 0:05: nothing there now"]);
   });
   it("orphaned confirmations read as plain sentences too", () => {
     expect(
       orphanLines({ bars_confirmed: [{ start: 1695, end: 1726, orphaned: true }], drops_confirmed: [{ t: 810, orphaned: true }] }),
-    ).toEqual(["Bar lines confirmed in 0:28:15 – 0:28:46: no bar start unsure stretch there now", "Drop time confirmed at 0:13:30: no drop found there now"]);
+    ).toEqual(["Bar lines confirmed in 28:15 – 28:46: no bar start unsure stretch there now", "Drop time confirmed at 13:30: no drop found there now"]);
   });
   it("an orphaned \"not a drop\" reads as a plain sentence", () => {
     expect(orphanLines({ drops_dismissed: [{ t: 600, orphaned: true }, { t: 900, orphaned: false }] })).toEqual([
-      "A \u201cnot a drop\u201d you marked no longer matches a suggestion.",
+      "A \u201cnot a drop\u201d you marked no longer matches a possible drop.",
     ]);
   });
 });
@@ -259,13 +259,13 @@ describe("mapState", () => {
   const st = (v: AnalysisView | null, o = ok) => mapState(v, o);
 
   it("master unset", () => {
-    expect(st({ status: "pending", detail: "no_master" }, { ...ok, masterSet: false })).toMatchObject({ phase: "unset", note: { text: "No master audio yet." } });
+    expect(st({ status: "pending", detail: "no_master" }, { ...ok, masterSet: false })).toMatchObject({ phase: "unset", note: { text: "No music yet." } });
   });
   it("queued and running, first analysis: no data, empty rows", () => {
     expect(st({ status: "pending", job_id: "a1", progress: 0, message: "" })).toMatchObject({
       phase: "queued", head: "Queued", note: { text: "Music analysis is queued." }, data: null,
     });
-    expect(st({ status: "running", job_id: "a1", progress: 0.42, message: "Separating stems (3/8)" })).toMatchObject({
+    expect(st({ status: "running", job_id: "a1", progress: 0.42, message: "Splitting the song (3/8)" })).toMatchObject({
       phase: "running", head: "Analysing… 42%", note: { text: "Analysing the music…" },
     });
   });
@@ -279,14 +279,14 @@ describe("mapState", () => {
     expect(st(ready({ drops: [drop(410)] }))).toMatchObject({ head: "1 drop", toCheck: 1 }); // the bar start unsure stretch
   });
   it("ready without beats says so", () => {
-    expect(st(ready({ grid: steadyGrid(0, 0), drops: [], parts: [] }))).toMatchObject({ noBeats: true, note: { text: "No steady beat found in this master." } });
+    expect(st(ready({ grid: steadyGrid(0, 0), drops: [], parts: [] }))).toMatchObject({ noBeats: true, note: { text: "No steady beat found in this music." } });
   });
   it("stale with the previous map: 45%, read-only, badge, note by job state", () => {
     const live = st({ ...ready(), status: "stale", progress: 0.42 });
     expect(live).toMatchObject({ phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: "Re-analysing… 42%" });
-    expect(live.note).toEqual({ text: "Master changed. Showing the previous analysis until the new one is ready." });
+    expect(live.note).toEqual({ text: "The music changed. Showing the last song map until the new one is ready." });
     const idle = st({ ...ready(), status: "stale" });
-    expect(idle).toMatchObject({ head: "", note: { text: "Master changed.", action: "rerun" } });
+    expect(idle).toMatchObject({ head: "", note: { text: "The music changed.", action: "rerun" } });
   });
   it("stale after an app update (same master): says BoothSync got better, never 'the new master'", () => {
     const up = st({ ...ready(), status: "stale", stale_reason: "version", job_id: "a2", progress: 0.3 });
@@ -297,16 +297,16 @@ describe("mapState", () => {
     });
     expect(up.note?.text).not.toMatch(/master/);
     const moved = st({ ...ready(), status: "stale", stale_reason: "master", job_id: "a2", progress: 0.3 });
-    expect(moved).toMatchObject({ staleProgress: "Analysing the new master…" });
+    expect(moved).toMatchObject({ staleProgress: "Analysing the new music…" });
   });
   it("stale for another master path is analysing the new master", () => {
     expect(st({ status: "stale", job_id: "a2", progress: 0.2, message: "" })).toMatchObject({
-      phase: "running", head: "Analysing… 20%", note: { text: "Analysing the new master." }, data: null,
+      phase: "running", head: "Analysing… 20%", note: { text: "Analysing the new music." }, data: null,
     });
-    expect(st({ status: "stale" })).toMatchObject({ phase: "queued", head: "Queued", note: { text: "Analysing the new master." } });
+    expect(st({ status: "stale" })).toMatchObject({ phase: "queued", head: "Queued", note: { text: "Analysing the new music." } });
   });
   it("stale for another path with the master offline: nothing can run", () => {
-    expect(st({ status: "stale" }, { ...ok, masterOffline: true })).toMatchObject({ phase: "offline", head: "Master offline", note: { text: "Connect the master's drive to analyse the music." } });
+    expect(st({ status: "stale" }, { ...ok, masterOffline: true })).toMatchObject({ phase: "offline", head: "Music offline", note: { text: "Connect the music's drive to analyse it." } });
   });
   it("a cancelled job (a job id, no progress, no data) is idle with Re-run, never 'queued'", () => {
     for (const status of ["pending", "stale"] as const)
@@ -327,12 +327,12 @@ describe("mapState", () => {
       failure: { text: "Music analysis failed.", detail: "boom", action: "retry" },
     });
     expect(st({ status: "failed", code: "model_unavailable", detail: "ModelUnavailable: x" }).failure).toEqual({
-      text: "Couldn't load the analysis models. Connect to the internet once so BoothSync can download them, then try again.",
+      text: "BoothSync needs one download to find your drops. Connect to the internet, then try again.",
       detail: "ModelUnavailable: x",
       action: "retry",
     });
     expect(st({ status: "failed", code: "model_download_failed", detail: "ModelDownloadFailed: offline" }).failure).toEqual({
-      text: "Couldn't download the stem model (84 MB, needed once). Connect to the internet, then try again.",
+      text: "Couldn't download what BoothSync needs to find drops (84 MB, once). Connect to the internet, then try again.",
       detail: "ModelDownloadFailed: offline",
       action: "retry",
     });
@@ -351,7 +351,7 @@ describe("mapState", () => {
   });
   it("master offline: none -> connect the drive; with an analysis -> shown, re-run blocked", () => {
     expect(st({ status: "pending", detail: "master_offline" }, { ...ok, masterOffline: true })).toMatchObject({
-      phase: "offline", head: "Master offline", note: { text: "Connect the master's drive to analyse the music." },
+      phase: "offline", head: "Music offline", note: { text: "Connect the music's drive to analyse it." },
     });
     expect(st(ready(), { ...ok, masterOffline: true })).toMatchObject({ phase: "ready", readOnly: false, rerunBlocked: "Connect the drive to re-run." });
   });

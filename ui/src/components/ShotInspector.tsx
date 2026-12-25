@@ -17,6 +17,13 @@ import type { ClipUi } from "../lib/useClipBank";
 import { uncovered } from "./EditLane";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 import { CutCameraTiles } from "./cuts/CutLevel";
+import { ReasonButton } from "./cuts/controls";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { Panel } from "../ui/Panel";
+import { Row } from "../ui/Row";
+import { Section } from "../ui/Section";
+import { Note } from "./Note";
 
 interface Props {
   shots: Shot[];
@@ -38,34 +45,7 @@ export const Chip = ({ project, id }: { project: Pick<Project, "cameras">; id: s
   <CamChip n={cameraNumber(project.cameras, id)} color={cameraColor(project.cameras, id)} reuse={cameraReuses(project.cameras, id)} />
 );
 
-const Reason = ({ level, children }: { level: "warn" | "info"; children: ReactNode }) => (
-  <li className={`reason${level === "info" ? " info" : ""}`}>
-    <span className={`wi ${level}`} aria-hidden="true">
-      {level === "info" ? "ⓘ" : "▲"}
-    </span>
-    {level === "info" && <span className="sr-only">Note: </span>}
-    <span>{children}</span>
-  </li>
-);
-
 const spans = (blocks: CoverageBlock[] | undefined): [number, number][] => placedBlocks(blocks).map((b) => [b.start, b.end]);
-
-/** Re-roll with its reason as text beside it (never only a tooltip). */
-function ReasonButton({ label, reason, disabled, describedBy, onClick }: { label: string; reason: string | null; disabled?: boolean; describedBy?: string; onClick: () => void }) {
-  const id = useId();
-  return (
-    <div className="stack-tight">
-      <button type="button" className="btn" disabled={disabled || !!reason} aria-describedby={reason ? id : disabled ? describedBy : undefined} onClick={onClick}>
-        {label}
-      </button>
-      {reason && (
-        <p id={id} className="muted disabled-reason">
-          {reason}
-        </p>
-      )}
-    </div>
-  );
-}
 
 /** Share of the range by camera, in camera order: "[1] 38%". */
 function rangeShares(shots: Shot[], cameras: Camera[]) {
@@ -89,73 +69,50 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
 
   const menu: MenuItem[] = [
     { label: allLocked ? "Unlock" : "Lock", edit: true, run: () => actions.toggleLock(range) },
-    { label: "Re-roll", edit: true, disabled: allLocked, run: () => actions.rerollRange(range) },
+    { label: "Re-cut", edit: true, disabled: allLocked, run: () => actions.rerollRange(range) },
     { label: "Play from 2 bars before", run: () => onPlayFrom(selection.start) },
   ];
-  const head = (title: ReactNode) => (
-    <div className="panel-head">
-      <h2 className="grow side-title">{title}</h2>
-      <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Cut actions" />
-    </div>
-  );
-  const note = blocked && (
-    <p id={bid} className="muted disabled-reason">
-      {blocked}
-    </p>
+  const frame = (title: string, children: ReactNode) => (
+    <Panel className="tl-side edit-panel" title={title} label="Cut details" icon="cuts" actions={<PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Cut actions" />}>
+      {children}
+      {blocked && (
+        <p id={bid} className="t-caption disabled-reason">
+          {blocked}
+        </p>
+      )}
+    </Panel>
   );
 
   if (selection.kind === "range") {
     const shares = rangeShares(picked, project.cameras);
-    return (
-      <section className="tl-side panel" aria-label="Cut details">
-        {head(plural(cutCount(picked), "cut") + " selected")}
-        <div className="panel-body stack">
-          <div className="stack-tight">
-            <p className="mono">{fmtRange(selection.start, selection.end)}</p>
-            <p>
-              {beats !== null ? `${plural(beats, "beat")} · ` : ""}
-              {`${locked} locked`}
-            </p>
-            {shares.length > 0 && (
-              <p className="row shares">
-                {shares.map(({ c, share }) => (
-                  <span key={c.id} className="share">
-                    <Chip project={project} id={c.id} /> {Math.round(share * 100)}%
-                  </span>
-                ))}
-              </p>
-            )}
-          </div>
-          <div className="row wrap">
-            <div className="stack-tight">
-              <button type="button" className="btn" disabled={!!blocked || allLocked} aria-describedby={blocked ? bid : allLocked ? `${uid}-lockall` : undefined} onClick={() => actions.lock(range)}>
-                Lock all
-              </button>
-              {allLocked && !blocked && (
-                <p id={`${uid}-lockall`} className="muted disabled-reason">
-                  Every cut here is already locked.
-                </p>
-              )}
-            </div>
-            <div className="stack-tight">
-              <button type="button" className="btn" disabled={!!blocked || locked === 0} aria-describedby={blocked ? bid : locked === 0 ? `${uid}-unlockall` : undefined} onClick={() => actions.askUnlock(range)}>
-                Unlock all
-              </button>
-              {locked === 0 && !blocked && (
-                <p id={`${uid}-unlockall`} className="muted disabled-reason">
-                  No cuts here are locked.
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="row wrap">
-            <ReasonButton label="Re-roll selection" reason={blocked ? null : allLocked ? ALL_LOCKED : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
-            {locked > 0 && !allLocked && <span className="muted">{`(${locked} ${locked === 1 ? "stays" : "stay"})`}</span>}
-          </div>
-          {clip && <ClipAction spec={rangeSpec(selection.start, selection.end)} ui={clip} />}
-          {note}
+    return frame(
+      `${plural(cutCount(picked), "cut")} selected`,
+      <>
+        <div className="group">
+          <p className="t-data">{fmtRange(selection.start, selection.end)}</p>
+          <p className="t-label">{[beats !== null ? plural(beats, "beat") : null, `${locked} locked`].filter(Boolean).join(" · ")}</p>
         </div>
-      </section>
+        {shares.length > 0 && (
+          <Section title="Cameras">
+            {shares.map(({ c, share }) => (
+              <Row key={c.id} label={c.label} lead={<Chip project={project} id={c.id} />}>
+                <span className="t-data">{Math.round(share * 100)}%</span>
+              </Row>
+            ))}
+          </Section>
+        )}
+        <div className="group">
+          <div className="btn-row">
+            <ReasonButton label="Lock all" reason={allLocked ? "Every cut here is already locked." : null} blockedId={bid} onClick={() => actions.lock(range)} />
+            <ReasonButton label="Unlock all" reason={locked === 0 ? "No cuts here are locked." : null} blockedId={bid} onClick={() => actions.askUnlock(range)} />
+          </div>
+          <div className="btn-row">
+            <ReasonButton icon="reroll" label="Re-cut selection" reason={allLocked ? ALL_LOCKED : null} blockedId={bid} onClick={() => actions.rerollRange(range)} />
+          </div>
+          {locked > 0 && !allLocked && <p className="t-caption">{`${plural(locked, "locked cut")} ${locked === 1 ? "stays" : "stay"}`}</p>}
+          {clip && <ClipAction spec={rangeSpec(selection.start, selection.end)} ui={clip} />}
+        </div>
+      </>,
     );
   }
 
@@ -185,57 +142,44 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
       : othersHave
         ? `No beat to cut on while ${l.label} hands over: ${clockWords(gapFrom)}–${clockWords(gapTo)} has no picture.`
         : null;
-  return (
-    <section className="tl-side panel" aria-label="Cut details">
-      {head(
-        <>
-          Cut · {l.camera && <CamChip n={l.number} color={l.color} reuse={l.reuse} />} {l.camera ? l.label : "No camera"}
-        </>,
-      )}
-      <div className="panel-body stack">
-        {/* one fact line (length and why it cut here); the seconds, the recording and how lively it is are its tooltip */}
-        <div className="stack-tight">
-          <p className="mono muted cut-range">{fmtRange(s.start, s.end)}</p>
-          <p className="cut-fact" title={full}>
-            <span aria-hidden="true">{fact}</span>
-            <span className="sr-only">{full}</span>
-          </p>
-          <p className="muted" data-testid="shot-effects">
-            {`Effects: ${fx.length ? fx.join(", ") : "None"}`}
+  return frame(
+    "Cut",
+    <>
+      {/* one fact line (length and why it cut here); the seconds, the recording and how lively it is are its tooltip */}
+      <div className="group">
+        <p className="t-data">{fmtRange(s.start, s.end)}</p>
+        <p title={full}>
+          <span aria-hidden="true">{fact}</span>
+          <span className="sr-only">{full}</span>
+        </p>
+        <Row label="Effects" aligned>
+          <span data-testid="shot-effects">
+            {fx.length ? fx.join(", ") : "None"}
             {fx.length > 0 && fxOff && <span className="muted">{" · off in preview"}</span>}
-          </p>
-        </div>
-        {s.flags.length > 0 && (
-          <ul className="reasons">
-            {s.flags.includes("no_footage") && <Reason level="warn">{noFootageWords ?? `No camera has footage from ${clockWords(gapFrom)} to ${clockWords(gapTo)}. The program shows a slate there.`}</Reason>}
-            {s.flags.includes("held_unsure") && <Reason level="info">Held through a beat-unsure stretch: there's no safe place to cut.</Reason>}
-          {s.flags.includes("held_frame") && <Reason level="info">No camera has picture here. A still frame holds.</Reason>}
-            {s.flags.includes("held_ratio") && <Reason level="info">Held longer to keep the camera mix on target.</Reason>}
-            {only && <Reason level="info">{`${l.label || "This camera"} is set to 0% but is the only camera with footage here.`}</Reason>}
-          </ul>
-        )}
-        <div className="stack-tight">
-          <CutCameraTiles
-            project={project}
-            shot={s}
-            blocks={blocks}
-            label="Camera for this shot"
-            disabled={!!blocked}
-            describedBy={bid}
-            recLine={recLine}
-            onPick={(id) => actions.setCamera(s, id)}
-          />
-          <span className="sr-only">Choosing a camera locks the cut.</span>
-        </div>
-        <div className="row wrap">
-          <button type="button" className="btn" aria-pressed={s.locked} disabled={!!blocked} aria-describedby={bid} onClick={() => actions.toggleLock(range)}>
-            {s.locked ? "Unlock cut" : "Lock cut"}
-          </button>
-          <ReasonButton label="Re-roll cut" reason={blocked ? null : s.locked ? "Unlock it to re-roll." : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
-        </div>
-        {note}
+          </span>
+        </Row>
       </div>
-    </section>
+      {s.flags.length > 0 && (
+        <ul className="reasons">
+          {s.flags.includes("no_footage") && <Note as="li" level="warn">{noFootageWords ?? `No camera has footage from ${clockWords(gapFrom)} to ${clockWords(gapTo)}. The picture is blank there.`}</Note>}
+          {s.flags.includes("held_unsure") && <Note as="li">Held through a stretch where the beat is unsure: there's no safe place to cut.</Note>}
+          {s.flags.includes("held_frame") && <Note as="li">No camera has picture here. A still frame holds.</Note>}
+          {s.flags.includes("held_ratio") && <Note as="li">Held longer to keep the camera mix on target.</Note>}
+          {only && <Note as="li">{`${l.label || "This camera"} is set to 0% but is the only camera with footage here.`}</Note>}
+        </ul>
+      )}
+      <Section title="Camera">
+        <CutCameraTiles project={project} shot={s} blocks={blocks} label="Camera for this shot" disabled={!!blocked} describedBy={bid} recLine={recLine} onPick={(id) => actions.setCamera(s, id)} />
+        <span className="sr-only">Choosing a camera locks the cut.</span>
+      </Section>
+      <div className="btn-row">
+        <Button aria-pressed={s.locked} disabled={!!blocked} aria-describedby={bid} onClick={() => actions.toggleLock(range)}>
+          <Icon name={s.locked ? "unlock" : "lock"} />
+          {s.locked ? "Unlock cut" : "Lock cut"}
+        </Button>
+        <ReasonButton icon="reroll" label="Try another" reason={s.locked ? "Unlock it to re-cut." : null} blockedId={bid} onClick={() => actions.rerollRange(range)} />
+      </div>
+    </>,
   );
 }
 

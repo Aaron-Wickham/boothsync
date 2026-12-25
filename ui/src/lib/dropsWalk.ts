@@ -88,13 +88,6 @@ export function openSuggestions(a: Drops): { t: number; drop: EffectiveDrop | nu
 /** A suggestion BoothSync thinks unlikely (a possible drop scored under UNLIKELY; never a bass jump). */
 export const isUnlikely = (sg: { drop: EffectiveDrop | null }) => !!sg.drop && likelihood(sg.drop) === "Unlikely";
 
-/** The next index from `i` in `dir`, wrapping; -1 on an empty list. */
-export function nextIndex<T>(list: readonly T[], i: number, dir: 1 | -1): number {
-  const n = list.length;
-  if (!n) return -1;
-  return (((i + dir) % n) + n) % n;
-}
-
 /** The next unconfirmed drop after `i`, wrapping, never `i` itself; -1 when there is none. */
 export function nextUnconfirmed(list: readonly EffectiveDrop[], i: number): number {
   const n = list.length;
@@ -111,9 +104,9 @@ export const maybePosition = (p: Pick<DropsProgress, "maybe" | "maybeLeft">, ind
 /** BoothSync isn't sure of this drop (the map's unsure flags). */
 const unsure = (d: EffectiveDrop) => d.off_downbeat || !d.timed || d.beat_unsure || d.phase_contested;
 
-export type DropStatus = "Confirmed" | "Needs a listen" | "Found";
+export type DropStatus = "Confirmed" | "Needs a look" | "Found";
 
-export const dropStatus = (d: EffectiveDrop): DropStatus => (d.confirmed ? "Confirmed" : unsure(d) ? "Needs a listen" : "Found");
+export const dropStatus = (d: EffectiveDrop): DropStatus => (d.confirmed ? "Confirmed" : unsure(d) ? "Needs a look" : "Found");
 
 /** The first reason chip of an unconfirmed, unsure drop; null otherwise. */
 export function unsureChip(d: EffectiveDrop): string | null {

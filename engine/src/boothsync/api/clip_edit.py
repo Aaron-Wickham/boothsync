@@ -52,6 +52,14 @@ def patch_clip_effects(project_id: str, clip_id: str, body: Any = Body(None),
     return es.patch_effects(project_id, body, clip_id)
 
 
+@router.post("/effects/preset")
+def apply_clip_preset(project_id: str, clip_id: str, body: Any = Body(None),
+                      es: EditService = Depends(get_edit_service), svc: Services = Depends(get_services)) -> dict:
+    """Body {preset_id, clear_overrides?}, as the full set's route, on the clip's own settings."""
+    _known(project_id, svc)
+    return es.apply_preset(project_id, body, clip_id)
+
+
 @router.patch("/shots")
 def patch_clip_shots(project_id: str, clip_id: str, body: Any = Body(None),
                      es: EditService = Depends(get_edit_service), svc: Services = Depends(get_services)) -> dict:

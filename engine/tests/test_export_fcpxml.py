@@ -10,6 +10,7 @@ import pytest
 
 from boothsync.export.fcpxml import frame_duration, rt, write_fcpxml
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Media, Param, Rate
+from boothsync.media.start_time import start_from_probe, timecode_seconds
 
 RATES = {"29.97": Rate(timebase=30, ntsc=True), "25": Rate(timebase=25, ntsc=False), "23.976": Rate(timebase=24, ntsc=True)}
 
@@ -92,3 +93,33 @@ def test_non_drop_rates_say_ndf():
     assert root.find("library/event/project/sequence").get("tcFormat") == "NDF"
     assert root.find("resources/format").get("frameDuration") == "1/25s"
     assert rt(3, RATES["23.976"]) == "1001/8000s"
+
+
+def test_a_file_counts_from_its_own_timecode():
+    # the camera stamps 16:29:58;27; Resolve and Final Cut look the clip up in the file by that clock
+    base = timecode_seconds("16:29:58;27", Fraction(30000, 1001))
+    root = ET.fromstring(write_fcpxml([_seq(RATES["29.97"])], starts={"/v/Cam A/a b.mp4": base}).split("<!DOCTYPE fcpxml>")[1])
+    cam, music = root.findall("resources/asset")
+    sec = lambda el, k="start": Fraction(el.get(k)[:-1])
+    fd = Fraction(1001, 30000)
+    assert sec(cam) == base and music.get("start") == "0s"
+    clip = next(c for c in root.iter("asset-clip") if c.get("ref") == cam.get("id"))
+    assert sec(clip) == base + 50 * fd and sec(clip, "offset") == 0  # the timeline itself still starts at 0
+    keys = clip.findall("adjust-transform/param[@name='scale']/keyframeAnimation/keyframe")
+    assert [sec(k, "time") for k in keys] == [base + 50 * fd, base + 149 * fd]
+    assert sec(next(c for c in root.iter("asset-clip") if c.get("ref") == music.get("id"))) == 0
+
+
+def test_where_a_file_starts():
+    ntsc = Fraction(30000, 1001)
+    # drop-frame keeps to the clock: an hour is 3600 s to within a frame, and ten minutes skip 18 numbers
+    assert abs(timecode_seconds("01:00:00;00", ntsc) - 3600) < Fraction(1, 200)
+    assert timecode_seconds("00:10:00;00", ntsc) == 17982 / ntsc
+    assert timecode_seconds("00:01:00:00", Fraction(25)) == 60
+    assert timecode_seconds("nonsense", ntsc) is None
+    video = {"codec_type": "video", "avg_frame_rate": "120000/1001", "tags": {"timecode": "00:00:01;15"}}
+    track = {"codec_type": "data", "codec_tag_string": "tmcd", "avg_frame_rate": "30000/1001", "tags": {"timecode": "00:00:01;15"}}
+    assert start_from_probe({"streams": [video, track]}) == 45 / ntsc  # the timecode track's own rate
+    wav = {"streams": [{"codec_type": "audio", "sample_rate": "48000"}], "format": {"tags": {"time_reference": "2854560000"}}}
+    assert start_from_probe(wav) == 59470
+    assert start_from_probe({"streams": [{"codec_type": "audio", "sample_rate": "48000"}]}) == 0

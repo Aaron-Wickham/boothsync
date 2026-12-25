@@ -26,8 +26,12 @@ the master, so it runs beside the import / proxy / sync pipeline, on the queue's
 
 from __future__ import annotations
 
+import itertools
 import logging
+import math
+import re
 import threading
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -45,21 +49,28 @@ from boothsync.analysis.store import (
 )
 from boothsync import home as home_mod
 from boothsync import trackfiles
+from boothsync.music_settings import load_settings
 from boothsync.analysis import learning
 from boothsync.analysis import stems as stems_mod
+from boothsync.camera_colour import preview_is_normal
+from boothsync.clips_framing import NOT_THE_DJ, default_framing
 from boothsync.edit import people as people_mod
 from boothsync.edit import video as video_mod
+from boothsync.jobs.failure import ErrorCode, JobError
 from boothsync.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn, cancel_check
+from boothsync.media.color import read_colour
 from boothsync.media.gopro import collect_media_files, group_recordings
 from boothsync.media.probe import probe_file
 from boothsync.media.proxy import make_proxy
-from boothsync.project.models import Camera, ColorProfile, MediaInfo, PreAccept, Project, Recording, SyncResult
+from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, RoomSound, SyncResult
 from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.project.sync_state import current_result, current_sync, master_stamp
 from boothsync.sync.audio import cancel_with, load_audio
 from boothsync.sync.clock_place import place_camera
 from boothsync.sync.review import review_camera
+from boothsync.room import find_room, heard_key, make_room_audio, sound_rows, use_heard
 from boothsync.sync.service import SYNC_SR, _load_master, clear_master_cache, default_project_fps, sync_recording
+from boothsync.sync.take import sync_take
 from boothsync.tracklist import merge_found
 
 T = TypeVar("T")
@@ -95,6 +106,17 @@ class ApiError(Exception):
         self.status = status
         self.body = body
 
+    @property
+    def job_error_code(self) -> ErrorCode | None:
+        """When a job fails with one of these (boothsync.jobs.failure): its `detail` is written for the user."""
+        if self.body.get("error") == "project_offline":
+            return "file_missing"
+        return "said" if self.body.get("detail") else None
+
+    @property
+    def job_error_text(self) -> str:
+        return str(self.body.get("detail") or self.body.get("error", ""))
+
 
 def require_path(raw: str) -> Path:
     p = Path(raw).expanduser()
@@ -111,7 +133,8 @@ def find_camera(project: Project, cam_id: str) -> Camera:
 
 
 def find_recording(project: Project, rec_id: str) -> Recording:
-    for cam in project.cameras:
+    """A camera's recording or a room sound's."""
+    for cam in sound_rows(project):
         for rec in cam.recordings:
             if rec.id == rec_id:
                 return rec
@@ -119,8 +142,8 @@ def find_recording(project: Project, rec_id: str) -> Recording:
 
 
 def review_camera_of(p: Project, rec_id: str) -> None:
-    """Re-run same-camera review for the camera holding `rec_id` (in place, on `p`)."""
-    for cam in p.cameras:
+    """Re-run same-camera review for the camera (or room sound) holding `rec_id` (in place, on `p`)."""
+    for cam in sound_rows(p):
         if any(r.id == rec_id for r in cam.recordings):
             cur = current_sync(p)
             for rid, res in review_camera(cam, cur).items():
@@ -177,6 +200,7 @@ class Services:
         # Its own lock: cancelling a queued proxy under _proxy_submit runs that job's
         # done-callbacks inline, and that chain can reach submit_place on the same thread.
         self._place_submit = threading.Lock()
+        self._sync_submit = threading.Lock()
         self._video_submit = threading.Lock()  # scan + submit of video jobs (one live per recording)
         self._people_submit = threading.Lock()  # scan + submit of people jobs (one live per recording)
         # Scan + submit of analyze jobs, and the stems delete that must not race one.
@@ -184,9 +208,13 @@ class Services:
         self._analysed: dict[str, tuple] = {}  # project -> stamp key its newest analyze job targets
         self._analysis_cache: dict[str, tuple] = {}  # project -> (file key, StoredAnalysis | None)
         self._cache_guard = threading.Lock()
+        self._rekordbox_read: set[str] = set()  # projects whose tracks were looked up in rekordbox (_read_rekordbox)
         self._effective_cache: dict[str, tuple] = {}  # project -> (stored, inputs key, EffectiveAnalysis)
+        self._analysis_reading: dict[str, threading.Lock] = {}  # held while a stored analysis is being read
+        self._effective_making: dict[str, threading.Lock] = {}  # held while one is being worked out
         # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
         self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
+        self._people_refreshed: set[str] = set()  # projects whose older people were looked at (refresh_people)
         self._home_cache: dict[str, tuple[tuple, dict]] = {}  # project -> (files' mtimes, home overview)
         # learns from the drop answers again, in the background, when they change (boothsync.analysis.learning)
         self.learner = learning.AutoLearner(store)
@@ -201,6 +229,7 @@ class Services:
             self._home_cache.pop(project_id, None)
             for key in [k for k in self._people_cache if k[0] == project_id]:
                 del self._people_cache[key]
+            self._people_refreshed.discard(project_id)
         with self._analyze_submit:
             self._analysed.pop(project_id, None)
         with self._locks_guard:
@@ -251,13 +280,43 @@ class Services:
             self._specs[job.id] = spec
         return job
 
-    def submit_proxy(self, project_id: str, rec_id: str) -> Job:
+    def submit_proxy(self, project_id: str, rec_id: str, same_picture: bool = False) -> Job:
+        """The recording's preview: a small picture file, or for room sound its sound ready to play.
+        `same_picture`: only its colour changes, so what was found in the old one (people, the footage check)
+        still holds and is kept. Looking again finds a hair more or less, and that moved the user's cuts."""
         project_dir = self.store.project_dir(project_id)
 
+        def room_sound(rec: Recording, progress: ProgressFn) -> None:
+            from boothsync.media.audio_health import CLIP_PREFIX, SILENT_PREFIX, health_warnings, measure_recording
+
+            path, gain = make_room_audio(rec, project_dir, progress)
+            said = health_warnings(measure_recording([str(path)], [True]), room=True)
+
+            def put(p: Project) -> None:
+                r = next((r for room in p.room_sounds for r in room.recordings if r.id == rec_id), None)
+                if r is None or heard_key(r) != heard_key(rec):
+                    return  # removed, or other channels or tracks picked meanwhile: a newer job makes those
+                r.proxy_path, r.audio_gain_db = str(path), gain
+                r.warnings = [w for w in r.warnings if not w.startswith((CLIP_PREFIX, SILENT_PREFIX))] + said
+
+            self.mutate(project_id, put)
+
         def run(progress: ProgressFn) -> None:
-            rec = find_recording(self.store.load(project_id), rec_id)
+            project = self.store.load(project_id)
+            rec = find_recording(project, rec_id)
+            if self._is_room(project, rec_id):
+                return room_sound(rec, progress)
             override = rec.color_override
+            old = Path(rec.proxy_path) if same_picture and rec.proxy_path else None
+            video = video_mod.load_video(project_dir, rec_id, old) if old else None
+            if video is not None:
+                video = video.model_copy(update={"picture_ns": video.picture})
+            found = [(video, video_mod.save_video),
+                     (people_mod.load_people(project_dir, rec_id, old), people_mod.save_people)] if old else []
             path = make_proxy(rec, project_dir, progress)
+            for analysis, save in found:
+                if analysis is not None:
+                    save(project_dir, analysis.model_copy(update={"proxy_mtime_ns": path.stat().st_mtime_ns}))
 
             def set_proxy(p: Project) -> None:
                 for cam in p.cameras:
@@ -272,14 +331,27 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "proxy" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("proxy", project_id, rec_id, run)
+            try:
+                room = self._is_room(self.store.load(project_id), rec_id)
+            except (KeyError, OSError, ValueError):
+                room = False
+            # room sound is a few seconds of work: it never waits behind the cameras' long previews
+            job = self.jobs.submit("proxy", project_id, rec_id, run, lane="sync" if room else "default", retryable=True)
         self.jobs.on_done(job.id, self._video_after_proxy(project_id, rec_id))
-        return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id})
+        return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id, "same_picture": same_picture})
 
     # -- footage check (video analysis of a proxy) ------------------------------------------
+    @staticmethod
+    def _is_room(project: Project, rec_id: str) -> bool:
+        return any(r.id == rec_id for room in project.room_sounds for r in room.recordings)
+
     def _video_after_proxy(self, project_id: str, rec_id: str) -> Callable[[Job], None]:
         def cb(job: Job) -> None:
-            if job.status == "done":
+            try:
+                room = self._is_room(self.store.load(project_id), rec_id)
+            except (KeyError, OSError, ValueError):
+                return
+            if job.status == "done" and not room:
                 video = self._video_if_needed_rec(project_id, rec_id)
                 # then finding people, last in line (boothsync.edit.people), so Follow the DJ, the drop
                 # opener and Motion's aim at the DJ are ready without asking
@@ -307,13 +379,45 @@ class Services:
                 return None
         return self.submit_people(project_id, rec_id)
 
+    def refresh_people(self, project: Project) -> None:
+        """People found by an older BoothSync carry no body poses, which Follow the DJ now uses to hold
+        the DJ through a lean or a bend. Once per project and run of the engine, in the background,
+        such a recording is looked through again; the boxes it has stay in use until the new ones are
+        saved (the save replaces the file in one step). Off with BOOTHSYNC_AUTO_PEOPLE=0."""
+        if env("AUTO_PEOPLE", "1") == "0":
+            return
+        with self._cache_guard:
+            if project.id in self._people_refreshed:
+                return
+            self._people_refreshed.add(project.id)
+        recs = [r for c in project.cameras for r in c.recordings if self.has_proxy_file(r)]
+        if not recs:
+            return
+        project_id, project_dir = project.id, self.store.project_dir(project.id)
+
+        def look() -> None:
+            for rec in recs:
+                try:
+                    pa = people_mod.load_people(project_dir, rec.id, Path(rec.proxy_path or ""))
+                    if pa is None or pa.poses is not None:
+                        continue  # none yet (found when asked for), or already with poses
+                    with self._people_submit:
+                        if any(j.kind == "people" and j.target == rec.id and j.status in ("queued", "running", "failed")
+                               for j in self.jobs.list(project_id)):
+                            continue
+                    self.submit_people(project_id, rec.id)
+                except Exception:
+                    log.info("could not refresh the people of %s", rec.id, exc_info=True)
+
+        threading.Thread(target=look, name="people-refresh", daemon=True).start()
+
     def submit_video(self, project_id: str, rec_id: str) -> Job:
         project_dir = self.store.project_dir(project_id)
 
         def run(progress: ProgressFn) -> None:
             rec = find_recording(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
-                raise RuntimeError("no proxy to check")
+                raise JobError("no_preview", "no proxy to check")
             proxy = Path(rec.proxy_path)
             for _attempt in range(3):
                 try:
@@ -333,14 +437,14 @@ class Services:
                     break
                 # replaced while decoding (ffmpeg kept the old inode): the result is stale
             else:
-                raise RuntimeError("proxy kept changing during the footage check")
+                raise JobError("no_preview", "proxy kept changing during the footage check")
             self.jobs.publish_project_changed(project_id)
 
         with self._video_submit:
             for old in self.jobs.list(project_id):
                 if old.kind == "video" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("video", project_id, rec_id, run)
+            job = self.jobs.submit("video", project_id, rec_id, run, retryable=True)
         return self._register(job, {"kind": "video", "project_id": project_id, "rec_id": rec_id})
 
     def _video_if_needed_rec(self, project_id: str, rec_id: str) -> Job | None:
@@ -380,13 +484,13 @@ class Services:
         def run(progress: ProgressFn) -> None:
             rec = find_recording(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
-                raise RuntimeError("no proxy to look at")
+                raise JobError("no_preview", "no proxy to look at")
             proxy = Path(rec.proxy_path)
             for _attempt in range(3):
                 try:
                     before = proxy.stat().st_mtime_ns
                 except FileNotFoundError:
-                    raise RuntimeError("the proxy is gone") from None
+                    raise JobError("no_preview", "the proxy is gone") from None
                 try:
                     result = people_mod.analyze_people(proxy, rec_id, progress)
                 except JobCancelled:
@@ -399,14 +503,14 @@ class Services:
                     people_mod.save_people(project_dir, result)  # atomic; a failure leaves no file
                     break
             else:
-                raise RuntimeError("proxy kept changing while finding people")
+                raise JobError("no_preview", "proxy kept changing while finding people")
             self.jobs.publish_project_changed(project_id)
 
         with self._people_submit:
             for old in self.jobs.list(project_id):
                 if old.kind == "people" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("people", project_id, rec_id, run)
+            job = self.jobs.submit("people", project_id, rec_id, run, retryable=True)
         return self._register(job, {"kind": "people", "project_id": project_id, "rec_id": rec_id})
 
     # -- the set's own track files (boothsync.trackfiles) ------------------------------------------
@@ -417,7 +521,7 @@ class Services:
         the master and gives the track files at once), else 409 analysis_not_ready."""
         project = self.load(project_id)
         if project.master_audio is None:
-            raise ApiError(409, {"error": "no_master", "detail": "Set the master audio first."})
+            raise ApiError(409, {"error": "no_master", "detail": "Add the music first."})
         if not trackfiles.audio_files(paths):
             raise ApiError(400, {"error": "no_audio_files", "detail": "No audio files there. Pick the tracks you played (MP3, WAV, AIFF, FLAC or M4A)."})
 
@@ -438,7 +542,7 @@ class Services:
                 if self.analysis_running(project_id):  # a newer analysis (another master): wait behind it
                     self.submit_track_files(project_id, todo)
                     return
-                raise RuntimeError("The music analysis didn't finish. Add the track files again once it has.")
+                raise JobError("said", "The music analysis didn't finish. Add the track files again once it has.")
             current = project.tracklist
             found: list = []
             # 1: place each track and find its drops (seconds): saved at once, the song map updates
@@ -483,8 +587,46 @@ class Services:
                     with self._specs_guard:
                         before = self._specs.get(old.id, {}).get("paths", [])
                     todo[:] = list(dict.fromkeys([*before, *todo]))
-            job = self.jobs.submit("tracks", project_id, None, run, lane=lane)
+            job = self.jobs.submit("tracks", project_id, None, run, lane=lane, retryable=True)
             return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(todo)})  # seen by the next submit
+
+    def rekordbox_again(self) -> None:
+        """The user turned rekordbox's phrases on: look for them in every project opened from now."""
+        with self._cache_guard:
+            self._rekordbox_read.clear()
+
+    def _read_rekordbox(self, project_id: str, tracklist) -> None:
+        """Start reading rekordbox's phrases for the tracks found before the user turned them on (a job "tracks",
+        in the background; once a project while the app runs)."""
+        if tracklist is None or not any(t.found_by == "file" and t.rekordbox is None for t in tracklist.tracks):
+            return
+        with self._cache_guard:
+            if project_id in self._rekordbox_read:
+                return
+            if any(j.kind == "tracks" and j.status in ("queued", "running") for j in self.jobs.list(project_id)):
+                return  # the tracks are being found right now, phrases with them
+            self._rekordbox_read.add(project_id)
+
+        def run(progress: ProgressFn) -> None:
+            project = self.load(project_id)
+            stored = self.stored_analysis(project_id)
+            master = project.master_audio
+            if master is None or project.tracklist is None or stored is None or not is_current(stored, master):
+                return
+            if not Path(master.path).is_file():  # its drive isn't connected: the next start of the app looks again
+                return
+            tl = project.tracklist.model_copy(deep=True)
+            trackfiles.add_rekordbox(tl.tracks, Path(master.path), np.array([b.t for b in stored.grid.beats]), progress)
+            read = {(t.file, t.found_t): t.rekordbox for t in tl.tracks if t.rekordbox is not None}
+
+            def put(p: Project) -> None:
+                for t in p.tracklist.tracks if p.tracklist else []:
+                    if t.found_by == "file" and t.rekordbox is None:
+                        t.rekordbox = read.get((t.file, t.found_t))
+
+            self.mutate(project_id, put)
+
+        self.jobs.submit("tracks", project_id, None, run, lane="music")
 
     def submit_music(self, project_id: str, kind: str, run: Callable[[ProgressFn], None]) -> Job:
         """A music-features job (boothsync.api.music_features: "library", "history", "lookup") on the queue's
@@ -541,6 +683,59 @@ class Services:
             out.append(self.submit_people(project_id, rec.id))
         return out, no_proxy
 
+    # -- the framing new vertical clips start with ---------------------------------------------
+    def frame_new_clips(self, project_id: str, *, ask: bool = True) -> None:
+        """Give each camera without a framing of its own the one its footage suggests
+        (clips_framing.default_framing: Follow the DJ, mostly), now that the project has a new clip. A camera
+        someone framed keeps it. One whose people aren't found yet has them found first (`ask`; not again after
+        a failed look) and is framed when that ends; until then, or if it fails, it stays Fixed in the middle.
+        Best effort: never fails the clip."""
+        try:
+            project = self.load(project_id)
+            project_dir = self.store.project_dir(project_id)
+        except (ApiError, KeyError, OSError):
+            return
+        found: dict[str, Framing] = {}
+        for cam in project.cameras:
+            recs = [r for r in cam.recordings if self.has_proxy_file(r)]
+            if cam.id in project.vertical_framing or cam.role in NOT_THE_DJ or not recs:
+                continue
+            missing = [r for r in recs if not self._people_current(project_id, r)]
+            if missing and ask:
+                self._frame_once_found(project_id, missing)
+            if self._finding_people(project_id, missing):
+                continue  # framed when that ends
+            # a recording whose look failed doesn't hold back the ones that were looked through
+            looked = [people_mod.load_people(project_dir, r.id, Path(r.proxy_path or "")) for r in recs if r not in missing]
+            takes = [p.track(cam.role) for p in looked if p is not None]
+            if takes:
+                found[cam.id] = default_framing(takes, cam.role)
+        if not found:
+            return
+
+        def put(p: Project) -> None:
+            for cam_id, framing in found.items():
+                if any(c.id == cam_id for c in p.cameras):
+                    p.vertical_framing.setdefault(cam_id, framing)  # framed by hand meanwhile: that stays
+
+        try:
+            self.mutate(project_id, put)
+        except ApiError:
+            log.info("could not save the clips' framing of %s", project_id, exc_info=True)
+
+    def _finding_people(self, project_id: str, recs: list[Recording]) -> list[Job]:
+        """The live people jobs of these recordings."""
+        ids = {r.id for r in recs}
+        return [j for j in self.jobs.list(project_id)
+                if j.kind == "people" and j.target in ids and j.status in ("queued", "running")]
+
+    def _frame_once_found(self, project_id: str, recs: list[Recording]) -> None:
+        """Find people in `recs` (joining a look already under way) and frame their camera when that ends."""
+        for rec in recs:
+            self._people_if_needed_rec(project_id, rec.id)
+        for job in self._finding_people(project_id, recs):
+            self.jobs.on_done(job.id, lambda _j: self.frame_new_clips(project_id, ask=False))
+
     def people_status(self, project: Project) -> dict[str, str]:
         """Per camera: "running" (a job is live), "done" (every recording with a proxy file has
         current boxes: the ones `find_people` can work on), "failed" (a recording's newest job
@@ -553,17 +748,19 @@ class Services:
         for cam in project.cameras:
             ids = [r.id for r in cam.recordings]
             with_proxy = [r for r in cam.recordings if self.has_proxy_file(r)]
-            if any(newest.get(i) in ("queued", "running") for i in ids):
-                out[cam.id] = "running"
-            elif with_proxy and all(self._people_current(project.id, r) for r in with_proxy):
+            # current boxes come first: while they are being refreshed (refresh_people) they still serve
+            if with_proxy and all(self._people_current(project.id, r) for r in with_proxy):
                 out[cam.id] = "done"
+            elif any(newest.get(i) in ("queued", "running") for i in ids):
+                out[cam.id] = "running"
             elif any(newest.get(i) == "failed" for i in ids):
                 out[cam.id] = "failed"
             else:
                 out[cam.id] = "none"
         return out
 
-    def submit_sync(self, project_id: str, rec_id: str) -> Job:
+    def submit_sync(self, project_id: str, rec_id: str, listen_only: bool = False) -> Job:
+        """`listen_only`: a take whose tracks are only to be told apart; the place it was given by hand stays."""
         # Snapshot of what this job is about to replace; if the user changed it (manual offset,
         # nudge, accept) while the job ran, the result is discarded rather than clobbering them.
         try:
@@ -575,29 +772,55 @@ class Services:
             project = self.store.load(project_id)
             rec = find_recording(project, rec_id)
             if project.master_audio is None:
-                raise RuntimeError("no master audio set")
+                raise JobError("no_music", "no master audio set")
             master_path = project.master_audio.path
             stamp = master_stamp(project.master_audio)
-            result = sync_recording(project, rec, Path(master_path), progress).model_copy(update=stamp)
+            tracks = None
+            if rec.tracks:  # room sound: which of its tracks are the music is heard on the way
+                result, tracks = sync_take(project, rec, Path(master_path), progress)
+            else:
+                result = sync_recording(project, rec, Path(master_path), progress)
+            result = result.model_copy(update=stamp)
+            other_sound = False
 
             def store_result(p: Project) -> None:
                 try:
-                    find_recording(p, rec_id)
+                    now = find_recording(p, rec_id)
                 except KeyError:
                     return  # removed while syncing
+                if heard_key(now) != heard_key(rec) or [t.name for t in now.tracks] != [t.name for t in rec.tracks]:
+                    return  # other channels or tracks were picked while syncing: they have their own sync job
                 if p.master_audio is None or master_stamp(p.master_audio) != stamp:
                     # master changed (another file, or the same one re-exported): a newer job
                     # owns this recording
                     return
-                if _sync_stamp(p.sync.get(rec_id)) != before:
+                if tracks is not None:
+                    nonlocal other_sound
+                    now.tracks = tracks
+                    use_heard(now)
+                    if heard_key(now) != heard_key(rec):  # not what was being prepared
+                        other_sound = True
+                        now.proxy_path, now.audio_gain_db = None, 0.0
+                if listen_only or _sync_stamp(p.sync.get(rec_id)) != before:
                     return  # user decision (or newer result) since submit
                 p.sync[rec_id] = result
                 review_camera_of(p, rec_id)  # re-evaluate the camera: overlaps show up at once
 
             self.mutate(project_id, store_result)
+            if other_sound:
+                self.submit_proxy(project_id, rec_id)
 
-        job = self.jobs.submit("sync", project_id, rec_id, run, lane="sync")
-        return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id})
+        # One waiting sync per recording: turning a take's tracks on and off queues one, not six. A running one is
+        # left to finish: `store_result` keeps nothing that is out of date by then.
+        with self._sync_submit:
+            for old in self.jobs.list(project_id):
+                if old.kind == "sync" and old.target == rec_id and old.status == "queued":
+                    with self._specs_guard:
+                        places = not self._specs.get(old.id, {}).get("listen_only", False)
+                    if not (listen_only and places):  # one that only listens never replaces one that finds the place
+                        self.jobs.cancel(old.id)
+            job = self.jobs.submit("sync", project_id, rec_id, run, lane="sync", retryable=True)
+            return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id, "listen_only": listen_only})
 
     def _release_master_when_idle(self, jobs: list[Job]) -> None:
         """Drop the decoded master (hundreds of MB on a long set) once no sync or place job is
@@ -619,15 +842,17 @@ class Services:
         except (KeyError, OSError, ValueError):
             self._release_master_when_idle([job])
             return job
-        self._place_after(project_id, {cam: [job]})
+        if cam is not None:
+            self._place_after(project_id, {cam: [job]})
         self._release_master_when_idle([job])
         return job
 
     @staticmethod
-    def _camera_of(project: Project, rec_id: str) -> str:
-        for cam in project.cameras:
+    def _camera_of(project: Project, rec_id: str) -> str | None:
+        """The camera a recording is from; None for room sound (no clock pass: its parts are joined already)."""
+        for cam in sound_rows(project):
             if any(r.id == rec_id for r in cam.recordings):
-                return cam.id
+                return None if find_room(project, cam.id) else cam.id
         raise NotFound(f"unknown recording: {rec_id}")
 
     def submit_place(self, project_id: str, cam_id: str) -> Job:
@@ -648,7 +873,7 @@ class Services:
                 return load_audio([Path(f) for f in rec.files], SYNC_SR)
 
             with cancel_with(cancel_check(progress)):  # a cancel ends a decode under way
-                progress(0.0, "loading master audio")
+                progress(0.0, "loading the music")
                 master = _load_master(Path(master_path), SYNC_SR)
                 changes = place_camera(project, cam, master, load, progress)
             if not changes:
@@ -674,7 +899,7 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "place" and old.target == cam_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("place", project_id, cam_id, run, lane="sync")
+            job = self.jobs.submit("place", project_id, cam_id, run, lane="sync", retryable=True)
         self._release_master_when_idle([job])
         return self._register(job, {"kind": "place", "project_id": project_id, "cam_id": cam_id})
 
@@ -716,7 +941,7 @@ class Services:
         if spec is None or old.status not in ("failed", "cancelled"):
             raise ApiError(409, {"error": "not_retryable"})
         if spec["kind"] == "proxy":
-            return self.submit_proxy(spec["project_id"], spec["rec_id"])
+            return self.submit_proxy(spec["project_id"], spec["rec_id"], spec.get("same_picture", False))
         if spec["kind"] == "video":
             return self.submit_video(spec["project_id"], spec["rec_id"])
         if spec["kind"] == "people":
@@ -727,6 +952,8 @@ class Services:
             return self.reanalyze(spec["project_id"])  # 409 while another analysis runs
         if spec["kind"] == "tracks":
             return self.submit_track_files(spec["project_id"], spec["paths"])
+        if spec.get("listen_only"):
+            return self.submit_sync(spec["project_id"], spec["rec_id"], listen_only=True)
         return self.resync(spec["project_id"], spec["rec_id"])
 
     def sync_recordings(
@@ -736,7 +963,7 @@ class Services:
         job per camera once that camera's sync jobs are all terminal."""
         out = []
         by_camera: dict[str, list[Job]] = {}
-        for cam in project.cameras:
+        for cam in sound_rows(project):
             for rec in cam.recordings:
                 if not rec.media or rec.offline or (rec_ids is not None and rec.id not in rec_ids):
                     continue
@@ -745,7 +972,8 @@ class Services:
                     continue
                 job = self.submit_sync(project.id, rec.id)
                 out.append(job)
-                by_camera.setdefault(cam.id, []).append(job)
+                if find_room(project, cam.id) is None:
+                    by_camera.setdefault(cam.id, []).append(job)
         self._place_after(project.id, by_camera)
         self._release_master_when_idle(out)
         return out
@@ -774,12 +1002,48 @@ class Services:
             self._sync_missing(project_id, [rec_id])
         return rec
 
+    def set_camera_colour(self, project_id: str, cam_id: str, profile: ColorProfile | None) -> None:
+        """How a camera was filmed, for all its recordings (None: Auto, what its files say). The files' own
+        notes are read again first, so a project from before BoothSync read them catches up. The previews
+        there are stay on screen until the new ones are made, and only previews whose colour changed are."""
+        cam = find_camera(self.load(project_id), cam_id)
+        facts = {m.path: read_colour(Path(m.path)) for r in cam.recordings for m in r.media}
+
+        def apply(p: Project) -> None:
+            for rec in find_camera(p, cam_id).recordings:
+                rec.color_override = profile
+                for m in rec.media:
+                    new = facts.get(m.path)
+                    if new is not None:
+                        m.color_profile, m.color_confidence, m.log_profile, m.color_range = new
+
+        self.mutate(project_id, apply)
+        self.remake_stale_previews(project_id, cam_id)
+
+    def remake_stale_previews(self, project_id: str, cam_id: str) -> list[Job]:
+        """Queue a new preview for each of the camera's recordings whose preview shows other colour than it
+        has now (one with no preview yet is already waiting for its first). A preview that already shows
+        it stays: one still being made with another colour (changed, then changed back) is stopped, or it
+        would take its place."""
+        jobs = []
+        for r in find_camera(self.load(project_id), cam_id).recordings:
+            if not r.proxy_path:
+                continue
+            if not preview_is_normal(r):
+                jobs.append(self.submit_proxy(project_id, r.id, same_picture=True))
+                continue
+            with self._proxy_submit:
+                for job in self.jobs.list(project_id):
+                    if job.kind == "proxy" and job.target == r.id and job.status in ("queued", "running"):
+                        self.jobs.cancel(job.id)
+        return jobs
+
     def remove_recording(self, project_id: str, rec_id: str) -> None:
         """Remove a recording from the project. Its files and proxy stay on disk; jobs still
         working on it are cancelled (a running one's result is dropped by its own checks)."""
 
         def apply(p: Project) -> None:
-            for cam in p.cameras:
+            for cam in sound_rows(p):
                 rec = next((r for r in cam.recordings if r.id == rec_id), None)
                 if rec is None:
                     continue
@@ -791,6 +1055,8 @@ class Services:
                             reason.ref_recording_id = None
                 if cam.recordings:
                     review_camera_of(p, cam.recordings[0].id)
+                elif (room := find_room(p, cam.id)) is not None:
+                    self._drop_room(p, room)  # a room sound is its recordings: no empty row is left
                 return
             raise NotFound(f"unknown recording: {rec_id}")
 
@@ -800,13 +1066,63 @@ class Services:
                 if job.target == rec_id and job.status in ("queued", "running"):
                     self.jobs.cancel(job.id)
 
+    def move_recording(self, project_id: str, rec_id: str, camera_id: str | None = None, camera: Camera | None = None,
+                       at: int | None = None, camera_at: int | None = None) -> Camera:
+        """Put a recording under another camera, or under one of its own (`camera` says which, else one is made and
+        named after the camera it leaves). Its start time stays; one that rested on its old camera's clock is synced
+        again. A camera left with nothing goes: moving back with it as `camera` makes it again. `at` and `camera_at` are
+        places in their lists, for an undo that puts everything back where it was; without them, by filming time."""
+
+        def filmed(r: Recording) -> tuple[float, str]:
+            when = r.media[0].creation_time if r.media else None
+            return when.timestamp() if when else math.inf, r.files[0]
+
+        def apply(p: Project) -> tuple[Camera, bool]:
+            src = next((c for c in p.cameras if any(r.id == rec_id for r in c.recordings)), None)
+            if src is None:
+                raise NotFound(f"unknown recording: {rec_id}")
+            if camera_id is not None:
+                dst = find_camera(p, camera_id)
+            elif camera is not None and any(c.id == camera.id for c in p.cameras):
+                dst = find_camera(p, camera.id)
+            else:
+                stem = re.sub(r"\s+\d+$", "", src.label) or src.label
+                taken = {c.label for c in p.cameras}
+                label = next(f"{stem} {n}" for n in itertools.count(2) if f"{stem} {n}" not in taken)
+                dst = (camera or Camera(id=uuid.uuid4().hex[:8], label=label, motion=src.motion)).model_copy(update={"recordings": []})
+                p.cameras.insert(p.cameras.index(src) + 1 if camera_at is None else camera_at, dst)
+            if dst is src:
+                return dst, False
+            rec = next(r for r in src.recordings if r.id == rec_id)
+            src.recordings.remove(rec)
+            by_time = next((i for i, r in enumerate(dst.recordings) if filmed(r) > filmed(rec)), len(dst.recordings))
+            dst.recordings.insert(by_time if at is None else at, rec)
+            importing = any(j.kind == "import" and j.target == src.id and j.status in ("queued", "running") for j in self.jobs.list(project_id))
+            if not src.recordings and not importing:
+                p.cameras.remove(src)
+            else:
+                for r in src.recordings[:1]:
+                    review_camera_of(p, r.id)
+            review_camera_of(p, rec_id)
+            res = p.sync.get(rec_id)
+            by_clock = res is not None and res.status == "ok" and any(x.code == "placed_by_clock" for x in res.reasons)
+            return dst, by_clock
+
+        dst, by_clock = self.mutate(project_id, apply)
+        if by_clock:
+            project = self.store.load(project_id)
+            if project.master_audio is not None and not project.master_offline:
+                self.sync_recordings(project, [rec_id])
+        return dst
+
     def remove_camera(self, project_id: str, cam_id: str) -> None:
-        """Remove a camera and its recordings from the project. Files stay on disk; jobs still
+        """Remove a camera (or a room sound) and its recordings from the project. Files stay on disk; jobs still
         working on the camera or any of its recordings are cancelled (a running one's result is
         dropped by its own checks)."""
 
         def apply(p: Project) -> set[str]:
-            cam = find_camera(p, cam_id)
+            room = find_room(p, cam_id)
+            cam = room or find_camera(p, cam_id)
             rec_ids = {r.id for r in cam.recordings}
             for rid in rec_ids:
                 p.sync.pop(rid, None)
@@ -814,7 +1130,10 @@ class Services:
                 for reason in res.reasons:
                     if reason.ref_recording_id in rec_ids:
                         reason.ref_recording_id = None
-            p.cameras.remove(cam)
+            if room is not None:
+                self._drop_room(p, room)
+            else:
+                p.cameras.remove(cam)
             return rec_ids
 
         targets = self.mutate(project_id, apply) | {cam_id}
@@ -822,6 +1141,15 @@ class Services:
             for job in self.jobs.list(project_id):
                 if job.target in targets and job.status in ("queued", "running"):
                     self.jobs.cancel(job.id)
+
+    @staticmethod
+    def _drop_room(p: Project, room: RoomSound) -> None:
+        """Take a room sound's row off; an export or clip setting that named it goes back to automatic."""
+        p.room_sounds.remove(room)
+        if p.export_settings.room_camera_id == room.id:
+            p.export_settings.room_camera_id = None
+        if p.clip_crowd.camera_id == room.id:
+            p.clip_crowd.camera_id = None
 
     def process_recording(self, project_id: str, rec_id: str) -> list[Job]:
         """Queue whatever a recording is missing (its proxy, its sync, or both: neither waits for
@@ -892,17 +1220,17 @@ class Services:
     def _run_import(self, project_id: str, cam_id: str, paths: list[Path], progress: ProgressFn) -> None:
         files = collect_media_files(paths)
         if not files:
-            raise ValueError("no media files found")
+            raise JobError("no_media", "no media files found")
         infos: dict[Path, MediaInfo] = {}
         failures: list[str] = []
         for i, f in enumerate(files):
-            progress(0.9 * i / len(files), f"Probing {f.name}")
+            progress(0.9 * i / len(files), f"Reading {f.name}")
             try:
                 infos[f] = probe_file(f)
             except Exception as exc:  # noqa: BLE001 - one unreadable file must not sink the batch
                 failures.append(f"{f.name}: {exc}")
         if not infos:
-            raise ValueError("no readable media files: " + "; ".join(failures))
+            raise JobError("unreadable", "no readable media files: " + "; ".join(failures))
         recordings = group_recordings([f for f in files if f in infos], infos)
         if failures:
             for rec in recordings:
@@ -910,7 +1238,7 @@ class Services:
 
         def add(p: Project) -> list[Recording]:
             cam = find_camera(p, cam_id)
-            known = {r.id for c in p.cameras for r in c.recordings}
+            known = {r.id for c in sound_rows(p) for r in c.recordings}
             new = [r for r in recordings if r.id not in known]
             cam.recordings.extend(new)
             rate_lines(p)
@@ -972,20 +1300,26 @@ class Services:
         key = (str(path), st.st_mtime_ns, st.st_size)
         with self._cache_guard:
             hit = self._analysis_cache.get(project_id)
+            reading = self._analysis_reading.setdefault(project_id, threading.Lock())
         if hit is not None and hit[0] == key:
             return hit[1], hit[1] is None
-        try:
-            stored = load_analysis(path.parent.parent)
-        except OSError as exc:
-            log.warning("could not read %s: %s", path, exc)
-            raise ApiError(503, {"error": "analysis_load_failed", "detail": str(exc)}) from None
-        with self._cache_guard:
-            self._analysis_cache[project_id] = (key, stored)
+        with reading:  # several places ask at once as a project opens: read once, and one object for all (`effective`)
+            with self._cache_guard:
+                hit = self._analysis_cache.get(project_id)
+            if hit is not None and hit[0] == key:
+                return hit[1], hit[1] is None
+            try:
+                stored = load_analysis(path.parent.parent)
+            except OSError as exc:
+                log.warning("could not read %s: %s", path, exc)
+                raise ApiError(503, {"error": "analysis_load_failed", "detail": str(exc)}) from None
+            with self._cache_guard:
+                self._analysis_cache[project_id] = (key, stored)
         return stored, stored is None
 
-    def home_overview(self, project_id: str) -> dict | None:
+    def home_overview(self, project_id: str, offline: str | None = None) -> dict | None:
         """boothsync.home.overview for the Projects home, cached by the files it reads (project, analysis,
-        edit, exports). None when the project can't be read (offline)."""
+        edit, exports) and by what is `offline` now. None when the project can't be read (offline)."""
         pdir = self.store.project_dir(project_id)
 
         def mt(p: Path) -> float | None:
@@ -998,7 +1332,7 @@ class Services:
             exports = max((e.stat().st_mtime_ns for e in (pdir / "exports").iterdir()), default=None)
         except OSError:
             exports = None
-        key = (mt(pdir / "project.json"), mt(pdir / "analysis" / "analysis.json"), mt(pdir / "edit" / "edit.json"), exports)
+        key = (mt(pdir / "project.json"), mt(pdir / "analysis" / "analysis.json"), mt(pdir / "edit" / "edit.json"), exports, offline)
         hit = self._home_cache.get(project_id)
         if hit is not None and hit[0] == key:
             return hit[1]
@@ -1027,9 +1361,9 @@ class Services:
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
             if project.master_audio is None:
-                raise RuntimeError("no master audio set")
+                raise JobError("no_music", "no master audio set")
             if project.master_offline:
-                raise RuntimeError(f"master audio is offline: {project.master_audio.path}")
+                raise JobError("file_missing", f"master audio is offline: {project.master_audio.path}")
             stamp = stamp_for(project.master_audio)
             with self._analyze_submit:
                 self._analysed[project_id] = _stamp_key(stamp)
@@ -1050,7 +1384,7 @@ class Services:
                     self.jobs.cancel(old.id)
             if master is not None:
                 self._analysed[project_id] = _stamp_key(stamp_for(master))
-            job = self.jobs.submit("analyze", project_id, "master", run, lane="analysis")
+            job = self.jobs.submit("analyze", project_id, "master", run, lane="analysis", retryable=True)
         return self._register(job, {"kind": "analyze", "project_id": project_id})
 
     def analyze_if_needed(self, project_id: str) -> Job | None:
@@ -1170,17 +1504,32 @@ class Services:
         """`effective_analysis(stored, ov, tracklist)`, kept per project for the inputs it was last
         worked out from (the stored analysis object, the overrides, the tracklist), so a song-map
         edit and the reads around it build the sections once each, not once per caller; and for the
-        learned drop model it scores with (its file and the learning switch, learning.model_stamp), so a
-        retrain, a forget or the switch refreshes it. Treat the result as read-only."""
+        learned drop model it scores with (its file and the learning switch, learning.model_stamp) and the
+        rekordbox switch, so a retrain, a forget or a switch refreshes it. Treat the result as read-only."""
+        use_rekordbox = load_settings().rekordbox_phrases
+        if use_rekordbox:
+            self._read_rekordbox(project_id, tracklist)
         key = (ov.model_dump_json(), tracklist.model_dump_json() if tracklist is not None else None,
-               learning.model_stamp())
+               learning.model_stamp(), use_rekordbox)
+
+        def kept() -> EffectiveAnalysis | None:
+            with self._cache_guard:
+                hit = self._effective_cache.get(project_id)
+            return hit[2] if hit is not None and hit[0] is stored and hit[1] == key else None
+
+        out = kept()
+        if out is not None:
+            return out
         with self._cache_guard:
-            hit = self._effective_cache.get(project_id)
-        if hit is not None and hit[0] is stored and hit[1] == key:
-            return hit[2]
-        out = effective_analysis(stored, ov, tracklist)
-        with self._cache_guard:
-            self._effective_cache[project_id] = (stored, key, out)
+            making = self._effective_making.setdefault(project_id, threading.Lock())
+        # opening a project asks from several places at once: the first works it out, the others wait for it
+        # (each on its own, they would take turns and all be as late as the last)
+        with making:
+            out = kept()
+            if out is None:
+                out = effective_analysis(stored, ov, tracklist)
+                with self._cache_guard:
+                    self._effective_cache[project_id] = (stored, key, out)
         return out
 
     def patch_overrides(self, project_id: str, ops: list) -> EffectiveAnalysis:

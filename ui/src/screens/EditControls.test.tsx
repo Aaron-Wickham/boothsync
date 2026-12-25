@@ -100,6 +100,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
+    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
+    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }
@@ -162,14 +164,35 @@ describe("Edit panel: generate", () => {
     // the panel is on Cuts (the current step); Motion shows the tick, and Cuts does once you move on
     expect(screen.getByRole("link", { name: "Cuts" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("link", { name: "Motion, done" })).toBeNull();
-    fireEvent.click(p.getByRole("button", { name: "Generate edit" }));
+    // the first cut makes itself on arrival: no click
+    await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(1));
+    expect(p.getByRole("button", { name: "Making cuts…" })).toBeDisabled();
     await act(async () => res.resolve(mkView()));
     expect(await screen.findByRole("link", { name: "Motion, done" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Clips" }));
     expect(await screen.findByRole("link", { name: "Cuts, done" })).toBeInTheDocument();
   });
 
-  it("generates from the empty state: Generating… while it runs, then the controls and an announcement", async () => {
+  it("the first cut makes itself once: not on Drops, and not again after a failure", async () => {
+    a.getEdit.mockResolvedValue(none());
+    a.generateEdit.mockRejectedValue(new Error("boom"));
+    const first = render(
+      <MemoryRouter initialEntries={["/p/p1/drops"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("region", { name: "Drops" });
+    expect(a.generateEdit).not.toHaveBeenCalled();
+    first.unmount();
+    renderScreen();
+    const p = within(await panel());
+    await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(1));
+    // it failed: the panel's own button is how to try again, and nothing loops
+    expect(await p.findByRole("button", { name: "Make cuts" })).toBeEnabled();
+    expect(a.generateEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it("generates from the empty state: Making cuts… while it runs, then the controls and an announcement", async () => {
     a.getEdit.mockResolvedValue(none());
     const res = deferred<EditView>();
     a.generateEdit.mockReturnValue(res.promise);
@@ -179,15 +202,15 @@ describe("Edit panel: generate", () => {
     expect(p.getByRole("radiogroup", { name: "Energy" })).toBeInTheDocument();
     expect(p.getByRole("slider", { name: /target$/ })).toBeInTheDocument();
     expect(p.queryByRole("button", { name: "Change" })).toBeNull();
-    expect(p.getByText("From 2 cameras, on the beat")).toHaveAttribute("title", "Cuts on the beat, faster into drops, from 2 synced cameras.");
-    expect(p.queryByRole("button", { name: "Re-roll all" })).toBeNull();
-    fireEvent.click(p.getByRole("button", { name: "Generate edit" }));
+    expect(p.getByText("From 2 cameras, on the beat")).toHaveAttribute("title", "Cuts on the beat, faster into drops, from 2 cameras in time with the music.");
+    expect(p.queryByRole("button", { name: "Re-cut all" })).toBeNull();
+    // it starts by itself on arrival
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", {}));
-    expect(p.getByRole("button", { name: "Generating…" })).toBeDisabled();
+    expect(p.getByRole("button", { name: "Making cuts…" })).toBeDisabled();
     await act(async () => res.resolve(mkView()));
-    expect(await p.findByRole("button", { name: "Re-roll all" })).toBeEnabled();
-    expect(p.queryByRole("button", { name: "Generate edit" })).toBeNull();
-    await waitFor(() => expect(live()).toHaveTextContent("Edit ready: 5 cuts, Liveliness 64."));
+    expect(await p.findByRole("button", { name: "Re-cut all" })).toBeEnabled();
+    expect(p.queryByRole("button", { name: "Make cuts" })).toBeNull();
+    await waitFor(() => expect(live()).toHaveTextContent("Your cut is ready: 5 cuts."));
   });
 
   it("is disabled with its reason as text while there is no analysis or no synced camera", async () => {
@@ -195,7 +218,7 @@ describe("Edit panel: generate", () => {
     a.getAnalysis.mockResolvedValue({ status: "running", job_id: "a1", progress: 0.42, message: "" });
     const { unmount } = renderScreen();
     let p = within(await panel());
-    const btn = p.getByRole("button", { name: "Generate edit" });
+    const btn = p.getByRole("button", { name: "Make cuts" });
     expect(btn).toBeDisabled();
     expect(p.getByText("Waiting for the music analysis (42%).")).toBeInTheDocument();
     const reason = document.getElementById(btn.getAttribute("aria-describedby") ?? "");
@@ -206,27 +229,27 @@ describe("Edit panel: generate", () => {
     a.getAnalysis.mockResolvedValue(ready());
     renderScreen();
     p = within(await panel());
-    expect(p.getByRole("button", { name: "Generate edit" })).toBeDisabled();
-    expect(p.getByText("Sync at least one camera to generate an edit.")).toBeInTheDocument();
+    expect(p.getByRole("button", { name: "Make cuts" })).toBeDisabled();
+    expect(p.getByText("Sync at least one camera first.")).toBeInTheDocument();
     expect(p.getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
   });
 
-  it("says when the saved edit couldn't be read and offers Generate edit", async () => {
+  it("says when the saved edit couldn't be read and offers Make cuts", async () => {
     a.getEdit.mockResolvedValue(none({ warning: { code: "edit_unreadable", text: "x" } }));
     renderScreen();
     const p = within(await panel());
-    expect(p.getAllByText("The saved edit couldn't be read. Generate edit to make a new one.").length).toBeGreaterThan(0);
-    expect(p.getByRole("button", { name: "Generate edit" })).toBeEnabled();
+    expect(p.getAllByText("The saved cuts couldn't be read. Make cuts to start again.").length).toBeGreaterThan(0);
+    expect(p.getByRole("button", { name: "Make cuts" })).toBeEnabled();
   });
 
-  it("keeps the last edit and offers Retry when a re-roll fails", async () => {
+  it("keeps the last edit and offers Retry when a re-cut fails", async () => {
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom")).mockResolvedValue(mkView());
     renderScreen();
     const p = within(await panel());
-    fireEvent.click(await p.findByRole("button", { name: "Re-roll all" }));
-    expect(await p.findByText("Couldn't generate the edit.")).toBeInTheDocument();
+    fireEvent.click(await p.findByRole("button", { name: "Re-cut all" }));
+    expect(await p.findByText("Couldn't make the cuts.")).toBeInTheDocument();
     // the rest under Details
-    expect(p.getByText("Your last edit is unchanged.").closest("details")).not.toBeNull();
+    expect(p.getByText("Your last cuts are unchanged.").closest("details")).not.toBeNull();
     expect(p.getByText("Why: boom").closest("details")).not.toBeNull();
     expect((await shotButtons()).length).toBe(5);
     fireEvent.click(p.getByRole("button", { name: "Try again" }));
@@ -236,17 +259,17 @@ describe("Edit panel: generate", () => {
 });
 
 describe("Edit panel: stale, one camera, footage check", () => {
-  it("stale: badge, notice, and Update edit keeps the seed", async () => {
+  it("stale: badge, notice, and Update cuts keeps the seed", async () => {
     a.getEdit.mockResolvedValue(mkView({ status: "stale" }));
     a.generateEdit.mockResolvedValue(mkView());
     renderScreen();
     const p = within(await panel());
     expect(p.getByText("Out of date")).toBeInTheDocument();
-    expect(p.getByText("The music or sync changed")).toBeInTheDocument();
-    expect(p.getByText(/music, sync or footage check changed since this edit/)).toHaveClass("sr-only");
-    expect(p.getByRole("button", { name: "Update edit" })).toHaveAttribute("title", "Locked cuts stay.");
+    expect(p.getByText("The song map or sync changed")).toBeInTheDocument();
+    expect(p.getByText(/songs, drops, sections, sync or the footage check changed since these cuts/)).toHaveClass("sr-only");
+    expect(p.getByRole("button", { name: "Update cuts" })).toHaveAttribute("title", "Locked cuts stay.");
     expect(document.querySelector(".stale-dim")).not.toBeNull(); // the controls under it are dimmed, still usable
-    fireEvent.click(p.getByRole("button", { name: "Update edit" }));
+    fireEvent.click(p.getByRole("button", { name: "Update cuts" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { keep_seed: true }));
     // the lane stays at full strength
     expect((await shotButtons()).length).toBe(5);
@@ -263,7 +286,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
     expect(p.queryAllByRole("slider")).toHaveLength(0);
-    expect(p.getByText(/^1 cut · median 4 beats/)).toHaveAttribute("title", "Liveliness 58 of 100: how much moves on screen.");
+    expect(p.getByText(/^A cut about every 4 beats/)).toHaveAttribute("title", "Liveliness 58 of 100: how much moves on screen.");
   });
 
   it("while the footage check runs: progress and the note, and Generate is still allowed", async () => {
@@ -273,7 +296,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     expect(p.getByText("Checking footage")).toBeInTheDocument();
     expect(p.getByText("1 of 3")).toBeInTheDocument();
     expect(p.getByText(/Black or blocked footage isn't skipped yet/)).toHaveClass("sr-only");
-    expect(p.getByRole("button", { name: "Re-roll all" })).toBeEnabled();
+    expect(p.getByRole("button", { name: "Re-cut all" })).toBeEnabled();
   });
 
   it("footage check failed / no proxy: a note per recording", async () => {
@@ -281,7 +304,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     renderScreen();
     const p = within(await panel());
     expect(p.getByText("Footage check failed for Cam 1 GX010021. Its footage counts as usable. Try again from the jobs list.")).toBeInTheDocument();
-    expect(p.getByText("Cam 2 GX010044 has no proxy yet, so it isn't checked.")).toBeInTheDocument();
+    expect(p.getByText("Cam 2 GX010044 has no preview yet, so it isn't checked.")).toBeInTheDocument();
   });
 });
 
@@ -291,10 +314,10 @@ describe("Edit panel: Energy and the camera mix", () => {
     renderScreen();
     const p = within(await panel());
     expect(p.queryByText(/How often it cuts/)).toBeNull();
-    expect(p.getByRole("button", { name: "All drops · every 8 beats" })).toBeInTheDocument();
+    expect(p.getByRole("button", { name: "Drop 4 beats" })).toBeInTheDocument();
     fireEvent.click(p.getByRole("radio", { name: "Faster" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { energy: 2 }));
-    expect(await p.findByRole("button", { name: "All drops · every 4 beats" })).toBeInTheDocument();
+    expect(await p.findByRole("button", { name: "Drop 2 beats" })).toBeInTheDocument();
   });
 
   it("a divider moves share between its two cameras and commits on release; the bar shows the actual share it gives", async () => {
@@ -333,7 +356,7 @@ describe("Edit panel: Energy and the camera mix", () => {
     expect(p.getByText("Cam 1 in the cut now: 30%")).toBeInTheDocument();
     // one quiet line for every camera, the per-camera figures for screen readers and the tooltip
     const line = document.querySelector(".mix-now-line")!;
-    expect(line).toHaveTextContent("In the cut: 30 · 70%");
+    expect(line).toHaveTextContent("In the cut: 30, 70%");
     expect(line.getAttribute("title")).toContain("Cam 1: 30% in the cut");
     expect(p.getByText("Cam 1 in the cut now: 30%").closest(".sr-only")).not.toBeNull();
     expect(document.querySelectorAll(".mix-now-line")).toHaveLength(1);
@@ -369,18 +392,18 @@ describe("Edit panel: Energy and the camera mix", () => {
     const reason = p.getAllByText("Has footage for 75% of the set.").find((el) => el.closest(".mix-reason"));
     expect(reason).toBeTruthy();
     expect(reason!.closest(".mix-reason")).toHaveAttribute("id");
-    expect(p.queryByRole("button", { name: "Reset to equal" })).toBeNull();
+    expect(p.queryByRole("button", { name: "Reset camera mix" })).toBeNull();
   });
 });
 
-describe("Shot inspector, lock and re-roll", () => {
+describe("Shot inspector, lock and re-cut", () => {
   it("shows the shot: time, beats, why it cut, camera and recording", async () => {
     renderScreen();
     await press(75);
     const s = within(inspector());
-    expect(s.getByRole("heading", { name: "Cut 1" })).toBeInTheDocument();
-    expect(s.getByRole("button", { name: "Cam 1 Wide" })).toHaveAttribute("aria-pressed", "true");
-    expect(s.getByText(/0:01:40\.000 – 0:06:40\.000/)).toBeInTheDocument();
+    expect(s.getByRole("button", { name: "Cut 1" })).toHaveAttribute("aria-current");
+    expect(s.getByRole("button", { name: /^Cam 1/ })).toHaveAttribute("aria-pressed", "true");
+    expect(s.getByText(/1:40\.0 – 6:40\.0/)).toBeInTheDocument();
     expect(s.getByText(/Why here: On the beat$/)).toHaveTextContent(/300\.00 s · Liveliness 50 · Why here/);
     expect(s.getByText(/· on the beat$/)).toBeInTheDocument();
     expect(s.getByText(/Recording GX010021/)).toBeInTheDocument();
@@ -388,7 +411,7 @@ describe("Shot inspector, lock and re-roll", () => {
     expect(s.getByRole("button", { name: "Lock" })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("lock, then Re-roll all keeps the locked shot", async () => {
+  it("lock, then Re-cut all keeps the locked shot", async () => {
     a.patchShots.mockResolvedValue(withShots((s, i) => (i === 0 ? { ...s, locked: true } : s)));
     const rolled = withShots((s, i) => (i === 0 ? { ...s, locked: true } : i === 2 ? { ...s, camera_id: "c2", recording_id: "r2" } : s));
     a.generateEdit.mockResolvedValue(rolled);
@@ -400,9 +423,9 @@ describe("Shot inspector, lock and re-roll", () => {
     await waitFor(() => expect(live()).toHaveTextContent("Locked 1 cut."));
     wholeSet();
     expect(await p.findByText("2 locked cuts stay.")).toBeInTheDocument();
-    fireEvent.click(p.getByRole("button", { name: "Re-roll all" }));
+    fireEvent.click(p.getByRole("button", { name: "Re-cut all" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: "all" }));
-    await waitFor(() => expect(live()).toHaveTextContent("Re-rolled 3 cuts. 2 locked cuts kept."));
+    await waitFor(() => expect(live()).toHaveTextContent("Re-cut 3 cuts. 2 locked cuts kept."));
     const shots = await shotButtons();
     expect(shots[0]).toHaveAccessibleName(/Cam 1 Wide.*locked/);
     expect(shots[2]).toHaveAccessibleName(/Cam 2 DJ face/);
@@ -419,24 +442,24 @@ describe("Shot inspector, lock and re-roll", () => {
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "unlock", start: 400, end: 500 }]));
   });
 
-  it("a range re-roll sends only that range", async () => {
+  it("a range re-cut sends only that range", async () => {
     a.generateEdit.mockResolvedValue(mkView());
     renderScreen();
     await press(75, { to: 225 });
     const s = within(inspector());
-    expect(s.getByRole("heading", { name: /^Applies to \d+ sections?$/ })).toBeInTheDocument();
+    expect(s.getByText(/^Applies to \d+ sections?$/)).toBeInTheDocument();
     expect(s.getByText("1 locked cut stays.")).toBeInTheDocument();
-    fireEvent.click(s.getByRole("button", { name: "Re-roll this range" }));
+    fireEvent.click(s.getByRole("button", { name: "Re-cut this range" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 100, end: 500 } }));
-    await waitFor(() => expect(live()).toHaveTextContent("Re-rolled 1 cut. 1 locked cut kept."));
+    await waitFor(() => expect(live()).toHaveTextContent("Re-cut 1 cut. 1 locked cut kept."));
   });
 
-  it("⇧R re-rolls the selection; with nothing selected it says what to do", async () => {
+  it("⇧R re-cuts the selection; with nothing selected it says what to do", async () => {
     a.generateEdit.mockResolvedValue(mkView());
     renderScreen();
     await shotButtons();
     rerollKey();
-    expect(live()).toHaveTextContent("Select cuts to re-roll, or use Re-roll all.");
+    expect(live()).toHaveTextContent("Select cuts to re-cut, or use Re-cut all.");
     expect(a.generateEdit).not.toHaveBeenCalled();
     await press(75);
     rerollKey();
@@ -451,7 +474,7 @@ describe("Shot inspector, lock and re-roll", () => {
     expect(s.getByRole("button", { name: /^Cam 3/ })).toBeInTheDocument(); // every camera is a tile
     fireEvent.click(s.getByRole("button", { name: /^Cam 2/ }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c2" }]));
-    await waitFor(() => expect(live()).toHaveTextContent("Cam 2 on cut at 0:01:40, locked."));
+    await waitFor(() => expect(live()).toHaveTextContent("Cam 2 on cut at 1:40, locked."));
     expect((await shotButtons())[0]).toHaveAccessibleName(/Cam 2 DJ face.*locked/);
   });
 
@@ -461,7 +484,7 @@ describe("Shot inspector, lock and re-roll", () => {
     await press(75);
     const s = within(inspector());
     // Cam 3 is not synced: no footage at all, so it would never be on screen in this cut
-    const tile = s.getByRole("button", { name: "Cam 3 Crowd · no footage in this cut" });
+    const tile = s.getByRole("button", { name: /^Cam 3/ });
     expect(tile).toBeDisabled();
     expect(within(tile).getByText("No footage in this cut")).toBeInTheDocument();
     key("Digit3", { key: "3" });
@@ -485,14 +508,14 @@ describe("Shot inspector, lock and re-roll", () => {
     a.getEdit.mockResolvedValue(withShots((s) => ({ ...s, locked: true })));
     renderScreen();
     const p = within(await panel());
-    const all = p.getByRole("button", { name: "Re-roll all" });
+    const all = p.getByRole("button", { name: "Re-cut all" });
     expect(all).toBeDisabled();
-    expect(p.getByText("Every cut is locked. Unlock some to re-roll.")).toBeInTheDocument();
+    expect(p.getByText("Every cut is locked. Unlock some to re-cut.")).toBeInTheDocument();
     expect(document.getElementById(all.getAttribute("aria-describedby") ?? "")).toHaveTextContent("Every cut is locked");
     await press(75);
     const s = within(inspector());
-    expect(s.getByRole("button", { name: "Re-roll" })).toBeDisabled();
-    expect(s.getByText("Unlock it to re-roll.")).toBeInTheDocument();
+    expect(s.getByRole("button", { name: "Re-cut" })).toBeDisabled();
+    expect(s.getByText("Unlock it to re-cut.")).toBeInTheDocument();
   });
 
   it("flags in words: no footage, held, only footage", async () => {
@@ -504,8 +527,8 @@ describe("Shot inspector, lock and re-roll", () => {
     expect(within(inspector()).getByText("Cam 1 is set to 0% but is the only camera with footage here.")).toBeInTheDocument();
     await press(550);
     const s = within(inspector());
-    expect(s.getByText(/No camera has footage from .* to .*\. The program shows a slate there\./)).toBeInTheDocument();
-    expect(s.getByText("Held through a beat-unsure stretch: there's no safe place to cut.")).toBeInTheDocument();
+    expect(s.getByText(/No camera has footage from .* to .*\. The picture is blank there\./)).toBeInTheDocument();
+    expect(s.getByText("Held through a stretch where the beat is unsure: there's no safe place to cut.")).toBeInTheDocument();
     expect(s.getByText("Held longer to keep the camera mix on target.")).toBeInTheDocument();
   });
 });
@@ -540,14 +563,14 @@ describe("Shot inspector: no-footage words", () => {
 });
 
 describe("Context menu, ⋯ menu, Unlock all", () => {
-  it("right-click a shot: Lock, Re-roll, Camera and Play from", async () => {
+  it("right-click a shot: Lock, Re-cut, Camera and Play from", async () => {
     a.patchShots.mockResolvedValue(mkView());
     a.generateEdit.mockResolvedValue(mkView());
     renderScreen();
     const shots = await shotButtons();
     fireEvent.contextMenu(shots[0], { clientX: 80, clientY: 40 });
     const menu = screen.getByRole("menu", { name: "Cut actions" });
-    for (const n of ["Lock cut", "Re-roll cut", "Camera…", "Play from 2 bars before"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
+    for (const n of ["Lock cut", "Try another", "Camera…", "Play from 2 bars before"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Lock cut" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "lock", start: 100, end: 400 }]));
     fireEvent.contextMenu(shots[2], { clientX: 300, clientY: 40 });
@@ -565,7 +588,7 @@ describe("Context menu, ⋯ menu, Unlock all", () => {
     fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     fireEvent.click(p.getByRole("menuitem", { name: "Unlock all cuts…" }));
     const dlg = screen.getByRole("dialog", { name: "Unlock all cuts?" });
-    expect(dlg).toHaveTextContent("1 locked cut can then change on the next re-roll. You can undo this.");
+    expect(dlg).toHaveTextContent("1 locked cut can then change on the next re-cut. You can undo this.");
     expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
     fireEvent.click(within(dlg).getByRole("button", { name: "Unlock all" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "unlock", start: 100, end: 1600 }]));
@@ -633,12 +656,12 @@ describe("Section level (was the part inspector additions)", () => {
     const group = s.getByRole("radiogroup", { name: "Cut every" });
     expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Auto", "2", "4", "8", "16", "32"]);
     expect(within(group).getByRole("radio", { name: "Auto" })).toBeChecked();
-    expect(s.getByText("Speed up into the drop: 16 → 2 beats · from whole set · Normal energy")).toBeInTheDocument();
+    expect(s.getByText("Speed up into the drop: 16 to 2 beats · from whole set · Normal energy")).toBeInTheDocument();
     fireEvent.click(within(group).getByRole("radio", { name: "8" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 355, rate: 8 }] }));
   });
 
-  it("Camera mix: Own mix seeds the section's mix from the project mix; Re-roll this section", async () => {
+  it("Camera mix: Own mix seeds the section's mix from the project mix; Re-cut this section", async () => {
     a.patchEditSettings.mockResolvedValue(mkView());
     a.generateEdit.mockResolvedValue(mkView());
     renderScreen();
@@ -646,7 +669,7 @@ describe("Section level (was the part inspector additions)", () => {
     expect(s.getByRole("radio", { name: "Set mix" })).toBeChecked();
     fireEvent.click(within(s.getByRole("radiogroup", { name: "Camera mix" })).getByRole("radio", { name: "Own mix" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 355, ratios: { c1: 50, c2: 50 } }] }));
-    fireEvent.click(s.getByRole("button", { name: "Re-roll this section" }));
+    fireEvent.click(s.getByRole("button", { name: "Re-cut this section" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 300, end: 410 } }));
   });
 
@@ -688,16 +711,16 @@ describe("Disabled controls name their reason for every control", () => {
     renderScreen();
     const s = await selectBuild();
     lose();
-    await waitFor(() => expect(s.getByRole("button", { name: "Re-roll this section" })).toBeDisabled());
-    for (const el of [s.getByRole("radiogroup", { name: "Cut every" }), s.getByRole("radiogroup", { name: "Camera mix" }), s.getByRole("button", { name: "Re-roll this section" })]) {
-      expect(describedBy(el)).toMatch(/Reconnecting to the engine/);
+    await waitFor(() => expect(s.getByRole("button", { name: "Re-cut this section" })).toBeDisabled());
+    for (const el of [s.getByRole("radiogroup", { name: "Cut every" }), s.getByRole("radiogroup", { name: "Camera mix" }), s.getByRole("button", { name: "Re-cut this section" })]) {
+      expect(describedBy(el)).toMatch(/Reconnecting/);
     }
     // the whole set too
     wholeSet();
     const p = within(await panel());
-    for (const n of ["Re-roll all", "Cam 1 Wide target"]) {
+    for (const n of ["Re-cut all", "Cam 1 Wide target"]) {
       const el = p.queryByRole("button", { name: n }) ?? p.getByRole("slider", { name: n });
-      expect(describedBy(el)).toMatch(/Reconnecting to the engine/);
+      expect(describedBy(el)).toMatch(/Reconnecting/);
     }
   });
 
@@ -708,12 +731,12 @@ describe("Disabled controls name their reason for every control", () => {
     expect(describedBy(s.getByRole("radiogroup", { name: "Camera mix" }))).toBe("Needs two cameras with footage.");
   });
 
-  it("blocked with an edit: Re-roll, lock, Energy and the mix are disabled, linked to the reason", async () => {
+  it("blocked with an edit: Re-cut, lock, Energy and the mix are disabled, linked to the reason", async () => {
     a.getEdit.mockResolvedValue(mkView({ status: "blocked", blocked_reason: "no_synced_camera" }));
     renderScreen();
     const p = within(await panel());
-    const reason = "Sync at least one camera to generate an edit.";
-    for (const n of ["Re-roll all", "Cam 1 Wide target"]) {
+    const reason = "Sync at least one camera first.";
+    for (const n of ["Re-cut all", "Cam 1 Wide target"]) {
       const el = p.queryByRole("button", { name: n }) ?? p.getByRole("slider", { name: n });
       expect(el).toBeDisabled();
       expect(describedBy(el)).toContain(reason);
@@ -724,7 +747,7 @@ describe("Disabled controls name their reason for every control", () => {
     expect(within(screen.getByTestId("edit-head")).getByText(reason)).toBeInTheDocument();
     await press(75);
     const s = within(inspector());
-    for (const n of ["Lock", "Re-roll", "Split at playhead", "Cam 2 DJ face"]) {
+    for (const n of ["Lock", "Re-cut", "Split at playhead", /^Cam 2/]) {
       expect(s.getByRole("button", { name: n })).toBeDisabled();
       expect(describedBy(s.getByRole("button", { name: n }))).toContain(reason);
     }
@@ -745,7 +768,7 @@ describe("Disabled controls name their reason for every control", () => {
     await waitFor(() => expect(s.getByRole("button", { name: "Lock" })).toBeDisabled());
     expect(describedBy(s.getByRole("button", { name: "Lock" }))).toMatch(/Reconnecting/);
     expect(describedBy(s.getByRole("button", { name: /^Cam 1/ }))).toMatch(/Reconnecting/);
-    expect(describedBy(s.getByRole("button", { name: "Re-roll" }))).toMatch(/Reconnecting/);
+    expect(describedBy(s.getByRole("button", { name: "Re-cut" }))).toMatch(/Reconnecting/);
   });
 });
 
@@ -780,7 +803,7 @@ describe("Keys and pending changes", () => {
     renderScreen();
     await press(75, { to: 225 });
     lockKey();
-    expect(screen.getByRole("dialog", { name: "Unlock all cuts?" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Unlock these cuts?" })).toBeInTheDocument();
     expect(a.patchShots).not.toHaveBeenCalled();
   });
 

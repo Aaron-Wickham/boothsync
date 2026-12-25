@@ -1,34 +1,35 @@
 import type { TimelineStep } from "./timelineStep";
 
-/** The rows of the shared timeline, top to bottom (parent spec §5.3). */
-export type TimelineRow = "sections" | "music" | "cuts" | "motion" | "cameras";
-/** tall: the step's own row; short: a reference row; line: the camera lanes collapsed to one summary line. */
-export type RowSize = "tall" | "short" | "line";
-export interface RowLook {
-  /** dimmed rows keep their content, focus and clicks; only their contrast drops */
-  lit: boolean;
-  size: RowSize;
-}
-export type StepRows = Record<TimelineRow, RowLook>;
+/** The rows of the shared timeline, top to bottom. */
+export type TimelineRow = "sections" | "music" | "room" | "cuts" | "motion" | "cameras";
+/**
+ * Which rows a step lights. A dimmed row keeps its place, its height, its content, focus and clicks; only its
+ * contrast drops. No step resizes, moves or hides a row: the timeline is one frame.
+ */
+export type StepRows = Record<TimelineRow, boolean>;
 
-const look = (lit: boolean, size: RowSize): RowLook => ({ lit, size });
+const lit = (...rows: TimelineRow[]): StepRows => ({
+  sections: rows.includes("sections"),
+  music: rows.includes("music"),
+  room: rows.includes("room"),
+  cuts: rows.includes("cuts"),
+  motion: rows.includes("motion"),
+  cameras: rows.includes("cameras"),
+});
 
 const ROWS: Record<TimelineStep, StepRows> = {
-  drops: { sections: look(true, "tall"), music: look(true, "tall"), cuts: look(false, "short"), motion: look(false, "short"), cameras: look(false, "line") },
-  cuts: { sections: look(true, "tall"), music: look(true, "short"), cuts: look(true, "tall"), motion: look(false, "short"), cameras: look(true, "tall") },
-  motion: { sections: look(true, "tall"), music: look(true, "short"), cuts: look(false, "short"), motion: look(true, "tall"), cameras: look(false, "line") },
-  export: { sections: look(false, "short"), music: look(true, "tall"), cuts: look(false, "short"), motion: look(false, "short"), cameras: look(false, "line") },
-  clips: { sections: look(true, "tall"), music: look(true, "short"), cuts: look(false, "short"), motion: look(false, "short"), cameras: look(false, "line") },
+  drops: lit("sections", "music"),
+  cuts: lit("sections", "music", "cuts", "cameras"),
+  motion: lit("sections", "music", "motion"),
+  export: lit("music", "room"),
+  clips: lit("sections", "music", "room"),
 };
+/** One clip open: a timeline of its own, so every row in it is lit (the songs and sections aren't there). */
+const CLIP_OPEN = lit("music", "room", "cuts", "motion", "cameras");
 
-/** One clip open (spec §5.2): its own cuts tall, its Motion and the music short, the songs dimmed, the cameras one line. */
-const CLIP_OPEN: StepRows = { sections: look(false, "short"), music: look(true, "short"), cuts: look(true, "tall"), motion: look(true, "short"), cameras: look(false, "line") };
-
-/** Which rows a step lights and how tall each one is (Clips with a clip open: that clip's). Every row is always there: a step never hides one. */
 export function stepRows(step: TimelineStep, clipOpen = false): StepRows {
   return step === "clips" && clipOpen ? CLIP_OPEN : ROWS[step];
 }
 
-/** The data attributes a row's head and track carry (app.css sizes and dims by them). */
-export const rowAttrs = (row: TimelineRow, l: RowLook | undefined) =>
-  l ? { "data-row": row, "data-lit": String(l.lit), "data-size": l.size } : { "data-row": row };
+/** The data attributes a row's head and track carry (app.css dims by them). */
+export const rowAttrs = (row: TimelineRow, rows: StepRows | undefined) => (rows ? { "data-row": row, "data-lit": String(rows[row]) } : { "data-row": row });

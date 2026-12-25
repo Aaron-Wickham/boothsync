@@ -1,9 +1,10 @@
 import type { Fps, Job, Project, Recording, SyncResult, SyncWindow } from "../api/types";
 import { latestJob } from "./jobs";
-import { openWarn, reasonText } from "./reasons";
+import { placedByClock } from "./reasons";
 import { attentionOrder, type DisplayStatus } from "./status";
 import { formatOffset } from "./timecode";
 import { toRecording } from "./syncMap";
+import { soundRows } from "./roomSound";
 
 /** Length of the audition / overlay window, seconds of master time. */
 export const WINDOW_LEN_S = 4;
@@ -21,20 +22,6 @@ export const frameS = (fps: Fps): number => fps.den / fps.num;
 /** Frames the drift adds over the whole recording: drift_ppm·1e-6·duration·fps. */
 export const driftFrames = (driftPpm: number, durationS: number, fps: Fps): number =>
   driftPpm * 1e-6 * durationS * (fps.num / fps.den);
-
-/** "+38.1 ppm · 1.7 f" (frames carry a sign only when negative, as in the spec). */
-export function driftText(driftPpm: number, durationS: number, fps: Fps): string {
-  const f = driftFrames(driftPpm, durationS, fps);
-  return `${signed(driftPpm, 1)} ppm · ${f < 0 ? signed(f, 1) : Math.abs(f).toFixed(1)} f`;
-}
-
-/** "+2 f nudge (+66.7 ms)"; whole frames drop the decimal. */
-export function nudgeText(nudgeS: number, fps: Fps): string {
-  if (Math.abs(nudgeS) < 5e-7) return "No nudge";
-  const f = nudgeS / frameS(fps);
-  const whole = Math.abs(f - Math.round(f)) < 1e-6;
-  return `${signed(f, whole ? 0 : 1)} f nudge (${signed(nudgeS * 1000, 1)} ms)`;
-}
 
 /** Each window's measured offset minus the fitted line offset_s + rec_t·drift. The nudge is the user's, not the fit's. */
 export function residuals(sync: SyncResult): number[] {
@@ -208,7 +195,7 @@ export function rowStatus(result: SyncResult | undefined, syncJob: Job | undefin
 
 /** Recording ids, attention first (frozen by the caller: rows never jump under the cursor). */
 export function reviewOrder(project: Project, failed: Set<string>): string[] {
-  const ids = project.cameras.flatMap((c) => c.recordings.map((r) => r.id));
+  const ids = soundRows(project).flatMap((c) => c.recordings.map((r) => r.id));
   return ids
     .map((id, i) => ({ id, i }))
     .sort((a, b) => attentionOrder(project.sync[a.id], project.sync[b.id], failed.has(a.id), failed.has(b.id)) || a.i - b.i)
@@ -227,7 +214,7 @@ export interface SummaryCounts {
 
 export function summaryCounts(project: Project, jobs: Job[]): SummaryCounts {
   const c: SummaryCounts = { manual_required: 0, needs_review: 0, failed: 0, running: 0, pending: 0, synced: 0 };
-  for (const cam of project.cameras)
+  for (const cam of soundRows(project))
     for (const r of cam.recordings) {
       const st = rowStatus(project.sync[r.id], latestJob(jobs, "sync", r.id));
       if (st === "ok" || st === "manual") c.synced++;
@@ -251,7 +238,7 @@ export function rerunPlan(project: Project): RerunPlan {
   let count = 0;
   let nudges = 0;
   let manualKept = 0;
-  for (const cam of project.cameras)
+  for (const cam of soundRows(project))
     for (const r of cam.recordings) {
       const cur = project.sync[r.id];
       if (cur?.status === "manual") {
@@ -271,42 +258,30 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function rerunConfirmLines(plan: RerunPlan): string[] {
   const lines = [plural(plan.count, "recording", "recordings")];
   if (plan.nudges) lines.push(`${plan.nudges === 1 ? "1 recording's moves" : `${plan.nudges} recordings' moves`} replaced`);
-  if (plan.manualKept) lines.push(`${plural(plan.manualKept, "offset set by hand", "offsets set by hand")} kept`);
+  if (plan.manualKept) lines.push(`${plural(plan.manualKept, "start time set by hand", "start times set by hand")} kept`);
   return lines;
 }
 
 /** What a recording behind the soft gate still needs. */
 export type GateNeed = "listen" | "offset" | "failed" | "unreachable";
 const GATE_NEED: Record<GateNeed, string> = {
-  listen: "listen",
-  offset: "line up",
+  listen: "needs a look",
+  offset: "needs lining up",
   failed: "couldn't sync",
   unreachable: "offline",
 };
 
 /** "2 cameras still need you"; "recordings" when two of them are the same camera. */
-export function continueGateTitle(items: { camera: string }[]): string {
+export function continueGateTitle(items: { camera: string }[], rooms = false): string {
   const n = items.length;
   const sameCamera = new Set(items.map((x) => x.camera)).size < n;
-  const noun = sameCamera ? (n === 1 ? "recording" : "recordings") : n === 1 ? "camera" : "cameras";
+  const noun = sameCamera || rooms ? (n === 1 ? "recording" : "recordings") : n === 1 ? "camera" : "cameras";
   return `${n} ${noun} still ${n === 1 ? "needs" : "need"} you`;
 }
 
-/** The soft gate's lines, one per recording: "GOPRO 2 · listen" ("GOPRO 2 GX010044 · line up" when its camera has more than one recording). */
+/** The soft gate's lines, one per recording: "GOPRO 2 · needs a look" ("GOPRO 2 GX010044 · needs lining up" when its camera has more than one recording). */
 export function continueGateLines(items: { camera: string; file: string | null; need: GateNeed }[]): string[] {
   return items.map((x) => `${x.camera}${x.file ? ` ${x.file}` : ""} · ${GATE_NEED[x.need]}`);
-}
-
-/** "48% confidence · +38.1 ppm · 1.7 f drift · 51/63 windows": what to weigh against what he hears. */
-export function statsLine(sync: SyncResult, durationS: number, fps: Fps): string {
-  const inliers = sync.windows.filter((w) => w.inlier).length;
-  return `${Math.round(sync.confidence * 100)}% confidence · ${driftText(sync.drift_ppm, durationS, fps)} drift · ${inliers}/${sync.windows.length} windows`;
-}
-
-/** "+2 f nudged" for the table, null without a nudge. */
-export function nudgedText(nudgeS: number, fps: Fps): string | null {
-  if (Math.abs(nudgeS) < 5e-7) return null;
-  return nudgeText(nudgeS, fps).replace(/ nudge \(.*\)$/, " nudged");
 }
 
 /** Slate for a frame outside the recording, null inside it. */
@@ -322,19 +297,18 @@ export function slateText(recT: number, durationS: number): string | null {
 // on the master timeline: the camera plays later. Negative = earlier.
 
 /** "7.3 s" under a minute, "1:04.7" from a minute up; rounded to 0.1 s. */
-function tenths(abs: number): string {
-  const t = Math.round(abs * 10);
-  if (t < 600) return `${(t / 10).toFixed(1)} s`;
-  const m = Math.floor(t / 600);
-  const s = ((t % 600) / 10).toFixed(1).padStart(4, "0");
-  return `${m}:${s}`;
+/** "0.5 s" under ten seconds, where a tenth can be heard; "1:17" past that. */
+function howLong(abs: number): string {
+  if (abs < 9.95) return `${abs.toFixed(1)} s`;
+  const t = Math.round(abs);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 }
 
-/** Where the camera starts against the master (offset_s < 0: the camera started first). */
+/** Where the camera starts against the music (offset_s < 0: the camera started first). */
 export function startsText(offsetS: number): string {
   // under 0.05 s it would read "0.0 s": say it plainly
-  if (Math.abs(offsetS) < 0.05) return "With the master";
-  return `${tenths(Math.abs(offsetS))} ${offsetS < 0 ? "before" : "after"} the master`;
+  if (Math.abs(offsetS) < 0.05) return "With the music";
+  return `${howLong(Math.abs(offsetS))} ${offsetS < 0 ? "before" : "after"} the music`;
 }
 
 /** The inspector sentence. */
@@ -342,17 +316,6 @@ export const startsSentence = (offsetS: number): string => `This camera starts $
 
 /** A file of the recording has no audio track: the engine can't sync it at all (sync_recording), whichever file it is. */
 export const lacksAudioTrack = (rec: Recording): boolean => rec.media.some((m) => !m.has_audio);
-
-/** The one line a row shows under its name. */
-export function checkText(result: SyncResult | undefined, rec: Recording | undefined, project: Project): string {
-  if (!result) return "";
-  if (result.status === "manual_required" && rec && lacksAudioTrack(rec)) return "No sound on this camera";
-  const warn = openWarn(result);
-  if (warn) return reasonText(warn, project);
-  if (result.status === "ok") return result.decision_rev > 0 ? "Checked by you" : "Sounds right";
-  if (result.status === "manual") return "Lined up by you";
-  return "";
-}
 
 /** "Moved 2 frames later." Positive nudge = later (see the sign note above). */
 export function movedText(nudgeS: number, fps: Fps): string {
@@ -384,18 +347,65 @@ export const offsetText = (offsetS: number): string => formatOffset(offsetS).rep
 export function detailsRows(sync: SyncResult, durationS: number, fps: Fps): [string, string][] {
   const f = Math.abs(driftFrames(sync.drift_ppm, durationS, fps));
   const n = Math.round(f);
-  const drift = f < 0.5 ? "None worth noticing" : `About ${n} ${n === 1 ? "frame" : "frames"} over the whole recording`;
+  const drift = f < 0.5 ? "None" : `About ${n} ${n === 1 ? "frame" : "frames"} over the whole recording`;
   const inliers = sync.windows.filter((w) => w.inlier).length;
   return [
     ["How sure", `${Math.round(sync.confidence * 100)}%`],
-    ["Drift", drift],
+    ["Slip", drift],
     ["Spots checked", `${inliers} of ${sync.windows.length}`],
-    ["In numbers", `offset ${offsetText(sync.offset_s)} · moved ${signed(sync.nudge_s * 1000, 0)} ms · ${signed(sync.drift_ppm, 1)} ppm`],
+    ["In numbers", `Start ${offsetText(sync.offset_s)} · moved ${signed(sync.nudge_s * 1000, 0)} ms`],
   ];
 }
 
+/** What a camera's row says: one fact in plain words, from the recording that needs you most. */
+export interface CameraCheck {
+  dot: "ok" | "review" | "failed" | "offline" | "running";
+  text: string;
+  /** Which of its recordings the row opens. */
+  recId: string;
+  /** 0 to 100 while it is syncing. */
+  progress: number | null;
+}
+
+interface CheckInput {
+  recording: Recording;
+  sync: SyncResult | undefined;
+  syncJob: Job | undefined;
+}
+
+/** Most urgent first. */
+const URGENCY: DisplayStatus[] = ["manual_required", "needs_review", "failed", "running", "pending"];
+
+export function cameraCheck(recs: CheckInput[]): CameraCheck {
+  const rank = (r: CheckInput) => {
+    const i = URGENCY.indexOf(rowStatus(r.sync, r.syncJob));
+    return i < 0 ? URGENCY.length : i;
+  };
+  const worst = recs.reduce((a, r) => (rank(r) < rank(a) ? r : a), recs[0]);
+  const st = rowStatus(worst.sync, worst.syncJob);
+  const recId = worst.recording.id;
+  const at = (dot: CameraCheck["dot"], text: string, progress: number | null = null): CameraCheck => ({ dot, text, recId, progress });
+  if (st === "manual_required") return at("review", lacksAudioTrack(worst.recording) ? "No sound, needs lining up" : "Needs lining up");
+  if (st === "needs_review") return at("review", "Not sure about this one");
+  if (st === "failed") return at("failed", "Couldn't sync");
+  if (st === "running") {
+    const live = recs.filter((r) => rowStatus(r.sync, r.syncJob) === "running");
+    const pct = (100 * live.reduce((n, r) => n + (r.syncJob?.progress ?? 0), 0)) / live.length;
+    return at("running", live.every((r) => r.syncJob?.status === "queued") ? "Waiting to sync" : `Syncing ${Math.round(pct)}%`, pct);
+  }
+  if (st === "pending") return at("offline", worst.recording.offline ? "File missing" : "Not synced yet");
+  // every recording placed from the camera's clock alone: said, never a confident green
+  if (recs.every((r) => placedByClock(r.sync) && (r.sync?.decision_rev ?? 0) === 0)) return at("offline", "Placed by its clock");
+  return at("ok", "In time");
+}
+
+/** Counted in cameras: a camera with two recordings is one camera. */
 export interface StripInput {
-  /** needs a listen, lining up by hand, or a failed sync */
+  /** every camera with footage, and every room sound */
+  cameras: number;
+  /** there is room sound among them: they are counted as recordings */
+  rooms?: boolean;
+  /** needs a look, lining up by hand, or a failed sync */
   attention: number;
   needsOffset: number;
   /** of `attention`: the sync job failed */
@@ -420,46 +430,46 @@ export interface StripState {
 }
 
 /**
- * The Sync strip. No master first; then running or reachable-but-never-synced block Continue whatever
- * else needs attention; attention (the inspector owns the accent), running, never-synced, out of reach, all checked.
+ * The Sync verdict, one line. No music first; then running or reachable-but-never-synced block the next step
+ * whatever else needs attention; attention, running, never-synced, out of reach, all in time.
  */
 export function syncStrip(c: StripInput): StripState {
-  const rec = (n: number) => plural(n, "recording", "recordings");
+  const cams = (n: number) => c.rooms ? plural(n, "recording", "recordings") : plural(n, "camera", "cameras");
   const eta = c.etaMin == null ? "" : `About ${Math.max(1, Math.round(c.etaMin))} min left.`;
-  if (c.noMaster) return { title: "Set the master audio first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" };
-  const reason = c.running > 0 ? "Waiting for sync" : c.notSynced > 0 ? `${rec(c.notSynced)} not synced yet.` : "";
+  if (c.noMaster) return { title: "Add the music first", body: c.rooms ? "Everything syncs to it." : "Every camera syncs to it.", action: "master", enabled: true, reason: "" };
+  const reason = c.running > 0 ? "Waiting for sync" : c.notSynced > 0 ? `${cams(c.notSynced)} not synced yet.` : "";
   if (c.attention > 0) {
-    const listen = c.attention - c.needsOffset - c.failed;
+    const look = c.attention - c.needsOffset - c.failed;
     const verb = (n: number, one: string, many: string) => (n === 1 ? one : many);
     const parts: [number, string][] = [
-      [c.needsOffset, verb(c.needsOffset, "needs", "need") + " lining up by hand"],
-      [listen, verb(listen, "needs", "need") + " a listen"],
+      [c.needsOffset, verb(c.needsOffset, "needs", "need") + " lining up"],
+      [look, verb(look, "needs", "need") + " a look"],
       [c.failed, "couldn't sync"],
     ];
-    const shown = parts.filter(([n]) => n > 0);
-    const title = shown.map(([n, words], i) => `${i === 0 ? rec(n) : n} ${words}`).join(", ");
-    const how =
-      c.failed > 0
-        ? "Play each one and accept it if it sounds right. For the ones that couldn't sync, press Try again."
-        : "Play each one. If the master and the camera sound like one track, accept it.";
-    const waiting = c.running > 0 ? ` Syncing ${rec(c.running)}…${eta ? ` ${eta}` : ""}` : c.notSynced > 0 ? ` ${rec(c.notSynced)} not synced yet.` : "";
+    const title = parts
+      .filter(([n]) => n > 0)
+      .map(([n, words], i) => `${i === 0 ? cams(n) : n} ${words}`)
+      .join(", ");
+    const how = c.failed > 0 ? "Press Try again on the ones that couldn't sync. Play the others and check." : c.rooms ? "Play each one and check that it matches the music." : "Play each one and check that the picture matches the music.";
+    const waiting = c.running > 0 ? ` Syncing ${cams(c.running)}…${eta ? ` ${eta}` : ""}` : c.notSynced > 0 ? ` ${cams(c.notSynced)} not synced yet.` : "";
     return { title, body: how + waiting, action: null, enabled: !reason, reason };
   }
   if (c.running > 0) {
-    return { title: `Syncing ${rec(c.running)}…`, body: `${eta ? `${eta} ` : ""}You can listen to the ones that are done.`, action: "continue", enabled: false, reason };
+    return { title: `Lining up ${cams(c.running)} with the music…`, body: `${eta ? `${eta} ` : ""}You can check the ones that are done.`, action: "continue", enabled: false, reason };
   }
-  if (c.notSynced > 0) return { title: `${rec(c.notSynced)} not synced yet`, body: "Sync all to start.", action: "sync", enabled: false, reason };
+  if (c.notSynced > 0) return { title: `${cams(c.notSynced)} not synced yet`, body: "Sync all to start.", action: "sync", enabled: false, reason };
   if (c.unreachable > 0) {
     return {
-      title: `${rec(c.unreachable)} can't sync`,
+      title: `${cams(c.unreachable)} can't sync`,
       body: `${c.unreachable === 1 ? "Its drive is offline or it has no files." : "Their drives are offline or they have no files."} Reconnect ${c.unreachable === 1 ? "it" : "them"} on Import, or continue without ${c.unreachable === 1 ? "it" : "them"}.`,
-      // nothing left to listen to or sync: Continue (through the soft gate) is the one accent
+      // nothing left to check or sync: the next step (through the soft gate) is the one accent
       action: "continue",
       enabled: true,
       reason: "",
     };
   }
-  return { title: "Every camera synced", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" };
+  const title = c.rooms ? "Everything is in time with the music" : c.cameras === 1 ? "Your camera is in time with the music" : c.cameras === 2 ? "Both cameras are in time with the music" : `All ${c.cameras} cameras are in time with the music`;
+  return { title, body: "Next, check where the drops land.", action: "continue", enabled: true, reason: "" };
 }
 
 /** The next id after `current` (wrapping) that needs attention; null when no other one does. */

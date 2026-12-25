@@ -14,8 +14,10 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends
 from pydantic import ValidationError
 
+from boothsync.api.edit_service import cached_people
 from boothsync.api.services import ApiError, Services, find_recording, get_services
-from boothsync.edit import people as people_mod
+from boothsync.clips_framing import dj_of
+from boothsync.edit.people import LAG_S
 from boothsync.project.models import Framing, Project, framing_for
 
 router = APIRouter(prefix="/api/projects/{project_id}")
@@ -30,17 +32,18 @@ def _state(svc: Services, project: Project) -> dict:
 
 @router.get("/framing")
 def get_framing(project_id: str, svc: Services = Depends(get_services)) -> dict:
-    """{framing: {camera_id: {mode, x}}, people: {camera_id: "none"|"running"|"done"|"failed"}}."""
+    """{framing: {camera_id: {mode, x, dj?}}, people: {camera_id: "none"|"running"|"done"|"failed"}}."""
     return _state(svc, svc.load(project_id))
 
 
 @router.patch("/framing")
 def patch_framing(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> dict:
-    """Body {camera_id: {mode?, x?}}: each given field replaces the camera's own, all or nothing.
+    """Body {camera_id: {mode?, x?, dj?}}: each given field replaces the camera's own, all or nothing.
+    `dj`: every "this is the DJ" pick, [{rec_id, t, x, y}] ([] forgets them).
     400 invalid_framing (bad shape or value), 400 unknown_camera (a body key). Answers as GET."""
     svc.store.project_dir(project_id)  # 404 for unknown projects
     if not isinstance(body, dict):
-        raise ApiError(400, {"error": "invalid_framing", "detail": "body must be {camera_id: {mode?, x?}}"})
+        raise ApiError(400, {"error": "invalid_framing", "detail": "body must be {camera_id: {mode?, x?, dj?}}"})
 
     def apply(p: Project) -> None:
         cams = {c.id for c in p.cameras}
@@ -48,9 +51,9 @@ def patch_framing(project_id: str, body: Any = Body(None), svc: Services = Depen
         for cam_id, part in body.items():
             if cam_id not in cams:
                 raise ApiError(400, {"error": "unknown_camera", "camera_id": cam_id})
-            if not isinstance(part, dict) or not set(part) <= {"mode", "x"}:
+            if not isinstance(part, dict) or not set(part) <= {"mode", "x", "dj"}:
                 raise ApiError(400, {"error": "invalid_framing", "camera_id": cam_id,
-                                     "detail": "expected {mode?, x?}"})
+                                     "detail": "expected {mode?, x?, dj?}"})
             try:
                 merged[cam_id] = Framing.model_validate({**framing_for(p, cam_id).model_dump(), **part})
             except ValidationError as exc:
@@ -73,11 +76,14 @@ def find_people(project_id: str, camera_id: str, svc: Services = Depends(get_ser
 
 @router.get("/people/{rec_id}")
 def get_people(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> dict:
-    """{rate, samples} of the recording's proxy. 404 no_people when missing or stale."""
-    rec = find_recording(svc.load(project_id), rec_id)  # KeyError -> 404
+    """{rate, lag, samples, track} of the recording's proxy: everyone seen in each sample, and the DJ among them
+    ([head x, head y, box x, y, w, h], or null). 404 no_people when missing or stale."""
+    project = svc.load(project_id)
+    rec = find_recording(project, rec_id)  # KeyError -> 404
     pa = None
     if rec.proxy_path:
-        pa = people_mod.load_people(svc.store.project_dir(project_id), rec_id, Path(rec.proxy_path))
+        pa = cached_people(svc.store.project_dir(project_id), rec_id, Path(rec.proxy_path))
     if pa is None:
         raise ApiError(404, {"error": "no_people", "rec_id": rec_id})
-    return {"rate": pa.rate, "samples": [[b.model_dump(mode="json") for b in s] for s in pa.samples]}
+    return {"rate": pa.rate, "lag": LAG_S, "samples": [[b.model_dump(mode="json") for b in s] for s in pa.samples],
+            "track": dj_of(project, rec_id, pa)}

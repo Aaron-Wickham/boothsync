@@ -17,11 +17,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import shutil
 import subprocess
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 import numpy as np
 import soundfile as sf
@@ -47,6 +50,8 @@ PAD_S = 5.0  # context either side of a piece (> half an htdemucs segment)
 # the per-bar levels twice as far as one run differs from the next on the GPU and cost a shown drop
 # its timing. Kept at the default until that is shown harmless on more sets.
 OVERLAP = 0.25
+SHIFT_SEED = 0  # any number, always the same one (see `_fixed_random`)
+_RANDOM_LOCK = threading.Lock()
 XF_S = 1.0  # crossfade between consecutive pieces
 READ_S = 5.0  # seconds read from ffmpeg at a time
 
@@ -169,12 +174,26 @@ def _load_model(dev: str):
     return stem_model.load(dev)
 
 
+@contextmanager
+def _fixed_random() -> Iterator[None]:
+    """Demucs shifts each piece by a random part of a second before splitting it, drawn from Python's shared
+    `random`. Start that from the same place every time, so the same music always gives the same stems (and so the
+    same drops and songs), and hand the shared generator back as it was."""
+    with _RANDOM_LOCK:
+        was = random.getstate()
+        random.seed(SHIFT_SEED)
+        try:
+            yield
+        finally:
+            random.setstate(was)
+
+
 def _apply(model, mix: np.ndarray, dev: str) -> np.ndarray:
     """(2, n) normalised mix -> (len(STEM_NAMES), 2, n) stems, in STEM_NAMES order."""
     import torch
     from demucs.apply import apply_model
 
-    with torch.no_grad():
+    with _fixed_random(), torch.no_grad():
         out = apply_model(model, torch.from_numpy(mix)[None], device=dev, split=True, overlap=OVERLAP,
                           progress=False)[0]
     order = [list(model.sources).index(n) for n in STEM_NAMES]
@@ -213,7 +232,7 @@ def _separate_into(master_path: Path, stats: tuple[int, float, float], model, de
     with _Decoder(master_path) as dec:
         win = _Window(dec)
         for k, c0 in enumerate(starts):
-            on_progress(0.1 + 0.85 * k / len(starts), f"Separating stems ({k + 1}/{len(starts)})")
+            on_progress(0.1 + 0.85 * k / len(starts), f"Splitting the song ({k + 1}/{len(starts)})")
             tail = _piece(win, c0, n, step, pad, xf, mean, std, model, dev, writers, tail)
 
 
@@ -254,10 +273,10 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
         on_progress(1.0, "Stems cached")
         return cached
 
-    on_progress(0.0, "Loading separation model")
+    on_progress(0.0, "Splitting the song")
     # the first time only: the weights are downloaded once (a cancel from on_progress stops it)
     models.ensure_demucs_model(lambda f, msg: on_progress(0.03 * f, f"{msg} {int(f * 100)}%"))
-    on_progress(0.03, "Decoding audio")
+    on_progress(0.03, "Reading the music")
     stats = _mix_stats(master_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / CACHE_NAME).unlink(missing_ok=True)  # stale stems stop being valid right away
@@ -274,7 +293,7 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
     try:
         dev = models.device()
         while True:
-            progress(0.08, "Loading separation model" + (" (CPU)" if dev == "cpu" else ""))
+            progress(0.08, "Splitting the song")
             writers = {n: sf.SoundFile(str(tmp / f"{n}.wav"), "w", STEM_SR, 1, "PCM_16") for n in STEM_NAMES}
             try:
                 _separate_into(master_path, stats, _load_model(dev), dev, writers, progress)
@@ -288,7 +307,7 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
             finally:
                 for w in writers.values():
                     w.close()
-        on_progress(0.96, "Saving stems")
+        on_progress(0.96, "Splitting the song")
         paths = {}
         for n in STEM_NAMES:
             os.replace(tmp / f"{n}.wav", out_dir / f"{n}.wav")

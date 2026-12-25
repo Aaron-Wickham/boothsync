@@ -1,23 +1,29 @@
 /**
  * The Export step's panel (spec §5): Start and end, Room sound (with Hear it), Check the fades (Play the intro /
- * outro and the Fade lengths fold), then the one accent Export to Premiere button and what it saved. It sits beside
- * the video like the Cuts and Motion panels. Once a file is written its foot is the hand-off to Premiere (ExportHandoff). Every change goes through `useExport`, which waits for the engine's
+ * outro and the Fade lengths fold), then Save as MP4, the one white button, with the editors' files plain under it. It sits beside
+ * the video like the Cuts and Motion panels. What was saved stands over them (RenderStatus, ExportHandoff). Every change goes through `useExport`, which waits for the engine's
  * answer (it clamps the numbers) and records the undo step.
  */
 import { IssueList } from "./IssueList";
+import ErrorDetails from "./ErrorDetails";
+import { Note } from "./Note";
 import { Icon } from "../ui/Icon";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, exportFcpxml, exportPreviewUrl, getExportProgress, getLoudness } from "../api/client";
-import type { ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, LoudnessInfo, PremiereInfo, Project } from "../api/types";
+import { api, ApiError, exportFcpxml, exportPreviewUrl, getExportProgress, getLoudness, saveDescription, savePoster } from "../api/client";
+import type { Exists, ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, LoudnessInfo, PremiereInfo, Project, SoundFile } from "../api/types";
 import { loweredTarget, savedFiles, soundSettings } from "../lib/exportExtras";
 import { Progress } from "../ui/Progress";
-import { FULL_SET, useRenders } from "../lib/useRenders";
+import { FULL_SET, SOUND, useRenders } from "../lib/useRenders";
+import { ChannelPick } from "./RoomCard";
+import { useStopKeys } from "../lib/useStopKeys";
+import { findRoom } from "../lib/roomSound";
 import { CrowdShaping, LoudnessControl, MicDistance, RoomMicTiles } from "./ExportPanelSound";
-import { ExportExtras, ExportWarnings, RenderStatus, SavedFiles } from "./ExportPanelOut";
+import { ExportExtras, ExportWarnings, RenderDone, RenderStatus, SavedFiles } from "./ExportPanelOut";
 import { createAuditionPlayer, type AuditionPlayer } from "../lib/audition";
 import {
   blockedText,
+  latestExport,
   changeErrorText,
   clock as fmtClock,
   endsNotes,
@@ -31,17 +37,29 @@ import {
   secs,
 } from "../lib/exportPanel";
 import type { ExportHook } from "../lib/useExport";
+import { useColour } from "../lib/colour";
+import { useExportSteps } from "../lib/exportSteps";
+import { CameraColourSetting } from "./CameraColour";
+import { ColourLooks } from "./ColourLooks";
+import { ExportVideoFile } from "./ExportVideoFile";
+import { useEngineLost } from "../lib/engine";
+import { ENGINE_WAIT } from "../lib/useEditActions";
+import { ExportFile, NameTaken, type Taken } from "./ExportFile";
+import { ExportDescription } from "./ExportDescription";
+import { PosterSection } from "./PosterSection";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { Notice } from "../ui/Notice";
 import { SavedLine } from "./SavedLine";
 import { Segmented, type RadioOption } from "../ui/Segmented";
-import { Disclosure } from "../ui/Panel";
+import { Disclosure, Panel } from "../ui/Panel";
+import { Row } from "../ui/Row";
+import { Section } from "../ui/Section";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import { ExportChapters, useChaptersCopy } from "./ExportChapters";
-import { ExportHandoff } from "./ExportHandoff";
+import { EditorHandoff, ExportHandoff } from "./ExportHandoff";
 import { ColourMatchSection } from "./ColourMatch";
 import { CrowdLevelControl, crowdNote } from "./CrowdLevel";
 import type { FadePreview } from "../lib/exportFades";
@@ -54,12 +72,7 @@ export function ErrorLine({ words, className }: { words: ErrorWords; className: 
     <div className={className} role="alert">
       <div className="grow stack-tight">
         <p>{words.text}</p>
-        {words.raw && (
-          <details className="reason-why warn-more">
-            <summary>Details</summary>
-            <pre className="mono">{words.raw}</pre>
-          </details>
-        )}
+        {words.raw && <ErrorDetails raw={words.raw} />}
       </div>
     </div>
   );
@@ -68,12 +81,16 @@ export function ErrorLine({ words, className }: { words: ErrorWords; className: 
 export interface ExportPanelProps {
   project: Project;
   exp: ExportHook;
+  /** the playhead now (master s), for the poster */
+  now?: () => number;
   /** the playhead to a moment (a row of "things to look at") */
   onJump?: (t: number) => void;
-  /** ▶ Play the intro / outro: the screen plays the engine's mix and fades the picture with it (lib/useFadePreview). */
+  /** Play the intro / outro: the screen plays the engine's mix and fades the picture with it (lib/useFadePreview). */
   onPlay?: (which: FadePreview) => void;
-  /** the preview playing now, if any: its button reads "■ Stop" */
+  /** the preview playing now, if any: its button reads "Stop" */
   playing?: FadePreview | null;
+  /** the set itself is playing: Hear it stops (one sound at a time) */
+  setPlays?: boolean;
   /** Hear it is starting: stop a playing intro / outro (one sound at a time) */
   onHear?: () => void;
   /** Hear it's player (tests pass a fake; jsdom has no Web Audio) */
@@ -167,8 +184,8 @@ function musicMenuItems(view: ExportView, music: MusicEdges | undefined): MenuIt
   const [m0, m1] = view.music;
   const off = !!music.off;
   const items: MenuItem[] = [
-    { label: "Music starts at the master's start", detail: "0:00", disabled: off || m0 <= 0.05, hint: off ? music.off ?? undefined : undefined, onSelect: () => music.set("start", 0) },
-    { label: "Music ends at the master's end", detail: fmtClock(music.duration), disabled: off || m1 >= music.duration - 0.05, onSelect: () => music.set("end", music.duration) },
+    { label: "Music starts at the start of the file", detail: "0:00", disabled: off || m0 <= 0.05, hint: off ? music.off ?? undefined : undefined, onSelect: () => music.set("start", 0) },
+    { label: "Music ends at the end of the file", detail: fmtClock(music.duration), disabled: off || m1 >= music.duration - 0.05, onSelect: () => music.set("end", music.duration) },
   ];
   if (music.edited.start || music.edited.end)
     items.push({
@@ -190,28 +207,24 @@ function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
   const [m0, m1] = view.music;
   const off = music.off;
   return (
-    <div className="stack-tight">
-      <div className="row export-music-span">
-        <span className="muted term">Music</span>
-        <span className="mono grow">
-          {`${fmtClock(m0)} – ${fmtClock(m1)}`}
-          {(music.edited.start || music.edited.end) && <span className="muted"> · set by you</span>}
-        </span>
-      </div>
-      <div className="row export-music-moves">
-        <button type="button" className="btn ghost sm" disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music starts at the playhead (${fmtClock(music.now())})`} onClick={() => music.set("start", Math.max(0, music.now()))}>
+    <>
+      <Row label="Music" aligned>
+        <span className="t-data" title={music.edited.start || music.edited.end ? "Set by you" : "Where BoothSync found the music"}>{`${fmtClock(m0)} – ${fmtClock(m1)}`}</span>
+      </Row>
+      <div className="btn-row">
+        <Button disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music starts at the playhead (${fmtClock(music.now())})`} onClick={() => music.set("start", Math.max(0, music.now()))}>
           Start at playhead
-        </button>
-        <button type="button" className="btn ghost sm" disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music ends at the playhead (${fmtClock(music.now())})`} onClick={() => music.set("end", Math.min(music.duration, music.now()))}>
+        </Button>
+        <Button disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music ends at the playhead (${fmtClock(music.now())})`} onClick={() => music.set("end", Math.min(music.duration, music.now()))}>
           End at playhead
-        </button>
+        </Button>
       </div>
       {off && (
         <span id={`${id}-off`} className="sr-only">
           {off}
         </span>
       )}
-    </div>
+    </>
   );
 }
 
@@ -245,13 +258,12 @@ function EndRow({ view, edge, patch }: { view: ExportView; edge: "start" | "end"
   // the engine moved the value from the one asked for: say why (that one stays visible)
   const moved = view.settings[key] !== got ? (got < view.settings[key] ? why.more : why.less) : null;
   return (
-    <div className="export-stepper stack-tight" role="group" aria-label={name}>
-      <div className="row">
-        <span className="muted term">{name}</span>
-        <Segmented label={`${name}, seconds ${where}`} size="sm" options={options} value={got} onChange={(v) => void patch({ [key]: v })} describedBy={moved ? id : undefined} />
-      </div>
+    <div className="group" role="group" aria-label={name}>
+      <Row label={name} aligned>
+        <Segmented label={`${name}, seconds ${where}`} options={options} value={got} onChange={(v) => void patch({ [key]: v })} describedBy={moved ? id : undefined} />
+      </Row>
       {moved && (
-        <p id={id} className="muted disabled-reason">
+        <p id={id} className="t-caption disabled-reason">
           {moved}
         </p>
       )}
@@ -261,14 +273,11 @@ function EndRow({ view, edge, patch }: { view: ExportView; edge: "start" | "end"
 
 function Ends({ view, patch, music }: { view: ExportView; patch: ExportHook["patch"]; music?: MusicEdges }) {
   return (
-    <div className="export-section export-ends stack-tight">
-      <h3 className="side-sub" title="How much of the room before and after the music. You can also drag the handles on the timeline.">
-        Start and end
-      </h3>
+    <Section title="Start and end" tip="How much of the room before and after the music. You can also drag the handles on the timeline.">
       {music && <MusicLine view={view} music={music} />}
       <EndRow view={view} edge="start" patch={patch} />
       <EndRow view={view} edge="end" patch={patch} />
-    </div>
+    </Section>
   );
 }
 
@@ -277,15 +286,16 @@ interface RoomSoundProps {
   view: ExportView;
   patch: ExportHook["patch"];
   player: AuditionPlayer;
-  /** an intro / outro preview is playing: Hear it stops, one sound at a time */
+  /** an intro / outro preview, or the set, is playing: Hear it stops, one sound at a time */
   previewing: boolean;
   /** Hear it is starting: the screen stops a playing preview */
   onHear: () => void;
   /** a mic distance was saved: read the view again (the export is now out of date) */
   onMicSaved: () => void;
+  onChannels: (room: NonNullable<Project["room_sounds"]>[number]) => Promise<void>;
 }
 
-function RoomSound({ project, view, patch, player, previewing, onHear, onMicSaved }: RoomSoundProps) {
+function RoomSound({ project, view, patch, player, previewing, onHear, onMicSaved, onChannels }: RoomSoundProps) {
   const why = useId();
   const room = roomCamera(view);
   // what Hear it is playing: the room camera before the music, or the crowd under it
@@ -304,12 +314,17 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
       setHearingKind(null);
     };
   }, [player, roomId]);
-  // ▶ Play the intro / outro started: one sound at a time
+  // Play the intro / outro started: one sound at a time
   useEffect(() => {
     if (!previewing) return;
     player.stop();
     setHearingKind(null);
   }, [previewing, player]);
+  const stopHearing = useCallback(() => {
+    player.stop();
+    setHearingKind(null);
+  }, [player]);
+  useStopKeys(!!hearing, stopHearing);
 
   const play = (kind: "room" | "crowd", url: string) => {
     const was = hearing;
@@ -324,7 +339,7 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
     setHearingKind(kind);
     player.start({ masterUrl: url, cameraUrl: null, loop: false }).catch(() => {
       setHearingKind(null);
-      setHearError("Couldn't play this. Check that the camera's drive is connected, then try again.");
+      setHearError("Couldn't play this. Check that its drive is connected, then try again.");
     });
   };
   const hear = () => {
@@ -336,48 +351,64 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
   const sound = soundSettings(view.settings);
   // the chosen camera (null: Auto); one that has lost its sound reads as Auto, as the engine uses it
   const chosenId = view.settings.room_camera_id && view.cameras.some((c) => c.camera_id === view.settings.room_camera_id && c.has_sound) ? view.settings.room_camera_id : null;
-  const roomCam = project.cameras.find((c) => c.id === roomId) ?? null;
+  const recorder = findRoom(project, roomId);
+  const roomCam = recorder ?? project.cameras.find((c) => c.id === roomId) ?? null;
+  const noneHasSound = project.room_sounds?.length ? "No camera or room sound to use yet." : "No camera has sound.";
   const noSound = !view.cameras.some((c) => c.has_sound);
-  const noListen = noSound ? "No camera has sound." : room && !listen ? `${room.label} has no sound before the music.` : null;
+  const noListen = noSound ? noneHasSound : room && !listen ? `${room.label} has no sound before the music.` : null;
 
   return (
-    <div className="export-section export-room stack-tight">
-      <div className="row">
-        <h3 className="side-sub grow" title="The camera mic you hear before the music starts and after it ends. Only the master plays during the music.">
-          Room sound
-        </h3>
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={hear}
-          disabled={!listen && hearing !== "room"}
-          aria-label={hearing === "room" ? "Stop" : "Hear it"}
-          aria-describedby={noListen ? why : undefined}
-        >
-          {hearing === "room" ? "■ Stop" : "▶ Hear"}
-        </button>
-      </div>
-      <RoomMicTiles
-        projectId={project.id}
-        cameras={project.cameras}
-        view={view}
-        value={chosenId}
-        onChange={(v) => {
-          if (v !== chosenId) void patch({ room_camera_id: v });
-        }}
-        disabled={noSound}
-        describedBy={noSound ? why : undefined}
-      />
-      {roomCam && !noSound && <MicDistance projectId={project.id} camera={roomCam} onSaved={onMicSaved} />}
-      {noListen && (
-        <p id={why} className="muted disabled-reason">
-          {noListen}
-        </p>
-      )}
-      <span className="muted term export-crowd-label" id={`${why}-crowd`} title="Keeps a little of the room under your master the whole way through, so the set sounds live.">
-        Crowd
-      </span>
-      <div className="row export-crowd-row">
+    <>
+      <Section
+        title="Room sound"
+        tip="The room you hear before the music starts and after it ends. During the music you hear only the music."
+        action={
+          <Button variant="ghost" size="sm" onClick={hear} disabled={!listen && hearing !== "room"} aria-label={hearing === "room" ? "Stop" : "Hear it"} aria-describedby={noListen ? why : undefined}>
+            <Icon name={hearing === "room" ? "stop" : "play"} />
+            {hearing === "room" ? "Stop" : "Hear"}
+          </Button>
+        }
+      >
+        <RoomMicTiles
+          projectId={project.id}
+          cameras={project.cameras}
+          rooms={project.room_sounds}
+          view={view}
+          value={chosenId}
+          onChange={(v) => {
+            if (v !== chosenId) void patch({ room_camera_id: v });
+          }}
+          disabled={noSound}
+          describedBy={noSound ? why : undefined}
+        />
+        {recorder && recorder.channels.length > 0 && <ChannelPick projectId={project.id} room={recorder} onChanged={() => {
+          onMicSaved();
+          return onChannels(recorder);
+        }} />}
+        {roomCam && !noSound && <MicDistance projectId={project.id} camera={roomCam} room={!!recorder} onSaved={onMicSaved} />}
+        {noListen && (
+          <p id={why} className="t-caption disabled-reason">
+            {noListen}
+          </p>
+        )}
+      </Section>
+      <Section
+        title="Crowd under the music"
+        tip="Keeps a little of the room under your music the whole way through, so the set sounds live."
+        action={
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => play("crowd", exportPreviewUrl(project.id, "crowd"))}
+            disabled={(crowd === "off" || noSound) && hearing !== "crowd"}
+            aria-label={hearing === "crowd" ? "Stop" : `Hear the crowd${crowdWhere}`}
+            title={hearing === "crowd" ? "Stop" : `Hear the crowd${crowdWhere}`}
+          >
+            <Icon name={hearing === "crowd" ? "stop" : "play"} />
+            {hearing === "crowd" ? "Stop" : "Hear"}
+          </Button>
+        }
+      >
         <CrowdLevelControl
           label="Crowd under the music"
           level={crowd}
@@ -386,40 +417,47 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
           disabled={noSound}
           describedBy={noSound ? why : `${why}-crowdnote`}
         />
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={() => play("crowd", exportPreviewUrl(project.id, "crowd"))}
-          disabled={(crowd === "off" || noSound) && hearing !== "crowd"}
-          aria-label={hearing === "crowd" ? "Stop" : `Hear the crowd${crowdWhere}`}
-          title={hearing === "crowd" ? "Stop" : `Hear the crowd${crowdWhere}`}
-        >
-          {hearing === "crowd" ? "■" : "▶"}
-        </button>
         <span className="sr-only" id={`${why}-crowdnote`}>
           {crowdNote(crowd, view.settings.crowd_custom_db)}
         </span>
-      </div>
-      {crowd !== "off" && !noSound && (
-        <CrowdShaping
-          removePa={sound.removePa}
-          method={sound.paMethod}
-          ride={sound.ride}
-          onChange={(p) =>
-            void patch({
-              ...(p.removePa !== undefined && { crowd_remove_pa: p.removePa }),
-              ...(p.method !== undefined && { crowd_pa_method: p.method }),
-              ...(p.ride !== undefined && { crowd_ride: p.ride }),
-            })
-          }
-        />
-      )}
-      {hearError && (
-        <p className="reason refused" role="alert">
-          {hearError}
-        </p>
-      )}
-    </div>
+        {crowd !== "off" && !noSound && (
+          <CrowdShaping
+            removePa={sound.removePa}
+            method={sound.paMethod}
+            ride={sound.ride}
+            onChange={(p) =>
+              void patch({
+                ...(p.removePa !== undefined && { crowd_remove_pa: p.removePa }),
+                ...(p.method !== undefined && { crowd_pa_method: p.method }),
+                ...(p.ride !== undefined && { crowd_ride: p.ride }),
+              })
+            }
+          />
+        )}
+        {hearError && (
+          <Note level="warn" role="alert" className="refused">
+            {hearError}
+          </Note>
+        )}
+      </Section>
+    </>
+  );
+}
+
+/** ms of loading before the panel says why it is taking long */
+export const SLOW_MS = 6000;
+
+/** Under the grey placeholders once loading takes long (a busy Mac just after opening the app). */
+function SlowNote() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), SLOW_MS);
+    return () => window.clearTimeout(t);
+  }, []);
+  return (
+    <p className="t-caption" role="status">
+      {slow ? "Still loading. Your Mac is busy." : ""}
+    </p>
   );
 }
 
@@ -434,34 +472,32 @@ const FADES: { key: keyof typeof FADE_DEFAULTS; label: string; term: string }[] 
 
 function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }) {
   const s = view.settings;
-  const summary = `${secs(s.picture_fade_s)} · ${secs(s.room_fade_s)} · ${secs(s.crossfade_s)}`;
   const changed = FADES.some((f) => s[f.key] !== FADE_DEFAULTS[f.key]);
   return (
     <div className="export-fade-lengths" title={`Picture fade ${secs(s.picture_fade_s)} · room fade ${secs(s.room_fade_s)} · crossfade ${secs(s.crossfade_s)}`}>
-    <Disclosure title="Lengths" summary={summary}>
-      <div className="stack-tight export-fades">
+    <Disclosure title="Lengths" summary={changed ? "Changed" : undefined}>
+      <div className="group">
         {FADES.map((f) => {
           const v = s[f.key];
           const max = fadeMax(view, f.key);
           const tooLong = f.key === "crossfade_s" || max >= 10 ? `${secs(max)} at most.` : "No longer than the time before or after the music.";
           const values = FADE_PRESETS.includes(v) ? FADE_PRESETS : [...FADE_PRESETS, v].sort((x, y) => x - y);
           return (
-            <div key={f.key} className="row export-fade-row">
-              <span className="muted term">{f.term}</span>
+            <Row key={f.key} label={f.term} aligned>
               <Segmented
                 label={f.label}
-                size="sm"
                 value={v}
                 options={values.map((n) => ({ value: n, label: secs(n), disabled: n > max + 1e-9 && n !== v, title: n > max + 1e-9 ? tooLong : undefined }))}
                 onChange={(to) => void patch({ [f.key]: to })}
               />
-            </div>
+            </Row>
           );
         })}
         {changed && (
-          <button type="button" className="btn ghost sm export-reset" onClick={() => void patch({ ...FADE_DEFAULTS })}>
-            ↺ Defaults
-          </button>
+          <Button variant="ghost" size="sm" onClick={() => void patch({ ...FADE_DEFAULTS })}>
+            <Icon name="reset" />
+            Reset lengths
+          </Button>
         )}
       </div>
     </Disclosure>
@@ -469,7 +505,7 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
   );
 }
 
-export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playing = null, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
+export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay = noop, playing = null, setPlays = false, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -487,8 +523,11 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
   const render = renders.state(FULL_SET);
   const [measure, setMeasure] = useState<{ info: LoudnessInfo | null; busy: boolean; failed: boolean; key: string }>({ info: null, busy: false, failed: false, key: "" });
   const { view, status, patch } = exp;
+  const colour = useColour(project.id, view);
+  const { matchColour, saveColour, channelsPicked } = useExportSteps(project, exp, colour);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
-  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null }) : "";
+  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
+  const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look]) : "";
   const measured = measure.key === mixKey ? measure.info : null;
   const measureNow = () => {
     const key = mixKey;
@@ -514,14 +553,53 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
       setLowering(false);
     }
   };
-  const writeFcp = async () => {
-    setFcp({ busy: true, result: null, failed: null });
+  /** the engine isn't answering: nothing can be saved until it does */
+  const lost = useEngineLost();
+  const lostId = useId();
+  // a file with the export's name is there: the question, and the save again with its answer
+  const [taken, setTaken] = useState<Taken | null>(null);
+  /** true when `e` is the engine asking (nothing was written): the foot asks, and `again` runs with the answer */
+  const asks = (e: unknown, again: Taken["again"]): boolean => {
+    if (!(e instanceof ApiError) || e.code !== "file_exists") return false;
+    setTaken({ name: typeof e.data?.name === "string" ? e.data.name : "", original: e.data?.original === true, again });
+    return true;
+  };
+  // the question was about the old name or folder
+  const at = view?.saves ? `${view.saves.folder}/${view.saves.name}` : "";
+  useEffect(() => setTaken(null), [at]);
+  /** a small file on its own (the poster, the description) */
+  const [side, setSide] = useState<"poster" | "description" | null>(null);
+  const [sideDone, setSideDone] = useState<{ path?: string; failed?: ErrorWords } | null>(null);
+  const saveSide = async (which: "poster" | "description", exists: Exists = "ask") => {
+    setTaken(null);
+    setSide(which);
+    setSideDone(null);
     try {
-      const r = await exportFcpxml(project.id);
+      const { path } = await (which === "poster" ? savePoster(project.id, exists) : saveDescription(project.id, exists));
+      setSideDone({ path });
+      toast(`Saved: ${fileName(path)}`);
+    } catch (e) {
+      if (!asks(e, (x) => void saveSide(which, x))) setSideDone({ failed: exportErrorText(e) });
+    } finally {
+      setSide(null);
+    }
+  };
+  const startRender = async (key: string, sound?: SoundFile, exists: Exists = "ask") => {
+    setTaken(null);
+    const e = await renders.start(key, sound, exists);
+    if (e) asks(e, (x) => void startRender(key, sound, x));
+  };
+  const writeFcp = async (exists: Exists = "ask") => {
+    setTaken(null);
+    setFcp((f) => ({ ...f, busy: true, failed: null }));
+    try {
+      const r = await exportFcpxml(project.id, undefined, exists);
+      await exp.refetch(); // what was exported last, and the step's line
       setFcp({ busy: false, result: r, failed: null });
       toast(`Exported: ${fileName(r.path)}`);
     } catch (e) {
-      setFcp({ busy: false, result: null, failed: exportErrorText(e) });
+      const failed = asks(e, (x) => void writeFcp(x)) ? null : exportErrorText(e);
+      setFcp((f) => ({ ...f, busy: false, failed }));
     }
   };
   const menu = view && view.effective ? musicMenuItems(view, music) : [];
@@ -537,22 +615,25 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
     });
   };
 
-  const run = async () => {
+  const run = async (exists: Exists = "ask") => {
+    setTaken(null);
     setExporting(true);
     setFailed(null);
     try {
-      const r = await exp.exportNow();
+      const r = await exp.exportNow(exists);
       setResult(r);
+      setFcp((f) => ({ ...f, result: null, failed: null })); // the foot shows the file just written
       if (r.loudness) setMeasure({ info: r.loudness, busy: false, failed: false, key: mixKey });
       toast(`Exported: ${fileName(r.path)}`);
     } catch (e) {
-      setFailed(exportErrorText(e));
+      if (!asks(e, (x) => void run(x))) setFailed(exportErrorText(e));
     } finally {
       setExporting(false);
     }
   };
 
   let body: ReactNode;
+  let foot: ReactNode;
   if (!view) {
     body =
       status === "failed" ? (
@@ -560,10 +641,13 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
           Couldn't load the export settings.
         </Notice>
       ) : (
-        <div className="stack-tight" aria-hidden="true">
-          <Skeleton height={32} />
-          <Skeleton height={32} />
-          <Skeleton height={36} />
+        <div className="group">
+          <div className="group" aria-hidden="true">
+            <Skeleton height={32} />
+            <Skeleton height={32} />
+            <Skeleton height={36} />
+          </div>
+          <SlowNote />
         </div>
       );
   } else if (view.status === "blocked" || !view.effective || !view.limits) {
@@ -586,7 +670,15 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
       </>
     );
   } else {
-    const last = view.done ? view.last_export : null;
+    // one card for an editor's file: the one written last (Premiere's, or Resolve / Final Cut's)
+    const forEditor = latestExport(view, ["premiere", "editor"]);
+    const editor = forEditor === "editor" ? view.last_editor! : null;
+    const editorMine = editor && fcp.result?.path === editor.path ? fcp.result : null;
+    const last = forEditor === "premiere" ? view.last_export : null;
+    // the saved MP4 while nothing in it changed since
+    const video = view.video_done ? (view.last_video ?? null) : null;
+    // its line is on show (not a bar, not what went wrong): that line has the white button then
+    const videoShown = !!video && (render.job ? render.job.status === "done" : !render.error);
     const mine = last && result?.path === last.path ? result : null;
     const warnings = mine ? mine.warnings : [];
     const sound = soundSettings(view.settings);
@@ -594,111 +686,153 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
     const files = mine ? savedFiles(mine.files) : [];
     body = (
       <>
+        {view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
         <Ends view={view} patch={patch} music={music} />
-        {/* grouped by what they shape: the sound, the picture, then YouTube; Export stays in view at the foot */}
-        <h3 className="export-group-title">Sound</h3>
-        <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null} onHear={onHear} onMicSaved={() => void exp.refetch()} />
-        <div className="export-section export-check stack-tight">
-          <div className="row export-plays" title="Check the fades: play the start and the end as Premiere will.">
-            <span className="muted term">Fades</span>
-            <Button size="sm" aria-label={playing === "intro" ? "Stop" : "Play the intro"} onClick={() => onPlay("intro")}>
-              {playing === "intro" ? "■ Stop" : "▶ Intro"}
+        <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null || setPlays} onHear={onHear} onMicSaved={() => void exp.refetch()} onChannels={channelsPicked} />
+        <Section title="Fades" className="export-check" tip="Check the fades: play the start and the end as the video will.">
+          <div className="btn-row">
+            <Button aria-label={playing === "intro" ? "Stop" : "Play the intro"} onClick={() => onPlay("intro")}>
+              <Icon name={playing === "intro" ? "stop" : "play"} />
+              {playing === "intro" ? "Stop" : "Intro"}
             </Button>
-            <Button size="sm" aria-label={playing === "outro" ? "Stop" : "Play the outro"} onClick={() => onPlay("outro")}>
-              {playing === "outro" ? "■ Stop" : "▶ Outro"}
+            <Button aria-label={playing === "outro" ? "Stop" : "Play the outro"} onClick={() => onPlay("outro")}>
+              <Icon name={playing === "outro" ? "stop" : "play"} />
+              {playing === "outro" ? "Stop" : "Outro"}
             </Button>
           </div>
           <Fades view={view} patch={patch} />
-        </div>
-        <div className="export-section export-loudness stack-tight">
-          <LoudnessControl
-            mode={sound.loudness}
-            custom={sound.customLufs}
-            onChange={(p) => void patch({ ...(p.mode && { loudness: p.mode }), ...(p.custom !== undefined && { loudness_custom_lufs: p.custom }) })}
-            measured={measured}
-            onMeasure={measureNow}
-            measuring={measure.busy}
-            measureFailed={measure.failed && measure.key === mixKey}
+        </Section>
+        <LoudnessControl
+          mode={sound.loudness}
+          custom={sound.customLufs}
+          onChange={(p) => void patch({ ...(p.mode && { loudness: p.mode }), ...(p.custom !== undefined && { loudness_custom_lufs: p.custom }) })}
+          measured={measured}
+          onMeasure={measureNow}
+          measuring={measure.busy}
+          measureFailed={measure.failed && measure.key === mixKey}
+        />
+        <ColourMatchSection project={project} view={view} onChange={matchColour} />
+        <ColourLooks projectId={project.id} colour={saveColour} />
+        {colour.view && colour.view.cameras.length > 0 && (
+          <Section title="How it was filmed" tip="Flat (log) footage gets its normal colour back in the app, the MP4 and the clips. Your editor gets it as colour files beside the export." collapsible defaultOpen={false} hold={colour.view.cameras.some((c) => c.found || c.stale)}>
+            {colour.view.cameras.map((c) => {
+              const cam = project.cameras.find((x) => x.id === c.camera_id);
+              return cam?.recordings.length ? <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={saveColour} recIds={cam.recordings.map((r) => r.id)} /> : null;
+            })}
+          </Section>
+        )}
+        {view.chapters && <ExportChapters videoTitle={project.name} chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
+        {view.description && <ExportDescription description={view.description} onNote={(description_note) => void patch({ description_note })} onSave={() => void saveSide("description")} saving={side === "description"} disabled={lost} />}
+        {view.saves && (
+          <PosterSection
+            projectId={project.id}
+            t={view.settings.poster_t ?? null}
+            span={view.effective}
+            now={now}
+            onPick={(poster_t) => patch({ poster_t })}
+            onSave={() => void saveSide("poster")}
+            saving={side === "poster"}
+            disabled={lost}
+            from={pictureKey}
           />
-        </div>
-        <h3 className="export-group-title">Picture</h3>
-        <ColourMatchSection project={project} view={view} onChange={exp.patchColour} />
-        {view.chapters && <ExportChapters chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
-        <h3 className="export-group-title">Extras</h3>
-        <ExportExtras songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} codec={sound.codec} onChange={(p) => void patch(p)} />
+        )}
+        <ExportExtras songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
+        <ExportVideoFile projectId={project.id} mp4={view.mp4 ?? null} rate={view.rate} fps={sound.fps} mp3={sound.mp3} artist={view.artist} onSound={(kind) => void startRender(SOUND, kind)} size={sound.size} quality={sound.quality} codec={sound.codec} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
-        <div className="export-foot stack-tight">
-          {/* what the last export wrote and what needs a look scroll in their own box; the buttons under them never do */}
-          <div className="export-foot-info stack-tight">
-            {last && (
-              <ExportHandoff
-                path={last.path}
-                result={mine}
-                premiere={premiere}
-                onCopyChapters={view.chapters ? copier.copy : undefined}
-                onOpen={() => openInPremiere(last.path)}
-                onReveal={() => reveal(last.path)}
-              />
-            )}
-            {mine && <SavedFiles files={files} onReveal={reveal} />}
-            {mine && crowdOn && (
-              <p className="muted crowd-keep" title="The crowd sound is a file in exports/crowd: Premiere finds it beside the XML.">
-                Keep the crowd folder with this file.
-              </p>
-            )}
-            <IssueList issues={view.issues} onJump={onJump} />
-            <ExportWarnings warnings={warnings} onLower={(db) => void lowerMix(db)} lowered={sound.loudness !== "off"} lowering={lowering} />
-            {failed && <ErrorLine className="notice error" words={failed} />}
-            {fcp.result && <SavedLine name={fileName(fcp.result.path)} onReveal={() => reveal(fcp.result!.path)} />}
-            {fcp.result && <ExportWarnings warnings={fcp.result.warnings.filter((w) => !warnings.includes(w))} />}
-            {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
-            <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} />
-            {/* after an export the hand-off has the accent button: Export again goes plain until something changes */}
-            {exporting && progress && <Progress label="Export" value={progress.progress} />}
-          </div>
-          <Button
-            variant={last ? "secondary" : "primary"}
-            size="lg"
-            className="export-go"
-            busy={exporting}
-            busyLabel={progress?.step ? `${progress.step}…` : crowdOn ? "Rendering the crowd sound…" : "Exporting…"}
-            disabled={exp.saving}
-            title={view.last_export ? "Each export is a new file." : undefined}
-            onClick={() => void run()}
-          >
-            {view.last_export ? "Export again" : "Export to Premiere"}
-          </Button>
-          <div className="row export-others">
-            <Button busy={fcp.busy} busyLabel="Exporting…" disabled={exp.saving || exporting} title="An FCPXML for DaVinci Resolve or Final Cut Pro, beside the Premiere files" onClick={() => void writeFcp()}>
-              Resolve / Final Cut
-            </Button>
-            <Button
-              busy={render.starting || renders.active(FULL_SET)}
-              busyLabel="Rendering…"
-              disabled={exp.saving}
-              title={`The whole set as one ${sound.codec === "hevc" ? "HEVC" : "H.264"} MP4, from your original files`}
-              onClick={() => void renders.start(FULL_SET)}
-            >
-              Render MP4
-            </Button>
-          </div>
+      </>
+    );
+    foot = (
+      <>
+        {/* what the last export wrote and what needs a look scroll in their own box; the buttons under them never do */}
+        <div className="export-foot-info group" hidden={!!taken && !lost}>
+          {editor && <EditorHandoff path={editor.path} onReveal={() => reveal(editor.path)} />}
+          {last && (
+            <ExportHandoff
+              path={last.path}
+              result={mine}
+              premiere={premiere}
+              onCopyChapters={view.chapters ? copier.copy : undefined}
+              onOpen={() => openInPremiere(last.path)}
+              onReveal={() => reveal(last.path)}
+            />
+          )}
+          {mine && <SavedFiles files={files} onReveal={reveal} />}
+          {mine && crowdOn && (
+            <p className="t-caption" title="The crowd sound is a file in the project's exports/crowd folder: Premiere plays it from there.">
+              {view.saves && view.saves.source !== "project" ? "Keep the project's folder: its crowd sound plays from there." : "Keep the crowd folder with this file."}
+            </p>
+          )}
+          <IssueList issues={view.issues} onJump={onJump} />
+          {view.not_carried?.map((x) => (
+            <p key={x.effect} className="t-caption" title="Premiere, Resolve and Final Cut can't be handed it.">
+              {`${x.name} shows only in the saved MP4.`}
+            </p>
+          ))}
+          <ExportWarnings warnings={warnings} onLower={(db) => void lowerMix(db)} lowered={sound.loudness !== "off"} lowering={lowering} />
+          {failed && <ErrorLine className="notice error" words={failed} />}
+          {editorMine && <ExportWarnings warnings={editorMine.warnings} />}
+          {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
+          <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} primary={videoShown} />
+          {/* saved before the app was last opened: its job is gone, the file isn't */}
+          {videoShown && !render.job && (
+            <div className="render-status group" role="group" aria-label="MP4">
+              <RenderDone projectId={project.id} path={video!.path} primary onReveal={reveal} />
+            </div>
+          )}
+          {sideDone?.path && <SavedLine name={fileName(sideDone.path)} onReveal={() => reveal(sideDone.path!)} />}
+          {sideDone?.failed && <ErrorLine className="notice error" words={sideDone.failed} />}
+          {exporting && progress && <Progress label="Export" value={progress.progress} />}
         </div>
+        {lost && (
+          <p id={lostId} className="t-caption" role="status">
+            {ENGINE_WAIT}
+          </p>
+        )}
+        {taken && !lost && <NameTaken taken={taken} onDone={() => setTaken(null)} />}
+        {/* the finished video first: white until it is saved, then its Show in Finder is, until something changes */}
+        <Button
+          className="export-go"
+          variant={videoShown ? "secondary" : "primary"}
+          size="lg"
+          busy={render.starting || renders.active(FULL_SET)}
+          busyLabel="Saving…"
+          disabled={exp.saving || lost}
+          aria-describedby={lost ? lostId : undefined}
+          title="The whole set as one finished video, from your original files"
+          onClick={() => void startRender(FULL_SET)}
+        >
+          {video ? "Save MP4 again" : "Save as MP4"}
+        </Button>
+        <Button
+          busy={exporting}
+          busyLabel={progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…"}
+          disabled={exp.saving || lost}
+          aria-describedby={lost ? lostId : undefined}
+          title="For an editor: every cut stays changeable in Premiere"
+          onClick={() => void run()}
+        >
+          Export to Premiere
+        </Button>
+        <Button busy={fcp.busy} busyLabel="Exporting…" disabled={exp.saving || exporting || lost} aria-describedby={lost ? lostId : undefined} title="For an editor: a file for DaVinci Resolve or Final Cut Pro" onClick={() => void writeFcp()}>
+          Resolve / Final Cut
+        </Button>
       </>
     );
   }
 
   return (
-    <section className="panel edit-panel export-panel" aria-label="Export">
-      <div className="panel-head">
-        <Icon name="export" className="panel-icon" />
-        <h2 className="grow side-title" tabIndex={-1} title="The whole set as one sequence, with your cuts, Motion and fades. Your original 4K files stay where they are.">
-          Export to Premiere
-        </h2>
-        {menu.length > 0 && <MenuButton label="Export actions" trigger={<span aria-hidden="true">⋯</span>} triggerClass="btn ghost" items={menu} />}
-      </div>
-      <div className="panel-body export-body">
-        {body}
-      </div>
-    </section>
+    <Panel
+      className="edit-panel export-panel"
+      title="Export"
+      icon="export"
+      actions={
+        menu.length > 0 && (
+          <MenuButton label="Export actions" trigger="more" items={menu} />
+        )
+      }
+      foot={foot}
+    >
+      {body}
+    </Panel>
   );
 }

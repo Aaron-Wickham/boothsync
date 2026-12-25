@@ -40,19 +40,19 @@ describe("Compare cameras: the 16 measured moments as a strip", () => {
 
 describe("the colour suggestion", () => {
   const view = (colour: ExportView["colour"]) => ({ colour }) as ExportView;
-  it("cameras that look clearly different while matching is off: one line and Match colour, which turns it on", () => {
+  it("cameras that look clearly different while matching is off: one line, and the switch turns it on", () => {
     const onChange = vi.fn().mockResolvedValue(true);
     render(<ColourMatchSection project={p} view={view({ on: false, reference_id: null, cameras: [], suggest: true })} onChange={onChange} />);
-    expect(screen.getByText("Cameras look different.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Match colour" }));
+    expect(screen.getByText("Your cameras look different.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Match camera colour" }));
     expect(onChange).toHaveBeenCalledWith({ on: true });
   });
   it("nothing when they match, or when matching is on (never turned on by itself)", () => {
     const onChange = vi.fn();
     const { rerender } = render(<ColourMatchSection project={p} view={view({ on: false, reference_id: null, cameras: [] })} onChange={onChange} />);
-    expect(screen.queryByText("Cameras look different.")).toBeNull();
+    expect(screen.queryByText("Your cameras look different.")).toBeNull();
     rerender(<ColourMatchSection project={p} view={view({ on: true, reference_id: "c1", cameras: [], suggest: true })} onChange={onChange} />);
-    expect(screen.queryByText("Cameras look different.")).toBeNull();
+    expect(screen.queryByText("Your cameras look different.")).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
 });

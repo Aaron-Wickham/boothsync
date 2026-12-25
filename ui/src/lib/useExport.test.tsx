@@ -10,7 +10,7 @@ vi.mock("../api/client", async (orig) => {
 });
 import { api, ApiError } from "../api/client";
 import { redoSide, undoSide } from "./history";
-import { useExport } from "./useExport";
+import { LOAD_TRIES, useExport } from "./useExport";
 
 const mocked = api as unknown as Record<"getExport" | "patchExport" | "exportPremiere", ReturnType<typeof vi.fn>>;
 
@@ -44,6 +44,25 @@ describe("useExport", () => {
     await send({ type: "project_changed", project_id: "p1" });
     await send({ type: "reconnected" });
     expect(mocked.getExport).toHaveBeenCalledTimes(3);
+  });
+
+  it("a read that runs out of time is asked again quietly, still loading; a real failure is one at once", async () => {
+    mocked.getExport.mockRejectedValueOnce(new ApiError(0, "timeout", "")).mockResolvedValue(view(settings()));
+    const slow = renderHook(() => useExport("p1"));
+    await waitFor(() => expect(slow.result.current.status).toBe("ready"));
+    expect(slow.result.current.error).toBeNull();
+    expect(mocked.getExport).toHaveBeenCalledTimes(2);
+    slow.unmount();
+    mocked.getExport.mockReset().mockRejectedValue(new ApiError(500, "http_500", "boom"));
+    const broken = renderHook(() => useExport("p1"));
+    await waitFor(() => expect(broken.result.current.status).toBe("failed"));
+    expect(mocked.getExport).toHaveBeenCalledTimes(1);
+    broken.unmount();
+    // an engine that never answers is a failure in the end, with Try again
+    mocked.getExport.mockReset().mockRejectedValue(new ApiError(0, "timeout", ""));
+    const hung = renderHook(() => useExport("p1"));
+    await waitFor(() => expect(hung.result.current.status).toBe("failed"));
+    expect(mocked.getExport).toHaveBeenCalledTimes(LOAD_TRIES);
   });
 
   it("off the Export step: fetches once for the ✓, refetches on a change only while that ✓ shows, and again on entering the step", async () => {

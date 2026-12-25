@@ -10,12 +10,15 @@ Careful on purpose:
   - a stem is matched by its name under `crowd/`, not its full path, so a project folder that moved
     (its XMLs still name the old place) keeps its stems;
   - an XML that can't be read stops the pruning of that project: nothing is deleted on a guess;
+  - a stem named in `crowd/used.json` is in use: exports saved in another folder, and FCPXMLs, are
+    listed there (boothsync.api.export_saving.note_stems), and stay listed when they can't be found;
   - a file younger than GRACE_S is left alone (a render or an export may be about to name it);
   - only `*.wav` stems, and render leftovers (`*.part`) older than a day, are ever deleted.
 """
 from __future__ import annotations
 
 import html
+import json
 import logging
 import re
 import time
@@ -46,6 +49,20 @@ def referenced_stems(exports: Path) -> set[str] | None:
     return names
 
 
+def listed_stems(crowd: Path) -> set[str] | None:
+    """The stems `crowd/used.json` lists, but for an export in this project's own folder that was deleted; None
+    when it can't be read."""
+    try:
+        used = json.loads((crowd / "used.json").read_text(encoding="utf-8"))
+        return {s for path, stems in used.items() for s in stems
+                if not Path(path).is_relative_to(crowd.parent) or Path(path).exists()}
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError, AttributeError, TypeError):
+        log.warning("crowd stems kept: %s couldn't be read", crowd / "used.json")
+        return None
+
+
 def prune_crowd_stems(project_dir: Path, now: float | None = None) -> int:
     """Delete the stems in `<project_dir>/exports/crowd/` that no XML in `exports/` uses. Returns how many
     files went (0 when there is no crowd folder or an XML couldn't be read). Never raises for a file."""
@@ -56,8 +73,10 @@ def prune_crowd_stems(project_dir: Path, now: float | None = None) -> int:
         used = referenced_stems(crowd.parent)
     except OSError:  # the folder itself went away mid-walk (a drive unplugged)
         used = None
-    if used is None:
+    listed = listed_stems(crowd)
+    if used is None or listed is None:
         return 0
+    used = used | listed
     now = time.time() if now is None else now
     gone = 0
     for f in crowd.iterdir():

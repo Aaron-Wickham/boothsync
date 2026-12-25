@@ -2,6 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { useLocation } from "react-router-dom";
 import { useLayer } from "./layers";
 
+/** Under the anchor with right edges lined up, inside the window; over the anchor when there is no room under it. */
+function placePopover(a: DOMRect, p: DOMRect) {
+  const left = Math.max(8, Math.min(a.right - p.width, window.innerWidth - p.width - 8));
+  const below = a.bottom + 4;
+  const fits = below + p.height <= window.innerHeight - 8;
+  const top = fits ? below : Math.max(8, a.top - 4 - p.height);
+  return { top, left };
+}
+
 /**
  * Non-modal panel under its anchor. Esc (through the layer stack), a mousedown outside it and the
  * anchor, or a route change closes it. Needs a router above it.
@@ -36,14 +45,12 @@ export function Popover({ anchorRef, open, onClose, label, children, id }: { anc
     cb.current();
   }, [key, open]);
 
-  // under the anchor, right edges aligned, kept inside the viewport
   useLayoutEffect(() => {
     if (!open) return setPos(null);
     const a = anchorRef.current?.getBoundingClientRect();
     const p = ref.current?.getBoundingClientRect();
     if (!a || !p) return;
-    const left = Math.max(8, Math.min(a.right - p.width, window.innerWidth - p.width - 8));
-    setPos({ top: a.bottom + 4, left });
+    setPos(placePopover(a, p));
   }, [open, anchorRef]);
 
   // follow the anchor while open (same pattern as Tour)
@@ -53,8 +60,7 @@ export function Popover({ anchorRef, open, onClose, label, children, id }: { anc
       const a = anchorRef.current?.getBoundingClientRect();
       const p = ref.current?.getBoundingClientRect();
       if (!a || !p) return;
-      const left = Math.max(8, Math.min(a.right - p.width, window.innerWidth - p.width - 8));
-      setPos({ top: a.bottom + 4, left });
+      setPos(placePopover(a, p));
     };
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
@@ -63,6 +69,16 @@ export function Popover({ anchorRef, open, onClose, label, children, id }: { anc
       window.removeEventListener("scroll", place, true);
     };
   }, [open, anchorRef]);
+
+  // a change made in it can move its anchor (View's layouts): every render checks, and sets only a new place
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- every render is the point; the same place sets nothing
+  useLayoutEffect(() => {
+    const a = open && anchorRef.current?.getBoundingClientRect();
+    const p = open && ref.current?.getBoundingClientRect();
+    if (!a || !p) return;
+    const next = placePopover(a, p);
+    setPos((was) => (was && was.top === next.top && was.left === next.left ? was : next));
+  });
 
   if (!open) return null;
   return (

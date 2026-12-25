@@ -6,7 +6,7 @@ Work runs on a ThreadPoolExecutor (ffmpeg subprocesses and GIL-releasing numpy).
 submitted with ``lane="analysis"`` run on their own single worker instead: a multi-minute music
 analysis (ML models, GBs of memory) never takes a sync / proxy worker, and two analyses never
 run at once. ``lane="import"`` (one worker: reading the files of a camera) and ``lane="sync"``
-(sync and place: they read only the originals' audio) are their own workers too, so neither waits
+(sync and place, and a room sound's preview: they read only the originals' audio) are their own workers too, so neither waits
 behind the proxy encodes on the default lane.
 Events are appended to a log (``events_since`` for sync inspection) and pushed
 to async subscribers via ``loop.call_soon_threadsafe``.
@@ -21,6 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, AsyncIterator, Callable, Literal
 
 from pydantic import BaseModel
+
+from boothsync.jobs.failure import ErrorCode, classify
 
 ProgressFn = Callable[[float, str], None]
 
@@ -40,10 +42,13 @@ class Job(BaseModel):
                   "library", "history", "lookup"]
     project_id: str
     target: str | None = None
+    label: str | None = None  # what it works on, in words, when `target` alone doesn't say (a clip's name)
     status: Literal["queued", "running", "done", "failed", "cancelled"] = "queued"
     progress: float = 0.0
     message: str = ""
-    error: str | None = None
+    error: str | None = None  # the raw text of a failure, for a Details line
+    error_code: ErrorCode | None = None  # why it failed, when that is known (boothsync.jobs.failure)
+    retryable: bool = False  # POST /api/jobs/{id}/retry can run it again
 
 
 _TERMINAL = ("done", "failed", "cancelled")
@@ -108,9 +113,9 @@ class JobQueue:
 
     # -- public API -------------------------------------------------------
     def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any],
-               lane: str = "default") -> Job:
+               lane: str = "default", retryable: bool = False, label: str | None = None) -> Job:
         executor = self._lanes[lane]
-        job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target)  # type: ignore[arg-type]
+        job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target, label=label, retryable=retryable)  # type: ignore[arg-type]
         with self._lock:
             self._jobs[job.id] = job
             self._order.append(job.id)
@@ -128,11 +133,12 @@ class JobQueue:
         return self._cancel_unscheduled(job.id)
 
     def _cancel_unscheduled(self, job_id: str) -> Job:
-        """A job that never ran because the engine is stopping: cancelled, with its done callbacks fired."""
+        """A job that never ran because BoothSync is closing: cancelled, with its done callbacks fired."""
         with self._lock:
             job = self._jobs[job_id]
             job.status = "cancelled"
-            job.message = "the engine is stopping"
+            job.message = "BoothSync is closing"
+            job.error_code = "closing"
             self._finish(job)
             snapshot = job.model_copy()
         self._fire_done(snapshot)
@@ -309,15 +315,16 @@ class JobQueue:
         except JobCancelled:
             self._finalize(job_id, "cancelled", None)
         except Exception as exc:  # noqa: BLE001 - job failures are data
-            self._finalize(job_id, "failed", f"{type(exc).__name__}: {exc}")
+            self._finalize(job_id, "failed", f"{type(exc).__name__}: {getattr(exc, 'job_error_text', exc)}", classify(exc))
         else:
             self._finalize(job_id, "done", None)
 
-    def _finalize(self, job_id: str, status: str, error: str | None) -> None:
+    def _finalize(self, job_id: str, status: str, error: str | None, code: ErrorCode | None = None) -> None:
         with self._lock:
             job = self._jobs[job_id]
             job.status = status  # type: ignore[assignment]
             job.error = error
+            job.error_code = code
             if status == "done":
                 job.progress = 1.0
             self._finish(job)

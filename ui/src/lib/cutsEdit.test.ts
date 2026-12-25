@@ -140,6 +140,6 @@ describe("beneathQuestion", () => {
     const s = settings({ kind_overrides: { drop: { ratios: { a: 60, b: 40 } } } });
     const at = { kind: "song" as const, songId: "s1" };
     const q = beneathQuestion(overridesBeneath(at, s, DATA, "ratios"), s, DATA, "ratios", at);
-    expect(q).toEqual({ text: "All drops has its own setting (60 / 40), which wins over a song's setting.", change: "Change All drops too — every song", keep: "Keep All drops'" });
+    expect(q).toEqual({ text: "All drops have their own setting (60 / 40), which wins over a song's setting.", change: "Change all drops too, in every song", keep: "Keep theirs" });
   });
 });

@@ -32,6 +32,7 @@ from boothsync.export.fades import CROSSFADE_CURVE, rise
 from boothsync.media.audio_clip import soft_limit
 from boothsync.media.probe import audio_channels
 from boothsync.project.models import Project, Recording
+from boothsync.room import sound_view
 from boothsync.sync.service import to_master
 
 log = logging.getLogger(__name__)
@@ -85,6 +86,7 @@ class Stretch:
 def bed_stretches(project: Project, camera_id: str | None) -> list[Stretch]:
     """Where the camera has sound, in master time and in order: each placed recording's chapters with
     sound, joined where they touch. Where two recordings overlap the earlier one plays to its end."""
+    project = sound_view(project)
     cam = next((c for c in project.cameras if c.id == camera_id), None)
     if cam is None:
         return []
@@ -349,6 +351,7 @@ class Bed:
                  channels: int | None = None, clean: str | None = None, master: Path | None = None):
         """`clean`: take the PA out ("subtract" the master, or "high_pass"; None: the bed as it is),
         export/crowd_clean.py. `master`: the master file to subtract (unreadable: the high-pass)."""
+        project = sound_view(project)  # room sound (boothsync.room) beside the cameras
         self.project, self.sr, self.fade_s = project, sr, fade_s
         self.stretches = bed_stretches(project, camera_id)
         self.channels = channels or bed_channels(self.stretches)
@@ -512,6 +515,7 @@ def stem_key(project: Project, camera_id: str | None, t0: float, seconds: float,
              clean: str | None = None, master: Path | None = None) -> str:
     """Ten hex characters that change when the stem would: the window, each recording's place on the
     master, and its files (path, size, time written); with the PA taken out, how, and the master file."""
+    project = sound_view(project)
     parts: list = [STEM_VERSION, sr, EDGE_FADE_S, round(t0 * sr), round(seconds * sr)]
     if clean is not None:
         try:

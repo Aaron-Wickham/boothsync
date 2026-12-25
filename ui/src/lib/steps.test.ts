@@ -53,7 +53,7 @@ describe("projectSteps", () => {
     expect(byId(projectSteps("x", none, allFailed, "/p/x/import")).sync.state).toBe("next");
   });
 
-  it("one needing a listen: Sync carries a review badge and names the count; not done", () => {
+  it("one needing a look: Sync carries a review badge and names the count; not done", () => {
     const p = project({ cameras: [cam("Cam 1", [rec("r1"), rec("r2")])], sync: { r1: sync("ok"), r2: sync("needs_review") } });
     const s = byId(projectSteps("x", p, [], "/p/x/import"));
     expect(s.sync).toMatchObject({ state: "next", name: "Sync, 1 needs attention", badge: { text: "1", tone: "review" } });
@@ -88,8 +88,9 @@ describe("projectSteps", () => {
     const done = byId(projectSteps("x", project(), [], "/p/x/import", { dropsProgress: { done: true, todo: 0 } }));
     expect(done.drops.state).toBe("done");
     expect(done.drops.badge).toBeUndefined();
-    // the step you are on stays current, done or not
-    expect(byId(projectSteps("x", project(), [], "/p/x/drops", { dropsProgress: { done: true, todo: 0 } })).drops.state).toBe("current");
+    // the step you are on stays current, and keeps its check once it is done
+    expect(byId(projectSteps("x", project(), [], "/p/x/drops", { dropsProgress: { done: true, todo: 0 } })).drops).toMatchObject({ state: "current", done: true });
+    expect(byId(projectSteps("x", project(), [], "/p/x/drops", { dropsProgress: { done: false, todo: 2 } })).drops.done).toBeUndefined();
   });
 
   it("Cuts and Motion are done once an edit exists; Clips only once every clip is exported", () => {
@@ -134,5 +135,14 @@ describe("timeline steps", () => {
     expect(stepOfSearch("?step=motion")).toBe("motion");
     expect(stepOfSearch("?step=bogus")).toBeNull();
     expect(stepOfSearch("")).toBeNull();
+  });
+});
+
+describe("the marks are the same on every screen", () => {
+  it("a finished step is done whichever step is open", () => {
+    const status = { dropsProgress: { done: true, todo: 0 }, hasEdit: true, exportDone: false, clipsDone: false };
+    const marks = STEP_PATHS.map((path) => projectSteps("x", project(), [], `/p/x/${path}`, status).map((s) => s.state === "done" || !!s.done));
+    for (const m of marks) expect(m).toEqual(marks[0]);
+    expect(marks[0].slice(2)).toEqual([true, true, true, false, false]);
   });
 });

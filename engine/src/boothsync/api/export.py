@@ -17,7 +17,7 @@ import itertools
 import json
 import logging
 import math
-import re
+import shutil
 import subprocess
 import threading
 from collections.abc import Callable
@@ -31,33 +31,40 @@ from fastapi.responses import Response
 from pydantic import ValidationError
 
 from boothsync.api import system as system_api
-from boothsync.api.edit_service import Ctx, EditService, GenerateBody
+from boothsync.api.edit_service import Ctx, EditService, GenerateBody, cached_people
+from boothsync.api import export_saving as saving
+from boothsync.api.export_saving import NAME_BYTES, fit as _fit, safe_name as _safe_name
 from boothsync.api.services import ApiError, Services, get_services
+from boothsync.camera_colour import as_normal, profile_of, rec_lut
+from boothsync.defaults import load_defaults, save_defaults
 from boothsync.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
-from boothsync.edit.people import PeopleAnalysis, load_people
+from boothsync.edit.people import PeopleAnalysis
 from boothsync.edit.store import read_edit
+from boothsync.colour_files import editor_notes, save_beside
 from boothsync.export.chapters import FEW_NOTE, chapter_list
-from boothsync.colour_match import CameraMatch, apply as apply_lumetri, decode_frame, default_reference, describe, match_cameras, moments
+from boothsync.colour_match import CameraMatch, apply as apply_lumetri, at_strength, decode_frame, default_reference, describe, match_cameras, moments
 from boothsync.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, sequence_fingerprint, unfollowed_cameras
-from boothsync.export.common import drop_names
+from boothsync.export.common import drop_names, not_carried, not_carried_notes
 from boothsync.export.crowd_ride import Ride, crowd_ride
 from boothsync.export.crowd_stem import Bed, Stem, Stretch, bed_stretches, edge_gain, ensure_stem
 from boothsync.export.lufs import Loudness, plan_trim, target_lufs
 from boothsync.export.mixdown import apply_trim, measure_sequence
 from boothsync.export.timeline import LEVEL_MAX
 from boothsync.export.fades import fade_plan, master_gain, room_level
-from boothsync.export.full_set import effective, full_set_sequence, limits, room_camera_for, room_cameras, sequence_window
+from boothsync.export.full_set import default_room_camera, effective, full_set_sequence, limits, room_camera_for, room_cameras, sequence_window
 from boothsync.export.loudness import MAX_DB, master_peak_db, measured_room_gain_db
+from boothsync.export.rate import export_fps, rate_view
 from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
-from boothsync.export.render import project_looks
+from boothsync.export.render import project_looks, video_mbps
 from boothsync.export.text_outputs import text_outputs
-from boothsync.sync.service import default_project_fps
+from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
+from boothsync.looks import is_plain
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, soft_limit, to_wav
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.probe import audio_channels
 from boothsync.edit.footage import recording_spans
-from boothsync.export.timeline import ExportSequence, Lumetri
+from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri
 from boothsync.project.models import crowd_offset, ClipCrowd, ColourMatch, ExportSettings, LastExport, Project, Recording
 from boothsync.sync.service import to_master, to_recording
 
@@ -67,7 +74,7 @@ router = APIRouter(prefix="/api/projects/{project_id}/export")
 
 WINDOW_S = 5.0  # the stretch of intro / outro the room sound is matched over
 CEILING_DB = -1.0  # master plus crowd should peak no higher (true peak): room for the encode after Premiere
-SETTINGS_KEYS = [k for k in ExportSettings.model_fields if k != "last_export"]
+SETTINGS_KEYS = [k for k in ExportSettings.model_fields if k not in ("last_export", "last_video", "last_editor")]
 
 
 def get_edit_service(request: Request) -> EditService:
@@ -96,12 +103,13 @@ def _master_path(project: Project) -> Path:
     info = project.master_audio
     if info is None or project.master_offline or not Path(info.path).is_file():
         raise ApiError(409, {"error": "master_offline",
-                             "detail": "The master audio file is offline. Reconnect it, then export."})
+                             "detail": "The music is offline. Connect its drive, then export."})
     return Path(info.path)
 
 
 def _room_recording(project: Project, cam_id: str | None, t0: float, t1: float) -> Recording | None:
     """The room camera's recording with sound that overlaps master [t0, t1] most."""
+    project = sound_view(project)
     cam = next((c for c in project.cameras if c.id == cam_id), None)
     if cam is None:
         return None
@@ -132,6 +140,7 @@ def _measured_gain(project: Project, master: Path, cam_id: str | None, t0: float
                    unread: list[str] | None = None) -> float | None:
     """The room sound's matched gain (dB) over master [t0, t1]; None when it can't be measured
     there: the camera has no recording, either side is near silent, or the decode failed."""
+    project = sound_view(project)
     rec = _room_recording(project, cam_id, t0, t1)
     if rec is None:
         return None
@@ -154,16 +163,41 @@ def _measured_gain(project: Project, master: Path, cam_id: str | None, t0: float
     return _GAINS[key]
 
 
+def _headroom_of(project: Project, cam_id: str, t0: float, t1: float) -> float:
+    """The most (dB) a room sound can be turned up over master [t0, t1] with its peaks at CEILING_DB."""
+    rec = _room_recording(sound_view(project), cam_id, t0, t1)
+    if rec is None or not rec.proxy_path:
+        return MAX_DB
+    sync = project.sync[rec.id]
+    try:
+        key = repr(("peak", rec.proxy_path, Path(rec.proxy_path).stat().st_mtime_ns, sync.offset_s, sync.nudge_s, sync.drift_ppm, t0, t1))
+        if key not in _GAINS:
+            x = clip_samples(Path(rec.proxy_path), to_recording(sync, t0), to_recording(sync, t1), 48000, channels=2)
+            _GAINS[key] = float(np.abs(x).max(initial=0.0))
+    except (OSError, FFmpegError, ValueError):
+        return MAX_DB
+    peak = _GAINS[key]
+    return MAX_DB if not peak else CEILING_DB - 20 * math.log10(peak)
+
+
 def _gains(project: Project, settings: ExportSettings, master: Path, span: tuple[float, float],
            unread: list[str], capped: list[str]) -> tuple[float, float]:
     """The intro and outro room gains (dB); the camera's label goes in `capped` when either hit
-    Premiere's Level ceiling (the room then stays quieter than the master there)."""
+    Premiere's Level ceiling, or a room sound's own peaks (the room then stays quieter than the master there)."""
     cam = room_camera_for(project, settings, span)
     m0, m1 = span
     gains = (_matched_gain(project, master, cam, m0, m0 + WINDOW_S, unread),
              _matched_gain(project, master, cam, m1 - WINDOW_S, m1, unread))
-    if max(gains) >= MAX_DB - 1e-9:
-        label = next((c.label for c in project.cameras if c.id == cam), None)
+    room = find_room(project, cam)
+    if room is not None:  # a recorder's quiet file is turned up a lot: a clap before the music must not clip
+        before, after = (m0 - settings.lead_s, m0 + settings.crossfade_s), (m1 - settings.crossfade_s, m1 + settings.tail_s)
+        free = tuple(min(g, _headroom_of(project, cam, *w)) for g, w in zip(gains, (before, after)))
+    else:
+        free = gains
+    held = free != gains
+    gains = free
+    if held or max(gains) >= MAX_DB - 1e-9:
+        label = next((c.label for c in sound_rows(project) if c.id == cam), None)
         if label is not None:
             capped.append(label)
     return gains
@@ -194,6 +228,13 @@ def crowd_db(project: Project, master: Path, cam: str | None, level: str, span: 
 _COLOUR: dict[str, list[CameraMatch]] = {}
 
 
+def _mtime(path: Path | None) -> int:
+    try:
+        return path.stat().st_mtime_ns if path is not None else 0
+    except OSError:
+        return -1
+
+
 def colour_reference(project: Project, shots) -> str | None:
     ids = {c.id for c in project.cameras}
     chosen = project.colour_match.reference_id
@@ -213,7 +254,7 @@ def colour_matches(project: Project, ref: str | None, span: tuple[float, float])
                 stamp = -1
             sync = project.sync.get(r.id)
             recs.append((cam.id, r.id, r.proxy_path, stamp, sync.model_dump(mode="json") if sync else None,
-                         r.color_override, [m.color_profile for m in r.media]))
+                         profile_of(r), str(rec_lut(r)), _mtime(rec_lut(r))))
     key = repr((ref, tuple(round(x, 3) for x in span), recs))
     if key not in _COLOUR:
         _COLOUR[key] = match_cameras(project, ref, span, recording_spans(project))
@@ -221,10 +262,10 @@ def colour_matches(project: Project, ref: str | None, span: tuple[float, float])
 
 
 def colour_lumetri(project: Project, shots, span: tuple[float, float]) -> dict[str, Lumetri]:
-    """{camera id: Lumetri} when matching is on, else {}."""
-    if not project.colour_match.on:
+    """{camera id: Lumetri}, at the chosen strength, when matching is on, else {}."""
+    if not project.colour_match.on or project.colour_match.strength == 0:
         return {}
-    return {m.camera_id: m.lumetri for m in colour_matches(project, colour_reference(project, shots), span)
+    return {m.camera_id: at_strength(m.lumetri, project.colour_match.strength) for m in colour_matches(project, colour_reference(project, shots), span)
             if m.lumetri is not None}
 
 
@@ -239,15 +280,16 @@ def clip_extras(project: Project, shots, span: tuple[float, float], master: Path
 
 
 def settings_fingerprint(project: Project, set_shots) -> str:
-    """The clip-wide settings a clip's export depends on beyond its own edit; "" when both are off, so
+    """The clip-wide settings a clip's export depends on beyond its own edit; "" when all are off, so
     clips exported before these settings existed still read as exported. With colour matching on, the
     reference camera is the one in use (the automatic one follows the full set's cuts, `set_shots`)."""
+    look = "" if is_plain(project.colour_look) else ":" + project.colour_look.model_dump_json()
     if project.clip_crowd.level == "off" and not project.colour_match.on:
-        return ""
+        return look
     colour = project.colour_match
     if colour.on:
         colour = colour.model_copy(update={"reference_id": colour_reference(project, set_shots)})
-    return ":" + project.clip_crowd.model_dump_json() + colour.model_dump_json()
+    return ":" + project.clip_crowd.model_dump_json() + colour.model_dump_json() + look
 
 
 def _too_short(exc: ValueError) -> ApiError:
@@ -255,7 +297,7 @@ def _too_short(exc: ValueError) -> ApiError:
 
 
 def _label(project: Project, cam_id: str | None) -> str:
-    return next((c.label for c in project.cameras if c.id == cam_id), "The room camera")
+    return next((c.label for c in sound_rows(project) if c.id == cam_id), "The room camera")
 
 
 def _crowd_folder(project_dir: Path) -> Path:
@@ -387,10 +429,11 @@ def export_steps(settings: ExportSettings) -> list[str]:
 
 
 def _sequence(es: EditService, pid: str, render: bool = False,
-              steps: Callable[[str, float], None] | None = None) -> Built:
+              steps: Callable[[str, float], None] | None = None, to_file: bool = False) -> Built:
     """The full set's sequence, its XML and what goes with them (Built).
     `render`: also write what the XML points at (held frames' stills, the crowd stem); without it they
-    are only named. `steps`: told the step and its fraction done as the crowd sound renders (Steps)."""
+    are only named. `to_file`: for an XML, where a room sound is the recorder's own file (full_set_sequence's
+    `room_file`), not for the MP4 or its loudness. `steps`: told the step and its fraction done as the crowd sound renders (Steps)."""
     step = steps or (lambda _s, _f=0.0: None)
     edit, c = es.current(pid)
     master = _master_path(c.project)
@@ -405,34 +448,66 @@ def _sequence(es: EditService, pid: str, render: bool = False,
     notes: list[str] = []
     span = c.a.music_span
     cam = room_camera_for(c.project, settings, span)
-    cdb = crowd_db(c.project, master, cam, settings.crowd_level, span, unread, settings.crowd_custom_db)
+    room = find_room(c.project, cam)
+    project = with_room_audio(c.project, c.project_dir, cam) if render else c.project
+    cdb = crowd_db(project, master, cam, settings.crowd_level, span, unread, settings.crowd_custom_db)
     stem: Stem | None = None
-    clean = pa_clean(settings.crowd_remove_pa, settings.crowd_pa_method)
-    if render and cdb is not None:
-        start, seconds = sequence_window(c.project, settings, span)
-        if any(st.b > start and st.a < start + seconds for st in bed_stretches(c.project, cam)):
-            step("Crowd sound", 0.0)
-            stem = ensure_stem(c.project, cam, start, seconds, _crowd_folder(c.project_dir),
-                               f"{_fit(_safe_name(c.project.name))} full set", clean=clean, master=master,
-                               progress=lambda f: step("Crowd sound", f))
+    clean = pa_clean(settings.crowd_remove_pa, settings.crowd_pa_method) if cdb is not None else None
+    # a room sound's file is on an XML's timeline itself, and only the MP4 needs its bed with the crowd off
+    bed = (clean is not None if to_file else True) if room is not None else cdb is not None
+
+    def room_bed() -> Stem | None:
+        step("Crowd sound", 0.0)
+        return ensure_stem(project, cam, start, seconds, _crowd_folder(c.project_dir),
+                           f"{_fit(_safe_name(c.project.name))} full set", clean=clean, master=master,
+                           progress=lambda f: step("Crowd sound", f))
+
+    start, seconds = sequence_window(project, settings, span)
+    reached = any(st.b > start and st.a < start + seconds for st in bed_stretches(project, cam))
+    if render and bed:
+        if reached:
+            stem = room_bed()
             if stem is None:  # nothing to point the XML at: the room sound as without the crowd
                 cdb = None
                 notes.append(f"{_label(c.project, cam)}'s sound could not be read, so the crowd was left out.")
-            elif settings.loudness == "off":  # with a target, the trim keeps it under the ceiling instead
+            elif settings.loudness == "off" and cdb is not None:  # with a target, the trim keeps it under the ceiling instead
                 notes += _headroom(master, cdb, stem)
-    seq = full_set_sequence(c.project, edit.shots, c.a, settings,
-                            _gains(c.project, settings, master, span, unread, capped),
-                            channels=audio_channels, crowd_db=cdb,
-                            colour=colour_lumetri(c.project, edit.shots, span),
-                            stills=c.project_dir / "exports" / "stills" if render else None,
-                            crowd_stem=stem, problems=notes,
-                            ride=ride_for(c.a, settings.crowd_ride) if cdb is not None else None)
+
+    gains = _gains(project, settings, master, span, unread, capped)
+
+    def sequence(bed: Stem | None, problems: list[str]) -> ExportSequence:
+        return full_set_sequence(project, edit.shots, c.a, settings, gains,
+                                 channels=audio_channels, crowd_db=cdb,
+                                 colour=colour_lumetri(c.project, edit.shots, span),
+                                 stills=c.project_dir / "exports" / "stills" if render else None,
+                                 crowd_stem=bed, problems=problems,
+                                 ride=ride_for(c.a, settings.crowd_ride) if cdb is not None else None, room_file=to_file)
+
+    said_before = len(notes)
+    seq = sequence(stem, notes)
+    if render and to_file and room is not None and stem is None and reached and _at_most(seq.audio[1:]):
+        # a 32-bit float recorder's file can sit 20 dB lower than an editor's Level reaches: its sound at the right
+        # level is a file of its own, and the recorder's waits under it, switched off
+        if (stem := room_bed()) is not None:
+            del notes[said_before:]  # said again as it is built again
+            if settings.loudness == "off" and cdb is not None:
+                notes += _headroom(master, cdb, stem)
+            seq = sequence(stem, notes)
+    if to_file and room is not None and stem is None and _at_most(seq.audio[1:]):  # its rendered sound is as loud as the video's
+        notes.append(f"{_label(c.project, cam)} was recorded very quietly, and an editor turns a sound up by 12 dB at most. "
+                     "Turn it up more in your editor, or use the saved video.")
     loud = None
     if render:
         step("Loudness", 0.0)
         loud, said = land_loudness(seq, settings.loudness, settings.loudness_custom_lufs)
         notes += said
     return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(c.project, edit.shots, c.a), loud)
+
+
+def _at_most(tracks: list[list[ClipItem]]) -> bool:
+    """Whether a sound that plays is as loud as an editor's Level goes, so it may be quieter than asked."""
+    return any(k.value >= LEVEL_MAX - 1e-6 for t in tracks for i in t if i.enabled
+               for p in i.params if p.name == "level" for k in p.keys or [p])
 
 
 def export_fingerprint(project: Project, shots, a) -> str:
@@ -449,23 +524,36 @@ def export_fingerprint(project: Project, shots, a) -> str:
             recs.append([r.id, r.files, r.color_override, place,
                          [[m.path, m.duration_s, m.width, m.height, m.has_audio, m.color_profile] for m in r.media]])
         cams.append([cam.id, cam.label, recs] + ([cam.mic_distance_m] if cam.mic_distance_m else []))
+    rooms = []
+    for room in project.room_sounds:
+        recs = [[r.id, r.files if len(heard_tracks(r)) == 1 else [h.files for h in heard_tracks(r)], r.audio_pair, [repr(to_master(project.sync[r.id], t)) for t in (0.0, 1.0)]
+                 if r.id in project.sync else None] for r in room.recordings]
+        rooms.append([room.id, recs, room.mic_distance_m])
     master = project.master_audio
     what = {
         "v": 2, "name": project.name, "format": project.settings.model_dump(mode="json"),
         "master": [master.path, master.duration_s] if master else None,
         "settings": _fingerprint_settings(project.export_settings), "colour": project.colour_match.model_dump(mode="json"),
-        "cameras": cams, "shots": [x.model_dump(mode="json") for x in shots],
+        "cameras": cams, **({"rooms": rooms} if rooms else {}), "shots": [x.model_dump(mode="json") for x in shots],
         "music": [list(a.music_span), [[d.t, d.visible] for d in a.drops],
                   [[x.start, x.end, x.name] for x in a.songs], [[x.start, x.kind, x.name] for x in a.parts]],
     }
+    if not is_plain(project.colour_look):
+        what["look"] = project.colour_look.model_dump(mode="json")
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def video_fingerprint(project: Project, fingerprint: str) -> str:
+    """What `last_video.fingerprint` holds: the full set's export fingerprint and what only the MP4 follows."""
+    s = project.export_settings
+    return f"{fingerprint}:{s.render_size}:{s.render_quality}:{s.render_codec}"
 
 
 def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
     """A camera whose files are offline, and one smaller than a sequence (scaled up), once each."""
     out: list[str] = []
     owner: dict[str, str] = {}
-    for cam in project.cameras:
+    for cam in sound_rows(project):
         for rec in cam.recordings:
             for m in rec.media:
                 owner[m.path] = cam.label
@@ -477,9 +565,9 @@ def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
                 seen.add(label)
                 out.append(f"{label}'s files are offline: Premiere will ask you to find them.")
     from boothsync.edit.guard import fps_text, rate_mismatch
-    from boothsync.sync.service import default_project_fps
 
-    pfps = project.settings.fps or (default_project_fps(project) if project.cameras else None)
+    # a picked rate was a choice: the panel's Frame rate says once what it does to the motion
+    pfps = export_fps(project) if project.cameras and project.export_settings.fps == "source" else None
     used = {m.path for seq in seqs for m in seq.media}
     for cam in project.cameras:
         for rec in cam.recordings:
@@ -499,6 +587,12 @@ def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
     return out
 
 
+def lights_lost(seqs: list[ExportSequence]) -> list[dict]:
+    """`common.not_carried` for the sequences written (only what is inside them)."""
+    n = sum(1 for s in seqs for x in s.lights if x.kind == "split")
+    return [{"effect": "split", "name": "Colour split", "count": n}] if n else []
+
+
 def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], capped: list[str],
               notes: list[str] = ()) -> list[str]:
     out = _media_warnings(c.project, [seq])
@@ -506,17 +600,18 @@ def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], cap
     out += [f"{label}'s sound could not be read, so its level was not matched." for label in unread]
     out += [f"{label}'s sound is much quieter than the master, so it stays a little quieter in Premiere."
             for label in capped]
-    # a handle raised to the fades' minimum, or shortened to where the cameras reach
+    # a handle raised to the fades' minimum, or shortened to where the cameras or the room sound reach
+    lim = limits(c.project, settings, c.a.music_span)
     if eff.lead_clamped and eff.lead_s > settings.lead_s:
         out.append(f"The start moved to {eff.lead_s} s before the music so the fades fit.")
     elif eff.lead_clamped:
         out.append(f"The lead was shortened from {settings.lead_s} s to {eff.lead_s} s: "
-                   "the cameras do not reach further back.")
+                   + (f"the room sound ({lim.lead_room}) starts there." if lim.lead_room else "the cameras do not reach further back."))
     if eff.tail_clamped and eff.tail_s > settings.tail_s:
         out.append(f"The end moved to {eff.tail_s} s after the music so the fades fit.")
     elif eff.tail_clamped:
         out.append(f"The tail was shortened from {settings.tail_s} s to {eff.tail_s} s: "
-                   "the cameras do not reach further on.")
+                   + (f"the room sound ({lim.tail_room}) stops there." if lim.tail_room else "the cameras do not reach further on."))
     return out
 
 
@@ -524,19 +619,77 @@ def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], cap
 
 
 def _settings_json(s: ExportSettings) -> dict:
-    return s.model_dump(mode="json", exclude={"last_export"})
+    return s.model_dump(mode="json", exclude={"last_export", "last_video", "last_editor"})
 
 
 # settings added after exports were first fingerprinted: in the fingerprint only when not at their default,
 # so an export made before they existed still reads as done
 _LATER = {k: f.default for k, f in ExportSettings.model_fields.items()
           if k in ("crowd_remove_pa", "crowd_pa_method", "crowd_ride", "loudness", "loudness_custom_lufs",
-                   "song_sequences", "multicam_sequence", "posters", "render_codec")}
+                   "song_sequences", "multicam_sequence", "posters", "render_codec", "fps")}
 
 
 def _fingerprint_settings(s: ExportSettings) -> dict:
     out = _settings_json(s)
+    # only the MP4's, the sound files' or beside the export: the editors' file is the same
+    for k in ("render_size", "render_quality", "folder", "file_name", "poster_t", "description_note", "mp3_quality", "artist"):
+        out.pop(k, None)
     return {k: v for k, v in out.items() if k not in _LATER or v != _LATER[k]}
+
+
+# how this Mac's renders compare with `render_cost`: from the last full set made here, else as a whole set (many
+# cuts) ran on an Apple Silicon Mac
+RENDER_PACE = {"times": 1.4}
+
+
+def render_scale(settings: ExportSettings, w: int, h: int) -> float:
+    """What the full set's frame is multiplied by for the MP4's size."""
+    return 1.0 if settings.render_size == "project" else int(settings.render_size) / min(w, h)
+
+
+def render_cost(project: Project, w: int, h: int) -> float:
+    """Seconds of rendering per second of video (measured on one long cut from 5.3K, M5): reading the
+    footage, then so much per megapixel, and more than that again where colour changes (a log or HDR camera,
+    a match, a look)."""
+    colour = (project.colour_match.on or not is_plain(project.colour_look)
+              or any(rec_lut(r) for c in project.cameras for r in c.recordings if r.media))
+    return 0.18 + w * h / 1e6 * (0.032 + (0.08 if colour else 0.0))
+
+
+def mp4_view(project: Project, eff) -> dict:
+    """What the full set's MP4 will be: {width, height, project_height, seconds, bytes, render_s}. Size and
+    time are estimates: say "about"."""
+    s, p = project.export_settings, project.settings
+    fps = export_fps(project)
+    k = render_scale(s, p.width, p.height)
+    w, h = 2 * round(p.width * k / 2), 2 * round(p.height * k / 2)
+    seconds = max(0.0, eff.end - eff.start)
+    mbps = video_mbps(s.render_codec, w, h, fps.num / fps.den, s.render_quality) + 0.32
+    return {"width": w, "height": h, "project_height": min(p.width, p.height), "seconds": seconds,
+            "bytes": round(mbps * 1e6 / 8 * seconds), "render_s": round(RENDER_PACE["times"] * render_cost(project, w, h) * seconds)}
+
+
+YOUTUBE_MAX = 5000  # characters YouTube takes in a description
+
+
+def note_of(project: Project) -> str:
+    """The user's own end of the description: this project's, else what was last written in any."""
+    own = project.export_settings.description_note
+    return load_defaults().description_note if own is None else own
+
+
+def artist_of(project: Project) -> str:
+    own = project.export_settings.artist
+    return load_defaults().artist if own is None else own
+
+
+def describe_set(project: Project, chapters: str) -> dict:
+    """The YouTube description: the set's name, the tracklist with its times, the user's own lines. YouTube
+    refuses < and >, so they become ( and )."""
+    note = note_of(project)
+    text = "\n\n".join(x for x in (project.name.strip(), chapters.strip(), note.strip()) if x)
+    text = text.replace("<", "(").replace(">", ")") + "\n"
+    return {"text": text, "note": note, "length": len(text.strip()), "max": YOUTUBE_MAX}
 
 
 def _view(es: EditService, pid: str) -> dict:
@@ -550,9 +703,12 @@ def _view(es: EditService, pid: str) -> dict:
         "status": "blocked", "blocked_reason": reason, "settings": _settings_json(settings),
         "effective": None, "limits": None, "music": None, "cameras": [], "room_camera_id": None,
         "chapters": None, "crowd": None, "room_mics": [], "issues": [],
-        "colour": {"on": project.colour_match.on, "reference_id": None, "cameras": []},
+        "colour": {"on": project.colour_match.on, "reference_id": None, "cameras": [], "strength": project.colour_match.strength},
         "last_export": settings.last_export.model_dump(mode="json") if settings.last_export else None,
-        "done": False,
+        "mp4": None, "saves": saving.saves_view(project, c.project_dir), "rate": rate_view(project), "description": None,
+        "last_video": settings.last_video.model_dump(mode="json") if settings.last_video else None,
+        "last_editor": settings.last_editor.model_dump(mode="json") if settings.last_editor else None,
+        "artist": artist_of(project), "done": False, "video_done": False, "editor_done": False, "not_carried": not_carried(edit.shots) if reason is None else [],
     }
     if c.a is None:
         return view
@@ -568,7 +724,9 @@ def _view(es: EditService, pid: str) -> dict:
     try:
         lim = limits(project, settings, span)
         view["limits"] = lim.model_dump(mode="json")
-        view["effective"] = effective(settings, lim, span).model_dump(mode="json")
+        eff = effective(settings, lim, span)
+        view["effective"] = eff.model_dump(mode="json")
+        view["mp4"] = mp4_view(project, eff)
     except ValueError:
         view["blocked_reason"] = reason or "music_too_short"
         return view
@@ -580,24 +738,30 @@ def _view(es: EditService, pid: str) -> dict:
             return view
         view["status"] = "ready"
         try:
-            view["chapters"] = chapter_list(project, c.a, settings).model_dump(mode="json")
+            chapters = chapter_list(project, c.a, settings)
+            view["chapters"] = chapters.model_dump(mode="json")
+            view["description"] = describe_set(project, chapters.text)
         except ValueError:
             pass
         if settings.last_export is not None:
             view["done"] = settings.last_export.fingerprint == export_fingerprint(project, edit.shots, c.a)
+        if settings.last_editor is not None:
+            view["editor_done"] = settings.last_editor.fingerprint == export_fingerprint(project, edit.shots, c.a)
+        if settings.last_video is not None:
+            view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(project, edit.shots, c.a))
     return view
 
 
 def room_mic_view(project: Project, span: tuple[float, float]) -> list[dict]:
-    """Each camera with sound scored as the room mic (export/room_mic.py), best first, with `auto` on the
+    """Each camera (and room sound) scored as the room mic (export/room_mic.py), best first, with `auto` on the
     one "Auto" picks. Only measured when two or more cameras have sound (one has no choice to explain)."""
-    from boothsync.export.room_mic import best_mic, mic_scores
+    from boothsync.export.room_mic import mic_scores
 
     cams = [c.camera_id for c in room_cameras(project, span) if c.has_sound]
     if len(cams) < 2:
         return []
     scores = mic_scores(project, span, cams)
-    best = best_mic(scores)
+    best = default_room_camera(project, span)
     out = [s.model_dump(mode="json") | {"auto": s.camera_id == best} for s in scores]
     return sorted(out, key=lambda x: -x["score"])
 
@@ -631,6 +795,8 @@ def _colour_view(project: Project, shots, span: tuple[float, float]) -> dict:
     it is off and the cameras clearly differ."""
     ref = colour_reference(project, shots)
     out: dict[str, Any] = {"on": project.colour_match.on, "reference_id": ref, "cameras": [],
+                           "reference_auto": project.colour_match.reference_id is None or project.colour_match.reference_id != ref,
+                           "strength": project.colour_match.strength,
                            "suggest": colour_suggest(project, shots, span)}
     if project.colour_match.on:
         for m in colour_matches(project, ref, span):
@@ -662,12 +828,21 @@ def patch_settings(project_id: str, body: Any = Body(None), es: EditService = De
                    svc: Services = Depends(get_services)) -> dict:
     """Body: a partial ExportSettings (not `last_export`). 400 invalid_body; 400 no_sound for a
     `room_camera_id` whose camera has no sound."""
-    svc.store.project_dir(project_id)  # 404 for unknown projects
+    project_dir = svc.store.project_dir(project_id)  # 404 for unknown projects
     if not isinstance(body, dict) or set(body) - set(SETTINGS_KEYS):
         raise ApiError(400, {"error": "invalid_body",
                              "detail": f"Send an object with any of: {', '.join(SETTINGS_KEYS)}."})
 
+    if isinstance(body.get("folder"), str):
+        folder = saving.picked_folder(body["folder"])
+        # the project's own folder is no choice of its own, unless Settings says another: a project that moves keeps it
+        own = Path(folder).resolve() == saving.own_exports(project_dir).resolve() and not load_defaults().export_folder
+        body = body | {"folder": None if own else folder}
+
     def apply(p: Project) -> None:
+        if isinstance(body.get("file_name"), str):
+            name = saving.clean_stem(body["file_name"]) if body["file_name"].strip() else None
+            body["file_name"] = None if name == saving.default_stem(p) else name
         merged = p.export_settings.model_dump(mode="json") | body
         try:
             new = ExportSettings.model_validate(merged)
@@ -685,26 +860,14 @@ def patch_settings(project_id: str, body: Any = Body(None), es: EditService = De
         p.export_settings = new
 
     svc.mutate(project_id, apply)
+    # what the next project starts with, too: the same links and name go under every set
+    last = {k: body[k] for k in ("description_note", "artist") if isinstance(body.get(k), str)}
+    if last:
+        save_defaults(load_defaults().model_copy(update=last))
     return _view(es, project_id)
 
 
 # ------------------------------------------------------------------ write
-
-
-NAME_BYTES = 90  # the project name and the clip name each, in a file name: with the stamp, " (n)" and
-# " YouTube chapters.txt" a name stays well inside the 255 bytes a file system allows
-
-
-def _safe_name(name: str) -> str:
-    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip() or "BoothSync"
-
-
-def _fit(text: str, limit: int = NAME_BYTES) -> str:
-    """`text` cut to at most `limit` UTF-8 bytes, at a whole character, with "…" when cut."""
-    if len(text.encode()) <= limit:
-        return text
-    out = text.encode()[:limit - len("…".encode())].decode("utf-8", "ignore").rstrip()
-    return f"{out}…"
 
 
 def _create(exports: Path, name: str, stamp: datetime, xml: str, what: str = "full set") -> Path:
@@ -715,7 +878,6 @@ def _create(exports: Path, name: str, stamp: datetime, xml: str, what: str = "fu
     n = 1
     path = exports
     try:
-        exports.mkdir(parents=True, exist_ok=True)
         while True:
             path = exports / (f"{base}.xml" if n == 1 else f"{base} ({n}).xml")
             try:
@@ -739,16 +901,12 @@ def chapters_name(xml_path: Path) -> Path:
     return xml_path.with_name(f"{xml_path.stem} YouTube chapters.txt")
 
 
-def write_chapters(path: Path, text: str) -> None:
-    """Create `path` (never over an existing file) holding `text`."""
-    with open(path, "x", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 @router.post("/premiere")
-def write_premiere(project_id: str, request: Request, es: EditService = Depends(get_edit_service),
+def write_premiere(project_id: str, request: Request, body: Any = Body(None), es: EditService = Depends(get_edit_service),
                    svc: Services = Depends(get_services)) -> dict:
-    """Write the full-set XML to `<project folder>/exports/`; 409 no_edit / edit_stale / no_analysis /
+    """Write the full-set XML as `<its name>.xml` in the folder exports are saved in (export_saving). Body, or
+    none: {exists: "ask" | "replace" | "both"}, what to do when that name is taken ("ask": 409 file_exists before
+    anything is made; "both", the default: " (2)"). 409 folder_missing / no_edit / edit_stale / no_analysis /
     no_synced_camera / master_offline / music_too_short / cannot_write. Answers `{path, warnings, chapters_path}`;
     the YouTube chapters are written beside the XML as a .txt (`chapters_path` is null if that failed).
     With the crowd on, the room camera's sound is rendered to `exports/crowd/` first (about 15 s for a
@@ -758,17 +916,19 @@ def write_premiere(project_id: str, request: Request, es: EditService = Depends(
     one per song with `song_sequences`, then "all cameras" with `multicam_sequence`); `files`: the text
     files beside it {tracklist, srt, vtt, markers} and `posters` (a JPEG per chapter, with `posters`);
     `loudness`: the loudness landing (land_loudness) or null."""
-    svc.store.project_dir(project_id)
-    plan = export_steps(svc.store.load(project_id).export_settings)
+    exists = saving.exists_of(body)
+    pdir, project = svc.store.project_dir(project_id), svc.store.load(project_id)
+    saving.check_name(project, saving.save_folder(project, pdir), f"{saving.stem_of(project)}.xml", exists)
+    plan = export_steps(project.export_settings)
     steps = Steps(project_id, plan, getattr(request.app.state, "exports", None))
     steps(plan[0], 0.0)
-    built = _sequence(es, project_id, render=True, steps=steps)
+    built = _sequence(es, project_id, render=True, steps=steps, to_file=True)
     steps("Writing files", 0.0)
     seq, xml, c, eff, loud = built.seq, built.xml, built.ctx, built.eff, built.loud
     unread, capped, notes, fingerprint = built.unread, built.capped, built.notes, built.fingerprint
     settings = c.project.export_settings
     start, _ = sequence_window(c.project, settings, c.a.music_span)
-    fps = c.project.settings.fps or default_project_fps(c.project)
+    fps = export_fps(c.project)
     seqs = [seq]
     if settings.song_sequences:
         seqs += song_sequences(seq, c.a, start, fps)
@@ -778,9 +938,13 @@ def write_premiere(project_id: str, request: Request, es: EditService = Depends(
                                      colour_lumetri(c.project, edit.shots, c.a.music_span), audio_channels))
     if len(seqs) > 1:
         xml = write_xmeml(seqs)
-    exports = c.project_dir / "exports"
     stamp = now()
-    path = _create(exports, c.project.name, stamp, xml)
+    folder = saving.save_folder(c.project, c.project_dir)
+    path = saving.write_main(c.project, folder, f"{saving.stem_of(c.project)}.xml", xml, exists)
+    over = exists == "replace"
+    saving.remember(project_id, path)
+    if folder != saving.own_exports(c.project_dir):
+        saving.note_stems(c.project_dir, path, seqs)
     last = LastExport(path=str(path), at=stamp, fingerprint=fingerprint)
 
     def store(p: Project) -> None:
@@ -788,6 +952,10 @@ def write_premiere(project_id: str, request: Request, es: EditService = Depends(
 
     svc.mutate(project_id, store)
     warnings = _warnings(c, seq, eff, c.project.export_settings, unread, capped, notes)
+    lost = lights_lost([seq])
+    warnings += not_carried_notes(lost)
+    colour_files, said = colour_beside(c.project, path, colour_lumetri(c.project, es.current(project_id)[0].shots, c.a.music_span), over=over)
+    warnings += said
     found = es.issues(*es.current(project_id))
     if found:
         warnings.append(f"{len(found)} thing{'s' if len(found) != 1 else ''} to look at in the edit: see the list.")
@@ -796,31 +964,85 @@ def write_premiere(project_id: str, request: Request, es: EditService = Depends(
         chapters = chapter_list(c.project, c.a, c.project.export_settings)
         if not chapters.ok:
             warnings += [n for n in chapters.notes if n == FEW_NOTE]
-        target = chapters_name(path)
-        write_chapters(target, chapters.text)
-        chapters_path = target
+        chapters_path = saving.write_side(chapters_name(path), chapters.text.encode(), over)
+        saving.remember(project_id, chapters_path)
     except (OSError, ValueError):
         warnings.append("Couldn't save the YouTube chapters file. Copy them from the panel.")
-    files: dict[str, Any] = {}
+    files: dict[str, Any] = {"colour": colour_files}
     try:
         for suffix, text in text_outputs(seq, c.a, start).items():
-            target = path.with_name(f"{path.stem}{suffix}")
-            write_chapters(target, text)
-            files[_FILE_KEYS[suffix]] = str(target)
+            made_at = saving.write_side(path.with_name(f"{path.stem}{suffix}"), text.encode(), over)
+            saving.remember(project_id, made_at)
+            files[_FILE_KEYS[suffix]] = str(made_at)
     except OSError:
         warnings.append("Couldn't save the tracklist, captions and marker files.")
     files["posters"] = []
     if settings.posters:
         steps("Posters", 0.0)
-        made = chapter_posters(c.project, seq, c.a, start, path.with_name(f"{path.stem} posters"),
+        made = chapter_posters(c.project, seq, c.a, start, saving.side_folder(path.with_name(f"{path.stem} posters"), over),
                                c.project_dir / "exports" / "looks", lambda f: steps("Posters", f))
         files["posters"] = [str(p) for p in made]
+        for p in {m.parent for m in made}:
+            saving.remember(project_id, p)
+    try:
+        saving.settle_posters(c.project_dir, path, [Path(p) for p in files["posters"]], over, settings.posters)
+    except (OSError, ValueError) as exc:
+        log.warning("could not settle the posters of %s: %s", path, exc)
+    files["poster"] = None
+    if settings.poster_t is not None:
+        files["poster"], said = poster_beside(c.project, seq, settings.poster_t, start, path, c.project_dir, over)
+        warnings += said
     return {"path": str(path), "warnings": warnings, "chapters_path": str(chapters_path) if chapters_path else None,
             "sequence": sequence_facts(seq), "markers": marker_counts(seq), "sequences": [s.name for s in seqs],
-            "files": files, "loudness": loud}
+            "files": files, "loudness": loud, "not_carried": lost}
+
+
+def colour_beside(project: Project, path: Path, match: dict[str, Lumetri], every_camera: bool = False,
+                  over: bool = False) -> tuple[list[str], list[str]]:
+    """The colour files an editor needs, saved in a folder beside the export at `path`, and what to say
+    about them: (paths, notes)."""
+    try:
+        first = path.with_name(f"{path.stem} colour")
+        folder = saving.side_folder(first, over)
+        made = save_beside(project, folder, match, every_camera)
+        if folder != first and saving.same_files(folder, first):
+            # the same colour for another editor (Premiere, then Resolve): one folder is enough
+            shutil.rmtree(folder)
+            made = [first / p.name for p in made]
+    except OSError as exc:
+        log.warning("could not save the colour files: %s", exc)
+        return [], ["Couldn't save the colour files for your editor."]
+    return [str(p) for p in made], editor_notes(project)
 
 
 _FILE_KEYS = {" tracklist.txt": "tracklist", " songs.srt": "srt", " songs.vtt": "vtt", " markers.csv": "markers"}
+
+
+POSTER_GONE = "The poster you picked isn't in the video any more. Pick another."
+
+
+def poster_beside(project: Project, seq: ExportSequence, t: float, start: float, path: Path, project_dir: Path,
+                  over: bool = False) -> tuple[str | None, list[str]]:
+    """The picked poster (master `t`) of `seq`, whose frame 0 is master `start`, full size as `<stem> poster.jpg`
+    beside the export at `path`: (its path or None, what to say)."""
+    from boothsync.export.posters import picked_frame
+
+    try:
+        img = picked_frame(seq, round((t - start) * fps_of(project)), project_looks(project), looks_folder(project_dir))
+        if img is None:
+            return None, [POSTER_GONE]
+        made = saving.write_side(path.with_name(f"{path.stem} poster.jpg"), img, over)
+    except OSError as exc:
+        log.warning("could not save the poster: %s", exc)
+        return None, ["Couldn't save the poster."]
+    saving.remember(project.id, made)
+    return str(made), []
+
+
+def looks_folder(project_dir: Path) -> Path:
+    folder = saving.own_exports(project_dir) / "looks"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def chapter_posters(project: Project, seq: ExportSequence, a, start: float, folder: Path, looks_dir: Path,
@@ -878,7 +1100,7 @@ def marker_counts(seq: ExportSequence) -> dict:
 
 # ------------------------------------------------------------------ clips
 
-STALE = "Re-cut it first: something in it changed"
+STALE = "Re-cut it first: the song map or sync changed"
 
 
 def people_of(project: Project, project_dir: Path) -> Callable[[str], PeopleAnalysis | None]:
@@ -889,20 +1111,20 @@ def people_of(project: Project, project_dir: Path) -> Callable[[str], PeopleAnal
     def get(rec_id: str) -> PeopleAnalysis | None:
         if rec_id not in cache:
             rec = recs.get(rec_id)
-            cache[rec_id] = load_people(project_dir, rec_id, Path(rec.proxy_path)) if rec and rec.proxy_path else None
+            cache[rec_id] = cached_people(project_dir, rec_id, Path(rec.proxy_path)) if rec and rec.proxy_path else None
         return cache[rec_id]
 
     return get
 
 
-def clip_fingerprints(es: EditService, pid: str, project: Project) -> dict[str, str]:
+def clip_fingerprints(es: EditService, pid: str, project: Project, ids: list[str] | None = None) -> dict[str, str]:
     """{clip id: export fingerprint} for each clip exported before whose edit is current (the list
-    calls this: the others are "never" or "changed" without building a sequence)."""
+    calls this: the others are "never" or "changed" without building a sequence), or for the clips `ids`."""
     out: dict[str, str] = {}
     people = people_of(project, es.svc.store.project_dir(pid))  # one read per recording for the whole list
     set_shots: list | None = None
     for cl in project.clips:
-        if cl.last_export is None:
+        if cl.last_export is None if ids is None else cl.id not in ids:
             continue
         try:
             edit, c = es.current(pid, cl.id)
@@ -942,8 +1164,9 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     reason; one without an edit gets one copied from the set first. Answers {path, exported, skipped:
     [{id, name, reason}], warnings} and sets each exported clip's `last_export`. 400 invalid_body;
     404 unknown_clip; 409 no_analysis / no_synced_camera / master_offline / nothing_to_export / cannot_write."""
-    svc.store.project_dir(project_id)  # 404 for unknown projects
+    pdir = svc.store.project_dir(project_id)  # 404 for unknown projects
     wanted = _clip_ids(body)
+    saving.save_folder(svc.store.load(project_id), pdir)  # 409 folder_missing before anything is made
     c = es.context(project_id)
     es.require_ready(c)
     _master_path(c.project)
@@ -959,7 +1182,9 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     seqs: list[ExportSequence] = []
     unframed: list[str] = []
     remade: list[str] = []  # clips whose saved edit would not read: made again, the old file kept aside
-    project = c.project
+    settings = c.project.export_settings
+    project = with_room_audio(c.project, c.project_dir, c.project.clip_crowd.camera_id
+                              or room_camera_for(c.project, settings, c.a.music_span))
     people = people_of(project, c.project_dir)  # one read per recording for the whole export
     try:
         set_shots = es.current(project_id)[0].shots
@@ -967,6 +1192,8 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
         set_shots = []
     extras = clip_extras(project, set_shots, c.a.music_span, _master_path(project), c.a)
     clean = pa_clean(project.clip_crowd.remove_pa, project.export_settings.crowd_pa_method)
+    extras = dataclasses.replace(extras, room_file=True)
+    as_recorded = clean is None and find_room(project, extras.crowd_camera_id) is not None
     louds: list[dict] = []
     fingerprints: dict[str, str] = {}
     notes: list[str] = []
@@ -990,10 +1217,13 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
         if reason is not None:
             skipped.append({"id": cid, "name": names[cid], "reason": reason})
             continue
-        project = cc.project
+        project = with_room_audio(cc.project, c.project_dir, extras.crowd_camera_id)
         clip = next(x for x in project.clips if x.id == cid)
         mine = extras
-        if extras.crowd_db is not None and extras.crowd_camera_id:
+        # as the recorder has it, unless an editor's Level doesn't reach what it needs (a 32-bit float file)
+        whole = as_recorded and not _at_most(clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels,
+                                                           extras=extras).audio[1:])
+        if extras.crowd_db is not None and extras.crowd_camera_id and not whole:
             # the clip's own bed, on the master's clock from the clip's first frame
             start, seconds = clip_window(project, clip)
             if any(st.b > start and st.a < start + seconds for st in bed_stretches(project, extras.crowd_camera_id)):
@@ -1015,10 +1245,13 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     if not seqs:
         raise ApiError(409, {"error": "nothing_to_export", "skipped": skipped,
                              "detail": "None of these clips can be exported yet."})
-    exports = c.project_dir / "exports"
+    exports = saving.save_folder(project, c.project_dir)
     stamp = now()
     what = f"· {_safe_name(seqs[0].name)}" if len(seqs) == 1 else "clips"
     path = _create(exports, project.name, stamp, write_xmeml(seqs), what)
+    saving.remember(project_id, path)
+    if exports != saving.own_exports(c.project_dir):
+        saving.note_stems(c.project_dir, path, seqs)
     lasts = {cid: LastExport(path=str(path), at=stamp, fingerprint=fingerprints[cid]) for cid in exported}
 
     def store(p: Project) -> None:
@@ -1029,6 +1262,10 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     if crowd_unread:
         warnings.append(f"{_label(project, extras.crowd_camera_id)}'s sound could not be read, so the crowd was left out.")
     warnings += list(dict.fromkeys(notes))
+    lost = lights_lost(seqs)
+    warnings += not_carried_notes(lost)
+    colour_files, said = colour_beside(project, path, extras.colour)
+    warnings += said
     warnings += [f"No people found for {label} yet: framed fixed." for label in unframed]
     warnings += [f"{name}'s saved cuts couldn't be read, so they were made again." for name in remade]
     posters: list[str] = []
@@ -1037,25 +1274,31 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
                                fps_of(project), path.with_name(f"{path.stem} posters"),
                                c.project_dir / "exports" / "looks")
     return {"path": str(path), "exported": exported, "skipped": skipped, "warnings": warnings,
-            "posters": posters, "loudness": louds}
+            "posters": posters, "loudness": louds, "not_carried": lost, "colour_files": colour_files}
 
 
 def fps_of(project: Project) -> float:
-    return (project.settings.fps or default_project_fps(project)).value
+    return export_fps(project).value
 
 
 def clip_posters(project: Project, seqs: list[ExportSequence], clips, fps: float, folder: Path,
                  looks_dir: Path) -> list[str]:
-    """A JPEG per clip: the best frame just after its drop (its middle when it has none)."""
+    """A JPEG per clip: the frame picked for it, else the best just after its drop (its middle when it has none)."""
     from boothsync.export.posters import write_posters
 
     looks_dir.mkdir(parents=True, exist_ok=True)
-    jobs = []
+    jobs, exact = [], []
     for seq, clip in zip(seqs, clips):
         start, _ = clip_window(project, clip)
+        if clip.poster_t is not None and clip.start <= clip.poster_t < clip.end:
+            exact.append(len(jobs))
+            jobs.append((seq, round((clip.poster_t - start) * fps), folder / f"{_fit(_safe_name(seq.name), 120)}.jpg"))
+            continue
         t = clip.drop_t if clip.drop_t is not None and clip.start <= clip.drop_t < clip.end else (clip.start + clip.end) / 2
         jobs.append((seq, round((t - start) * fps), folder / f"{_fit(_safe_name(seq.name), 120)}.jpg"))
-    made = write_posters(jobs, project_looks(project), looks_dir, project_proxies(project))
+    made = write_posters(jobs, project_looks(project), looks_dir, project_proxies(project), exact=set(exact))
+    if any(p is not None for p in made):
+        saving.remember(project.id, folder)
     return [str(p) for p in made if p is not None]
 
 
@@ -1113,6 +1356,8 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro|crowd|cli
     master = _master_path(project)
     span = c.a.music_span
     m0, m1 = span
+    heard_from = project.clip_crowd.camera_id if which == "clip" else None
+    project = with_room_audio(project, c.project_dir, heard_from or room_camera_for(project, settings, span))
     try:
         if which == "clip":
             clip = next((x for x in project.clips if x.id == clip_id), None)
@@ -1184,10 +1429,10 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro|crowd|cli
 @router.patch("/colour")
 def patch_colour(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit_service),
                  svc: Services = Depends(get_services)) -> dict:
-    """Body: a partial {on, reference_id}. 400 invalid_body (unknown camera too). Answers the export view."""
+    """Body: a partial {on, reference_id, strength}. 400 invalid_body (unknown camera too). Answers the export view."""
     svc.store.project_dir(project_id)
-    if not isinstance(body, dict) or set(body) - {"on", "reference_id"}:
-        raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with any of: on, reference_id."})
+    if not isinstance(body, dict) or set(body) - {"on", "reference_id", "strength"}:
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with any of: on, reference_id, strength."})
 
     def apply(p: Project) -> None:
         try:
@@ -1221,16 +1466,21 @@ def colour_frame(project_id: str, camera_id: str, moment: int = Query(ge=0, lt=1
     frame = decode_frame(Path(rec.proxy_path), to_recording(project.sync[rec.id], t), 480) if rec else None
     if frame is None:
         raise ApiError(404, {"error": "no_picture", "detail": "No picture from this camera at this moment."})
+    frame = as_normal(rec, frame)
     if matched:
         try:
             edit, _ = es.current(project_id)
             shots = edit.shots
         except ApiError:
             shots = []
-        m = next((x for x in colour_matches(project, colour_reference(project, shots), c.a.music_span)
-                  if x.camera_id == camera_id), None)
-        if m is not None and m.lumetri is not None:
-            frame = apply_lumetri(frame, m.lumetri)
+        lum = colour_lumetri(project, shots, c.a.music_span).get(camera_id)
+        if lum is not None:
+            frame = apply_lumetri(frame, lum)
+    return jpeg(frame)
+
+
+def jpeg(frame: np.ndarray) -> Response:
+    """(h, w, 3) picture values as a JPEG answer."""
     img = (np.clip(frame, 0, 1) * 255).astype(np.uint8)
     h, w, _ = img.shape
     out = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "-",
@@ -1242,13 +1492,15 @@ def colour_frame(project_id: str, camera_id: str, moment: int = Query(ge=0, lt=1
 
 
 def _exported(svc: Services, project_id: str, body: Any) -> Path:
-    """The `{path}` of a body, resolved: 400 unless it is inside the project's `exports/` folder, 404 if it is gone."""
+    """The `{path}` of a body, resolved: 400 unless it is inside the project's `exports/` folder or was saved for
+    it somewhere else, 404 if it is gone."""
     exports = (svc.store.project_dir(project_id) / "exports").resolve()
     raw = body.get("path") if isinstance(body, dict) else None
     if not isinstance(raw, str) or not raw:
         raise ApiError(400, {"error": "invalid_body", "detail": "Send {path} of an exported file."})
     path = Path(raw).resolve()
-    if not path.is_relative_to(exports) or path == exports:
+    if (not path.is_relative_to(exports) or path == exports) and not any(
+            path == p or path.is_relative_to(p) for p in saving.written(svc.store.load(project_id), project_id)):
         raise ApiError(400, {"error": "outside_exports", "detail": "That file is not in this project's exports folder."})
     if not path.exists():
         raise ApiError(404, {"error": "not_found", "detail": "That file is gone."})

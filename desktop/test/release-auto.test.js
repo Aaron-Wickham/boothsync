@@ -214,3 +214,27 @@ test("a release from before its website files were kept: they come from its comm
   assert.match(r.out, /<html>491\n\{"version":"0\.1\.491"\}/);
   assert.match(r.err, /gh release download v0\.1\.491 --repo Aaron-Wickham\/boothsync-releases --pattern latest\.json/);
 });
+
+test("versions: 0.1.<commits> up to the 1.0 base, then 1.0.<merges since>, the first merge being 1.0.0", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-ver-"));
+  const git = (...a) => {
+    const r = spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "one");
+  git("commit", "-q", "--allow-empty", "-m", "two");
+  const base = git("rev-parse", "HEAD");
+  git("checkout", "-q", "-b", "work");
+  for (const m of ["a", "b", "c"]) git("commit", "-q", "--allow-empty", "-m", m);
+  git("checkout", "-q", "main");
+  git("merge", "-q", "--no-ff", "work", "-m", "merge work");
+  const first = git("rev-parse", "HEAD");
+  git("commit", "-q", "--allow-empty", "-m", "direct");
+  const of = (c) => sh(`BUILD="${repo}"; V1_BASE="${base}"; version_of ${c}`).out;
+  assert.equal(of(`${base}~1`), "0.1.1");
+  assert.equal(of(base), "0.1.2", "the base itself keeps its old number");
+  assert.equal(of(first), "1.0.0", "a merge of many commits is one step");
+  assert.equal(of("HEAD"), "1.0.1");
+});

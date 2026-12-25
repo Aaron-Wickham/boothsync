@@ -1,13 +1,24 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Badge, Disclosure, EmptyState, InfoTip, KeyHint, Ladder, Notice, Panel, Progress, Skeleton, StepTrail, Tabs } from "./index";
+import { Badge, Disclosure, EmptyState, InfoTip, KeyHint, Ladder, Notice, Panel, Progress, Skeleton, StepTrail } from "./index";
 
 afterEach(() => localStorage.clear());
 
 describe("feedback", () => {
+  it("a Notice bar gives its height to the screens under it, and takes it back when it goes", () => {
+    const h = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(56);
+    const read = () => document.documentElement.style.getPropertyValue("--notice-h");
+    const { rerender, unmount } = render(<Notice tone="error">Couldn't save.</Notice>);
+    expect(read()).toBe(""); // one inside a screen takes no room from it
+    rerender(<Notice key="bar" bar tone="error">The engine stopped.</Notice>);
+    expect(read()).toBe("56px");
+    unmount();
+    expect(read()).toBe("");
+    h.mockRestore();
+  });
+
   it("Notice action calls back; error keeps .notice.error", async () => {
     const fn = vi.fn();
     render(
@@ -64,47 +75,6 @@ describe("layout", () => {
     await userEvent.click(b);
     expect(b).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Inside")).toBeInTheDocument();
-  });
-  it("Tabs: ArrowRight moves, persists to storageKey", async () => {
-    function T() {
-      const [v, setV] = useState("edit");
-      return (
-        <Tabs label="Edit panel" value={v} onChange={setV} storageKey="boothsync:edit-tab:p1" tabs={[{ id: "edit", label: "Edit" }, { id: "clips", label: "Clips", count: 2, ariaLabel: "Clips, 2" }]} />
-      );
-    }
-    render(<T />);
-    screen.getByRole("tab", { name: "Edit" }).focus();
-    await userEvent.keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: "Clips, 2" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "Clips, 2" })).toHaveFocus();
-    expect(localStorage.getItem("boothsync:edit-tab:p1")).toBe("clips");
-  });
-});
-
-describe("Tabs details", () => {
-  function T3({ k }: { k?: string }) {
-    const [v, setV] = useState("a");
-    return <Tabs label="T" idPrefix="x" value={v} onChange={setV} storageKey={k} tabs={[{ id: "a", label: "A" }, { id: "b", label: "B", count: 3 }, { id: "c", label: "C" }]} />;
-  }
-  it("id and aria-controls formats match EditControls", () => {
-    render(<T3 />);
-    const a = screen.getByRole("tab", { name: "A" });
-    expect(a.id).toBe("x-tab-a");
-    expect(a).toHaveAttribute("aria-controls", "x-panel-a");
-    expect(screen.getByRole("tab", { name: /B/ })).toHaveTextContent("3");
-  });
-  it("ArrowLeft wraps, ArrowRight wraps, Home/End are left alone, click persists", async () => {
-    render(<T3 k="k1" />);
-    screen.getByRole("tab", { name: "A" }).focus();
-    await userEvent.keyboard("{ArrowLeft}");
-    expect(screen.getByRole("tab", { name: "C" })).toHaveAttribute("aria-selected", "true");
-    await userEvent.keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: "A" })).toHaveAttribute("aria-selected", "true");
-    await userEvent.keyboard("{End}");
-    await userEvent.keyboard("{Home}");
-    expect(screen.getByRole("tab", { name: "A" })).toHaveAttribute("aria-selected", "true");
-    await userEvent.click(screen.getByRole("tab", { name: /B/ }));
-    expect(localStorage.getItem("k1")).toBe("b");
   });
 });
 

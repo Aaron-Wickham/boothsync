@@ -2,68 +2,63 @@
 
 The picture is scaled by `fit` (it covers 1080 x 1920) times the clip's zoom; the window is the
 middle 1080 sequence px of the frame. `x` is the window's centre across the picture (0 = left
-edge, 1 = right edge). Pure functions: the export (Task 8) and the UI's TypeScript twin use the
-same constants and steps, so the preview and the render agree.
+edge, 1 = right edge). Pure functions: the export and the UI's TypeScript twin (ui/src/lib/framing.ts)
+use the same constants and steps, so the preview and the render agree.
 
-Follow the DJ (`follow_path`), in steps of one sample (1 / rate s) from t0 to t1:
-- The DJ's spot is `footage.dj_spot` over the whole recording: where the largest person stands
-  all set long, and how tall they are. Only boxes at least PRESENT_CONF sure (the same bar the
-  cut uses for "someone is there") and at least DJ_SIZE of the DJ's height count at all: someone
-  further back (a friend leaning in at the side, the crowd behind) is never followed.
-- The DJ is, of those boxes, the one nearest the spot (not the one nearest the slider or the window).
-- At t0 the window starts on the DJ; with no such box at t0 it starts at the slider (`start_x`)
-  and takes the DJ as soon as they are seen.
-- Each step the tracked person is the box nearest the last one (|dx| + |dw|) within MATCH.
-  With none within MATCH the window follows them for up to LOST_S; after that it starts no new
-  move, finishes the one under way at where they were last seen and holds there, and takes the DJ
-  again (the box nearest their spot, as above) as soon as they are seen.
-- The window follows the person's head: their face (or, without one, the head point of their
-  body pose) where the people check found it, else their box's centre.
-- The window starts moving only when the person's head leaves the middle DEAD_ZONE of the
-  window (measured in the window's own width at that time's zoom), then heads for them on an
-  eased path until it is centred on them (or as close as the clamp allows), and stops: from rest
-  it speeds up by ACCEL picture widths per second each second, never past MAX_SPEED, and slows
-  as it closes in (never faster than the distance left over EASE_S), settling once it is within
-  SETTLE of the target. Turning back starts again from rest.
-- Every x is clamped with `clamp_x`.
-The path keeps the first and last step, every step where the window's speed changes (each start
-and stop, a reversal, a shorter last step, a clamp moving it as the zoom changes) and one point
-every POINT_S while moving. Straight lines between the points therefore pass through every
-simulated step, so the app and the export, which both interpolate linearly, draw the same path.
+Follow the DJ (`follow_path`) films one cut the way a camera operator who has seen it before would.
+Who the DJ is comes from `edit.dj_track`: their head at every sample of the recording, None while they
+aren't seen. From t0 to t1, in steps of about STEP_S:
+- Where the head is known, the window's centre has to stay close to it: within half of ZONE of the
+  window's width. Where it isn't, the window may be anywhere.
+- If one place works for the whole cut (the head stays within the middle SAFE of the window), the window
+  stays there, as near the middle of where the head goes as it can.
+- Otherwise it takes the shortest way that keeps to those bounds (a string pulled tight between them):
+  still while it can be, then straight and no faster than it has to be, starting before the DJ gets
+  there because the whole cut is known. The zone is the narrowest of ZONES that keeps the window under
+  MAX_SPEED.
+- While they cross the picture, not just sway in place, the zone gets smaller the further they go (TRAVEL), so the
+  window sets off sooner and keeps up instead of trailing them with half a head cut off.
+- When the DJ leaves by the side of the picture, the window waits at that side instead of drifting over the
+  people who are left, and sets off in time to be there, at half of MAX_SPEED, when they are seen again.
+- Where it holds still for HOLD_S or more it sits centred on the DJ, not at the edge of the zone.
+- The corners are rounded over EASE_S, so it speeds up and slows down instead of jerking.
+- Last, whatever the easing did, the head stays within the middle SAFE of the window, and the window
+  inside the picture (`clamp_x`). Keeping the head in comes before the speed limit.
+- With nobody seen in the whole cut it holds at the nearest place they were seen within NEAR_S of it,
+  else at the slider (`start_x`).
+The path keeps the points where the window's speed changes. Straight lines between them pass within
+TOLERANCE of every step, so the app and the export, which both interpolate linearly, draw the same path.
 """
 from __future__ import annotations
 
 import math
+import statistics
 from collections.abc import Callable, Sequence
-from types import SimpleNamespace
-from typing import Protocol
 
-from boothsync.edit.footage import DJ_SIZE, PRESENT_CONF, dj_spot
+from boothsync.edit.dj_track import Seen
+from boothsync.edit.people import PeopleAnalysis
+from boothsync.project.models import Framing, Project, framing_for
 
 WINDOW_W, WINDOW_H = 1080, 1920
-MATCH = 0.15  # |dx| + |dw| (picture fractions) for a box to still be the same person
-LOST_S = 1.0  # seconds the person may be missing before the window holds
-DEAD_ZONE = 0.4  # middle fraction of the window the person may move in without the window following
-MAX_SPEED = 0.15  # picture widths per second
-ACCEL = 0.3  # picture widths per second, per second: from rest to MAX_SPEED in half a second
-EASE_S = 0.5  # closing in, the window moves no faster than the distance left over this many seconds
-SETTLE = 0.002  # picture widths: this close, the window is on the target
-POINT_S = 0.5  # one path point this often while moving
+ZONES = (0.3, 0.4, 0.5)  # middle fraction of the window the head may move in without the window following
+SAFE = 0.6  # the head never leaves this middle fraction of the window
+TRAVEL = (0.05, 0.15)  # picture widths the head goes in TRAVEL_S: past the first the zone gets smaller, down to ...
+TRAVEL_ZONE = 0.3  # ... this share of it at the second: someone crossing the picture is kept near the middle
+TRAVEL_S = 1.0  # measured over this long around each step
+MAX_SPEED = 0.35  # picture widths per second
+EASE_S = 0.7  # a change of speed is spread over about this long
+HOLD_S = 1.5  # a hold at least this long is centred on the DJ
+NEAR_S = 3.0  # nobody seen in the cut: where they were this long before or after it still counts
+STEP_S = 0.1  # the path is worked out in steps of about this
+TOLERANCE = 0.0004  # picture widths a dropped point may be off the straight line (2 px of a 5.3K picture)
+
+FOLLOW_SEEN = 0.5  # the DJ seen in this share of a camera's footage: its clips follow them ...
+FIXED_SEEN = 0.1  # ... in at least this share: a window held where they usually are; less: the middle
+NOT_THE_DJ = frozenset({"crowd", "decks"})  # cameras whose people are not the DJ to follow
 
 _EPS = 1e-9
 
-
-class BoxLike(Protocol):
-    x: float
-    w: float
-    h: float
-    conf: float
-
-
-def head_x(b: BoxLike) -> float:
-    """Where across the picture the person's head is: the face's (or body pose's head) centre, else the box's."""
-    fx = getattr(b, "fx", None)
-    return fx if fx is not None else b.x
+Track = Sequence[Seen | None]
 
 
 def fit(src_w: float, src_h: float) -> float:
@@ -89,105 +84,254 @@ def offset_px(x: float, src_w: float, src_h: float, zoom: float) -> float:
     return (0.5 - clamp_x(x, src_w, src_h, zoom)) * src_w * fit(src_w, src_h) * zoom
 
 
-def _people(boxes: Sequence[BoxLike], spot: tuple[float, float] | None) -> list[BoxLike]:
-    """The boxes that can be the DJ's at all: sure ones, at least DJ_SIZE of the DJ's height."""
-    if spot is None:
-        return []
-    return [b for b in boxes if b.conf >= PRESENT_CONF and b.h >= DJ_SIZE * spot[1]]
+def default_framing(tracks: Sequence[Track], role: str) -> Framing:
+    """The framing a camera's vertical clips start with, from the DJ's track in each of its recordings:
+    Follow the DJ where they are seen most of the time, with `x` where their head usually is (the window's
+    place while they are out of sight); held there when they are seen less; the middle for a camera that
+    isn't on the DJ, or without anyone."""
+    total = sum(len(t) for t in tracks)
+    if role in NOT_THE_DJ or not total:
+        return Framing()
+    heads = [s.hx for t in tracks for s in t if s is not None]
+    seen = len(heads) / total
+    if seen < FIXED_SEEN:
+        return Framing()
+    x = round(min(max(statistics.median(heads), 0.0), 1.0), 3)
+    return Framing(mode="follow" if seen >= FOLLOW_SEEN else "fixed", x=x)
 
 
-def _dj(boxes: Sequence[BoxLike], spot: tuple[float, float] | None) -> BoxLike | None:
-    """The DJ among `boxes` (`_people`): the one nearest their spot."""
-    if spot is None:
-        return None
-    return min(boxes, key=lambda b: abs(b.x - spot[0]), default=None)
+def dj_of(project: Project, rec_id: str, people: PeopleAnalysis) -> list[Seen | None]:
+    """The DJ at every sample of the recording: who they are is told by its camera's role and the user's picks."""
+    cam = next((c for c in project.cameras if any(r.id == rec_id for r in c.recordings)), None)
+    if cam is None:
+        return people.track()
+    pins = [(p.t, p.x, p.y) for p in framing_for(project, cam.id).dj if p.rec_id == rec_id]
+    return people.track(cam.role, pins)
 
 
-def follow_path(samples: Sequence[Sequence[BoxLike]], rate: float, t0: float, t1: float, start_x: float,
+def head_at(track: Track, rate: float, t: float) -> float | None:
+    """Where across the picture the DJ's head is at recording time `t`: straight between the samples around
+    it; the one sample when only one of them has it; None when neither does."""
+    p = t * rate
+    i = math.floor(p + _EPS)
+    a = track[i] if 0 <= i < len(track) else None
+    b = track[i + 1] if 0 <= i + 1 < len(track) else None
+    if a is None:
+        return None if b is None or p - i < 0.5 else b[0]
+    if b is None:
+        return a[0] if p - i < 0.5 + _EPS else None
+    return a[0] + (b[0] - a[0]) * max(0.0, p - i)
+
+
+def follow_x(track: Track, rate: float, t: float, start_x: float) -> float:
+    """Where a window following the DJ looks at recording time `t` (the clip's thumbnail): their head, or
+    `start_x` when they aren't there. Not clamped."""
+    x = head_at(track, rate, t)
+    return start_x if x is None else x
+
+
+def follow_path(track: Track, rate: float, t0: float, t1: float, start_x: float,
                 src_w: float, src_h: float, zooms: Callable[[float], float]) -> list[tuple[float, float]]:
-    """(time, x) points of the window following the DJ from t0 to t1, starting at `start_x` when the DJ
-    isn't there. `samples[i]` are the boxes seen at time i / rate over the whole recording (the DJ's
-    spot is read from all of them); `zooms(t)` is the clip's zoom at t."""
-    return _compress(*_simulate(samples, rate, t0, t1, start_x, src_w, src_h, zooms))
+    """(time, x) points of the window following the DJ from t0 to t1. `track[i]` is the DJ at time i / rate
+    over the whole recording (dj_track); `zooms(t)` is the clip's zoom at t."""
+    return _compress(*_plan(track, rate, t0, t1, start_x, src_w, src_h, zooms))
 
 
-def _simulate(samples: Sequence[Sequence[BoxLike]], rate: float, t0: float, t1: float, start_x: float,
-              src_w: float, src_h: float, zooms: Callable[[float], float]) -> tuple[list[float], list[float]]:
-    """The window's x at every step (t0, t0 + 1 / rate, ..., t1)."""
-    dt = 1.0 / rate
-    spot = dj_spot(SimpleNamespace(samples=samples))
+def _plan(track: Track, rate: float, t0: float, t1: float, start_x: float,
+          src_w: float, src_h: float, zooms: Callable[[float], float]) -> tuple[list[float], list[float]]:
+    """The window's x at every step from t0 to t1."""
+    n = max(1, math.ceil((t1 - t0) / STEP_S - _EPS))
+    dt = (t1 - t0) / n
+    times = [t0 + k * dt for k in range(n)] + [t1]
+    halves = [min(0.5, _half_window(src_w, src_h, zooms(t))) for t in times]
+    heads = [head_at(track, rate, t) for t in times]
 
-    def boxes_at(t: float) -> Sequence[BoxLike]:
-        i = math.floor(t * rate + 0.5)
-        return _people(samples[i], spot) if 0 <= i < len(samples) else ()
+    def keep(x: float, k: int) -> float:  # inside the picture
+        return min(max(x, halves[k]), 1.0 - halves[k])
 
-    def clamp(x: float, t: float) -> float:
-        return clamp_x(x, src_w, src_h, zooms(t))
+    def bounds(zone: float, rooms: list[float]) -> tuple[list[float], list[float]]:
+        lo, hi = [], []
+        for k, h in enumerate(heads):
+            room = zone * halves[k] * rooms[k]
+            lo.append(keep(h - room, k) if h is not None else halves[k])
+            hi.append(keep(h + room, k) if h is not None else 1.0 - halves[k])
+        return lo, hi
 
-    first = _dj(boxes_at(t0), spot)
-    tracked: tuple[float, float, float] | None = (first.x, first.w, head_x(first)) if first else None  # (x, w, head) last seen
-    seen_at = t0
-    x = clamp(head_x(first) if first else start_x, t0)
-    moving = False
-    speed, heading = 0.0, 0.0
-    times, xs = [t0], [x]
-    n = max(1, math.ceil((t1 - t0) * rate - _EPS))
-    for k in range(1, n + 1):
-        t = t1 if k == n else t0 + k * dt
-        step = t - times[-1]
-        boxes = boxes_at(t)
-        hit = None
-        if tracked is not None and boxes:
-            b = min(boxes, key=lambda b: abs(b.x - tracked[0]) + abs(b.w - tracked[1]))
-            if abs(b.x - tracked[0]) + abs(b.w - tracked[1]) <= MATCH:
-                hit = b
-        if hit is None and (tracked is None or t - seen_at > LOST_S + _EPS):
-            hit = _dj(boxes, spot)  # (re)acquire: the DJ, the box nearest their spot (not whoever is nearest the window)
-            if tracked is not None and hit is not None:
-                moving = False  # found again after a long loss: a new move starts from rest
-        if hit is not None:
-            tracked, seen_at = (hit.x, hit.w, head_x(hit)), t
-        zoom = zooms(t)
-        following = tracked is not None and (hit is not None or t - seen_at <= LOST_S + _EPS)
-        if tracked is not None and (following or moving):  # lost: the move under way ends where they were last seen
-            target = clamp_x(tracked[2], src_w, src_h, zoom)
-            window = 2 * _half_window(src_w, src_h, zoom)
-            if following and abs(tracked[2] - x) / window > DEAD_ZONE / 2:
-                moving = True
-            if moving:
-                d = target - x
-                if math.copysign(1.0, d) != heading:
-                    speed, heading = 0.0, math.copysign(1.0, d)  # a turn starts from rest
-                speed = min(speed + ACCEL * step, MAX_SPEED, abs(d) / EASE_S)
-                if abs(d) - speed * step <= SETTLE:
-                    x = target
-                else:
-                    x = x + math.copysign(speed * step, d)
-                if x == target:
-                    moving, speed, heading = False, 0.0, 0.0
+    seen = [h for h in heads if h is not None]
+    if not seen:
+        x = _near(track, rate, t0, t1)
+        return times, [keep(start_x if x is None else x, k) for k in range(n + 1)]
+    safe_lo, safe_hi = bounds(SAFE, [1.0] * (n + 1))
+    if max(safe_lo) <= min(safe_hi):  # one place does for the whole cut
+        x = min(max((min(seen) + max(seen)) / 2, max(safe_lo)), min(safe_hi))
+        return times, [x] * (n + 1)
+    rooms = _rooms(heads, dt)
+    waits = _waits(heads, halves, dt)
+    xs: list[float] = []
+    for zone in ZONES:
+        lo, hi = bounds(zone, rooms)
+        for k, x in waits.items():
+            lo[k], hi[k] = keep(x - zone * halves[k], k), keep(x + zone * halves[k], k)
+        xs = _centred(_taut(lo, hi), lo, hi, heads, dt)
+        if _speed(xs, dt) <= MAX_SPEED:
+            break
+    xs = _eased(xs, max(1, math.floor(EASE_S / dt / 2 + 0.5)))
+    return times, [min(max(x, safe_lo[k]), safe_hi[k]) for k, x in enumerate(xs)]
+
+
+def _rooms(heads: list[float | None], dt: float) -> list[float]:
+    """The share of the zone the head may use at every step: all of it, less the further it goes in the TRAVEL_S
+    around the step. Someone who sways or nods stays under TRAVEL; someone crossing the picture doesn't."""
+    r = max(1, math.floor(TRAVEL_S / dt / 2 + 0.5))
+    n = len(heads) - 1
+    out = []
+    for k in range(n + 1):
+        a, b = heads[max(0, k - r)], heads[min(n, k + r)]
+        far = 0.0 if a is None or b is None else abs(b - a)
+        out.append(1.0 - (1.0 - TRAVEL_ZONE) * min(max((far - TRAVEL[0]) / (TRAVEL[1] - TRAVEL[0]), 0.0), 1.0))
+    return out
+
+
+def _waits(heads: list[float | None], halves: list[float], dt: float) -> dict[int, float]:
+    """{step: x} of where the DJ is taken to be while nobody sees them, until the window has to set off for where
+    they are seen again: where they were (they ducked, or something hides them), or past the side they left the
+    picture by (their head was nearer to it than the window's middle can get)."""
+    out: dict[int, float] = {}
+    last = -1
+    for k, h in enumerate(heads):
+        if h is None:
+            continue
+        was = heads[last] if last >= 0 else None
+        if was is not None and k - last > 1:
+            place = 0.0 if was < halves[last] else 1.0 if was > 1.0 - halves[last] else was
+            there = min(max(h, halves[k]), 1.0 - halves[k])
+            for j in range(last + 1, k):
+                x = min(max(place, halves[j]), 1.0 - halves[j])
+                if (k - j) * dt < abs(there - x) / (MAX_SPEED / 2) + EASE_S:
+                    break
+                out[j] = place
+        last = k
+    return out
+
+
+def _near(track: Track, rate: float, t0: float, t1: float) -> float | None:
+    """The head seen nearest the cut, within NEAR_S before or after it."""
+    a, b = math.floor(t0 * rate), math.ceil(t1 * rate)
+    for d in range(1, math.floor(NEAR_S * rate) + 1):
+        for i in (a - d, b + d):
+            if 0 <= i < len(track):
+                s = track[i]
+                if s is not None:
+                    return s[0]
+    return None
+
+
+def _speed(xs: list[float], dt: float) -> float:
+    return max((abs(b - a) for a, b in zip(xs, xs[1:])), default=0.0) / dt if dt > 0 else 0.0
+
+
+def _start(lo: list[float], hi: list[float]) -> float:
+    """Where a string free to start anywhere starts: it holds still as long as it can, at the side it leaves by."""
+    a, b = lo[0], hi[0]
+    for low, high in zip(lo, hi):
+        if low > b:
+            return b
+        if high < a:
+            return a
+        a, b = max(a, low), min(b, high)
+    return (a + b) / 2
+
+
+def _taut(lo: list[float], hi: list[float]) -> list[float]:
+    """The shortest way from the first step to the last with lo[k] <= x[k] <= hi[k]: straight lines that
+    only bend where they touch a bound."""
+    n = len(lo) - 1
+    end = _start(lo[::-1], hi[::-1])
+    out = [_start(lo, hi)]
+    i, x = 0, out[0]
+    while i < n:
+        low, high = -math.inf, math.inf  # the slopes that still clear every bound so far
+        at_low = at_high = i
+        j = i + 1
+        bend = n
+        slope = 0.0
+        while j <= n:
+            a = ((end if j == n else lo[j]) - x) / (j - i)
+            b = ((end if j == n else hi[j]) - x) / (j - i)
+            if a > high:
+                bend, slope = at_high, high
+                break
+            if b < low:
+                bend, slope = at_low, low
+                break
+            if a >= low:
+                low, at_low = a, j
+            if b <= high:
+                high, at_high = b, j
+            j += 1
         else:
-            moving, speed, heading = False, 0.0, 0.0
-        if not moving:
-            speed, heading = 0.0, 0.0
-        x = clamp_x(x, src_w, src_h, zoom)
-        times.append(t)
-        xs.append(x)
-    return times, xs
+            slope = (end - x) / (n - i)
+        for k in range(i + 1, bend + 1):
+            out.append(x + slope * (k - i))
+        i, x = bend, out[bend]
+    return out
+
+
+def _centred(xs: list[float], lo: list[float], hi: list[float], heads: list[float | None], dt: float) -> list[float]:
+    """The same way with every hold of HOLD_S or more moved to the middle of where the DJ is during it, and
+    the moves in between pulled tight again."""
+    lo, hi = list(lo), list(hi)
+    n = len(xs) - 1
+    ease = math.ceil(EASE_S / dt)
+    moved = False
+    a = 0
+    while a < n:
+        b = a
+        while b < n and abs(xs[b + 1] - xs[b]) <= 1e-7:
+            b += 1
+        if (b - a) * dt >= HOLD_S:
+            i = a if a == 0 else a + ease  # leave room for the move into it, and out of it
+            j = b if b == n else b - ease
+            inside = [h for h in heads[i:j + 1] if h is not None]
+            low, high = max(lo[i:j + 1], default=1.0), min(hi[i:j + 1], default=0.0)
+            if inside and i <= j and low <= high:
+                x = min(max((min(inside) + max(inside)) / 2, low), high)
+                lo[i:j + 1] = hi[i:j + 1] = [x] * (j + 1 - i)
+                moved = True
+        a = max(b, a + 1)
+    return _taut(lo, hi) if moved else xs
+
+
+def _eased(xs: list[float], r: int) -> list[float]:
+    """Two passes of a running mean over 2r + 1 steps, the ends carried on straight: corners become curves."""
+    n = len(xs) - 1
+
+    def at(v: list[float], k: int) -> float:
+        if k < 0:
+            return 2 * v[0] - v[min(n, -k)]
+        if k > n:
+            return 2 * v[n] - v[max(0, 2 * n - k)]
+        return v[k]
+
+    for _ in range(2):
+        xs = [sum(at(xs, k + d) for d in range(-r, r + 1)) / (2 * r + 1) for k in range(n + 1)]
+    return xs
 
 
 def _compress(times: list[float], xs: list[float]) -> list[tuple[float, float]]:
-    """First and last, every step where the speed changes, and a point every POINT_S while moving."""
+    """The first and last step, and as few between as keep every step within TOLERANCE of the straight line."""
     out = [(times[0], xs[0])]
-    last = len(times) - 1
-
-    def speed(k: int) -> float:  # over the step ending at k
-        return (xs[k] - xs[k - 1]) / (times[k] - times[k - 1])
-
-    for k in range(1, last):
-        into, out_of = speed(k), speed(k + 1)
-        moving = into != 0
-        if abs(into - out_of) > _EPS or (moving and times[k] - out[-1][0] >= POINT_S - _EPS):
-            out.append((times[k], xs[k]))
-    if last > 0:
-        out.append((times[last], xs[last]))
+    a, last = 0, len(times) - 1
+    while a < last:
+        b = a + 1
+        low, high = -math.inf, math.inf  # the slopes from a that pass near enough to every step so far
+        while b < last:
+            low = max(low, (xs[b] - TOLERANCE - xs[a]) / (times[b] - times[a]))
+            high = min(high, (xs[b] + TOLERANCE - xs[a]) / (times[b] - times[a]))
+            slope = (xs[b + 1] - xs[a]) / (times[b + 1] - times[a])
+            if slope < low or slope > high:
+                break
+            b += 1
+        out.append((times[b], xs[b]))
+        a = b
     return out

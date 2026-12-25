@@ -1,6 +1,6 @@
 /**
- * The clips export, shared by the list (Export all clips) and one clip open (Export this clip, Export all clips):
- * running it, and what it saved as on the Export step ("✓ Saved {file}", In Premiere: File › Import, Show in Finder),
+ * The clips export, shared by the Clips page (Export all to Premiere) and one clip open (Export to Premiere):
+ * running it, and what it saved as on the Export step ("Saved {file}", Show in Finder),
  * the clips it left out, the engine's warnings, or a failure with Details.
  */
 import { useEffect, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import type { ClipsHook } from "../../lib/useClips";
 import { savedFiles } from "../../lib/exportExtras";
 import type { Renders } from "../../lib/useRenders";
 import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { ProgressBar } from "../JobProgress";
 import { ErrorLine, useRevealExport } from "../ExportPanel";
@@ -65,13 +66,13 @@ export function ClipsExportOutcome({ projectId, exp, named = [], crowdOn = false
     <>
       {result && <SavedLine name={fileName(result.path)} onReveal={() => reveal(result.path)} />}
       {skipped.map((s) => (
-        <p key={s.id} className="muted">
+        <p key={s.id} className="t-caption">
           {skippedLine(s)}
         </p>
       ))}
       {result && <SavedFiles files={savedFiles(undefined, result.posters)} onReveal={reveal} />}
       {result && crowdOn && (
-        <p className="muted crowd-keep" title="The crowd sound is a file in exports/crowd: Premiere finds it beside the XML.">
+        <p className="t-caption" title="The crowd sound is a file in exports/crowd: Premiere looks for it beside the export.">
           Keep the crowd folder with this file.
         </p>
       )}
@@ -82,8 +83,8 @@ export function ClipsExportOutcome({ projectId, exp, named = [], crowdOn = false
 }
 
 /**
- * Render all: one MP4 job per clip that can go. While they run, one bar for them all ("Rendering 2 of 5") with
- * Cancel all; then "✓ 5 MP4s rendered" with Show in Finder, and a line for any that failed or stopped.
+ * Render all: one MP4 job per clip that can go. While they run, one bar for them all ("Saving 2 of 5") with
+ * Cancel all; then "5 MP4s saved" with Show in Finder, and a line for any that failed or stopped.
  */
 export function RenderAllStatus({ keys, renders, onReveal }: { keys: string[]; renders: Renders; onReveal: (path: string) => void }) {
   if (!keys.length) return null;
@@ -95,11 +96,11 @@ export function RenderAllStatus({ keys, renders, onReveal }: { keys: string[]; r
   if (running.length) {
     const pct = Math.round((states.reduce((sum, s) => sum + (s.job?.status === "done" ? 1 : Math.min(1, Math.max(0, s.job?.progress ?? 0))), 0) / states.length) * 100);
     return (
-      <div className="render-status stack-tight" role="group" aria-label="Render">
+      <div className="render-status group" role="group" aria-label="MP4s">
         <div className="row">
           <div className="progress">
-            <ProgressBar pct={pct} label="Rendering MP4s" />
-            <div className="progress-msg">{`Rendering ${Math.min(keys.length, done.length + 1)} of ${keys.length}`}</div>
+            <ProgressBar pct={pct} label="Saving MP4s" />
+            <div className="progress-msg">{`Saving ${Math.min(keys.length, done.length + 1)} of ${keys.length}`}</div>
           </div>
           <Button size="sm" variant="ghost" onClick={() => keys.forEach((k) => renders.cancel(k))}>
             Cancel all
@@ -110,21 +111,20 @@ export function RenderAllStatus({ keys, renders, onReveal }: { keys: string[]; r
   }
   const first = done.find((s) => s.result)?.result ?? null;
   return (
-    <div className="render-status stack-tight" role="group" aria-label="Render">
+    <div className="render-status group" role="group" aria-label="MP4s">
       {done.length > 0 && (
-        <div className="row">
-          <p className="render-file grow" role="status">
-            <span className="ok-text">{`✓ ${done.length === 1 ? "1 MP4" : `${done.length} MP4s`} rendered`}</span>
+        <>
+          <p className="done-line render-file" role="status">
+            <span className="ok-text">
+              <Icon name="check" />
+            </span>
+            {`${done.length === 1 ? "1 MP4" : `${done.length} MP4s`} saved`}
           </p>
-          {first && (
-            <Button size="sm" onClick={() => onReveal(first.path)}>
-              Show in Finder
-            </Button>
-          )}
-        </div>
+          {first && <Button onClick={() => onReveal(first.path)}>Show in Finder</Button>}
+        </>
       )}
-      {failed.length > 0 && <p className="danger-text render-file">{`${failed.length} couldn't render. Try again.`}</p>}
-      {stopped.length > 0 && <p className="muted render-file">{`${stopped.length} stopped.`}</p>}
+      {failed.length > 0 && <p className="danger-text render-file">{`${failed.length} couldn't be saved. Try again.`}</p>}
+      {stopped.length > 0 && <p className="t-caption render-file">{`${stopped.length} stopped.`}</p>}
     </div>
   );
 }

@@ -4,9 +4,9 @@
  */
 import type { DropShape, EffectiveSong, HistoryAlignment } from "../api/types";
 
-/** How a drop was found, in words for its card: "Return", "Kick roll", "Break". */
+/** How a drop was found, in words for its card: "Bass returns", "Kick roll", "Break". */
 export const shapeWord = (s: DropShape | null | undefined): string | null =>
-  s === "roll" ? "Kick roll" : s === "break" ? "Break" : s === "return" ? "Return" : null;
+  s === "roll" ? "Kick roll" : s === "break" ? "Break" : s === "return" ? "Bass returns" : null;
 
 /** The longer wording, for a title and screen readers. */
 export const shapeWhy = (s: DropShape | null | undefined): string | null =>

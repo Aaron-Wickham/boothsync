@@ -48,6 +48,8 @@ DAY = 86400.0
 class HistoryError(ValueError):
     """What is wrong with the file, said for the user."""
 
+    job_error_code = "said"  # boothsync.jobs.failure
+
 
 class Entry(BaseModel):
     artist: str | None = None

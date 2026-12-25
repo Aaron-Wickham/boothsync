@@ -1,7 +1,11 @@
+import { useState } from "react";
 import { act, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUTTON_FALLBACKS, KEY_ACTIONS, SCREEN_ACTIONS, pressKey, runScreenAction, useMenuHandler, useMenuState } from "./appMenu";
+import { api, ApiError } from "../api/client";
+import { topLayerOpen, useLayer } from "../ui/layers";
+import { ToastProvider } from "../ui/Toast";
 import { screenOf, useAppMenu } from "./useAppMenu";
 
 let menuCb: ((id: string, arg?: string) => void) | null = null;
@@ -98,7 +102,7 @@ describe("the desktop menu bar, page side", () => {
 describe("menu actions a screen does itself (U13)", () => {
   function Owner({ run }: { run: () => void }) {
     useMenuHandler(SCREEN_ACTIONS.rerollAll, run);
-    return <button onClick={() => clicked()}>Re-roll all</button>;
+    return <button onClick={() => clicked()}>Re-cut all</button>;
   }
   const clicked = vi.fn();
   afterEach(() => {
@@ -117,17 +121,17 @@ describe("menu actions a screen does itself (U13)", () => {
 
   it("with no handler yet, the fallback presses the button with that label; a disabled one or none is not pressed", () => {
     app();
-    const view = render(<button onClick={() => clicked()}>↻ Re-roll all</button>);
+    const view = render(<button onClick={() => clicked()}>↻ Re-cut all</button>);
     expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(true);
     expect(clicked).toHaveBeenCalledTimes(1);
-    view.rerender(<button disabled onClick={() => clicked()}>Re-roll all</button>);
+    view.rerender(<button disabled onClick={() => clicked()}>Re-cut all</button>);
     expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(false);
     view.unmount();
     expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(false);
     expect(clicked).toHaveBeenCalledTimes(1);
   });
 
-  it("Re-roll All from the menu goes to Cuts, then runs the action once that step has registered it", async () => {
+  it("Re-cut All from the menu goes to Cuts, then runs the action once that step has registered it", async () => {
     app();
     vi.useFakeTimers();
     const run = vi.fn();
@@ -170,5 +174,78 @@ describe("menu actions a screen does itself (U13)", () => {
     const src = fs.readFileSync(new URL(path, import.meta.url), "utf8");
     expect(src).not.toMatch(/clickButton\(/);
     expect(src).not.toMatch(/Watch every drop/);
+  });
+});
+
+describe("the menu with something open on the page", () => {
+  /** `slow`: ms before it is gone (a popover that fades out) */
+  function Layer({ modal, slow = 0, onClose }: { modal?: boolean; slow?: number; onClose: () => void }) {
+    const [open, setOpen] = useState(true);
+    useLayer(open, () => { onClose(); if (slow) setTimeout(() => setOpen(false), slow); else setOpen(false); }, modal);
+    return null;
+  }
+  const open = (modal: boolean, onClose: () => void, slow = 0) =>
+    render(<MemoryRouter initialEntries={["/p/p1/drops"]}><Frame /><Layer modal={modal} slow={slow} onClose={onClose} /></MemoryRouter>);
+  const press = async (id: string) => {
+    const keys: string[] = [];
+    const on = (e: KeyboardEvent) => keys.push(topLayerOpen() ? `${e.code} behind a layer` : e.code);
+    window.addEventListener("keydown", on);
+    await act(async () => menuCb!(id));
+    for (let i = 0; i < 8; i++) await act(() => new Promise((r) => setTimeout(r, 25)));
+    window.removeEventListener("keydown", on);
+    return keys;
+  };
+
+  it("a popover or tour card closes and the choice is done", async () => {
+    app();
+    const closed = vi.fn();
+    open(false, closed);
+    expect(await press("go.nextDrop")).toEqual(["BracketRight"]);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("a popover that takes a moment to go: the choice waits for it, so the screen's keys take it", async () => {
+    app();
+    open(false, vi.fn(), 60);
+    expect(await press("go.nextDrop")).toEqual(["BracketRight"]);
+  });
+
+  it("a dialog stays, nothing acts behind it, and the menu is told so it can grey the items", async () => {
+    app();
+    const closed = vi.fn();
+    const v = open(true, closed);
+    expect(await press("go.nextDrop")).toEqual([]);
+    expect(closed).not.toHaveBeenCalled();
+    await act(() => new Promise((r) => setTimeout(r, 80)));
+    expect(setMenuState).toHaveBeenLastCalledWith(expect.objectContaining({ dialog: true }));
+    v.unmount();
+  });
+});
+
+describe("Copy YouTube Chapters", () => {
+  const go = async () => {
+    app();
+    render(<ToastProvider><MemoryRouter initialEntries={["/p/p1/drops"]}><Frame /></MemoryRouter></ToastProvider>);
+    await act(async () => { menuCb!("file.chapters"); await new Promise((r) => setTimeout(r, 20)); });
+  };
+  it("copies and says so; a slow Mac is asked twice", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: write } }));
+    const get = vi.spyOn(api, "getExport").mockRejectedValueOnce(new ApiError(0, "timeout", "")).mockResolvedValue({ status: "ready", chapters: { text: "0:00 Intro" } } as never);
+    await go();
+    expect(write).toHaveBeenCalledWith("0:00 Intro");
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(document.body).toHaveTextContent("Chapters copied");
+    vi.unstubAllGlobals();
+    get.mockRestore();
+  });
+  it("nothing to copy yet: says what is missing", async () => {
+    const get = vi.spyOn(api, "getExport").mockResolvedValue({ status: "blocked", blocked_reason: "no_edit", chapters: null } as never);
+    await go();
+    expect(document.body).toHaveTextContent("No chapters yet. Make your cut first.");
+    get.mockRejectedValue(new ApiError(500, "http_500", ""));
+    await act(async () => { menuCb!("file.chapters"); await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.body).toHaveTextContent("Couldn't get the chapters. Try again.");
+    get.mockRestore();
   });
 });

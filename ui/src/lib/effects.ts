@@ -12,7 +12,7 @@ import type { EffectKind, MotionKey, MotionStyle, Shot, ShotEffect } from "../ap
  * Motion styles (the engine's `style` and `keys`): an event with `keys` follows straight lines through them,
  * scale and the window's centre (x, y as fractions of the picture) alike. A style this doesn't know (an old
  * edit's "punch") is a plain zoom. A "flash" event has no scale: it is a white fade from its peak (`amount`)
- * at its start to nothing at its end.
+ * at its start to nothing at its end; a "light" (a flash or a strobe on the drop) is drawn the same.
  */
 export const SCALE_CAP = 1.35;
 /** A keyed event (a whip, a snap) is the engine's own path, kept inside the picture: it may go further. */
@@ -31,14 +31,16 @@ export interface EffectFrame {
 export const NO_EFFECT: EffectFrame = Object.freeze({ scale: 1 }) as EffectFrame;
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const isFlash = (e: ShotEffect) => e.style === "flash";
+const isFlash = (e: ShotEffect) => e.style === "flash" || e.style === "light";
+/** the MP4 draws it (the colours pulled apart on a drop); the preview doesn't */
+const isSplit = (e: ShotEffect) => e.style === "split";
 
-/** The cut's Motion events in time order (one, or one per stretch split at a drop); a flash is not one. */
+/** The cut's Motion events in time order (one, or one per stretch split at a drop); a flash or a colour split is not one. */
 export function motionEvents(shot: Pick<Shot, "effects"> | null): ShotEffect[] {
-  return (shot?.effects ?? []).filter((e) => e.kind === "motion" && !isFlash(e)).sort((a, b) => a.start - b.start);
+  return (shot?.effects ?? []).filter((e) => e.kind === "motion" && !isFlash(e) && !isSplit(e)).sort((a, b) => a.start - b.start);
 }
 
-/** The cut's flash events (a white flash into a drop). */
+/** The cut's flash events (a white flash into a drop, the lights on it). */
 export function flashEvents(shot: Pick<Shot, "effects"> | null): ShotEffect[] {
   return (shot?.effects ?? []).filter(isFlash);
 }
@@ -116,7 +118,7 @@ export function motionDirection(shot: Shot | null): "in" | "out" | null {
 }
 
 /** The motion styles on a cut, each once, in a fixed order (the drop-in last); one it doesn't know is left out. */
-const STYLE_ORDER: MotionStyle[] = ["aim", "pan", "snap", "pulse", "whip", "flash"];
+const STYLE_ORDER: MotionStyle[] = ["aim", "pan", "snap", "pulse", "whip", "shake", "flash", "light", "split"];
 export function motionStyles(shot: Pick<Shot, "effects"> | null): MotionStyle[] {
   if (!shot) return [];
   const have = new Set<MotionStyle>();
@@ -132,16 +134,9 @@ export const STYLE_WORDS: Record<MotionStyle, string> = {
   pulse: "beat pulse",
   whip: "whip",
   flash: "flash",
-};
-
-/** A small mark per style on the Motion row (one meaning each; the words are the name and tooltip). */
-export const STYLE_GLYPH: Record<MotionStyle, string> = {
-  aim: "◎",
-  pan: "↔",
-  snap: "⤢",
-  pulse: "≈",
-  whip: "»",
-  flash: "✦",
+  shake: "handheld",
+  light: "lights",
+  split: "colour split",
 };
 
 /** "Motion (zoom in)", "Motion (zoom in, out from the drop)", "Motion (zoom in, slow pan)": the name the inspector line and the lane's accessible name use. */

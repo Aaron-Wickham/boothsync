@@ -9,7 +9,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { app, dialog, net, shell } = require("electron");
-const { releasesUrl } = require("./rules");
+const { releasesUrl, scratchRun } = require("./rules");
 
 const FEED = process.env.BOOTHSYNC_UPDATE_FEED || process.env.MULTICUT_UPDATE_FEED || require("../package.json").updateFeed || "";
 const TIMEOUT_MS = 8000;
@@ -89,6 +89,10 @@ function renamedTo(feed, current) {
  * chosen to skip. Otherwise (the menu item) always answer, up to date or not.
  */
 async function checkForUpdates(win, { quiet }) {
+  if (scratchRun(app.isPackaged, process.env)) {
+    if (!quiet) await dialog.showMessageBox(win, { type: "info", message: "This is a scratch copy of BoothSync. It doesn't check for updates.", buttons: ["OK"] });
+    return;
+  }
   if (selfUpdating()) {
     // this Mac's own copy runs from a copy of main the auto-release keeps current (scripts/auto-release.sh)
     if (!quiet) await dialog.showMessageBox(win, { type: "info", message: `BoothSync ${app.getVersion()} updates itself from main.`, detail: "New versions arrive within 15 minutes of being merged, once BoothSync is closed.", buttons: ["OK"] });

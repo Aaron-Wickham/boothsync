@@ -1,10 +1,10 @@
 import { useEdgeDrag } from "../lib/edgeDrag";
-import { Icon } from "../ui/Icon";
+import { HeadDot, TrackHead } from "./TrackHead";
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ApiError } from "../api/client";
 import type { EditView, Grid, Project, Shot } from "../api/types";
 import { gridBeats } from "../lib/cutsEdit";
-import { plural } from "../lib/editPanel";
+import { inSentence, plural } from "../lib/editPanel";
 import { shotAt, shotGeometry } from "../lib/edit";
 import { cutCount, cutNumber } from "../lib/ladder";
 import { DenseShots, isDense, type DenseShot } from "./DenseCuts";
@@ -29,7 +29,7 @@ const TINY_PX = 8;
 const CUT_WORDS: Record<Shot["cut"], string> = {
   start: "start of the set",
   beat: "cut on the beat",
-  kick: "cut on a kick, beat unsure",
+  kick: "cut on a kick, where the beat is unclear",
   drop: "cut on a drop",
   lock: "next to a locked cut",
   hand: "cut you placed",
@@ -160,12 +160,12 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
     const words = [
       CUT_WORDS[s.cut],
       noFootage && (gaps.length ? gaps : [[s.start, s.end] as Span]).map(([a, b]) => `no footage from ${spanTime(a)} to ${spanTime(b)}`).join(", "),
-      s.flags.includes("held_unsure") && "held through beat unsure",
+      s.flags.includes("held_unsure") && "held where the beat is unclear",
       s.flags.includes("held_frame") && "a still frame holds",
       s.flags.includes("held_ratio") && "held longer to keep the camera mix on target",
       s.flags.includes("only_footage") && "the only camera with footage here",
       s.locked && "locked",
-      s.effects.length > 0 && `effects: ${effectLabels(s).join(", ").toLowerCase()}`,
+      s.effects.length > 0 && `effects: ${inSentence(effectLabels(s).join(", "))}`,
     ].filter(Boolean);
     const who = l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera";
     // a "continue" piece is no cut: the camera before carrying on into its next file, part of that cut
@@ -480,6 +480,13 @@ const EditLane = memo(function EditLane(props: Props) {
             style={{ left: `${x}px` }}
             onPointerDown={cut ? onEdgeDown(edge, edge === "start" ? cut : cutLast) : undefined}
             onKeyDown={cut ? onEdgeKey(edge, edge === "start" ? cut : cutLast) : undefined}
+            // on a narrow cut the handles cover it whole: a right-click still opens the cut's menu
+            onContextMenu={(e) => {
+              const s = edge === "start" ? cut : cutLast;
+              if (!s) return;
+              e.preventDefault();
+              live.current.onShotMenu?.(s, e.clientX, e.clientY);
+            }}
           />
         );
       })}
@@ -504,11 +511,11 @@ export default EditLane;
 
 /** Words in the lane itself when there is no edit to draw. */
 export function editLaneNote(view: EditView | null, error: ApiError | null): string | null {
-  if (!view) return error ? "Couldn't load the edit." : null;
+  if (!view) return error ? "Couldn't load your cuts." : null;
   if (view.edit) return null;
-  if (view.warning?.code === "edit_unreadable") return "The saved edit couldn't be read. Generate edit to make a new one.";
-  if (view.status === "blocked") return "No edit yet.";
-  return "No edit yet. Generate one to see the cut here.";
+  if (view.warning?.code === "edit_unreadable") return "The saved cuts couldn't be read. Make cuts to start again.";
+  if (view.status === "blocked") return "No cuts yet.";
+  return "No cuts yet";
 }
 
 interface HeadProps {
@@ -516,7 +523,7 @@ interface HeadProps {
   error: ApiError | null;
   /** what failed (EditHook.errorKind): a load reads "Couldn't load the edit.", a change "Not saved." */
   errorKind?: "load" | "change" | null;
-  /** the failed change was a generate / re-roll / update (EditActions.genFail): "Couldn't generate the edit." */
+  /** the failed change was a generate / re-cut / update (EditActions.genFail): "Couldn't generate the edit." */
   genFailed?: boolean;
   saving: boolean;
   /** Retry after a failed load or "Not saved": asks the engine for the edit again */
@@ -529,46 +536,45 @@ interface HeadProps {
   busy?: string | null;
   /** why edit verbs are refused (EditActions.blocked); shown when the engine says the edit is blocked */
   blocked?: string | null;
-  /** the row's name: "Cuts", or "This clip’s cuts" with a clip open */
-  label?: string;
 }
 
-/** Head cell: "Cuts", the state, "{k} locked" and the save state. */
-export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked, label = "Cuts" }: HeadProps) {
+/** Head cell: "Cuts", how many there are, the ⋯. What the engine is doing is a dot; what went wrong is said beside the head, over the row. */
+export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
   const loadFailed = !!error && (!view || errorKind === "load");
-  const failWords = loadFailed ? "Couldn't load the edit. " : genFailed && onRetryGenerate ? "Couldn't generate the edit. " : "Not saved. ";
+  const failWords = loadFailed ? "Couldn't load your cuts. " : genFailed && onRetryGenerate ? "Couldn't make the cuts. " : "Not saved. ";
   const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
-  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? plural(cutCount(edit.shots), "cut") : error && !view ? null : "No edit yet.";
+  const count = edit ? cutCount(edit.shots) : 0;
+  const state = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : null;
+  const dot = saving ? (
+    <HeadDot tone="running" label={busy ?? "Saving…"} />
+  ) : view?.status === "stale" && edit ? (
+    <HeadDot tone="review" label="Out of date" />
+  ) : state ? (
+    <HeadDot tone={checking ? "running" : "review"} label={state} />
+  ) : null;
   return (
-    <div className="tl-head lane-head edit-head" data-testid="edit-head" data-error={error ? "true" : undefined}>
-      <div className="lane-head-top">
-        <Icon name="cuts" className="lane-icon" />
-        <span className="strong">{label}</span>
-        {view?.status === "stale" && edit && <span className="badge review">Out of date</span>}
-        {menu}
-      </div>
-      {(second || error) && (
-        <div className="lane-head-note clamp" title={edit ? `${plural(cutCount(edit.shots), "cut")} · Liveliness ${Math.round(edit.stats.alive)}` : undefined}>
-          <span>{second}</span>
-          {edit && locked > 0 && ` · ${locked} locked`}
-          {(error || saving) && (second ? " · " : "")}
-          <span className="save-state">
-            {error ? (
-              <span className="danger-text">
-                {failWords}
-                <button type="button" className="btn ghost inline-btn danger-text" onClick={retry}>
-                  Try again
-                </button>
-              </span>
-            ) : saving ? (
-              (busy ?? "Saving…")
-            ) : null}
-          </span>
-        </div>
+    <TrackHead row="cuts" icon="cuts" name="Cuts" className="edit-head" testId="edit-head">
+      {dot}
+      {edit ? (
+        <span className="t-data" title={[plural(count, "cut"), locked > 0 ? `${locked} locked` : null, `Liveliness ${Math.round(edit.stats.alive)}`].filter(Boolean).join(" · ")}>
+          {count}
+          <span className="sr-only">{` ${count === 1 ? "cut" : "cuts"}${locked > 0 ? ` · ${locked} locked` : ""}`}</span>
+        </span>
+      ) : error && !view ? null : (
+        !state && <span className="sr-only">No cuts yet.</span>
       )}
-    </div>
+      {menu}
+      {error && (
+        <span className="tl-head-msg save-state danger-text">
+          {failWords}
+          <button type="button" className="btn ghost inline-btn danger-text" onClick={retry}>
+            Try again
+          </button>
+        </span>
+      )}
+    </TrackHead>
   );
 }

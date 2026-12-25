@@ -11,7 +11,6 @@ import {
   foundList,
   maybeList,
   maybePosition,
-  nextIndex,
   nextUnconfirmed,
   openSuggestions,
   suggestionList,
@@ -88,13 +87,6 @@ describe("dropsWalk", () => {
     expect(maybeList(a).map((d) => d.t)).toEqual([400, 300, 500, 200, 100]);
   });
 
-  it("nextIndex wraps both ways; -1 on an empty list", () => {
-    expect(nextIndex([1, 2, 3], 2, 1)).toBe(0);
-    expect(nextIndex([1, 2, 3], 0, -1)).toBe(2);
-    expect(nextIndex([1, 2, 3], 1, 1)).toBe(2);
-    expect(nextIndex([], 0, 1)).toBe(-1);
-  });
-
   it("nextUnconfirmed: the next unconfirmed drop after i, wrapping, never i itself", () => {
     const list = [drop(100), drop(200, { confirmed: true }), drop(300), drop(400, { confirmed: true })];
     expect(nextUnconfirmed(list, 0)).toBe(2);
@@ -108,12 +100,12 @@ describe("dropsWalk", () => {
     expect(maybePosition({ maybe: 25, maybeLeft: 22 }, 2)).toBe(6);
   });
 
-  it("status of a found drop: Confirmed, Needs a listen (unsure), else Found", () => {
+  it("status of a found drop: Confirmed, Needs a look (unsure), else Found", () => {
     expect(dropStatus(drop(100, { confirmed: true, beat_unsure: true }))).toBe("Confirmed");
-    expect(dropStatus(drop(100, { beat_unsure: true }))).toBe("Needs a listen");
-    expect(dropStatus(drop(100, { timed: false }))).toBe("Needs a listen");
-    expect(dropStatus(drop(100, { phase_contested: true }))).toBe("Needs a listen");
-    expect(dropStatus(drop(100, { off_downbeat: true }))).toBe("Needs a listen");
+    expect(dropStatus(drop(100, { beat_unsure: true }))).toBe("Needs a look");
+    expect(dropStatus(drop(100, { timed: false }))).toBe("Needs a look");
+    expect(dropStatus(drop(100, { phase_contested: true }))).toBe("Needs a look");
+    expect(dropStatus(drop(100, { off_downbeat: true }))).toBe("Needs a look");
     expect(dropStatus(drop(100))).toBe("Found");
   });
 

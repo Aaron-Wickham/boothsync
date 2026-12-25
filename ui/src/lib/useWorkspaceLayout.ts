@@ -1,5 +1,5 @@
 /**
- * The timeline steps' workspace layout, per step and remembered on this Mac: how wide the side panels are, how
+ * The timeline steps' workspace layout, one for all five steps and remembered on this Mac: how wide the side panels are, how
  * tall the picture is, whether the side panels or the picture are folded to a rail, and which side the panels sit
  * on. A layout preset (Edit, Timeline, Watch) sets them in one go; arranging by hand makes it "custom" and is kept
  * as My layout. Storage can be missing or throw (private window, cleared data): every read and write is guarded and
@@ -18,7 +18,7 @@ export type PanelSide = "right" | "left";
 export interface WorkspaceLayout {
   /** the side panels' width (px) */
   sideW: number;
-  /** the picture's height cap (px); null keeps the step's own default */
+  /** the picture's height cap (px); null: the room the timeline leaves */
   videoH: number | null;
   sideCollapsed: boolean;
   videoCollapsed: boolean;
@@ -29,19 +29,23 @@ export interface WorkspaceLayout {
 /** What My layout restores (a hand-made arrangement, without its preset name). */
 export type Arrangement = Omit<WorkspaceLayout, "preset">;
 
-export const SIDE_W = { min: 240, max: 560, def: 320 };
+export const SIDE_W = { min: 240, max: 720, def: 320 };
 export const VIDEO_H = { min: 140 };
+/** The picture and timeline column keeps at least this width beside a wide panel. */
+export const MAIN_MIN_W = 480;
 /** The timeline keeps at least this much height under a tall picture. */
-export const TIMELINE_MIN_H = 200;
+export const TIMELINE_MIN_H = 132;
 /** The chrome around the picture and timeline (app bar, strip, transport, gaps), for the picture's upper limit. */
-const CHROME_H = 300;
+const CHROME_H = 200;
 /** Timeline: a short picture so the lanes get the room. */
 export const TIMELINE_PRESET_H = 180;
 
 export const DEFAULT_LAYOUT: WorkspaceLayout = { sideW: SIDE_W.def, videoH: null, sideCollapsed: false, videoCollapsed: false, side: "right", preset: "edit" };
 
-const key = (step: string) => `boothsync:layout:${step}`;
-const myKey = (step: string) => `boothsync:layout:${step}:mine`;
+const KEY = "boothsync:layout:all";
+const MY_KEY = "boothsync:layout:all:mine";
+/** Before every step shared one layout, each kept its own: the first of these found is where the shared one starts. */
+const OLD_STEPS = ["cuts", "motion", "drops", "clips", "export"];
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 export const clampSideW = (w: number) => Math.round(clamp(w, SIDE_W.min, SIDE_W.max));
@@ -70,11 +74,18 @@ export function sanitize(v: unknown, viewportH?: number): WorkspaceLayout {
   };
 }
 
-export function loadLayout(step: string): WorkspaceLayout {
-  return sanitize(read(key(step)));
+const firstOf = (keys: string[]): unknown => {
+  for (const k of keys) {
+    const v = read(k);
+    if (v) return v;
+  }
+  return null;
+};
+export function loadLayout(): WorkspaceLayout {
+  return sanitize(firstOf([KEY, ...OLD_STEPS.map((s) => `boothsync:layout:${s}`)]));
 }
-export function loadMine(step: string): Arrangement | null {
-  const v = read(myKey(step));
+export function loadMine(): Arrangement | null {
+  const v = firstOf([MY_KEY, ...OLD_STEPS.map((s) => `boothsync:layout:${s}:mine`)]);
   if (!v) return null;
   const { preset: _p, ...rest } = sanitize(v);
   return rest;
@@ -97,7 +108,7 @@ export interface WorkspaceApi {
   /** the remembered hand-made arrangement (My layout), null until there is one */
   mine: Arrangement | null;
   setSideW: (w: number) => void;
-  /** null: back to the step's default height */
+  /** null: back to the default height */
   setVideoH: (h: number | null) => void;
   toggleSide: () => void;
   setSideCollapsed: (v: boolean) => void;
@@ -108,11 +119,9 @@ export interface WorkspaceApi {
   reset: () => void;
 }
 
-/** The layout of `step` (each step remembers its own), read synchronously so the first paint is already right. */
-export function useWorkspaceLayout(step: string): WorkspaceApi {
-  // every step's layout this session; a step not seen yet is read from storage on first use
-  const [all, setAll] = useState<Record<string, { layout: WorkspaceLayout; mine: Arrangement | null }>>({});
-  const entry = useMemo(() => all[step] ?? { layout: loadLayout(step), mine: loadMine(step) }, [all, step]);
+/** The one layout of the timeline steps: the picture and the timeline stay put from step to step. Read synchronously, so the first paint is already right. */
+export function useWorkspaceLayout(): WorkspaceApi {
+  const [entry, setEntry] = useState(() => ({ layout: loadLayout(), mine: loadMine() }));
 
   // a drag still settling when the screen goes is written then
   useEffect(() => flushStorage, []);
@@ -131,8 +140,7 @@ export function useWorkspaceLayout(step: string): WorkspaceApi {
 
   const update = useCallback(
     (fn: (cur: WorkspaceLayout) => WorkspaceLayout, byHand: boolean, settle = false) => {
-      setAll((a) => {
-        const cur = a[step] ?? { layout: loadLayout(step), mine: loadMine(step) };
+      setEntry((cur) => {
         const next = fn(cur.layout);
         let mine = cur.mine;
         let layout = next;
@@ -140,13 +148,13 @@ export function useWorkspaceLayout(step: string): WorkspaceApi {
           layout = { ...next, preset: "custom" };
           const { preset: _p, ...arr } = layout;
           mine = arr;
-          write(myKey(step), mine, settle);
+          write(MY_KEY, mine, settle);
         }
-        write(key(step), layout, settle);
-        return { ...a, [step]: { layout, mine } };
+        write(KEY, layout, settle);
+        return { layout, mine };
       });
     },
-    [step],
+    [],
   );
 
   return useMemo<WorkspaceApi>(

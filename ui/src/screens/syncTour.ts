@@ -1,8 +1,8 @@
 import type { TourStep } from "../ui/Tour";
 
-/** The Sync tour: shown once on a first visit, replayed from Help → Show the Sync tour. Task 4 keeps these classes. */
+/** The Sync tour: shown once on a first visit, replayed from Help → Show the Sync tour. */
 export const SYNC_TOUR: TourStep[] = [
-  { target: ".sync-list", title: "The list", body: "What needs you is at the top." },
-  { target: ".sync-listen", title: "Listen", body: "Play: master in your left ear, camera in your right." },
-  { target: ".sync-nudge", title: "Drag to nudge", body: "Drag the camera's line, or ⌥← ⌥→, until it sounds like one." },
+  { target: ".sync-list", title: "Already done", body: "BoothSync lined up your cameras. A green dot means in time." },
+  { target: ".sync-listen", title: "Play to check", body: "Watch the hands match the music." },
+  { target: ".sync-off", title: "Looks off?", body: "Press this only if a picture is early or late." },
 ];

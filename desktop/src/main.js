@@ -10,16 +10,34 @@ const { setupAbout, openAbout, engineLine, homeShort } = require("./about");
 const { engineConfig } = require("./config");
 const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
-const { openProject } = require("./openproject");
+const { openProject, openRecent, recentOf } = require("./openproject");
 const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
-const { PICK, allowPermission, menuTarget, quitQuestion, sameOrigin, windowBounds } = require("./rules");
+const { PICK, allowPermission, clipsPage, exportsFolder, menuTarget, nearestThere, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const { carryOver } = require("./carryover");
 const path = require("node:path");
 
-carryOver(app.getPath("appData")); // MultiCut's settings, the first time BoothSync opens: before anything writes them
+const scratch = scratchRun(app.isPackaged, process.env);
+if (scratch) {
+  // before the single-instance lock, which lives in userData: the real app stays open beside this one
+  fs.mkdirSync(scratch.userData, { recursive: true });
+  app.setPath("userData", scratch.userData);
+  app.setAppLogsPath(path.join(scratch.userData, "logs"));
+} else carryOver(app.getPath("appData")); // MultiCut's settings, the first time BoothSync opens: before anything writes them
 
 const DEV = !app.isPackaged;
+
+/** A scratch run says so, so it is never taken for the real app: in the window's title and small at the top of its page. */
+function markScratch(w) {
+  if (!scratch) return;
+  w.on("page-title-updated", (e, title) => {
+    e.preventDefault();
+    w.setTitle(`Scratch copy · ${title}`);
+  });
+  w.webContents.on("dom-ready", () => {
+    void w.webContents.insertCSS('body::after{content:"Scratch copy";position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;font:10px/12px system-ui;color:#fff;background:#444;padding:0 6px;border-radius:0 0 4px 4px}').catch(() => {});
+  });
+}
 let win = null;
 let settingsWin = null;
 let splash = null; // "Starting BoothSync…", until the main window has something to show
@@ -31,6 +49,7 @@ let asking = false;
 let stopped = false; // the engine is down (or was never ours): the app may go
 let menuState = {};
 let recent = [];
+let folders = new Map(); // every project's folder by id (Open Recent keeps only the newest ten)
 
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // one BoothSync at a time: the second launch brings the first to the front
@@ -49,9 +68,8 @@ function trusted(e) {
 
 ipcMain.handle("app:version", (e) => (trusted(e) ? app.getVersion() : null));
 ipcMain.handle("app:pick", async (e, kind) => {
-  const opts = PICK[kind];
-  if (!opts || !trusted(e)) return { paths: [] };
-  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), opts);
+  if (!Object.hasOwn(PICK, kind) || !trusted(e)) return { paths: [] };
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), pickerOptions(kind));
   return { paths: r.canceled ? [] : r.filePaths };
 });
 ipcMain.handle("app:notify", (e, title, body) => {
@@ -59,7 +77,9 @@ ipcMain.handle("app:notify", (e, title, body) => {
   if (win && !win.isFocused() && Notification.isSupported()) new Notification({ title: String(title).slice(0, 200), body: String(body).slice(0, 500) }).show();
 });
 ipcMain.handle("app:reveal", (e, p) => {
-  if (trusted(e) && typeof p === "string" && fs.existsSync(p)) shell.showItemInFolder(p);
+  if (!trusted(e)) return;
+  const there = nearestThere(p, fs.existsSync);
+  if (there) shell.showItemInFolder(there);
 });
 ipcMain.handle("app:logs", (e) => (trusted(e) ? shell.openPath(app.getPath("logs")) : null));
 ipcMain.handle("app:settings", (e) => {
@@ -76,7 +96,8 @@ setupAbout({
 });
 ipcMain.on("menu:state", (e, state) => {
   if (!win || e.sender !== win.webContents || !trusted(e) || typeof state !== "object" || !state) return;
-  const projectChanged = state.projectId !== menuState.projectId;
+  // another project, this one renamed, or the list on All Projects changed (one removed): Open Recent follows
+  const projectChanged = ["projectId", "projectName", "projects"].some((k) => state[k] !== menuState[k]);
   menuState = state;
   if (projectChanged) refreshRecent();
   rebuildMenu();
@@ -96,12 +117,14 @@ function rebuildMenu() {
       // Settings or About in front: Undo and Redo are the text field's own, not the edit's
       nativeEdit: !!focused && focused !== win,
       state: menuState,
+      clips: win && !win.isDestroyed() ? clipsPage(win.webContents.getURL()) : null,
       recent,
       openSettings,
       openAbout,
       showLogs: () => shell.openPath(app.getPath("logs")),
       reveal,
       openProject: openProjectFolder,
+      openRecent: openRecentProject,
       // a dialog sits on the window it was chosen from (Settings, About or the main one)
       whatsNew: () => whatsNew(inFront()),
       checkUpdates: () => void checkForUpdates(inFront(), { quiet: false }),
@@ -206,7 +229,7 @@ async function openProjectFolder() {
   const parent = inFront(); // the picker sits on the window it was chosen from; the project opens in the main one
   const id = await openProject({
     pickFolder: async () => {
-      const r = await dialog.showOpenDialog(parent, { ...PICK.folder, title: "Open a project folder", buttonLabel: "Open" });
+      const r = await dialog.showOpenDialog(parent, pickerOptions("folder", { title: "Open a project folder", buttonLabel: "Open" }));
       return r.canceled ? null : r.filePaths[0] || null;
     },
     post: apiPost,
@@ -221,26 +244,48 @@ async function openProjectFolder() {
   if (id) refreshRecent();
 }
 
-/** Open Recent: the projects, newest first (the engine's list). */
-async function refreshRecent() {
-  const list = await api("/api/projects");
-  if (!Array.isArray(list)) return;
-  recent = list
-    .slice()
-    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-    .slice(0, 10)
-    .map((p) => ({ id: p.id, name: p.name, folder: p.folder }));
+/** File › Open Recent: the project, or what became of it; one that is gone leaves the menu. */
+async function openRecentProject(project) {
+  const parent = inFront();
+  const list = await openRecent({
+    project,
+    get: (p) => api(p),
+    send: sendToPage,
+    showError: (message, detail) => void dialog.showMessageBox(parent?.isDestroyed?.() ? win : parent, { type: "warning", message, detail, buttons: ["OK"] }),
+  });
+  if (list) setRecent(list);
+}
+
+function setRecent(list) {
+  folders = new Map(list.map((p) => [p.id, p.folder]));
+  recent = recentOf(list);
   rebuildMenu();
 }
 
+/** Open Recent: the projects, newest first (the engine's list). */
+async function refreshRecent() {
+  // the first answer after a launch reads every project's analysis and edit: seconds, on a busy Mac
+  const list = await api("/api/projects", 60_000);
+  if (Array.isArray(list)) setRecent(list);
+}
+
 async function reveal(what) {
-  if (!menuState.projectId) return;
-  if (!recent.some((p) => p.id === menuState.projectId)) await refreshRecent();
-  const p = recent.find((x) => x.id === menuState.projectId);
-  if (!p?.folder) return;
-  const target = what === "exports" ? path.join(p.folder, "exports") : p.folder;
-  if (what === "exports" && fs.existsSync(target)) shell.openPath(target);
-  else shell.showItemInFolder(p.folder);
+  const id = menuState.projectId;
+  if (!id) return;
+  if (!folders.has(id)) await refreshRecent();
+  const folder = folders.get(id);
+  if (!folder) return;
+  if (what !== "exports") return shell.showItemInFolder(folder);
+  const [project, defaults] = await Promise.all([api(`/api/projects/${id}`), api("/api/defaults")]);
+  const target = exportsFolder(folder, project, defaults);
+  if (fs.existsSync(target.path)) return void shell.openPath(target.path);
+  if (!target.chosen) return shell.showItemInFolder(folder); // nothing exported yet
+  void dialog.showMessageBox(inFront(), {
+    type: "warning",
+    message: "The folder your exports are saved in isn't there",
+    detail: `${homeShort(target.path, os.homedir())}\n\nConnect its drive, or change where it saves in Export.`,
+    buttons: ["OK"],
+  });
 }
 
 const RELEASES_PAGE = "https://github.com/Aaron-Wickham/boothsync-releases/releases";
@@ -272,6 +317,7 @@ function openSettings() {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   guard(settingsWin);
+  markScratch(settingsWin);
   settingsWin.once("ready-to-show", () => settingsWin?.show());
   const settingsOrigin = appOrigin;
   keyFor(settingsOrigin).then(() => settingsWin?.loadURL(`${settingsOrigin}/settings`));
@@ -480,6 +526,7 @@ function createWindow(port) {
   });
   const w = win;
   guard(w);
+  markScratch(w);
   w.once("ready-to-show", () => {
     if (w.isDestroyed()) return;
     w.show();
@@ -489,6 +536,7 @@ function createWindow(port) {
   const full = (on) => win?.webContents.executeJavaScript(`document.documentElement.classList.toggle("is-fullscreen", ${on})`).catch(() => {});
   w.on("enter-full-screen", () => full(true));
   w.on("leave-full-screen", () => full(false));
+  w.webContents.on("did-navigate-in-page", rebuildMenu); // a clip opened or closed: the same step, other menu items
   w.on("resize", saveBoundsSoon);
   w.on("move", saveBoundsSoon);
   rebuildMenu();
@@ -510,18 +558,25 @@ function createWindow(port) {
 
 function onEngineExit(code, signal) {
   if (quitting) return;
-  const choice = dialog.showMessageBoxSync({
-    type: "error",
-    message: "BoothSync's engine stopped",
-    detail: `It exited (${signal || code}). Your projects are saved.\n\n${engine.tail(8)}`,
-    buttons: ["Restart", "Quit"],
-    defaultId: 0,
-  });
+  // plain words; what the engine printed is in the logs
+  let choice;
+  do {
+    choice = dialog.showMessageBoxSync({
+      type: "error",
+      message: "BoothSync stopped working",
+      detail: "Your projects are saved. Anything it was working on has to be started again.",
+      buttons: ["Restart", "Quit", "Show Logs"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice === 2) shell.openPath(app.getPath("logs"));
+  } while (choice === 2);
   if (choice === 1) {
     allowQuit = true; // nothing is running any more
     stopped = true;
     return app.quit();
   }
+  const at = win ? pageOf(win.webContents.getURL()) : "/"; // back to the screen that was open
   engine.start().then((port) => {
     if (quitting) return;
     const origin = `http://127.0.0.1:${port}`;
@@ -529,7 +584,7 @@ function onEngineExit(code, signal) {
     stopped = engine.shared;
     if (win) {
       appOrigin = origin;
-      keyFor(origin).then(() => win?.loadURL(`${origin}/`));
+      keyFor(origin).then(() => win?.loadURL(origin + at));
     } else createWindow(port);
   }, (err) => {
     if (quitting || err.stopped) return;

@@ -3,8 +3,10 @@ import type { Clip, ClipOp, ClipRecord } from "../api/types";
 export const ADD_CLIP_LABEL = "Add clip";
 export const RENAME_CLIP_LABEL = "Rename clip";
 export const REMOVE_CLIP_LABEL = "Delete clip";
+export const REMOVE_CLIPS_LABEL = "Delete clips";
 export const ADD_EVERY_DROP_LABEL = "Add a clip for every drop";
 export const FADE_OUT_LABEL = "Change the fade out";
+export const POSTER_LABEL = "Change the poster";
 /** engine NAME_MAX: a longer name gets 400 invalid_op */
 export const CLIP_NAME_MAX = 80;
 
@@ -19,8 +21,9 @@ export function toRecord(c: Clip): ClipRecord {
     drop_t: c.drop_t,
     created_at: c.created_at,
     // stored on the clip: a clip coming back (undo of a delete) takes them whole; one still in the bank keeps its own
-    // (the engine takes only the name and the fade out from a snapshot, so undo never rewinds a clip's edit or export)
+    // (the engine takes only the name, the fade out and the poster from a snapshot, so undo never rewinds a clip's edit or export)
     fade_out_s: c.fade_out_s,
+    ...(c.poster_t != null && { poster_t: c.poster_t }),
     edit_settings: c.edit_settings,
     effect_settings: c.effect_settings,
     last_export: c.last_export,
@@ -48,6 +51,8 @@ export function applyClipOpsOptimistic(clips: Clip[], ops: ClipOp[]): Clip[] {
       cur = cur.map((c) => (c.id === op.id ? { ...c, name: op.name === null ? c.name : op.name, auto_name: op.name === null && c.source === "drop" } : c));
     } else if (op.op === "set_fade_out") {
       cur = cur.map((c) => (c.id === op.id ? { ...c, fade_out_s: op.seconds } : c));
+    } else if (op.op === "set_poster") {
+      cur = cur.map((c) => (c.id === op.id ? { ...c, poster_t: op.t } : c));
     } else if (op.op === "remove") {
       cur = cur.filter((c) => c.id !== op.id);
     }

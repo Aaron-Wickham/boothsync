@@ -5,6 +5,7 @@ import { useEngineEvents } from "./engine";
 import { UNDO_MAX } from "./songMapEdit";
 import { createEchoGate } from "./selfEcho";
 import { nextStamp } from "./stamp";
+import { projectSteps, topOf, useStepQueue } from "./queuedSteps";
 import { useAbortScope } from "./useAbortScope";
 import { DEFAULT_FRAMING } from "./verticalWindow";
 import { supersede } from "./seq";
@@ -52,8 +53,10 @@ type Stacks = { undo: FramingHistoryEntry[]; redo: FramingHistoryEntry[] };
 const EMPTY: FramingState = { framing: {}, people: {} };
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 /** the given cameras' framing in `state`; a camera not read yet (a change before the first GET answers) has the default */
-const pick = (state: FramingState, ids: string[]) =>
-  Object.fromEntries(ids.map((id) => [id, state.framing[id] ?? DEFAULT_FRAMING])) as Record<string, Framing>;
+const pick = (state: FramingState, now: FramingState, ids: string[]) =>
+  Object.fromEntries(ids.map((id) => [id, withPicks(state.framing[id] ?? DEFAULT_FRAMING, now.framing[id])])) as Record<string, Framing>;
+/** picks made since are taken back too: the engine leaves out a field that isn't sent */
+const withPicks = (f: Framing, now: Framing | undefined): Framing => (now?.dj && !f.dj ? { ...f, dj: [] } : f);
 
 /**
  * The project's vertical framing per camera and its people state: fetched on mount, on
@@ -81,6 +84,8 @@ export function useFraming(projectId: string, active = true): FramingHook {
   const inFlight = useRef(0);
   const staleGet = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  /** the changes, undos and redos not settled yet (lib/queuedSteps.ts) */
+  const { queue, now: queuedNow, hold } = useStepQueue();
   const jobStates = useRef(new Map<string, string>());
   /** tells the `project_changed` our own requests cause from other changes (audit U3) */
   const [gate] = useState(() => createEchoGate());
@@ -203,14 +208,18 @@ export function useFraming(projectId: string, active = true): FramingHook {
   );
 
   const set = useCallback(
-    (cameraId: string, patch: Partial<Framing>, label = FRAMING_LABEL) =>
-      enqueue((id) =>
-        patchNow(id, { [cameraId]: patch }, (prev) => {
-          const entry: FramingHistoryEntry = { label, at: nextStamp(), snap: pick(prev, [cameraId]) };
-          setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
-        }),
-      ),
-    [enqueue, patchNow, setStacks],
+    (cameraId: string, patch: Partial<Framing>, label = FRAMING_LABEL) => {
+      const at = nextStamp(); // a step from the moment it is made: it can be undone while it saves
+      return hold({ kind: "change", label, at, scope: idRef.current }, () =>
+        enqueue((id) =>
+          patchNow(id, { [cameraId]: patch }, (prev) => {
+            const entry: FramingHistoryEntry = { label, at, snap: pick(prev, stateRef.current, [cameraId]) };
+            setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
+          }),
+        ),
+      );
+    },
+    [enqueue, patchNow, setStacks, hold],
   );
 
   const findPeople = useCallback(
@@ -236,18 +245,21 @@ export function useFraming(projectId: string, active = true): FramingHook {
     (dir: "undo" | "redo"): Promise<boolean> => {
       const from = dir;
       const to = dir === "undo" ? "redo" : "undo";
-      return enqueue((id) => {
-        // resolved in this request's turn (after earlier requests), so the entry is the top as they left it
-        const entry = stackRef.current[from][stackRef.current[from].length - 1];
-        if (!entry) return Promise.resolve(false);
+      const scope = idRef.current;
+      const target = topOf(projectSteps(stackRef.current, queuedNow().filter((q) => q.scope === scope))[from]);
+      if (!target) return Promise.resolve(false);
+      return hold({ ...target, kind: dir, scope }, () => enqueue((id) => {
+        // looked up in this request's turn: not the top when the change it was for never landed
+        const entry = topOf(stackRef.current[from]);
+        if (entry?.at !== target.at) return Promise.resolve(false);
         return patchNow(id, entry.snap, (prev) => {
           const s = stackRef.current;
-          const moved: FramingHistoryEntry = { ...entry, snap: pick(prev, Object.keys(entry.snap)) };
+          const moved: FramingHistoryEntry = { ...entry, snap: pick(prev, stateRef.current, Object.keys(entry.snap)) };
           setStacks({ ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as Stacks);
         });
-      });
+      }));
     },
-    [enqueue, patchNow, setStacks],
+    [enqueue, patchNow, setStacks, hold, queuedNow],
   );
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
@@ -255,8 +267,10 @@ export function useFraming(projectId: string, active = true): FramingHook {
     if (stackRef.current.redo.length) setStacks({ undo: stackRef.current.undo, redo: [] });
   }, [setStacks]);
 
-  const topUndo = stacks.undo[stacks.undo.length - 1];
-  const topRedo = stacks.redo[stacks.redo.length - 1];
+  // counts what is still saving
+  const next = useMemo(() => projectSteps(stacks, queue.filter((q) => q.scope === projectId)), [stacks, queue, projectId]);
+  const topUndo = topOf(next.undo);
+  const topRedo = topOf(next.redo);
   return useMemo(
     () => ({
       framing: state.framing,

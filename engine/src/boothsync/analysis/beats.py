@@ -143,9 +143,9 @@ def track_beats(master_path: Path, project_dir: Path, on_progress: ProgressFn) -
         on_progress(1.0, "Beats cached")
         return cached
 
-    on_progress(0.0, "Loading beat model")
+    on_progress(0.0, "Getting ready")
     models.ensure_beat_model()  # also configures the cache dirs
-    on_progress(0.05, "Decoding audio")
+    on_progress(0.05, "Reading the music")
     signal = decode_mono(master_path)
     on_progress(0.2, "Finding beats")
     dev = models.device()
@@ -156,7 +156,7 @@ def track_beats(master_path: Path, project_dir: Path, on_progress: ProgressFn) -
             raise
         log.warning("beats on %s failed (%s: %s); tracking on the CPU", dev, type(exc).__name__, exc)
         dev = "cpu"
-        on_progress(0.2, "Finding beats (CPU fallback)")
+        on_progress(0.2, "Finding beats")
         beats, downbeats = _infer(signal, dev)
     raw = RawBeats(beats=beats, downbeats=downbeats, device=dev)
     on_progress(0.95, "Saving beats")

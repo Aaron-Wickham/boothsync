@@ -1,5 +1,6 @@
 import type { Job, Project } from "../api/types";
 import { groupJobs, jobsForProject, latestJob } from "./jobs";
+import { soundRows } from "./roomSound";
 
 export interface ReadinessReason {
   /** Why Continue is disabled; empty when nothing needs saying. */
@@ -44,13 +45,15 @@ const PIPELINE: ReadonlySet<Job["kind"]> = new Set(["import", "proxy", "sync", "
 
 /** Online recordings that have not failed: the set Continue and Sync ✓ wait on. */
 export function usableRecordings(project: Project, jobs: Job[]) {
-  return project.cameras.flatMap((c) => c.recordings).filter((r) => !r.offline && !isFailedRecording(r, jobs));
+  return soundRows(project).flatMap((c) => c.recordings).filter((r) => !r.offline && !isFailedRecording(r, jobs));
 }
 
 /** Readiness is derived from data only; it never has a loading state. */
 export function readiness(project: Project, allJobs: Job[]): Readiness {
   const jobs = jobsForProject(allJobs, project);
-  const recs = project.cameras.flatMap((c) => c.recordings);
+  const recs = soundRows(project).flatMap((c) => c.recordings);
+  /** a camera's own: room sound alone makes no set */
+  const filmed = new Set(project.cameras.flatMap((c) => c.recordings.map((r) => r.id)));
   const skipped = recs.filter((r) => r.offline && !r.proxy_path).length;
   const active = recs.filter((r) => !r.offline);
   const failedJobs = groupJobs(jobs).failed;
@@ -60,7 +63,7 @@ export function readiness(project: Project, allJobs: Job[]): Readiness {
 
   const waitingProxy = usable.filter((r) => !r.proxy_path);
   const waitingSync = usable.filter((r) => status(r.id) === "pending");
-  const ready = project.master_audio !== null && usable.length > 0 && waitingProxy.length === 0 && waitingSync.length === 0;
+  const ready = project.master_audio !== null && usable.some((r) => filmed.has(r.id)) && waitingProxy.length === 0 && waitingSync.length === 0;
   // A batch queues its syncs only once every proxy in it is done, so a recording waiting on a sync
   // has no job of its own while others still build. Stuck means nothing in the pipeline is live.
   const pipelineLive = jobs.some((j) => PIPELINE.has(j.kind) && (j.status === "queued" || j.status === "running"));
@@ -69,13 +72,13 @@ export function readiness(project: Project, allJobs: Job[]): Readiness {
 
   const none: ReadinessReason = { text: "", action: null, note: "" };
   let reason = none;
-  if (!project.master_audio) reason = { ...none, text: "Set the master audio to start syncing" };
-  else if (recs.length === 0) reason = { ...none, text: "Add a camera and its footage" };
-  else if (active.length === 0) reason = { ...none, text: "All recordings are offline. Connect the drive." };
-  else if (usable.length === 0) reason = { ...none, text: "Every recording failed", action: "jobs" };
+  if (!project.master_audio) reason = { ...none, text: "Add the music to start syncing" };
+  else if (filmed.size === 0) reason = { ...none, text: "Add a camera and its footage" };
+  else if (!active.some((r) => filmed.has(r.id))) reason = { ...none, text: "All recordings are offline. Connect the drive." };
+  else if (!usable.some((r) => filmed.has(r.id))) reason = { ...none, text: "Every recording failed", action: "jobs" };
   else if (!ready) {
     const bits = [];
-    if (waitingProxy.length) bits.push(n(waitingProxy.length, "proxy", "proxies"));
+    if (waitingProxy.length) bits.push(n(waitingProxy.length, "preview", "previews"));
     if (waitingSync.length) bits.push(n(waitingSync.length, "sync", "syncs"));
     if (bits.length && stuck.size === 0) reason = { ...none, text: `Waiting on ${bits.join(" and ")}` };
     else if (failedRecs.length > 0) reason = { ...none, text: `${failedRecs.length} failed`, action: "jobs" };
@@ -121,23 +124,24 @@ export interface NextStep {
 export function nextStep(project: Project, allJobs: Job[], etaMin: number | null): NextStep {
   const jobs = jobsForProject(allJobs, project);
   const r = readiness(project, jobs);
-  const recs = project.cameras.flatMap((c) => c.recordings);
-  const online = recs.filter((x) => !x.offline);
+  const filmed = project.cameras.flatMap((c) => c.recordings);
+  const online = soundRows(project).flatMap((c) => c.recordings).filter((x) => !x.offline);
+  const filmedOnline = filmed.filter((x) => !x.offline);
   const base = { secondary: null, enabled: true, reason: "" } as const;
 
   if (!project.master_audio) {
     return {
-      ...base, action: "master", reason: r.reason.text, title: "Add your master audio.",
+      ...base, action: "master", reason: r.reason.text, title: "Add your music.",
       body: "The full-set recording from the mixer or XDJ: WAV, AIFF, FLAC or MP3. Every camera syncs to it.",
     };
   }
-  if (recs.length === 0) {
+  if (filmed.length === 0) {
     return { ...base, action: "camera", title: "Add a camera's footage.", body: "One per camera you filmed with. Then add its files or its folder." };
   }
-  if (online.length === 0) {
+  if (filmedOnline.length === 0) {
     return { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Connect your footage drive.", body: "All recordings are offline." };
   }
-  if (online.every((x) => isFailedRecording(x, jobs))) {
+  if (filmedOnline.every((x) => isFailedRecording(x, jobs))) {
     return {
       ...base, action: "continue", enabled: false, secondary: { kind: "jobs" }, reason: "Every recording failed",
       title: "Every recording failed.", body: "Try them again from the jobs list, or remove them.",
@@ -145,8 +149,8 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
   }
   if (project.master_offline && !r.ready) {
     return {
-      ...base, action: "continue", enabled: false, reason: "The master audio is offline",
-      title: "Connect the drive with your master audio.", body: "Syncing waits until BoothSync can read the master audio.",
+      ...base, action: "continue", enabled: false, reason: "The music is offline",
+      title: "Connect the drive with your music.", body: "Syncing waits until BoothSync can read the music.",
     };
   }
   if (r.stuckIds.length > 0) {
@@ -162,7 +166,7 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
     const togo = online.filter((x) => !isFailedRecording(x, jobs) && (!x.proxy_path || status(x.id) === "pending")).length;
     const mins = etaMin === null ? null : Math.max(1, Math.round(etaMin));
     // one short fact that fits the header: what is running now, and the slowest job's time left
-    const doing = online.some((x) => !isFailedRecording(x, jobs) && !x.proxy_path) ? "Making proxies" : "Syncing";
+    const doing = online.some((x) => !isFailedRecording(x, jobs) && !x.proxy_path) ? "Making previews" : "Syncing";
     return {
       ...base, action: "continue", enabled: false, reason: r.reason.text,
       secondary: r.reviewable > 0 ? { kind: "review", count: r.reviewable } : null,
@@ -181,5 +185,5 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
         : `${k} failed recordings will be skipped. Try them again or remove them, below.`,
     };
   }
-  return { ...base, action: "continue", title: "Ready: continue to Sync.", body: "Every recording has a proxy and a sync. Next, listen to anything that needs it." };
+  return { ...base, action: "continue", title: "Ready: continue to Sync.", body: "Every recording has a preview and a sync. Next, listen to anything that needs it." };
 }

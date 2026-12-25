@@ -96,7 +96,8 @@ describe("ruler ticks", () => {
     expect(tickStep(120, 1000)).toBe(10);
     expect(tickStep(600, 1000)).toBe(60);
     expect(tickStep(1900, 1000)).toBe(300);
-    expect(tickStep(100000, 1000)).toBe(300); // never coarser than 5 min
+    expect(tickStep(2500, 344)).toBe(600); // a narrow timeline: 10 min
+    expect(tickStep(1000000, 1000)).toBe(1800); // never coarser than 30 min
   });
 
   it("lists every multiple of the step inside the view", () => {
@@ -221,10 +222,9 @@ describe("lanes and coverage blocks", () => {
     expect(timelineExtent(0, [])).toEqual({ start: 0, end: 60 });
   });
 
-  it("block geometry in px; the name shows only above 80 px", () => {
+  it("block geometry in px", () => {
     const g = blockGeometry({ start: 100, end: 200 }, { start: 0, end: 1000 }, 1000);
-    expect(g).toEqual({ left: 100, width: 100, showName: true });
-    expect(blockGeometry({ start: 100, end: 150 }, { start: 0, end: 1000 }, 1000).showName).toBe(false);
+    expect(g).toEqual({ left: 100, width: 100 });
   });
 
   it("finds the block under the playhead", () => {
@@ -327,6 +327,7 @@ describe("frame ticks at deep zoom", () => {
   it("labels coarser when frames are tight", () => {
     const f = frameTicks({ start: 0, end: 6 }, 1000, FPS)!; // 5.6 px per frame: every 15th frame
     expect(f.labels[1].text).toBe(";15");
+    expect(frameTicks({ start: 0, end: 10 }, 700, FPS)!.labels).toEqual([]); // whole seconds: the ruler's own M:SS
   });
 });
 
@@ -334,21 +335,24 @@ describe("signed timecode", () => {
   it("adds a true minus before the master starts", () => {
     expect(signedTimecode(-64.68, FPS)).toMatch(/^−00:01:04;/);
     expect(signedTimecode(0, FPS)).toBe("00:00:00;00");
+    const f = FPS.den / FPS.num;
+    expect(signedTimecode(-f, FPS)).toBe("−00:00:00;01"); // one frame before, however the seconds round
+    expect(signedTimecode(-0.9 * f, FPS)).toBe("−00:00:00;01"); // never "−00:00:00;00"
   });
 });
 
 describe("sync readout", () => {
-  it("offset, drift, nudge in frames and confidence, in one mono line", () => {
+  it("where the camera starts and how sure, in plain words", () => {
     const s = fitted({ offset_s: -64.68, drift_ppm: -17.84, nudge_s: 2 * (1001 / 30000), confidence: 0.951 });
-    expect(syncReadout(s, FPS)).toBe("offset −1:04.680 · −17.8 ppm · nudge +2 f · 95%");
-    expect(syncReadout(fitted({ offset_s: 3725.5, drift_ppm: 0, confidence: 1 }), FPS)).toBe("offset 1:02:05.500 · +0.0 ppm · nudge +0 f · 100%");
+    expect(syncReadout(s)).toBe("Starts 1:05 before the music · 95% sure");
+    expect(syncReadout(fitted({ offset_s: 3725.5, drift_ppm: 0, confidence: 1 }))).toBe("Starts 62:06 after the music · 100% sure");
   });
 });
 
 describe("soft gate copy", () => {
   it("counts each status on its own", () => {
-    expect(gateText({ needs_review: 1, manual_required: 1, failed: 0 })).toBe("1 needs review · 1 needs offset");
-    expect(gateText({ needs_review: 2, manual_required: 0, failed: 3 })).toBe("2 need review · 3 syncs failed");
+    expect(gateText({ needs_review: 1, manual_required: 1, failed: 0 })).toBe("1 needs a look · 1 needs lining up");
+    expect(gateText({ needs_review: 2, manual_required: 0, failed: 3 })).toBe("2 need a look · 3 syncs failed");
     expect(gateText({ needs_review: 0, manual_required: 0, failed: 1 })).toBe("1 sync failed");
     expect(gateText({ needs_review: 0, manual_required: 0, failed: 0 })).toBe("");
   });

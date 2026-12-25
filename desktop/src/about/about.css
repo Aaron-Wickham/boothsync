@@ -1,7 +1,8 @@
-/* About BoothSync and Licences: the Booth tokens (DESIGN.md), Inter from the files beside this one. */
-@font-face { font-family: "Inter"; font-weight: 400; font-display: block; src: url("fonts/Inter-Regular.woff2") format("woff2"); }
-@font-face { font-family: "Inter"; font-weight: 500; font-display: block; src: url("fonts/Inter-Medium.woff2") format("woff2"); }
-@font-face { font-family: "Inter"; font-weight: 600; font-display: block; src: url("fonts/Inter-SemiBold.woff2") format("woff2"); }
+/* About BoothSync and Licences: the Booth tokens (DESIGN.md), Geist from the files beside this one. */
+@font-face { font-family: "Geist"; font-weight: 400; font-display: block; src: url("fonts/Geist-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; font-display: block; src: url("fonts/Geist-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; font-display: block; src: url("fonts/Geist-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; font-display: block; src: url("fonts/GeistMono-Regular.woff2") format("woff2"); }
 
 :root {
   --bg: #070708;
@@ -13,8 +14,8 @@
   --text: #f2f2f0;
   --text-muted: #a1a1a8;
   --accent: #f2f2f0;
-  --font-ui: "Inter", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", monospace;
+  --font-ui: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
   color-scheme: dark;
 }
 
@@ -62,14 +63,14 @@ body {
 .button {
   height: 32px;
   padding: 0 14px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
+  border-radius: 999px;
+  border: 0;
+  background: var(--surface-3);
   color: var(--text);
   font: 500 14px var(--font-ui);
 }
-.button:hover { background: var(--surface-3); }
-.button:active { background: var(--border-strong); }
+.button:hover { background: var(--border-strong); }
+.button:active { background: var(--border); }
 
 .facts {
   margin: 8px 0 0;

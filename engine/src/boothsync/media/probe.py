@@ -6,7 +6,8 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
-from boothsync.media.color import detect_color_profile
+from boothsync.media.camera_notes import camera_notes
+from boothsync.media.color import detect_color_profile, named_log_profile
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
 from boothsync.media.gopro import parse_gopro_name
 from boothsync.project.models import Fps, MediaInfo
@@ -66,6 +67,12 @@ def _parse_time(s: str | None) -> datetime | None:
         return datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError:
         return None
+
+
+def _color_tag(video: dict | None, key: str) -> str | None:
+    """A colour tag, or None when the file leaves it out ("unknown", "reserved")."""
+    v = (video or {}).get(key)
+    return v if isinstance(v, str) and v not in ("", "unknown", "reserved", "unspecified") else None
 
 
 def _duration(*values: object) -> float:
@@ -148,8 +155,12 @@ def probe_file(path: Path) -> MediaInfo:
         firmware = tags.get("firmware") or vtags.get("firmware") or ""
         if firmware.startswith("H24."):
             camera_model = "HERO13 Black"
+        else:
+            camera_model = camera_notes(path).gopro_model
 
     profile, confidence = detect_color_profile(path, data) if video else ("standard", 0.0)
+
+    channels = (audio or {}).get("channels")
 
     return MediaInfo(
         path=str(path),
@@ -168,6 +179,11 @@ def probe_file(path: Path) -> MediaInfo:
         camera_model=camera_model,
         is_gopro=is_gopro,
         variable_fps=variable,
+        audio_channels=channels if isinstance(channels, int) and channels > 0 else None,
+        color_transfer=_color_tag(video, "color_transfer"),
+        color_primaries=_color_tag(video, "color_primaries"),
+        log_profile=named_log_profile(video, fmt, path) if video else None,
+        color_range=(video or {}).get("color_range") if (video or {}).get("color_range") in ("tv", "pc") else None,
     )
 
 

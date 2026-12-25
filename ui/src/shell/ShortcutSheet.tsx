@@ -9,7 +9,7 @@ function Group({ g }: { g: ShortcutGroup }) {
       <table className="shortcuts">
         <tbody>
           {g.items.map((s) => (
-            <tr key={s.keys}>
+            <tr key={`${s.keys} ${s.action}`}>
               <td>
                 <kbd>{s.keys}</kbd>
               </td>

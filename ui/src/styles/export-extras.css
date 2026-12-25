@@ -1,36 +1,44 @@
 /* ---- Export sound and other outputs (components/ExportPanelSound.tsx, ExportPanelOut.tsx; the clip panel's sound) ---- */
 
-/* Room mic tiles: the Auto tile's picture slot carries the word; each tile ends with one short reason line */
-.cam-tile-pic.room-mic-auto { display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
-.room-mic-line { display: block; padding: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-xs); line-height: 1.3; overflow-wrap: anywhere; }
-.cam-choice-tile.on .room-mic-line { color: var(--text); }
-
-/* mic distance, loudness, crowd shaping: a short term then its presets, wrapping under it when narrow */
-.mic-distance-row, .loudness-row, .crowd-pa-row { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: center; }
-.mic-distance-row .term, .loudness-row .term { min-width: 56px; }
-.mic-estimate { align-self: flex-start; }
-.loudness-measured { margin: 0; font-size: var(--fs-xs); }
-.loudness-fail { font-size: var(--fs-sm); }
-
-/* Extras: one switch per line */
-.export-extras { gap: var(--sp-2); }
-.export-extras .row { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: center; }
-
-/* the other ways out: two plain buttons side by side, wrapping when narrow */
-.export-others { flex-wrap: wrap; gap: var(--sp-2); }
+/* the Auto tile's picture slot carries the word */
+.room-mic-auto { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font: var(--type-heading); color: var(--text-muted); }
 
 /* written files: a name, then Show in Finder, one per line */
 .saved-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.saved-files li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.saved-files li { display: flex; align-items: center; gap: var(--sp-2); font: var(--type-label); }
 .saved-files .saved-files-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.crowd-keep { margin: 0; font-size: var(--fs-sm); }
 
 /* a render: the bar, its line with Cancel, then the file and its buttons */
 .render-status .row { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: center; }
 .render-status .progress { flex: 1; min-width: 120px; }
-.render-file { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.render-file { overflow-wrap: anywhere; }
 /* Play: the render itself, under its buttons (a 9:16 clip stays short) */
-.render-player { display: block; width: 100%; max-height: 360px; background: #000; border-radius: var(--r-sm); }
+.render-player { display: block; width: 100%; max-height: 360px; background: var(--bg); border-radius: var(--r-sm); }
 
-/* the panels scroll: their sr-only lines (absolute) stay inside them instead of stretching the page */
-.export-panel, .clips-panel { position: relative; }
+/* ---- Colour (components/CameraColour.tsx, ColourLooks.tsx, ColourFilters.tsx) ---- */
+
+/* holds the filters; a hidden one (display: none) would switch them off */
+.colour-filters { position: absolute; width: 0; height: 0; }
+.look-none { display: block; width: 100%; height: 100%; background: var(--surface-2); }
+.colour-amount { flex: none; min-width: 4ch; text-align: right; }
+.cam-recs:empty { display: none; }
+.cam-colour + .cam-colour { margin-top: var(--sp-3); }
+.cam-colour-file { align-self: flex-start; margin-left: calc(-1 * var(--sp-3)); color: var(--text-muted); }
+/* what was done to a camera ("Cooler, more green, darker") goes under its name */
+.colour-cams { display: grid; gap: var(--sp-2); }
+.colour-cams .ui-row { flex-wrap: wrap; row-gap: 0; min-height: 0; }
+.colour-cams .ui-row-value { flex: 1 0 100%; justify-content: flex-start; padding-left: calc(var(--cam-chip) + var(--sp-2)); }
+.chapter-video-title { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+
+/* ---- Where it saves, the poster, the description (components/ExportFile.tsx, PosterSection.tsx, ExportDescription.tsx) ---- */
+
+/* a path wraps (its middle is cut in the text): never an ellipsis at its end, where the folder's own name is */
+.folder-line { overflow-wrap: anywhere; min-width: 0; }
+.folder-path { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; }
+.name-taken { flex: none; }
+.poster-picture { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--bg); border-radius: var(--r-md); }
+.poster-picture.upright { width: auto; height: 200px; aspect-ratio: 9 / 16; margin-inline: auto; }
+textarea.description-text, textarea.description-note { display: block; width: 100%; height: auto; padding: var(--sp-2); resize: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* at the panel's narrowest the foot's buttons go one above the other */
+.side-panel.export-panel > .panel-foot > .btn { min-width: max-content; }
+.sound-artist { width: 100%; min-width: 0; }

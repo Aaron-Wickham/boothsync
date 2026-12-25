@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatOffset, formatTimecode, parseOffset } from "./timecode";
+import { formatDuration, formatOffset, formatStart, formatTimecode, parseOffset } from "./timecode";
 
 const NTSC = { num: 30000, den: 1001 };
 const NTSC60 = { num: 60000, den: 1001 };
@@ -38,6 +38,19 @@ describe("formatOffset", () => {
     expect(formatOffset(75.5)).toBe("0:01:15.500");
     expect(formatOffset(-3725.0123)).toBe("-1:02:05.012");
     expect(formatOffset(59.9996)).toBe("0:01:00.000");
+  });
+});
+
+describe("formatStart", () => {
+  it("is minutes and seconds to the tenth, with hours only when needed", () => {
+    expect(formatStart(-7.25)).toBe("-0:07.3");
+    expect(formatStart(75.5)).toBe("1:15.5");
+    expect(formatStart(-3725)).toBe("-1:02:05.0");
+    expect(formatStart(-0.01)).toBe("0:00.0");
+  });
+  it("keeps the milliseconds when asked, and reads back", () => {
+    expect(formatStart(-7.25, true)).toBe("-0:07.25");
+    for (const v of [0, 1.5, -61.001, 3725.999]) expect(parseOffset(formatStart(v, true))).toBeCloseTo(v, 3);
   });
 });
 

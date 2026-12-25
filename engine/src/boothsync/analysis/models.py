@@ -16,7 +16,7 @@ import threading
 from functools import lru_cache
 from pathlib import Path
 
-from boothsync import paths
+from boothsync import aside, paths
 
 BEAT_CHECKPOINT = "final0"
 DEMUCS_MODEL = "htdemucs"
@@ -29,6 +29,8 @@ _lock = threading.RLock()
 
 class ModelUnavailable(RuntimeError):
     """Analysis models or libraries cannot be loaded; .detail is user-presentable."""
+
+    job_error_code = "model_missing"  # boothsync.jobs.failure
 
     def __init__(self, detail: str):
         super().__init__(detail)
@@ -160,12 +162,14 @@ def missing_libraries() -> list[str]:
 
 @lru_cache(maxsize=1)
 def _device_cached() -> str:
-    return device()
+    """`device()`, asked in the helper process: importing torch is seconds of solid work, and at app start it
+    would hold up every first answer (an Undo right after opening a project). The analysis imports it itself."""
+    return aside.run(device) if "torch" not in sys.modules else device()
 
 
 def warm_device() -> threading.Thread:
-    """Detect the device in a background thread (it imports torch: seconds), so the first
-    /api/health does not wait for it. Called at app start."""
+    """Detect the device in the background (it imports torch: seconds), so the first /api/health does not
+    wait for it. Called at app start."""
     t = threading.Thread(target=lambda: _device_cached(), name="boothsync-device-warm", daemon=True)
     t.start()
     return t

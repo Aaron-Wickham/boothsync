@@ -19,8 +19,8 @@ const open = () =>
 
 const SECTIONS = [
   "Logo", "Button", "IconButton", "Field", "Segmented", "Switch", "ChoiceTiles", "Labels fit", "MenuButton", "ContextMenu", "Popover",
-  "Dialog", "Toast", "Notice", "Badge", "Progress", "Skeleton", "EmptyState", "KeyHint", "Panel", "Disclosure",
-  "Tabs", "NextStepStrip", "Ladder", "StepTrail", "InfoTip", "Tour", "Tokens",
+  "Dialog", "Toast", "Notice", "Type", "Badge", "Progress", "Skeleton", "EmptyState", "KeyHint", "Panel", "Tile", "StatusDot", "Disclosure",
+  "PageHeader", "NextStepStrip", "Ladder", "StepTrail", "InfoTip", "Tour", "Tokens",
 ];
 
 describe("/_design showcase", () => {
@@ -36,10 +36,9 @@ describe("/_design showcase", () => {
     expect(screen.getAllByRole("button").length).toBeGreaterThan(10);
     expect(screen.getAllByRole("radiogroup").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("switch").length).toBeGreaterThan(0);
-    // no sliders and no number spinners anywhere in the system (DESIGN §9, Calm screens)
-    expect(screen.queryAllByRole("slider")).toHaveLength(0);
+    // sliders only as the Slider itself, for continuous amounts; no number spinners anywhere (DESIGN §9, Calm screens)
+    expect(screen.getAllByRole("slider").map((s) => s.getAttribute("aria-label"))).toEqual(["Amount", "Zoom in time", "Disabled amount"]);
     expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
-    expect(screen.getAllByRole("tab").length).toBeGreaterThan(1);
     expect(screen.getAllByRole("progressbar").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("img", { name: /boothsync/i }).length).toBeGreaterThanOrEqual(2);
   });

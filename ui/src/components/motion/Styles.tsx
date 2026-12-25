@@ -7,8 +7,9 @@ import { useId } from "react";
 import type { DropIn, EffectSettings, EffectSettingsPatch } from "../../api/types";
 import type { EditActions } from "../../lib/useEditActions";
 import { Segmented } from "../../ui/Segmented";
+import { Row } from "../../ui/Row";
+import { Section } from "../../ui/Section";
 import { Switch } from "../../ui/Switch";
-import "../../styles/cutfeatures.css";
 
 interface SwitchSpec {
   key: "aim_at_dj" | "pan_wides" | "snap_on_drop" | "beat_pulse";
@@ -35,15 +36,12 @@ export function MotionStyle({ fx, actions: a, disabled, describedBy }: { fx: Eff
   const uid = useId();
   const dropIn: DropIn = fx.drop_in ?? "off";
   return (
-    <section className="stack-tight style-group" aria-labelledby={`${uid}-title`}>
-      <h3 className="side-sub" id={`${uid}-title`}>
-        Style
-      </h3>
+    <Section title="Style">
       {MOTION_SWITCHES.map((w) => {
         const on = fx[w.key] ?? w.fallback;
         const helpId = `${uid}-${w.key}`;
         return (
-          <div key={w.key} className="stack-tight style-item">
+          <div key={w.key} className="switch-item">
             <Switch
               label={w.label}
               checked={on}
@@ -55,25 +53,23 @@ export function MotionStyle({ fx, actions: a, disabled, describedBy }: { fx: Eff
               }}
             />
             {w.help && (
-              <p className="muted style-help" id={helpId}>
+              <p className="t-caption" id={helpId}>
                 {w.help}
               </p>
             )}
           </div>
         );
       })}
-      <div className="row style-item">
-        <span className="muted term">Into the drop</span>
+      <Row label="Into the drop" aligned>
         <Segmented<DropIn>
           label="Into the drop"
-          size="sm"
           options={DROP_IN_OPTIONS}
           value={dropIn}
           onChange={(v) => v !== dropIn && a.setMotionStyle({ drop_in: v }, `Into the drop: ${v}.`, "Change into the drop")}
           disabled={disabled}
           describedBy={disabled ? describedBy : undefined}
         />
-      </div>
-    </section>
+      </Row>
+    </Section>
   );
 }

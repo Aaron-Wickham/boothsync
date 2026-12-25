@@ -89,3 +89,25 @@ describe("Tour", () => {
     expect(screen.queryByText("Step 1 of 2")).toBeNull();
   });
 });
+
+import { placeCard } from "./Tour";
+
+describe("placeCard (the tour card sits beside its target, not on the rows under it)", () => {
+  const vw = 1440;
+  const vh = 900;
+  it("a panel on the right: the card goes in the free space to its left, level with it", () => {
+    expect(placeCard({ top: 200, bottom: 360, left: 1100, right: 1400 }, 280, 120, vw, vh)).toEqual({ top: 200, left: 1100 - 12 - 280 });
+  });
+  it("a panel on the left: the card goes to its right", () => {
+    expect(placeCard({ top: 200, bottom: 360, left: 24, right: 344 }, 280, 120, vw, vh)).toEqual({ top: 200, left: 344 + 12 });
+  });
+  it("a full-width row: above it, so the rows under it stay readable", () => {
+    expect(placeCard({ top: 700, bottom: 740, left: 24, right: 1080 }, 280, 120, vw, vh)).toEqual({ top: 700 - 8 - 120, left: 24 });
+  });
+  it("a row at the very top: below it; and the card never leaves the window", () => {
+    expect(placeCard({ top: 40, bottom: 80, left: 24, right: 1080 }, 280, 120, vw, vh)).toEqual({ top: 88, left: 24 });
+    const p = placeCard({ top: 880, bottom: 1200, left: 1300, right: 1430 }, 280, 120, vw, vh);
+    expect(p.top).toBeLessThanOrEqual(vh - 120 - 8);
+    expect(p.left).toBeGreaterThanOrEqual(8);
+  });
+});

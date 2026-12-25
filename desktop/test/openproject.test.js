@@ -3,7 +3,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { openProject, samePlace } = require("../src/openproject.js");
+const { openProject, openRecent, recentOf, samePlace } = require("../src/openproject.js");
 
 function harness({ folder = "/Volumes/Gigs/Friday", answer, list = [] } = {}) {
   const calls = { sent: [], errors: [], posts: [] };
@@ -63,4 +63,28 @@ test("folders compare as one place however they are written", () => {
   assert.ok(samePlace("/A/b", "/a/B"));
   assert.equal(samePlace("/a/b", "/a/c"), false);
   assert.equal(samePlace("", "/a"), false);
+});
+
+const row = (id, over = {}) => ({ id, name: `Set ${id}`, folder: `/x/${id}`, created_at: `2026-12-0${id}`, offline: false, sync_summary: {}, ...over });
+
+test("Open Recent: the ten newest whose folder is there", () => {
+  assert.deepEqual(recentOf([row(1), row(3), row(2, { offline: true, sync_summary: null }), row(4, { offline: true })]).map((p) => p.id), [4, 3, 1]);
+  assert.equal(recentOf(Array.from({ length: 12 }, (_, i) => row(i))).length, 10);
+});
+
+test("Open Recent: a project that is there opens; one removed or with no folder says so and isn't opened", async () => {
+  const run = async (list) => {
+    const sent = [], said = [];
+    const got = await openRecent({ project: { id: 1, name: "Friday" }, get: async () => list, send: (...x) => sent.push(x), showError: (m) => said.push(m) });
+    return { sent, said, got };
+  };
+  const here = await run([row(1)]);
+  assert.deepEqual([here.sent, here.said, here.got.length], [[["file.open", 1]], [], 1]);
+  const removed = await run([row(2)]);
+  assert.deepEqual([removed.sent, removed.said], [[], ["Friday isn't in BoothSync any more"]]);
+  assert.deepEqual(recentOf(removed.got).map((p) => p.id), [2]);
+  const moved = await run([row(1, { offline: true, sync_summary: null })]);
+  assert.deepEqual([moved.sent, moved.said], [[], ["Couldn't find Set 1"]]);
+  const busy = await run(null); // no answer: the project's own screen says what is wrong
+  assert.deepEqual([busy.sent, busy.said, busy.got], [[["file.open", 1]], [], null]);
 });

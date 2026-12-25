@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
+import tempfile
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -68,7 +69,7 @@ def score_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path,
         fps = seq_fps(seq.rate)
         args = ["-ss", f"{at + (item.src_in + off) / fps:.6f}", "-t", f"{1 / fps + 1.0:.6f}", "-i", path]
         if look is not None:  # the proxy has the camera's LUT in it already
-            look = Look(lut=None, lumetri=look.lumetri)
+            look = Look(lut=None, lumetri=look.lumetri, mood=look.mood)
     else:
         args = item_input(item, m, seq, 1, 0 if is_still(m) else off)
     graph = item_graph(item, m, seq, look, 1, folder, "[0:v]", "[c]", off, SCORE_W / seq.width)
@@ -105,10 +106,26 @@ def best_frame(seq: ExportSequence, around: int, looks: Looks, folder: Path,
     return best
 
 
+def picked_frame(seq: ExportSequence, frame: int, looks: Looks, folder: Path, width: int | None = None) -> bytes | None:
+    """Sequence frame `frame` as a JPEG, full size (or `width` px wide); None where there is no picture."""
+    if not 0 <= frame < seq.duration or item_at(seq, frame) is None:
+        return None
+    with tempfile.TemporaryDirectory(prefix="boothsync-poster-") as tmp:
+        out = Path(tmp) / "poster.jpg"
+        cmd = frame_command(seq, frame, looks, folder, out, width)
+        if cmd is None:
+            return None
+        proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd], capture_output=True)
+        if proc.returncode != 0 or not out.is_file():
+            log.warning("couldn't draw the poster: %s", proc.stderr[-500:])
+            return None
+        return out.read_bytes()
+
+
 def write_poster(seq: ExportSequence, around: int, looks: Looks, dest: Path, folder: Path,
-                 proxies: Proxies = no_proxies) -> Path | None:
-    """The best frame after `around` as a JPEG at `dest` (at most JPEG_W wide); None when none could be made."""
-    f = best_frame(seq, around, looks, folder, proxies)
+                 proxies: Proxies = no_proxies, exact: bool = False) -> Path | None:
+    """The best frame after `around` (`exact`: that very frame) as a JPEG at `dest` (at most JPEG_W wide); None when none could be made."""
+    f = around if exact else best_frame(seq, around, looks, folder, proxies)
     if f is None:
         return None
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -123,13 +140,15 @@ def write_poster(seq: ExportSequence, around: int, looks: Looks, dest: Path, fol
 
 
 def write_posters(jobs: Sequence[tuple[ExportSequence, int, Path]], looks: Looks, folder: Path,
-                  proxies: Proxies = no_proxies, done: Callable[[], None] | None = None) -> list[Path | None]:
+                  proxies: Proxies = no_proxies, done: Callable[[], None] | None = None,
+                  exact: set[int] = frozenset()) -> list[Path | None]:
     """write_poster for each (sequence, moment, dest), WORKERS at a time; in the order given. `done` is
-    called once per poster as it is finished (written or not)."""
-    def one(job: tuple[ExportSequence, int, Path]) -> Path | None:
-        seq, around, dest = job
+    called once per poster as it is finished (written or not). `exact`: the jobs (by place) whose moment is
+    the frame itself."""
+    def one(k: int) -> Path | None:
+        seq, around, dest = jobs[k]
         try:
-            return write_poster(seq, around, looks, dest, folder, proxies)
+            return write_poster(seq, around, looks, dest, folder, proxies, k in exact)
         except OSError:
             log.warning("couldn't write the poster %s", dest, exc_info=True)
             return None
@@ -138,9 +157,9 @@ def write_posters(jobs: Sequence[tuple[ExportSequence, int, Path]], looks: Looks
                 done()
 
     if len(jobs) <= 1:
-        return [one(j) for j in jobs]
+        return [one(k) for k in range(len(jobs))]
     with ThreadPoolExecutor(max_workers=min(WORKERS, len(jobs)), thread_name_prefix="poster") as pool:
-        return list(pool.map(one, jobs))
+        return list(pool.map(one, range(len(jobs))))
 
 
 def chapter_moments(a, start: float, fps: float, duration: int) -> list[tuple[int, str]]:

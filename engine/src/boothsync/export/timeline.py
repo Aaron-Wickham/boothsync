@@ -5,7 +5,7 @@ All times are integer frames at the sequence rate.
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from boothsync.project.models import Fps, standard_fps
 
@@ -33,6 +33,7 @@ class Media(BaseModel):
     width: int | None = None
     height: int | None = None
     audio_channels: int = 0
+    hdr: Literal["hlg", "pq"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Keyframe(BaseModel):
@@ -62,6 +63,9 @@ class Lumetri(BaseModel):
     temperature: float = 0.0
     tint: float = 0.0
     exposure: float = 0.0
+    # an S-curve around middle grey (boothsync.looks.s_curve): drawn by BoothSync, never in the XML (Premiere's
+    # own Contrast works another way)
+    contrast: float = Field(default=0.0, exclude_if=lambda v: v == 0.0)
 
 
 class ClipItem(BaseModel):
@@ -77,6 +81,12 @@ class ClipItem(BaseModel):
     params: list[Param] = []
     rec_id: str | None = None
     lumetri: Lumetri | None = None
+    # the log curve its camera filmed in (the maker's name): an editor gets a note and a colour file for it
+    log: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # sound from this pair of its file's channels (0-based); None: the file as it is
+    first_channel: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    # False: on the timeline but switched off, for an editor to switch on
+    enabled: bool = Field(default=True, exclude_if=lambda v: v)
 
 
 # Premiere's clip Level goes no higher than this (+12 dB)
@@ -101,6 +111,19 @@ class Transition(BaseModel):
     kind: Literal["dip_white"] = "dip_white"
 
 
+class Light(BaseModel):
+    """A light over the picture (Motion's events that aren't a move), at `amount` (0-1) on `frame` and gone
+    `frames` later, in a straight line. "drop_in" (the flash into a drop) and "light" (a flash on a drop, one of a
+    strobe's) are white; "split" pulls the colours apart. The MP4 draws all of them (export/render.py). The
+    editors get the white ones as a white still on the track above, fading out (`flash_items`; a "drop_in" is a
+    Dip to White in the XML where the cut has room for one); a "split" is not carried."""
+
+    frame: int
+    frames: int
+    amount: float
+    kind: Literal["drop_in", "light", "split"]
+
+
 class ExportSequence(BaseModel):
     name: str
     width: int
@@ -112,3 +135,4 @@ class ExportSequence(BaseModel):
     media: list[Media] = []
     markers: list[Marker] = []
     transitions: list[Transition] = []  # on V1
+    lights: list[Light] = []

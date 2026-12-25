@@ -1,0 +1,120 @@
+/* ---- Clips: the page of cards, "Add a clip", and one clip's own editor ---- */
+
+/* the page scrolls its cards; its header stays */
+.clips-page { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); outline: none; }
+.clips-page > .page-header { flex: none; }
+.clips-news { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); }
+.clips-news:empty { display: none; }
+/* what was saved, on one line: the words, then Show in Finder */
+.clips-news .render-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.clips-news .render-status > .row { flex: 0 1 var(--side-w); }
+.clips-news .render-status p { margin: 0; }
+.clip-grid {
+  flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; scroll-padding-block: var(--sp-2);
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--clip-card-w), 1fr)); gap: var(--sp-5) var(--sp-4);
+  /* room for a focus ring at the edges */
+  padding: var(--sp-1); margin: calc(-1 * var(--sp-1));
+}
+/* loading: one row of cards, starting where the real ones will (under the header) */
+.clip-grid[aria-busy="true"] { overflow: hidden; grid-auto-rows: 0; grid-template-rows: auto; padding-top: calc(var(--head-h) + var(--sp-3) + var(--sp-1)); }
+.clip-skeleton { aspect-ratio: 9 / 16; border-radius: var(--r-lg); }
+.clips-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--sp-3); }
+.clips-empty .btn-row { justify-content: center; }
+.clips-empty .progress-bar { width: var(--side-w); }
+
+/* a card: the picture opens the clip; its play button and menu sit on it, its state under it */
+.clip-card { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.clip-card-tile { position: relative; }
+.clip-card .ui-tile.tall { background: none; overflow: visible; border-radius: var(--r-lg); }
+.clip-card .ui-tile.tall:hover:not(:disabled) { background: none; border-radius: var(--r-lg); }
+.clip-card .ui-tile.tall .ui-tile-picture { border-radius: var(--r-lg); }
+.clip-card .ui-tile.tall .ui-tile-text { padding: var(--sp-2) 0 0; }
+.clip-card .ui-tile[aria-pressed="true"]::after { content: none; }
+.clip-card.picked .ui-tile-picture::after { content: ""; position: absolute; inset: 0; z-index: var(--z-3); border: 2px solid var(--accent); border-radius: inherit; }
+.clip-card .ui-tile-badge { top: var(--sp-2); left: var(--sp-2); }
+.clip-card .ui-tile-badge .badge { background: var(--tile-cap-bg); color: var(--text); }
+.clip-thumb { display: block; width: 100%; height: 100%; background: color-mix(in oklab, var(--thumb-cam, var(--text-muted)) 28%, var(--surface-2)); }
+.clip-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.clip-length { position: absolute; right: var(--sp-2); bottom: var(--sp-2); padding: 2px var(--sp-2); border-radius: var(--r-pill); background: var(--tile-cap-bg); color: var(--text); }
+.clip-part { display: block; color: var(--text-muted); overflow-wrap: anywhere; }
+.clip-card .ui-tile-tools { top: var(--sp-2); right: var(--sp-2); }
+/* over the picture's bottom left corner: the picture is 9:16 of the card's own width */
+.clip-play { position: absolute; left: var(--sp-2); top: 0; z-index: var(--z-2); height: 100%; pointer-events: none; aspect-ratio: auto; }
+.clip-card-tile { container-type: inline-size; }
+.clip-play .btn { pointer-events: auto; position: absolute; left: 0; top: calc(100cqw * 16 / 9 - var(--icon-hit) - var(--sp-2)); background: var(--tile-cap-bg); color: var(--text); }
+.clip-card .ui-tile-tools .btn { background: var(--tile-cap-bg); }
+.clip-card .ui-tile-tools, .clip-card .clip-play { opacity: 0; transition: opacity var(--t-fast); }
+.clip-card:hover .ui-tile-tools, .clip-card:focus-within .ui-tile-tools, .clip-card:hover .clip-play, .clip-card:focus-within .clip-play { opacity: 1; }
+@media (hover: none) { .clip-card .ui-tile-tools, .clip-card .clip-play { opacity: 1; } }
+.clip-tick {
+  position: absolute; top: var(--sp-2); right: var(--sp-2); z-index: var(--z-2); display: grid; place-items: center; width: var(--hit-min); height: var(--hit-min);
+  border-radius: var(--r-pill); background: var(--tile-cap-bg); box-shadow: inset 0 0 0 2px var(--text-muted); pointer-events: none;
+}
+.clip-card.picked .clip-tick { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.clip-status { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--ctl-h-sm); }
+.clip-state { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; }
+
+/* the clip playing over its picture: one video per recording, the one on air showing */
+.clip-playing { position: absolute; inset: 0; opacity: 0; transition: opacity var(--t-fast); }
+.clip-playing.shown { opacity: 1; }
+.clip-preview { position: absolute; inset: 0; }
+.clip-preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; visibility: hidden; }
+.clip-preview video[data-on="true"] { visibility: visible; }
+
+/* ---- Add a clip: the set's songs, then one song large with its drops ---- */
+.dialog.wide { width: min(var(--pick-w), calc(100vw - 2 * var(--sp-5))); max-width: none; }
+.dialog.wide .dialog-actions { align-items: center; }
+/* the padding leaves room for a focus ring: the dialog's body clips */
+.pick { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); }
+.pick-set { position: relative; height: var(--pick-set-h); }
+.pick-song {
+  position: absolute; top: 0; bottom: 0; min-width: 2px; padding: 0 var(--sp-1); overflow: hidden; display: grid; place-items: center;
+  border: 0; box-shadow: inset 1px 0 0 var(--surface); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text-muted); cursor: pointer;
+}
+.pick-song:hover { background: var(--surface-3); border-radius: var(--r-sm); }
+.pick-song[aria-pressed="true"] { background: var(--surface-4); color: var(--text); border-radius: var(--r-sm); }
+.pick-song:focus-visible, .pick-edge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; z-index: var(--z-2); }
+/* above the song in focus, which rises over its neighbours */
+.pick-tick { position: absolute; bottom: 0; z-index: var(--z-3); width: 2px; height: var(--sp-2); background: var(--rec); pointer-events: none; }
+.pick-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--ctl-h-sm); }
+.pick-head > h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pick-wave { position: relative; height: var(--pick-wave-h); border-radius: var(--r-md); background: var(--bg); cursor: crosshair; touch-action: none; user-select: none; }
+.pick-have { position: absolute; bottom: 0; height: var(--sp-1); border-radius: var(--r-pill); background: var(--text-muted); pointer-events: none; }
+.pick-drop-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--rec); pointer-events: none; }
+.pick-part { position: absolute; top: 0; bottom: 0; border-radius: var(--r-sm); background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
+.pick-part.short { box-shadow: inset 0 0 0 2px var(--st-review); }
+.pick-edge { position: absolute; top: 0; bottom: 0; width: var(--hit-min); display: grid; place-items: center; border-radius: var(--r-sm); cursor: ew-resize; pointer-events: auto; }
+.pick-edge.start { left: calc(-1 * var(--hit-min) / 2); }
+.pick-edge.end { right: calc(-1 * var(--hit-min) / 2); }
+.pick-drops { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--ctl-h); }
+
+/* ---- one clip's own page ---- */
+.clip-head { flex: none; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: var(--sp-3); min-height: var(--head-h); }
+.clip-back { justify-self: start; }
+.clip-head-name { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-width: 0; }
+.clip-head-name h2 { margin: 0; min-width: 0; text-align: center; overflow-wrap: anywhere; }
+.clip-step { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: var(--sp-1); }
+.clip-step .t-data { white-space: nowrap; margin-right: var(--sp-1); color: var(--text-muted); }
+
+/* the upright picture: the wide one runs as tall as the row, and only the 9:16 window of it shows, in the middle.
+   VerticalWindow says where the window is (--crop-l, --crop-w); until it does, the middle of a 16:9 picture */
+.tl-screen[data-page="clip"] .ws-video { justify-content: center; overflow: hidden; }
+/* no cuts to play yet (loading, or they couldn't load): the cameras side by side need a width of their own here */
+.tl-screen[data-page="clip"] .video-grid:not(.program) { width: 100cqw; }
+.tl-screen[data-page="clip"] .video-grid.program {
+  --l: var(--crop-l, 0.342); --w: var(--crop-w, 0.316);
+  width: calc(100cqh * 16 / 9); max-width: none;
+  clip-path: inset(0 calc((1 - var(--l) - var(--w)) * 100%) 0 calc(var(--l) * 100%) round var(--r-lg));
+  transform: translateX(calc((0.5 - var(--l) - var(--w) / 2) * 100%));
+}
+.video-grid.program[data-crop="on"] .vw-window { border-color: transparent; }
+/* the camera's name, in the corner of what shows */
+.tl-screen[data-page="clip"] .program-overlay .tile-cap { left: calc(var(--l) * 100% + var(--sp-3)); right: auto; max-width: calc(var(--w) * 100% - 2 * var(--sp-3)); }
+/* words in place of the picture fit the upright part of it */
+.tl-screen[data-page="clip"] .video-grid.program .slate { padding: 0 calc((1 - var(--l) - var(--w)) * 100% + var(--sp-3)) 0 calc(var(--l) * 100% + var(--sp-3)); }
+.tl-screen[data-page="clip"] .video-grid.program[data-crop="drag"] { clip-path: none; }
+.tl-screen[data-page="clip"] .video-grid.program[data-crop="whole"] { clip-path: none; transform: none; width: min(100cqw, calc(100cqh * 16 / 9)); }
+
+/* its ends: the grips stay over the playhead, which starts on one; their words sit at the foot of the Music row */
+.tl-screen[data-page="clip"] .export-handles > .export-edge { z-index: var(--z-5); }
+.tl-screen[data-page="clip"] .clip-chip { top: calc(var(--master-lane-h) - var(--hit-min) - var(--sp-1)); }

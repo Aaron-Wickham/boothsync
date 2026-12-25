@@ -1,13 +1,16 @@
 /**
- * Framing, in the open clip's panel (spec §5.2 item 4, §5.3; mockups P6ClipFraming and P6ClipFollow): the
- * camera on screen "· for every clip", Fixed | Follow the DJ, and ◀ ▶ around a strip of the whole 16:9
- * picture with the window marked. At a cut, "This cut" with its own framing and "↺ Back to GOPRO 1's".
- * Follow before the camera's footage has been looked through offers the people job, and says the clip is
- * framed Fixed until then. Nothing here is accent.
+ * Framing, in the open clip's panel (spec §5.2 item 4, §5.3): the camera on screen and Fixed | Follow the DJ. The
+ * window itself is dragged on the picture (or moved with the arrow keys there). At a cut, "This cut" goes back to
+ * its camera's framing. Follow before the camera's footage has been looked through offers the people job, and says
+ * the clip is framed Fixed until then. Nothing here is accent.
  */
 import { useId } from "react";
 import type { Framing } from "../../api/types";
 import type { FramingProblem, FramingTarget } from "../../lib/useVerticalMonitor";
+import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
+import { Row } from "../../ui/Row";
+import { Section } from "../../ui/Section";
 import { Segmented, type RadioOption } from "../../ui/Segmented";
 import CamChip from "../CamChip";
 import type { CamChipInfo } from "../Lane";
@@ -26,7 +29,7 @@ export function findPeopleTime(footageS: number): string {
   const s = Math.max(1, Math.ceil(footageS / 60 - 1e-9));
   return s < 60 ? `about ${Math.ceil(s / 10) * 10} s` : `about ${Math.ceil(s / 60 - 1e-9)} min`;
 }
-export const findPeopleLabel = (camera: string, footageS: number) => `Find people in ${camera}'s footage · ${findPeopleTime(footageS)}`;
+export const findPeopleLabel = (camera: string, footageS: number) => `Find people in ${camera}'s footage, ${findPeopleTime(footageS)}`;
 export const FALLBACK_NOTE = "Until then this clip is framed Fixed.";
 
 interface Props {
@@ -40,11 +43,16 @@ interface Props {
   onStep: (dir: -1 | 1) => void;
   onBack: () => void;
   onFindPeople: () => void;
+  /** picking the DJ in the picture is on */
+  picking?: boolean;
+  onPicking?: (on: boolean) => void;
+  /** forget who was picked: the app decides again */
+  onUnpick?: () => void;
   /** the last framing request failed */
   problem?: FramingProblem | null;
 }
 
-export function FramingSection({ target, chip, note, blocked, onMode, onBack, onFindPeople, problem = null }: Props) {
+export function FramingSection({ target, chip, note, blocked, onMode, onBack, onFindPeople, picking = false, onPicking, onUnpick, problem = null }: Props) {
   const uid = useId();
   const blockedId = blocked ? `${uid}-blocked` : undefined;
   const label = target.cameraLabel;
@@ -54,14 +62,14 @@ export function FramingSection({ target, chip, note, blocked, onMode, onBack, on
   if (target.fallback) {
     people =
       target.people === "running" ? (
-        <p className="muted help" role="status">{`Finding people in ${label}'s footage… ${FALLBACK_NOTE}`}</p>
+        <p className="t-caption" role="status">{`Finding people in ${label}'s footage… ${FALLBACK_NOTE}`}</p>
       ) : (
-        <div className="stack-tight">
-          {target.people === "failed" && <p className="muted help">{`Couldn't find people in ${label}'s footage.`}</p>}
-          <button type="button" className="btn" disabled={off} aria-describedby={blockedId} onClick={onFindPeople}>
+        <div className="group">
+          {target.people === "failed" && <p className="t-caption">{`Couldn't find people in ${label}'s footage.`}</p>}
+          <Button disabled={off} aria-describedby={blockedId} onClick={onFindPeople}>
             {target.people === "failed" ? "Try again" : findPeopleLabel(label, target.footageS)}
-          </button>
-          <p className="muted help" role={target.noProxy ? "status" : undefined}>
+          </Button>
+          <p className="t-caption" role={target.noProxy ? "status" : undefined}>
             {target.noProxy ?? FALLBACK_NOTE}
           </p>
         </div>
@@ -69,30 +77,22 @@ export function FramingSection({ target, chip, note, blocked, onMode, onBack, on
   }
 
   return (
-    <div className="stack-tight clip-section framing-section" role="group" aria-labelledby={`${uid}-title`}>
-      <h3 className="side-sub" id={`${uid}-title`} title={note}>
-        Framing
-      </h3>
-      <div className="row framing-camera">
-        {chip && <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} />}
-        <span>{label}</span>
-      </div>
-      {target.cut && (
-        <div className="row framing-cut">
-          <span className="strong">This cut</span>
-          {target.cut.own ? (
-            <button type="button" className="btn ghost sm" disabled={off} aria-describedby={blockedId} onClick={onBack}>
-              {`↺ Back to ${label}'s`}
-            </button>
-          ) : (
-            <span className="muted">{`· ${label}'s until you change it`}</span>
-          )}
-        </div>
+    <Section title="Framing" tip={note} className="framing-section">
+      <Row label={label} lead={chip ? <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} /> : undefined}>
+        {target.cut && !target.cut.own ? "This cut follows it" : undefined}
+      </Row>
+      {target.cut?.own && (
+        <Row label="This cut">
+          <Button size="sm" disabled={off} aria-describedby={blockedId} onClick={onBack}>
+            <Icon name="reset" />
+            {`Back to ${label}'s`}
+          </Button>
+        </Row>
       )}
       {blocked && <Why id={blockedId!}>{blocked}</Why>}
       {problem && (
         <div className="notice error" role="alert">
-          <div className="grow stack-tight">
+          <div className="grow group">
             <p>{problem.text}</p>
             {problem.detail && (
               <details className="reason-why warn-more">
@@ -102,18 +102,27 @@ export function FramingSection({ target, chip, note, blocked, onMode, onBack, on
             )}
           </div>
           {problem.retry && (
-            <button type="button" className="btn" disabled={off} aria-describedby={blockedId} onClick={problem.retry}>
+            <Button disabled={off} aria-describedby={blockedId} onClick={problem.retry}>
               Try again
-            </button>
+            </Button>
           )}
         </div>
       )}
       <Segmented label={target.cut ? "This cut's framing mode" : "Framing mode"} options={MODES} value={target.framing.mode} onChange={onMode} disabled={off} describedBy={blockedId} />
-      {/* where the window sits across the picture: drag it on the video (or ← → with it focused) */}
-      <div className="framing-strip" aria-hidden="true">
-        <span className="framing-strip-window" data-testid="strip-window" style={{ left: `${target.strip.left * 100}%`, width: `${target.strip.width * 100}%` }} />
-      </div>
       {people}
-    </div>
+      {onPicking && target.framing.mode === "follow" && !target.fallback && (
+        <div className="btn-row">
+          <Button aria-pressed={picking} disabled={off || !target.canPick} aria-describedby={blockedId} onClick={() => onPicking(!picking)}>
+            {picking ? "Cancel" : target.picked ? "Pick again" : "Wrong person? Pick the DJ"}
+          </Button>
+          {target.picked && !picking && (
+            <Button variant="ghost" disabled={off} aria-describedby={blockedId} onClick={onUnpick}>
+              <Icon name="reset" />
+              Clear pick
+            </Button>
+          )}
+        </div>
+      )}
+    </Section>
   );
 }
