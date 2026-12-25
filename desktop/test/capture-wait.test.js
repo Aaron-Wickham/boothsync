@@ -102,6 +102,8 @@ test("the demo copy has its own title and music name, and every path in it moves
   const master = path.join(tmp, "Label Name #099 Master.WAV");
   fs.writeFileSync(master, "x");
   fs.writeFileSync(path.join(src, "proxies", "a.mp4"), "x");
+  const made = new Date("2026-01-02T03:04:05.678Z");
+  fs.utimesSync(path.join(src, "proxies", "a.mp4"), made, made);
   fs.writeFileSync(path.join(src, "exports", "big.mp4"), "x");
   fs.writeFileSync(path.join(src, "project.json"), JSON.stringify({ id: "abc123", name: "#099 (Someone)", master_audio: { path: master },
     cameras: [{ name: "GOPRO 1", recordings: [{ path: "/elsewhere/GX01.MP4", proxy_path: path.join(src, "proxies", "a.mp4") }] }] }));
@@ -115,7 +117,11 @@ test("the demo copy has its own title and music name, and every path in it moves
   assert.equal(path.basename(p.master_audio.path), "Mixer recording.wav");
   assert.equal(real(p.master_audio.path), real(master));
   assert.equal(JSON.parse(fs.readFileSync(path.join(dst, "analysis", "analysis.json"), "utf8")).stamp.master_path, p.master_audio.path);
-  assert.equal(real(path.dirname(p.cameras[0].recordings[0].proxy_path)), real(path.join(src, "proxies")));
+  const proxy = p.cameras[0].recordings[0].proxy_path;
+  assert.equal(real(path.dirname(proxy)), path.join(real(dst), "proxies"), "previews of its own, not a link to the project's");
+  assert.equal(fs.statSync(proxy).mtimeMs, made.getTime(), "with their times: what was found in them still holds");
+  fs.writeFileSync(proxy, "remade");
+  assert.equal(fs.readFileSync(path.join(src, "proxies", "a.mp4"), "utf8"), "x", "a preview remade in the copy never reaches the project");
   assert.ok(p.cameras[0].recordings[0].proxy_path.includes(path.join("demo", "projects", "set", "proxies")));
   assert.ok(!fs.existsSync(path.join(dst, "exports")));
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "demo.json"), "utf8")), { project: "abc123", name: "Friday Night Set" });

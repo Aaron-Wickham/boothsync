@@ -286,7 +286,9 @@ trackers from other sites, and a strict content security policy).
   by `scripts/capture-site.js`, which opens each step on a project and saves 2× images, then records the
   video by piping painted frames to ffmpeg. Each image also gets a half-size copy and WebP copies
   (`scripts/site-variants.js`, encoded by Chromium itself, no image tool needed), which the page offers
-  through `srcset`. The copies in `site/shots` are the last ones committed; the live site keeps its own,
+  through `srcset`. Last come `cam-1.jpg`, `cam-2.jpg`… (one moment of the set from every camera, from the
+  original files) and `result.mp4` with `result.jpg` (the set's best clip, as Save clip writes it, at most
+  30 s; `scripts/capture-result.js`). The job badge is hidden in the pictures. The copies in `site/shots` are the last ones committed; the live site keeps its own,
   retaken when the screens changed (below).
 - **Publishing**: each auto-release copies main's `site/` and its `latest.json` into the releases repo's
   `docs/` (GitHub Pages). The images there stay as they are unless `ui/` or the capture scripts changed
@@ -299,11 +301,13 @@ trackers from other sites, and a strict content security policy).
   the last images, and the images are tried again on the next release. The demo engine runs on port 8798
   (`BOOTHSYNC_CAPTURE_PORT`, set the same way, to change it) and is stopped however the run ends.
   `npm run setup-auto-release -- --demo "<project name or folder>"` copies that project to
-  `~/.boothsync-release/demo` (`scripts/make-demo.py`; its proxies linked, the project itself only read). The
+  `~/.boothsync-release/demo` (`scripts/make-demo.py`; with previews of its own, an instant clone; the project itself only read). The
   site shows it as "Friday Night Set", or the `--demo-title "<title>"` you give. Run it again to refresh the
   copy. The project's footage and music must be on this Mac at each release: with any of it offline no images
   are taken and the last ones stand.
-  On the copy only, drops still to check are confirmed and a stale edit is made again before the shots.
+  On the copy only, drops still to check are confirmed, a stale edit is made again, and a camera filmed flat
+  (log) gets its colour before the shots; its previews are then remade once, which takes a while on a long
+  set. A copy made before previews were cloned is refused that: make it again with `--demo`.
 
 By hand, against any engine serving a copy of a project:
 

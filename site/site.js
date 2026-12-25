@@ -56,6 +56,14 @@ function showChecksum(feed) {
   box.hidden = false;
 }
 
+/**
+ * The feed's download link, on the releases repo's current name. The feed keeps the old name on purpose
+ * (older copies of the app accept only that one, and GitHub redirects it); the page's own buttons don't need it.
+ */
+function downloadUrl(url) {
+  return String(url).replace(/^https:\/\/github\.com\/Aaron-Wickham\/multicut-releases\//, "https://github.com/Aaron-Wickham/boothsync-releases/");
+}
+
 /** The feed, when it names a version and an https download. */
 function usable(feed) {
   return !!feed && typeof feed.version === "string" && typeof feed.url === "string" && /^https:\/\//.test(feed.url);
@@ -74,9 +82,9 @@ async function show() {
   }
   if (!usable(feed)) return;
   const button = document.getElementById("download");
-  button.href = feed.url;
+  button.href = downloadUrl(feed.url);
   const second = document.getElementById("download-2");
-  if (second) second.href = feed.url;
+  if (second) second.href = downloadUrl(feed.url);
   showMeta(feed);
   showChecksum(feed);
   const items = noteItems(feed);
@@ -201,72 +209,106 @@ async function showSet() {
 }
 
 /**
- * Should the drop video be playing? Only while it is on screen, never against the visitor's wishes: not
- * after they paused it, and not by itself for people who asked for less motion (until they press Play).
+ * Should a video be playing? Only while it is on screen and no other video is (`held`), and never against the
+ * visitor's wishes: not after they paused it, and only once they press Play when it waits for that
+ * (`waits`: the finished clip) or when they asked for less motion.
  */
-function videoShouldPlay({ visible, paused, reducedMotion, started }) {
-  if (!visible || paused) return false;
-  return !reducedMotion || !!started;
+function videoShouldPlay({ visible, paused, reducedMotion, started, waits, held }) {
+  if (!visible || paused || held) return false;
+  return !!started || !(reducedMotion || waits);
 }
 
+/** Every video on the page. One plays at a time: starting one stops the others. */
+const players = [];
+
 /**
- * The drop video. Nothing of it is fetched until it comes near the screen; it plays muted on a loop while
- * it is on screen and pauses when it leaves. Play/Pause and Sound are always there for everyone. Without
- * scripts the browser's own controls stay (the `controls` attribute in the page).
+ * A video with its Play/Pause and Sound buttons, there for everyone. Nothing of it is fetched until it plays,
+ * and it pauses when it leaves the screen. Without scripts the browser's own controls stay (the `controls`
+ * attribute in the page). `waits`: it never starts by itself, nor again when it comes back on screen.
  */
-function watch() {
-  const video = document.getElementById("drop-video");
-  const controls = document.getElementById("video-controls");
-  const toggle = document.getElementById("playpause");
-  const sound = document.getElementById("sound");
-  if (!video || !controls || !toggle || !sound) return;
+function player({ videoId, controlsId, toggleId, soundId, waits = false }) {
+  const video = document.getElementById(videoId);
+  const controls = document.getElementById(controlsId);
+  const toggle = document.getElementById(toggleId);
+  const sound = document.getElementById(soundId);
+  if (!video || !controls || !toggle || !sound) return null;
   const state = {
     visible: false,
     paused: false, // the visitor pressed Pause
     started: false, // the visitor pressed Play
+    held: false, // another video is playing
+    waits,
     reducedMotion: reducedMotion(),
+  };
+  const me = { video, state };
+  players.push(me);
+  const others = () => players.filter((p) => p !== me);
+  me.apply = () => {
+    if (!videoShouldPlay(state)) return video.pause();
+    for (const other of others()) {
+      Object.assign(other.state, { held: true, started: false });
+      other.apply();
+    }
+    video.play().catch(() => {});
+  };
+  me.start = () => {
+    Object.assign(state, { paused: false, started: true, visible: true, held: false });
+    me.apply();
   };
   video.controls = false;
   controls.hidden = false;
   const label = () => {
     toggle.textContent = video.paused ? "Play" : "Pause";
   };
-  const apply = () => {
-    if (videoShouldPlay(state)) video.play().catch(() => {});
-    else video.pause();
-  };
   video.addEventListener("play", label);
-  video.addEventListener("pause", label);
-  toggle.addEventListener("click", () => {
-    if (video.paused) Object.assign(state, { paused: false, started: true, visible: true });
-    else state.paused = true;
-    apply();
+  video.addEventListener("pause", () => {
+    label();
+    if (!video.paused) return; // started again since
+    // the others may go on by themselves again, where they would have
+    for (const other of others()) {
+      if (!other.state.held) continue;
+      other.state.held = false;
+      other.apply();
+    }
   });
+  const press = () => {
+    if (video.paused) return me.start();
+    state.paused = true;
+    me.apply();
+  };
+  toggle.addEventListener("click", press);
+  if (waits) video.addEventListener("click", press);
   sound.addEventListener("click", () => {
     video.muted = !video.muted;
     sound.setAttribute("aria-pressed", String(!video.muted));
     sound.textContent = video.muted ? "Sound on" : "Sound off";
   });
-  // "Watch a drop with sound": to the video, from its start, playing with its sound on
-  const link = document.getElementById("watch");
-  if (link) {
-    link.addEventListener("click", () => {
-      Object.assign(state, { paused: false, started: true, visible: true });
-      if (video.readyState > 0) video.currentTime = 0;
-      if (video.muted) sound.click();
-      apply();
-    });
-  }
+  me.sound = sound;
   if ("IntersectionObserver" in window) {
     new IntersectionObserver((entries) => {
       state.visible = entries[entries.length - 1].isIntersecting;
-      apply();
+      if (waits && !state.visible) state.started = false;
+      me.apply();
     }, { threshold: 0.25 }).observe(video);
   } else {
     state.visible = true;
-    apply();
+    me.apply();
   }
   label();
+  return me;
+}
+
+function watch() {
+  const drop = player({ videoId: "drop-video", controlsId: "video-controls", toggleId: "playpause", soundId: "sound" });
+  player({ videoId: "result-video", controlsId: "result-controls", toggleId: "result-playpause", soundId: "result-sound", waits: true });
+  // "Watch a drop with sound": to the video, from its start, playing with its sound on
+  const link = document.getElementById("watch");
+  if (!drop || !link) return;
+  link.addEventListener("click", () => {
+    if (drop.video.readyState > 0) drop.video.currentTime = 0;
+    if (drop.video.muted) drop.sound.click();
+    drop.start();
+  });
 }
 
 /** Where in the set a moment of the drop video is, as a camera's clock shows it: "00:10:53". */
@@ -275,20 +317,34 @@ function setClock(start, at) {
   return Number.isFinite(t) ? [t / 3600, (t / 60) % 60, t % 60].map((n) => String(Math.floor(n)).padStart(2, "0")).join(":") : "";
 }
 
-/** The tag over the video: the set's own time while the drop plays (its start is in shots/shots.json). */
-async function runClock() {
+/** A camera's tag as the app names it: "GOPRO 1 / Wide" (site.css sets it in capitals); "" without a label. */
+const camTag = (shot) => (shot && shot.label ? [shot.label, shot.role].filter(Boolean).join(" / ") : "");
+
+/** The set's own time while the drop plays: `start` is the video's first moment in the set. */
+function runClock(start) {
   const video = document.getElementById("drop-video");
   const out = document.getElementById("timecode");
-  if (!video || !out) return;
+  if (!video || !out || !(start >= 0)) return;
+  const tick = () => (out.textContent = setClock(start, video.currentTime));
+  video.addEventListener("timeupdate", tick);
+  tick();
+}
+
+/** What the pictures say of themselves (shots/shots.json, from the same capture): the clock over the drop, each camera's name. */
+async function showShots() {
   try {
     const res = await fetch("shots/shots.json", { cache: "no-cache" });
-    const drop = res.ok && (await res.json()).shots.find((s) => s.name === "drop");
-    if (!drop || !(drop.start >= 0)) return;
-    const tick = () => (out.textContent = setClock(drop.start, video.currentTime));
-    video.addEventListener("timeupdate", tick);
-    tick();
+    if (!res.ok) return;
+    const { shots } = await res.json();
+    const named = (name) => shots.find((s) => s.name === name);
+    runClock((named("drop") || {}).start);
+    for (const n of [1, 2, 3]) {
+      const tag = document.getElementById(`cam-${n}-tag`);
+      const words = camTag(named(`cam-${n}`));
+      if (tag && words) tag.textContent = words;
+    }
   } catch {
-    /* the clock keeps the time written in the page */
+    /* the clock and the names stay as written in the page */
   }
 }
 
@@ -350,11 +406,11 @@ function steps() {
   near.observe(list);
 }
 
-if (typeof module !== "undefined") module.exports = { checksumOf, clock, formatSize, metaLine, nextStep, noteItems, setCaption, setClock, setFacts, setStrip, stripLabel, usable, videoShouldPlay };
+if (typeof module !== "undefined") module.exports = { camTag, checksumOf, clock, downloadUrl, formatSize, metaLine, nextStep, noteItems, setCaption, setClock, setFacts, setStrip, stripLabel, usable, videoShouldPlay };
 else {
   show();
   showSet();
   watch();
   steps();
-  runClock();
+  showShots();
 }

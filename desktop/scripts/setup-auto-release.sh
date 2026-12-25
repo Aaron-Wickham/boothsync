@@ -6,7 +6,7 @@
 # launchd agent that runs the auto-release every 15 minutes and at login (it releases at most once a day:
 # see auto-release.sh). Safe to run again.
 #   --demo "<project name or folder>": also copy that project to ~/.boothsync-release/demo, the set the website's
-#   product images are taken from on each release (scripts/make-demo.py: its proxies are linked, read-only;
+#   product images are taken from on each release (scripts/make-demo.py: its previews are copies of its own;
 #   ~/.boothsync and ~/.setcut are never touched). The website shows it as "Friday Night Set", or the
 #   --demo-title "<title>" given, and its music file as "Mixer recording". Its footage and music must be
 #   on this Mac at each release: with any of it offline the images are not retaken (the last ones stand).

@@ -109,7 +109,7 @@ shots_stale() {
   [[ -n "$taken" ]] || return 0
   [[ "$taken" == "$released" ]] && return 1
   git -C "$dir" cat-file -e "$taken" 2>/dev/null || return 0
-  if git -C "$dir" diff --quiet "$taken" "$released" -- ui desktop/scripts/capture-site.js desktop/scripts/site-variants.js 2>/dev/null; then
+  if git -C "$dir" diff --quiet "$taken" "$released" -- ui desktop/scripts/capture-site.js desktop/scripts/capture-result.js desktop/scripts/site-variants.js 2>/dev/null; then
     return 1
   fi
   return 0

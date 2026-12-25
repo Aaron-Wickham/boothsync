@@ -13,14 +13,15 @@
 <meta property="og:url" content="https://aaron-wickham.github.io/boothsync-releases/">
 <meta property="og:title" content="BoothSync: free Mac app that edits multicam DJ sets">
 <meta property="og:description" content="BoothSync lines up your cameras with the mixer recording, finds the drops and cuts the video on the beat. It also makes a vertical clip for every drop. Free for Mac.">
-<meta property="og:image" content="https://aaron-wickham.github.io/boothsync-releases/shots/cameras-1440.jpg">
-<meta property="og:image:width" content="1440">
-<meta property="og:image:height" content="900">
-<meta property="og:image:alt" content="BoothSync with a real set open: three cameras side by side on the same moment, and the cut on a timeline below.">
+<meta property="og:image" content="https://aaron-wickham.github.io/boothsync-releases/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="BoothSync: multicam DJ sets, cut on the beat. Free for Mac, by Synced Up.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="BoothSync: free Mac app that edits multicam DJ sets">
 <meta name="twitter:description" content="BoothSync lines up your cameras with the mixer recording, finds the drops and cuts the video on the beat. It also makes a vertical clip for every drop. Free for Mac.">
-<meta name="twitter:image" content="https://aaron-wickham.github.io/boothsync-releases/shots/cameras-1440.jpg">
+<meta name="twitter:image" content="https://aaron-wickham.github.io/boothsync-releases/og.jpg">
+<meta name="twitter:image:alt" content="BoothSync: multicam DJ sets, cut on the beat. Free for Mac, by Synced Up.">
 <meta name="theme-color" content="#111111">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.png">
@@ -72,7 +73,7 @@
       </div>
       <figcaption class="stage-foot">
         <span>The app playing one drop of a 44-minute set filmed on three cameras.</span>
-        <span class="video-controls" id="video-controls" hidden>
+        <span class="video-controls" id="video-controls" role="group" aria-label="The app playing a drop" hidden>
           <button type="button" class="video-btn" id="playpause">Play</button>
           <button type="button" class="video-btn" id="sound" aria-pressed="false">Sound on</button>
         </span>
@@ -80,31 +81,34 @@
     </figure>
   </section>
 
-  <!-- 2. Sync: the brand's four-tile grid. The three pictures are cut from one screen of the app, so they are one moment -->
+  <!-- 2. Sync: the brand's four-tile grid. The stills are one moment of the set from every camera; each tag is in shots/shots.json -->
   <section class="wrap cams" aria-labelledby="cams-title">
     <div class="head">
       <h2 id="cams-title">Every camera in time with the mixer</h2>
       <p class="lede">BoothSync matches the sound each camera recorded to your mixer recording. These three pictures are the same moment of one set.</p>
     </div>
     <div class="grid">
-      <div class="crop cam cam-1">
+      <figure class="cam">
         <picture>
-          <source type="image/webp" srcset="shots/cameras-1440.webp 1440w, shots/cameras.webp 2880w" sizes="(min-width: 1360px) 2650px, (min-width: 641px) 200vw, 200vw">
-          <img src="shots/cameras.jpg" srcset="shots/cameras-1440.jpg 1440w, shots/cameras.jpg 2880w" sizes="(min-width: 1360px) 2650px, (min-width: 641px) 200vw, 200vw" width="2880" height="1800" alt="The first camera, a wide view of the DJ and the decks." loading="lazy" decoding="async">
+          <source type="image/webp" srcset="shots/cam-1-1440.webp 1440w, shots/cam-1.webp 1920w" sizes="(min-width: 1360px) 633px, (min-width: 641px) calc(50vw - 48px), calc(50vw - 28px)">
+          <img src="shots/cam-1.jpg" srcset="shots/cam-1-1440.jpg 1440w, shots/cam-1.jpg 1920w" sizes="(min-width: 1360px) 633px, (min-width: 641px) calc(50vw - 48px), calc(50vw - 28px)" width="1920" height="1080" alt="Camera 1 at the same moment of the set: a wide view of the DJ and the booth." loading="lazy" decoding="async">
         </picture>
-      </div>
-      <div class="crop cam cam-2">
+        <figcaption class="label tag" id="cam-1-tag">GOPRO 1 / Wide</figcaption>
+      </figure>
+      <figure class="cam">
         <picture>
-          <source type="image/webp" srcset="shots/cameras-1440.webp 1440w, shots/cameras.webp 2880w" sizes="(min-width: 1360px) 2650px, (min-width: 641px) 200vw, 200vw">
-          <img src="shots/cameras.jpg" srcset="shots/cameras-1440.jpg 1440w, shots/cameras.jpg 2880w" sizes="(min-width: 1360px) 2650px, (min-width: 641px) 200vw, 200vw" width="2880" height="1800" alt="The second camera at the same moment, from the side of the booth." loading="lazy" decoding="async">
+          <source type="image/webp" srcset="shots/cam-2-1440.webp 1440w, shots/cam-2.webp 1920w" sizes="(min-width: 1360px) 633px, (min-width: 641px) calc(50vw - 48px), calc(50vw - 28px)">
+          <img src="shots/cam-2.jpg" srcset="shots/cam-2-1440.jpg 1440w, shots/cam-2.jpg 1920w" sizes="(min-width: 1360px) 633px, (min-width: 641px) calc(50vw - 48px), calc(50vw - 28px)" width="1920" height="1080" alt="Camera 2 at the same moment of the set: from the side of the booth." loading="lazy" decoding="async">
         </picture>
-      </div>
-      <div class="crop cam cam-3">
+        <figcaption class="label tag" id="cam-2-tag">GOPRO 2 / Booth side</figcaption>
+      </figure>
+      <figure class="cam">
         <picture>
-          <source type="image/webp" srcset="shots/cameras-1440.webp 1440w, shots/cameras.webp 2880w" sizes="(min-width: 1360px) 2650px, (min-width: 641px) 200vw, 200vw">
-          <img src="shots/cameras.jpg" srcset="shots/cameras-1440.jpg 1440w, shots/cameras.jpg 2880w" sizes="(min-width: 1360px) 2650px, (min-width: 641px) 200vw, 200vw" width="2880" height="1800" alt="The third camera at the same moment, facing the DJ." loading="lazy" decoding="async">
+          <source type="image/webp" srcset="shots/cam-3-1440.webp 1440w, shots/cam-3.webp 1920w" sizes="(min-width: 1360px) 633px, (min-width: 641px) calc(50vw - 48px), calc(50vw - 28px)">
+          <img src="shots/cam-3.jpg" srcset="shots/cam-3-1440.jpg 1440w, shots/cam-3.jpg 1920w" sizes="(min-width: 1360px) 633px, (min-width: 641px) calc(50vw - 48px), calc(50vw - 28px)" width="1920" height="1080" alt="Camera 3 at the same moment of the set: facing the DJ." loading="lazy" decoding="async">
         </picture>
-      </div>
+        <figcaption class="label tag" id="cam-3-tag">POCKET 3 / DJ face</figcaption>
+      </figure>
       <div class="tile">
         <p class="label">Sync / 3 cameras</p>
         <p class="tile-line">All 3 cameras are in time with the music</p>
@@ -112,16 +116,32 @@
     </div>
   </section>
 
-  <!-- 3. The drops of one real set, drawn from shots/set.json -->
+  <!-- 3. What BoothSync makes: a saved clip. It waits for Play, then plays with its sound (site.js) -->
+  <section class="wrap result" id="result" aria-labelledby="result-title">
+    <div class="result-text">
+      <h2 id="result-title">A finished clip from the same set</h2>
+      <p class="lede">These are 30 seconds of a vertical clip BoothSync saved. It is cut between the three cameras on the beat, and the sound is the mixer recording.</p>
+    </div>
+    <div class="phone">
+      <video id="result-video" src="shots/result.mp4" poster="shots/result.jpg" width="720" height="1280" loop playsinline controls preload="none"
+        aria-label="A finished vertical clip: the DJ through a drop, cut between the cameras on the beat, with the mixer's sound."></video>
+      <div class="video-controls" id="result-controls" role="group" aria-label="The finished clip" hidden>
+        <button type="button" class="video-btn video-btn-main" id="result-playpause">Play</button>
+        <button type="button" class="video-btn" id="result-sound" aria-pressed="true">Sound off</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. The drops of one real set, drawn from shots/set.json -->
   <section class="wrap set" aria-labelledby="set-title">
     <h2 id="set-title">Drops found from the music</h2>
     <p class="label set-facts" id="set-facts"><span>Friday Night Set</span><span>44:30</span><span>13 songs</span><span>8 drops</span><span>131 BPM</span></p>
     <div class="strip" id="strip" role="img" aria-label="The set's 13 songs as a strip across its 44 minutes, with its 8 drops marked."></div>
     <div class="label strip-scale" id="strip-scale" aria-hidden="true"></div>
-    <p class="caption" id="set-caption">Each red line is a drop. BoothSync found them from the music alone, in under 5 minutes on an Apple silicon Mac, then made 775 cuts.</p>
+    <p class="caption" id="set-caption">Each red line is a drop. BoothSync found them from the music alone, in under 5 minutes on an Apple silicon Mac, then made 769 cuts.</p>
   </section>
 
-  <!-- 4. How it works: a list of seven steps; site.js turns it into a row of step names over one large screen -->
+  <!-- 5. How it works: a list of seven steps; site.js turns it into a row of step names over one large screen -->
   <section class="wrap how" id="how" aria-labelledby="how-title">
     <h2 id="how-title">Seven steps from camera files to finished video</h2>
     <div class="tabs" id="step-tabs" role="tablist" aria-labelledby="how-title" hidden></div>
@@ -199,7 +219,7 @@
     </ol>
   </section>
 
-  <!-- 5. Looks: the same stretch of music, cut four ways -->
+  <!-- 6. Looks: the same stretch of music, cut four ways -->
   <section class="light looks" id="looks" aria-labelledby="looks-title">
   <div class="wrap">
     <h2 id="looks-title">Four Looks for the first cut</h2>
@@ -229,7 +249,7 @@
   </div>
   </section>
 
-  <!-- 6. Clips: both pictures are cut from the app's own screens (site.css, .crop) -->
+  <!-- 7. Clips: both pictures are cut from the app's own screens (site.css, .crop) -->
   <section class="wrap clips" id="clips" aria-labelledby="clips-title">
     <div class="head">
       <h2 id="clips-title">A vertical clip for every drop</h2>
@@ -255,7 +275,7 @@
     </div>
   </section>
 
-  <!-- 7. The rest of 1.0 -->
+  <!-- 8. The rest of 1.0 -->
   <section class="wrap split also" aria-labelledby="also-title">
     <h2 id="also-title">More in version 1.0</h2>
     <dl class="rows">
@@ -265,7 +285,7 @@
     </dl>
   </section>
 
-  <!-- 8. Needs and questions -->
+  <!-- 9. Needs and questions -->
   <section class="wrap split needs" aria-labelledby="needs-title">
     <h2 id="needs-title">What you need</h2>
     <ul class="rows">
@@ -297,7 +317,7 @@
     </div>
   </section>
 
-  <!-- 9. Download: the page's last word, with the three things to do -->
+  <!-- 10. Download: the page's last word, with the three things to do -->
   <section class="light band" id="download-band" aria-labelledby="band-title">
     <div class="wrap">
       <div class="band-top">

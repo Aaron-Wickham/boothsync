@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { checksumOf, clock, formatSize, metaLine, nextStep, noteItems, setCaption, setClock, setStrip, usable } = require("../../site/site.js");
+const { camTag, checksumOf, clock, formatSize, metaLine, nextStep, noteItems, setCaption, setClock, setStrip, usable } = require("../../site/site.js");
 
 test("the .dmg's size reads as the Finder says it", () => {
   assert.equal(formatSize(556_123_456), "556 MB");
@@ -61,6 +61,13 @@ test("the clock over the video is the set's own time", () => {
   assert.equal(setClock(undefined, 1), "");
 });
 
+test("a camera's tag: its name and what it films, or nothing to show without a name", () => {
+  assert.equal(camTag({ label: "GOPRO 1", role: "Wide" }), "GOPRO 1 / Wide");
+  assert.equal(camTag({ label: "GOPRO 1" }), "GOPRO 1");
+  assert.equal(camTag({ role: "Wide" }), "");
+  assert.equal(camTag(undefined), "");
+});
+
 test("the strip's caption comes from the set's own numbers, or stays as written", () => {
   assert.equal(setCaption({ analysis_s: 231, cuts: 356 }), "Each red line is a drop. BoothSync found them from the music alone, in under 4 minutes on an Apple silicon Mac, then made 356 cuts.");
   assert.equal(setCaption({ analysis_s: 231 }), "");
@@ -78,4 +85,13 @@ test("the .dmg's SHA-256 on the page: only a real one, in lower case", () => {
 test("the page has a place for the checksum: hidden until the feed gives one, monospace, with Copy", () => {
   const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "site", "index.html"), "utf8");
   assert.match(html, /<p class="checksum" id="checksum" hidden>.*<code id="checksum-value"[^>]*><\/code>.*<button type="button" class="checksum-copy" id="checksum-copy">Copy<\/button><\/p>/);
+});
+
+test("the page's download buttons use the releases repo's current name; the feed's own link is left alone elsewhere", () => {
+  const { downloadUrl } = require("../../site/site.js");
+  assert.equal(
+    downloadUrl("https://github.com/Aaron-Wickham/multicut-releases/releases/download/v1.0.0/BoothSync-1.0.0-arm64.dmg"),
+    "https://github.com/Aaron-Wickham/boothsync-releases/releases/download/v1.0.0/BoothSync-1.0.0-arm64.dmg",
+  );
+  assert.equal(downloadUrl("https://example.com/multicut-releases/a.dmg"), "https://example.com/multicut-releases/a.dmg");
 });

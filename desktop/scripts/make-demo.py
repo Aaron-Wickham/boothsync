@@ -5,7 +5,8 @@ and drop video are taken from, shown under a title of its own.
     make-demo.py <project folder> <release root> <title>
 
 Writes <root>/demo (a BOOTHSYNC_HOME: projects.json and projects/set) and <root>/demo.json. The copy has
-the project's data; its proxies are linked, not copied, and the music file is reached through a link named
+the project's data and previews of its own (an APFS clone: made at once, taking no room until one is
+remade), so nothing the engine writes in it reaches the project; the music file is reached through a link named
 "Mixer recording", so neither the project's real name nor its music file's name is on any screen. The
 project it is made from is only read. Every path in the copy's files is rewritten together (the analysis
 and the sync are stamped with the music file's path), so nothing in the copy is out of date.
@@ -25,6 +26,14 @@ def esc(s: str) -> str:
     return json.dumps(s)[1:-1]
 
 
+def copy_previews(src: Path, dst: Path) -> None:
+    """`src` as a folder of its own at `dst`, its times kept (what was found in a preview is stamped with
+    them): a clone, or a plain copy on a drive that can't clone."""
+    if subprocess.run(["cp", "-c", "-p", "-R", str(src), str(dst)], capture_output=True).returncode != 0:
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(src, dst)
+
+
 def make(src: Path, root: Path, title: str) -> dict:
     given, src = src.absolute(), src.resolve()  # project files may name either form of the folder
     project = json.loads((src / "project.json").read_text(encoding="utf-8"))
@@ -36,7 +45,7 @@ def make(src: Path, root: Path, title: str) -> dict:
     dst.mkdir(parents=True)
     subprocess.run(["rsync", "-a", "--exclude", "proxies", "--exclude", "exports", f"{src}/", f"{dst}/"], check=True)
     if (src / "proxies").is_dir():
-        os.symlink(src / "proxies", dst / "proxies")
+        copy_previews((src / "proxies").resolve(), dst / "proxies")
 
     swaps = [(str(given), str(dst))] + ([(str(src), str(dst))] if src != given else [])
     master = (project.get("master_audio") or {}).get("path")

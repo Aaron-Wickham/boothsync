@@ -97,6 +97,8 @@ h3 { font-size: clamp(22px, 2vw, 28px); line-height: 1.2; font-weight: 600; lett
 .btn-quiet { background: var(--white); color: var(--black); }
 .btn-quiet:hover { background: var(--line); }
 .video-btn:hover { background: var(--fill-2); }
+.video-btn-main { background: var(--white); color: var(--black); }
+.video-btn-main:hover { background: var(--line); }
 .pill:focus-visible, .btn-quiet:focus-visible, .video-btn:focus-visible, .tab:focus-visible, .checksum-copy:focus-visible { border-radius: 30px; }
 
 /* hero */
@@ -126,22 +128,30 @@ h3 { font-size: clamp(22px, 2vw, 28px); line-height: 1.2; font-weight: 600; lett
 
 /* the brand's four-angle grid: 11px tiles, 5px apart, in one card */
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 48px; padding: 5px; border-radius: var(--radius); background: var(--fill); }
-.cam { --y: 197; --w: 346; --h: 194; border-radius: var(--radius-tile); }
-.cam-1 { --x: 25; }
-.cam-2 { --x: 381; }
-.cam-3 { --x: 737; }
+.cam { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border-radius: var(--radius-tile); background: var(--fill); }
+.cam img { width: 100%; height: 100%; object-fit: cover; }
+.cam .tag { position: absolute; left: 12px; top: 12px; color: var(--black); white-space: nowrap; }
 .tile { display: flex; flex-direction: column; justify-content: space-between; gap: 24px; padding: clamp(14px, 2.4vw, 32px); border-radius: var(--radius-tile); background: var(--white); }
 .tile .label { color: var(--mid); }
 .tile-line { color: var(--black); font-size: clamp(17px, 3.4vw, 46px); font-weight: 600; line-height: 1.06; letter-spacing: -0.03em; max-width: 10em; text-wrap: balance; }
 @media (max-width: 640px) {
   .grid { margin-top: 32px; }
   .tile { padding: 10px 12px; gap: 6px; }
-  .tile .label { font-size: 9px; letter-spacing: 0.04em; }
+  .tile .label, .cam .tag { font-size: 9px; letter-spacing: 0.04em; }
+  .cam .tag { left: 6px; top: 6px; height: 18px; padding: 0 7px; }
   .tile-line { font-size: clamp(13px, 3.9vw, 22px); letter-spacing: -0.02em; }
 }
 
+/* the finished clip, in a plain phone-shaped frame, never taller than the screen */
+.result { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 40px 48px; align-items: center; }
+.result .lede { margin-top: 24px; }
+.phone { width: min(100%, 400px, max(240px, calc((100svh - 200px) * 0.5625))); justify-self: center; }
+.phone video { display: block; width: 100%; height: auto; aspect-ratio: 9 / 16; border-radius: 24px; background: var(--fill); }
+.phone .video-controls { justify-content: center; margin-top: 16px; }
+@media (max-width: 760px) { .result { grid-template-columns: minmax(0, 1fr); gap: 32px; } }
+
 /* the set strip: the signature */
-.cams, .set, .how, .also, .faq { margin-top: var(--section); }
+.cams, .result, .set, .how, .also, .faq { margin-top: var(--section); }
 .set-facts { display: flex; flex-wrap: wrap; gap: 4px 32px; margin-top: 24px; font-variant-numeric: tabular-nums; }
 .set-facts span:first-child { color: var(--text); }
 .strip { position: relative; height: clamp(120px, 14vw, 200px); margin-top: 40px; border-radius: var(--radius); overflow: hidden; background: var(--fill); }
@@ -194,7 +204,7 @@ h3 { font-size: clamp(22px, 2vw, 28px); line-height: 1.2; font-weight: 600; lett
   .rhythm { height: 44px; margin-top: 10px; }
 }
 
-/* clips and cameras: parts of the app's own screens. A crop is x, y, w, h in the 1440 × 900 window; it scales by itself.
+/* clips: parts of the app's own screens. A crop is x, y, w, h in the 1440 × 900 window; it scales by itself.
    If the Clips screens move in the app, measure these again on the shots/*-1440.jpg they come from. */
 .crop { position: relative; overflow: hidden; aspect-ratio: var(--w) / var(--h); }
 .crop img { position: absolute; max-width: none; width: calc(1440 / var(--w) * 100%); height: auto; left: calc(var(--x) / var(--w) * -100%); top: calc(var(--y) / var(--h) * -100%); }
