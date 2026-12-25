@@ -6,7 +6,7 @@ Work runs on a ThreadPoolExecutor (ffmpeg subprocesses and GIL-releasing numpy).
 submitted with ``lane="analysis"`` run on their own single worker instead: a multi-minute music
 analysis (ML models, GBs of memory) never takes a sync / proxy worker, and two analyses never
 run at once. ``lane="import"`` (one worker: reading the files of a camera) and ``lane="sync"``
-(sync and place: they read only the originals' audio) are their own workers too, so neither waits
+(sync and place, and a room sound's preview: they read only the originals' audio) are their own workers too, so neither waits
 behind the proxy encodes on the default lane.
 Events are appended to a log (``events_since`` for sync inspection) and pushed
 to async subscribers via ``loop.call_soon_threadsafe``.
@@ -42,6 +42,7 @@ class Job(BaseModel):
                   "library", "history", "lookup"]
     project_id: str
     target: str | None = None
+    label: str | None = None  # what it works on, in words, when `target` alone doesn't say (a clip's name)
     status: Literal["queued", "running", "done", "failed", "cancelled"] = "queued"
     progress: float = 0.0
     message: str = ""
@@ -112,9 +113,9 @@ class JobQueue:
 
     # -- public API -------------------------------------------------------
     def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any],
-               lane: str = "default", retryable: bool = False) -> Job:
+               lane: str = "default", retryable: bool = False, label: str | None = None) -> Job:
         executor = self._lanes[lane]
-        job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target, retryable=retryable)  # type: ignore[arg-type]
+        job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target, label=label, retryable=retryable)  # type: ignore[arg-type]
         with self._lock:
             self._jobs[job.id] = job
             self._order.append(job.id)

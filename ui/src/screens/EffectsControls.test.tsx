@@ -162,7 +162,7 @@ describe("Motion section", () => {
     fireEvent.click(await opt("High"));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
     expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: true, intensity: 75 } });
-    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion high."));
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion: High."));
   });
 
   it("an arrow key on the row picks the next preset at once", async () => {

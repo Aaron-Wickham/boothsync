@@ -75,4 +75,31 @@ describe("one design language", () => {
   it("a focus ring is never square: the global rule rounds any element with no radius of its own", () => {
     expect(styles["./app.css"]).toMatch(/:where\(:focus-visible\) \{ border-radius: var\(--r-sm\); \}/);
   });
+
+  it("a line under a menu item wraps, whatever row the menu opens from", () => {
+    expect(styles["./app.css"]).toMatch(/\.menu-note \{ display: block; white-space: normal;/);
+  });
+
+  it("menus opened on the timeline sit over its lanes", () => {
+    expect(styles["./app.css"]).toMatch(/\.ws-extras \{[^}]*z-index: var\(--z-menu\)/);
+  });
+
+  it("a tick box is the app's white, never the Mac's blue", () => {
+    expect(styles["./app.css"]).toMatch(/input\[type="checkbox"\] \{ accent-color: var\(--accent\); \}/);
+  });
+
+  it("the DJ history path keeps a readable width: its buttons go under it", () => {
+    expect(styles["./music.css"]).toMatch(/\.tracklist-history \.input \{ flex: 1 1 260px; \}/);
+  });
+
+  it("an error naming a long path wraps inside its panel", () => {
+    expect(styles["./app.css"]).toMatch(/\.field-error \{[^}]*overflow-wrap: anywhere/);
+  });
+});
+
+/** Fixed once each, by looking at the screen: nothing else notices these rules go. */
+describe("rules a picture caught", () => {
+  const app = Object.entries(styles).find(([f]) => f.endsWith("app.css"))![1];
+  it("the room sound's drawing fills its tile, and a mic icon in it stays an icon", () => expect(app).toMatch(/\.room-wave svg:not\(\.icon\) \{[^}]*width: 100%/));
+  it("a long clip name wraps in the jobs list instead of pushing the bar out", () => expect(app).toMatch(/\.job-row \.job-title \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere/));
 });

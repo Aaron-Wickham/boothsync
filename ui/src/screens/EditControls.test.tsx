@@ -803,7 +803,7 @@ describe("Keys and pending changes", () => {
     renderScreen();
     await press(75, { to: 225 });
     lockKey();
-    expect(screen.getByRole("dialog", { name: "Unlock all cuts?" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Unlock these cuts?" })).toBeInTheDocument();
     expect(a.patchShots).not.toHaveBeenCalled();
   });
 

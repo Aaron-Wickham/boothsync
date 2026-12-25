@@ -237,9 +237,12 @@ export function beneathQuestion(beneath: Beneath[], s: EditSettings, a: Data, fi
     const b = beneath[0];
     const lv = beneathLevel(b, a);
     const value = lv ? ` (${valueText(lv, s, a, field)})` : "";
-    if (kindUnderSong)
-      return { text: `${b.label} has its own setting${value}, which wins over a song's setting.`, change: `Change ${b.label} too, in every song`, keep: `Keep ${possessive(b.label)}` };
-    return { text: `${b.label} has its own setting${value}.`, change: "Change it too", keep: `Keep ${possessive(b.label)}` };
+    // a section type is many ("All drops have their own")
+    const many = b.kind === "kindOf";
+    const own = `${b.label} ${many ? "have their" : "has its"} own setting${value}`;
+    const keep = many ? "Keep theirs" : `Keep ${possessive(b.label)}`;
+    if (kindUnderSong) return { text: `${own}, which wins over a song's setting.`, change: `Change ${b.label.toLowerCase()} too, in every song`, keep };
+    return { text: `${own}.`, change: many ? "Change them too" : "Change it too", keep };
   }
   if (kindUnderSong)
     return { text: `${beneath.length} settings below have their own setting. Section types win over a song's setting.`, change: "Change the section types too, in every song", keep: "Keep theirs" };

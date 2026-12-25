@@ -156,3 +156,18 @@ def test_removing_the_tracklist_hands_it_back_and_restore_puts_it_as_it_was(clie
     assert project(client, pid)["tracklist"] == before
     assert client.delete(f"/api/projects/{pid}/tracklist").json()["removed"] == before
     assert client.delete(f"/api/projects/{pid}/tracklist").json()["removed"] is None
+
+
+def test_a_moved_folder_brings_its_previews(store, tmp_path):
+    from boothsync.project.models import Camera, Recording
+    p = store.create("Gig")
+    old = store.project_dir(p.id)
+    (old / "proxies").mkdir(exist_ok=True)
+    (old / "proxies" / "r1.mp4").write_bytes(b"x")
+    p.cameras.append(Camera(id="c1", label="A", recordings=[
+        Recording(id="r1", files=["/gone.mp4"], media=[], duration_s=10.0, proxy_path=str(old / "proxies" / "r1.mp4"))]))
+    store.save(p)
+    new = tmp_path / "Moved"
+    old.rename(new)
+    project, moved = store.open(new)
+    assert moved and project.cameras[0].recordings[0].proxy_path == str(new / "proxies" / "r1.mp4")

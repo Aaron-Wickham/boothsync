@@ -91,7 +91,7 @@ function Place({ c, level, places, write, writePreset, zooms, drop, title = "Mot
       : c.asker.ask({
           id: ASK_ID,
           value: p.id,
-          preview: `Motion ${p.name.toLowerCase()}`,
+          preview: p.name,
           question: motionQuestion(motionBeneath(level, fx, c.data, c.edit), level),
           send: (cover) => {
             if (!writePreset) return change(() => p.setting, undefined, cover);

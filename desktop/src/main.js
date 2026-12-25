@@ -12,7 +12,7 @@ const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
 const { openProject } = require("./openproject");
 const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
-const { PICK, allowPermission, menuTarget, quitQuestion, sameOrigin, scratchRun, windowBounds } = require("./rules");
+const { PICK, allowPermission, menuTarget, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const { carryOver } = require("./carryover");
 const path = require("node:path");
@@ -26,6 +26,18 @@ if (scratch) {
 } else carryOver(app.getPath("appData")); // MultiCut's settings, the first time BoothSync opens: before anything writes them
 
 const DEV = !app.isPackaged;
+
+/** A scratch run says so, so it is never taken for the real app: in the window's title and small at the top of its page. */
+function markScratch(w) {
+  if (!scratch) return;
+  w.on("page-title-updated", (e, title) => {
+    e.preventDefault();
+    w.setTitle(`Scratch copy · ${title}`);
+  });
+  w.webContents.on("dom-ready", () => {
+    void w.webContents.insertCSS('body::after{content:"Scratch copy";position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;font:10px/12px system-ui;color:#fff;background:#444;padding:0 6px;border-radius:0 0 4px 4px}').catch(() => {});
+  });
+}
 let win = null;
 let settingsWin = null;
 let splash = null; // "Starting BoothSync…", until the main window has something to show
@@ -55,9 +67,8 @@ function trusted(e) {
 
 ipcMain.handle("app:version", (e) => (trusted(e) ? app.getVersion() : null));
 ipcMain.handle("app:pick", async (e, kind) => {
-  const opts = PICK[kind];
-  if (!opts || !trusted(e)) return { paths: [] };
-  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), opts);
+  if (!Object.hasOwn(PICK, kind) || !trusted(e)) return { paths: [] };
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), pickerOptions(kind));
   return { paths: r.canceled ? [] : r.filePaths };
 });
 ipcMain.handle("app:notify", (e, title, body) => {
@@ -212,7 +223,7 @@ async function openProjectFolder() {
   const parent = inFront(); // the picker sits on the window it was chosen from; the project opens in the main one
   const id = await openProject({
     pickFolder: async () => {
-      const r = await dialog.showOpenDialog(parent, { ...PICK.folder, title: "Open a project folder", buttonLabel: "Open" });
+      const r = await dialog.showOpenDialog(parent, pickerOptions("folder", { title: "Open a project folder", buttonLabel: "Open" }));
       return r.canceled ? null : r.filePaths[0] || null;
     },
     post: apiPost,
@@ -229,7 +240,8 @@ async function openProjectFolder() {
 
 /** Open Recent: the projects, newest first (the engine's list). */
 async function refreshRecent() {
-  const list = await api("/api/projects");
+  // the first answer after a launch reads every project's analysis and edit: seconds, on a busy Mac
+  const list = await api("/api/projects", 60_000);
   if (!Array.isArray(list)) return;
   recent = list
     .slice()
@@ -278,6 +290,7 @@ function openSettings() {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   guard(settingsWin);
+  markScratch(settingsWin);
   settingsWin.once("ready-to-show", () => settingsWin?.show());
   const settingsOrigin = appOrigin;
   keyFor(settingsOrigin).then(() => settingsWin?.loadURL(`${settingsOrigin}/settings`));
@@ -486,6 +499,7 @@ function createWindow(port) {
   });
   const w = win;
   guard(w);
+  markScratch(w);
   w.once("ready-to-show", () => {
     if (w.isDestroyed()) return;
     w.show();
@@ -516,18 +530,25 @@ function createWindow(port) {
 
 function onEngineExit(code, signal) {
   if (quitting) return;
-  const choice = dialog.showMessageBoxSync({
-    type: "error",
-    message: "BoothSync's engine stopped",
-    detail: `It exited (${signal || code}). Your projects are saved.\n\n${engine.tail(8)}`,
-    buttons: ["Restart", "Quit"],
-    defaultId: 0,
-  });
+  // plain words; what the engine printed is in the logs
+  let choice;
+  do {
+    choice = dialog.showMessageBoxSync({
+      type: "error",
+      message: "BoothSync stopped working",
+      detail: "Your projects are saved. Anything it was working on has to be started again.",
+      buttons: ["Restart", "Quit", "Show Logs"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice === 2) shell.openPath(app.getPath("logs"));
+  } while (choice === 2);
   if (choice === 1) {
     allowQuit = true; // nothing is running any more
     stopped = true;
     return app.quit();
   }
+  const at = win ? pageOf(win.webContents.getURL()) : "/"; // back to the screen that was open
   engine.start().then((port) => {
     if (quitting) return;
     const origin = `http://127.0.0.1:${port}`;
@@ -535,7 +556,7 @@ function onEngineExit(code, signal) {
     stopped = engine.shared;
     if (win) {
       appOrigin = origin;
-      keyFor(origin).then(() => win?.loadURL(`${origin}/`));
+      keyFor(origin).then(() => win?.loadURL(origin + at));
     } else createWindow(port);
   }, (err) => {
     if (quitting || err.stopped) return;

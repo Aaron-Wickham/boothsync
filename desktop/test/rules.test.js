@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
+const { PICK, pageOf, pickerOptions, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
 
 const APP = "http://127.0.0.1:8765";
 
@@ -30,14 +30,17 @@ test("an engine on the usual port is used only when it takes this launch's key",
   assert.equal(enginePlan({ healthy: false, probe: null, free: false }), "other"); // something else has the port
 });
 
-test("a run from source on scratch settings keeps clear of the real app; an installed app never is one", () => {
+test("a run on scratch settings keeps clear of the real app; a packaged app is one only with its own folder and port", () => {
   const env = { BOOTHSYNC_HOME: "/tmp/scratch", BOOTHSYNC_PORT: "8790" };
   assert.deepEqual(scratchRun(false, env), { home: "/tmp/scratch", userData: "/tmp/scratch/desktop", port: 8790, ui: null });
   assert.equal(scratchRun(false, { ...env, BOOTHSYNC_PORT: "8765" }).port, null); // the real app's: any free one instead
   assert.equal(scratchRun(false, { BOOTHSYNC_HOME: "/tmp/scratch" }).port, null);
   assert.equal(scratchRun(false, { BOOTHSYNC_HOME: "scratch" }), null);
   assert.equal(scratchRun(false, {}), null);
-  assert.equal(scratchRun(true, env), null);
+  assert.deepEqual(scratchRun(true, env), scratchRun(false, env)); // a build launched from a terminal to try it
+  assert.equal(scratchRun(true, { BOOTHSYNC_HOME: "/tmp/scratch" }), null); // a real app with its data kept elsewhere
+  assert.equal(scratchRun(true, { ...env, BOOTHSYNC_PORT: "8765" }), null);
+  assert.equal(scratchRun(true, {}), null);
 });
 
 test("quitting asks only when work is queued or running, and names it", () => {
@@ -55,12 +58,12 @@ test("quitting asks only when work is queued or running, and names it", () => {
     { kind: "export", status: "running", project_id: "b", project_name: "Saturday", title: "Exporting to Premiere" },
     { kind: "import", status: "done", project_id: "b", project_name: "Saturday" },
   ];
-  assert.deepEqual(runningWork(projects), ["Friday: Music analysis, Making proxies", "A project: Working", "Saturday: Exporting to Premiere"]);
+  assert.deepEqual(runningWork(projects), ["Friday: Music analysis, Making previews", "A project: Working", "Saturday: Exporting to Premiere"]);
   const q = quitQuestion(projects);
   assert.deepEqual(q.buttons, ["Keep working", "Quit anyway"]);
   assert.equal(q.defaultId, 0); // Return and Esc both keep working
   assert.equal(q.cancelId, 0);
-  assert.match(q.detail, /Friday: Music analysis, Making proxies/);
+  assert.match(q.detail, /Friday: Music analysis, Making previews/);
 });
 
 test("pages are refused everything but copying and full screen, and only the app's pages get those", () => {
@@ -139,4 +142,18 @@ test("a menu's dialog goes on the window in front; a screen's action goes to the
   assert.deepEqual(menuTarget("page", null, main), { target: main, bringForward: true });
   assert.deepEqual(menuTarget("page", settings, null), { target: null, bringForward: false });
   assert.deepEqual(menuTarget("page", settings, gone), { target: null, bringForward: false });
+});
+
+test("every picker says what to choose where a Mac sheet shows it: the message, not only the title", () => {
+  for (const kind of Object.keys(PICK)) {
+    const o = pickerOptions(kind);
+    assert.ok(o.message, kind);
+    assert.deepEqual(o.properties, PICK[kind].properties);
+  }
+  assert.equal(pickerOptions("folder", { title: "Open a project folder" }).message, "Open a project folder");
+});
+
+test("a restarted engine opens the screen that was open", () => {
+  assert.equal(pageOf("http://127.0.0.1:8791/projects/ab12/import?x=1"), "/projects/ab12/import?x=1");
+  for (const url of ["", "data:text/html,hi", "file:///x/start.html"]) assert.equal(pageOf(url), "/");
 });

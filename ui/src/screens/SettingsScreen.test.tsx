@@ -156,7 +156,12 @@ describe("Settings › Music", () => {
     expect(music_().queryByRole("button", { name: "Learn now" })).toBeNull();
     fireEvent.click(sw);
     await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ learn_from_answers: false }));
+    // it can't be undone, so it asks first; Cancel keeps them
     fireEvent.click(music_().getByRole("button", { name: "Forget" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(m.forget).not.toHaveBeenCalled();
+    fireEvent.click(music_().getByRole("button", { name: "Forget" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Forget" }));
     await waitFor(() => expect(music_().getByText("No answers yet")).toBeInTheDocument());
     expect(m.forget).toHaveBeenCalled();
   });

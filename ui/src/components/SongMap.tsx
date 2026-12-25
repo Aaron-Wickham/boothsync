@@ -467,7 +467,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
           style={{ left: `${g.left}px`, width: `${g.width}px` }}
           title={partLabel(p)}
           data-t={p.start}
-          aria-label={ownSuffix(`${p.name ? `${p.name}, ` : ""}${kindWord(p.kind)}${song ? `, ${song}` : ""}${bars ? `, bars ${bars[0]} to ${bars[1]}` : ""}.`, own)}
+          aria-label={ownSuffix(`${p.name ? `${p.name}, ` : ""}${kindWord(p.kind)}${song ? `, ${song}` : ""}${bars ? (bars[0] === bars[1] ? `, bar ${bars[0]}` : `, bars ${bars[0]} to ${bars[1]}`) : ""}.`, own)}
           aria-current={current || undefined}
           onClick={(e) => e.detail === 0 && onSelect({ kind: "part", t: p.start }, p.start)}
         >

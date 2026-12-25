@@ -6,6 +6,8 @@
 - the timeline is one `gap` the length of the sequence in the spine; every item is a connected
   `asset-clip` on it: V1 on lane 1 (V2 on 2, …), sound on lanes -1, -2, …; a picture item takes only
   the file's picture (`srcEnable="video"`), a sound item only its sound;
+- a file whose own clock does not start at 0 (a camera's time-of-day timecode, a recorder's WAV) says so
+  on its asset, and every time inside it (a clip's `start`, its keyframes) counts from there;
 - Scale and Position become `adjust-transform` (keyed where they are keyed; scale 1 = the file's own
   pixels, so `adjust-conform` is "none"; position in FCP's units, the frame's height = 100), Opacity
   `adjust-blend`, Level `adjust-volume` (dB, keyed);
@@ -31,9 +33,9 @@ def frame_duration(rate: Rate) -> Fraction:
     return Fraction(1001, rate.timebase * 1000) if rate.ntsc else Fraction(1, rate.timebase)
 
 
-def rt(frames: int | Fraction, rate: Rate) -> str:
-    """`frames` frames as FCPXML rational seconds ("0s", "1001/30000s", "5s")."""
-    v = Fraction(frames) * frame_duration(rate)
+def rt(frames: int | Fraction, rate: Rate, base: Fraction = Fraction(0)) -> str:
+    """`frames` frames (after `base` seconds) as FCPXML rational seconds ("0s", "1001/30000s", "5s")."""
+    v = base + Fraction(frames) * frame_duration(rate)
     if v == 0:
         return "0s"
     return f"{v.numerator}s" if v.denominator == 1 else f"{v.numerator}/{v.denominator}s"
@@ -47,15 +49,15 @@ def _param(item: ClipItem, name: str) -> Param | None:
     return next((p for p in item.params if p.name == name), None)
 
 
-def _keyed(parent: ET.Element, name: str, item: ClipItem, keys: list[tuple[int, str]], rate: Rate) -> None:
+def _keyed(parent: ET.Element, name: str, item: ClipItem, keys: list[tuple[int, str]], rate: Rate, base: Fraction) -> None:
     """A `param` with one keyframe per (sequence frame, value), times in the clip's own (source) time."""
     p = ET.SubElement(parent, "param", name=name)
     anim = ET.SubElement(p, "keyframeAnimation")
     for frame, value in keys:
-        ET.SubElement(anim, "keyframe", time=rt(frame - item.start + item.src_in, rate), value=value)
+        ET.SubElement(anim, "keyframe", time=rt(frame - item.start + item.src_in, rate, base), value=value)
 
 
-def _transform(clip: ET.Element, item: ClipItem, seq: ExportSequence) -> None:
+def _transform(clip: ET.Element, item: ClipItem, seq: ExportSequence, base: Fraction) -> None:
     scale, pos = _param(item, "scale"), _param(item, "position")
     if scale is None and pos is None:
         return
@@ -75,27 +77,27 @@ def _transform(clip: ET.Element, item: ClipItem, seq: ExportSequence) -> None:
         attrs["position"] = p(pos.point)
     el = ET.SubElement(clip, "adjust-transform", attrs)
     if pos is not None and pos.keys:
-        _keyed(el, "position", item, [(k.frame, p(k.point)) for k in pos.keys], seq.rate)
+        _keyed(el, "position", item, [(k.frame, p(k.point)) for k in pos.keys], seq.rate, base)
     if scale is not None and scale.keys:
-        _keyed(el, "scale", item, [(k.frame, s(k.value)) for k in scale.keys], seq.rate)
+        _keyed(el, "scale", item, [(k.frame, s(k.value)) for k in scale.keys], seq.rate, base)
 
 
-def _blend(clip: ET.Element, item: ClipItem, rate: Rate) -> None:
+def _blend(clip: ET.Element, item: ClipItem, rate: Rate, base: Fraction) -> None:
     op = _param(item, "opacity")
     if op is None:
         return
     el = ET.SubElement(clip, "adjust-blend", amount=f"{op.value / 100:.4g}")
     if op.keys:
-        _keyed(el, "amount", item, [(k.frame, f"{k.value / 100:.4g}") for k in op.keys], rate)
+        _keyed(el, "amount", item, [(k.frame, f"{k.value / 100:.4g}") for k in op.keys], rate, base)
 
 
-def _volume(clip: ET.Element, item: ClipItem, rate: Rate) -> None:
+def _volume(clip: ET.Element, item: ClipItem, rate: Rate, base: Fraction) -> None:
     lv = _param(item, "level")
     if lv is None:
         return
     el = ET.SubElement(clip, "adjust-volume", amount=_db(lv.value))
     if lv.keys:
-        _keyed(el, "amount", item, [(k.frame, _db(k.value)) for k in lv.keys], rate)
+        _keyed(el, "amount", item, [(k.frame, _db(k.value)) for k in lv.keys], rate, base)
 
 
 def _colour_note(item: ClipItem) -> str | None:
@@ -108,9 +110,10 @@ def _colour_note(item: ClipItem) -> str | None:
             f"Exposure {lum.exposure:+.2f}. Or add this camera's colour file, saved beside this export")
 
 
-def _clip(parent: ET.Element, item: ClipItem, asset: str, lane: int, kind: str, seq: ExportSequence) -> None:
+def _clip(parent: ET.Element, item: ClipItem, asset: str, lane: int, kind: str, seq: ExportSequence,
+          base: Fraction) -> None:
     attrs = {"ref": asset, "lane": str(lane), "offset": rt(item.start, seq.rate), "name": item.name,
-             "start": rt(item.src_in, seq.rate), "duration": rt(item.end - item.start, seq.rate),
+             "start": rt(item.src_in, seq.rate, base), "duration": rt(item.end - item.start, seq.rate),
              "srcEnable": kind}
     if kind == "audio":
         attrs["audioRole"] = "dialogue" if lane == -1 else "effects"
@@ -122,10 +125,10 @@ def _clip(parent: ET.Element, item: ClipItem, asset: str, lane: int, kind: str, 
         ET.SubElement(clip, "note").text = note
     if kind == "video":
         ET.SubElement(clip, "adjust-conform", type="none")
-        _transform(clip, item, seq)
-        _blend(clip, item, seq.rate)
+        _transform(clip, item, seq, base)
+        _blend(clip, item, seq.rate, base)
     else:
-        _volume(clip, item, seq.rate)
+        _volume(clip, item, seq.rate, base)
         if item.first_channel is not None:  # one pair of a file with more channels
             n = next(m.audio_channels for m in seq.media if m.id == item.media_id)
             pair = [str(c + 1) for c in range(item.first_channel, min(n, item.first_channel + 2))]
@@ -140,7 +143,10 @@ def _format_id(rate: Rate, w: int, h: int, formats: dict) -> str:
     return formats[key]
 
 
-def write_fcpxml(sequences: list[ExportSequence], event: str = "BoothSync Export") -> str:
+def write_fcpxml(sequences: list[ExportSequence], event: str = "BoothSync Export",
+                 starts: dict[str, Fraction] | None = None) -> str:
+    """`starts`: where each file's own clock starts, in seconds, by path (media/start_time.py); 0 when not given."""
+    starts = starts or {}
     root = ET.Element("fcpxml", version=VERSION)
     resources = ET.SubElement(root, "resources")
     formats: dict[tuple, str] = {}
@@ -170,7 +176,7 @@ def write_fcpxml(sequences: list[ExportSequence], event: str = "BoothSync Export
             if m.path not in assets:
                 aid = new_id()
                 assets[m.path] = aid
-                asset_els.append(_asset(aid, m, seq.rate))
+                asset_els.append(_asset(aid, m, seq.rate, starts.get(m.path, Fraction(0))))
         project = ET.SubElement(ev, "project", name=seq.name)
         df = drop_frame(seq.rate)
         sq = ET.SubElement(project, "sequence", format=fmt, duration=rt(seq.duration, seq.rate), tcStart="0s",
@@ -180,10 +186,12 @@ def write_fcpxml(sequences: list[ExportSequence], event: str = "BoothSync Export
                             duration=rt(seq.duration, seq.rate))
         for i, track in enumerate(seq.video):
             for it in sorted(track, key=lambda x: x.start):
-                _clip(gap, it, assets[media[it.media_id].path], i + 1, "video", seq)
+                path = media[it.media_id].path
+                _clip(gap, it, assets[path], i + 1, "video", seq, starts.get(path, Fraction(0)))
         for i, track in enumerate(seq.audio):
             for it in sorted(track, key=lambda x: x.start):
-                _clip(gap, it, assets[media[it.media_id].path], -(i + 1), "audio", seq)
+                path = media[it.media_id].path
+                _clip(gap, it, assets[path], -(i + 1), "audio", seq, starts.get(path, Fraction(0)))
         for mk in sorted(seq.markers, key=lambda m: m.frame):
             if not 0 <= mk.frame < max(1, seq.duration):
                 continue
@@ -207,9 +215,9 @@ def write_fcpxml(sequences: list[ExportSequence], event: str = "BoothSync Export
     return _HEADER + ET.tostring(root, encoding="unicode") + "\n"
 
 
-def _asset(aid: str, m: Media, rate: Rate) -> ET.Element:
+def _asset(aid: str, m: Media, rate: Rate, base: Fraction) -> ET.Element:
     has_video = bool(m.width and m.height)
-    attrs = {"id": aid, "name": m.path.rsplit("/", 1)[-1], "start": "0s", "duration": rt(max(1, m.duration), rate),
+    attrs = {"id": aid, "name": m.path.rsplit("/", 1)[-1], "start": rt(0, rate, base), "duration": rt(max(1, m.duration), rate),
              "hasVideo": "1" if has_video else "0", "hasAudio": "1" if m.audio_channels > 0 else "0"}
     if m.audio_channels > 0:
         attrs |= {"audioSources": "1", "audioChannels": str(m.audio_channels), "audioRate": "48000"}

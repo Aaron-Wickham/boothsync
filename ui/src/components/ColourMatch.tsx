@@ -136,9 +136,9 @@ export function CompareCameras({ project, onClose }: { project: Project; onClose
     <Dialog title="Compare cameras" onClose={onClose} actions={<Button onClick={onClose}>Close</Button>}>
       <div className="stack-tight colour-compare">
         <div className="row">
-          <p className="muted grow" title="The same moment on every camera: what Premiere shows before your own grade.">
+          <p className="muted grow" title="The same moment on every camera, as your video shows it.">
             {`Moment ${moment + 1} of ${COLOUR_MOMENTS}`}
-            <span className="sr-only">. The same moment on every camera: what Premiere shows before your own grade.</span>
+            <span className="sr-only">. The same moment on every camera, as your video shows it.</span>
           </p>
           <Segmented<boolean>
             label="Show"

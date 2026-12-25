@@ -175,6 +175,15 @@ describe("SetFolderDrop", () => {
     expect(region.getByRole("button", { name: "Start import" })).toBeDisabled();
   });
 
+  it("camera files dropped without their folder are sorted by themselves", async () => {
+    vi.stubGlobal("boothsync", { isApp: true, pathForFile: (f: File) => `/card/${f.name}` });
+    render(<SetFolderDrop project={project} readOnly={false} onChanged={() => Promise.resolve()} onSounds={vi.fn()} />);
+    const zone = screen.getByText("Drop the whole set folder").closest(".set-drop-zone")!;
+    fireEvent.drop(zone, { dataTransfer: { files: [new File([""], "GX01.MP4"), new File([""], "GX02.MP4")] } });
+    await waitFor(() => expect(a.sortFolder).toHaveBeenCalledWith("p1", "/card/GX01.MP4", ["/card/GX01.MP4", "/card/GX02.MP4"]));
+    vi.unstubAllGlobals();
+  });
+
   it("in a browser, a dropped folder asks to choose it instead", () => {
     render(<SetFolderDrop project={project} readOnly={false} onChanged={vi.fn()} />);
     const zone = screen.getByRole("heading", { name: "Drop the whole set folder" }).parentElement!;

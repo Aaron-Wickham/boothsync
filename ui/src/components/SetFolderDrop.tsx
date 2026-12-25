@@ -81,11 +81,11 @@ export default function SetFolderDrop({
     [],
   );
 
-  async function read(path: string) {
+  async function read(path: string, files?: string[]) {
     setError(null);
     setReading(true);
     try {
-      const p = await api.sortFolder(project.id, path);
+      const p = await (files ? api.sortFolder(project.id, path, files) : api.sortFolder(project.id, path));
       setPartial(false);
       setAdded(NONE_ADDED);
       made.current = {};
@@ -132,7 +132,7 @@ export default function SetFolderDrop({
     }
     const paths = [...e.dataTransfer.files].map((f) => app.pathForFile(f));
     if (onSounds && paths.every(isAudioPath)) onSounds(paths);
-    else void read(paths[0]);
+    else void read(paths[0], paths);
   }
 
   const rooms = plan?.rooms ?? [];

@@ -74,10 +74,10 @@ export const RateSection = ({ children }: { children: ReactNode }) => (
  * "Cut every" 2 / 4 / 8 / 16 / 32, with Auto first where a level can follow the one above. `energy`:
  * a kind's or a song's rate, scaled by Energy: the values it can't reach are off, and the reason shows.
  */
-export function RateRow({ label = "Cut every", auto, value, onPick, disabled, describedBy, energy }: { label?: string; auto?: boolean; value: RatePick; onPick: (v: RatePick) => void; disabled?: boolean; describedBy?: string; energy?: number }) {
+export function RateRow({ label = "Cut every", auto, value, onPick, disabled, describedBy, energy, whyBelow }: { label?: string; auto?: boolean; value: RatePick; onPick: (v: RatePick) => void; disabled?: boolean; describedBy?: string; energy?: number; /** the caller says why a choice is off, once for two rows */ whyBelow?: boolean }) {
   const id = useId();
   const reach = energy === undefined ? null : reachable(energy);
-  const why = energy === undefined ? null : reachReason(energy);
+  const why = energy === undefined || whyBelow ? null : reachReason(energy);
   const options = [
     ...(auto ? [{ value: null as RatePick, label: "Auto" }] : []),
     ...PART_RATES.map((r) => ({ value: r as RatePick, label: String(r), disabled: !!reach && (r < reach.min || r > reach.max) })),

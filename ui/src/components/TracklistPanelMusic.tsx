@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type R
 import { ApiError, api, music } from "../api/client";
 import type { Job, MusicSettingsView, MusicTrack, Project } from "../api/types";
 import { desktop } from "../lib/desktop";
-import { describeError } from "../lib/errors";
+import { describeError, jobErrorReason } from "../lib/errors";
 import { normalizePath } from "../lib/path";
 import { clock, heardText } from "../lib/musicWords";
 import type { MenuItem } from "../ui/Menu";
@@ -307,7 +307,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
       )}
       {failed && (
         <p className="field-error" role="alert">
-          {`${failed.kind === "history" ? "Couldn't import the history" : failed.kind === "library" ? "Couldn't search your music folder" : "Couldn't look the songs up"}: ${failed.error ?? "something went wrong"}. Try again.`}
+          {`${failed.kind === "history" ? "Couldn't import the history" : failed.kind === "library" ? "Couldn't search your music folder" : "Couldn't look the songs up"}. ${jobErrorReason(failed)}`}
         </p>
       )}
       {done && (

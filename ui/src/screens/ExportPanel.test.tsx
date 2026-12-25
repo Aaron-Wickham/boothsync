@@ -222,6 +222,21 @@ describe("Export panel: room sound", () => {
     expect(within(panel()).getByRole("button", { name: "Hear it" })).toBeInTheDocument();
   });
 
+  it.each([[" ", "Space"], ["k", "KeyK"], ["Escape", "Escape"]])("%s stops Hear it, and the set does not start over it", async (key, code) => {
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
+    await within(panel()).findByRole("button", { name: "Stop" });
+    const set = vi.fn();
+    window.addEventListener("keydown", set);
+    fireEvent.keyDown(document.body, { key, code });
+    expect(player.stop).toHaveBeenCalled();
+    expect(within(panel()).getByRole("button", { name: "Hear it" })).toBeInTheDocument();
+    expect(set).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key, code });
+    expect(set).toHaveBeenCalledTimes(1); // nothing is heard now: the key is the screen's again
+    window.removeEventListener("keydown", set);
+  });
+
   it("with no camera that has sound, Hear it is disabled and says why", async () => {
     CAMS = ALL_CAMS.map((c) => ({ ...c, has_sound: false, lead_max_s: 0, tail_max_s: 0 }));
     await mount();

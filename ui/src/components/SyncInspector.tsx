@@ -537,9 +537,16 @@ export default function SyncInspector(props: Props) {
     [project.id, rec.id, refetch, say, camera.label, onFixing],
   );
 
+  /** The button and its key: a sync that waits is accepted, a fine one closes the fix. */
+  const looksRight = () => {
+    if (stored === "needs_review") return void accept();
+    setToolsOpen(false);
+    onFixing(false);
+  };
+
   // ---- keys ------------------------------------------------------------------
-  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, lineUpShown, wavesShown, canListen: !silentCamera && !needsOffset, say });
-  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, lineUpShown, wavesShown, canListen: !silentCamera && !needsOffset, say };
+  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, looksRight, toggleAudition, openManual, pointIdx, windows, lineUpShown, leaveLineUp: needsOffset ? null : () => setLineUp(false), wavesShown, canListen: !silentCamera && !needsOffset, say });
+  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, looksRight, toggleAudition, openManual, pointIdx, windows, lineUpShown, leaveLineUp: needsOffset ? null : () => setLineUp(false), wavesShown, canListen: !silentCamera && !needsOffset, say };
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
@@ -577,14 +584,18 @@ export default function SyncInspector(props: Props) {
         return;
       }
       if (!noMods || e.altKey) return;
-      if (e.key === "Enter" && e.shiftKey) {
+      if (e.key === "Escape" && k.lineUpShown && k.leaveLineUp) {
+        // M opened it; Esc is its Back
+        e.preventDefault();
+        k.leaveLineUp();
+      } else if (e.key === "Enter" && e.shiftKey) {
         // only where he is looking: a stray ⇧↵ in the table must not accept a row
         if (e.target instanceof Element && sectionRef.current?.contains(e.target)) {
           e.preventDefault();
           // Accept is hidden while lining up by hand: ⇧↵ must not accept the fit behind it
           // (a silent camera or one that must be lined up has no listening to go back to)
           if (k.lineUpShown) k.say(k.canListen ? "Go back first, then press Looks right." : "Press These line up when both are on the same moment.");
-          else void k.accept();
+          else k.looksRight();
         }
       } else if (e.key === " " && spaceAuditions(e.target)) {
         // also on a just-clicked nudge button or the strip: Space means listen, never "press again"
@@ -653,11 +664,6 @@ export default function SyncInspector(props: Props) {
   };
   /** The tools open under the fold on a short window: bring them up. */
   const showTools = useCallback((el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: "nearest" }), []);
-  const looksRight = () => {
-    if (stored === "needs_review") return void accept();
-    setToolsOpen(false);
-    onFixing(false);
-  };
 
   // the span is what the picture runs through; a very short one is judged on its still, as you listen
   const follows = playing && !lineUpShown && hasResult && sync && clipLen >= ZOOMS[0];

@@ -6,6 +6,9 @@ import { applyOptimistic, PAUSED, pushStep, rejectionText, snapshot, type Edit, 
 import { nextStamp } from "./stamp";
 
 /** "" until the first edit of the session. */
+/** how long a refusal stays up */
+export const REJECTED_MS = 8000;
+
 export type SaveState =
   | { kind: "idle" }
   | { kind: "saving" }
@@ -71,6 +74,12 @@ export function useSongMapEdits(o: Options): SongMapEdits {
   const [queue, setQueue] = useState<Pending[]>([]);
   const [inFlight, setInFlight] = useState(false);
   const [save, setSave] = useState<SaveState>({ kind: "idle" });
+  // why a change was refused lies over the lanes: once read, it goes (nothing is pending behind it)
+  useEffect(() => {
+    if (save.kind !== "rejected") return;
+    const t = setTimeout(() => setSave((x) => (x === save ? { kind: "idle" } : x)), REJECTED_MS);
+    return () => clearTimeout(t);
+  }, [save]);
   const [stack, setStack] = useState<UndoStack>({ undo: [], redo: [] });
   const ctx = useRef(o);
   ctx.current = o;

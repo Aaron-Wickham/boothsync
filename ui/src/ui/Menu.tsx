@@ -271,6 +271,8 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
   const wrap = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // a result under an item ("Freed 449 MB.") makes an open menu taller: it is placed again
+  const notes = items.map((m) => m.hint ?? "").join("\n");
   useLayoutEffect(() => {
     if (!open) return setPos(null);
     const place = () => {
@@ -286,7 +288,7 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open, align, items.length]);
+  }, [open, align, items.length, notes]);
   const close = (focus = true) => {
     setOpen(false);
     if (focus) btn.current?.focus();

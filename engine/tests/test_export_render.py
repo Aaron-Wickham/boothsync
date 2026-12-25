@@ -197,3 +197,23 @@ def test_a_full_range_camera_still_saves_an_ordinary_file(tmp_path):
     s = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_streams", "-of", "json", str(out)],
                                   capture_output=True, check=True).stdout)["streams"][0]
     assert (s["color_range"], s["color_space"], s["color_transfer"], s["color_primaries"]) == ("tv", "bt709", "bt709", "bt709")
+
+
+def test_a_clip_starts_on_the_frame_nearest_its_time_at_another_frame_rate(tmp_path):
+    """29.97 footage in a 25 fps film: a cut lands between two of the camera's frames. Every clip shows the
+    frame nearest the time asked for, not the next one: that put the whole clip up to a frame ahead of its sound."""
+    path = tmp_path / "count.mp4"  # each frame's brightness is its number
+    _ffmpeg("-f", "lavfi", "-i", "color=c=black:s=320x180:r=30000/1001:d=6", "-vf", "geq=lum='30+N':cb=128:cr=128",
+            "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p", str(path))
+    starts = [11, 22, 38, 54, 81, 103]
+    items = [ClipItem(name=str(i), media_id="v", start=i * 10, end=i * 10 + 10, src_in=s, src_out=s + 10,
+                      params=[Param(name="scale", value=100.0)]) for i, s in enumerate(starts)]
+    seq = ExportSequence(name="Film", width=320, height=180, rate=Rate(timebase=25, ntsc=False), duration=60,
+                         video=[items], audio=[], media=[Media(id="v", path=str(path), duration=150, width=320, height=180)])
+    res = render_mp4(seq, tmp_path / "out.mp4", lambda i: None)
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(res.path), "-vf", "extractplanes=y", "-f", "rawvideo",
+                          "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+    shown = np.median(np.frombuffer(raw, np.uint8).reshape(60, -1), axis=1) - 30
+    wanted = np.array([(s + n) / 25 * FPS for s in starts for n in range(10)])
+    off = shown - wanted  # in the camera's frames; the encoder may blur a level or so
+    assert abs(off.mean()) < 0.3 and np.abs(off).max() < 1.2

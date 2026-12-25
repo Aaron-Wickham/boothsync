@@ -1,4 +1,3 @@
-import { clock } from "../lib/exportPanel";
 import { intensityWord, shapeWhy, songKeyTitle } from "../lib/musicWords";
 import { memo, useRef, type ReactNode } from "react";
 import { Button } from "../ui/Button";
@@ -98,7 +97,7 @@ function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null
           <li key={t} className="song-maybe">
             <Button variant="ghost" size="sm" onClick={() => act?.play(t)} aria-label={`Play from 2 bars before ${fmtShort(t)}`}>
               <Icon name="play" />
-              <span className="t-data">{clock(t)}</span>
+              <span className="t-data">{fmtShort(t)}</span>
             </Button>
             <span className="grow" />
             <Button size="sm" aria-label="New song here" disabled={!act} onClick={() => act && answer(act.accept, t)}>
@@ -146,7 +145,8 @@ function Brief({ span, rows }: { span: string; rows: [string, ReactNode][] }) {
 }
 
 /** "10:01 – 13:54" (the facts keep the exact times). */
-const shortRange = (a: number, b: number) => `${clock(a)} – ${clock(b)}`;
+/** "3:35 – 3:50"; a stretch inside one second is that one time */
+const shortRange = (a: number, b: number) => (fmtShort(a) === fmtShort(b) ? fmtShort(a) : `${fmtShort(a)} – ${fmtShort(b)}`);
 
 const mono = (text: string) => <span className="mono">{text}</span>;
 
@@ -166,7 +166,7 @@ const dropCounts = (drops: EffectiveDrop[]) => {
   const n = drops.filter((d) => d.visible).length;
   return `${plural(n, "drop")} · ${drops.length - n} possible`;
 };
-const barsText = (b: [number, number] | null) => (b ? `${b[0]}–${b[1]} · ${plural(b[1] - b[0] + 1, "bar")}` : "");
+const barsText = (b: [number, number] | null) => (b ? `${b[0] === b[1] ? b[0] : `${b[0]}–${b[1]}`} · ${plural(b[1] - b[0] + 1, "bar")}` : "");
 
 function title(a: AnalysisData | null, sel: Resolved | null): string {
   if (!a || !sel) return "Song map";
@@ -197,7 +197,7 @@ function DropBody({ a, d }: { a: AnalysisData; d: EffectiveDrop }) {
   return (
     <>
       <Brief
-        span={clock(d.t)}
+        span={fmtShort(d.t)}
         rows={[["Time", mono(fmtTime(d.t))], ["Bar", String(d.bar)], ...(d.visible && beat ? [["Beat", String(beat.beat_in_bar)] as [string, ReactNode]] : [])]}
       />
       {d.visible && intensityWord(d.intensity) && <p className="t-label" title={shapeWhy(d.shape) ?? undefined}>{`Lands ${intensityWord(d.intensity)}`}</p>}
@@ -251,7 +251,7 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
       const bar = barsIn(a.grid, sel.t, a.songs[sel.index].end)?.[0];
       return (
         <Brief
-          span={clock(sel.t)}
+          span={fmtShort(sel.t)}
           rows={[
             ["Time", mono(fmtTime(sel.t))],
             ...(bar ? [["Bar", String(bar)] as [string, ReactNode]] : []),
@@ -268,10 +268,10 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
         <Brief
           span={shortRange(p.start, p.end)}
           rows={[
-            ...(p.name ? [["Kind", partWords({ kind: p.kind, name: null })] as [string, ReactNode]] : []),
+            ...(p.name ? [["Type", partWords({ kind: p.kind, name: null })] as [string, ReactNode]] : []),
             ["Range", mono(fmtRange(p.start, p.end))],
             ...(bars ? [["Bars", barsText(bars)] as [string, ReactNode]] : []),
-            ...(energy ? [["Energy", energy] as [string, ReactNode]] : []),
+            ...(energy ? [["Energy", energy[0].toUpperCase() + energy.slice(1)] as [string, ReactNode]] : []),
           ]}
         />
       );

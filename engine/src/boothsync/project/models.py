@@ -252,8 +252,9 @@ class ProjectSummary(BaseModel):
     folder: str
     created_at: datetime
     camera_count: int
-    offline: bool
-    sync_summary: SyncSummary | None = None
+    offline: bool  # the project's own folder, or some of its footage or music, can't be read
+    offline_folder: str | None = None  # where the first missing file was: the drive to connect
+    sync_summary: SyncSummary | None = None  # None: the project itself can't be read
     # the Projects home's view of it (boothsync.home.overview): stage, set length, songs, drops, strip, picture
     home: dict | None = None
 

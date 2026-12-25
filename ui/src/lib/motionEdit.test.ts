@@ -6,7 +6,6 @@ import {
   cutMotionOp,
   kindMotionChange,
   motionQuestion,
-  motionValue,
   rangeMotionChange,
   sectionMotionChange,
   setMotionChange,
@@ -181,13 +180,13 @@ describe("motionQuestion: the inline question", () => {
 
   it("one item: names it and its value; Change it too / Keep X's", () => {
     expect(motionQuestion(motionBeneath(DROP2, FULL, DATA, EDIT), DROP2)).toEqual({
-      text: "Cut 7 has its own Motion (custom), which wins over this.",
+      text: "Cut 7 has its own Motion (Custom), which wins over this.",
       change: "Change it too",
       keep: "Keep Cut 7's",
     });
     const one = fxs({ parts: [{ t: 140, effects: { motion: OFF(30) } }] });
     expect(motionQuestion(motionBeneath(DROPS, one, DATA, null), DROPS)).toEqual({
-      text: "Drop 1 · Song 2 has its own Motion (off), which wins over this.",
+      text: "Drop 1 · Song 2 has its own Motion (Off), which wins over this.",
       change: "Change it too",
       keep: "Keep Drop 1 · Song 2's",
     });
@@ -211,9 +210,9 @@ describe("motionQuestion: the inline question", () => {
   it("under a song a section type wins and is shared by every song: the question says so", () => {
     const kindOnly = fxs({ kinds: { drop: ON(40) } });
     expect(motionQuestion(motionBeneath(SONG2, kindOnly, DATA, null), SONG2)).toEqual({
-      text: "All drops has its own Motion (custom), which wins over a song's setting.",
-      change: "Change All drops too, in every song",
-      keep: "Keep All drops'",
+      text: "All drops have their own Motion (Custom), which wins over a song's setting.",
+      change: "Change all drops too, in every song",
+      keep: "Keep theirs",
     });
     expect(motionQuestion(motionBeneath(SONG2, FULL, DATA, EDIT), SONG2)).toEqual({
       text: "3 settings below have their own Motion. Section types win over a song's setting.",
@@ -222,11 +221,4 @@ describe("motionQuestion: the inline question", () => {
     });
   });
 
-  it("motionValue: the preset's name, or off", () => {
-    expect(motionValue(ON(25))).toBe("low");
-    expect(motionValue(ON(50))).toBe("medium");
-    expect(motionValue(ON(30))).toBe("custom");
-    expect(motionValue(OFF(30))).toBe("off");
-    expect(motionValue(ON(0))).toBe("off"); // on at 0 zooms nothing
-  });
 });

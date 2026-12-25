@@ -95,7 +95,7 @@ export const PART_RATES: PartRate[] = [2, 4, 8, 16, 32];
 
 const WHY: Record<CutKind, string> = {
   beat: "On the beat",
-  kick: "On a kick (beat unsure)",
+  kick: "On a kick, where the beat is unclear",
   drop: "Drop",
   start: "Start of the set",
   lock: "Next to a locked cut",
@@ -158,7 +158,7 @@ export function mixReason(s: CameraShare, c: { notes: EditNote[]; coverage: numb
   if (c.coverage < 0.95) return `Has footage for ${Math.round(c.coverage * 100)}% of the set.`;
   if (s.target === 0) return "Used only where no other camera has footage.";
   if (c.locks) return "Locked cuts fix part of the mix.";
-  return "Drops and beat-unsure holds pull it off target.";
+  return "Drops, and parts with no clear beat, pull it off target.";
 }
 
 // ---- part overrides -----------------------------------------------------------------------------------
@@ -222,3 +222,6 @@ export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "
 /** "0:22:41" (a time in a sentence) */
 export const clockWords = (t: number) => formatDuration(Math.floor(t + 1e-6));
 
+
+/** A label inside a sentence: small letters, but DJ stays DJ ("Aim: at the DJ"). */
+export const inSentence = (label: string): string => label.toLowerCase().replace(/\bdj\b/g, "DJ");

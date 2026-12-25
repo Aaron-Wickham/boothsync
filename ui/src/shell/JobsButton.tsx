@@ -4,7 +4,7 @@ import type { Job, Project } from "../api/types";
 import ErrorDetails from "../components/ErrorDetails";
 import { ProgressBar } from "../components/JobProgress";
 import { describeError, jobErrorReason } from "../lib/errors";
-import { dismissJob, jobTitle, runAgain, type JobStats } from "../lib/jobs";
+import { dismissJob, jobShort, jobTitle, runAgain, type JobStats } from "../lib/jobs";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Disclosure } from "../ui/Panel";
@@ -62,8 +62,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
   const row = (j: Job) => {
     const title = jobTitle(j, project);
     // "GOPRO 1 · proxy": the camera first, the job's kind after; the full title (with the file) on hover
-    const [kind, cam] = title.split(" · ");
-    const short = cam ? `${cam} · ${kind.toLowerCase()}` : kind;
+    const short = jobShort(j, project);
     const live = j.status === "running" || j.status === "queued";
     const eta = stats.jobEta[j.id];
     const pct = Math.round(Math.min(1, Math.max(0, j.progress)) * 100);

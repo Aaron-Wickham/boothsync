@@ -315,6 +315,15 @@ def track_token(path: str | Path) -> str:
     return _split_name(path)[1].lower()
 
 
+# a take named by the recorder itself: a date and time (Zoom H5studio), ZOOM0001 (Zoom), TASCAM_0001 (Tascam)
+_RECORDER = re.compile(r"^(?:\d{6}[ _-]\d{6}|(?:zoom|tascam)[ _-]?\d{4})$", re.IGNORECASE)
+
+
+def is_recorder_name(path: str | Path) -> bool:
+    """A name only a sound recorder gives, never a song's: that file is the room, however short."""
+    return bool(_RECORDER.match(take_name(path)))
+
+
 def _kind(name: str) -> str:
     """mic (the recorder's own), lr (its left and right, or its mix), backup, input."""
     t = re.sub(r"^tr(ack)?[ _-]?", "", name.lower())

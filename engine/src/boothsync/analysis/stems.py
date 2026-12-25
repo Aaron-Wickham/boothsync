@@ -273,10 +273,10 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
         on_progress(1.0, "Stems cached")
         return cached
 
-    on_progress(0.0, "Loading separation model")
+    on_progress(0.0, "Splitting the song")
     # the first time only: the weights are downloaded once (a cancel from on_progress stops it)
     models.ensure_demucs_model(lambda f, msg: on_progress(0.03 * f, f"{msg} {int(f * 100)}%"))
-    on_progress(0.03, "Decoding audio")
+    on_progress(0.03, "Reading the music")
     stats = _mix_stats(master_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / CACHE_NAME).unlink(missing_ok=True)  # stale stems stop being valid right away
@@ -293,7 +293,7 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
     try:
         dev = models.device()
         while True:
-            progress(0.08, "Loading separation model" + (" (CPU)" if dev == "cpu" else ""))
+            progress(0.08, "Splitting the song")
             writers = {n: sf.SoundFile(str(tmp / f"{n}.wav"), "w", STEM_SR, 1, "PCM_16") for n in STEM_NAMES}
             try:
                 _separate_into(master_path, stats, _load_model(dev), dev, writers, progress)
@@ -307,7 +307,7 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
             finally:
                 for w in writers.values():
                     w.close()
-        on_progress(0.96, "Saving stems")
+        on_progress(0.96, "Splitting the song")
         paths = {}
         for n in STEM_NAMES:
             os.replace(tmp / f"{n}.wav", out_dir / f"{n}.wav")

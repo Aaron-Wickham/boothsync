@@ -2,11 +2,12 @@
  * Crowd sound in the clip panel (spec 2026-11-18-multicut-crowd-and-colour §2.4–2.5): one camera and level for
  * every clip, and Hear it, which plays this clip's first 30 s as the engine mixes it (master plus crowd).
  */
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { clipCrowdPreviewUrl } from "../../api/client";
 import type { Camera, Clip, ClipCrowd, RoomSound } from "../../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../../lib/audition";
 import { useSettingSteps } from "../../lib/settingSteps";
+import { useStopKeys } from "../../lib/useStopKeys";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -21,7 +22,7 @@ import { YOUTUBE_LUFS } from "../../lib/exportExtras";
 
 const hasSound = (c: Camera) => c.recordings.some((r) => r.media.some((m) => m.has_audio));
 
-export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms = [], hook, roomCameraId, off, blockedId, player: given }: {
+export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms = [], hook, roomCameraId, off, blockedId, setPlays = false, onHear, player: given }: {
   projectId: string;
   clip: Clip;
   cameras: Camera[];
@@ -32,6 +33,10 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
   roomCameraId: string | null;
   off: boolean;
   blockedId?: string;
+  /** the clip itself is playing: Hear stops, one sound at a time */
+  setPlays?: boolean;
+  /** Hear is starting: the screen stops the clip */
+  onHear?: () => void;
   player?: AuditionPlayer;
 }) {
   const id = useId();
@@ -46,6 +51,17 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
   useEffect(() => () => player.stop(), [player, clip.id]);
 
   const crowd = hook.crowd;
+  const stopHearing = useCallback(() => {
+    player.stop();
+    setHearing(false);
+  }, [player]);
+  useStopKeys(hearing, stopHearing);
+  useEffect(() => {
+    if (setPlays) stopHearing();
+  }, [setPlays, stopHearing]);
+  // what plays is the mix as it was: another camera or level stops it
+  const mix = JSON.stringify(crowd);
+  useEffect(() => stopHearing(), [mix, stopHearing]);
   const steps = useSettingSteps();
   /** one step of the undo history: an undo sends the same keys as they were */
   const set = (label: string, patch: Partial<ClipCrowd>) => {
@@ -58,10 +74,10 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
   const options: CameraTileOption[] = cameras.map((c) => ({ id: c.id, disabled: !hasSound(c), title: hasSound(c) ? undefined : "No sound" }));
   const hear = () => {
     if (hearing) {
-      player.stop();
-      setHearing(false);
+      stopHearing();
       return;
     }
+    onHear?.();
     player.prime();
     setHearError(null);
     setHearing(true);

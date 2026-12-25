@@ -112,6 +112,9 @@ const caption = (p: ProjectSummary) => [p.home?.duration_s ? lengthWords(p.home.
 /** The project's own folder can't be found (moved, renamed, its drive away): Locate… can point at it again. */
 const folderMissing = (p: ProjectSummary) => p.offline && !p.sync_summary;
 
+/** The drive that holds what is missing: the footage's, not the project's own folder when that is here. */
+const connectText = (p: ProjectSummary) => `Connect the drive with ${truncateMiddle(p.offline_folder ?? p.folder, PATH_CHARS)}`;
+
 const facts = (p: ProjectSummary) => {
   const h = p.home;
   const out: string[] = [];
@@ -167,7 +170,7 @@ export default function ProjectsHome() {
   const searchable = projects.length >= SEARCH_FROM;
   const q = searchable ? query.trim().toLowerCase() : "";
   // the newest project stands on its own above the others, so it is never here twice; a search looks at them all
-  const last = projects.find((p) => !p.offline && p.home) ?? null;
+  const last = projects.find((p) => !folderMissing(p) && p.home) ?? null;
   const newest = q ? null : last;
   const shown = useMemo(
     () => (q ? projects.filter((p) => p.name.toLowerCase().includes(q)) : projects.filter((p) => p !== newest)),
@@ -238,9 +241,9 @@ export default function ProjectsHome() {
     });
   };
   const menuItems = (p: ProjectSummary): MenuItem[] => [
-    ...(!p.offline ? [{ label: "Open", onSelect: () => navigate(openPath(p)) }] : []),
+    ...(!folderMissing(p) ? [{ label: "Open", onSelect: () => navigate(openPath(p)) }] : []),
     ...(folderMissing(p) ? [{ label: "Locate…", onSelect: () => void openFolder(p) }] : []),
-    ...(app?.reveal ? [{ label: "Show in Finder", disabled: p.offline, onSelect: () => void app.reveal!(p.folder) }] : []),
+    ...(app?.reveal ? [{ label: "Show in Finder", disabled: folderMissing(p), onSelect: () => void app.reveal!(p.folder) }] : []),
     {
       label: "Copy folder path",
       onSelect: () =>
@@ -330,6 +333,11 @@ export default function ProjectsHome() {
                   {TONE_DOT[newest.home.stage.tone] && <StatusDot kind={TONE_DOT[newest.home.stage.tone]} />}
                   {newest.home.stage.label}
                 </span>
+                {newest.offline && (
+                  <span className="t-caption card-path" title={newest.offline_folder ?? undefined}>
+                    {connectText(newest)}
+                  </span>
+                )}
                 <Link className="btn primary lg project-link" to={openPath(newest)}>
                   Continue to {STEP_NAME[newest.home.stage.step] ?? "the project"}
                 </Link>
@@ -355,7 +363,7 @@ export default function ProjectsHome() {
                     <span className="ui-tile-caption t-caption">{caption(p)}</span>
                   </span>
                 );
-                return p.offline ? (
+                return folderMissing(p) ? (
                   <div key={p.id} className="ui-tile card offline" aria-describedby={descId} onContextMenu={onContext(p)}>
                     <Thumb p={p}>
                       <span className="ui-tile-badge">
@@ -367,24 +375,25 @@ export default function ProjectsHome() {
                     </span>
                     {text}
                     <span id={descId} className="t-caption card-path" title={p.folder}>
-                      Connect the drive with {truncateMiddle(p.folder, PATH_CHARS)}
+                      {connectText(p)}
                     </span>
-                    {folderMissing(p) && (
-                      <Button size="sm" className="card-locate" disabled={lost} title="Moved or renamed the folder? Point BoothSync at it." onClick={() => void openFolder(p)}>
-                        Locate…
-                      </Button>
-                    )}
+                    <Button size="sm" className="card-locate" disabled={lost} title="Moved or renamed the folder? Point BoothSync at it." onClick={() => void openFolder(p)}>
+                      Locate…
+                    </Button>
                   </div>
                 ) : (
                   <Link key={p.id} className="ui-tile card project-link" to={openPath(p)} title={p.folder} aria-label={p.name} aria-describedby={descId} onContextMenu={onContext(p)}>
                     <Thumb p={p}>
-                      {p.home?.stage.tone === "review" && (
-                        <span className="ui-tile-badge">
-                          <Badge tone="review">{p.home.stage.label}</Badge>
-                        </span>
+                      {(p.offline || p.home?.stage.tone === "review") && (
+                        <span className="ui-tile-badge">{p.offline ? <Badge tone="offline">Drive offline</Badge> : <Badge tone="review">{p.home!.stage.label}</Badge>}</span>
                       )}
                     </Thumb>
                     {text}
+                    {p.offline && (
+                      <span className="t-caption card-path" title={p.offline_folder ?? undefined}>
+                        {connectText(p)}
+                      </span>
+                    )}
                     <span id={descId} className="sr-only">
                       {[p.home?.stage.label, ...facts(p), `edited ${ago(lastTouched(p))}`, `Folder ${p.folder}`].filter(Boolean).join(", ")}
                     </span>

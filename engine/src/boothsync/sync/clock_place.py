@@ -19,6 +19,7 @@ import numpy as np
 from boothsync.jobs.queue import ProgressFn
 from boothsync.project.models import Camera, Project, Recording, SyncReason, SyncResult, SyncWindow
 from boothsync.project.sync_state import current_sync
+from boothsync.sync.arrival import one_arrival
 from boothsync.sync.correlate import fine_offset
 from boothsync.sync.drift import fit_drift
 from boothsync.sync.review import _name, fmt_mss, review_camera
@@ -37,6 +38,7 @@ CONVENTION_SPREAD_S = 1.0  # anchor residuals must fit within this (1 s clock re
 CONVENTION_MARGIN_S = 0.5  # one convention must fit this much better to be chosen
 AGREE_S = 0.5  # clock prediction vs audio counts as agreeing within this
 SEARCH_S = 1.5  # fine search around the clock prediction
+SAME_SOUND_S = 0.05  # how far about that place the sounds of one room are looked for
 WIN_S = 8.0
 STEP_S = 8.0
 MAX_WINDOWS = 40
@@ -325,6 +327,11 @@ def _place_one(
         return res.model_copy(update={"reasons": reasons, "status": status})
 
     if fit is not None:
+        # the same sound as the camera's other recordings are on (three check points or more, 8 s each)
+        same = one_arrival(master, audio, SYNC_SR, windows, fit[0], fit[1] * 1e-6, WIN_S, SAME_SOUND_S,
+                           MIN_WINDOW_SCORE) if dur >= MID_CLIP_S else windows
+        if same is not windows and (again := _fit(same, fps, model.drift_ppm)) is not None:
+            windows, fit = same, again
         a, d_ppm, flags = fit
         inl_scores = [w[2] for w, ok in zip(windows, flags) if ok]
         confidence = sum(flags) / len(windows) * float(np.median(inl_scores))

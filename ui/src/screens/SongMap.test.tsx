@@ -224,7 +224,7 @@ describe("Song map: selection", () => {
     expect(playheadAt()).toBe(350);
     expect(side()).toHaveTextContent("5:00.0 – 6:50.0");
     expect(side()).toHaveTextContent("146–200 · 55 bars");
-    expect(fact("Energy")).toBe("medium");
+    expect(fact("Energy")).toBe("Medium");
     fireEvent.pointerDown(parts(), { clientX: 350, pointerId: 1, button: 0, shiftKey: true }); // 700 s, the groove
     await waitFor(() => expect(sideTitle()).toHaveTextContent("3 sections selected"));
     expect(side()).toHaveTextContent("5:00.0 – 15:00.0");

@@ -58,7 +58,7 @@ export interface EditActions {
   setCamera: (shot: Shot, cameraId: string) => void;
   /** open the "Unlock all cuts?" dialog for a range */
   askUnlock: (r: EditRange) => void;
-  unlockAsk: { range: EditRange; k: number } | null;
+  unlockAsk: { range: EditRange; k: number; all: boolean } | null;
   confirmUnlock: () => void;
   cancelUnlock: () => void;
   /** `cover`: "Change them too" (also clears what the change would not reach); one request, one undo step */
@@ -147,7 +147,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const [motionPartial, setMotionPartial] = useState<number | null>(null);
   /** the cuts a half-saved "Change them too" still has to clear (their times), for Try again */
   const partialAt = useRef<number[] | null>(null);
-  const [unlockAsk, setUnlockAsk] = useState<{ range: EditRange; k: number } | null>(null);
+  const [unlockAsk, setUnlockAsk] = useState<{ range: EditRange; k: number; all: boolean } | null>(null);
   const [kind, setKind] = useState<"Saving…" | "Updating…">("Saving…");
   const lastGen = useRef<GenerateOptions>({});
   const [generating, setGenerating] = useState(false);
@@ -245,7 +245,8 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   const lockOp = useCallback(
     (r: EditRange, locking: boolean) => {
-      const n = shotsIn(live.current.shots, r).length;
+      // what changes: cuts already that way aren't counted
+      const n = shotsIn(live.current.shots, r).filter((s) => !!s.locked !== locking).length;
       run(
         "Saving…",
         () => live.current.edit.applyOps([{ op: locking ? "lock" : "unlock", start: r.start, end: r.end }]),
@@ -280,7 +281,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   const askUnlock = useCallback((r: EditRange) => {
     const k = shotsIn(live.current.shots, r).filter((s) => s.locked).length;
-    if (k > 0) setUnlockAsk({ range: r, k });
+    if (k > 0) setUnlockAsk({ range: r, k, all: k === live.current.shots.filter((s) => s.locked).length });
     else live.current.speak("No locked cuts.");
   }, []);
   const askRef = useRef(unlockAsk);
@@ -468,7 +469,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   // ---- Motion ----
   const clampFx = (x: EffectSetting): EffectSetting => ({ ...x, intensity: Math.min(100, Math.max(0, Math.round(x.intensity))) });
-  const words = (x: EffectSetting, what?: string) => what ?? `Motion ${presetName(x).toLowerCase()}`;
+  const words = (x: EffectSetting, what?: string) => what ?? presetName(x);
   /** one Motion change: the settings patch and the cuts it clears, one request or one undo step */
   const motionRun = useCallback(
     (change: MotionChange, label: string, ok: string, preset?: MotionPreset, cover = false) => {
@@ -510,7 +511,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       if (!m) return;
       const next = clampFx(setting);
       const cur = m.fx.motion;
-      const ok = what ? `${what}.` : next.on !== cur.on ? `Motion ${next.on ? "on" : "off"}.` : `Motion ${presetName(next).toLowerCase()}.`;
+      const ok = what ? `${what}.` : next.on !== cur.on ? `Motion ${next.on ? "on" : "off"}.` : `Motion: ${presetName(next)}.`;
       motionRun(setMotionChange(m.fx, m.d, m.e, next, cover), "Change Motion", ok);
     },
     [motionRun, motionNow],
@@ -518,7 +519,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const motionPreset = useCallback<EditActions["motionPreset"]>(
     (preset, cover = false) => {
       const m = motionNow();
-      if (m) motionRun(setMotionChange(m.fx, m.d, m.e, preset.setting, cover), "Change Motion", `Motion ${preset.name.toLowerCase()}.`, preset, cover);
+      if (m) motionRun(setMotionChange(m.fx, m.d, m.e, preset.setting, cover), "Change Motion", `Motion: ${preset.name}.`, preset, cover);
     },
     [motionRun, motionNow],
   );

@@ -225,6 +225,16 @@ def side_folder(path: Path, replace: bool) -> Path:
     return path if replace else free(path)
 
 
+def same_files(a: Path, b: Path) -> bool:
+    """Two folders hold the same files, byte for byte (and nothing else)."""
+    try:
+        names = sorted(p.name for p in a.iterdir())
+        return names == sorted(p.name for p in b.iterdir()) and all(
+            (a / n).read_bytes() == (b / n).read_bytes() for n in names)
+    except OSError:
+        return False
+
+
 # ------------------------------------------------------------------ what this engine wrote
 
 _LOCK = threading.Lock()

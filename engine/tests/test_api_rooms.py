@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import threading
 import wave
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -542,3 +543,21 @@ def test_only_the_music_is_never_the_automatic_room(client, gig, tmp_path):
 
     client.app.state.services.mutate(pid, camera)
     assert default_room_camera(client.app.state.services.load(pid), (10.0, 170.0)) == "c"
+
+
+def test_a_room_sounds_preview_never_waits_behind_the_cameras(client, media, zoom):
+    """Its sound is ready in seconds; behind two long camera previews it said "Waiting its turn" for half an hour."""
+    pid = new_project(client)
+    add(client, pid, media[0])
+    add(client, pid, zoom)
+    wait_idle(client, pid)
+    (room,) = rooms(client, pid)
+    svc = client.app.state.services
+    hold = threading.Event()
+    busy = [svc.jobs.submit("proxy", "another set", f"r{i}", lambda _p: hold.wait(60)) for i in range(svc.jobs._executor._max_workers)]
+    try:
+        job = svc.submit_proxy(pid, room["recordings"][0]["id"])
+        assert svc.jobs.wait(job.id, 30) and svc.jobs.get(job.id).status == "done"
+    finally:
+        hold.set()
+    assert all(svc.jobs.wait(j.id, 10) for j in busy)

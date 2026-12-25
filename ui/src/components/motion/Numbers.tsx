@@ -5,6 +5,7 @@
  */
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { MotionField, PartKind } from "../../api/types";
+import { inSentence } from "../../lib/editPanel";
 import { hasNeed, snapTo, type MotionNumbers, type NumberKey, type NumberValue } from "../../lib/motionNumbers";
 import { kindWord } from "../../lib/songMap";
 import { Button, IconButton } from "../../ui/Button";
@@ -210,7 +211,7 @@ export function NumberRow({ p, name, whyId }: { p: NumbersProps; name: NumberKey
   const row = { off, disabled: p.disabled, describedBy: p.describedBy ?? (off ? whyId : undefined), onReset: p.own(name) ? () => p.onReset(name, `${label} reset`) : undefined };
   if (field.type === "number")
     return <AmountRow {...row} label={name === "split_pct" ? "Strength" : label} name={label} title={field.label} field={field} unit={unitOf(field)} value={first as number} mixed={mixed} onCommit={(v) => p.onChange(name, v, `${label} ${withUnit(v, unitOf(field))}`)} />;
-  const words = (v: NumberValue) => (Array.isArray(v) ? v.map((k) => kindWord(k as PartKind)).join(", ") || "nothing" : (field.options?.find((o) => o.value === v)?.label ?? String(v))).toLowerCase();
+  const words = (v: NumberValue) => inSentence(Array.isArray(v) ? v.map((k) => kindWord(k as PartKind)).join(", ") || "nothing" : (field.options?.find((o) => o.value === v)?.label ?? String(v)));
   return <ChoiceLine {...row} field={field} value={mixed ? null : (first as NumberValue)} kinds={p.kinds} onCommit={(v) => p.onChange(name, v, `${label}: ${words(v)}`)} />;
 }
 

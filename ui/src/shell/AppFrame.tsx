@@ -71,6 +71,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
     const onKey = (e: KeyboardEvent) => {
       // Esc: the jobs popover and the shortcut sheet are on the layer stack, which closes them
       if (isTyping(e.target)) return;
+      // a web page's Select All paints every label blue; there is nothing here to select
+      if ((e.metaKey || e.ctrlKey) && e.code === "KeyA") return e.preventDefault();
       if (e.key === "?" && open.current.help) {
         setHelpOpen(false);
         return;

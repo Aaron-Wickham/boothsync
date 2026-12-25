@@ -1536,6 +1536,11 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
     expect(stop).toHaveBeenCalled();
     expect(within(panel).getByRole("button", { name: "Play the outro" })).toBeInTheDocument();
+    // K stops it like it stops the set
+    fireEvent.click(within(panel).getByRole("button", { name: "Play the outro" }));
+    expect(within(panel).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "k", code: "KeyK" });
+    expect(within(panel).getByRole("button", { name: "Play the outro" })).toBeInTheDocument();
   });
 
   it("Export: Hear it stops a playing intro (one sound at a time)", async () => {
@@ -1783,7 +1788,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
 
   for (const [id, path, name, first, rest] of [
     ["cuts", "cuts", "Cuts", "The Cuts row", ["Looks", "A cut"]],
-    ["motion", "motion", "Motion", "The Motion row", ["Off / Low / Medium / High"]],
+    ["motion", "motion", "Motion", "The Motion row", ["Pick a style"]],
     ["export", "export", "Export", "Start and end", ["Room sound", "Save as MP4"]],
   ] as const) {
     it(`the ${name} tour opens once on a first visit and is in Help as Show the ${name} tour`, async () => {

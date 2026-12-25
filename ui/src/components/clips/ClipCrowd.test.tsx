@@ -56,6 +56,40 @@ describe("Clip panel: crowd sound", () => {
   });
 });
 
+describe("Clip panel: one sound at a time", () => {
+  const playing = () => {
+    crowd = { camera_id: "c1", level: "high", custom_db: -15 };
+    const onHear = vi.fn();
+    const el = (setPlays: boolean) => (
+      <ClipCrowdSection projectId="p1" clip={CLIP} cameras={CAMS} hook={{ crowd, setCrowd } as unknown as ClipsHook} roomCameraId="c2" off={false} player={player} setPlays={setPlays} onHear={onHear} />
+    );
+    const r = render(el(false));
+    fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
+    expect(onHear).toHaveBeenCalled(); // the clip stops
+    return { ...r, el };
+  };
+  it("Space stops Hear and never reaches the clip's transport", () => {
+    playing();
+    const transport = vi.fn();
+    window.addEventListener("keydown", transport);
+    fireEvent.keyDown(document.body, { key: " ", code: "Space" });
+    window.removeEventListener("keydown", transport);
+    expect(transport).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Hear the crowd" })).toBeInTheDocument();
+  });
+  it("the clip starting to play, or another level, stops Hear", () => {
+    const { rerender, el } = playing();
+    rerender(el(true));
+    expect(screen.getByRole("button", { name: "Hear the crowd" })).toBeInTheDocument();
+    rerender(el(false));
+    fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    crowd = { ...crowd, level: "low" };
+    rerender(el(false));
+    expect(screen.getByRole("button", { name: "Hear the crowd" })).toBeInTheDocument();
+  });
+});
+
 describe("Clip panel: the clips' sound", () => {
   it("Remove the PA and Ride the music show while the crowd is on, and go to the clips hook", () => {
     crowd = { camera_id: "c1", level: "low", custom_db: -15, remove_pa: true, ride: true };

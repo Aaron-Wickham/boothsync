@@ -19,7 +19,7 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { EmptyState } from "../../ui/EmptyState";
 import { Icon } from "../../ui/Icon";
-import { useLayer } from "../../ui/layers";
+import { topLayerOpen, useLayer } from "../../ui/layers";
 import { MenuButton } from "../../ui/Menu";
 import { Notice } from "../../ui/Notice";
 import { PageHeader } from "../../ui/PageHeader";
@@ -273,6 +273,19 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
       if (!e.repeat) ask(picked?.length ? picked : [c.id]);
     }
   };
+
+  // with nothing focused, the first arrow lands on the first clip (as on the projects page)
+  useEffect(() => {
+    const onArrow = (e: globalThis.KeyboardEvent) => {
+      if (!/^Arrow/.test(e.key) || e.target !== document.body || e.metaKey || e.ctrlKey || e.altKey || topLayerOpen()) return;
+      const first = root.current?.querySelector<HTMLElement>(".clip-main");
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
+    };
+    window.addEventListener("keydown", onArrow);
+    return () => window.removeEventListener("keydown", onArrow);
+  }, []);
 
   const menuFor = (c: Clip): MenuItem[] => {
     const path = renders.state(c.id).result?.path ?? (c.export_state === "current" ? c.last_export?.path : null);

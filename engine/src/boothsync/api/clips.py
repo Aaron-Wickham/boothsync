@@ -182,6 +182,9 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
     if result["added"]:
         svc.frame_new_clips(project_id)
     project = svc.load(project_id)
-    views = clip_views(project.clips, _current(svc, project_id, project),
-                       edit_states=es.clip_edit_states(project_id), thumb_keys=thumb_keys(project, pdir, _people(project, pdir)))
+    a = _current(svc, project_id, project)
+    # the same facts as the list's own GET: without the fingerprints every saved clip read "Changed since saved"
+    views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
+                       fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None,
+                       thumb_keys=thumb_keys(project, pdir, _people(project, pdir)))
     return {"clips": [v.model_dump(mode="json") for v in views], **result}

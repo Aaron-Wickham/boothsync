@@ -70,6 +70,16 @@ export function Popover({ anchorRef, open, onClose, label, children, id }: { anc
     };
   }, [open, anchorRef]);
 
+  // a change made in it can move its anchor (View's layouts): every render checks, and sets only a new place
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- every render is the point; the same place sets nothing
+  useLayoutEffect(() => {
+    const a = open && anchorRef.current?.getBoundingClientRect();
+    const p = open && ref.current?.getBoundingClientRect();
+    if (!a || !p) return;
+    const next = placePopover(a, p);
+    setPos((was) => (was && was.top === next.top && was.left === next.left ? was : next));
+  });
+
   if (!open) return null;
   return (
     <div ref={ref} id={id} className="popover ui-popover" role="dialog" aria-label={label} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}>

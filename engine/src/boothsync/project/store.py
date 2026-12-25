@@ -136,6 +136,15 @@ def _same_place(a: Path, b: Path) -> bool:
         return a == b
 
 
+def _missing_folder(p: Project) -> str | None:
+    """The folder of the first file a loaded project can't find (its drive is away); None with all there."""
+    if p.master_offline and p.master_audio is not None:
+        return str(Path(p.master_audio.path).parent)
+    for r in (r for c in [*p.cameras, *p.room_sounds] for r in c.recordings if r.offline):
+        return str(Path(next((f for f in r.files if not Path(f).exists()), r.files[0] if r.files else "")).parent)
+    return None
+
+
 def _sync_summary(p: Project) -> SyncSummary:
     ok = review = manual_required = pending = 0
     for cam in [*p.room_sounds, *p.cameras]:
@@ -282,13 +291,19 @@ class ProjectStore:
         _atomic_write(self.project_dir(p.id) / "project.json", p.model_dump_json(indent=2))
 
     def load(self, project_id: str) -> Project:
-        raw = json.loads((self.project_dir(project_id) / "project.json").read_text(encoding="utf-8"))
+        folder = self.project_dir(project_id)
+        raw = json.loads((folder / "project.json").read_text(encoding="utf-8"))
         p = Project.model_validate(_migrate(raw))  # an older format is upgraded here; the next save writes today's
         # Offline = a referenced file is missing. References are never removed.
         for cam in [*p.room_sounds, *p.cameras]:
             for rec in cam.recordings:
                 heard = [f for t in rec.tracks if t.on for f in t.files]  # room sound: every track that is on
                 rec.offline = any(not Path(f).exists() for f in heard or rec.files)
+                if rec.proxy_path and not Path(rec.proxy_path).exists():
+                    # previews live in the project's own folder: one that moved brings them along
+                    here = folder / "proxies" / Path(rec.proxy_path).name
+                    if here.exists():
+                        rec.proxy_path = str(here)
         p.master_offline = p.master_audio is not None and not Path(p.master_audio.path).exists()
         return p
 
@@ -308,14 +323,15 @@ class ProjectStore:
                 p = self.load(pid)
             except (OSError, ValueError):  # missing/unmounted folder, corrupt JSON, bad schema
                 out.append(ProjectSummary(
-                    id=pid, name=name, folder=folder, created_at=created, camera_count=0, offline=True,
-                sync_summary=None,
+                    id=pid, name=name, folder=folder, created_at=created, camera_count=0, offline=True, offline_folder=folder,
+                    sync_summary=None,
                 ))
                 continue
+            gone = _missing_folder(p)
             out.append(ProjectSummary(
                 id=p.id, name=p.name, folder=folder, created_at=p.created_at,
                 camera_count=sum(1 for c in p.cameras if c.recordings),  # cameras with footage (a failed import adds none)
-                offline=p.master_offline or any(r.offline for c in [*p.room_sounds, *p.cameras] for r in c.recordings),
+                offline=gone is not None, offline_folder=gone,
                 sync_summary=_sync_summary(p),
             ))
         return sorted(out, key=lambda s: s.created_at, reverse=True)

@@ -589,5 +589,6 @@ describe("programState", () => {
   });
   it("is empty outside the edit", () => {
     expect(programState(SHOTS, p, active(), 50)).toMatchObject({ shot: null, cameraId: null, slate: "No cuts here. Your video starts at 0:00." });
+    expect(programState(SHOTS, p, active(), 99999).slate).toBe("No cuts here. Your video ends before this.");
   });
 });

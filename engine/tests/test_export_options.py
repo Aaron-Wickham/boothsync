@@ -222,6 +222,11 @@ def test_a_clip_has_its_own_poster(client, filmed):
     assert "poster_t" not in c
     bad = client.patch(clips, json={"ops": [{"op": "set_poster", "id": cid, "t": c["end"] + 1}]})
     assert bad.status_code == 400
+    # its first and last frame count, though the playhead arrives rounded to a hair outside the clip
+    for edge in (c["start"] - 0.0004, c["end"] + 0.0004):
+        r = client.patch(clips, json={"ops": [{"op": "set_poster", "id": cid, "t": edge}]})
+        assert r.status_code == 200, r.text
+        assert c["start"] <= r.json()["clips"][0]["poster_t"] < c["end"]
     t = c["start"] + 3
     r = client.patch(clips, json={"ops": [{"op": "set_poster", "id": cid, "t": t}]})
     assert r.json()["clips"][0]["poster_t"] == t

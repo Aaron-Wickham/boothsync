@@ -170,6 +170,17 @@ describe("ProjectsHome", () => {
     expect(screen.queryByRole("region", { name: "Rooftop" })).toBeNull();
   });
 
+  it("with only the footage's drive away, the card still opens the project and names that drive", async () => {
+    listProjects.mockResolvedValue([
+      summary({ id: "new", name: "Warehouse set", home: home({ modified_at: "2026-11-16T09:00:00Z" }) }),
+      summary({ id: "b2", name: "Rooftop", offline: true, offline_folder: "/Volumes/T7/GOPRO 2", home: home({ modified_at: "2026-11-02T09:00:00Z" }) }),
+    ]);
+    renderHome();
+    const card = await screen.findByRole("link", { name: "Rooftop" });
+    expect(within(card).getByText("Drive offline")).toBeInTheDocument();
+    expect(card).toHaveTextContent("Connect the drive with /Volumes/T7/GOPRO 2");
+  });
+
   it("adds Find a set only past 8 projects", async () => {
     const many = Array.from({ length: 9 }, (_, i) => summary({ id: `p${i}`, name: `Set ${i}`, home: home({ modified_at: `2026-11-1${i}T09:00:00Z` }) }));
     listProjects.mockResolvedValue(many.slice(0, 8));
@@ -274,7 +285,7 @@ describe("ProjectsHome keyboard", () => {
   it("moves focus between open cards with the arrows; offline cards are skipped", async () => {
     listProjects.mockResolvedValue([
       summary({ id: "new", name: "Warehouse set", home: home({ modified_at: "2026-11-16T09:00:00Z" }) }),
-      summary({ id: "off", name: "Rooftop", offline: true, created_at: "2026-11-10T09:00:00", home: null }),
+      summary({ id: "off", name: "Rooftop", offline: true, sync_summary: null, created_at: "2026-11-10T09:00:00", home: null }),
       summary({ id: "old", name: "Basement", home: home({ modified_at: "2026-11-02T09:00:00Z" }) }),
     ]);
     renderHome();

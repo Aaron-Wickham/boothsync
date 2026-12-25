@@ -144,6 +144,7 @@ describe("Tracklist", () => {
     const link = "https://soundcloud.com/x/sets/y";
     show(project({ tracklist: list({ source: link, complete: false }) }));
     fireEvent.click(await screen.findByRole("button", { name: "Connect SoundCloud…" }));
+    expect(screen.getByLabelText("Client ID")).toHaveFocus(); // opened below the fold: the first field is where he is
     expect(screen.getByRole("link", { name: "Get an API key" })).toHaveAttribute("href", OFF.key_help);
     expect(screen.getByLabelText("Client Secret")).toHaveAttribute("type", "password");
     fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "id1" } });
@@ -307,6 +308,18 @@ describe("Tracklist: music sources and match confidence", () => {
     expect(screen.getByText("Reading Delilah.mp3 (3 of 9) · 40%")).toBeInTheDocument();
     await addFrom("Look up online");
     expect(await screen.findByRole("alert")).toHaveTextContent("Looking songs up needs Chromaprint's fpcalc.");
+  });
+
+  it("a search that failed says why in plain words, never the engine's error", async () => {
+    mu.settings.mockResolvedValue({ ...SETTINGS, library_folder: "/Users/me/Music" });
+    const failed = { id: "j1", kind: "library" as const, project_id: "p1", target: null, status: "failed" as const, progress: 0.4, message: "", error: "KeyError: 'bpm'", error_code: null };
+    render(
+      <ToastProvider>
+        <TracklistPanel project={withMaster()} readOnly={false} onChanged={vi.fn().mockResolvedValue(undefined)} jobs={[failed]} />
+      </ToastProvider>,
+    );
+    const said = await screen.findByText(/^Couldn't search your music folder\. /);
+    expect(said).not.toHaveTextContent("KeyError");
   });
 
   it("Import DJ history… takes a path, starts the job, and once done shows how sure the times are", async () => {

@@ -327,7 +327,7 @@ describe("whyText: why a cut is here", () => {
   });
   it("Review Focus 5: old edits (no rate) read today's words", () => {
     expect(whyText(shot(4, 8), DATA)).toBe("On the beat");
-    expect(whyText(shot(4, 8, { cut: "kick", rate: null, level: null }), DATA)).toBe("On a kick (beat unsure)");
+    expect(whyText(shot(4, 8, { cut: "kick", rate: null, level: null }), DATA)).toBe("On a kick, where the beat is unclear");
     expect(whyText(shot(4, 8, { rate: 8, level: "section", part_id: "gone" }), DATA)).toBe("On the beat");
   });
 });

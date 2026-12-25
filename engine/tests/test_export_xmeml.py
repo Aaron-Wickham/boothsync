@@ -320,3 +320,25 @@ def test_song_slices_keep_their_flashes_and_the_all_cameras_sequence_has_none():
     seq.transitions = [Transition(frame=60, frames=5)]
     assert [t.frame for t in slice_sequence(seq, 30, 120, "s").transitions] == [30]
     assert slice_sequence(seq, 61, 120, "s").transitions == []
+
+
+def test_pixels_are_said_to_be_square():
+    """Without it Premiere guesses from the frame rate: at 25 fps it takes PAL's 768:702 pixels and
+    stretches every camera 9% wide."""
+    root = ET.fromstring(write_xmeml([_sequence()]))
+    sizes = [el for el in root.iter("samplecharacteristics") if el.find("width") is not None]
+    assert len(sizes) > 1  # the sequence's own, and each video file's
+    for el in sizes:
+        assert (el.findtext("anamorphic"), el.findtext("pixelaspectratio"), el.findtext("fielddominance")) == ("FALSE", "square", "none")
+
+
+def test_markers_on_one_frame_are_one_marker():
+    """Premiere keeps one marker a frame: a song that starts on its drop, or with a section, says both."""
+    seq = _sequence().model_copy(update={"markers": [
+        Marker(frame=0, name="Colour", comment="A: no LUT\nB: no LUT"),
+        Marker(frame=10, name="Song"), Marker(frame=10, name="Song · Drop 1"), Marker(frame=10, name="Groove"),
+        Marker(frame=20, name="Song 2"), Marker(frame=20, name="Intro"), Marker(frame=30, name="Build")]})
+    got = [(m.findtext("in"), m.findtext("name"), m.findtext("comment"))
+           for m in ET.fromstring(write_xmeml([seq])).iter("marker")]
+    assert got == [("0", "Colour", "A: no LUT · B: no LUT"), ("10", "Song · Drop 1 · Groove", ""),
+                   ("20", "Song 2 · Intro", ""), ("30", "Build", "")]

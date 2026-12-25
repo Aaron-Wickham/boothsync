@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMou
 import type { ApiError } from "../api/client";
 import type { EditView, Grid, Project, Shot } from "../api/types";
 import { gridBeats } from "../lib/cutsEdit";
-import { plural } from "../lib/editPanel";
+import { inSentence, plural } from "../lib/editPanel";
 import { shotAt, shotGeometry } from "../lib/edit";
 import { cutCount, cutNumber } from "../lib/ladder";
 import { DenseShots, isDense, type DenseShot } from "./DenseCuts";
@@ -29,7 +29,7 @@ const TINY_PX = 8;
 const CUT_WORDS: Record<Shot["cut"], string> = {
   start: "start of the set",
   beat: "cut on the beat",
-  kick: "cut on a kick, beat unsure",
+  kick: "cut on a kick, where the beat is unclear",
   drop: "cut on a drop",
   lock: "next to a locked cut",
   hand: "cut you placed",
@@ -160,12 +160,12 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
     const words = [
       CUT_WORDS[s.cut],
       noFootage && (gaps.length ? gaps : [[s.start, s.end] as Span]).map(([a, b]) => `no footage from ${spanTime(a)} to ${spanTime(b)}`).join(", "),
-      s.flags.includes("held_unsure") && "held through beat unsure",
+      s.flags.includes("held_unsure") && "held where the beat is unclear",
       s.flags.includes("held_frame") && "a still frame holds",
       s.flags.includes("held_ratio") && "held longer to keep the camera mix on target",
       s.flags.includes("only_footage") && "the only camera with footage here",
       s.locked && "locked",
-      s.effects.length > 0 && `effects: ${effectLabels(s).join(", ").toLowerCase()}`,
+      s.effects.length > 0 && `effects: ${inSentence(effectLabels(s).join(", "))}`,
     ].filter(Boolean);
     const who = l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera";
     // a "continue" piece is no cut: the camera before carrying on into its next file, part of that cut
@@ -480,6 +480,13 @@ const EditLane = memo(function EditLane(props: Props) {
             style={{ left: `${x}px` }}
             onPointerDown={cut ? onEdgeDown(edge, edge === "start" ? cut : cutLast) : undefined}
             onKeyDown={cut ? onEdgeKey(edge, edge === "start" ? cut : cutLast) : undefined}
+            // on a narrow cut the handles cover it whole: a right-click still opens the cut's menu
+            onContextMenu={(e) => {
+              const s = edge === "start" ? cut : cutLast;
+              if (!s) return;
+              e.preventDefault();
+              live.current.onShotMenu?.(s, e.clientX, e.clientY);
+            }}
           />
         );
       })}

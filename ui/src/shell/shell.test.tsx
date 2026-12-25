@@ -673,6 +673,17 @@ describe("help menu", () => {
   });
 });
 
+describe("⌘A", () => {
+  it("never selects the app's own labels, only what is in a text field", async () => {
+    renderAt();
+    await screen.findByText("#012 Warehouse");
+    expect(fireEvent.keyDown(document.body, { code: "KeyA", key: "a", metaKey: true })).toBe(false);
+    const field = document.body.appendChild(document.createElement("input"));
+    expect(fireEvent.keyDown(field, { code: "KeyA", key: "a", metaKey: true })).toBe(true);
+    field.remove();
+  });
+});
+
 describe("shortcut sheet", () => {
   it("keeps Close visible", async () => {
     renderAt();

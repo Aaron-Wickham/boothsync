@@ -65,6 +65,20 @@ def test_a_track_files_mix_in_its_name_never_makes_it_the_master(tmp_path):
     assert len(plan["tracks"]) == 1  # the 8 s one is past TRACK_MAX_S here: left out, counted
 
 
+def test_a_recorders_files_are_the_room_never_songs_nor_the_master(tmp_path):
+    """A short set: its room take is shorter than a track may be, and longer than the music."""
+    root = tmp_path / "Set"
+    wav(root, "Ableton 1.wav", 6.0)
+    for end in ("Mic", "Tr1_2", "TrLR"):
+        wav(root / "Audio", f"122326_163110_{end}.WAV", 7.0)
+    wav(root / "Audio", "ZOOM0001.WAV", 3.0)
+    wav(root / "Audio", "Track 5.wav", 3.0)
+    plan = sort_folder(root)
+    assert Path(plan["master"]["path"]).name == "Ableton 1.wav"
+    assert [Path(p).name for p in plan["tracks"]] == ["Track 5.wav"]
+    assert len(plan["rooms"]) == 4
+
+
 def test_folders_with_nothing_to_import_are_named_with_why(tmp_path):
     root = tmp_path / "set"
     wav(root, "Master.wav", 7)
@@ -149,6 +163,21 @@ def test_sort_folder_route(client, tmp_path):
     assert client.post(f"/api/projects/{pid}/sort-folder", json={"path": str(f)}).json()["error"] == "not_a_folder"
     (tmp_path / "e").mkdir()
     assert client.post(f"/api/projects/{pid}/sort-folder", json={"path": str(tmp_path / "e")}).json()["error"] == "no_media"
+
+
+def test_files_dropped_without_their_folder_are_sorted_alone(client, tmp_path):
+    root = tmp_path / "card"
+    a, b = vid(root, "GX010033.MP4"), vid(root, "GX010035.MP4", w=320, h=180)
+    vid(root, "not dropped.MP4")
+    pid = new_project(client)
+    post = lambda *f: client.post(f"/api/projects/{pid}/sort-folder", json={"path": str(f[0]), "files": [str(x) for x in f]})  # noqa: E731
+    plan = post(a, b).json()
+    assert sorted(x for c in plan["cameras"] for x in c["files"]) == sorted([str(a), str(b)])
+    assert all(c["include"] for c in plan["cameras"])
+    notes = root / "notes.txt"
+    notes.write_text("x")
+    r = post(notes)
+    assert r.status_code == 400 and r.json()["detail"] == "BoothSync can't use that. Drop videos, sound files or a folder."
 
 
 def test_camera_picture_route(client, tmp_path):

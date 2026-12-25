@@ -573,7 +573,7 @@ export function UnlockDialog({ actions }: { actions: EditActions }) {
   const ask = actions.unlockAsk;
   if (!ask) return null;
   return (
-    <ConfirmDialog title={`Unlock all cuts?`} confirmLabel="Unlock all" tone="default" onConfirm={actions.confirmUnlock} onCancel={actions.cancelUnlock}>
+    <ConfirmDialog title={ask.all ? "Unlock all cuts?" : "Unlock these cuts?"} confirmLabel={ask.all ? "Unlock all" : "Unlock"} tone="default" onConfirm={actions.confirmUnlock} onCancel={actions.cancelUnlock}>
       {`${plural(ask.k, `locked cut`)} can then change on the next re-cut. You can undo this.`}
     </ConfirmDialog>
   );

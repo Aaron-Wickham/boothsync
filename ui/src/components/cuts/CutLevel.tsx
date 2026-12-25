@@ -43,6 +43,8 @@ export interface CutProps {
   fxOff?: boolean;
 }
 
+const sentence = (t: string) => t[0].toUpperCase() + t.slice(1);
+
 /** Why this cut has no picture, in words (the engine's notes: no_footage when nobody has picture, no_cut_point when another camera does). */
 function noFootageWords(s: Shot, c: LevelCtx, blocks: CutProps["blocks"]): string {
   const l = shotLabel(s, c.project);
@@ -143,7 +145,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
 
       <Row label="Motion" aligned>
         <span data-testid="shot-effects">
-          {fx.length ? fx.map((l) => l.replace(/^Motion \((.*)\)$/, "$1")).join(", ") : "None"}
+          {fx.length ? sentence(fx.map((l) => l.replace(/^Motion \((.*)\)$/, "$1")).join(", ")) : "None"}
           {fx.length > 0 && fxOff && <span className="muted">{" · off in preview"}</span>}
         </span>
       </Row>

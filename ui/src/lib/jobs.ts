@@ -141,7 +141,7 @@ export function groupJobs(jobs: Job[], dismissed: ReadonlySet<string> = NO_DISMI
 /** "{Kind} · {camera label} · {recording label}". Proxy and sync jobs target a recording; import and place target a camera. */
 export function jobTitle(job: Job, project: Project | null): string {
   const parts: string[] = [KIND_LABEL[job.kind]];
-  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : job.target === "audio" ? "Sound" : "Clip");
+  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : job.target === "audio" ? "Sound" : job.label || "Clip");
   else if (project && job.target) {
     for (const cam of soundRows(project)) {
       const byCamera = job.kind === "import" || job.kind === "place";
@@ -154,6 +154,16 @@ export function jobTitle(job: Job, project: Project | null): string {
     }
   }
   return parts.join(" · ");
+}
+
+/** One row of the Jobs list: what it works on first, then the job ("GOPRO 1 · preview", "Song 1 · Drop 1 · save as MP4"). */
+export function jobShort(job: Job, project: Project | null): string {
+  const title = jobTitle(job, project);
+  const kind = KIND_LABEL[job.kind];
+  if (title === kind) return kind;
+  const rest = title.slice(kind.length + 3);
+  const what = job.kind === "render" ? rest : rest.split(" · ")[0];
+  return `${what} · ${kind.charAt(0).toLowerCase()}${kind.slice(1)}`;
 }
 
 export interface JobStats {

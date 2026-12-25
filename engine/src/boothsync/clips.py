@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from boothsync.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectiveSong
 from boothsync.project.models import Clip, EditSettings, EffectSettings, LastExport
 
+POSTER_EDGE_S = 0.02  # under one frame at 30 fps
 NAME_MAX = 80
 MAX_OPS = 100
 MAX_CLIPS = 1000
@@ -496,9 +497,15 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             idx = next((k for k, c in enumerate(cur) if c.id == op.id), None)
             if idx is None:
                 raise InvalidOp(i, "That clip is no longer in the bank.")
-            if op.t is not None and not cur[idx].start <= op.t < cur[idx].end:
-                raise InvalidOp(i, "Pick a moment inside the clip.")
-            cur[idx] = cur[idx].model_copy(update={"poster_t": op.t})
+            t = op.t
+            if t is not None:
+                c0 = cur[idx]
+                # the playhead at the clip's very first or last frame is rounded to a millisecond on its
+                # way here, and may land a hair outside: still that frame
+                if not c0.start - POSTER_EDGE_S <= t <= c0.end + POSTER_EDGE_S:
+                    raise InvalidOp(i, "Pick a moment inside the clip.")
+                t = min(max(t, c0.start), max(c0.start, c0.end - POSTER_EDGE_S))
+            cur[idx] = cur[idx].model_copy(update={"poster_t": t})
         elif isinstance(op, AddEveryDrop):
             assert a is not None
             if not a.grid.beats:

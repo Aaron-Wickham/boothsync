@@ -32,10 +32,13 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
   const following = !!follow && !outside;
   const target = Math.min(durationS, Math.max(0, recT)) + frameS / 2;
 
-  useEffect(() => {
+  // another preview starts clean, as it is drawn: an effect ran late, and could wipe an error that came first
+  const [shown, setShown] = useState(src);
+  if (shown !== src) {
+    setShown(src);
     setFailed(false);
     setAttempt(0);
-  }, [src]);
+  }
   const url = src && attempt ? `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}` : src;
 
   useEffect(() => {

@@ -78,6 +78,7 @@ MISSED_CLEAR_BARS = 8  # not within this many bars of a drop or possible drop
 MISSED_MAX = 8
 MISSED_FLOOR = 0.05  # the previous mean is floored here (features are 0-1), so near-silence -> quiet is not "2x"
 _EPS = 1e-6
+SLIVER_S = 0.05  # a leftover of a bar-start-unsure stretch shorter than this is rounding, not a stretch
 
 
 class EffectiveDrop(BaseModel):
@@ -198,14 +199,16 @@ def _inside(t: float, spans) -> bool:
 
 
 def _subtract(spans, cut: tuple[float, float]):
+    """`spans` without `cut`. A stretch is stored to the millisecond and a cut runs beat to beat, so an edge can
+    be a fraction of a millisecond short: a leftover shorter than SLIVER_S is that, not a stretch to check."""
     out = []
     for a, b in spans:
         if b <= cut[0] or a >= cut[1]:
             out.append((a, b))
             continue
-        if a < cut[0]:
+        if cut[0] - a > SLIVER_S:
             out.append((a, cut[0]))
-        if b > cut[1]:
+        if b - cut[1] > SLIVER_S:
             out.append((cut[1], b))
     return out
 

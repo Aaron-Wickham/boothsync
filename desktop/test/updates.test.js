@@ -4,12 +4,19 @@ const test = require("node:test");
 const assert = require("node:assert");
 const Module = require("node:module");
 
+const asked = []; // what the update check reached: the network, a dialog
+const electron = {
+  app: { isPackaged: true, getVersion: () => "0.0.1", getPath: () => "/nonexistent" },
+  dialog: { showMessageBox: async (_w, o) => (asked.push(o.message), { response: 1 }) },
+  net: { fetch: async (url) => (asked.push(url), { ok: false }) },
+  shell: { openExternal: (url) => asked.push(url) },
+};
 const load = Module._load;
 Module._load = function (request, ...rest) {
-  if (request === "electron") return { app: {}, dialog: {}, net: {}, shell: {} };
+  if (request === "electron") return electron;
   return load.call(this, request, ...rest);
 };
-const { compareVersions, newer, renamedTo } = require("../src/updates.js");
+const { checkForUpdates, compareVersions, newer, renamedTo } = require("../src/updates.js");
 
 test("versions compare as dotted numbers", () => {
   assert.equal(compareVersions("0.10.0", "0.9.3"), 1);
@@ -46,4 +53,19 @@ test("the feed's product names the app it became, only as a plain name", () => {
   assert.equal(renamedTo({ product: "Click <here>" }, "MultiCut"), null);
   assert.equal(renamedTo({ product: "x".repeat(40) }, "MultiCut"), null);
   assert.equal(renamedTo({ product: 7 }, "MultiCut"), null);
+});
+
+test("a scratch copy never reads the feed", async () => {
+  const before = { home: process.env.BOOTHSYNC_HOME, port: process.env.BOOTHSYNC_PORT };
+  process.env.BOOTHSYNC_HOME = "/tmp/scratch";
+  process.env.BOOTHSYNC_PORT = "8790";
+  try {
+    asked.length = 0;
+    await checkForUpdates(null, { quiet: true });
+    assert.deepEqual(asked, []);
+    await checkForUpdates(null, { quiet: false });
+    assert.deepEqual(asked, ["This is a scratch copy of BoothSync. It doesn't check for updates."]);
+  } finally {
+    for (const [k, v] of [["BOOTHSYNC_HOME", before.home], ["BOOTHSYNC_PORT", before.port]]) v === undefined ? delete process.env[k] : (process.env[k] = v);
+  }
 });

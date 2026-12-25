@@ -30,6 +30,10 @@ engine on 8765, and keeps its window, logs and storage in `<that folder>/desktop
 BOOTHSYNC_HOME=/path/to/scratch/home BOOTHSYNC_PORT=8790 npx electron .
 ```
 
+A packed app does the same when it is launched from a terminal with both set (and the port isn't 8765):
+`…/BoothSync.app/Contents/MacOS/BoothSync`. A scratch copy says "Scratch copy" at the top of its window and in its
+title, and never checks for updates. An installed app with only `BOOTHSYNC_HOME` set is not one: it is the real
+app with its data kept elsewhere.
 
 Once `npm run setup-auto-release` has run (below), this Mac's BoothSync runs from its own clean copy of
 main (`~/.boothsync-release/app`) instead, and keeps itself up to date: no `install-local` needed after a merge.

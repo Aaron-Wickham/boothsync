@@ -29,8 +29,8 @@ import { askResetMix } from "../components/cuts/levels";
 
 const NO_MAP = { songs: [], parts: [], drops: [] };
 /** The Motion step's first line: which Motion the set has. */
-const motionStatus = (p: { id: string; name: string } | null) =>
-  !p ? "Zooms on every cut, bigger on drops" : p.id === "still" ? "No motion on your cuts" : p.id === "custom" ? "Your own motion on every cut" : `${p.name} motion on every cut`;
+const motionStatus = (p: { id: string; name: string; builtin?: boolean } | null) =>
+  !p ? "Zooms on every cut, bigger on drops" : p.id === "still" ? "No motion on your cuts" : p.id === "custom" ? "Your own motion on every cut" : `${p.name}${p.builtin === false ? "" : " motion"} on every cut`;
 
 import { ClipAction } from "../components/ClipAction";
 import { ClipHead } from "../components/clips/ClipHead";
@@ -51,7 +51,7 @@ import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
 import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
 import type { CamChipInfo } from "../components/Lane";
-import { OUTSIDE_CLIP_SLATE, OUTSIDE_SLATE, programState, type ProgramState } from "../components/ProgramMonitor";
+import { AFTER_SLATE, OUTSIDE_CLIP_SLATE, OUTSIDE_SLATE, programState, type ProgramState } from "../components/ProgramMonitor";
 import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
@@ -100,7 +100,7 @@ import { beatPeriod, COPY, songAt, songName, type Selection } from "../lib/songM
 import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
-import { isTyping } from "../lib/shortcuts";
+import { controlKeeps, isTyping } from "../lib/shortcuts";
 import { useSetTimelineStatus } from "../lib/timelineStatus";
 import { useOpenClipId, type TimelineStep } from "../lib/timelineStep";
 import { stepRows } from "../lib/stepRows";
@@ -708,6 +708,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   });
   stopPreview.current = preview.stop;
   const previewStop = preview.stop;
+  /** Hear it starts: whatever else plays stops */
+  const hearAlone = useCallback(() => {
+    previewStop();
+    pause(false);
+  }, [previewStop, pause]);
   useEffect(() => {
     if (step !== "export") previewStop();
   }, [step, previewStop]);
@@ -776,7 +781,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const programAt = useCallback(
     (x: number) => {
       const s = programState(programShots, project, parseActive(activeKeyAt(lanes, x)), x);
-      return clipOpen && s.slate === OUTSIDE_SLATE ? { ...s, slate: OUTSIDE_CLIP_SLATE } : s;
+      return clipOpen && (s.slate === OUTSIDE_SLATE || s.slate === AFTER_SLATE) ? { ...s, slate: OUTSIDE_CLIP_SLATE } : s;
     },
     [programShots, project, lanes, clipOpen],
   );
@@ -908,6 +913,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       const k = map.resolved?.kind;
       if (k === "drop" || k === "possible") setSelection(null);
     }
+    // Export is about the whole video: a cut picked on Cuts or Motion would take half its panel
+    if (from !== "export" && step === "export") setEditSel(null);
     // only on a step change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
@@ -1235,7 +1242,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
       // nothing acts behind an open menu, popover, dialog or tour: a menu keeps arrows, Enter and
       // letters to itself, but ⌘Z, ⌫, ⌥ arrows and Space would otherwise act behind it
-      if (topLayerOpen() || isTyping(e.target)) return;
+      if (topLayerOpen() || controlKeeps(e)) return;
       const k = keys.current;
       // ⌘Z / ⇧⌘Z: one history, the song map's and the edit's, newest first
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === "KeyZ") {
@@ -1355,7 +1362,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           return act(k.fit);
       }
       if (e.shiftKey) return; // ⇧J is the jobs popover
-      if (e.code === "KeyK") act(k.pause);
+      if (e.code === "KeyK")
+        act(() => {
+          stopPreview.current(); // whatever plays, K stops it: an intro or outro being checked too
+          k.pause();
+        });
       else if (e.code === "KeyL") act(k.play);
       else if (e.code === "KeyJ") act(() => k.seekTo(now - J_BACK_S));
       else if (e.code === "KeyT")
@@ -1793,6 +1804,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       hook={clipsHook}
       cameras={project.cameras}
       rooms={project.room_sounds}
+      setPlays={playing}
+      onHear={hearAlone}
       roomCameraId={exportHook.view?.room_camera_id ?? null}
       quiet={!!sideAmber}
       clip={clipStep.clip}
@@ -1887,7 +1900,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
     : undefined;
   const exportPanel = exportOn ? (
-    <ExportPanel project={project} exp={exportHook} now={now} onJump={seekTo} onPlay={playFades} playing={preview.playing} onHear={previewStop} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
+    <ExportPanel project={project} exp={exportHook} now={now} onJump={seekTo} onPlay={playFades} playing={preview.playing} setPlays={playing} onHear={hearAlone} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
   ) : null;
   const exportLimits = exportView?.status === "ready" ? exportView.limits : null;
   const exportHandles =
@@ -1953,8 +1966,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const noCuts = editView && !editView.edit ? "Make your cuts first" : null;
   const go = (to: string) => () => navigate(`/p/${project.id}/${to}`);
   const nextButton = onDrops ? (
-    // steps never block: grey while any drop is left (the panel's answer is the white button then)
-    <NextStepButton name="Cuts" primary={!!progress?.done} onClick={go("cuts")} />
+    // grey while any drop is left (the panel's answer is the white button then); off only with no music, when there is nothing here
+    <NextStepButton name="Cuts" primary={!!progress?.done} disabled={master === "unset"} reason={noFootage} onClick={go("cuts")} />
   ) : step === "cuts" ? (
     <NextStepButton name="Motion" primary={!panelAmber && !sideAmber} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("motion")} />
   ) : step === "motion" ? (
@@ -1975,7 +1988,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const foundDrops = useMemo(() => (mapData ? foundList(mapData) : []), [mapData]);
   const pictureOverlay = useMemo(
     () =>
-      onDrops && mapData && playing ? (
+      onDrops && mapData && playing && !masterBuffering ? ( // the transport's "Loading the music…" stands in this spot
         <DropCountdown playhead={playhead} data={mapData} />
       ) : clipOpen ? (
         <ClipWindow
@@ -1995,7 +2008,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       ) : lookStage ? (
         <LookPreview project={project} shots={shots} drops={foundDrops} playhead={playhead} end={masterDuration} playing={playing} onPause={pause} music={master === "ok"} motion={fxPreview.on} />
       ) : null,
-    [onDrops, mapData, playing, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, vertical.picking, pickDj, setPicking, clipActions.blocked, lookStage, project, shots, foundDrops, masterDuration, pause, master],
+    [onDrops, mapData, playing, masterBuffering, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, vertical.picking, pickDj, setPicking, clipActions.blocked, lookStage, project, shots, foundDrops, masterDuration, pause, master],
   );
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
   const roomRow = useRoomRow(project, room, view, widthPx, !isFolded(laneSizes.sizes, "room"));

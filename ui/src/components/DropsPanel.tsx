@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { plural } from "../lib/editPanel";
-import { clock } from "../lib/exportPanel";
 import { Icon } from "../ui/Icon";
 import { music } from "../api/client";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
@@ -74,7 +73,7 @@ interface Props {
   /**
    * The screen's key handler calls this first (after its own top-layer and typing checks): Y (yes,
    * keep it), N (no, remove it), D (a drop at the playhead, confirmed), ⌥← ⌥→ (move it a bar) and
-   * ⌥[ ⌥] (the previous / next drop). True when handled.
+   * ⌥[ ⌥] (the previous / next card: a possible drop once every drop is checked). True when handled.
    */
   keyRef: { current: ((e: KeyboardEvent) => boolean) | null };
   /** speak through the song map's live region */
@@ -365,8 +364,13 @@ function DropsPanel(props: Props) {
     saveWalk(projectId, { at: curT, sug: openSugKeep, answered, skipped, dropsOpen, unlikely: showUnlikely });
   }, [a, projectId, curT, openSugKeep, answered, skipped, dropsOpen, showUnlikely]);
   const walking = !!progress?.done && !skipped && !!openSug && !dropsOpen;
+  // ⌥[ ⌥]: the suggestions while they are what's open, else the found drops
   const step = (dir: 1 | -1) => {
-    if (items.length) pick(items[ci < 0 ? 0 : nextIndex(items, ci, dir)]);
+    if (walking) {
+      const next = suggestions[nextIndex(suggestions, sugIndex, dir)];
+      setSugT(next.t);
+      props.seekTo(next.t);
+    } else if (items.length) pick(items[ci < 0 ? 0 : nextIndex(items, ci, dir)]);
   };
   // Y and N answer the open suggestion while walking them, else the open drop
   const yesKey = () => (walking && openSug ? add(openSug) : yes());
@@ -436,7 +440,7 @@ function DropsPanel(props: Props) {
       foot={
         <Button className="drops-mark" disabled={locked} onClick={dropHere} title="Marks a drop at the playhead, on the nearest bar">
           <Icon name="add" />
-          {`Mark drop${hereT !== null ? ` at ${clock(hereT)}` : ""}`} <KeyHint keys="D" />
+          {`Mark drop${hereT !== null ? ` at ${fmtShort(hereT)}` : ""}`} <KeyHint keys="D" />
         </Button>
       }
     >
@@ -453,7 +457,7 @@ function DropsPanel(props: Props) {
               <span className="ok-text">
                 <Icon name="check" />
               </span>
-              {`All ${progress.found} checked`}
+              {progress.found === 1 ? "1 drop checked" : `All ${progress.found} checked`}
             </p>
           ) : (
             <div className="drops-meter">
@@ -488,14 +492,14 @@ function DropsPanel(props: Props) {
                   type="button"
                   className="drop-card-main"
                   aria-current={on ? "true" : undefined}
-                  aria-label={`Drop at ${fmtShort(d.t)}${song ? `, ${song}` : ""}${feelText(d, strength.get(d.t))}, ${d.confirmed ? "checked" : "not checked yet"}`}
+                  aria-label={`Drop at ${fmtShort(d.t)}${song ? `, ${song}` : ""}${strength ? feelText(d, strength.get(d.t)) : ""}, ${d.confirmed ? "checked" : "not checked yet"}`}
                   onClick={() => {
                     pick(d);
                     playFrom(d.t);
                   }}
                 >
                   <DropFrame projectId={projectId} t={d.t} />
-                  <CardText t={d.t} name={song || "Drop"} line={<DropFeel d={d} strength={strength.get(d.t)} found={items.length} />} />
+                  <CardText t={d.t} name={song || "Drop"} line={strength && <DropFeel d={d} strength={strength.get(d.t)} found={items.length} />} />
                   {d.confirmed && (
                     <span className="drop-card-mark ok-text" title="Checked">
                       <Icon name="check" />
@@ -624,7 +628,7 @@ const CardText = ({ t, name, line }: { t: number; name: string; line: ReactNode 
       {name}
     </span>
     <span className="drop-card-meta t-caption">
-      <span className="t-data">{clock(t)}</span>
+      <span className="t-data">{fmtShort(t)}</span>
       {line}
     </span>
   </span>
@@ -635,10 +639,11 @@ export type DropStrength = { intensity: number | null; rank: number | null };
 
 /**
  * Each shown drop's intensity with the crowd (GET …/music/drops), by time. Asked again when the drops change;
- * until it answers (or when it can't) the analysis' own intensity (the music only) stands.
+ * null until its first answer (the cards say no
+ * strength yet, so "Lands big" never turns into "Lands huge"); when it can't answer, the music's own stands.
  */
-function useDropStrength(projectId: string, a: AnalysisData | null): Map<number, DropStrength> {
-  const [byT, setByT] = useState<Map<number, DropStrength>>(new Map());
+function useDropStrength(projectId: string, a: AnalysisData | null): Map<number, DropStrength> | null {
+  const [byT, setByT] = useState<Map<number, DropStrength> | null>(null);
   const key = a ? a.drops.filter((d) => d.visible).map((d) => d.t.toFixed(3)).join(",") : "";
   useEffect(() => {
     if (!key) return;
@@ -649,7 +654,8 @@ function useDropStrength(projectId: string, a: AnalysisData | null): Map<number,
         if (!live) return;
         setByT(new Map(r.drops.filter((d) => d.visible).map((d) => [d.t, { intensity: d.intensity, rank: d.rank ?? null }])));
       } catch {
-        /* the engine away or no analysis: the music's own intensity stands */
+        // the engine away or no analysis: the music's own intensity stands
+        if (live) setByT((m) => m ?? new Map());
       }
     })();
     return () => {

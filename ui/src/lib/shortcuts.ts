@@ -86,7 +86,7 @@ export const DROPS_SHORTCUTS: Shortcut[] = [
   { keys: "N", action: "Not a drop" },
   { keys: "D", action: "Add a drop at the playhead", hint: "Add a drop at the playhead" },
   { keys: "[ ]", action: "Previous or next drop" },
-  { keys: "⌥[ ⌥]", action: "Previous or next possible drop" },
+  { keys: "⌥[ ⌥]", action: "Previous or next possible drop", hint: "Previous or next possible drop, once every drop is checked (before that, the next drop's card)" },
   { keys: "⇧N", action: "Next thing to check in the song map" },
   { keys: "A", action: "Play from 2 bars before the selection", hint: "Play from 2 bars before the selected drop, boundary or stretch; also the selected cut" },
   { keys: "⌫ Delete", action: "Remove a drop; merge songs at a boundary", hint: "Remove the selected drop; merge songs at the selected boundary" },
@@ -197,4 +197,18 @@ export function shortcutGroups(pathname: string): ShortcutGroup[] {
 export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
+}
+
+const NOT_TEXT = new Set(["range", "checkbox", "radio", "button", "submit", "file", "color"]);
+const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+
+/**
+ * True when the focused control keeps this key press. A text field keeps them all. A slider or a tick box keeps only
+ * the keys that move it, so ⌘Z still undoes a slider that was just dragged, and Space still plays.
+ */
+export function controlKeeps(e: KeyboardEvent): boolean {
+  if (!isTyping(e.target)) return false;
+  const el = e.target as HTMLElement;
+  if (!(el instanceof HTMLInputElement) || !NOT_TEXT.has(el.type)) return true;
+  return el.type === "range" ? SLIDER_KEYS.has(e.key) : SLIDER_KEYS.has(e.key) || e.key === " " || e.key === "Enter";
 }

@@ -14,7 +14,7 @@
 /* the tracklist's music sources: DJ history, music folder, online lookup */
 .tracklist-sources p { margin: 0; }
 .tracklist-align { font-size: var(--fs-sm); margin: 0; }
-.tracklist-history .path-input { flex: 1 1 260px; }
+.tracklist-history .input { flex: 1 1 260px; }
 /* a lookup's names, one a song: where the song started, the name, Use this name */
 .tl-lookup { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .tl-lookup > li { align-items: center; gap: var(--sp-2); }

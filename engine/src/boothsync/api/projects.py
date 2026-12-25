@@ -1,3 +1,4 @@
+import os
 import uuid
 from pathlib import Path
 
@@ -90,7 +91,8 @@ def list_projects(request: Request, svc: Services = Depends(get_services)) -> li
 
     out = []
     for s in svc.store.list():
-        home = None if s.offline else svc.home_overview(s.id)
+        # footage on a drive that is away still leaves a project to open: its previews, cuts and sound are here
+        home = svc.home_overview(s.id, s.offline_folder) if s.sync_summary is not None else None
         if home and home["stage"]["key"] == "analysing" and not svc.analysis_running(s.id):
             # out of date, not running: it runs when the project is opened
             home = {**home, "stage": {**home["stage"], "label": "Music to analyse", "tone": "muted"}}
@@ -348,6 +350,7 @@ def set_frame(project_id: str, t: float, svc: Services = Depends(get_services)):
 
 class FolderBody(BaseModel):
     path: str
+    files: list[str] | None = None  # files dropped without their folder: only these are sorted
 
 
 @router.post("/{project_id}/sort-folder")
@@ -359,10 +362,14 @@ def sort_set_folder(project_id: str, body: FolderBody, svc: Services = Depends(g
 
     svc.load(project_id)
     path = require_path(body.path)
+    files = None
     if not path.is_dir():
-        raise ApiError(400, {"error": "not_a_folder", "detail": "Drop a folder, or add files to a camera."})
+        if not body.files:
+            raise ApiError(400, {"error": "not_a_folder", "detail": "Drop a folder, or add files to a camera."})
+        files = [require_path(f) for f in body.files]
+        path = Path(os.path.commonpath([f.parent for f in files]))
     try:
-        return sort_folder(path)
+        return sort_folder(path, files)
     except FolderError as exc:
         raise ApiError(400, {"error": "no_media", "detail": str(exc)}) from None
 

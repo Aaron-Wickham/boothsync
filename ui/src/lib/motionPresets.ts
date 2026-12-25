@@ -33,9 +33,9 @@ export function motionChoice(m: EffectSetting): { value: number; options: Motion
 let named: ((m: EffectSetting) => string | null) | null = null;
 export const learnPresets = (match: ((m: EffectSetting) => string | null) | null) => void (named = match);
 
-/** A preset's name ("Club"), once the presets are read; else "Off", "Low", "Medium", "High", or "Custom" for a strength that is none of them. */
+/** A preset's name ("Club"; no motion is the "Still" tile), once the presets are read; else "Off", "Low", "Medium", "High", or "Custom" for a strength that is none of them. */
 export const presetName = (m: EffectSetting): string =>
-  (m.on && named?.(m)) || strengthName(m);
+  (named && !m.on ? "Still" : named?.(m)) || strengthName(m);
 
 const strengthName = (m: EffectSetting): string =>
   ownZoom(m) || (m.on && m.inherit_zoom) ? "Custom" : !m.on || m.intensity <= 0 ? "Off" : (MOTION_PRESETS.find((p) => p.value === m.intensity)?.label ?? "Custom");

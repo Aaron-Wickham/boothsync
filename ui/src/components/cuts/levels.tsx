@@ -2,7 +2,7 @@
 import { useId, type ReactNode } from "react";
 import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot, ShotPlan } from "../../api/types";
-import { beneathQuestion, type Field } from "../../lib/cutsEdit";
+import { beneathQuestion, reachReason, type Field } from "../../lib/cutsEdit";
 import { Looks } from "./Looks";
 import { ENERGIES, PLANS, equalPercent, kindDefault, kindOverrideIsCustom, planOf, plural, type Energy } from "../../lib/editPanel";
 import { cutCount, effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, type Level } from "../../lib/ladder";
@@ -230,11 +230,12 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
         <Asked id="ramp" asker={asker}>
           <Section title="Speed up into the drop">
           <Row label="Start" aligned>
-            <RateRow label="Start" value={ramp[0]} onPick={(v) => v != null && pickRamp(0, v)} disabled={!!blockedId} describedBy={blockedId} energy={s.energy} />
+            <RateRow label="Start" value={ramp[0]} onPick={(v) => v != null && pickRamp(0, v)} disabled={!!blockedId} describedBy={blockedId ?? "ramp-reach"} energy={s.energy} whyBelow />
           </Row>
           <Row label="End" aligned>
-            <RateRow label="End" value={ramp[1]} onPick={(v) => v != null && pickRamp(1, v)} disabled={!!blockedId} describedBy={blockedId} energy={s.energy} />
+            <RateRow label="End" value={ramp[1]} onPick={(v) => v != null && pickRamp(1, v)} disabled={!!blockedId} describedBy={blockedId ?? "ramp-reach"} energy={s.energy} whyBelow />
           </Row>
+          {reachReason(s.energy) && !blockedId && <Why id="ramp-reach">{reachReason(s.energy)}</Why>}
           <Source text={rate.text} note={rate.note} onReset={reset} disabled={!!blockedId} describedBy={blockedId} />
           </Section>
         </Asked>

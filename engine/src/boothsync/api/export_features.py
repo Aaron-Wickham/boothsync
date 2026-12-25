@@ -42,6 +42,7 @@ from boothsync.export.render import RenderCancelled, Tags, project_looks, render
 from boothsync.jobs.failure import JobError
 from boothsync.jobs.queue import JobCancelled, cancel_check
 from boothsync.media.probe import audio_channels
+from boothsync.media.start_time import file_start
 from boothsync.project.models import Camera, ClipCrowd, LastExport, Project
 
 log = logging.getLogger(__name__)
@@ -224,8 +225,9 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
         what = "clips" if len(seqs) > 1 else f"· {ex._safe_name(seqs[0].name)}"
         name = f"{ex._fit(ex._safe_name(c.project.name))} {ex._fit(what)} {stamp:%Y-%m-%d %H%M}.fcpxml"
         exists = "both"
+    starts = {p: file_start(p) for p in {m.path for q in seqs for m in q.media}}
     path = saving.write_main(c.project, saving.save_folder(c.project, c.project_dir), name,
-                             write_fcpxml(seqs, event=c.project.name), exists)
+                             write_fcpxml(seqs, event=c.project.name, starts=starts), exists)
     saving.remember(project_id, path)
     saving.note_stems(c.project_dir, path, seqs)
     lost = ex.lights_lost(seqs[:1] if ids is None else seqs)  # a song's own sequence repeats the full set's
@@ -280,6 +282,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
     ex._master_path(c.project)
     if clip_id is not None and not any(x.id == clip_id for x in c.project.clips):
         raise ApiError(404, {"error": "unknown_clip", "detail": "That clip is no longer in the bank."})
+    clip_name = next((v.name for v in clip_views(c.project.clips, c.a) if v.id == clip_id), None)
     if clip_id is None:
         es.current(project_id)  # 409 no_edit / edit_stale before a job is queued
     folder = saving.save_folder(c.project, pdir)
@@ -366,7 +369,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
 
     job_id: list[str] = [""]
     ready = threading.Event()
-    job = svc.jobs.submit("render", project_id, clip_id or ("audio" if audio else "full_set"), run)
+    job = svc.jobs.submit("render", project_id, clip_id or ("audio" if audio else "full_set"), run, label=clip_name)
     job_id[0] = job.id
     ready.set()
     return job.model_dump(mode="json")

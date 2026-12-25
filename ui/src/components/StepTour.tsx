@@ -18,7 +18,7 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
     name: "Motion",
     steps: [
       { target: '.tl-heads [data-row="motion"], .tl-tracks [data-row="motion"]', title: "The Motion row", body: "Each cut zooms in or out: the taller the shape, the bigger the zoom." },
-      { target: '[data-testid="fx-motion"]', title: "Off / Low / Medium / High", body: "Pick how strong, for whatever is selected." },
+      { target: '[data-testid="fx-motion"]', title: "Pick a style", body: "It moves whatever is selected: the whole set, a section or one cut." },
     ],
   },
   export: {

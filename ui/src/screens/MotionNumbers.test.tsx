@@ -211,6 +211,7 @@ describe("presets", () => {
     fireEvent.click(p.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(a.saveMotionPreset).toHaveBeenCalledWith("My set", expect.objectContaining({ on: true, params: expect.objectContaining({ shake: 35, punch_pct: 0 }) })));
     await waitFor(() => expect(tile(g, "My set")).toBeChecked());
+    expect(screen.getByText("My set on every cut")).toBeInTheDocument(); // his own name, no "motion" after it
   });
 
   it("says why a name was refused", async () => {

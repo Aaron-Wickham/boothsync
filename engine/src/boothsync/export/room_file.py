@@ -64,7 +64,7 @@ def _track_items(b: Builder, view: Project, recs: list[Recording], media: MediaT
                 src = max(0, round(at(f)))
                 if src >= last:
                     break
-                end = _until(at, f, src, min(duration, f + last - src))
+                end = until(at, f, src, min(duration, f + last - src))
                 item = ClipItem(name=item_name(m.path), media_id=media.recording(rec, i), start=f, end=end,
                                 src_in=src, src_out=src + end - f,
                                 first_channel=rec.audio_pair if channels > 2 else None)
@@ -86,7 +86,7 @@ def _first(at: Callable[[int], float], lo: int, hi: int) -> int:
     return lo
 
 
-def _until(at: Callable[[int], float], f: int, src: int, limit: int) -> int:
+def until(at: Callable[[int], float], f: int, src: int, limit: int) -> int:
     """The frame a piece placed with file frame `src` on `f` is good until: half a frame out, or `limit`."""
     def off(frame: int) -> float:
         return abs(at(frame) - (src + frame - f))

@@ -19,7 +19,7 @@ vi.mock("../api/client", async (orig) => {
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), health: vi.fn(), pick: vi.fn(),
       setMaster: vi.fn(), addCamera: vi.fn(), patchCamera: vi.fn(), deleteCamera: vi.fn(), importFiles: vi.fn(),
       patchSettings: vi.fn(), setColor: vi.fn(), resync: vi.fn(), listProjects: vi.fn(), createProject: vi.fn(),
-      processRecording: vi.fn(), deleteRecording: vi.fn(), addSounds: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
+      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), addSounds: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -531,6 +531,14 @@ describe("Import screen", () => {
       await user.click(within(dlg).getByRole("button", { name: "Replace and re-sync" }));
       await waitFor(() => expect(a.setMaster).toHaveBeenCalledWith("p1", "/new/Master 2.wav"));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    });
+
+    it("a camera whose drive is away isn't counted ready", async () => {
+      a.getProject.mockResolvedValue(
+        set012({ cameras: [cam("Cam 1", [rec("r1")], "c1"), cam("Cam 2", [rec("r9", { offline: true })], "c2")], sync: { r1: sync("ok"), r9: sync("ok") } }),
+      );
+      renderScreen();
+      expect(await screen.findByText("1 of 2 cameras ready")).toBeInTheDocument();
     });
 
     it("replace: says offline recordings stay unsynced", async () => {
@@ -1441,6 +1449,19 @@ describe("Import screen", () => {
       await userEvent.click(within(card).getByRole("button", { name: "Skip tour" }));
       expect(screen.queryByRole("dialog", { name: "Music" })).not.toBeInTheDocument();
       expect(localStorage.getItem("boothsync:tour:import")).not.toBeNull();
+    });
+
+    it("waits while the set folder's list is up: the cards it points at aren't there yet", async () => {
+      a.getProject.mockResolvedValue(project({ master_audio: null, cameras: [], sync: {} }));
+      a.pick.mockResolvedValue({ paths: ["/Volumes/T7/SET 014"] });
+      a.sortFolder.mockResolvedValue({ folder: "/Volumes/T7/SET 014", master: { path: "/m/set.wav", duration_s: 2400 }, cameras: [], tracks: [], rooms: [], left_out: { long_audio: 0, unreadable: 0, over_limit: 0 } });
+      renderScreen();
+      await userEvent.click(within(await screen.findByRole("dialog", { name: "Music" })).getByRole("button", { name: "Skip tour" }));
+      await userEvent.click(screen.getByRole("button", { name: "Choose set folder…" }));
+      await screen.findByRole("region", { name: /Found in/ });
+      await userEvent.click(screen.getByRole("button", { name: "Help" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Show the Import tour" }));
+      expect(screen.queryByRole("dialog", { name: "Music" })).toBeNull();
     });
 
     it("walks the three steps, one short line each", () => {

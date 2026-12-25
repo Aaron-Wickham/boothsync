@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { EffectSetting, EffectSettings, Shot } from "../api/types";
 import { effectFrame, flashAt, motionEvents } from "./effects";
 import { cutMotionLine, effectiveMotion, motionZoom } from "./ladder";
-import { motionChoice, motionPick, presetName } from "./motionPresets";
+import { learnPresets, motionChoice, motionPick, presetName } from "./motionPresets";
 
 const own: EffectSetting = { on: true, intensity: 50, params: { zoom: { drop: 12 }, ease: "snap" } };
 
@@ -45,5 +45,13 @@ describe("the words for a zoom given in %", () => {
   });
   it("say No zoom when Motion only shakes", () => {
     expect(cutMotionLine(cut, fx({ motion: { on: true, intensity: 50, params: { zoom_pct: 0, shake: 40 } } }), data)).toBe("No zoom · from Whole set");
+  });
+});
+
+describe("once the engine's presets are read", () => {
+  afterEach(() => learnPresets(null));
+  it("no motion is the Still tile, never Off", () => {
+    learnPresets(() => null);
+    expect(presetName({ on: false, intensity: 50 })).toBe("Still");
   });
 });

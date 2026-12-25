@@ -303,7 +303,7 @@ export default function SyncReview() {
               // before any result Sync all is the way forward; once there are results it is a rare re-run, a quiet button
               headerSync && (
                 <Button variant="ghost" disabled={syncAllDisabled} aria-describedby={syncAllDisabled && rerunWhy ? rerunWhyId : undefined} onClick={askRerun}>
-                  {rerunBusy ? "Starting…" : anyResult ? "Sync all again…" : syncActive ? "Syncing…" : "Sync all"}
+                  {rerunBusy ? "Starting…" : anyResult ? (plan.needsConfirm ? "Sync all again…" : "Sync all again") : syncActive ? "Syncing…" : "Sync all"}
                 </Button>
               )
             }
@@ -319,21 +319,13 @@ export default function SyncReview() {
           </Notice>
         </div>
       )}
-      {noRecordings && !project.master_audio && (
-        <div className="stack-gap">
-          <Notice tone="info" role="status" action={<Link to={`/p/${project.id}/import`}>Go to Import</Link>}>
-            Add the music on Import to sync.
-          </Notice>
-        </div>
-      )}
-
       {noRecordings ? (
         <div className="panel panel-body">
           <EmptyState
             icon="footage"
-            title="No footage yet"
+            title={project.master_audio ? "No footage yet" : "Nothing imported yet"}
             action={
-              <Link className="btn" to={`/p/${project.id}/import`}>
+              <Link className="btn primary" to={`/p/${project.id}/import`}>
                 Go to Import
               </Link>
             }
@@ -393,7 +385,7 @@ export default function SyncReview() {
         <ConfirmDialog
           title={continueGateTitle(gateItems, hasRooms)}
           confirmLabel="Continue"
-          cancelLabel="Check them"
+          cancelLabel={gateItems.length === 1 ? "Check it" : "Check them"}
           tone="default"
           onConfirm={() => {
             setGateOpen(false);

@@ -67,10 +67,8 @@ export function SideSlot({ name, side, width, onCollapse, onMove, screenRef, chi
     const d = drag.current;
     drag.current = null;
     setMove(null);
-    if (d?.moving) {
-      document.body.classList.remove("ws-moving");
-      el?.releasePointerCapture?.(d.id);
-    }
+    if (d) el?.releasePointerCapture?.(d.id);
+    if (d?.moving) document.body.classList.remove("ws-moving");
     return d;
   };
   // Escape puts it back; unmounted mid-move, the page's cursor goes with it
@@ -91,6 +89,8 @@ export function SideSlot({ name, side, width, onCollapse, onMove, screenRef, chi
     const t = e.target as HTMLElement;
     if (e.button !== 0 || !t.closest(".panel-head") || t.closest(NOT_DRAG)) return;
     drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, moving: false };
+    // from the first press: a quick pull is off the panel before its first move is heard
+    e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -98,7 +98,6 @@ export function SideSlot({ name, side, width, onCollapse, onMove, screenRef, chi
     if (!d.moving) {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < MOVE_AFTER) return;
       d.moving = true;
-      e.currentTarget.setPointerCapture?.(d.id);
       document.body.classList.add("ws-moving");
     }
     setMove(at(e.clientX, e.clientY));

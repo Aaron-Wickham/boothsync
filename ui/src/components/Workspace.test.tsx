@@ -40,6 +40,13 @@ describe("SideSlot: pick the panel up by its title and drop it on a side", () =>
     expect(t.onMove).not.toHaveBeenCalled();
   });
 
+  it("holds the pointer from the first press, so a quick pull off the panel still moves it", () => {
+    const t = setup();
+    t.slot.setPointerCapture = vi.fn();
+    t.press(900, 20);
+    expect(t.slot.setPointerCapture).toHaveBeenCalledWith(1);
+  });
+
   it("past 6 px in any direction both zones show, the nearer one lit, named for what a drop does", () => {
     const t = setup();
     t.press(900, 20);

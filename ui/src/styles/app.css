@@ -65,7 +65,7 @@ a.btn, .brand { text-decoration: none; }
   font: var(--type-body);
 }
 .input:focus-visible { border-color: var(--accent); outline-offset: 0; }
-.field-error { color: var(--danger); font-size: var(--fs-sm); }
+.field-error { color: var(--danger); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .row { display: flex; align-items: center; gap: var(--sp-2); }
 .grow { flex: 1; min-width: 0; }
 
@@ -493,6 +493,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .reason.info { color: var(--text-muted); }
 .reason-why summary { display: inline-block; padding: var(--sp-1) 0; min-height: var(--hit-min); box-sizing: border-box; cursor: pointer; color: var(--text-muted); font-size: var(--fs-xs); text-decoration: underline; }
 .reason-why summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.reason-why summary .icon { margin-right: var(--sp-1); vertical-align: middle; }
 .reason-why p { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: var(--fs-sm); }
 .tile-reason { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -526,7 +527,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
    Sizing or folding a row never changes it, so the edge being dragged stays under the pointer, and neither the picture
    nor the timeline moves from step to step */
 .tl-work[data-auto] .ws-tl > .timeline { height: min(var(--tl-default-h), 50cqh); }
-.ws-extras { position: fixed; width: 0; height: 0; }
+/* fixed makes it its own layer, so it says which: without a level, the lanes drew over the menus in it */
+.ws-extras { position: fixed; width: 0; height: 0; z-index: var(--z-menu); }
 /* the scrolling boxes hold their own hidden labels (.sr-only is absolute): otherwise one far down a panel makes the page taller than the window */
 .tl-work .tl-side-stack > *, .tl-work .ws-tl, .tl-work .ws-side-slot { position: relative; }
 .tl-work > .ws-side-slot, .tl-work > .ws-rail-side { grid-area: side; min-height: 0; }
@@ -547,7 +549,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .facts .fact { display: flex; gap: var(--sp-2); min-width: 0; }
 .facts dt { color: var(--text-muted); flex: none; width: var(--label-w); }
 .facts dd { margin: 0; min-width: 0; }
-.menu-note { display: block; margin: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); max-width: 32ch; }
+.menu-note { display: block; white-space: normal; margin: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); max-width: 32ch; }
 
 .song-map { position: relative; }
 .song-map.dim .tl-songs > *, .song-map.dim .tl-parts > * { opacity: var(--disabled-opacity); }
@@ -1066,7 +1068,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .cam-role-body .cam-role-input { width: 240px; max-width: 100%; }
 .cam-add { display: flex; align-items: center; gap: var(--sp-3); }
 /* a room sound: the shape of its sound where a camera shows its footage */
-.room-wave svg { width: 100%; height: 100%; display: block; fill: var(--wave-master); }
+.room-wave svg:not(.icon) { width: 100%; height: 100%; display: block; fill: var(--wave-master); }
 .room-choices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); min-width: 0; }
 .room-tracks { display: flex; flex-direction: column; min-width: 0; }
 .room-tracks li { display: flex; align-items: center; flex-wrap: wrap; column-gap: var(--sp-3); }
@@ -1079,10 +1081,12 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .set-drop-zone h2 { margin: 0; font: var(--type-title); }
 .set-drop-zone p { margin: 0; max-width: 52ch; }
 .set-drop-icon { color: var(--text-muted); }
-.set-plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* a tick box is the accent's white, never the Mac's blue */
+input[type="checkbox"] { accent-color: var(--accent); }
+.set-plan-list { list-style: none; margin-bottom: 0; padding: 0; display: flex; flex-direction: column; }
 .set-plan-list > li { padding: var(--sp-1) 0; }
 .set-plan-list .check { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; cursor: pointer; }
-.set-plan-kind { width: 64px; color: var(--text-muted); font-size: var(--fs-sm); }
+.set-plan-kind { width: 88px; flex: none; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-sm); }
 .segmented .seg-icon { display: inline-flex; align-items: center; }
 
 /* Import's tracklist */
@@ -1105,8 +1109,9 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .waveform .drag-amount { position: absolute; top: var(--sp-1); right: var(--sp-2); font-size: var(--fs-xs); background: var(--surface); padding: 1px var(--sp-1); border-radius: var(--r-sm); }
 .sync-foot { margin: 0; }
 .tracklist-short { align-items: center; gap: var(--sp-2); }
-.job-row .job-line .progress-bar { flex: 1; min-width: 40px; }
-.job-row .job-title { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the name takes what the bar, the amount and Cancel leave, and wraps: a clip's is long */
+.job-row .job-line .progress-bar { flex: 0 0 56px; min-width: 40px; }
+.job-row .job-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .job-amount { font-size: var(--fs-sm); flex: none; }
 .job-row .job-line .job-title + .btn { margin-left: auto; }
 /* names show whole: up to two lines, then they scroll */

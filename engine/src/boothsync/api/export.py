@@ -17,6 +17,7 @@ import itertools
 import json
 import logging
 import math
+import shutil
 import subprocess
 import threading
 from collections.abc import Callable
@@ -998,7 +999,13 @@ def colour_beside(project: Project, path: Path, match: dict[str, Lumetri], every
     """The colour files an editor needs, saved in a folder beside the export at `path`, and what to say
     about them: (paths, notes)."""
     try:
-        made = save_beside(project, saving.side_folder(path.with_name(f"{path.stem} colour"), over), match, every_camera)
+        first = path.with_name(f"{path.stem} colour")
+        folder = saving.side_folder(first, over)
+        made = save_beside(project, folder, match, every_camera)
+        if folder != first and saving.same_files(folder, first):
+            # the same colour for another editor (Premiere, then Resolve): one folder is enough
+            shutil.rmtree(folder)
+            made = [first / p.name for p in made]
     except OSError as exc:
         log.warning("could not save the colour files: %s", exc)
         return [], ["Couldn't save the colour files for your editor."]

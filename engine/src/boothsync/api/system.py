@@ -86,7 +86,7 @@ _SCRIPTS = {
     ),
     "colour": 'return POSIX path of (choose file with prompt "Choose the colour file (.cube)" of type {"cube", "public.plain-text"})',
     "folder": 'return POSIX path of (choose folder with prompt "Choose a folder")',
-    "audio": 'return POSIX path of (choose file with prompt "Choose music" of type {"public.audio"})',
+    "audio": 'return POSIX path of (choose file with prompt "Choose the music" of type {"public.audio"})',
     "sounds": (
         'set picked to choose file with prompt "Choose the room sound" of type {"public.audio"} '
         "with multiple selections allowed\n"

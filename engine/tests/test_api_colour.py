@@ -74,6 +74,41 @@ def test_new_colour_keeps_what_was_found_in_the_picture(client, rig, monkeypatch
     assert load_video(folder, rec.id, old).picture == before  # so the edit's hash, and its cuts, stay
 
 
+def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, rig, monkeypatch):
+    """The old preview is right again, so the one being made must not take its place."""
+    import time
+
+    from boothsync.api import services as sv
+
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    rec = next(c for c in svc.load(pid).cameras if c.id == loud).recordings[0]
+    old = svc.store.project_dir(pid) / "proxies" / f"{rec.id}.mp4"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b"old")
+
+    def put(p):
+        next(r for c in p.cameras for r in c.recordings if r.id == rec.id).proxy_path = str(old)
+
+    svc.mutate(pid, put)
+
+    def slow(_rec, _dir, progress):
+        for _ in range(500):
+            progress(0.1, "Making the preview")  # raises once the job is cancelled
+            time.sleep(0.01)
+        old.write_bytes(b"wrong colour")
+        return old
+
+    monkeypatch.setattr(sv, "make_proxy", slow)
+    base = f"/api/projects/{pid}/colour/cameras/{loud}"
+    client.put(base, json={"profile": "gp_log"})
+    (job,) = [j for j in svc.jobs.list(pid) if j.kind == "proxy" and j.status in ("queued", "running")]
+    client.put(base, json={"profile": "standard"})
+    assert _wait(client, pid, job.id)["status"] == "cancelled"
+    assert not [j for j in svc.jobs.list(pid) if j.kind == "proxy" and j.status in ("queued", "running")]
+    assert old.read_bytes() == b"old"
+
+
 def test_the_makers_own_file_is_checked_copied_and_let_go(client, rig, tmp_path):
     pid, loud, _ = rig
     base = f"/api/projects/{pid}/colour"
@@ -114,6 +149,17 @@ def test_look_and_log_go_beside_the_editors_files_never_into_them(client, rig, c
     assert "<lognote>Filmed in GP-Log (log)" in xml and "Lumetri" not in xml
     fcp = client.post(url(pid, "/fcpxml"), json={}).json()
     assert len(fcp["colour_files"]) == 2 and "Filmed flat (GP-Log)" in Path(fcp["path"]).read_text("utf-8")
+    # one name for both editors: the colour files are the same, so no second folder of them
+    client.patch(url(pid, "/settings"), json={"file_name": "Both"})
+    named = [client.post(url(pid, end), json={}).json() for end in ("/premiere", "/fcpxml")]
+    folders = {Path(f).parent for f in [*named[0]["files"]["colour"], *named[1]["colour_files"]]}
+    assert len(folders) == 1 and all(Path(f).is_file() for f in named[1]["colour_files"])
+    assert not [p for p in folders.pop().parent.iterdir() if p.name.endswith("colour (2)")]
+    # another look since: its own folder, and the first export keeps the files it came with
+    client.patch(f"{base}/look", json={"name": "cool"})
+    again = client.post(url(pid, "/fcpxml"), json={"exists": "both"}).json()
+    assert {Path(f).name for f in again["colour_files"]} != {Path(f).name for f in named[1]["colour_files"]}
+    assert all(Path(f).is_file() for f in named[0]["files"]["colour"])
 
 
 def test_the_mp4_estimate_follows_its_size_and_quality(client, rig):

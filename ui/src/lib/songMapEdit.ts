@@ -166,8 +166,9 @@ const lineWords = (to: GridBeat) => (to.bar < 1 ? "" : to.beat_in_bar === 1 ? `b
 
 /** A positional change drawn before the engine answers (parts and ids wait for the response). */
 export type Optimistic =
-  | { kind: "move"; from: number; to: number }
-  | { kind: "promote"; t: number }
+  /** `confirmed`: the same change also says yes to it, so it never shows as "not checked" while it saves */
+  | { kind: "move"; from: number; to: number; confirmed?: boolean }
+  | { kind: "promote"; t: number; confirmed?: boolean }
   | { kind: "dismiss"; t: number }
   | { kind: "boundary"; from: number; to: number }
   /** a section edge: the section ending at `from` and the one starting there */
@@ -192,6 +193,9 @@ const mid = (x: { start: number; end: number }) => Math.round(((x.start + x.end)
 const cleanName = (name: string) => name.trim() || null;
 /** A section's word: its name, else its kind ("Groove"). */
 export const partWord = (p: EffectivePart) => p.name || kindWord(p.kind);
+
+/** "a Drop", "an Outro" */
+const aKind = (k: PartKind) => `${/^[aeiou]/i.test(kindWord(k)) ? "an" : "a"} ${kindWord(k)}`;
 
 export const edits = {
   moveDrop: (a: AnalysisData, d: EffectiveDrop, to: GridBeat): Edit => ({
@@ -239,12 +243,12 @@ export const edits = {
   /** Drops › Maybe "Yes, make it a drop": made a drop with its time confirmed, one undo step (no confirm off the bar line: the engine refuses it there) */
   promoteConfirmed: (a: AnalysisData, d: EffectiveDrop): Edit => {
     const e = edits.promote(a, d);
-    return d.off_downbeat ? e : { ...e, ops: [...e.ops, { op: "confirm_drop", t: d.t }] };
+    return d.off_downbeat ? e : { ...e, ops: [...e.ops, { op: "confirm_drop", t: d.t }], optimistic: { kind: "promote", t: d.t, confirmed: true } };
   },
   /** Drops › Maybe "Make the likely ones drops": every one made a drop with its time confirmed, one undo step */
   promoteMany: (_a: AnalysisData, ds: EffectiveDrop[]): Edit => ({
     ops: ds.flatMap((d) => [{ op: "promote_drop" as const, t: d.t }, ...(d.off_downbeat ? [] : [{ op: "confirm_drop" as const, t: d.t }])]),
-    label: `Make ${ds.length} drops`,
+    label: `Add ${ds.length} drops`,
     done: `Added ${ds.length} likely ${ds.length === 1 ? "drop" : "drops"}.`,
   }),
   /** Drops › Maybe "Mark the unlikely ones not drops": one undo step */
@@ -289,7 +293,7 @@ export const edits = {
       ops: [{ op: "move_drop", t: d.t, to: to.t }, { op: "confirm_drop", t: to.t }],
       label: `Confirm ${dropLabel(a, d)}`,
       done: `${dropLabel(a, d)} moved to bar ${to.bar} and confirmed.`,
-      optimistic: { kind: "move", from: d.t, to: to.t },
+      optimistic: { kind: "move", from: d.t, to: to.t, confirmed: true },
       target: to.t,
     };
   },
@@ -384,8 +388,8 @@ export const edits = {
   },
   setPartKind: (p: EffectivePart, kind: PartKind): Edit => ({
     ops: [{ op: "set_part_kind", t: mid(p), kind }],
-    label: `Make ${partWord(p)} a ${kindWord(kind)}`,
-    done: `${partWord(p)} is now a ${kindWord(kind)}.`,
+    label: `Make ${partWord(p)} ${aKind(kind)}`,
+    done: `${partWord(p)} is now ${aKind(kind)}.`,
     select: { kind: "part", t: p.start },
     target: p.start,
   }),
@@ -431,8 +435,8 @@ export function applyOptimistic(a: AnalysisData, list: Optimistic[]): AnalysisDa
   for (const o of list) {
     if (o.kind === "edge") parts = moveEdge(parts, o.from, o.to);
     else if (o.kind === "music") music = o.edge === "start" ? [o.to, music[1]] : [music[0], o.to];
-    else if (o.kind === "move") drops = drops.map((d) => (Math.abs(d.t - o.from) <= EPS ? { ...d, t: o.to, moved: true } : d));
-    else if (o.kind === "promote") drops = drops.map((d) => (Math.abs(d.t - o.t) <= EPS ? { ...d, visible: true, promoted: true } : d));
+    else if (o.kind === "move") drops = drops.map((d) => (Math.abs(d.t - o.from) <= EPS ? { ...d, t: o.to, moved: true, ...(o.confirmed && { confirmed: true }) } : d));
+    else if (o.kind === "promote") drops = drops.map((d) => (Math.abs(d.t - o.t) <= EPS ? { ...d, visible: true, promoted: true, ...(o.confirmed && { confirmed: true }) } : d));
     else if (o.kind === "dismiss") drops = drops.map((d) => (Math.abs(d.t - o.t) <= EPS ? { ...d, dismissed: true } : d));
     else
       songs = songs.map((s) => {
@@ -461,6 +465,8 @@ export function rejectionText(detail: string, edit: Edit, g: Grid): string {
   }
   if (/no downbeat near/.test(detail)) return `Not saved: there's no bar line near ${fmtTime(at)}.`;
   if (/off the bar line/.test(detail)) return "Not saved: move the drop onto a bar line first.";
+  const short = /music must last at least (\d+) s/.exec(detail);
+  if (short) return `Not saved: the music must last at least ${short[1]} seconds.`;
   return `Couldn't make that change: ${detail}`;
 }
 

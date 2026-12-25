@@ -7,6 +7,8 @@ import { roleLabel } from "./Lane";
 import RecSuffix from "./RecSuffix";
 
 export const OUTSIDE_SLATE = "No cuts here. Your video starts at 0:00.";
+/** after the last cut */
+export const AFTER_SLATE = "No cuts here. Your video ends before this.";
 /** the same, on a clip's own page */
 export const OUTSIDE_CLIP_SLATE = "Outside your clip";
 export const NO_FOOTAGE_SLATE = "No camera has footage here.";
@@ -38,7 +40,7 @@ export interface ProgramState {
  */
 export function programState(shots: Shot[], project: Pick<Project, "cameras"> & Partial<Project>, active: Record<string, string | null>, t: number): ProgramState {
   const shot = shotAt(shots, t);
-  if (!shot) return { shot: null, cameraId: null, slate: OUTSIDE_SLATE, caption: null };
+  if (!shot) return { shot: null, cameraId: null, slate: shots.length && t >= shots[shots.length - 1].end ? AFTER_SLATE : OUTSIDE_SLATE, caption: null };
   const l = shotLabel(shot, project);
   const caption = l.camera
     ? { number: l.number, color: l.color, reuse: l.reuse, label: l.label, role: roleLabel(l.camera.role), suffix: l.suffix, locked: shot.locked }

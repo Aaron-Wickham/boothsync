@@ -76,11 +76,11 @@ STAGES: tuple[tuple[str, float], ...] = (
 )
 STAGE_LABEL = {
     "beats": "Finding beats",
-    "grid": "Building the beat grid",
-    "stems": "Separating stems",
-    "envelopes": "Measuring kicks",
-    "refine": "Checking the grid against the kicks",
-    "features": "Measuring bars",
+    "grid": "Finding the bars",
+    "stems": "Splitting the song",
+    "envelopes": "Listening to the kicks",
+    "refine": "Lining the bars up with the kicks",
+    "features": "Listening to each bar",
     "structure": "Finding drops, songs and sections",
 }
 
@@ -140,7 +140,7 @@ def analyze_project(master_path: Path, project_dir: Path, progress: ProgressFn,
         st.begin("envelopes")
         kick, kick_rate = steps.kick_envelope(stems.paths["drums"], G.ENV_RATE)
         kick_fine, fine_rate = steps.kick_envelope(stems.paths["drums"], G.ALIGN_RATE)
-        st.sub(0.4, "Measuring the music")
+        st.sub(0.4, "Listening to the music")
         bands, band_rate = steps.band_envelopes(master_path, G.ALIGN_RATE)
         B.forget(master_path)
         B.forget(stems.paths["drums"])

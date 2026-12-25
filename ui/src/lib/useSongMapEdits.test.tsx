@@ -9,7 +9,7 @@ vi.mock("../api/client", async (orig) => {
 import { api, ApiError } from "../api/client";
 import { ready } from "../test/analysisFixtures";
 import type { Edit } from "./songMapEdit";
-import { useSongMapEdits } from "./useSongMapEdits";
+import { REJECTED_MS, useSongMapEdits } from "./useSongMapEdits";
 
 const patchOverrides = api.patchOverrides as unknown as ReturnType<typeof vi.fn>;
 const edit = (label: string): Edit => ({ ops: [{ op: "merge_songs", t: 100 }], label, done: `${label} done.` });
@@ -52,6 +52,20 @@ describe("useSongMapEdits: an undo the engine refuses (U13)", () => {
     act(() => hook.result.current.undo());
     await waitFor(() => expect(hook.result.current.redoLabel).toBe("First"));
     expect(hook.result.current.undoLabel).toBeNull();
+  });
+
+  it("why a change was refused goes once it has been up a while: nothing waits behind it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { hook } = mount();
+      patchOverrides.mockRejectedValueOnce(new ApiError(400, "invalid_op", "the music must last at least 10 s (start 2:04.8, end 2:04.9)"));
+      act(() => hook.result.current.submit(edit("First")));
+      await waitFor(() => expect(hook.result.current.save).toEqual({ kind: "rejected", text: "Not saved: the music must last at least 10 seconds." }));
+      act(() => void vi.advanceTimersByTime(REJECTED_MS + 100));
+      expect(hook.result.current.save.kind).toBe("idle");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("orders its steps by the shared counter: a later gesture is stamped greater (U9)", async () => {

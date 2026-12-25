@@ -17,6 +17,7 @@ import {
   partOverrideAt,
   withPartOverride,
   whyCut,
+  inSentence,
 } from "./editPanel";
 
 const share = (camera_id: string, target: number, actual: number): CameraShare => ({ camera_id, target, actual, no_footage_s: 0 });
@@ -33,7 +34,7 @@ describe("mixReason: why the actual share differs from the target", () => {
     expect(mixReason(share("c1", 0.4, 0.11), { notes: [], coverage: 0.58, locks: true })).toBe("Has footage for 58% of the set.");
     expect(mixReason(share("c1", 0, 0.2), { notes: [], coverage: 1, locks: true })).toBe("Used only where no other camera has footage.");
     expect(mixReason(share("c1", 0.4, 0.2), { notes: [], coverage: 1, locks: true })).toBe("Locked cuts fix part of the mix.");
-    expect(mixReason(share("c1", 0.4, 0.2), { notes: [], coverage: 1, locks: false })).toBe("Drops and beat-unsure holds pull it off target.");
+    expect(mixReason(share("c1", 0.4, 0.2), { notes: [], coverage: 1, locks: false })).toBe("Drops, and parts with no clear beat, pull it off target.");
   });
 });
 
@@ -64,7 +65,7 @@ describe("copy", () => {
   });
   it("why it cut", () => {
     expect(whyCut("beat")).toBe("On the beat");
-    expect(whyCut("kick")).toBe("On a kick (beat unsure)");
+    expect(whyCut("kick")).toBe("On a kick, where the beat is unclear");
     expect(whyCut("lock")).toBe("Next to a locked cut");
     expect(whyCut("hand")).toBe("You placed this cut");
     expect(whyCut("song")).toBe("Start of a song");
@@ -147,5 +148,12 @@ describe("kindOverrideIsCustom", () => {
     expect(kindOverrideIsCustom("drop", 1, { rate: 32 }, set)).toBe(true);
     expect(kindOverrideIsCustom("build", 1, { ramp: [4, 4] }, set)).toBe(true);
     expect(kindOverrideIsCustom("drop", 1, { ratios: { c1: 70, c2: 30 } }, set)).toBe(true);
+  });
+});
+
+describe("inSentence", () => {
+  it("lowers a label but keeps DJ", () => {
+    expect(inSentence("At the DJ")).toBe("at the DJ");
+    expect(inSentence("Motion (Zoom in, aimed at the DJ)")).toBe("motion (zoom in, aimed at the DJ)");
   });
 });

@@ -1,6 +1,6 @@
 # BoothSync: where it stands
 
-Updated 2026-12-24. Read this first in any new session; update it when something below changes.
+Updated 2026-12-25. Read this first in any new session; update it when something below changes.
 
 ## Now
 - **Rebrand to BoothSync is done** (PRs #71–#75): the app, the Python package (`boothsync`), `BOOTHSYNC_*` settings, `~/.boothsync`, and the repos `boothsync` and `boothsync-releases`. Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
@@ -23,10 +23,7 @@ Updated 2026-12-24. Read this first in any new session; update it when something
   - **Same frame on the five edit steps**: the picture, transport and timeline rows keep their place and size when you change step.
   - **Plain words**: "music", not "master"; "preview", not "proxy"; "starts 1:05 before the music", not an offset; "Make cuts" and "Update cuts"; times read 2:35. Counts are said once per screen. The menu bar and the engine's messages match.
   - **Kept that way by tests**: `ui/src/styles/language.test.ts` fails on a typed icon or a raw font size.
-- **Left for Aaron to decide**: Export's white button is "Export to Premiere". A DJ with no editor would want "Save as MP4" there. DESIGN.md makes Premiere the main one, so this is a product call.
-- **Drop pace, also yours to decide**: drops cut every 4 beats at Normal. If that feels frantic, `RATE["drop"]` in `engine/src/boothsync/edit/cadence.py` and `KIND_RATE.drop` in `ui/src/lib/editPanel.ts` change together.
-- **New in round 3, say if you disagree**: drops are red (`--rec` #FF3B30) on the timeline and step bar; the timeline rows no longer change size per step; a delete confirm is red words, not a red fill.
-- **Not done yet from the prompt**: save your own Look, per-section preview on your own footage, detection accuracy, and the tool spikes (Mediabunny, SAM 3, demucs-mlx, SongFormer, Premiere UXP).
+- **Decided 2026-12-25** (Aaron asked Claude to decide): Export's white button is "Save as MP4", with Premiere and Resolve / Final Cut beside it; drops stay red (`--rec` #FF3B30); drops cut every 4 beats at Normal (`RATE["drop"]` in `engine/src/boothsync/edit/cadence.py` and `KIND_RATE.drop` in `ui/src/lib/editPanel.ts` change together); a row per camera stays, and rows fold and resize.
 - Two UI tests in `TimelineScreen.test.tsx` and the Export tests have each failed once in a full run and passed on the next: they look load-dependent, cause not found yet.
 
 ## Round 4: Aaron's list after trying round 3 (2026-12-24)
@@ -61,27 +58,56 @@ His notes, in his order. Tick when built and checked.
   - Replacing an export removes only the song posters that export wrote (`posters.json` in the project). Posters from exports made before this aren't recorded, so they stay.
   - Stem separation has a fixed seed: the same music gives the same analysis. Drops on #013 with a rebuilt mix: 14 and 15 of 23 before, 14 both times after. #013's own master isn't on this Mac.
   - Scrubbing seeks every 50 ms (was 100). Clip cards were measured and left as they are: they start in about 0.4 s and never stall.
-- Decisions still his: red for drops (#FF3B30); Export's white button (Premiere or MP4); drop pace (4 beats); fixed timeline rows; a row per camera.
 
 ### Round 4, built 2026-12-24 (on the branch, not pushed)
 All of the list above is built and tested: UI 2354, engine 2943, desktop 108 tests pass. Details are in DESIGN.md.
 Beyond the list: export name and folder, poster frame, YouTube description, frame rate, MP3; save and preview cut Looks; Geist in About, website and installer; a scratch mode to run the Mac app from source (`desktop/README.md`); a fixed seed for stems.
 
-Open after round 4:
-- Section labels for #013 (`engine/tests/data/sections_013.json`) were made from stems and spectrograms. Nobody listened. Aaron to check before trusting the section scores.
-- Colour: GP-Log and D-Log M conversions are approximate. Needs GoPro's official colour file and a short D-Log M clip from the Pocket 3.
-- Room sound: not tried with a real H5 Studio file.
-- Exports not opened in Premiere, Resolve or Final Cut since motion numbers, frame rate, room track and colour notes were added.
-- Packaged Mac app, a real Finder drag and the real folder picker not checked.
+## Round 5: tested for real, and the known limits (2026-12-25, on the branch)
+Checks at the end: UI 2410, engine 3003, desktop 111 tests pass.
+
+Tested:
+- **Every control, import to export**, in the browser against a scratch engine: 1,006 rows in `.scratch/e2e/inventory.md`, from an empty first launch and again on the #014 copy. About 60 bugs fixed on the way (panels, menus, Import, Sync, Drops, Cuts, Motion, Export, Clips, Settings, Jobs).
+- **The packaged Mac app** (`npm run pack` and the full `npm run dist` installer, not notarized): starts its own engine, real Finder drag, every file picker, full screen, quit with a job running, crash recovery. It honours `BOOTHSYNC_HOME` / `BOOTHSYNC_PORT` and then shows "Scratch copy" and skips the update check.
+- **Premiere 2027**: a #014 export opened with no errors or missing media; 768 clips matched; room track came in with its level and the original muted.
+- **Real H5 Studio takes** (`_Mic`, `_Tr1_2`, `_TrLR`, 32-bit float): one card per take with a switch per track; sync on #014 within 0.7 ms at 25 points.
+- **Real GP-Log footage** (14 HERO13 files): detected by Auto. All eight motion presets rendered to frames and judged.
+- **⇧N and ⌥0** work.
+
+Fixed:
+- Premiere: 25 fps exports were stretched 9.4% wide; markers on the same frame were dropped (now joined).
+- MP4: picture ran about 30 ms ahead of the sound at a mismatched frame rate (now 5 to 10 ms); moving zooms were one frame early.
+- Resolve / Final Cut file: writes each camera's real start timecode (`engine/src/boothsync/media/start_time.py`). Not opened in either app.
+- Camera sync: all check points lock to the same first arrival (`sync/arrival.py`). On #014, GOPRO 2 went from up to 10 ms off to within 1 ms. Projects already synced keep their old positions until synced again.
+- Undo right after opening: 0.2 s (was 0.7 to 1.9); DJ-position work runs in a helper process (`aside.py`).
+- Undo now covers motion %, camera zoom, colour, look, filmed-in, mic distance and clip sound settings.
+- Ruler times sit at the bottom of the ruler and the playhead line breaks round them.
+- Follow the DJ: on 12 untuned spans, head outside the frame 2.2% to 0.0%, cut off 5.0% to 1.1%, wrong person 1.7% to 0.6%. "Which one is the DJ?" asks when two people are close.
+- D-Log M conversion refitted (still approximate).
+- Loose camera files can be dropped on Import. Files from two identical cameras merge into one camera: use a folder per camera.
+
+Still open:
+- Section labels for #013 (`engine/tests/data/sections_013.json`): nobody has listened. Aaron to check.
+- Colour stays "Approximate": needs GoPro's official colour file and a real D-Log M clip (no Pocket 3 file on this Mac is D-Log M).
+- Resolve and Final Cut aren't installed: that export is checked as a file only.
+- Not re-checked inside Premiere: the joined markers and a 29.97 export.
+- Not pressed in the Mac app (Aaron stopped screen control): about 17 menu items (Close Project, Rename, tours, Show Logs and others), the Settings folder pickers, the replace-export dialog. They were pressed in the browser.
+- No full-length MP4 watched at speed; the 42-minute #014 render was started and cancelled, a 3:30 set was rendered whole.
+- Follow the DJ: DJ ducking, half out of the picture for about 2 s, a bystander at the edge.
+- Clips under 16 s can still sync onto an echo.
+- Room track switches aren't in undo. One H5 take shows as three rows in the import list.
+- The playhead's head can still cover a ruler time. The cut count drifts slightly after undo.
+- Clip lengths of 8 or 16 bars are often refused by the 15 s minimum. Letters typed into a motion number give 0%. Own motion presets can't be renamed. After a Resolve export the footer still shows the Premiere card.
+- DESIGN.md's status table says "Synced" while its wording rule says "In time"; camera blocks on the timeline still say "Synced".
+- `site/index.html` still says "finished in Premiere" in 14 lines; the app now leads with MP4. Needs Aaron's OK to reword.
 - Existing projects: cuts show as out of date and clips ask for a re-cut once, because sections moved onto phrase lines.
-- Follow the DJ: weak when the DJ hurries in or out at the picture's edge; tuned on one set.
-- The playhead's head can still cover a time on the ruler at 1100x700.
-- Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later (confirm the frame fault in the real app first), SAM 3 no, Premiere plugin later.
-- Website headings went from weight 700 to 600 (Geist has no Bold file here).
+- Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
 
 ## Waiting on Aaron
-- [ ] Polish pass: try the branch (try-list in the session's last message), then say whether to push and open the pull request.
-- [ ] Premiere test: open an export in Premiere (needs your Adobe sign-in).
+- [ ] Polish pass: the pull request is open. Try the branch, then merge it on GitHub (a merge releases to everyone).
+- [ ] Listen to #013's section labels.
+- [ ] A short D-Log M clip from the Pocket 3, and GoPro's official colour file (or an OK to download it).
+- [ ] Open a Resolve / Final Cut export in one of those apps, if you can get one.
 - [ ] Bluetooth clap test, so audio-delay compensation can be turned on.
 - [ ] AcoustID key + `brew install chromaprint`, only if you want online track lookup.
 - [ ] Apple Developer ID, only if you want a signed app (in-place updates, audit item #35).

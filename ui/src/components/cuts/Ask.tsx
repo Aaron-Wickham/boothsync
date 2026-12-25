@@ -42,10 +42,15 @@ export function useAsk(levelKey: string): Asker {
   const pending = held && held.level === levelKey ? held : null;
   useEffect(() => {
     if (!pending) return;
-    // a click anywhere outside the control and its question cancels
+    // a click anywhere outside the control and its question cancels. Only once the click is through: the question
+    // going on the press moved what was under it, so the click landed on nothing
+    let after: ReturnType<typeof setTimeout> | undefined;
+    const up = () => {
+      after = setTimeout(() => setHeld((h) => (h === pending ? null : h)), 0);
+    };
     const down = (e: PointerEvent) => {
       const el = e.target instanceof Element ? e.target : null;
-      if (!el?.closest(`[data-ask="${pending.id}"]`)) setHeld(null);
+      if (!el?.closest(`[data-ask="${pending.id}"]`)) window.addEventListener("pointerup", up, { once: true, capture: true });
     };
     // Esc cancels (and goes no further: it doesn't also clear the selection); a timeline key cancels and then acts
     const key = (e: KeyboardEvent) => {
@@ -62,6 +67,8 @@ export function useAsk(levelKey: string): Asker {
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("keydown", key, true);
     return () => {
+      clearTimeout(after);
+      window.removeEventListener("pointerup", up, true);
       document.removeEventListener("pointerdown", down, true);
       window.removeEventListener("keydown", key, true);
     };

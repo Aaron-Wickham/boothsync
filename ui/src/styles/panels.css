@@ -18,7 +18,7 @@
 .edit-panel .segmented { display: flex; width: 100%; max-width: 100%; }
 .edit-panel .segmented [role="radio"] { flex: 1 1 auto; padding-inline: var(--sp-1); white-space: nowrap; }
 /* the choice, then its unit: "2 4 8 16 beats" */
-.seg-unit { display: flex; align-items: center; gap: var(--sp-2); }
+.seg-unit { display: flex; flex: 1 1 auto; align-items: center; gap: var(--sp-2); }
 .seg-unit > .segmented { flex: 1; min-width: 0; }
 /* a switch: its words on the left edge, the track on the right */
 .edit-panel .switch { display: flex; flex-direction: row-reverse; justify-content: space-between; width: 100%; min-height: var(--hit-min); }

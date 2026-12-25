@@ -115,6 +115,14 @@ def test_export_state_is_changed_once_the_clip_changes(client, bank, clock):
     assert clip_list(client, pid)[ids["good"]]["export_state"] == "changed"
 
 
+def test_changing_one_clip_leaves_the_others_saved(client, bank, clock):
+    """The PATCH's own answer said "changed" for every saved clip, and the app keeps that answer."""
+    pid, ids = bank
+    assert export(client, pid, [ids["good"]]).status_code == 200
+    r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "remove", "id": ids["long"]}]})
+    assert {c["id"]: c["export_state"] for c in r.json()["clips"]}[ids["good"]] == "current"
+
+
 def test_export_state_is_changed_once_the_automatic_colour_reference_moves(client, bank, clock, monkeypatch):
     pid, ids = bank
     monkeypatch.setattr(export_api, "match_cameras", lambda p, ref, span, spans: [

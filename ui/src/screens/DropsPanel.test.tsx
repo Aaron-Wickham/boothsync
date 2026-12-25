@@ -3,8 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisData, AnalysisView, EffectiveDrop, EngineEvent, Project } from "../api/types";
+import { FX } from "../lib/fxFixture";
 import { analysisData, drop, ready } from "../test/analysisFixtures";
-import { media, project, seeStepTours } from "../test/fixtures";
+import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -310,9 +311,28 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     expect(panel().querySelector(".drops-suggest")).toHaveTextContent("1 of 4");
     expect(sugAnswers()).toHaveAccessibleName("Is 20:00 a drop?");
     expect(sugAnswers()).toHaveTextContent("Is this a drop?");
+    // ⌥] ⌥[ walk them, as the shortcut sheet says
+    key("]", { code: "BracketRight", altKey: true });
+    await waitFor(() => expect(sugAnswers()).toHaveAccessibleName("Is 21:40 a drop?"));
+    key("[", { code: "BracketLeft", altKey: true });
+    await waitFor(() => expect(sugAnswers()).toHaveAccessibleName("Is 20:00 a drop?"));
     // Next: Cuts keeps the one accent: Add it is plain
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(next());
+  });
+
+  it("a card shows the same time it is named by, never a second later", async () => {
+    renderScreen();
+    await loaded();
+    for (const c of cards()) expect(c).toHaveTextContent(/^Drop at (\S+),/.exec(c.getAttribute("aria-label")!)![1]);
+  });
+
+  it("nothing imported: Next: Cuts is off and says what is missing", async () => {
+    a.getProject.mockResolvedValue({ ...withMaster(), master_audio: null, cameras: [], sync: {} });
+    renderScreen();
+    await screen.findByRole("heading", { name: "Nothing imported yet" });
+    expect(next()).toBeDisabled();
+    expect(next()).toHaveAccessibleDescription("Add the music and your cameras first");
   });
 
   it("Add it makes a maybe a confirmed drop and opens the next; Y does the same", async () => {
@@ -475,6 +495,24 @@ describe("Drops panel: keys and states", () => {
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "move_drop", t: 1710, to: 1712 }]));
   });
 
+  it("playing up to a drop counts it down; while the music loads its own line has the spot", async () => {
+    a.getProject.mockResolvedValue({ ...withMaster(), cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: sync("ok", 0.91) } });
+    const cut = { start: 0, end: 2000, camera_id: "c1", recording_id: "r1", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [] };
+    const settings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
+    a.getEdit.mockResolvedValue({ status: "ready", settings, effects: FX, footage: {}, blocked_reason: null, warning: null, edit: { shots: [cut], stats: { shots: 1, shares: [] }, notes: [], settings } } as never);
+    renderScreen();
+    await loaded();
+    fireEvent.click(btn("Play through"));
+    const audio = document.querySelector("audio")!;
+    const down = () => document.querySelector(".drop-countdown");
+    await waitFor(() => expect(down()).not.toBeNull());
+    act(() => void audio.dispatchEvent(new Event("waiting")));
+    expect(screen.getByText("Loading the music…")).toBeInTheDocument();
+    expect(down()).toBeNull();
+    act(() => void audio.dispatchEvent(new Event("playing")));
+    expect(down()).not.toBeNull();
+  });
+
   it("selecting a song shows the song map tools, with Back to drops", async () => {
     renderScreen();
     await loaded();
@@ -578,6 +616,13 @@ describe("Drops: the count, the way forward and the tour", () => {
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
   });
 
+  it("done with a single drop reads 1 drop checked, not All 1", async () => {
+    a.getAnalysis.mockResolvedValue(answer((d) => (allConfirmed(d), (d.drops = d.drops.filter((x) => x.confirmed).slice(0, 1)))));
+    renderScreen();
+    await loaded();
+    expect(panel()).toHaveTextContent("1 drop checked");
+  });
+
   it("done: every drop answered (the suggestions are optional); Next: Cuts is the one accent", async () => {
     a.getAnalysis.mockResolvedValue(answer(allConfirmed)); // the maybe at 10:00 is left as a suggestion
     renderScreen();
@@ -627,7 +672,9 @@ describe("Drops panel: how big, how it was found, and the place kept", () => {
     );
     renderScreen();
     await loaded();
-    expect(card("6:50")).toHaveTextContent("Lands huge");
+    // nothing until the strength with the crowd in it answers: "Lands big" never turns into "Lands huge"
+    expect(card("6:50")).not.toHaveTextContent("Lands");
+    await waitFor(() => expect(card("6:50")).toHaveTextContent("Lands huge"));
     expect(card("6:50").getAttribute("aria-label")).toBe("Drop at 6:50, Song 1, Kick roll, lands huge, not checked yet");
     expect(card("13:30").getAttribute("aria-label")).toContain("Break");
     expect(card("13:30").textContent).not.toMatch(/0\.2|20%/);

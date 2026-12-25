@@ -290,7 +290,9 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry)."""
     fps = seq_fps(seq.rate)
     tag = out.strip("[]")
-    pre = ["setpts=PTS-STARTPTS", f"fps={rate_str(seq)}", f"tpad=stop_mode=clone:stop={frames}",
+    # the seek leaves each frame its distance from the time asked for: counting from the first frame instead
+    # would put footage of another frame rate up to a frame ahead of its sound
+    pre = [f"fps={rate_str(seq)}:start_time=0", f"tpad=stop_mode=clone:stop={frames}",
            f"trim=end_frame={frames}", "setpts=PTS-STARTPTS"]
     w, h = scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))

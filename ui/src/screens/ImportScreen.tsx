@@ -272,7 +272,10 @@ export default function ImportScreen() {
       </button>
     ) : null;
 
-  const readyCams = project.cameras.filter((c) => c.recordings.length > 0).length;
+  const withFootage = project.cameras.filter((c) => c.recordings.length > 0);
+  // a camera whose drive is away isn't ready: its row says File missing
+  const readyCams = withFootage.filter((c) => !c.recordings.some((x) => x.offline)).length;
+  const readyText = `${readyCams === withFootage.length ? "" : `${readyCams} of `}${withFootage.length} ${withFootage.length === 1 ? "camera" : "cameras"} ready`;
   const allIn = step.action === "continue" && step.enabled;
   const needs = (k: number) => (k === 1 ? "needs" : "need");
   const reviewLink = [
@@ -289,7 +292,7 @@ export default function ImportScreen() {
       <NextStepButton name="Sync" primary={!planShown} disabled={!allIn} reason={step.action === "continue" ? step.reason : step.title} onClick={goSync} />
       <PageHeader
         className="import-header"
-        status={planShown ? "Check the list, then Start import" : allIn ? `${readyCams} ${readyCams === 1 ? "camera" : "cameras"} ready` : step.title}
+        status={planShown ? "Check the list, then Start import" : allIn ? readyText : step.title}
         detail={
           <>
             {!planShown && <span>{step.body}</span>} <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span> <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>
@@ -386,7 +389,8 @@ export default function ImportScreen() {
         )}
       </div>
       )}
-      <Tour id="import" steps={IMPORT_TOUR} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
+      {/* it points at the rows, which the set folder's list replaces: it waits for them */}
+      <Tour id="import" steps={IMPORT_TOUR} open={tour.open && !planShown} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
     </>
   );
 }

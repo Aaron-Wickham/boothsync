@@ -15,7 +15,8 @@ changed here.
 - A camera from a folder of finished videos (clips, exports, renders, ...) or from files lying beside
   the camera folders starts with `include` false: Import lists it unticked.
 - Every other audio file shorter than TRACK_MAX_S is a track file (the user's own copy of a song
-  played in the set); longer ones are room sound (`rooms`), recorded in the room on its own recorder.
+  played in the set); longer ones, and any a recorder named (122326_163110_Mic), are room sound (`rooms`),
+  recorded in the room on its own recorder, and never the master while another audio file could be.
 - A subfolder with nothing to import is named in `skipped`, with why ("empty", "no audio or video",
   or "not read": a name BoothSync leaves out, like proxies or exports).
 """
@@ -30,6 +31,7 @@ from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.gopro import _VIDEO_EXTS, natural_key
 from boothsync.media.probe import probe_file
 from boothsync.project.models import MediaInfo
+from boothsync.room import is_recorder_name
 from boothsync.trackfiles import AUDIO_EXT
 
 MAX_FILES = 400  # read of each kind (audio, video): a big tracks folder never pushes the cameras out
@@ -85,6 +87,15 @@ def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict]]:
     return audio, video, over, sorted(skipped, key=lambda s: natural_key(s["folder"]))
 
 
+def _pick(files: list[Path]) -> tuple[list[Path], list[Path], int, list[dict]]:
+    """_walk's answer for files dropped by themselves: those, and nothing else in their folder."""
+    seen = sorted({f for f in files if f.is_file()}, key=lambda f: natural_key(f.name))
+    video = [f for f in seen if f.suffix.lower() in _VIDEO_EXTS]
+    audio = [f for f in seen if f.suffix.lower() in _AUDIO_EXT]
+    over = max(0, len(video) - MAX_FILES) + max(0, len(audio) - MAX_FILES)
+    return audio[:MAX_FILES], video[:MAX_FILES], over, []
+
+
 def _probe_all(files: list[Path]) -> dict[Path, MediaInfo]:
     def one(f: Path) -> tuple[Path, MediaInfo | None]:
         try:
@@ -116,13 +127,13 @@ def _short_device(device: str) -> str:
     return device if device != "Camera" else "Cam"
 
 
-def sort_folder(root: Path) -> dict:
-    """The plan for a dropped folder (see the module docstring). FolderError when it is not a folder
-    or holds no media."""
+def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
+    """The plan for a dropped folder (see the module docstring), or for `files` in it alone when files
+    were dropped, not their folder. FolderError when it is not a folder or holds no media."""
     root = Path(root)
     if not root.is_dir():
         raise FolderError("That isn't a folder.")
-    audio, video, over, skipped = _walk(root)
+    audio, video, over, skipped = _walk(root) if files is None else _pick(files)
     infos = _probe_all(audio + video)
     unreadable = [f for f in audio + video if f not in infos]
 
@@ -175,13 +186,16 @@ def sort_folder(root: Path) -> dict:
     # a name says master only on audio about as long as the longest (not a track file's "Mix")
     named = [f for f in sounds if _MASTER_NAME.search(_BRACKETED.sub(" ", f.stem))
              and infos[f].duration_s >= max(MASTER_MIN_S / 2, NAMED_SHARE * longest)]
-    pool = named or [f for f in sounds if infos[f].duration_s >= MASTER_MIN_S]
+    long = [f for f in sounds if infos[f].duration_s >= MASTER_MIN_S]
+    pool = named or [f for f in long if not is_recorder_name(f)] or long
     master = max(pool, key=lambda f: infos[f].duration_s, default=None)
-    tracks = [f for f in sounds if f != master and infos[f].duration_s < TRACK_MAX_S]
-    long_left = [f for f in sounds if f != master and infos[f].duration_s >= TRACK_MAX_S]
+    room = lambda f: infos[f].duration_s >= TRACK_MAX_S or is_recorder_name(f)  # noqa: E731
+    tracks = [f for f in sounds if f != master and not room(f)]
+    long_left = [f for f in sounds if f != master and room(f)]
 
     if master is None and not cameras and not tracks:
-        raise FolderError("No audio or video BoothSync reads in that folder.")
+        raise FolderError("No audio or video BoothSync reads in that folder." if files is None
+                          else "BoothSync can't use that. Drop videos, sound files or a folder.")
     return {
         "folder": str(root),
         "master": {"path": str(master), "duration_s": round(infos[master].duration_s, 1)} if master else None,

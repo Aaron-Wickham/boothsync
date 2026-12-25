@@ -101,6 +101,31 @@ def _steady(rec: np.ndarray, r0: int, n: int, drift: float) -> np.ndarray:
     return np.interp(at, np.arange(len(x)), x)
 
 
+def search_curve(
+    master: np.ndarray, rec: np.ndarray, sr: int, rec_t: float, predicted_offset: float,
+    win_s: float = 8.0, search_s: float = 0.05, drift: float = 0.0,
+) -> tuple[np.ndarray, float, int] | None:
+    """What `fine_offset` picks its peak from: (how well each offset fits, the noise level, the first one in samples).
+    Entry p is the offset (first + p) / sr. None when the window or its master span does not fit."""
+    n_win = int(round(win_s * sr))
+    n_search = int(np.ceil(search_s * sr))
+    r0 = int(round((rec_t - win_s / 2) * sr))
+    m0 = r0 + int(np.floor(predicted_offset * sr)) - n_search
+    seg_len = n_win + 2 * n_search + 1
+    if n_win < 2 or r0 < 0 or r0 + n_win > len(rec) or m0 < 0 or m0 + seg_len > len(master):
+        return None
+    rw = (_steady(rec, r0, n_win, drift) if drift else rec[r0 : r0 + n_win].astype(np.float64)) * np.hanning(n_win)
+    mw = master[m0 : m0 + seg_len].astype(np.float64)
+    n = next_fast_len(seg_len + n_win)
+    cross = rfft(mw, n) * np.conj(rfft(rw, n))
+    hi = min(FINE_BAND_HZ[1], 0.45 * sr)
+    cc = _phat_corr(cross, n, FINE_BAND_HZ[0], hi, sr)
+    # Robust noise floor over every lag; true peaks are too sparse to move it.
+    sigma = 1.4826 * float(np.median(np.abs(cc - np.median(cc))))
+    # cc[l] = sum_k mw[k + l] * rw[k]; lags 0..2*n_search cover the search range
+    return cc[: seg_len - n_win + 1], sigma, m0 - r0
+
+
 def fine_offset(
     master: np.ndarray,
     rec: np.ndarray,
@@ -135,29 +160,15 @@ def fine_offset(
     `ratio_exclude_s` from it within the search range (inf when there is none above 0;
     1.0 when nothing fits): how clearly this window picks one lag over the alternatives.
     """
-    n_win = int(round(win_s * sr))
-    n_search = int(np.ceil(search_s * sr))
-    r0 = int(round((rec_t - win_s / 2) * sr))
-    m0 = r0 + int(np.floor(predicted_offset * sr)) - n_search
-    seg_len = n_win + 2 * n_search + 1
-    if n_win < 2 or r0 < 0 or r0 + n_win > len(rec) or m0 < 0 or m0 + seg_len > len(master):
+    curve = search_curve(master, rec, sr, rec_t, predicted_offset, win_s, search_s, drift)
+    if curve is None:
         return (predicted_offset, 0.0, 1.0) if return_ratio else (predicted_offset, 0.0)
-
-    rw = (_steady(rec, r0, n_win, drift) if drift else rec[r0 : r0 + n_win].astype(np.float64)) * np.hanning(n_win)
-    mw = master[m0 : m0 + seg_len].astype(np.float64)
-    n = next_fast_len(seg_len + n_win)
-    cross = rfft(mw, n) * np.conj(rfft(rw, n))
-    hi = min(FINE_BAND_HZ[1], 0.45 * sr)
-    cc = _phat_corr(cross, n, FINE_BAND_HZ[0], hi, sr)
-    # Robust noise floor over every lag; true peaks are too sparse to move it.
-    sigma = 1.4826 * float(np.median(np.abs(cc - np.median(cc))))
-    # cc[l] = sum_k mw[k + l] * rw[k]; lags 0..2*n_search cover the search range
-    search = cc[: seg_len - n_win + 1]
+    search, sigma, first = curve
     p = int(np.argmax(search))
     frac = (
         _parabolic(search[p - 1], search[p], search[p + 1]) if 0 < p < len(search) - 1 else 0.0
     )
-    offset_s = (m0 + p + frac - r0) / sr
+    offset_s = (first + p + frac) / sr
     ratio = 1.0
     if return_ratio:
         ex = int(round(ratio_exclude_s * sr))

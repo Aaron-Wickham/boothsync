@@ -527,7 +527,7 @@ def _fake_run(returncode=0, stdout="", stderr="", raises=None, calls=None):
 @pytest.mark.parametrize("kind,needle", [
     ("files", 'choose file with prompt "Add camera footage" with multiple selections allowed'),
     ("folder", 'choose folder with prompt "Choose a folder"'),
-    ("audio", 'choose file with prompt "Choose music" of type {"public.audio"}'),
+    ("audio", 'choose file with prompt "Choose the music" of type {"public.audio"}'),
     ("history", 'choose file with prompt "Choose your DJ history" of type {"xml", "txt", "csv", "nml", "cue"}'),
 ])
 def test_pick_runs_osascript_and_returns_paths(client, monkeypatch, kind, needle):

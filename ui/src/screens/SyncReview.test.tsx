@@ -131,8 +131,8 @@ const mainText = () => {
   c.querySelectorAll(".sync-tools, .sr-only").forEach((d) => d.remove());
   return c.textContent ?? "";
 };
-/** The header's "Sync all again…": a plain button (one action is never a menu). */
-const syncAllAgain = async () => screen.findByRole("button", { name: "Sync all again…" });
+/** The header's "Sync all again": a plain button (one action is never a menu); "…" only when it asks first. */
+const syncAllAgain = async () => screen.findByRole("button", { name: /^Sync all again…?$/ });
 const onePrimary = () => expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
 /** A master as long as a set (the fixture's is 100 s), so the master time can move around 10 minutes in. */
 const longMaster = (p: Project): Project => ({ ...p, master_audio: { ...p.master_audio!, duration_s: 3600 } });
@@ -231,6 +231,14 @@ describe("Sync review: table", () => {
     renderScreen();
     expect(await screen.findByRole("heading", { name: "No footage yet" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to Import" })).toHaveAttribute("href", "/p/p1/import");
+  });
+
+  it("says it once when nothing is imported: no second line about the music (e2e)", async () => {
+    a.getProject.mockResolvedValue(project({ master_audio: null }));
+    renderScreen();
+    expect(await screen.findByRole("heading", { name: "Nothing imported yet" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Go to Import" })).toHaveLength(1);
+    expect(screen.queryByText(/Add the music/)).toBeNull();
   });
 
   it("asks for the master when it is unset, and Continue goes through the soft gate", async () => {
@@ -639,6 +647,15 @@ describe("Sync: line up a camera with no audio", () => {
     expect(inspector()).not.toHaveTextContent("Go back first, then press Looks right.");
   });
 
+  it("Esc leaves lining up by hand, as its Back does", async () => {
+    renderScreen("/p/p1/sync?rec=r2");
+    await ready();
+    await recordingAction("Line up by hand");
+    expect(within(inspector()).getByRole("button", { name: "These line up" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(within(inspector()).queryByRole("button", { name: "These line up" })).toBeNull();
+  });
+
   it("'Play from here' plays the master only while lining up a camera that has audio", async () => {
     renderScreen("/p/p1/sync?rec=r2");
     await ready();
@@ -926,6 +943,22 @@ describe("Sync: header and next-step strip", () => {
     expect(within(dialog).getByRole("button", { name: "Check them" })).toHaveFocus();
     await userEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
+  });
+
+  it("the gate says 'Check it' when one recording is left", async () => {
+    a.getProject.mockResolvedValue(set012({ sync: { ...allChecked().sync, r2: { ...cam2Sync } } }));
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: "Next: Drops" }));
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Check it" })).toHaveFocus();
+  });
+
+  it("⇧↵ does what Looks right does on a camera that is already in time: closes the fix", async () => {
+    a.getProject.mockResolvedValue(allChecked());
+    renderScreen("/p/p1/sync?rec=r1");
+    await ready();
+    act(() => within(inspector()).getByRole("button", { name: "Looks right" }).focus());
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(screen.queryByRole("button", { name: "Looks right" })).toBeNull();
   });
 
   it("⌘↵ opens the same soft gate while recordings need you; Check them goes to the first one", async () => {

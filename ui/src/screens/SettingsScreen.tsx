@@ -8,6 +8,7 @@ import { api, music } from "../api/client";
 import type { EffectSetting, EffectSettings, Health, MusicSettingsPatch, MusicSettingsView, ProjectDefaults, ShotPlan, SoundCloudStatus } from "../api/types";
 import { normalizePath } from "../lib/path";
 import { Switch } from "../ui/Switch";
+import ConfirmDialog from "../components/ConfirmDialog";
 import { FolderPath, folderText, useFolderPick } from "../components/FolderPick";
 import { MotionArt } from "../components/motion/MotionArt";
 import { numbersOf } from "../components/motion/Presets";
@@ -303,10 +304,14 @@ export function MusicCard() {
     if (await patch({ acoustid_key: key.trim() }, "Couldn't save the key. Try again.")) setKey("");
   }
   // learning changed (forgotten): its view comes back on its own, the rest of the settings stay
-  const forget = () => run(async () => {
-    const learning = await music.forget();
-    return m ? { ...m, learning } : null;
-  }, "Couldn't forget the answers. Try again.");
+  const [askForget, setAskForget] = useState(false);
+  const forget = async () => {
+    await run(async () => {
+      const learning = await music.forget();
+      return m ? { ...m, learning } : null;
+    }, "Couldn't forget the answers. Try again.");
+    setAskForget(false);
+  };
 
   if (!m)
     return (
@@ -366,11 +371,17 @@ export function MusicCard() {
           {answersLine}
         </span>
         {n > 0 && (
-          <Button variant="ghost" disabled={busy} title="Forget what was learned and the answers so far. Each project keeps its answers." onClick={() => void forget()}>
+          <Button variant="ghost" disabled={busy} title="Forget what was learned and the answers so far. Each project keeps its answers." onClick={() => setAskForget(true)}>
             Forget
           </Button>
         )}
       </Row>
+      {askForget && (
+        // it can't be taken back, so it asks
+        <ConfirmDialog title={n === 1 ? "Forget your answer?" : `Forget your ${n} answers?`} confirmLabel="Forget" busyLabel="Forgetting…" busy={busy} onConfirm={() => void forget()} onCancel={() => setAskForget(false)}>
+          BoothSync starts learning again from your next one. Each project keeps its answers.
+        </ConfirmDialog>
+      )}
 
       <Row label="Song sections" aligned className="settings-row">
         <span className="grow">

@@ -2,7 +2,7 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cam, job, project, rec } from "../test/fixtures";
 import type { Job } from "../api/types";
-import { estimateEta, groupJobs, jobsForProject, jobTitle, overallEta, overallPct, useJobStats } from "./jobs";
+import { estimateEta, groupJobs, jobsForProject, jobShort, jobTitle, overallEta, overallPct, useJobStats } from "./jobs";
 
 describe("estimateEta", () => {
   it("shows nothing before 20 s of data", () => {
@@ -54,6 +54,14 @@ describe("overallPct and groupJobs", () => {
     const many = Array.from({ length: 8 }, (_, i) => job(`d${i}`, { status: "done" }));
     expect(groupJobs(many).done.map((j) => j.id)).toEqual(["d3", "d4", "d5", "d6", "d7"]);
     expect(groupJobs(many).doneCount).toBe(8);
+  });
+});
+
+describe("jobShort", () => {
+  it("names the clip a save is for, and keeps MP4 in capitals", () => {
+    expect(jobShort(job("1", { kind: "render", target: "k1", label: "Song 1 · Drop 2" }), null)).toBe("Song 1 · Drop 2 · save as MP4");
+    expect(jobShort(job("2", { kind: "render", target: "full_set" }), null)).toBe("Full set · save as MP4");
+    expect(jobShort(job("3", { kind: "probe", target: null }), null)).toBe("File check");
   });
 });
 

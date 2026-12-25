@@ -17,6 +17,7 @@ import numpy as np
 from boothsync.jobs.queue import ProgressFn, cancel_check
 from boothsync.project.models import Fps, Project, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
 from boothsync.sync.review import fmt_mss
+from boothsync.sync.arrival import one_arrival
 from boothsync.sync.audio import cancel_with, load_audio
 from boothsync.sync.correlate import PEAK_EXCLUDE_S, coarse_offset, fine_offset
 from boothsync.sync.drift import fit_drift
@@ -154,7 +155,8 @@ def sync_arrays(
     """Coarse + fine sync of decoded `rec` against `master` (mono, `sr`).
 
     Once the drift is known, every window is measured again with it taken out: a camera's or a recorder's
-    clock 70 ppm off smears a window enough for an echo a few ms away to pass for the direct sound.
+    clock 70 ppm off smears a window enough for an echo a few ms away to pass for the direct sound. Then all of
+    them are put on the same sound, the first to reach the mic (boothsync.sync.arrival).
 
     Silent audio on either side has nothing to match: any offset found would be made up, so
     the result is manual_required rather than a guess the user could accept."""
@@ -231,6 +233,10 @@ def sync_arrays(
             windows = [
                 (t, *fine_offset(master, rec, sr, t, a + t * d, WINDOW_S, LOCKED_SEARCH_S, drift=d)) for t, _, _ in windows
             ]
+        # each check point has picked its strongest sound, and in a room that is not always the same one
+        a, d_ppm, _, inl = fit_drift(windows, fps)
+        if sum(inl) >= LOCK_MIN_WINDOWS:
+            windows = one_arrival(master, rec, sr, windows, a, d_ppm * 1e-6, WINDOW_S, LOCKED_SEARCH_S, LOCK_MIN_SCORE)
 
     if windows:
         offset, drift_ppm, confidence, inliers = fit_drift(windows, fps)

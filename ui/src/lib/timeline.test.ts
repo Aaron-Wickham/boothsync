@@ -335,6 +335,9 @@ describe("signed timecode", () => {
   it("adds a true minus before the master starts", () => {
     expect(signedTimecode(-64.68, FPS)).toMatch(/^−00:01:04;/);
     expect(signedTimecode(0, FPS)).toBe("00:00:00;00");
+    const f = FPS.den / FPS.num;
+    expect(signedTimecode(-f, FPS)).toBe("−00:00:00;01"); // one frame before, however the seconds round
+    expect(signedTimecode(-0.9 * f, FPS)).toBe("−00:00:00;01"); // never "−00:00:00;00"
   });
 });
 

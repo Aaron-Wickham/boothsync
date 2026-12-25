@@ -18,6 +18,9 @@
             </rate>
             <width>3840</width>
             <height>2160</height>
+            <anamorphic>FALSE</anamorphic>
+            <pixelaspectratio>square</pixelaspectratio>
+            <fielddominance>none</fielddominance>
           </samplecharacteristics>
         </format>
         <track>
@@ -45,6 +48,9 @@
                   <samplecharacteristics>
                     <width>3840</width>
                     <height>2160</height>
+                    <anamorphic>FALSE</anamorphic>
+                    <pixelaspectratio>square</pixelaspectratio>
+                    <fielddominance>none</fielddominance>
                   </samplecharacteristics>
                 </video>
               </media>
@@ -90,6 +96,9 @@
                   <samplecharacteristics>
                     <width>3840</width>
                     <height>2160</height>
+                    <anamorphic>FALSE</anamorphic>
+                    <pixelaspectratio>square</pixelaspectratio>
+                    <fielddominance>none</fielddominance>
                   </samplecharacteristics>
                 </video>
               </media>

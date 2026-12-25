@@ -201,8 +201,8 @@ describe("Motion panel: whole set", () => {
     renderScreen();
     const p = await panel();
     pick(p, "Off");
-    expect(p.getByText("Drop 1 · Song 1 has its own Motion (low), which wins over this.")).toBeInTheDocument();
-    expect(p.getByText("Motion off · not changed yet")).toBeInTheDocument();
+    expect(p.getByText("Drop 1 · Song 1 has its own Motion (Low), which wins over this.")).toBeInTheDocument();
+    expect(p.getByText("Off · not changed yet")).toBeInTheDocument();
     expect(opt(p, "Off")).toBeChecked(); // the pending value shows
     expect(a.patchEffects).not.toHaveBeenCalled();
     fireEvent.click(p.getByRole("button", { name: "Keep Drop 1 · Song 1's" }));
@@ -233,7 +233,7 @@ describe("Motion panel: whole set", () => {
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
     expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: ON(75), kinds: {}, songs: [], parts: [] });
     expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_motion", t: 550, motion: null }]);
-    await waitFor(() => expect(live()).toHaveTextContent("Motion high."));
+    await waitFor(() => expect(live()).toHaveTextContent("Motion: High."));
 
     undoKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
@@ -307,7 +307,7 @@ describe("Motion panel: a section type", () => {
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { kinds: { build: OFF(50) } }));
     expect(await p.findByText("Custom for all builds · Whole set: Medium")).toBeInTheDocument();
     expect(p.getByText("Motion off")).toBeInTheDocument();
-    await waitFor(() => expect(live()).toHaveTextContent("All builds: Motion off."));
+    await waitFor(() => expect(live()).toHaveTextContent("All builds: Off."));
     fireEvent.click(p.getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenLastCalledWith("p1", { kinds: {} }));
     expect(await p.findByText("From Whole set: Medium")).toBeInTheDocument();
@@ -376,11 +376,11 @@ describe("Motion panel: precedence through the UI (Review Focus 2)", () => {
     fireEvent.click(songButton(/^Song 1,/));
     const p = await panel();
     pick(p, "Off");
-    expect(p.getByText("All drops has its own Motion (low), which wins over a song's setting.")).toBeInTheDocument();
-    fireEvent.click(p.getByRole("button", { name: "Keep All drops'" }));
+    expect(p.getByText("All drops have their own Motion (Low), which wins over a song's setting.")).toBeInTheDocument();
+    fireEvent.click(p.getByRole("button", { name: "Keep theirs" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { songs: [{ t: 505, motion: OFF(50) }] }));
     pick(p, "Medium");
-    fireEvent.click(await p.findByRole("button", { name: "Change All drops too, in every song" }));
+    fireEvent.click(await p.findByRole("button", { name: "Change all drops too, in every song" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(2));
     expect(a.patchEffects).toHaveBeenLastCalledWith("p1", { songs: [{ t: 505, motion: ON(50) }], parts: [], kinds: {} });
   });

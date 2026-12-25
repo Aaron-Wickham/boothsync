@@ -177,10 +177,13 @@ export interface ProjectSummary {
   folder: string;
   created_at: string;
   camera_count: number;
+  /** The project's own folder, or some of its footage or music, can't be read. */
   offline: boolean;
+  /** Where the first missing file was: the drive to connect. */
+  offline_folder?: string | null;
   /** null when the project folder is offline and could not be read. */
   sync_summary: SyncSummary | null;
-  /** What the Projects home shows (engine boothsync.home); null for an offline project. */
+  /** What the Projects home shows (engine boothsync.home); null when the project can't be read. */
   home?: ProjectHome | null;
 }
 
@@ -282,6 +285,8 @@ export interface Job {
   kind: JobKind;
   project_id: string;
   target: string | null;
+  /** What it works on, in words, when `target` alone doesn't say (a clip's name). */
+  label?: string | null;
   status: JobStatus;
   progress: number;
   message: string;

@@ -50,6 +50,16 @@ def _rate(parent: ET.Element, rate: Rate) -> None:
     _text(el, "ntsc", _bool(rate.ntsc))
 
 
+def _frame_size(parent: ET.Element, width: int, height: int) -> None:
+    """Width and height, and that the pixels are square and progressive. Left out, Premiere guesses the
+    shape from the frame rate: at 25 fps it takes PAL's 768:702 and stretches the picture 9% wide."""
+    _text(parent, "width", width)
+    _text(parent, "height", height)
+    _text(parent, "anamorphic", "FALSE")
+    _text(parent, "pixelaspectratio", "square")
+    _text(parent, "fielddominance", "none")
+
+
 def _file_audio_format(media_el: ET.Element, channels: int) -> None:
     """The audio half of a file's media: format and channel count."""
     audio = ET.SubElement(media_el, "audio")
@@ -175,8 +185,7 @@ def _file(parent: ET.Element, media: Media, rate: Rate, written: set[str]) -> No
     if media.width and media.height:
         video = ET.SubElement(media_el, "video")
         sc = ET.SubElement(video, "samplecharacteristics")
-        _text(sc, "width", media.width)
-        _text(sc, "height", media.height)
+        _frame_size(sc, media.width, media.height)
     if media.audio_channels > 0:
         _file_audio_format(media_el, media.audio_channels)
 
@@ -265,10 +274,30 @@ def _transitionitem(track: ET.Element, start: int, end: int, rate: Rate) -> None
         _text(value, tag, v)
 
 
+def _one_per_frame(markers: list[Marker]) -> list[Marker]:
+    """Markers on the same frame as one, named for all of them ("Song · Drop 1", "Song · Intro"): Premiere
+    keeps one marker a frame and drops the rest, so a song that starts on its drop lost the drop."""
+    out: dict[int, Marker] = {}
+    for m in markers:
+        have = out.get(m.frame)
+        if have is None:
+            out[m.frame] = m
+            continue
+        if m.name == have.name or m.name.startswith(have.name + " · "):
+            name = m.name  # a drop's name already says its song
+        elif have.name.startswith(m.name + " · "):
+            name = have.name
+        else:
+            name = f"{have.name} · {m.name}"
+        comment = "\n".join(c for c in (have.comment, m.comment) if c)
+        out[m.frame] = have.model_copy(update={"name": name, "comment": comment})
+    return list(out.values())
+
+
 def _marker(parent: ET.Element, marker: Marker) -> None:
     el = ET.SubElement(parent, "marker")
     _text(el, "name", marker.name)
-    _text(el, "comment", marker.comment)
+    _text(el, "comment", " · ".join(marker.comment.splitlines()))  # Premiere runs separate lines together
     _text(el, "in", marker.frame)
     _text(el, "out", -1)
 
@@ -353,8 +382,7 @@ def _sequence(
     video = ET.SubElement(media_el, "video")
     fmt = ET.SubElement(ET.SubElement(video, "format"), "samplecharacteristics")
     _rate(fmt, seq.rate)
-    _text(fmt, "width", seq.width)
-    _text(fmt, "height", seq.height)
+    _frame_size(fmt, seq.width, seq.height)
     first = _placed_transitions(seq.video[0], seq.transitions, media) if seq.video and seq.transitions else {}
     dips = {(s + e) // 2 for s, e, _ in first.values()} & {x.frame for x in seq.lights if x.kind == "drop_in"}
     for n, items in enumerate(seq.video):
@@ -377,7 +405,7 @@ def _sequence(
         _audio_tracks(audio, items, media, seq.rate, written, counter)
 
     _timecode(el, seq.rate)
-    for marker in seq.markers:
+    for marker in _one_per_frame(seq.markers):
         _marker(el, marker)
     return el
 

@@ -53,7 +53,6 @@ export interface MotionCtx {
 const KIND_ORDER: PartKind[] = PART_KINDS;
 const EPS = 1e-6;
 const span = (x: { start: number; end: number }): EditRange => ({ start: x.start, end: x.end });
-const words = (s: EffectSetting) => `Motion ${presetName(s).toLowerCase()}`;
 const ASK_ID = "motion";
 
 /** The level's result, as `effectiveMotion` reads it now. */
@@ -63,7 +62,7 @@ const questionAt = (c: MotionCtx, level: Level) => motionQuestion(motionBeneath(
 
 /** Send `next` at once when nothing more specific is beneath `level`; otherwise hold it and ask. */
 function askAt(c: MotionCtx, level: Level, next: EffectSetting, send: (cover: boolean) => void) {
-  c.asker.ask({ id: ASK_ID, value: next, preview: words(next), question: questionAt(c, level), send });
+  c.asker.ask({ id: ASK_ID, value: next, preview: presetName(next), question: questionAt(c, level), send });
 }
 
 /**

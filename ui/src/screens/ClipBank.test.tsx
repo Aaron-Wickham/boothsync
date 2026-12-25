@@ -470,7 +470,9 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     const first = await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
-    first.focus();
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    fireEvent.keyDown(document.body, { key: "ArrowRight", code: "ArrowRight" }); // nothing focused: the first clip
+    expect(first).toHaveFocus();
     fireEvent.keyDown(first, { key: "ArrowDown", code: "ArrowDown" }); // both on one line: no card below
     expect(first).toHaveFocus();
     fireEvent.keyDown(first, { key: "ArrowRight", code: "ArrowRight" });

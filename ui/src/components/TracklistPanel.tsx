@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, removeTracklist, restoreTracklist } from "../api/client";
 import type { Job, Project, SoundCloudStatus, Tracklist } from "../api/types";
 import { desktop } from "../lib/desktop";
-import { describeError } from "../lib/errors";
+import { describeError, jobErrorReason } from "../lib/errors";
 import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { StatusDot } from "../ui/StatusDot";
@@ -380,7 +380,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
       )}
       {!finding && failed?.status === "failed" && (
         <p className="field-error" role="alert">
-          {`Couldn't find the tracks: ${failed.error ?? "something went wrong"}. Try again.`}
+          {`Couldn't find the tracks. ${jobErrorReason(failed)}`}
         </p>
       )}
       {!editing && sources.panel}
@@ -399,6 +399,13 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // low on the page (Settings), the fields would open under the window's edge: come into view, ready to type
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    form.current?.scrollIntoView?.({ block: "nearest" });
+    form.current?.querySelector("input")?.focus({ preventScroll: true });
+  }, [open]);
   async function connect() {
     setBusy(true);
     setError(null);
@@ -444,7 +451,7 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
       </div>
     );
   return (
-    <div className="stack-tight soundcloud-key">
+    <div ref={form} className="stack-tight soundcloud-key">
       {!open ? (
         <div className="row wrap">
           {compact ? (

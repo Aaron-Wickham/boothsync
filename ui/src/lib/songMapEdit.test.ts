@@ -100,7 +100,7 @@ describe("edits: one gesture, one PATCH, one undo step", () => {
     ]);
     const yes = edits.promoteConfirmed(data, d(600));
     expect([yes.ops, yes.label, yes.done, yes.optimistic]).toEqual([
-      [{ op: "promote_drop", t: 600 }, { op: "confirm_drop", t: 600 }], "Make it a drop", "Made a drop at bar 296.", { kind: "promote", t: 600 },
+      [{ op: "promote_drop", t: 600 }, { op: "confirm_drop", t: 600 }], "Make it a drop", "Made a drop at bar 296.", { kind: "promote", t: 600, confirmed: true },
     ]);
     // an off-bar drop: Yes snaps it to the nearest bar line and confirms it there (one PATCH, one undo step)
     const withOff = (t: number) => {
@@ -109,7 +109,7 @@ describe("edits: one gesture, one PATCH, one undo step", () => {
     };
     const sc = edits.snapConfirm(...withOff(810.6))!;
     expect([sc.ops, sc.label, sc.optimistic]).toEqual([
-      [{ op: "move_drop", t: 810.6, to: 810 }, { op: "confirm_drop", t: 810 }], "Confirm Drop 2", { kind: "move", from: 810.6, to: 810 },
+      [{ op: "move_drop", t: 810.6, to: 810 }, { op: "confirm_drop", t: 810 }], "Confirm Drop 2", { kind: "move", from: 810.6, to: 810, confirmed: true },
     ]);
     // the nearest bar line is taken by another drop: not possible
     expect(edits.snapConfirm(...withOff(410.6))).toBeNull(); // Drop 1 sits on 410
@@ -147,6 +147,11 @@ describe("optimistic drawing", () => {
     expect(data.drops[2].t).toBe(810); // input untouched
   });
 
+  it("a possible drop said yes to is checked at once: the count never drops while it saves", () => {
+    const out = applyOptimistic(data, [{ kind: "promote", t: 600, confirmed: true }]);
+    expect(out.drops.find((x) => x.t === 600)).toMatchObject({ visible: true, confirmed: true });
+  });
+
   it("marks a dismissed possible drop at once", () => {
     const out = applyOptimistic(data, [{ kind: "dismiss", t: 600 }]);
     expect(out.drops.map((x) => [x.t, x.visible, x.dismissed])).toEqual([[410, true, false], [600, false, true], [810, true, false], [1710, true, false]]);
@@ -158,11 +163,22 @@ describe("optimistic drawing", () => {
   });
 });
 
+describe("wording", () => {
+  it("a section becomes a Drop, an Outro; six likely drops are added", () => {
+    const p = data.parts[0];
+    expect(edits.setPartKind(p, "drop").done).toMatch(/ is now a Drop\.$/);
+    expect(edits.setPartKind(p, "outro").done).toMatch(/ is now an Outro\.$/);
+    expect(edits.setPartKind(p, "intro").label).toMatch(/^Make .+ an Intro$/);
+    expect(edits.promoteMany(data, data.drops).label).toBe(`Add ${data.drops.length} drops`);
+  });
+});
+
 describe("rejections, snapshots, undo", () => {
   it("maps known engine details to the copy table", () => {
     const mv = edits.moveDrop(data, d(410), snapDownbeat(data.grid, 600)!);
     expect(rejectionText("there is already a drop at 10:00.0", mv, data.grid)).toBe("Not saved: there's already a drop at bar 296.");
     expect(rejectionText("no downbeat near 33:15.0", edits.addDrop(data, 1995) ?? mv, data.grid)).toMatch(/^Not saved: there's no bar line near \d+:\d\d\.\d\.$/);
+    expect(rejectionText("the music must last at least 10 s (start 2:04.8, end 2:04.9)", mv, data.grid)).toBe("Not saved: the music must last at least 10 seconds.");
     expect(rejectionText("name longer than 80 characters", mv, data.grid)).toBe("Couldn't make that change: name longer than 80 characters");
   });
 

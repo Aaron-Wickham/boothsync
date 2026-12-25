@@ -196,6 +196,7 @@ class Services:
         # Its own lock: cancelling a queued proxy under _proxy_submit runs that job's
         # done-callbacks inline, and that chain can reach submit_place on the same thread.
         self._place_submit = threading.Lock()
+        self._sync_submit = threading.Lock()
         self._video_submit = threading.Lock()  # scan + submit of video jobs (one live per recording)
         self._people_submit = threading.Lock()  # scan + submit of people jobs (one live per recording)
         # Scan + submit of analyze jobs, and the stems delete that must not race one.
@@ -324,7 +325,12 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "proxy" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("proxy", project_id, rec_id, run, retryable=True)
+            try:
+                room = self._is_room(self.store.load(project_id), rec_id)
+            except (KeyError, OSError, ValueError):
+                room = False
+            # room sound is a few seconds of work: it never waits behind the cameras' long previews
+            job = self.jobs.submit("proxy", project_id, rec_id, run, lane="sync" if room else "default", retryable=True)
         self.jobs.on_done(job.id, self._video_after_proxy(project_id, rec_id))
         return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id, "same_picture": same_picture})
 
@@ -765,8 +771,17 @@ class Services:
             if other_sound:
                 self.submit_proxy(project_id, rec_id)
 
-        job = self.jobs.submit("sync", project_id, rec_id, run, lane="sync", retryable=True)
-        return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id, "listen_only": listen_only})
+        # One waiting sync per recording: turning a take's tracks on and off queues one, not six. A running one is
+        # left to finish: `store_result` keeps nothing that is out of date by then.
+        with self._sync_submit:
+            for old in self.jobs.list(project_id):
+                if old.kind == "sync" and old.target == rec_id and old.status == "queued":
+                    with self._specs_guard:
+                        places = not self._specs.get(old.id, {}).get("listen_only", False)
+                    if not (listen_only and places):  # one that only listens never replaces one that finds the place
+                        self.jobs.cancel(old.id)
+            job = self.jobs.submit("sync", project_id, rec_id, run, lane="sync", retryable=True)
+            return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id, "listen_only": listen_only})
 
     def _release_master_when_idle(self, jobs: list[Job]) -> None:
         """Drop the decoded master (hundreds of MB on a long set) once no sync or place job is
@@ -968,9 +983,21 @@ class Services:
 
     def remake_stale_previews(self, project_id: str, cam_id: str) -> list[Job]:
         """Queue a new preview for each of the camera's recordings whose preview shows other colour than it
-        has now (one with no preview yet is already waiting for its first)."""
-        return [self.submit_proxy(project_id, r.id, same_picture=True) for r in find_camera(self.load(project_id), cam_id).recordings
-                if r.proxy_path and not preview_is_normal(r)]
+        has now (one with no preview yet is already waiting for its first). A preview that already shows
+        it stays: one still being made with another colour (changed, then changed back) is stopped, or it
+        would take its place."""
+        jobs = []
+        for r in find_camera(self.load(project_id), cam_id).recordings:
+            if not r.proxy_path:
+                continue
+            if not preview_is_normal(r):
+                jobs.append(self.submit_proxy(project_id, r.id, same_picture=True))
+                continue
+            with self._proxy_submit:
+                for job in self.jobs.list(project_id):
+                    if job.kind == "proxy" and job.target == r.id and job.status in ("queued", "running"):
+                        self.jobs.cancel(job.id)
+        return jobs
 
     def remove_recording(self, project_id: str, rec_id: str) -> None:
         """Remove a recording from the project. Its files and proxy stay on disk; jobs still
@@ -1109,7 +1136,7 @@ class Services:
         infos: dict[Path, MediaInfo] = {}
         failures: list[str] = []
         for i, f in enumerate(files):
-            progress(0.9 * i / len(files), f"Probing {f.name}")
+            progress(0.9 * i / len(files), f"Reading {f.name}")
             try:
                 infos[f] = probe_file(f)
             except Exception as exc:  # noqa: BLE001 - one unreadable file must not sink the batch
@@ -1202,9 +1229,9 @@ class Services:
                 self._analysis_cache[project_id] = (key, stored)
         return stored, stored is None
 
-    def home_overview(self, project_id: str) -> dict | None:
+    def home_overview(self, project_id: str, offline: str | None = None) -> dict | None:
         """boothsync.home.overview for the Projects home, cached by the files it reads (project, analysis,
-        edit, exports). None when the project can't be read (offline)."""
+        edit, exports) and by what is `offline` now. None when the project can't be read (offline)."""
         pdir = self.store.project_dir(project_id)
 
         def mt(p: Path) -> float | None:
@@ -1217,7 +1244,7 @@ class Services:
             exports = max((e.stat().st_mtime_ns for e in (pdir / "exports").iterdir()), default=None)
         except OSError:
             exports = None
-        key = (mt(pdir / "project.json"), mt(pdir / "analysis" / "analysis.json"), mt(pdir / "edit" / "edit.json"), exports)
+        key = (mt(pdir / "project.json"), mt(pdir / "analysis" / "analysis.json"), mt(pdir / "edit" / "edit.json"), exports, offline)
         hit = self._home_cache.get(project_id)
         if hit is not None and hit[0] == key:
             return hit[1]

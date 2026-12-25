@@ -145,7 +145,7 @@ def test_a_clip_renders_to_an_mp4_beside_the_xmls(client, live, clock, monkeypat
     assert client.post(url(pid, "/render"), json={"clip_id": "nope"}).status_code == 404
     assert client.post(url(pid, "/render"), json={"what": 1}).status_code == 400
     job = client.post(url(pid, "/render"), json={"clip_id": cid}).json()
-    assert job["kind"] == "render"
+    assert job["kind"] == "render" and job["label"]  # the clip's name, for the Jobs list
     done = _wait(client, pid, job["id"], 120)
     assert done["status"] == "done", done
     res = client.get(url(pid, f"/render/{job['id']}")).json()
