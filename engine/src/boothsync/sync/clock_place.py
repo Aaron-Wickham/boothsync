@@ -17,9 +17,9 @@ from typing import Callable, Literal
 import numpy as np
 
 from boothsync.jobs.queue import ProgressFn
-from boothsync.project.models import Camera, Project, Recording, SyncReason, SyncResult, SyncWindow
+from boothsync.project.models import SYNC_VERSION, Camera, Project, Recording, SyncReason, SyncResult, SyncWindow
 from boothsync.project.sync_state import current_sync
-from boothsync.sync.arrival import one_arrival
+from boothsync.sync.arrival import clip_arrival, one_arrival
 from boothsync.sync.correlate import fine_offset
 from boothsync.sync.drift import fit_drift
 from boothsync.sync.review import _name, fmt_mss, review_camera
@@ -327,11 +327,14 @@ def _place_one(
         return res.model_copy(update={"reasons": reasons, "status": status})
 
     if fit is not None:
-        # the same sound as the camera's other recordings are on (three check points or more, 8 s each)
-        same = one_arrival(master, audio, SYNC_SR, windows, fit[0], fit[1] * 1e-6, WIN_S, SAME_SOUND_S,
-                           MIN_WINDOW_SCORE) if dur >= MID_CLIP_S else windows
-        if same is not windows and (again := _fit(same, fps, model.drift_ppm)) is not None:
-            windows, fit = same, again
+        # on the first sound to reach the mic, as the camera's other recordings are
+        if len(windows) >= 3:
+            same = one_arrival(master, audio, SYNC_SR, windows, fit[0], fit[1] * 1e-6, WIN_S, SAME_SOUND_S, MIN_WINDOW_SCORE)
+            if same is not windows and (again := _fit(same, fps, model.drift_ppm)) is not None:
+                windows, fit = same, again
+        elif (direct := clip_arrival(master, audio, SYNC_SR, fit[0], fit[1] * 1e-6, find_drift=False)) is not None:
+            windows = [(t, direct[0] + t * direct[1] if ok else o, sc) for (t, o, sc), ok in zip(windows, fit[2])]
+            fit = (direct[0], fit[1], fit[2])
         a, d_ppm, flags = fit
         inl_scores = [w[2] for w, ok in zip(windows, flags) if ok]
         confidence = sum(flags) / len(windows) * float(np.median(inl_scores))
@@ -340,6 +343,7 @@ def _place_one(
             reasons=[_placed_by_clock_reason(a - start)],
             windows=[SyncWindow(rec_t=t, offset_s=o, score=sc, inlier=ok)
                      for (t, o, sc), ok in zip(windows, flags)],
+            sync_version=SYNC_VERSION,
             **keep,
         )
 

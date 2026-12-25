@@ -253,6 +253,19 @@ describe("one clip open", () => {
     await waitFor(() => expect(spanOps()[1]).toEqual([{ op: "set_span", start: 405.5, end: 450 }]));
   });
 
+  it("the full set's keys do nothing while a clip is open: S, D, B, R, ⌫, C, ⇧N and ⌥[ ⌥]", async () => {
+    renderAt();
+    await cutsRow();
+    await handle("End");
+    const at = document.querySelector('[data-testid="where"]')?.textContent;
+    for (const [code, init] of [["KeyS", { key: "s" }], ["KeyD", { key: "d" }], ["KeyB", { key: "b" }], ["KeyR", { key: "r" }], ["Backspace", { key: "Backspace" }], ["KeyC", { key: "c" }], ["KeyN", { key: "N", shiftKey: true }], ["BracketRight", { key: "‘", altKey: true }], ["BracketLeft", { key: "“", altKey: true }]] as [string, KeyboardEventInit][]) key(code, init);
+    await act(async () => {});
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+    expect(a.patchClips).not.toHaveBeenCalled();
+    expect(spanOps()).toEqual([]);
+    expect(document.querySelector('[data-testid="where"]')?.textContent).toBe(at);
+  });
+
   it("undo after a length change puts the span and the cuts back", async () => {
     renderAt();
     const p = await panel();
@@ -351,10 +364,10 @@ describe("one clip open", () => {
     renderAt();
     const p = await panel();
     // said once, beside Re-cut this clip; Save clip waits for it and points at those words
-    expect(await p.findAllByText("Re-cut it first: something in it changed.")).toHaveLength(1);
+    expect(await p.findAllByText("Re-cut it first: the song map or sync changed.")).toHaveLength(1);
     const go = p.getByRole("button", { name: "Save clip" });
     expect(go).toBeDisabled();
-    expect(go).toHaveAccessibleDescription("Re-cut it first: something in it changed.");
+    expect(go).toHaveAccessibleDescription("Re-cut it first: the song map or sync changed.");
     fireEvent.click(p.getByRole("button", { name: "Re-cut this clip" }));
     await waitFor(() => expect(c.generateEdit).toHaveBeenCalledWith({}));
   });

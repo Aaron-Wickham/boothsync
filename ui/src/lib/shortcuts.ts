@@ -35,6 +35,7 @@ export const HOME_SHORTCUTS: Shortcut[] = [
 export const IMPORT_SHORTCUTS: Shortcut[] = [
   { keys: "⇧A", action: "Add a camera" },
   { keys: "⇧M", action: "Choose music" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo a track switch", hint: "Undo or redo turning a room sound's track on or off" },
   { keys: "⌘↵", action: "Next: Sync" },
 ];
 
@@ -85,8 +86,8 @@ export const DROPS_SHORTCUTS: Shortcut[] = [
   { keys: "Y", action: "Yes: it's right, or make it a drop", hint: "Yes, it's right (or make a possible drop a drop)" },
   { keys: "N", action: "Not a drop" },
   { keys: "D", action: "Add a drop at the playhead", hint: "Add a drop at the playhead" },
-  { keys: "[ ]", action: "Previous or next drop" },
-  { keys: "⌥[ ⌥]", action: "Previous or next possible drop", hint: "Previous or next possible drop, once every drop is checked (before that, the next drop's card)" },
+  { keys: "[ ]", action: "Previous or next drop", hint: "The drop before or after the playhead" },
+  { keys: "⌥[ ⌥]", action: "Previous or next possible drop", hint: "From the playhead: the possible drops once every drop is checked, before that the drops' cards" },
   { keys: "⇧N", action: "Next thing to check in the song map" },
   { keys: "A", action: "Play from 2 bars before the selection", hint: "Play from 2 bars before the selected drop, boundary or stretch; also the selected cut" },
   { keys: "⌫ Delete", action: "Remove a drop; merge songs at a boundary", hint: "Remove the selected drop; merge songs at the selected boundary" },
@@ -184,7 +185,7 @@ export function shortcutGroups(pathname: string): ShortcutGroup[] {
     const own = clip ? CLIP_SHORTCUTS : STEP_SHORTCUTS[step];
     return [
       ...(own.length ? [{ title: clip ? "This clip" : STEP_NAMES[step], items: own }] : []),
-      { title: "Timeline", items: TIMELINE_EVERYWHERE },
+      { title: "Timeline", items: clip ? TIMELINE_EVERYWHERE.filter((s) => !s.action.startsWith("In Songs or Sections")) : TIMELINE_EVERYWHERE },
       ...TIMELINE_STEPS.filter((s) => s !== step && STEP_SHORTCUTS[s].length > 0).map((s) => ({ title: STEP_NAMES[s], items: STEP_SHORTCUTS[s], more: true })),
       { ...tail, more: true },
     ];

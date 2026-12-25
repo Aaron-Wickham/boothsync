@@ -4,7 +4,7 @@ import type { DotKind } from "../ui/StatusDot";
 export type DisplayStatus = SyncStatus | "offline" | "running" | "failed";
 
 const LABELS: Record<DisplayStatus, string> = {
-  ok: "Synced",
+  ok: "In time",
   needs_review: "Needs a look",
   manual_required: "Line up by hand",
   manual: "Set by hand",

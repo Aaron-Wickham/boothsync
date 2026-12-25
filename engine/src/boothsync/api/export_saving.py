@@ -257,7 +257,7 @@ def written(project: Project | None, project_id: str) -> list[Path]:
     with _LOCK:
         out = list(reversed(_WRITTEN.get(project_id, [])))
     if project is not None:
-        lasts = [project.export_settings.last_video, project.export_settings.last_export, *(c.last_export for c in project.clips)]
+        lasts = [project.export_settings.last_video, project.export_settings.last_export, project.export_settings.last_editor, *(c.last_export for c in project.clips)]
         out += [Path(x.path).resolve() for x in lasts if x is not None]
     return out
 

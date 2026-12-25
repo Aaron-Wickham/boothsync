@@ -72,9 +72,10 @@ export function AmountRow({ label, name = label, title, lead, field, unit, value
   const send = (v: number) => (v !== value || mixed) && onCommit(v);
   const done = () => {
     if (typed === null) return;
-    const v = Number(typed.replace(/[^\d.,-]/g, "").replace(",", "."));
+    const digits = typed.replace(/[^\d.,-]/g, "").replace(",", ".");
+    const v = /\d/.test(digits) ? Number(digits) : NaN; // words, no number: the old value stays
     setTyped(null);
-    if (typed.trim() && Number.isFinite(v)) send(snapTo(v, field));
+    if (Number.isFinite(v)) send(snapTo(v, field));
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") done();

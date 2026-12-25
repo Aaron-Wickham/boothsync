@@ -119,7 +119,7 @@ function plan(
   let xs: number[] = [];
   for (const zone of ZONES) {
     const [lo, hi] = bounds(zone);
-    for (const [k, x] of waiting) lo[k] = hi[k] = x;
+    for (const [k, x] of waiting) [lo[k], hi[k]] = [keep(x - zone * halves[k], k), keep(x + zone * halves[k], k)];
     xs = centred(taut(lo, hi), lo, hi, heads, dt);
     if (speed(xs, dt) <= MAX_SPEED) break;
   }
@@ -127,19 +127,23 @@ function plan(
   return [times, xs.map((x, k) => Math.min(Math.max(x, safeLo[k]), safeHi[k]))];
 }
 
-/** [step, x] where the window waits at the side the DJ left by, until it has to set off for where they are seen again. */
+/**
+ * [step, x] of where the DJ is taken to be while nobody sees them, until the window has to set off for where they are
+ * seen again: where they were (they ducked, or something hides them), or past the side they left the picture by.
+ */
 function waits(heads: (number | null)[], halves: number[], dt: number): [number, number][] {
   const out: [number, number][] = [];
   let last = -1;
   heads.forEach((h, k) => {
     if (h === null) return;
     const was = last >= 0 ? heads[last] : null;
-    if (was !== null && k - last > 1 && (was < halves[last] || was > 1.0 - halves[last])) {
+    if (was !== null && k - last > 1) {
+      const place = was < halves[last] ? 0.0 : was > 1.0 - halves[last] ? 1.0 : was;
       const there = Math.min(Math.max(h, halves[k]), 1.0 - halves[k]);
       for (let j = last + 1; j < k; j++) {
-        const x = was < 0.5 ? halves[j] : 1.0 - halves[j];
+        const x = Math.min(Math.max(place, halves[j]), 1.0 - halves[j]);
         if ((k - j) * dt < Math.abs(there - x) / (MAX_SPEED / 2) + EASE_S) break;
-        out.push([j, x]);
+        out.push([j, place]);
       }
     }
     last = k;

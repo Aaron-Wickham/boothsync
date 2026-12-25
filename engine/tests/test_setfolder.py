@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 from boothsync import setfolder
-from boothsync.setfolder import FolderError, sort_folder
+from boothsync.media.camera_notes import CameraNotes
+from boothsync.project.models import MediaInfo
+from boothsync.setfolder import FolderError, sort_folder, split_cameras
 
 from conftest import make_video, make_wav
 from test_api import client, new_camera, new_project  # noqa: F401
@@ -76,7 +79,19 @@ def test_a_recorders_files_are_the_room_never_songs_nor_the_master(tmp_path):
     plan = sort_folder(root)
     assert Path(plan["master"]["path"]).name == "Ableton 1.wav"
     assert [Path(p).name for p in plan["tracks"]] == ["Track 5.wav"]
-    assert len(plan["rooms"]) == 4
+    # the recorder's three files are one take, so one row; another file is its own
+    assert [(r["label"], [Path(f).name for f in r["files"]], r["duration_s"]) for r in plan["rooms"]] == [
+        ("122326_163110", ["122326_163110_Mic.WAV", "122326_163110_Tr1_2.WAV", "122326_163110_TrLR.WAV"], 7.0),
+        ("ZOOM0001.WAV", ["ZOOM0001.WAV"], 3.0)]
+
+
+def test_two_takes_of_one_recorder_are_two_rows(tmp_path):
+    root = tmp_path / "Set"
+    wav(root, "Master.wav", 8.0)
+    for name, seconds in (("122326_163110", 7.0), ("122326_171848", 5.0)):
+        for end in ("Mic", "TrLR"):
+            wav(root, f"{name}_{end}.WAV", seconds)
+    assert [(r["label"], len(r["files"])) for r in sort_folder(root)["rooms"]] == [("122326_163110", 2), ("122326_171848", 2)]
 
 
 def test_folders_with_nothing_to_import_are_named_with_why(tmp_path):
@@ -110,8 +125,93 @@ def test_flat_folder_splits_cameras_by_picture_and_takes_the_longest_audio(tmp_p
     assert sorted(c["label"] for c in plan["cameras"]) == ["Cam 1", "Cam 2"]
     assert sorted(c["clips"] for c in plan["cameras"]) == [1, 2]
     assert all(c["include"] for c in plan["cameras"])
-    assert sorted(Path(r).name for r in plan["rooms"]) == ["audio-a.wav", "huge.wav"]  # neither the music nor tracks: room sound
+    assert sorted(r["label"] for r in plan["rooms"]) == ["audio-a.wav", "huge.wav"]  # neither the music nor tracks: room sound
     assert plan["left_out"]["long_audio"] == 0
+
+
+# -- two cameras alike in one folder
+
+T0 = datetime(2026, 12, 23, 21, 30, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def filmed(monkeypatch):
+    """Fake footage: `filmed({name: (starts after T0, seconds, serial)})` is (the files, their infos)."""
+    def make(clips: dict, folder=Path("/card")):
+        infos = {folder / n: MediaInfo(path=str(folder / n), duration_s=s, width=3840, height=2160, fps=None, video_codec="hevc",
+                                       bit_depth=10, aspect_label="16:9", color_profile="standard", color_confidence=1.0, has_audio=True,
+                                       audio_sample_rate=48000, creation_time=None if at is None else T0 + timedelta(seconds=at),
+                                       camera_model=None, is_gopro=n.startswith("GX"), variable_fps=False)
+                 for n, (at, s, _) in clips.items()}
+        serials = {str(folder / n): serial for n, (_, _, serial) in clips.items()}
+        monkeypatch.setattr(setfolder, "camera_notes", lambda f: CameraNotes(serial=serials.get(str(f))))
+        monkeypatch.setattr(setfolder, "probe_file", lambda f: infos[f])
+        return list(infos), infos
+    return make
+
+
+def names(cams):
+    return [[f.name for f in c] for c in cams]
+
+
+def test_the_serial_number_tells_two_gopros_apart_and_keeps_chapters_together(filmed):
+    # as on the real cards: every chapter carries the time the first one started
+    files, infos = filmed({"GX010033.MP4": (0, 768, "B"), "GX010035.MP4": (13, 768, "A"), "GX020033.MP4": (0, 451, "B"),
+                           "GX020035.MP4": (13, 422, "A"), "GX010036.MP4": (3000, 60, "A")})
+    # in the order of their serials, whatever the files are called
+    assert names(split_cameras(files, infos)) == [["GX010035.MP4", "GX020035.MP4", "GX010036.MP4"], ["GX010033.MP4", "GX020033.MP4"]]
+
+
+def test_without_a_serial_files_filmed_at_once_are_two_cameras(filmed):
+    files, infos = filmed({"GX010033.MP4": (0, 768, None), "GX010035.MP4": (13, 768, None), "GX020033.MP4": (0, 451, None),
+                           "GX020035.MP4": (13, 422, None)})
+    assert names(split_cameras(files, infos)) == [["GX010033.MP4", "GX020033.MP4"], ["GX010035.MP4", "GX020035.MP4"]]
+
+
+def test_a_file_goes_with_the_camera_whose_numbers_it_follows(filmed):
+    # one camera stopped before the other began: the numbers say whose each is
+    files, infos = filmed({"C0001.MP4": (0, 100, None), "C0002.MP4": (250, 300, None), "C0101.MP4": (150, 200, None), "C0102.MP4": (400, 200, None)})
+    assert names(split_cameras(files, infos)) == [["C0001.MP4", "C0002.MP4"], ["C0101.MP4", "C0102.MP4"]]
+
+
+@pytest.mark.parametrize("clips", [
+    {"DJI_0001.MP4": (0, 1662, None), "DJI_0002.MP4": (1663, 1082, None)},  # one after another
+    {"DJI_0001.MP4": (0, 1662, None), "DJI_0002.MP4": (1661, 1082, None)},  # ... with the clock's rounding
+    {"VID_1.mp4": (600, 600, None), "VID_2.mp4": (900, 300, None)},  # a phone that writes when a file ended
+    {"a.mp4": (0, 100, None), "a copy.mp4": (0, 100, None)},  # the same moment: a copy
+    {"a.mp4": (None, 100, None), "b.mp4": (None, 100, None)},  # no clock
+])
+def test_files_that_can_be_one_camera_stay_one(filmed, clips):
+    files, infos = filmed(clips)
+    assert split_cameras(files, infos) == [files]
+
+
+def test_a_cameras_own_folder_stays_one_unless_it_cant_be(filmed):
+    files, infos = filmed({"GX010001.MP4": (0, 100, "A"), "GX010002.MP4": (200, 100, "B")})  # a spare took over
+    assert split_cameras(files, infos, own_folder=True) == [files]
+    files, infos = filmed({"GX010001.MP4": (0, 100, "A"), "GX010002.MP4": (20, 100, "B")})
+    assert len(split_cameras(files, infos, own_folder=True)) == 2
+
+
+def test_two_alike_are_named_after_the_camera_and_finished_videos_are_left_alone(tmp_path, filmed):
+    def plan(folder):
+        root = tmp_path / folder
+        (root / "Video").mkdir(parents=True)
+        here = root / "Video" if folder == "set" else root
+        clips = {"GX010033.MP4": (0, 100, "A"), "GX010035.MP4": (13, 100, "B")}
+        for n in clips:
+            (here / n).write_bytes(b"")
+        filmed(clips, here)
+        return [(c["label"], c["clips"], c["include"]) for c in sort_folder(root)["cameras"]]
+
+    assert plan("loose") == plan("set") == [("GoPro 1", 1, True), ("GoPro 2", 1, True)]
+    root = tmp_path / "done"
+    (root / "Exports 1").mkdir(parents=True)
+    clips = {"Reel 1.mp4": (0, 60, None), "Reel 2.mp4": (20, 60, None)}  # saved 20 s apart
+    for n in clips:
+        (root / "Exports 1" / n).write_bytes(b"")
+    filmed(clips, root / "Exports 1")
+    assert [(c["label"], c["clips"]) for c in sort_folder(root)["cameras"]] == [("Exports 1", 2)]
 
 
 def test_a_file_beside_camera_folders_starts_unticked(tmp_path):

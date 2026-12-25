@@ -8,7 +8,7 @@ const res = (status: SyncResult["status"], confidence = 0.9): SyncResult => ({
 
 describe("status labels and classes", () => {
   it("uses the DESIGN.md labels", () => {
-    expect(statusLabel("ok")).toBe("Synced");
+    expect(statusLabel("ok")).toBe("In time");
     expect(statusLabel("needs_review")).toBe("Needs a look");
     expect(statusLabel("manual_required")).toBe("Line up by hand");
     expect(statusLabel("manual")).toBe("Set by hand");

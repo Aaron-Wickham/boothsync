@@ -11,7 +11,6 @@ import {
   foundList,
   maybeList,
   maybePosition,
-  nextIndex,
   nextUnconfirmed,
   openSuggestions,
   suggestionList,
@@ -86,13 +85,6 @@ describe("dropsWalk", () => {
       drop(700),
     ]);
     expect(maybeList(a).map((d) => d.t)).toEqual([400, 300, 500, 200, 100]);
-  });
-
-  it("nextIndex wraps both ways; -1 on an empty list", () => {
-    expect(nextIndex([1, 2, 3], 2, 1)).toBe(0);
-    expect(nextIndex([1, 2, 3], 0, -1)).toBe(2);
-    expect(nextIndex([1, 2, 3], 1, 1)).toBe(2);
-    expect(nextIndex([], 0, 1)).toBe(-1);
   });
 
   it("nextUnconfirmed: the next unconfirmed drop after i, wrapping, never i itself", () => {

@@ -74,7 +74,7 @@ router = APIRouter(prefix="/api/projects/{project_id}/export")
 
 WINDOW_S = 5.0  # the stretch of intro / outro the room sound is matched over
 CEILING_DB = -1.0  # master plus crowd should peak no higher (true peak): room for the encode after Premiere
-SETTINGS_KEYS = [k for k in ExportSettings.model_fields if k not in ("last_export", "last_video")]
+SETTINGS_KEYS = [k for k in ExportSettings.model_fields if k not in ("last_export", "last_video", "last_editor")]
 
 
 def get_edit_service(request: Request) -> EditService:
@@ -619,7 +619,7 @@ def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], cap
 
 
 def _settings_json(s: ExportSettings) -> dict:
-    return s.model_dump(mode="json", exclude={"last_export", "last_video"})
+    return s.model_dump(mode="json", exclude={"last_export", "last_video", "last_editor"})
 
 
 # settings added after exports were first fingerprinted: in the fingerprint only when not at their default,
@@ -707,7 +707,8 @@ def _view(es: EditService, pid: str) -> dict:
         "last_export": settings.last_export.model_dump(mode="json") if settings.last_export else None,
         "mp4": None, "saves": saving.saves_view(project, c.project_dir), "rate": rate_view(project), "description": None,
         "last_video": settings.last_video.model_dump(mode="json") if settings.last_video else None,
-        "artist": artist_of(project), "done": False, "video_done": False, "not_carried": not_carried(edit.shots) if reason is None else [],
+        "last_editor": settings.last_editor.model_dump(mode="json") if settings.last_editor else None,
+        "artist": artist_of(project), "done": False, "video_done": False, "editor_done": False, "not_carried": not_carried(edit.shots) if reason is None else [],
     }
     if c.a is None:
         return view
@@ -744,6 +745,8 @@ def _view(es: EditService, pid: str) -> dict:
             pass
         if settings.last_export is not None:
             view["done"] = settings.last_export.fingerprint == export_fingerprint(project, edit.shots, c.a)
+        if settings.last_editor is not None:
+            view["editor_done"] = settings.last_editor.fingerprint == export_fingerprint(project, edit.shots, c.a)
         if settings.last_video is not None:
             view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(project, edit.shots, c.a))
     return view
@@ -1097,7 +1100,7 @@ def marker_counts(seq: ExportSequence) -> dict:
 
 # ------------------------------------------------------------------ clips
 
-STALE = "Re-cut it first: something in it changed"
+STALE = "Re-cut it first: the song map or sync changed"
 
 
 def people_of(project: Project, project_dir: Path) -> Callable[[str], PeopleAnalysis | None]:

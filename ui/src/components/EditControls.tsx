@@ -444,7 +444,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         </Why>
       )}
       {!block && !unreadable && (
-        <p className="t-caption" title={`Cuts on the beat, faster into drops, from ${plural(cams.length, "synced camera")}.`}>
+        <p className="t-caption" title={`Cuts on the beat, faster into drops, from ${plural(cams.length, "camera")} in time with the music.`}>
           {`From ${plural(cams.length, "camera")}, on the beat`}
         </p>
       )}
@@ -512,8 +512,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
       {onCuts && edit && (
         <>
           {stale && (
-            <p className="t-label" title="Music, sync or footage check changed since these cuts were made.">
-              The music or sync changed<span className="sr-only">: music, sync or footage check changed since these cuts were made.</span>
+            <p className="t-label" title="Songs, drops, sections, sync or the footage check changed since these cuts were made.">
+              The song map or sync changed<span className="sr-only">: songs, drops, sections, sync or the footage check changed since these cuts were made.</span>
             </p>
           )}
           {checking && (

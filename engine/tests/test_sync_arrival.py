@@ -92,3 +92,35 @@ def test_the_crowd_sound_of_a_camera_in_chapters_is_on_the_music_to_the_end(tmp_
             heard = bed.mono(t - 6.0, 12 * SR)
             off, score = fine_offset(music, heard, SR, 6.0, t - 6.0, search_s=0.005)
             assert score > 0.3 and off == pytest.approx(t - 6.0, abs=0.001), t
+
+
+# -- clips too short for check points to compare ---------------------------
+
+
+def echoing(cam: np.ndarray) -> np.ndarray:
+    """The direct sound, and a wall 9 ms behind it that is louder all through."""
+    late = round(0.009 * SR)
+    out = 0.9 * cam
+    out[late:] += cam[:-late]
+    return out.astype(np.float32)
+
+
+@pytest.mark.parametrize("at", [37.3, 251.8, 480.1])
+@pytest.mark.parametrize("seconds", [4.0, 8.0, 12.0, 20.0, 45.0])
+def test_a_short_clip_lands_on_the_direct_sound_not_the_louder_echo(music, seconds, at):
+    got = sync_arrays(music, echoing(make_camera(music, start_s=at, seconds=seconds, drift_ppm=30.0)), SR, 30.0, quiet)
+    assert slip(got, at, 30.0, seconds) < 0.0015
+    assert got.status == "needs_review"  # one or two check points: still the user's to look at
+    assert {r.code for r in got.reasons} <= {"few_check_points", "low_agreement"}
+
+
+def test_a_clip_of_a_bar_that_repeats_says_so(music):
+    looped = music.copy()
+    looped[400 * SR : 420 * SR] = looped[100 * SR : 120 * SR]
+    got = sync_arrays(looped, make_camera(looped, start_s=405.0, seconds=6.0), SR, 30.0, quiet)
+    assert got.status == "needs_review" and "ambiguous_match" in {r.code for r in got.reasons}
+
+
+def test_a_clip_with_other_sound_is_never_ok(music):
+    got = sync_arrays(music, noise_bursts(8, SR, seed=77), SR, 30.0, quiet)
+    assert got.status in ("needs_review", "manual_required")

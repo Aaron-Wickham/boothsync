@@ -9,17 +9,18 @@ from __future__ import annotations
 import math
 import threading
 from collections import defaultdict
+from collections.abc import Callable
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
 from boothsync.jobs.queue import ProgressFn, cancel_check
-from boothsync.project.models import Fps, Project, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
+from boothsync.project.models import SYNC_VERSION, Fps, Project, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
 from boothsync.sync.review import fmt_mss
-from boothsync.sync.arrival import one_arrival
+from boothsync.sync.arrival import clip_arrival, one_arrival
 from boothsync.sync.audio import cancel_with, load_audio
-from boothsync.sync.correlate import PEAK_EXCLUDE_S, coarse_offset, fine_offset
+from boothsync.sync.correlate import PEAK_EXCLUDE_S, clip_offset, coarse_offset, fine_offset
 from boothsync.sync.drift import fit_drift
 
 SYNC_SR = 16000
@@ -30,6 +31,8 @@ LOCKED_SEARCH_S = 0.05  # once predicting from the fit
 LOCK_MIN_WINDOWS = 3
 LOCK_MIN_SCORE = 0.3
 REFIT_EVERY = 5
+CLIP_S = 70.0  # shorter: too few check points to compare, so the clip is matched whole (`_sync_clip`)
+CLIP_MIN_RATIO = 1.3  # a clip's match must stand this far above the next one (noise alone, or an exact repeat: 1.0 to 1.2)
 STEADY_PASSES = 2  # windows measured again with the drift taken out
 PEAK_RATIO_CAP = 1e6
 MIN_CONFIDENCE = 0.6
@@ -149,6 +152,50 @@ def _no_usable_audio(detail: str) -> SyncResult:
     )
 
 
+def steady_windows(master: np.ndarray, rec: np.ndarray, sr: int, windows: list[tuple[float, float, float]], fps: float,
+                   on_progress: Callable[[float], None]) -> list[tuple[float, float, float]]:
+    """Check points already close to one line, measured again with the drift taken out and then put on the first
+    arrival (boothsync.sync.arrival). As they were when too few agree on a line."""
+    for k in range(STEADY_PASSES):
+        on_progress(k / STEADY_PASSES)  # a cancel is heard here too
+        a, d_ppm, _, inl = fit_drift(windows, fps)
+        if sum(inl) < LOCK_MIN_WINDOWS:
+            break
+        d = d_ppm * 1e-6
+        windows = [
+            (t, *fine_offset(master, rec, sr, t, a + t * d, WINDOW_S, LOCKED_SEARCH_S, drift=d)) for t, _, _ in windows
+        ]
+    # each check point has picked its strongest sound, and in a room that is not always the same one
+    a, d_ppm, _, inl = fit_drift(windows, fps)
+    if sum(inl) >= LOCK_MIN_WINDOWS:
+        windows = one_arrival(master, rec, sr, windows, a, d_ppm * 1e-6, WINDOW_S, LOCKED_SEARCH_S, LOCK_MIN_SCORE)
+    return windows
+
+
+def _sync_clip(master: np.ndarray, rec: np.ndarray, sr: int, on_progress: ProgressFn) -> SyncResult | None:
+    """A clip under CLIP_S: its place by its whole sound, on the first arrival in it. None when nothing in the clip
+    is found in the music."""
+    at, ratio = clip_offset(master, rec, sr)
+    on_progress(0.7, "checking the match")
+    direct = clip_arrival(master, rec, sr, at)
+    if direct is None:
+        if ratio < CLIP_MIN_RATIO:
+            return None
+        direct = (at, 0.0)  # its place is sure, which of the sounds there came first is not
+    offset, drift = direct
+    rec_len = len(rec) / sr
+    win = min(WINDOW_S, rec_len)
+    windows, heard = [], []
+    for t in np.arange(win / 2, rec_len - win / 2 + 1e-6, WINDOW_STEP_S):
+        line = offset + float(t) * drift
+        off, score = fine_offset(master, rec, sr, float(t), line, win, LOCKED_SEARCH_S)
+        heard.append(score > 0)
+        windows.append((float(t), line if score > 0 else off, score))
+    confidence = sum(heard) / len(windows) * float(np.median([w[2] for w in windows if w[2] > 0] or [0.0]))
+    on_progress(1.0, "done")
+    return _result(offset, drift * 1e6, confidence, windows, heard, ratio if ratio < CLIP_MIN_RATIO else None, rec_len)
+
+
 def sync_arrays(
     master: np.ndarray, rec: np.ndarray, sr: int, fps: float, on_progress: ProgressFn
 ) -> SyncResult:
@@ -171,6 +218,10 @@ def sync_arrays(
             "Check the music, or line this up by hand."
         )
     on_progress(0.0, "coarse alignment")
+    if len(rec) / sr < CLIP_S:
+        clip = _sync_clip(master, rec, sr, on_progress)
+        if clip is not None:
+            return clip
     coarse, peak_ratio = coarse_offset(master, rec, sr)
     coarse = _finite(coarse)
     peak_ratio = _finite(peak_ratio, 1.0)
@@ -224,19 +275,7 @@ def sync_arrays(
                 windows[i] = (rec_t, *fine_offset(master, rec, sr, rec_t, pred, WINDOW_S, LOCKED_SEARCH_S))
 
     if fit is not None:
-        for k in range(STEADY_PASSES):
-            on_progress(0.8 + 0.2 * k / STEADY_PASSES, "checking the match")  # a cancel is heard here too
-            a, d_ppm, _, inl = fit_drift(windows, fps)
-            if sum(inl) < LOCK_MIN_WINDOWS:
-                break
-            d = d_ppm * 1e-6
-            windows = [
-                (t, *fine_offset(master, rec, sr, t, a + t * d, WINDOW_S, LOCKED_SEARCH_S, drift=d)) for t, _, _ in windows
-            ]
-        # each check point has picked its strongest sound, and in a room that is not always the same one
-        a, d_ppm, _, inl = fit_drift(windows, fps)
-        if sum(inl) >= LOCK_MIN_WINDOWS:
-            windows = one_arrival(master, rec, sr, windows, a, d_ppm * 1e-6, WINDOW_S, LOCKED_SEARCH_S, LOCK_MIN_SCORE)
+        windows = steady_windows(master, rec, sr, windows, fps, lambda f: on_progress(0.8 + 0.2 * f, "checking the match"))
 
     if windows:
         offset, drift_ppm, confidence, inliers = fit_drift(windows, fps)
@@ -252,6 +291,19 @@ def sync_arrays(
             f"None of the {n} spots checked found this sound in the music. "
             "Line it up by hand."
         )
+    # Drift smears the whole-recording match over |drift| x length: once that is wider than the
+    # stretch left out around the best match, the "next best" is the same match, not a repeat of
+    # the music. The check points then decide (they follow the drift), so no warning from this.
+    smeared = (abs(drift_ppm) * 1e-6 * rec_len > PEAK_EXCLUDE_S and confidence >= MIN_CONFIDENCE
+               and n_inliers >= SMEAR_MIN_AGREE * n)
+    repeats = peak_ratio if peak_ratio < MIN_PEAK_RATIO and not smeared else None
+    return _result(offset, drift_ppm, confidence, windows, inliers, repeats, rec_len)
+
+
+def _result(offset: float, drift_ppm: float, confidence: float, windows: list[tuple[float, float, float]],
+            inliers: list[bool], repeats: float | None, rec_len: float) -> SyncResult:
+    """The result with every doubt about it. `repeats`: how little the match stands above the next, when too little."""
+    n_inliers, n = sum(inliers), len(windows)
     reasons: list[SyncReason] = []
     if n and confidence < MIN_CONFIDENCE:  # with no check points, few_check_points says it
         reasons.append(
@@ -262,17 +314,12 @@ def sync_arrays(
                 level="warn",
             )
         )
-    # Drift smears the whole-recording match over |drift| x length: once that is wider than the
-    # stretch left out around the best match, the "next best" is the same match, not a repeat of
-    # the music. The check points then decide (they follow the drift), so no warning from this.
-    smeared = (abs(drift_ppm) * 1e-6 * rec_len > PEAK_EXCLUDE_S and confidence >= MIN_CONFIDENCE
-               and n_inliers >= SMEAR_MIN_AGREE * n)
-    if peak_ratio < MIN_PEAK_RATIO and not smeared:
+    if repeats is not None:
         reasons.append(
             SyncReason(
                 code="ambiguous_match",
                 short="Music repeats; match unsure",
-                detail=f"The best match is only {peak_ratio:.1f}\u00d7 stronger than the next.",
+                detail=f"The best match is only {repeats:.1f}\u00d7 stronger than the next.",
                 level="warn",
             )
         )
@@ -292,6 +339,7 @@ def sync_arrays(
         confidence=_finite(confidence),
         status=status,
         reasons=reasons,
+        sync_version=SYNC_VERSION,
         windows=[
             SyncWindow(rec_t=_finite(w[0]), offset_s=_finite(w[1]), score=_finite(w[2]), inlier=ok)
             for w, ok in zip(windows, inliers)

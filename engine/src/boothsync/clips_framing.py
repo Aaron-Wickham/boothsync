@@ -165,7 +165,7 @@ def _plan(track: Track, rate: float, t0: float, t1: float, start_x: float,
     for zone in ZONES:
         lo, hi = bounds(zone)
         for k, x in waits.items():
-            lo[k] = hi[k] = x
+            lo[k], hi[k] = keep(x - zone * halves[k], k), keep(x + zone * halves[k], k)
         xs = _centred(_taut(lo, hi), lo, hi, heads, dt)
         if _speed(xs, dt) <= MAX_SPEED:
             break
@@ -174,22 +174,23 @@ def _plan(track: Track, rate: float, t0: float, t1: float, start_x: float,
 
 
 def _waits(heads: list[float | None], halves: list[float], dt: float) -> dict[int, float]:
-    """{step: x} where the window waits at the side the DJ left the picture by (their head was nearer to it than
-    the window's middle can get), until it has to set off for where they are seen again."""
+    """{step: x} of where the DJ is taken to be while nobody sees them, until the window has to set off for where
+    they are seen again: where they were (they ducked, or something hides them), or past the side they left the
+    picture by (their head was nearer to it than the window's middle can get)."""
     out: dict[int, float] = {}
     last = -1
     for k, h in enumerate(heads):
         if h is None:
             continue
         was = heads[last] if last >= 0 else None
-        if was is not None and k - last > 1 and (was < halves[last] or was > 1.0 - halves[last]):
-            left = was < 0.5
+        if was is not None and k - last > 1:
+            place = 0.0 if was < halves[last] else 1.0 if was > 1.0 - halves[last] else was
             there = min(max(h, halves[k]), 1.0 - halves[k])
             for j in range(last + 1, k):
-                x = halves[j] if left else 1.0 - halves[j]
+                x = min(max(place, halves[j]), 1.0 - halves[j])
                 if (k - j) * dt < abs(there - x) / (MAX_SPEED / 2) + EASE_S:
                     break
-                out[j] = x
+                out[j] = place
         last = k
     return out
 

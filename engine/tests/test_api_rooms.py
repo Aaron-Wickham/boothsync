@@ -486,6 +486,28 @@ def test_turning_tracks_on_and_off(client, gig, tmp_path):
     assert on_of(rec) == ["Tr1_2"] and p["sync"][rec["id"]]["offset_s"] == pytest.approx(5.0, abs=0.0005)
 
 
+def test_an_undo_puts_a_takes_tracks_and_its_place_back(client, gig, tmp_path):
+    pid, music, _ = gig
+    files = take(tmp_path / "h5", music, 180, start_s=5.0, room_amp=1.0)
+    rid = add(client, pid, *files.values()).json()["rooms"][0]
+    wait_idle(client, pid)
+    here = f"/api/projects/{pid}/rooms/{rid}"
+    was = project(client, pid)
+    rec = was["room_sounds"][0]["recordings"][0]
+    assert not rec.get("tracks_set")
+    client.patch(here, json={"track": "Tr1_2", "on": True})
+    wait_idle(client, pid)
+    back = {"rec": rec["id"], "on": ["Mic"], "chosen": False}
+    for bad in ({**back, "on": []}, {**back, "on": ["Tr9"]}, {**back, "rec": "nope"}):
+        assert client.patch(here, json={"tracks": [bad]}).status_code == 400
+    assert on_of(rooms(client, pid)[0]["recordings"][0]) == ["Mic", "Tr1_2"]
+    assert client.patch(here, json={"tracks": [back]}).status_code == 200
+    wait_idle(client, pid)
+    now = project(client, pid)
+    assert now["room_sounds"] == was["room_sounds"]  # its sound made again, and BoothSync's own choice again
+    assert now["sync"][rec["id"]]["offset_s"] == pytest.approx(was["sync"][rec["id"]]["offset_s"], abs=1e-6)
+
+
 def test_a_place_given_by_hand_stays_when_tracks_come_or_change(client, gig, tmp_path):
     pid, music, _ = gig
     files = take(tmp_path / "h5", music, 180, start_s=5.0)

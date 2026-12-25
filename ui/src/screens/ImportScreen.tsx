@@ -25,6 +25,8 @@ import { NextStepButton } from "../shell/NextStep";
 import { PageHeader } from "../ui/PageHeader";
 import { StatusDot } from "../ui/StatusDot";
 import { Tour, useTour } from "../ui/Tour";
+import { SettingStepsContext } from "../lib/settingSteps";
+import { useImportHistory } from "../lib/useImportHistory";
 import { useProjectContext } from "../lib/useProject";
 import { IMPORT_TOUR } from "./importTour";
 
@@ -67,6 +69,7 @@ export default function ImportScreen() {
   useHelpTour("Show the Import tour", tour.start);
 
   const colour = useColour(project.id);
+  const { steps, said } = useImportHistory(project.id, readOnly);
 
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -286,8 +289,11 @@ export default function ImportScreen() {
     .join(" · ");
 
   return (
-    <>
+    <SettingStepsContext.Provider value={steps}>
       <h1 className="sr-only">Import</h1>
+      <p className="sr-only" role="status">
+        {said}
+      </p>
       {/* white once it can be pressed; while the set-folder list is open its Start import is */}
       <NextStepButton name="Sync" primary={!planShown} disabled={!allIn} reason={step.action === "continue" ? step.reason : step.title} onClick={goSync} />
       <PageHeader
@@ -295,7 +301,7 @@ export default function ImportScreen() {
         status={planShown ? "Check the list, then Start import" : allIn ? readyText : step.title}
         detail={
           <>
-            {!planShown && <span>{step.body}</span>} <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span> <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>
+            {!planShown && <span>{step.body}</span>} <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span> <span>{`In time ${r.syncDone} of ${r.syncTotal}`}</span>
           </>
         }
         links={
@@ -391,6 +397,6 @@ export default function ImportScreen() {
       )}
       {/* it points at the rows, which the set folder's list replaces: it waits for them */}
       <Tour id="import" steps={IMPORT_TOUR} open={tour.open && !planShown} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
-    </>
+    </SettingStepsContext.Provider>
   );
 }

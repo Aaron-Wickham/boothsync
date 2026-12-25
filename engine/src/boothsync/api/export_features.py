@@ -230,6 +230,13 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
                              write_fcpxml(seqs, event=c.project.name, starts=starts), exists)
     saving.remember(project_id, path)
     saving.note_stems(c.project_dir, path, seqs)
+    if ids is None:
+        last = LastExport(path=str(path), at=stamp, fingerprint=built.fingerprint)
+
+        def store(p: Project) -> None:
+            p.export_settings = p.export_settings.model_copy(update={"last_editor": last})
+
+        svc.mutate(project_id, store)
     lost = ex.lights_lost(seqs[:1] if ids is None else seqs)  # a song's own sequence repeats the full set's
     try:
         set_shots = es.current(project_id)[0].shots

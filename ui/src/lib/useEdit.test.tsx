@@ -144,6 +144,7 @@ describe("useEdit actions", () => {
     expect(undoOps[0].edit.shots).toEqual(e0.shots);
     expect(undoOps[0].edit.seed).toBe(1);
     expect(undoOps[0].edit.settings).toEqual(e0.settings);
+    expect(undoOps[0].edit.rerolls).toEqual([]);
     expect(hook.result.current).toMatchObject({ canUndo: false, canRedo: true, redoLabel: "Lock 1 cut", undoLabel: null });
 
     mocked.patchShots.mockResolvedValueOnce(view(e1));
@@ -156,6 +157,20 @@ describe("useEdit actions", () => {
     mocked.patchShots.mockResolvedValueOnce(view(mkEdit(1, [shot(0, 10, "c"), shot(10, 20, "b")])));
     await act(async () => void (await hook.result.current.applyOps([{ op: "set_camera", t: 1, camera_id: "c" }])));
     expect(hook.result.current).toMatchObject({ canRedo: false, redoLabel: null, undoLabel: "Set camera" });
+  });
+
+  it("undoing a re-cut takes its range back too, so the next automatic update doesn't replay it", async () => {
+    const e0 = base();
+    const e1 = { ...mkEdit(1, [shot(0, 10, "b"), shot(10, 20, "a")]), rerolls: [{ start: 0, end: 20, seed: 7 }] };
+    const hook = await mount(view(e0));
+    mocked.generateEdit.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.generate({ reroll: { start: 0, end: 20 } })));
+    mocked.patchShots.mockResolvedValueOnce(view(e0));
+    await act(async () => void (await hook.result.current.undo()));
+    expect(mocked.patchShots.mock.calls[0][1][0].edit.rerolls).toEqual([]);
+    mocked.patchShots.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.redo()));
+    expect(mocked.patchShots.mock.calls[1][1][0].edit.rerolls).toEqual(e1.rerolls);
   });
 
   it("a failed undo leaves both stacks alone", async () => {

@@ -176,6 +176,11 @@ def test_fit_drift_degenerate_inputs():
     assert conf == pytest.approx(0.8)
 
 
+def test_fit_drift_with_one_window_that_heard_nothing():
+    offset, drift_ppm, _, _ = fit_drift([(4.0, 5.0, 0.8), (34.0, 5.001, 0.0)], FPS)
+    assert offset == pytest.approx(5.0, abs=0.002) and np.isfinite(drift_ppm)
+
+
 def test_fine_offset_window_outside_master_scores_zero(master):
     cam = master[: 30 * SR]
     assert fine_offset(master, cam, SR, 10.0, -20.0) == (-20.0, 0.0)

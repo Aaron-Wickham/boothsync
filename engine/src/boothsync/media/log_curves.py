@@ -9,11 +9,12 @@ Where each comes from:
   Cinema Gamut (Canon, v1.2), D-Log / D-Gamut (DJI white paper, 2017), Apple Log / Rec.2020 (Apple): the
   published formulas.
 - GP-Log2 (GoPro Labs): the published curve, base 600, with GoPro's own +1.8 stops.
-- GP-Log (HERO12 / HERO13): GoPro publishes a LUT, not a formula. Base 400 with the same +1.8 stops looks
-  right on real HERO13 footage: approximate.
+- GP-Log (HERO12 / HERO13): GoPro publishes a LUT, not a formula. `_gp_log` is a small model of our own,
+  fitted to how GoPro's "Creative" file for the HERO13 behaves (2026-12). Greys match it. Strongly coloured
+  light is eased in on purpose where GoPro's file cuts it to a flat patch, so it is off there: approximate.
 - D-Log M (DJI's small cameras): DJI publishes a LUT, not a formula. `_dlog_m` is a small model of our own,
-  fitted to how another editor's D-Log M conversion behaves (about 1 delta E away on club colours, 2026-12);
-  not yet seen on a real D-Log M recording: approximate.
+  fitted to how DJI's file for the Osmo Pocket 3 behaves (2026-12). Greys match it, ordinary colours are about
+  half a delta E away, the strongest ones up to 10; not yet seen on a real D-Log M recording: approximate.
 - Any log curve without a formula here: a gentle generic curve: approximate. The maker's own colour file
   (media/color.py) is better.
 
@@ -128,7 +129,7 @@ class LogProfile:
 
 
 LOG_PROFILES: dict[str, LogProfile] = {p.id: p for p in (
-    LogProfile("gp_log", "GP-Log", _gopro(400.0), REC2020, False, approximate=True),
+    LogProfile("gp_log", "GP-Log", _gopro(400.0), REC2020, False, approximate=True, version=3),
     LogProfile("gp_log2", "GP-Log2", _gopro(600.0), REC2020, False),
     LogProfile("slog3", "S-Log3", _slog3, S_GAMUT3_CINE, True),
     LogProfile("slog2", "S-Log2", _slog2, S_GAMUT, True),
@@ -137,7 +138,7 @@ LOG_PROFILES: dict[str, LogProfile] = {p.id: p for p in (
     LogProfile("clog3", "C-Log3", _clog3, CINEMA_GAMUT, True),
     LogProfile("clog2", "C-Log2", _clog2, CINEMA_GAMUT, True),
     LogProfile("dlog", "D-Log", _dlog, D_GAMUT, True),
-    LogProfile("dlog_m", "D-Log M", _generic, REC2020, False, approximate=True, gamut=0.6, version=2),
+    LogProfile("dlog_m", "D-Log M", _generic, REC2020, False, approximate=True, gamut=0.6, version=3),
     LogProfile("log", "Another log", _generic, REC2020, False, approximate=True, gamut=0.6),
 )}
 
@@ -145,12 +146,13 @@ LOG_PROFILES: dict[str, LogProfile] = {p.id: p for p in (
 # -- linear light -> the picture --------------------------------------------------------------------
 
 
-def compress_gamut(lin: np.ndarray) -> np.ndarray:
+def compress_gamut(lin: np.ndarray, start: float = 0.8, limit: float = 1.25) -> np.ndarray:
     """Colours outside Rec.709 (a channel below zero) eased inside: the closer to the edge, the more, so
-    a saturated club light keeps its shape instead of turning into a flat patch."""
+    a saturated club light keeps its shape instead of turning into a flat patch. Colours nearer grey than
+    `start` stay as they are; `limit` is how far outside still lands inside."""
     top = lin.max(axis=-1, keepdims=True)
     away = np.where(top > 1e-9, (top - lin) / np.maximum(top, 1e-9), 0.0)  # 0 grey, 1 at the edge
-    start, limit, power = 0.8, 1.25, 1.2
+    power = 1.2
     s = (limit - start) / (((1 - start) / (limit - start)) ** -power - 1) ** (1 / power)
     x = np.maximum(away - start, 0.0) / s
     eased = np.where(away < start, away, start + s * x / (1 + x ** power) ** (1 / power))
@@ -181,25 +183,63 @@ def to_linear_light(profile: str, v: np.ndarray, full_range: bool = False) -> np
 _DLOGM_GREYS = PchipInterpolator(
     np.array([0, 1, 2, 3, 4, 6, 8, 12, 13, 16, 20, 24, 28, 31, 32]) / 32,
     [0.0, 0.003, 0.011, 0.028, 0.053, 0.119, 0.193, 0.349, 0.388, 0.487, 0.630, 0.774, 0.904, 0.983, 1.0])
-_DLOGM_BASE = 5.25
-_DLOGM_MIX = np.array([[0.43, -0.41, -0.02], [-0.10, 0.22, -0.12], [-0.11, -0.33, 0.44]])  # each row adds to 0
+_DLOGM_BASE = 16.3
+_DLOGM_LEVELS = np.array([0, 0.3, 0.6, 0.8, 1.0])  # the brightest channel's file value, and how strong each mix is there
+_DLOGM_FIRST = np.array([[0.219, -0.212, -0.007], [-0.059, 0.116, -0.057], [-0.048, -0.155, 0.203]])  # rows add to 0
+_DLOGM_FIRST_BY = np.array([0.94, 0.7, 1.0, 2.04, 3.45])
+_DLOGM_FIRST_EASE = (0.79, 1.09)
+_DLOGM_SECOND = np.array([[0.071, -0.078, 0.007], [-0.014, 0.017, -0.003], [-0.029, -0.11, 0.139]])
+_DLOGM_SECOND_BY = np.array([-0.17, 1.16, 1.11, 0.48, -1.04])
+_DLOGM_SECOND_EASE = (0.91, 2.56)
 
 
 def _dlog_m(v: np.ndarray) -> np.ndarray:
-    """D-Log M file values as a normal picture: greys through their curve, colours made fuller the brighter
-    they are."""
+    """D-Log M file values as a normal picture: greys through their curve, colours opened up twice (in linear
+    light, then as the eye sees brightness), by how bright they are."""
     v = np.clip(v, 0.0, 1.0)
+    level = v.max(axis=-1, keepdims=True)
     lin = (_DLOGM_BASE ** v - 1) / (_DLOGM_BASE - 1)
-    more = 1 + 1.62 * (v.mean(axis=-1, keepdims=True) - 0.5)
-    lin = compress_gamut(lin + more * (lin @ _DLOGM_MIX.T))
+    lin = compress_gamut(lin + np.interp(level, _DLOGM_LEVELS, _DLOGM_FIRST_BY) * (lin @ _DLOGM_FIRST.T), *_DLOGM_FIRST_EASE)
     grey = np.log(lin * (_DLOGM_BASE - 1) + 1) / np.log(_DLOGM_BASE)  # the grey as bright as each channel
+    grey = compress_gamut(grey + np.interp(level, _DLOGM_LEVELS, _DLOGM_SECOND_BY) * (grey @ _DLOGM_SECOND.T), *_DLOGM_SECOND_EASE)
     return np.clip(_DLOGM_GREYS(np.clip(grey, 0.0, 1.0)), 0.0, 1.0)
+
+
+# GP-Log: how its greys look in normal colour (file value * 32 -> picture value), and how its colours open up.
+# Two mixes with a curve between them, as GoPro's own picture behaves.
+_GPLOG_GREYS = PchipInterpolator(
+    np.array([0, 1, 2, 5, 8, 11, 14, 18, 22, 26, 29, 32]) / 32,
+    [0.0, 0.02, 0.032, 0.063, 0.102, 0.168, 0.28, 0.456, 0.652, 0.825, 0.914, 1.0])
+_GPLOG_BASE = 975.0
+_GPLOG_FIRST = np.array([[1.686, -0.466, -0.22], [-0.108, 1.347, -0.239], [0.027, -0.501, 1.474]])  # rows add to 1
+_GPLOG_SECOND = np.array([[1.216, -0.155, -0.061], [-0.061, 1.14, -0.079], [-0.008, -0.164, 1.172]])
+_GPLOG_BETWEEN = (np.array([0, 0.01, 0.04, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5]),
+                  np.array([0, 0.082, 0.137, 0.204, 0.25, 0.383, 0.729, 1.0, 1.252]))
+# a channel the first mix pushes below zero (deep club light) also changes how bright the other two are
+_GPLOG_UNDER = np.array([[0.0, -0.184, -0.039], [-0.006, 0.0, -0.038], [0.143, -0.375, 0.0]])
+_GPLOG_UNDER_FULL = 0.456
+_GPLOG_EASE = (0.9, 1.35)  # club light on a wall keeps its texture (compress_gamut's start and limit)
+
+
+def _gp_log(v: np.ndarray) -> np.ndarray:
+    """GP-Log file values as a normal picture."""
+    steps, heights = _GPLOG_BETWEEN
+    lin = ((_GPLOG_BASE ** np.clip(v, 0.0, 1.0) - 1) / (_GPLOG_BASE - 1)) @ _GPLOG_FIRST.T
+    most = np.abs(lin).max(axis=-1, keepdims=True) + 1e-3
+    under = np.clip(-lin / most / _GPLOG_UNDER_FULL, 0.0, 1.0)
+    lin = compress_gamut(lin, *_GPLOG_EASE)
+    coded = np.log(lin * (_GPLOG_BASE - 1) + 1) / np.log(_GPLOG_BASE)
+    out = compress_gamut(np.interp(coded, steps, heights) @ _GPLOG_SECOND.T * (1 + under @ _GPLOG_UNDER.T))
+    grey = np.interp(out, heights, steps)  # the grey as bright as each channel
+    return np.clip(_GPLOG_GREYS(np.clip(grey, 0.0, 1.0)), 0.0, 1.0)
 
 
 def to_normal(profile: str, v: np.ndarray, full_range: bool = False) -> np.ndarray:
     """(…, 3) file values (0-1) of a log camera as normal Rec.709 picture values (0-1)."""
     if profile == "dlog_m":
         return _dlog_m(np.asarray(v, dtype=np.float64))
+    if profile == "gp_log":
+        return _gp_log(np.asarray(v, dtype=np.float64))
     p = LOG_PROFILES[profile]
     m = np.eye(3) + p.gamut * (to_709(p.primaries) - np.eye(3))
     lin = compress_gamut(to_linear_light(profile, v, full_range) @ m.T)

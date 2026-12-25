@@ -111,7 +111,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       )}
       {log && profile && (
         <Row label={state.name ?? "Log"} aligned>
-          <span className="t-label muted" title={profile.own_file ?? (state.approximate ? `${who ?? "Its maker"} hasn't published the exact numbers` : undefined)}>
+          <span className="t-label muted" title={profile.own_file ?? (state.approximate ? (who ? `Close to ${who}'s own colours, not exact` : "A general conversion, not matched to one camera") : undefined)}>
             {state.own_file ? "Your colour file" : state.approximate ? "Approximate" : "Exact"}
           </span>
         </Row>

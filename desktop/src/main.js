@@ -10,9 +10,9 @@ const { setupAbout, openAbout, engineLine, homeShort } = require("./about");
 const { engineConfig } = require("./config");
 const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
-const { openProject } = require("./openproject");
+const { openProject, openRecent, recentOf } = require("./openproject");
 const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
-const { PICK, allowPermission, menuTarget, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, windowBounds } = require("./rules");
+const { PICK, allowPermission, clipsPage, exportsFolder, menuTarget, nearestThere, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const { carryOver } = require("./carryover");
 const path = require("node:path");
@@ -49,6 +49,7 @@ let asking = false;
 let stopped = false; // the engine is down (or was never ours): the app may go
 let menuState = {};
 let recent = [];
+let folders = new Map(); // every project's folder by id (Open Recent keeps only the newest ten)
 
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // one BoothSync at a time: the second launch brings the first to the front
@@ -76,7 +77,9 @@ ipcMain.handle("app:notify", (e, title, body) => {
   if (win && !win.isFocused() && Notification.isSupported()) new Notification({ title: String(title).slice(0, 200), body: String(body).slice(0, 500) }).show();
 });
 ipcMain.handle("app:reveal", (e, p) => {
-  if (trusted(e) && typeof p === "string" && fs.existsSync(p)) shell.showItemInFolder(p);
+  if (!trusted(e)) return;
+  const there = nearestThere(p, fs.existsSync);
+  if (there) shell.showItemInFolder(there);
 });
 ipcMain.handle("app:logs", (e) => (trusted(e) ? shell.openPath(app.getPath("logs")) : null));
 ipcMain.handle("app:settings", (e) => {
@@ -93,7 +96,8 @@ setupAbout({
 });
 ipcMain.on("menu:state", (e, state) => {
   if (!win || e.sender !== win.webContents || !trusted(e) || typeof state !== "object" || !state) return;
-  const projectChanged = state.projectId !== menuState.projectId;
+  // another project, this one renamed, or the list on All Projects changed (one removed): Open Recent follows
+  const projectChanged = ["projectId", "projectName", "projects"].some((k) => state[k] !== menuState[k]);
   menuState = state;
   if (projectChanged) refreshRecent();
   rebuildMenu();
@@ -113,12 +117,14 @@ function rebuildMenu() {
       // Settings or About in front: Undo and Redo are the text field's own, not the edit's
       nativeEdit: !!focused && focused !== win,
       state: menuState,
+      clips: win && !win.isDestroyed() ? clipsPage(win.webContents.getURL()) : null,
       recent,
       openSettings,
       openAbout,
       showLogs: () => shell.openPath(app.getPath("logs")),
       reveal,
       openProject: openProjectFolder,
+      openRecent: openRecentProject,
       // a dialog sits on the window it was chosen from (Settings, About or the main one)
       whatsNew: () => whatsNew(inFront()),
       checkUpdates: () => void checkForUpdates(inFront(), { quiet: false }),
@@ -238,27 +244,48 @@ async function openProjectFolder() {
   if (id) refreshRecent();
 }
 
+/** File › Open Recent: the project, or what became of it; one that is gone leaves the menu. */
+async function openRecentProject(project) {
+  const parent = inFront();
+  const list = await openRecent({
+    project,
+    get: (p) => api(p),
+    send: sendToPage,
+    showError: (message, detail) => void dialog.showMessageBox(parent?.isDestroyed?.() ? win : parent, { type: "warning", message, detail, buttons: ["OK"] }),
+  });
+  if (list) setRecent(list);
+}
+
+function setRecent(list) {
+  folders = new Map(list.map((p) => [p.id, p.folder]));
+  recent = recentOf(list);
+  rebuildMenu();
+}
+
 /** Open Recent: the projects, newest first (the engine's list). */
 async function refreshRecent() {
   // the first answer after a launch reads every project's analysis and edit: seconds, on a busy Mac
   const list = await api("/api/projects", 60_000);
-  if (!Array.isArray(list)) return;
-  recent = list
-    .slice()
-    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-    .slice(0, 10)
-    .map((p) => ({ id: p.id, name: p.name, folder: p.folder }));
-  rebuildMenu();
+  if (Array.isArray(list)) setRecent(list);
 }
 
 async function reveal(what) {
-  if (!menuState.projectId) return;
-  if (!recent.some((p) => p.id === menuState.projectId)) await refreshRecent();
-  const p = recent.find((x) => x.id === menuState.projectId);
-  if (!p?.folder) return;
-  const target = what === "exports" ? path.join(p.folder, "exports") : p.folder;
-  if (what === "exports" && fs.existsSync(target)) shell.openPath(target);
-  else shell.showItemInFolder(p.folder);
+  const id = menuState.projectId;
+  if (!id) return;
+  if (!folders.has(id)) await refreshRecent();
+  const folder = folders.get(id);
+  if (!folder) return;
+  if (what !== "exports") return shell.showItemInFolder(folder);
+  const [project, defaults] = await Promise.all([api(`/api/projects/${id}`), api("/api/defaults")]);
+  const target = exportsFolder(folder, project, defaults);
+  if (fs.existsSync(target.path)) return void shell.openPath(target.path);
+  if (!target.chosen) return shell.showItemInFolder(folder); // nothing exported yet
+  void dialog.showMessageBox(inFront(), {
+    type: "warning",
+    message: "The folder your exports are saved in isn't there",
+    detail: `${homeShort(target.path, os.homedir())}\n\nConnect its drive, or change where it saves in Export.`,
+    buttons: ["OK"],
+  });
 }
 
 const RELEASES_PAGE = "https://github.com/Aaron-Wickham/boothsync-releases/releases";
@@ -509,6 +536,7 @@ function createWindow(port) {
   const full = (on) => win?.webContents.executeJavaScript(`document.documentElement.classList.toggle("is-fullscreen", ${on})`).catch(() => {});
   w.on("enter-full-screen", () => full(true));
   w.on("leave-full-screen", () => full(false));
+  w.webContents.on("did-navigate-in-page", rebuildMenu); // a clip opened or closed: the same step, other menu items
   w.on("resize", saveBoundsSoon);
   w.on("move", saveBoundsSoon);
   rebuildMenu();

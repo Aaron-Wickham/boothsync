@@ -1,12 +1,17 @@
 """Loudness (export/lufs.py), the sequence mix it measures (export/mixdown.py) and the master trim."""
 from __future__ import annotations
 
+import re
+import subprocess
+
 import numpy as np
 import pytest
 import soundfile as sf
+from scipy.signal import butter, sosfilt
 
-from boothsync.export.lufs import Loudness, measure, plan_trim, target_lufs
-from boothsync.export.mixdown import apply_trim, level_at, limited, measure_sequence, mix_blocks, write_mix
+from boothsync.export.lufs import Loudness, measure, plan_trim, target_lufs, true_peaks
+from boothsync.export.mixdown import apply_trim, db, file_peaks, level_at, limited, measure_sequence, mix_blocks, write_mix
+from boothsync.export.render import fit_peaks, render_mp4, save_sound
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Media, Param, Rate
 
 SR = 48000
@@ -96,7 +101,7 @@ def test_the_trim_never_takes_a_level_over_premieres_ceiling(tmp_path):
     assert p.value == LEVEL_MAX and p.keys[0].value == LEVEL_MAX
 
 
-def test_a_mix_over_full_scale_is_eased_down_not_clipped_and_nothing_else_is_touched():
+def test_a_mix_over_the_ceiling_is_eased_down_and_nothing_else_is_touched():
     rng = np.random.default_rng(2)
     x = (rng.standard_normal((100_000, 2)) * 0.1).astype(np.float32)
     x[0] = 1.5
@@ -105,9 +110,76 @@ def test_a_mix_over_full_scale_is_eased_down_not_clipped_and_nothing_else_is_tou
     x[99_999] = 1.4
     whole = np.concatenate(list(limited([x])))
     cut = np.concatenate(list(limited([x[:30_000], x[30_000:30_100], x[30_100:]])))
-    assert whole.shape == x.shape and np.allclose(whole, cut, atol=1e-6)  # the blocks make no difference
-    assert np.abs(whole).max() <= 0.981
+    assert whole.shape == x.shape and np.allclose(whole, cut, atol=1e-5)  # the blocks make no difference
+    assert db(true_peaks(whole).max()) <= -0.99
     far = np.r_[1000:29_000, 31_000:69_000, 71_000:99_000]
     assert np.array_equal(whole[far], x[far])
-    hot = np.clip(x, -1, 1)  # a master that reaches full scale on its own
-    assert np.array_equal(np.concatenate(list(limited([hot[:50_000], hot[50_000:]]))), hot)
+    under = np.clip(x, -0.8, 0.8) * 0.8  # a master under the ceiling on its own
+    assert np.array_equal(np.concatenate(list(limited([under[:50_000], under[50_000:]]))), under)
+
+
+def test_a_peak_between_the_samples_counts():
+    # a quarter of the sample rate, sampled either side of its top: the wave goes 3 dB over its samples
+    t = np.arange(SR)
+    x = np.repeat((0.8 * np.sqrt(2) * np.sin(np.pi / 2 * t + np.pi / 4) * np.hanning(SR)).astype(np.float32)[:, None], 2, axis=1)
+    assert np.abs(x).max() == pytest.approx(0.8, abs=0.001) and true_peaks(x).max() == pytest.approx(1.131, abs=0.01)
+    assert db(true_peaks(np.concatenate(list(limited([x])))).max()) == pytest.approx(-1.0, abs=0.06)
+
+
+def hits(seconds: float = 12.0) -> np.ndarray:
+    """A loud, dense, squared-off mix: what an encoder's peaks come out over."""
+    rng = np.random.default_rng(5)
+    t = np.arange(int(seconds * SR)) / SR
+    kick = np.sin(2 * np.pi * 55 * t) * np.exp(-6 * (t % 0.46))
+    x = np.stack([kick + 0.5 * rng.standard_normal(len(t)) * np.exp(-30 * ((t + d) % 0.23)) for d in (0, 0.001)], axis=1)
+    return sosfilt(butter(8, 18_000, fs=SR, output="sos"), np.clip(1.6 * x, -1.0, 1.0), axis=0).astype(np.float32)
+
+
+@pytest.mark.parametrize("suffix", [".wav", ".m4a", ".mp3", ".mp4"])
+def test_no_saved_file_peaks_over_the_ceiling(tmp_path, suffix):
+    path = tmp_path / "hot.wav"
+    sf.write(str(path), hits(), SR, subtype="FLOAT")
+    seq = _seq(path, Param(name="level", value=1.0))
+    out = tmp_path / f"out{suffix}"
+    if suffix == ".mp4":
+        render_mp4(seq, out, lambda _i: None, software=True)
+    else:
+        save_sound(seq, out)
+    assert -2.0 < db(file_peaks(out).max()) <= -0.99
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(out), "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"],
+                       capture_output=True, text=True).stderr
+    assert float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r)[-1]) <= -0.9
+
+
+def test_only_the_moments_an_encoder_takes_over_the_ceiling_are_held_down(tmp_path):
+    wav = tmp_path / "mix.wav"
+    x = np.full((4 * SR, 2), 0.5, dtype=np.float32)
+    sf.write(str(wav), x, SR, subtype="FLOAT")
+
+    def encode(src):  # adds 6 dB at one moment, whatever it is given
+        y, _ = sf.read(str(src), dtype="float32")
+        y[2 * SR: 2 * SR + 50] *= 2.0
+        sf.write(str(tmp_path / "made.wav"), y, SR, subtype="FLOAT")
+        return tmp_path / "made.wav"
+
+    fits, _ = sf.read(str(fit_peaks(wav, tmp_path, encode)), dtype="float32")
+    assert db(file_peaks(tmp_path / "made.wav").max()) <= -1.0
+    assert 0.38 < fits[2 * SR, 0] < 0.45  # half of the ceiling, less SAVED_UNDER_DB
+    far = np.r_[0: int(1.9 * SR), int(2.1 * SR): 4 * SR]
+    assert np.array_equal(fits[far], x[far])
+
+
+def test_a_sound_that_never_settles_comes_down_as_a_whole(tmp_path):
+    wav = tmp_path / "mix.wav"
+    sf.write(str(wav), np.full((SR, 2), 0.5, dtype=np.float32), SR, subtype="FLOAT")
+    turn = iter(range(20))
+
+    def encode(src):  # over at another moment each time
+        y, _ = sf.read(str(src), dtype="float32")
+        at = next(turn) % 5 * 9000
+        y[at: at + 50] *= 1.9
+        sf.write(str(tmp_path / "made.wav"), y, SR, subtype="FLOAT")
+        return tmp_path / "made.wav"
+
+    fit_peaks(wav, tmp_path, encode)
+    assert db(file_peaks(tmp_path / "made.wav").max()) <= -1.0

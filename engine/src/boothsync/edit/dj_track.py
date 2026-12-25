@@ -68,6 +68,13 @@ PIN_REACH = 0.12  # a click this far outside a box (picture widths) is still tha
 SAME_POINT = 2e-4  # a click this near someone's head (picture widths) is the app sending that head
 PIN_HOLD_S = 3.0  # the person clicked is held this long before and after, while there is no mistaking them:
 HOLD_STEP = 0.1  # ... they move no further than this from one sample to the next
+BESIDE_S = 0.5  # someone seen beside the DJ for this long in all is not the DJ ...
+BESIDE_CLEAR = 0.5  # ... when they look this much less like the DJ (cost) than the one followed meanwhile
+BESIDE_APART = 0.6  # ... and stand this many box widths away: not the same person found twice
+BESIDE_PASSES = 3  # look for them, and for the DJ again without them, this many times at most
+NOT_DJ = 16.0  # how unlike the DJ (cost) they count as from then on
+FOUND_REACH = 0.2  # as far as this (picture widths and heights) from where someone was lost, they are found again ...
+FOUND_LIKE = 2.0  # ... unless the one found looks this much more like the DJ (cost)
 MISS_S = 0.5  # the same person may be missed this long and still be known for them
 HOLD_CLEAR = 2.0  # ... and the next person is this many times further off
 
@@ -284,17 +291,14 @@ def _same(frames: list[_Boxes], rate: float) -> list[list[int]]:
     return out
 
 
-def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, float, float, float],
-          pinned: dict[int, int], same: list[list[int]]) -> list[int]:
-    """The box taken in each sample, -1 for "not seen": the cheapest path through all of them."""
+def _unlike(frames: list[_Boxes], role: str, usual: tuple[float, float, float, float], pinned: dict[int, int],
+            same: list[list[int]]) -> np.ndarray:
+    """How unlike the DJ each box is: every box of the recording in one row, sample after sample."""
     n = len(frames)
     size_w, place_w = ROLE_WEIGHTS.get(role, OTHER_ROLE)
-    gap = max(1, round(GAP_S * rate))
-    link_max = PIN_LINK_MAX if pinned else LINK_MAX
     pin_at = sorted(pinned)
 
     def like(i: int) -> np.ndarray:
-        """How unlike the DJ each box of the sample is."""
         f = frames[i]
         area = np.maximum(f.w * f.h, 1e-6)
         if pin_at:  # like the person clicked nearest in time
@@ -305,16 +309,10 @@ def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, floa
         cost = cost + place_w * np.minimum((np.abs(f.x - usual[1]) / PLACE_REACH) ** 2, 1.0)
         return cost + np.clip(LOW_COST * (usual[2] - (f.y + f.h / 2)), 0.0, LOW_MAX)
 
-    # every box of the recording in one row, sample after sample: `of` its sample, `first[i]` where sample i starts
-    first = np.concatenate([[0], np.cumsum([f.n for f in frames])])
-    of = np.repeat(np.arange(n), [f.n for f in frames])
-    x, y, h, hx = (np.concatenate([getattr(f, k) for f in frames]) for k in ("x", "y", "h", "hx"))
-    lh = [np.log(np.maximum(f.h, 1e-6)) for f in frames]
-    logh = np.concatenate(lh)
-    total = np.zeros(len(of))  # `best`, in that row
     # someone seen without a break is one person: what they look like is what they look like all that while, so the
     # DJ walking off to the back of the room stays the DJ, and a friend stepping up to the camera stays a friend
     # (or while all of them is in the picture, if that says DJ more: its side cuts them narrow, not further away)
+    of = np.repeat(np.arange(n), [f.n for f in frames])
     who = np.array([k for ids in same for k in ids], int)
     unlike = np.concatenate([like(i) for i in range(n)])
     if len(who):
@@ -328,6 +326,62 @@ def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, floa
             meanwhile = np.zeros(n, bool)
             meanwhile[of[chosen]] = True
             unlike = np.where(chosen, 0.0, unlike + SIZE_MAX * meanwhile[of])
+    return unlike
+
+
+def _beside(frames: list[_Boxes], path: list[int], same: list[list[int]], unlike: np.ndarray, rate: float) -> set[int]:
+    """The numbers (`_same`) of everyone seen standing beside the DJ for BESIDE_S or more: they are somebody else, for
+    as long as they are seen without a break, also once the DJ has ducked or left. Only next to someone followed who
+    looks more like the DJ than they do (by BESIDE_CLEAR), so a wrong turn of the path doesn't rule the DJ out.
+    Someone new who turns up where one of them was just lost is the same one found again, unless they look more like
+    the DJ than that one did, or the DJ was last seen about as near."""
+    need = max(1, round(BESIDE_S * rate))
+    reach = round(GAP_S * rate)
+    count: dict[int, int] = {}
+    out: set[int] = set()
+    last: dict[int, tuple[int, int, float]] = {}  # number: (sample, box, how unlike) of everyone seen within `reach`
+    dj: tuple[int, int, float] | None = None  # (sample, box, how unlike) of the DJ when last seen
+    at = 0
+    for i, (f, ids) in enumerate(zip(frames, same)):
+        def off(k: int, j: int, v: int) -> float:
+            g = frames[j]
+            return float(abs(f.x[k] - g.x[v]) + abs(f.y[k] - g.y[v])
+                         + 0.25 * abs(math.log(max(f.h[k], 1e-6) / max(g.h[v], 1e-6))))
+
+        b = path[i]
+        last = {o: v for o, v in last.items() if i - v[0] <= reach}
+        for k, num in enumerate(ids):
+            odd = float(unlike[at + k])
+            if num not in last and dj is not None and odd >= dj[2] + BESIDE_CLEAR:
+                lost = [off(k, j, v) for o, (j, v, was) in last.items()
+                        if o in out and o not in ids and odd >= was - FOUND_LIKE]
+                if lost and min(lost) <= FOUND_REACH and off(k, dj[0], dj[1]) >= HOLD_CLEAR * min(lost):
+                    out.add(num)
+            if b >= 0 and k != b and odd >= unlike[at + b] + BESIDE_CLEAR \
+                    and abs(f.x[k] - f.x[b]) >= BESIDE_APART * max(f.w[k], f.w[b]):
+                count[num] = count.get(num, 0) + 1
+                if count[num] >= need:
+                    out.add(num)
+        if b >= 0 and ids[b] not in out:
+            dj = (i, b, float(unlike[at + b]))
+        last.update((num, (i, k, float(unlike[at + k]))) for k, num in enumerate(ids))
+        at += f.n
+    return out
+
+
+def _path(frames: list[_Boxes], rate: float, unlike: np.ndarray, pinned: dict[int, int]) -> list[int]:
+    """The box taken in each sample, -1 for "not seen": the cheapest path through all of them."""
+    n = len(frames)
+    gap = max(1, round(GAP_S * rate))
+    link_max = PIN_LINK_MAX if pinned else LINK_MAX
+
+    # every box of the recording in one row, sample after sample: `of` its sample, `first[i]` where sample i starts
+    first = np.concatenate([[0], np.cumsum([f.n for f in frames])])
+    of = np.repeat(np.arange(n), [f.n for f in frames])
+    x, y, h, hx = (np.concatenate([getattr(f, k) for f in frames]) for k in ("x", "y", "h", "hx"))
+    lh = [np.log(np.maximum(f.h, 1e-6)) for f in frames]
+    logh = np.concatenate(lh)
+    total = np.zeros(len(of))  # `best`, in that row
 
     best: list[np.ndarray] = []  # per sample, the cheapest path ending on each box
     back: list[np.ndarray] = []  # ... and where it came from: (sample, box), box -1 for "not seen"
@@ -525,6 +579,16 @@ def dj_track(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "", 
         usual = (0.15, 0.5, 0.9, 0.6)  # nobody found at all: a person clicked still counts, where they were clicked
     same = _same(frames, rate)
     pinned = _held(frames, rate, _pinned(frames, rate, lag, pins, usual, same))
-    path = _carried(frames, _path(frames, rate, role, usual, pinned, same), rate, same)
+    unlike = _unlike(frames, role, usual, pinned, same)
+    path = _path(frames, rate, unlike, pinned)
+    clicked = {same[i][k] for i, k in pinned.items()}
+    who = np.array([k for ids in same for k in ids], int)
+    for _ in range(BESIDE_PASSES):
+        others = _beside(frames, path, same, unlike, rate) - clicked
+        if not any(b >= 0 and same[i][b] in others for i, b in enumerate(path)):
+            break  # nobody else was followed
+        unlike = np.where(np.isin(who, list(others)), np.maximum(unlike, NOT_DJ), unlike)
+        path = _path(frames, rate, unlike, pinned)
+    path = _carried(frames, path, rate, same)
     return [None if s is None else Seen(*(round(v, 4) for v in s))
             for s in _smooth(_bridge(_heads(frames, path, rate), rate), lag, rate, pinned)]

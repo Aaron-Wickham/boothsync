@@ -111,6 +111,15 @@ def test_a_dj_out_of_sight_is_glided_to_where_they_come_back():
     assert max(speeds(path)) < 0.2 and min(speeds(path)) >= -1e-6
 
 
+def test_the_window_holds_where_the_dj_ducked_and_is_there_when_they_come_up():
+    # down behind the decks at 3 s, up again further along at 11 s
+    seen = track([0.3] * 12 + [None] * 32 + [0.62] * 16)
+    path = follow_path(seen, RATE, 0.0, 14.75, 0.5, W, H, zoom1)
+    assert all(x_at(path, t / 2) == pytest.approx(0.3, abs=0.01) for t in range(5, 15))  # no drift
+    assert keeps_the_head(path, seen)
+    assert max(speeds(path)) < 0.2 and min(speeds(path)) >= -1e-6
+
+
 def test_a_dj_who_left_by_the_side_is_waited_for_there():
     # out to the right, away 10 s, back on the left: the window stays at that side, then goes to be there in time
     seen = track([0.5] * 8 + [0.65, 0.8, 0.93] + [None] * 40 + [0.3] * 12)

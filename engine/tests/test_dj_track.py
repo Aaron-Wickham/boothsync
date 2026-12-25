@@ -194,3 +194,38 @@ def test_who_was_followed_before_a_pick_is_not_mixed_into_the_person_picked():
     samples = [[dj(0.3)]] * 40 + [[dj(0.3), friend(0.6)]] * 40
     got = dj_track(samples, RATE, pins=[(10.0, 0.6, 0.35)], lag=0.11)
     assert got[40].hx == pytest.approx(0.6)
+
+
+def neighbour(x: float, **over) -> Box:
+    """Someone nearly as big as the DJ, who would do for the DJ with nobody else in the picture."""
+    return dj(x, **{"w": 0.15, "h": 0.5, "y": 0.62, "fy": 0.42, **over})
+
+
+@pytest.mark.parametrize("role", ["booth", "dj_face", "wide"])
+def test_someone_who_stood_beside_the_dj_is_not_followed_once_the_dj_ducks(role):
+    # a neighbour comes to stand at the edge, a second later the DJ ducks below the decks for 6 s
+    there = [dj(0.45), neighbour(0.9)]
+    samples = [[dj(0.45)]] * 80 + [there] * 4 + [[neighbour(0.9)]] * 24 + [there] * 80
+    xs = heads(dj_track(samples, RATE, role))
+    assert {x for x in xs if x is not None} == {0.45}
+    assert xs[95] is None and xs[112] == 0.45  # nobody rather than the neighbour, and the DJ again when back up
+
+
+def test_the_neighbour_lost_for_a_moment_during_the_duck_is_still_the_neighbour():
+    samples = [[dj(0.45)]] * 80 + [[dj(0.45), neighbour(0.9)]] * 8 + [[neighbour(0.9)]] * 4 + [[]] * 4 \
+        + [[neighbour(0.92, h=0.55)]] * 20 + [[dj(0.45), neighbour(0.92, h=0.55)]] * 80
+    assert {x for x in heads(dj_track(samples, RATE, "booth")) if x is not None} == {0.45}
+
+
+def test_the_dj_coming_back_where_a_bystander_was_just_lost_is_the_dj():
+    # the DJ goes out on the right; a friend on the left is lost as the DJ comes back in front of them
+    out = [[dj(0.45 + 0.05 * k), friend(0.2)] for k in range(1, 10)]
+    samples = [[dj(0.45), friend(0.2)]] * 80 + out + [[friend(0.2)]] * 20 + [[dj(0.22)]] * 80
+    xs = heads(dj_track(samples, RATE, "booth"))
+    assert xs[100] is None
+    assert set(xs[112:]) == {0.22}
+
+
+def test_the_neighbour_can_still_be_picked():
+    samples = [[dj(0.45), neighbour(0.9)]] * 40 + [[neighbour(0.9)]] * 24 + [[dj(0.45), neighbour(0.9)]] * 40
+    assert set(heads(dj_track(samples, RATE, "booth", [(5.0, 0.9, 0.6)]))) == {0.9}

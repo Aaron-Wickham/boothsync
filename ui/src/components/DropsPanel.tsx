@@ -3,11 +3,11 @@ import { plural } from "../lib/editPanel";
 import { Icon } from "../ui/Icon";
 import { music } from "../api/client";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
-import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY, nextIndex, openSuggestions, readWalk, saveWalk, type DropsProgress } from "../lib/dropsWalk";
+import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY, openSuggestions, readWalk, saveWalk, type DropsProgress } from "../lib/dropsWalk";
 import { intensityWord, shapeWhy, shapeWord } from "../lib/musicWords";
 import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { useHelpTour } from "../lib/help";
-import { beatPeriod, COPY, fmtShort, songAt, songName, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
+import { beatPeriod, COPY, fmtShort, noDropThatWay, songAt, songName, stepFrom, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
 import { edits, stepDownbeat, type Edit } from "../lib/songMapEdit";
 import { Button, IconButton } from "../ui/Button";
 import { Notice } from "../ui/Notice";
@@ -364,13 +364,18 @@ function DropsPanel(props: Props) {
     saveWalk(projectId, { at: curT, sug: openSugKeep, answered, skipped, dropsOpen, unlikely: showUnlikely });
   }, [a, projectId, curT, openSugKeep, answered, skipped, dropsOpen, showUnlikely]);
   const walking = !!progress?.done && !skipped && !!openSug && !dropsOpen;
-  // ⌥[ ⌥]: the suggestions while they are what's open, else the found drops
+  // ⌥[ ⌥]: from the playhead, the suggestions while they are what's open, else the found drops
   const step = (dir: 1 | -1) => {
     if (walking) {
-      const next = suggestions[nextIndex(suggestions, sugIndex, dir)];
+      const next = stepFrom([...suggestions].sort((x, y) => x.t - y.t), now(), dir, playing);
+      if (!next) return props.announce(noDropThatWay(dir, "possible drop"));
       setSugT(next.t);
       props.seekTo(next.t);
-    } else if (items.length) pick(items[ci < 0 ? 0 : nextIndex(items, ci, dir)]);
+      return;
+    }
+    const next = stepFrom(items, now(), dir, playing);
+    if (next) pick(next);
+    else props.announce(noDropThatWay(dir));
   };
   // Y and N answer the open suggestion while walking them, else the open drop
   const yesKey = () => (walking && openSug ? add(openSug) : yes());

@@ -150,9 +150,9 @@
   /* a dimmed row's content graphics (never its text: dimmed head text turns --text-muted instead) */
   --row-dim-opacity: 0.6;
   --status-edge: 3px;
-  /* the head stands in the ruler's upper strip; the times stand under it (10 + the ring + --fs-xs fits --ruler-h) */
+  /* the head stands in the ruler's upper strip; the times stand under it (8 + the ring either side + --fs-xs fits --ruler-h) */
   --playhead-head: 13px;
-  --playhead-head-h: 10px;
+  --playhead-head-h: 8px;
   /* the playhead is the only full-height white line; a ring of background keeps it clear of what it crosses */
   --playhead-w: 2px;
   --playhead-ring: 1px;

@@ -14,7 +14,7 @@ import ShotInspector from "../components/ShotInspector";
 import { CutsPanel } from "../components/CutsPanel";
 import { MotionPanel } from "../components/MotionPanel";
 import { ExportPanel, type MusicEdges } from "../components/ExportPanel";
-import { blockedText } from "../lib/exportPanel";
+import { blockedText, EXPORTED_AS, latestExport } from "../lib/exportPanel";
 import ExportHandles from "../components/ExportHandles";
 import { fadePlan, pictureOpacity, previewView, type Edge, type FadePreview } from "../lib/exportFades";
 import { exportShots } from "../lib/exportPicture";
@@ -669,7 +669,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const exportHook = useExport(project.id, step === "export");
   // the match and the look, drawn over every preview on this screen
   const colour = useColour(project.id, exportHook.view);
-  const exportDone = exportHook.view && (exportHook.view.done || !!exportHook.view.video_done);
+  const exportDone = exportHook.view && (exportHook.view.done || !!exportHook.view.video_done || !!exportHook.view.editor_done);
   useEffect(() => {
     if (exportDone != null) setStatus({ exportDone });
   }, [exportDone, setStatus]);
@@ -828,7 +828,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // ---- song map: analysis, state, selection, edits and their keys (lib/useSongMapEditing) ----
   const map = useSongMapEditing({
-    project, engineLost: readOnly, masterSet: master !== "unset", seekTo, play, now: playhead.get, playhead,
+    project, engineLost: readOnly, masterSet: master !== "unset", seekTo, play, now: playhead.get, playing: () => live.current.playing, playhead,
   });
 
   const { ms, setSelection } = map;
@@ -1161,7 +1161,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // ---- keys ----
   const edges = useMemo(() => coverageEdges(lanes, masterDuration), [lanes, masterDuration]);
   /** the range ⇧R, Re-cut selection and the inspectors act on: shots, a part or a range of parts */
-  const sel = map.resolved;
+  // a clip open: the full set's songs and drops are out of it
+  const sel = clipOpen ? null : map.resolved;
   const tStart = editSel ? editSel.start : sel?.kind === "part" ? sel.part.start : sel?.kind === "range" ? sel.start : null;
   const tEnd = editSel ? editSel.end : sel?.kind === "part" ? sel.part.end : sel?.kind === "range" ? sel.end : null;
   const target = useMemo<EditRange | null>(() => (tStart !== null && tEnd !== null ? { start: tStart, end: tEnd } : null), [tStart, tEnd]);
@@ -1266,8 +1267,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         void (e.code === "BracketLeft" ? k.moveClip("start", -n) : k.moveClip("end", n));
         return;
       }
-      // song map keys first: ⇧N, ⇧B, ⌥ arrows and ⌘Z come before the modifier returns below
-      if (k.mapKey(e)) return;
+      // song map keys first: ⇧N, ⇧B, ⌥ arrows and ⌘Z come before the modifier returns below.
+      // With a clip open none of them act: the songs and drops are the full set's, and aren't on that screen
+      if (!k.clipOpen && k.mapKey(e)) return;
       // ⌥← ⌥→ (Cuts, a cut selected): move its end edge one beat
       if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && k.moveCutEdge && k.editSel?.kind === "shot") {
         e.preventDefault();
@@ -1331,7 +1333,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           });
         }
       }
-      if (e.code === "KeyC" && !e.shiftKey && k.panelOn) return act(() => !e.repeat && k.addClipKey());
+      if (e.code === "KeyC" && !e.shiftKey && k.panelOn && !k.clipOpen) return act(() => !e.repeat && k.addClipKey());
       if (e.code === "KeyC" && e.shiftKey && k.panelOn) return act(() => !e.repeat && k.toggleTab());
       // e.code first for the punctuation keys: their e.key varies with the keyboard layout
       const key = e.code === "Backslash" ? "\\" : e.code === "Equal" ? "=" : e.code === "Minus" ? "-" : e.key;
@@ -1817,6 +1819,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       onRetryEdit={() => void clipEdit.refetch()}
       span={clipStep.span}
       bars={clipStep.bars}
+      lengths={clipStep.lengths}
       dropT={clipStep.dropT}
       onLength={(edge, d) => void clipStep.move(edge, d)}
       stopNote={clipStep.stop}
@@ -1951,13 +1954,16 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     </>
   );
   const exportBlock = exportView && exportView.status === "blocked" ? blockedText(exportView.blocked_reason) : null;
-  const exportedAs = exportView?.video_done ? "Saved as MP4" : exportView?.done ? "Exported to Premiere" : null;
+  const exportedKind = latestExport(exportView);
+  /** exported once, but something in it (a cut, the sync, a setting) is newer than every file made */
+  const exportedBefore = !exportedKind && !!(exportView?.last_video || exportView?.last_export || exportView?.last_editor);
+  const exportedAs = exportedKind && EXPORTED_AS[exportedKind];
   // blocked, the panel itself says why and where to go
   const exportNote =
     exportOn && !exportBlock ? (
       <StepNote
-        status={exportedAs ?? "Set the start, end and room sound, then save"}
-        detail={exportedAs ? "Change anything and save it again." : "The picture fades up from black and the room sound rises, then hands over to your music."}
+        status={exportedAs ?? (exportedBefore ? "Changed since your last export" : "Set the start, end and room sound, then save")}
+        detail={exportedAs ? "Change anything and save it again." : exportedBefore ? "Save it again to include the changes." : "The picture fades up from black and the room sound rises, then hands over to your music."}
       />
     ) : null;
   // ---- the way forward: one button at the app bar's right, on every step but the last. White unless the panel

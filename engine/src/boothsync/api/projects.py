@@ -177,8 +177,10 @@ def remove_project(project_id: str, svc: Services = Depends(get_services)) -> di
 
 
 @router.get("/{project_id}")
-def get_project(project_id: str, svc: Services = Depends(get_services)) -> Project:
-    return project_view(svc.load(project_id))
+def get_project(project_id: str, request: Request, svc: Services = Depends(get_services)) -> Project:
+    project = svc.load(project_id)
+    request.app.state.tighten.look(project)  # synced by an older BoothSync: lined up closer, in the background
+    return project_view(project)
 
 
 @router.patch("/{project_id}")

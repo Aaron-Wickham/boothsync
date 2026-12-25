@@ -181,7 +181,7 @@ describe("Export to Premiere", () => {
     const p = await clipPanel();
     const go = await p.findByRole("button", { name: "Export to Premiere" });
     await waitFor(() => expect(go).toBeDisabled());
-    expect(go).toHaveAccessibleDescription("Re-cut it first: something in it changed.");
+    expect(go).toHaveAccessibleDescription("Re-cut it first: the song map or sync changed.");
   });
 
   it("is off while the clip's cuts are loading, and says so", async () => {

@@ -102,7 +102,7 @@ export const exportableClips = (clips: Clip[]) => clips.filter((c) => c.in_range
 
 /** Why Save this clip is off (shown under it), null when it can go. `stale` is the clip's edit as last read. */
 export function exportThisWhy(c: Clip, stale: boolean): string | null {
-  return lengthWords(c) ?? (c.stale || stale ? "Re-cut it first: something in it changed." : null);
+  return lengthWords(c) ?? (c.stale || stale ? "Re-cut it first: the song map or sync changed." : null);
 }
 
 /** A clip the engine left out of an export, in plain words: "“Song 1 · 0:12–1:36” is left out (Too long for a Reel: 1:24)." */
@@ -146,7 +146,7 @@ export const clipsStepDone = (clips: Clip[]) => clips.length > 0 && clips.every(
 const EXPORT_WORDS: Record<string, string> = {
   nothing_to_export: "No clip can go yet: each card says why.",
   no_analysis: "Wait for the music analysis to finish, then export.",
-  no_synced_camera: "No camera is synced yet. Sync one, then export.",
+  no_synced_camera: "No camera is in time yet. Sync one, then export.",
   master_offline: "The music is offline. Reconnect it, then export.",
   folder_missing: "The folder isn't there. Connect its drive, or change where it saves on Export.",
 };

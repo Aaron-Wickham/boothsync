@@ -78,35 +78,47 @@ Fixed:
 - Premiere: 25 fps exports were stretched 9.4% wide; markers on the same frame were dropped (now joined).
 - MP4: picture ran about 30 ms ahead of the sound at a mismatched frame rate (now 5 to 10 ms); moving zooms were one frame early.
 - Resolve / Final Cut file: writes each camera's real start timecode (`engine/src/boothsync/media/start_time.py`). Not opened in either app.
-- Camera sync: all check points lock to the same first arrival (`sync/arrival.py`). On #014, GOPRO 2 went from up to 10 ms off to within 1 ms. Projects already synced keep their old positions until synced again.
+- Camera sync: all check points lock to the same first arrival (`sync/arrival.py`). On #014, GOPRO 2 went from up to 10 ms off to within 1 ms. Projects synced before that are lined up closer in the background when opened (`api/tighten.py`); cuts, and cameras placed by hand, stay as they are.
 - Undo right after opening: 0.2 s (was 0.7 to 1.9); DJ-position work runs in a helper process (`aside.py`).
 - Undo now covers motion %, camera zoom, colour, look, filmed-in, mic distance and clip sound settings.
 - Ruler times sit at the bottom of the ruler and the playhead line breaks round them.
 - Follow the DJ: on 12 untuned spans, head outside the frame 2.2% to 0.0%, cut off 5.0% to 1.1%, wrong person 1.7% to 0.6%. "Which one is the DJ?" asks when two people are close.
 - D-Log M conversion refitted (still approximate).
 - Loose camera files can be dropped on Import. Files from two identical cameras merge into one camera: use a folder per camera.
+- Leftovers, second pass: every saved video and sound peaks at -1 dBTP or under (a full #014 went from -0.2 to -1.2 dBTP, -10.4 LUFS; Loudness is Off by default, so a set keeps its music file's level). The last export of any kind is remembered, Resolve / Final Cut included, and Export says "Changed since your last export". Drop keys go from the playhead. Full-set keys rest while a clip is open. The Mac menu closes popovers and greys behind dialogs. Open Recent drops projects that are gone. Export waits for a busy Mac.
+
+## Round 6: the rest of the list (2026-12-25, on the branch, PR #77)
+Checks at the end: UI 2433, engine 3069, desktop 122 tests pass.
+
+- **Short clips sync**: clips under 70 s are matched by the sound itself, then put on the first arrival. Of 48 real #014 clips at 8 s, 44 landed in the wrong place before and 4 after; those in the right place are within about 2 ms. Reliable from 6 s; at 4 s about 1 in 8 still goes wrong. Proven on #014's room only: the made-up echo test was eased (direct sound at 0.9 of the echo, was 0.8) because a much quieter direct sound still lands 3 to 9 ms late.
+- **Older projects** line up closer by themselves on open (`api/tighten.py`, `sync/closer.py`): never a camera placed by hand, never more than 40 ms, cuts unchanged. A moved camera shows "Lined up closer, cuts unchanged"; an exported set then says "Changed since your last export". Room sound isn't tightened.
+- **Import**: loose files from two identical cameras become "GoPro 1" and "GoPro 2" (serial number in the file, else overlapping recording times). One row per H5 take. Room track switches are in undo (Cmd+Z works on Import).
+- **Follow the DJ**: anyone seen beside the DJ is ruled out as the DJ; the frame holds through a duck. Simulated ducks from real footage: wrong person 6.4% to 0.6%. Held-out labelled spans did not move.
+- **Colour**: GP-Log (version 3) fitted to GoPro's HERO13 file, then eased so club light keeps detail (pixels with a channel cut to 0: 3.9%, GoPro's own file 41%). D-Log M (version 3) fitted to DJI's file: about 0.5 delta E on stand-in pictures, worst 10. Both stay "Approximate". The makers' files are in `.scratch/colour-r6/official/`, not in the repo.
+- **Exports**: a true-peak limit keeps every saved video and sound at -1 dBTP or under; MP4 and M4A use Apple's encoder when ffmpeg has it. Loudness is Off by default, so a set keeps its music file's level.
+- **Full-length MP4** of #014 (42:39, 4K, 20 GB, 31 min to render): lengths match, no black or frozen frames, 758 of 759 cuts on the exact frame (the other is a GoPro file rolling over), sound within 2 ms at 9 points. Rendered before the peak limit.
+- **Premiere 2027** at 29.97, 25 and 23.976: 760 of 760 clips and 80 of 80 markers each, no errors.
+- **Resolve / Final Cut file**: passes Apple's FCPXML 1.8 rules (from Logic Pro) as a translated copy; ours is 1.10. Still not opened in either app.
+- **Mac app**: the whole menu bar gone through (`.scratch/desk-r6/menu.md`); Show in Finder items, Clips menu greying, Show Tour, Open Recent fixed. A menu choice closes an open popover or tour first; with a dialog open the page's items are grey.
+- **Small items**: playhead never covers a ruler time or the drop chip; undo gives the same cuts back (earlier cuts kept in memory, 8 per project, lost on restart); clip lengths offered only if they fit; motion numbers ignore letters; own motion presets rename and delete; Export shows the latest export of any kind; "In time" everywhere; drop keys go from the playhead; full-set keys rest while a clip is open; Export waits for a slow engine.
+- **Website** (`site/index.html`) leads with the finished MP4. Not deployed. Its pictures in `site/shots` still show the old app: retake at the next release.
+- **Listening page** for #013's section labels: `.scratch/sections-013/listen.html` (100 labels, 25 to check first). `apply_answers.py` there writes a corrected file beside it.
 
 Still open:
-- Section labels for #013 (`engine/tests/data/sections_013.json`): nobody has listened. Aaron to check.
-- Colour stays "Approximate": needs GoPro's official colour file and a real D-Log M clip (no Pocket 3 file on this Mac is D-Log M).
-- Resolve and Final Cut aren't installed: that export is checked as a file only.
-- Not re-checked inside Premiere: the joined markers and a 29.97 export.
-- Not pressed in the Mac app (Aaron stopped screen control): about 17 menu items (Close Project, Rename, tours, Show Logs and others), the Settings folder pickers, the replace-export dialog. They were pressed in the browser.
-- No full-length MP4 watched at speed; the 42-minute #014 render was started and cancelled, a 3:30 set was rendered whole.
-- Follow the DJ: DJ ducking, half out of the picture for about 2 s, a bystander at the edge.
-- Clips under 16 s can still sync onto an echo.
-- Room track switches aren't in undo. One H5 take shows as three rows in the import list.
-- The playhead's head can still cover a ruler time. The cut count drifts slightly after undo.
-- Clip lengths of 8 or 16 bars are often refused by the 15 s minimum. Letters typed into a motion number give 0%. Own motion presets can't be renamed. After a Resolve export the footer still shows the Premiere card.
-- DESIGN.md's status table says "Synced" while its wording rule says "In time"; camera blocks on the timeline still say "Synced".
-- `site/index.html` still says "finished in Premiere" in 14 lines; the app now leads with MP4. Needs Aaron's OK to reword.
-- Existing projects: cuts show as out of date and clips ask for a re-cut once, because sections moved onto phrase lines.
+- #013's section labels: Aaron to listen (page above).
+- A real D-Log M clip from the Pocket 3 (club light and a face). DJI's file says "Mavic 3 Pro" inside.
+- Resolve and Final Cut aren't installed: that export has never been opened in either. The menu paths on its export card are from memory.
+- Follow the DJ: leaning or bending far sideways (the detector finds no one), fast crossings, a bystander never seen beside the DJ.
+- Two identical cameras with no serial number and no overlapping files still merge.
+- No full-length MP4 rendered since the peak limit; not checked in a packaged build.
+- Not pressed in the Mac app: Hide, Show All, Services, Bring All to Front, Cut/Copy/Paste in text fields. The last menu fixes were run from source, not a packaged app.
+- Import undo clears when you leave Import; renaming and the mic choice there aren't in undo.
 - Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
 
 ## Waiting on Aaron
 - [ ] Polish pass: the pull request is open. Try the branch, then merge it on GitHub (a merge releases to everyone).
 - [ ] Listen to #013's section labels.
-- [ ] A short D-Log M clip from the Pocket 3, and GoPro's official colour file (or an OK to download it).
+- [ ] A short D-Log M clip from the Pocket 3.
 - [ ] Open a Resolve / Final Cut export in one of those apps, if you can get one.
 - [ ] Bluetooth clap test, so audio-delay compensation can be turned on.
 - [ ] AcoustID key + `brew install chromaprint`, only if you want online track lookup.

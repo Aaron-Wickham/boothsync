@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, isAborted } from "../api/client";
+import { api, ApiError, isAborted, isTimeout } from "../api/client";
 import type { Exists, ExportResult, ExportSettings, ExportView } from "../api/types";
 import { useEngineEvents } from "./engine";
 import { UNDO_MAX } from "./songMapEdit";
@@ -46,6 +46,9 @@ export interface ExportHook {
   /** Write the Premiere project, after any change still saving. Rejects with the ApiError (409 no_edit / edit_stale / file_exists / ...); reads the view again once it is written. */
   exportNow: (exists?: Exists) => Promise<ExportResult>;
 }
+
+/** A read that ran out of time is a busy Mac, not a failure: it is asked again this many times, quietly, before it is one. */
+export const LOAD_TRIES = 3;
 
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 
@@ -126,8 +129,9 @@ export function useExport(projectId: string, active = true): ExportHook {
     setStacksState(s);
   }, []);
 
+  const loadRef = useRef<(keepError: boolean, left?: number) => Promise<void>>(() => Promise.resolve());
   const load = useCallback(
-    (keepError: boolean): Promise<void> => {
+    (keepError: boolean, left = LOAD_TRIES): Promise<void> => {
       const mine = ++seq.current;
       const id = idRef.current;
       return Promise.resolve()
@@ -145,6 +149,7 @@ export function useExport(projectId: string, active = true): ExportHook {
           },
           (e) => {
             if (mine !== seq.current || id !== idRef.current || isAborted(e)) return;
+            if (isTimeout(e) && left > 1) return loadRef.current(keepError, left - 1);
             setStatus((s) => (s === "ready" ? s : "failed"));
             if (!keepError) setError(asApiError(e));
           },
@@ -152,6 +157,7 @@ export function useExport(projectId: string, active = true): ExportHook {
     },
     [setView, read],
   );
+  loadRef.current = load;
   const refetch = useCallback(() => load(false), [load]);
 
   useEffect(() => {
@@ -176,7 +182,7 @@ export function useExport(projectId: string, active = true): ExportHook {
   }, [active, refetch]);
 
   useEngineEvents((e) => {
-    const wanted = activeRef.current || !!viewRef.current?.done;
+    const wanted = activeRef.current || !!viewRef.current?.done || !!viewRef.current?.video_done || !!viewRef.current?.editor_done;
     // a first read that never answered (engine away at load) is retried on reconnect, step or not
     if (e.type === "reconnected" && (wanted || !viewRef.current)) void refetch();
     // our own change's echo is skipped (its answer was the whole view), on the step or off it

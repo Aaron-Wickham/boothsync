@@ -283,9 +283,21 @@ class Ctx:
     bad: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
 
 
+KEEP_BEFORE = 8  # edits kept per project for `EditService._as_before` (in memory: an undo is of this session)
+
+
+def _same_edit(x: Edit, y: Edit) -> bool:
+    """Whether nobody changed the edit in between (its effects aside: they are placed again freely)."""
+    return ((x.seed, x.rerolls, x.settings) == (y.seed, y.rerolls, y.settings) and len(x.shots) == len(y.shots)
+            and all(p.model_copy(update={"effects": []}) == q.model_copy(update={"effects": []})
+                    for p, q in zip(x.shots, y.shots)))
+
+
 class EditService:
     def __init__(self, svc: Services):
         self.svc = svc
+        # {project: [(the edit before an automatic update, the edit it made)]}, oldest first (`_as_before`)
+        self._before: dict[str, list[tuple[Edit, Edit]]] = {}
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
 
@@ -296,6 +308,25 @@ class EditService:
     def project_lock(self, pid: str) -> threading.Lock:
         """The project's edit lock, for routes that move edit files (taken before the Services lock, as here)."""
         return self._lock(pid)
+
+    def keep_cuts(self, pid: str, change: Callable[[], object]) -> None:
+        """Run `change`, which moves something edits are made from but not enough to cut any differently (a camera
+        lined up a few ms closer: boothsync.api.tighten). Every edit that was up to date, the set's and each clip's,
+        is up to date after it with the cuts it had, instead of being made again."""
+        with self._lock(pid):
+            fresh = []
+            for clip in [None, *(cl.id for cl in self.svc.load(pid).clips)]:
+                c = self._ctx(pid, clip)
+                edit, _ = self._read(c)
+                if edit is not None and c.a is not None and edit.inputs_hash == c.hash:
+                    fresh.append(clip)
+            change()
+            for clip in fresh:
+                c = self._ctx(pid, clip)
+                edit, _ = self._read(c)
+                if edit is not None and c.hash and edit.inputs_hash != c.hash:
+                    store.save_edit(c.project_dir, edit.model_copy(update={"inputs_hash": c.hash}), clip)
+        self.svc.jobs.publish_project_changed(pid)  # a screen that read a clip's edit in between reads it again
 
     # ------------------------------------------------------------ context
 
@@ -404,7 +435,8 @@ class EditService:
     def _keep_current(self, pid: str, clip: str | None, c: Ctx, edit: Edit | None) -> tuple[Edit | None, Ctx]:
         """The set's edit brought up to date when its inputs changed (songs, drops, sync, settings):
         made again from its own seed, locked cuts kept, as Update edit does. A clip's edit keeps its
-        own rules (its range may have moved). Off with BOOTHSYNC_AUTO_UPDATE=0."""
+        own rules (its range may have moved). Inputs that go back to what they were (an undo in the song map)
+        bring back the edit they had, `_as_before`. Off with BOOTHSYNC_AUTO_UPDATE=0."""
         if (clip is not None or edit is None or c.blocked or c.a is None or edit.inputs_hash == c.hash
                 or env("AUTO_UPDATE", "1") == "0"):
             return edit, c
@@ -412,10 +444,32 @@ class EditService:
             c = self._ctx(pid, clip)
             prev, unreadable = self._read(c)
             if prev is not None and not c.blocked and c.a is not None and prev.inputs_hash != c.hash and not unreadable:
-                fixed, notes = self._fixed(prev, c, None)
-                self._make(pid, c, prev.seed, fixed, notes, rerolls=prev.rerolls)
+                back = self._as_before(pid, prev, c)
+                if back is not None:
+                    self._save_made(pid, c, back, False)
+                else:
+                    fixed, notes = self._fixed(prev, c, None)
+                    self._make(pid, c, prev.seed, fixed, notes, rerolls=prev.rerolls)
+                    made, _ = self._read(c)
+                    if made is not None:
+                        self._before[pid] = [*self._before.get(pid, []), (prev, made)][-KEEP_BEFORE:]
             edit, _ = self._read(c)
         return edit, c
+
+    def _as_before(self, pid: str, now: Edit, c: Ctx) -> Edit | None:
+        """The edit these inputs had before automatic updates moved it on, when nothing was changed by hand
+        since; None otherwise. Making it again would not do: locked cuts steer the cuts around them, so the
+        same inputs can give a cut or two more or fewer than the edit that was there."""
+        kept = self._before.get(pid, [])
+        for k in range(len(kept) - 1, -1, -1):
+            before, made = kept[k]
+            if not _same_edit(now, made):
+                return None
+            if before.inputs_hash == c.hash:
+                self._before[pid] = kept[:k]
+                return before
+            now = before
+        return None
 
     def current(self, pid: str, clip: str | None = None) -> tuple[Edit, Ctx]:
         """The edit as the view shows it (effects placed again when out of date; the set's brought up

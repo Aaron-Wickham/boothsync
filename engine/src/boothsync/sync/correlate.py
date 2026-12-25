@@ -18,6 +18,10 @@ FINE_BAND_HZ = (150.0, 4000.0)
 COARSE_DETECT_HZ = (0.1, 20.0)
 COARSE_REFINE_HZ = 200.0
 COARSE_REFINE_S = 0.05
+CLIP_SR = 8000  # clip_offset's own rate
+CLIP_PROBE_S = 8.0
+CLIP_PROBES = 3
+CLIP_BIN_S = 0.005
 FINE_PSR_NOISE = 7.0
 FINE_PSR_SURE = 22.0
 
@@ -89,6 +93,52 @@ def coarse_offset(master: np.ndarray, rec: np.ndarray, sr: int) -> tuple[float, 
     frac = _parabolic(ref[j - 1], ref[j], ref[j + 1]) if 0 < j < len(ref) - 1 else 0.0
     offset_s = (j - (n_r - 1) + frac) / ENV_SR
     return offset_s, ratio
+
+
+def clip_offset(master: np.ndarray, rec: np.ndarray, sr: int) -> tuple[float, float]:
+    """Where a short clip is in the whole music, by the sound itself: (offset_s to CLIP_BIN_S, peak_ratio as
+    `coarse_offset`'s).
+
+    A few seconds of onsets are like many other bars of a set (of 4 to 16 s clips of set #014, `coarse_offset` put
+    9 in 10 somewhere else); the waveform is not. Up to CLIP_PROBES stretches of the clip are matched (GCC-PHAT)
+    against the music a block at a time, each block against its own noise level, and added up."""
+    down = max(1, sr // CLIP_SR)
+    m, x = (resample_poly(np.asarray(a, dtype=np.float32), 1, down) for a in (master, rec))
+    fs = sr / down
+    n = min(len(x), int(CLIP_PROBE_S * fs))
+    if n < fs or len(m) < fs:
+        return 0.0, 1.0
+    count = min(CLIP_PROBES, int(np.ceil(len(x) / n)))
+    starts = [int(v) for v in (np.linspace(0, len(x) - n, count) if count > 1 else [0])]
+    size = next_fast_len(2 * n, real=True)
+    bin_n = int(CLIP_BIN_S * fs)
+    step = (size - n + 1) // bin_n * bin_n  # the offsets one block covers whole
+    hann = np.hanning(n).astype(np.float32)
+    probes = [np.conj(rfft(x[r : r + n] * hann, size)) for r in starts]
+    lead = len(x)  # a clip may start before the music, and end after it
+    padded = np.concatenate([np.zeros(lead, np.float32), m, np.zeros(lead + 2 * size, np.float32)])
+    bins = (lead + len(m)) // bin_n + 1
+    total = np.zeros(bins, dtype=np.float32)
+    for r, probe in zip(starts, probes):
+        top = np.zeros_like(total)
+        for b in range(0, bins * bin_n, step):
+            block = padded[b + r : b + r + size]
+            if not block.any():
+                continue
+            cc = _phat_corr(rfft(block, size) * probe, size, FINE_BAND_HZ[0], min(FINE_BAND_HZ[1], 0.45 * fs), fs)
+            sigma = 1.4826 * float(np.median(np.abs(cc[::7])))
+            if sigma > 0:
+                peaks = cc[:step].reshape(-1, bin_n).max(axis=1)[: bins - b // bin_n] / sigma
+                top[b // bin_n : b // bin_n + len(peaks)] = peaks
+        # a clock's drift can put the next stretch a bin away
+        total += np.maximum(top, np.maximum(np.append(top[1:], 0), np.append(0, top[:-1])))
+    i = int(np.argmax(total))
+    best = float(total[i])
+    ex = int(PEAK_EXCLUDE_S / CLIP_BIN_S)
+    total[max(0, i - ex) : i + ex + 1] = 0
+    second = float(total.max())
+    ratio = 1.0 if best <= 0 else (best / second if second > 0 else float("inf"))
+    return ((i + 0.5) * bin_n - lead) / fs, ratio
 
 
 def _steady(rec: np.ndarray, r0: int, n: int, drift: float) -> np.ndarray:

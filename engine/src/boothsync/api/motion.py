@@ -16,6 +16,10 @@ class PresetBody(BaseModel):
     setting: EffectSetting
 
 
+class RenameBody(BaseModel):
+    name: str = Field(min_length=1, max_length=mp.NAME_MAX)
+
+
 @router.get("")
 def get_motion() -> dict:
     """{fields, presets}: every number (key, label, range, step, default, options, mp4_only) and every preset,
@@ -38,6 +42,22 @@ def post_preset(body: PresetBody) -> dict:
         return mp.save_preset(body.name, body.setting).model_dump(mode="json")
     except ValueError as exc:
         raise ApiError(400, {"error": "invalid_name", "detail": str(exc)}) from None
+
+
+@router.patch("/presets/{preset_id}")
+def patch_preset(preset_id: str, body: RenameBody) -> dict:
+    """Rename one of the user's own {name}. 400 builtin_preset / invalid_name; 404 unknown_preset."""
+    if any(p.id == preset_id for p in mp.BUILTIN):
+        raise ApiError(400, {"error": "builtin_preset", "detail": "The app's own presets can't be changed."})
+    if not body.name.strip():
+        raise ApiError(400, {"error": "invalid_name", "detail": "Give the preset a name."})
+    try:
+        preset = mp.rename_preset(preset_id, body.name)
+    except ValueError as exc:
+        raise ApiError(400, {"error": "invalid_name", "detail": str(exc)}) from None
+    if preset is None:
+        raise ApiError(404, {"error": "unknown_preset", "detail": "That preset is no longer there."})
+    return preset.model_dump(mode="json")
 
 
 @router.delete("/presets/{preset_id}")

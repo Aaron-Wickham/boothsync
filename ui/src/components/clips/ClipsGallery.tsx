@@ -482,7 +482,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
           {blocked && <Why id="clips-blocked">{blocked}</Why>}
           {(stale.length > 1 || recutFirst) && (
             <Notice tone="warning" role="status" action={recutFirst ? undefined : recutAll(false)}>
-              {recut.busy.length ? `Re-cutting your clips. ${recut.busy.length} to go.` : `Your songs or drops changed, so ${stale.length === 1 ? "this clip needs" : `${stale.length} clips need`} a re-cut.`}
+              {recut.busy.length ? `Re-cutting your clips. ${recut.busy.length} to go.` : `The song map or sync changed, so ${stale.length === 1 ? "this clip needs" : `${stale.length} clips need`} a re-cut.`}
             </Notice>
           )}
           {delFailed && (

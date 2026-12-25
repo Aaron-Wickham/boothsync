@@ -48,7 +48,7 @@ async function showPlan() {
 
 describe("SetFolderDrop", () => {
   it("lists long sound files as room sound, and adds them together after the music so parts join", async () => {
-    a.sortFolder.mockResolvedValue({ ...plan, rooms: ["/v/ZOOM0001.WAV", "/v/ZOOM0002.WAV"] });
+    a.sortFolder.mockResolvedValue({ ...plan, rooms: [{ label: "ZOOM0001", files: ["/v/ZOOM0001.WAV", "/v/ZOOM0002.WAV"], duration_s: 3600 }] });
     a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [] });
     const { region } = await showPlan();
     expect(region.getByRole("checkbox", { name: /ZOOM0001/ })).toBeChecked();
@@ -56,6 +56,21 @@ describe("SetFolderDrop", () => {
     await waitFor(() => expect(a.addSounds).toHaveBeenCalledTimes(1));
     expect(a.addSounds).toHaveBeenCalledWith("p1", ["/v/ZOOM0001.WAV", "/v/ZOOM0002.WAV"]);
     expect(a.setMaster.mock.invocationCallOrder[0]).toBeLessThan(a.addSounds.mock.invocationCallOrder[0]);
+  });
+
+  it("a recorder's take is one row, added with all its files; a single file says only its length", async () => {
+    const take = ["Mic", "Tr1_2", "TrLR"].map((t) => `/a/122326_163110_${t}.WAV`);
+    a.sortFolder.mockResolvedValue({ ...plan, rooms: [{ label: "122326_163110", files: take, duration_s: 2745 }, { label: "ZOOM0001.WAV", files: ["/a/ZOOM0001.WAV"], duration_s: 60 }] });
+    a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [] });
+    const { region } = await showPlan();
+    const rows = region.getAllByRole("checkbox", { name: /Room sound/ });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveAccessibleName("Room sound 122326_163110 3 files · 45:45");
+    expect(rows[1]).toHaveAccessibleName("Room sound ZOOM0001.WAV 1:00");
+    expect(region.getByText("122326_163110")).toHaveAttribute("title", "122326_163110_Mic.WAV, 122326_163110_Tr1_2.WAV, 122326_163110_TrLR.WAV");
+    await userEvent.click(rows[1]);
+    await userEvent.click(region.getByRole("button", { name: "Start import" }));
+    await waitFor(() => expect(a.addSounds).toHaveBeenCalledWith("p1", take));
   });
 
   it("says while its list is the one way forward: shown, then not once the import starts cleanly", async () => {

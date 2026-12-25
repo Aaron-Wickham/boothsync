@@ -23,6 +23,27 @@ export interface ExportHandoffProps {
   onReveal: () => void;
 }
 
+/**
+ * The same place after a Resolve / Final Cut export: "Exported", the file, Show in Finder, and where each app's File
+ * menu takes it (neither can be handed the file by BoothSync).
+ */
+export function EditorHandoff({ path, onReveal }: { path: string; onReveal: () => void }) {
+  return (
+    <div className="export-handoff group" role="group" aria-label="Export result">
+      <p className="ok-text done-line" role="status">
+        <Icon name="check" />
+        Exported
+      </p>
+      <p className="t-caption file-name">{fileName(path)}</p>
+      <div className="btn-row">
+        <Button onClick={onReveal}>Show in Finder</Button>
+      </div>
+      <p className="t-caption">In Resolve: File, Import, Timeline.</p>
+      <p className="t-caption">In Final Cut: File, Import, XML.</p>
+    </div>
+  );
+}
+
 export function ExportHandoff({ path, result, premiere, onCopyChapters, onOpen, onReveal }: ExportHandoffProps) {
   const name = fileName(path);
   const installed = !!premiere?.installed;

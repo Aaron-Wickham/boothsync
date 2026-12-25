@@ -1047,13 +1047,68 @@ describe("Export panel: extras and other outputs", () => {
   });
 
   it("Resolve / Final Cut writes an FCPXML and says where", async () => {
-    vi.mocked(exportFcpxml).mockResolvedValue({ path: "/x/SET full set 2026-11-22 1530.fcpxml", sequences: ["SET full set"], warnings: [] });
+    vi.mocked(exportFcpxml).mockImplementation(async () => {
+      extra = { last_editor: { path: "/x/SET full set 2026-11-22 1530.fcpxml", at: "2026-11-22T15:30:00", fingerprint: "f" }, editor_done: true };
+      return { path: "/x/SET full set 2026-11-22 1530.fcpxml", sequences: ["SET full set"], warnings: [] };
+    });
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "Resolve / Final Cut" }));
     expect(exportFcpxml).toHaveBeenCalledWith("p1", undefined, "ask");
-    const saved = await within(panel()).findByRole("button", { name: "Saved SET full set 2026-11-22 1530.fcpxml, show in Finder" });
-    fireEvent.click(saved);
+    const box = await within(panel()).findByRole("group", { name: "Export result" });
+    expect(box).toHaveTextContent("ExportedSET full set 2026-11-22 1530.fcpxml");
+    expect(box).toHaveTextContent("In Resolve: File, Import, Timeline.");
+    expect(box).toHaveTextContent("In Final Cut: File, Import, XML.");
+    fireEvent.click(within(box).getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenLastCalledWith("p1", "/x/SET full set 2026-11-22 1530.fcpxml");
+    extra = {};
+  });
+
+  it("the foot shows one card, for the file written last", async () => {
+    let minute = 10;
+    const at = () => `2026-11-18T21:${minute++}:00`;
+    a.exportPremiere.mockImplementation(async () => {
+      exported = { path: "/x/SET 012.xml", at: at(), fingerprint: "f" };
+      return { path: "/x/SET 012.xml", warnings: ["Only in Premiere."] } as never;
+    });
+    vi.mocked(exportFcpxml).mockImplementation(async () => {
+      extra = { last_editor: { path: "/x/SET 012.fcpxml", at: at(), fingerprint: "f" }, editor_done: true };
+      return { path: "/x/SET 012.fcpxml", sequences: ["SET"], warnings: ["Only in Resolve."] };
+    });
+    await mount();
+    const card = () => within(panel()).getByRole("group", { name: "Export result" });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(card()).toHaveTextContent("SET 012.xml"));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Resolve / Final Cut" }));
+    await waitFor(() => expect(card()).toHaveTextContent("SET 012.fcpxml"));
+    expect(within(panel()).queryByRole("button", { name: "Open in Premiere" })).toBeNull();
+    expect(within(panel()).queryByText("Only in Premiere.")).toBeNull();
+    expect(within(panel()).getByText("Only in Resolve.")).toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(card()).toHaveTextContent("SET 012.xml"));
+    expect(within(panel()).queryByText("Only in Resolve.")).toBeNull();
+    extra = {};
+  });
+
+  it.each([
+    ["Save as MP4", () => vi.mocked(startRender), "SET 012.mp4"],
+    ["Resolve / Final Cut", () => vi.mocked(exportFcpxml), "SET 012.fcpxml"],
+  ])("%s: a file with that name asks first, and the answer goes with the same export", async (name, call, file) => {
+    call().mockReset();
+    call().mockRejectedValue(new ApiError(409, "file_exists", "", undefined, { name: file, original: false }));
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name }));
+    const box = await within(panel()).findByRole("alert");
+    expect(box).toHaveTextContent(file);
+    fireEvent.click(within(box).getByRole("button", { name: "Cancel" }));
+    expect(within(panel()).queryByRole("alert")).toBeNull();
+    expect(call()).toHaveBeenCalledTimes(1);
+    for (const [answer, exists] of [["Keep both", "both"], ["Replace it", "replace"]]) {
+      fireEvent.click(within(panel()).getByRole("button", { name }));
+      fireEvent.click(within(await within(panel()).findByRole("alert")).getByRole("button", { name: answer }));
+      await waitFor(() => expect(call().mock.lastCall!.includes(exists as never) || JSON.stringify(call().mock.lastCall).includes(exists)).toBe(true));
+      const again = within(panel()).queryByRole("alert");
+      if (again) fireEvent.click(within(again).getByRole("button", { name: "Cancel" }));
+    }
   });
 });
 

@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, openProjectFolder, removeProject } from "../api/client";
 import type { Project, ProjectHome, ProjectSummary } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { useMenuState } from "../lib/appMenu";
 import { desktop } from "../lib/desktop";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
@@ -167,6 +168,8 @@ export default function ProjectsHome() {
     () => (load.state === "ready" ? [...load.projects].sort((a, b) => lastTouched(b).localeCompare(lastTouched(a))) : []),
     [load],
   );
+  // the menu bar's Open Recent is read again when a project joins, leaves or is renamed (desktop/src/main.js)
+  useMenuState("home", { projects: load.state === "ready" ? JSON.stringify(projects.map((p) => [p.id, p.name, folderMissing(p)])) : undefined });
   const searchable = projects.length >= SEARCH_FROM;
   const q = searchable ? query.trim().toLowerCase() : "";
   // the newest project stands on its own above the others, so it is never here twice; a search looks at them all

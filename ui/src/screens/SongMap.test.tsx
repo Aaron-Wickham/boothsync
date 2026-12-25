@@ -372,6 +372,10 @@ describe("Song map: summary and keys", () => {
     expect(playheadAt()).toBe(810);
     fireEvent.keyDown(window, { key: "[", code: "BracketLeft" });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1"));
+    // from the playhead, not the selected drop: at the end of the music, previous is the last one
+    fireEvent.keyDown(window, { key: "End", code: "End", shiftKey: true });
+    fireEvent.keyDown(window, { key: "[", code: "BracketLeft" });
+    await waitFor(() => expect(playheadAt()).toBe(1710));
   });
 
   it("⌥[ and ⌥] step through possible drops", async () => {

@@ -82,6 +82,14 @@ def test_fcpxml_of_the_full_set_and_of_clips(client, rig3, clock):
     text = Path(body["path"]).read_text("utf-8")
     root = ET.fromstring(text.split("<!DOCTYPE fcpxml>")[1])
     assert root.get("version") == "1.10" and root.find("library/event/project/sequence/spine/gap") is not None
+    # kept, as a Premiere export and an MP4 are: the step reads as done until something changes
+    v = client.get(url(pid)).json()
+    assert v["editor_done"] and v["last_editor"]["path"] == body["path"] and not v["done"]
+    assert "last_editor" not in v["settings"]
+    assert "export" in client.get(f"/api/projects/{pid}/steps").json()["done"]
+    client.patch(url(pid, "/settings"), json={"lead_s": 5})
+    assert not client.get(url(pid)).json()["editor_done"]
+    client.patch(url(pid, "/settings"), json={"lead_s": 15})
     assert client.post(url(pid, "/fcpxml"), json={"ids": "nope"}).status_code == 400
     assert client.post(url(pid, "/fcpxml"), json={"ids": []}).json()["error"] == "nothing_to_export"
 

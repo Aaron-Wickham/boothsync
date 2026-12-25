@@ -324,6 +324,14 @@ def test_presets_api(client):  # noqa: F811
     for name in ("Hype", "   "):
         assert client.post("/api/motion/presets", json=mine | {"name": name}).status_code == 400
     assert client.post("/api/motion/presets", json={"name": "x", "setting": {"on": True, "params": {"zoom_pct": 99}}}).status_code == 422
+    renamed = client.patch(f"/api/motion/presets/{p['id']}", json={"name": " Peak  hour "}).json()
+    assert renamed == again | {"name": "Peak hour"} and client.get("/api/motion/presets").json()["presets"][-1] == renamed
+    two = client.post("/api/motion/presets", json=mine | {"name": "Two"}).json()
+    for name in ("hype", "PEAK HOUR", "  ", "x" * 41):
+        assert client.patch(f"/api/motion/presets/{two['id']}", json={"name": name}).status_code in (400, 422)
+    assert client.patch(f"/api/motion/presets/{two['id']}", json={"name": "TWO"}).json()["name"] == "TWO"
+    assert client.patch("/api/motion/presets/hype", json={"name": "Mine"}).status_code == 400
+    assert client.patch("/api/motion/presets/user-gone", json={"name": "Mine"}).status_code == 404
     assert client.delete("/api/motion/presets/hype").status_code == 400
     assert client.delete(f"/api/motion/presets/{p['id']}").json() == {"ok": True}
     assert client.delete(f"/api/motion/presets/{p['id']}").status_code == 404

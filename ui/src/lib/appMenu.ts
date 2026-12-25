@@ -25,6 +25,10 @@ export interface MenuState {
   program?: boolean;
   effects?: boolean;
   tour?: string | null;
+  /** a dialog is open: the menu greys out what the page would do until it is answered */
+  dialog?: boolean;
+  /** All Projects: what is on the list (ids and names), so Open Recent is read again when one is removed or renamed */
+  projects?: string;
 }
 
 const parts = new Map<string, MenuState>();

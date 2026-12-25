@@ -1,6 +1,6 @@
 /** The Export panel's words and limits, kept apart from the component so they read as plain rules. */
 import { ApiError } from "../api/client";
-import type { ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, Project, RoomCamera } from "../api/types";
+import type { ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, LastExport, Project, RoomCamera } from "../api/types";
 import { timeoutText } from "./errors";
 import { toMaster, toRecording } from "./syncMap";
 import { soundRows } from "./roomSound";
@@ -119,7 +119,7 @@ export function blockedText(reason: ExportBlockedReason | null): { title: string
     case "no_analysis":
       return { title: "Waiting for the music analysis", body: "Export can start once the music analysis is done." };
     case "no_synced_camera":
-      return { title: "Sync a camera first", body: "Export needs at least one synced camera.", link: "sync" };
+      return { title: "Sync a camera first", body: "Export needs at least one camera in time with the music.", link: "sync" };
     case "master_offline":
       return { title: "The music is offline", body: "Reconnect its drive, then export." };
     case "music_too_short":
@@ -166,3 +166,25 @@ export function changeErrorText(err: ApiError): ErrorWords {
   if (err.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };
   return { text: "Couldn't save that change. Try again.", raw: rawOf(err) };
 }
+
+export type ExportKind = "video" | "premiere" | "editor";
+
+/** The export made last among those nothing has changed since: the line at the top names it, and the panel shows its file. */
+export function latestExport(view: ExportView | null, kinds: ExportKind[] = ["video", "premiere", "editor"]): ExportKind | null {
+  if (!view) return null;
+  const made: [ExportKind, LastExport | null | undefined][] = [
+    ["video", view.video_done ? view.last_video : null],
+    ["premiere", view.done ? view.last_export : null],
+    ["editor", view.editor_done ? view.last_editor : null],
+  ];
+  let best: { kind: ExportKind; at: number } | null = null;
+  for (const [kind, last] of made) {
+    if (!last || !kinds.includes(kind)) continue;
+    const at = Date.parse(last.at) || 0;
+    if (!best || at > best.at) best = { kind, at };
+  }
+  return best?.kind ?? null;
+}
+
+/** The line at the top of the Export step once a file is written. */
+export const EXPORTED_AS: Record<ExportKind, string> = { video: "Saved as MP4", premiere: "Exported to Premiere", editor: "Exported for Resolve / Final Cut" };

@@ -7,8 +7,9 @@ changed here.
 
 - Videos are grouped into cameras by the subfolder they sit in (relative to the dropped folder),
   then, within one folder, by the device that filmed them (its model, else GoPro or not) and its
-  picture (size and frame rate). A camera is named after its subfolder, unless that is the dropped
-  folder itself or a memory card's own (DCIM, 100GOPRO): then after its device ("GoPro 1", "iPhone").
+  picture (size and frame rate), then by which one of two alike it was (`split_cameras`). A camera is
+  named after its subfolder, unless that is the dropped folder itself, a memory card's own (DCIM,
+  100GOPRO) or one that holds two alike: then after its device ("GoPro 1", "iPhone").
 - The master is the audio file whose name says so (master, mix, set, rec; not in brackets, as in a
   track's "(Extended Mix)") among those at least NAMED_SHARE as long as the longest audio, else the
   longest audio of at least MASTER_MIN_S. A video's own sound is never the master.
@@ -17,6 +18,7 @@ changed here.
 - Every other audio file shorter than TRACK_MAX_S is a track file (the user's own copy of a song
   played in the set); longer ones, and any a recorder named (122326_163110_Mic), are room sound (`rooms`),
   recorded in the room on its own recorder, and never the master while another audio file could be.
+  Each of `rooms` is one take: the files a recorder wrote side by side, or one after another, are one.
 - A subfolder with nothing to import is named in `skipped`, with why ("empty", "no audio or video",
   or "not read": a name BoothSync leaves out, like proxies or exports).
 """
@@ -25,19 +27,22 @@ from __future__ import annotations
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from boothsync.media.ffmpeg import FFmpegError
-from boothsync.media.gopro import _VIDEO_EXTS, natural_key
+from boothsync.media.camera_notes import camera_notes
+from boothsync.media.gopro import _VIDEO_EXTS, natural_key, parse_gopro_name
 from boothsync.media.probe import probe_file
 from boothsync.project.models import MediaInfo
-from boothsync.room import is_recorder_name
+from boothsync.room import RoomFile, group_takes, is_recorder_name, join_parts, read_room_file, take_name
 from boothsync.trackfiles import AUDIO_EXT
 
 MAX_FILES = 400  # read of each kind (audio, video): a big tracks folder never pushes the cameras out
 MASTER_MIN_S = 10 * 60
 NAMED_SHARE = 0.7  # a name wins the master only on audio at least this share of the longest one's length
 TRACK_MAX_S = 15 * 60
+OVERLAP_S = 2.0  # two files filmed at the same time for longer than this are from two cameras (clocks tell whole seconds)
 _AUDIO_EXT = AUDIO_EXT - _VIDEO_EXTS
 _MASTER_NAME = re.compile(r"master|mix|(^|[^a-z])set([^a-z]|$)|rec(ording)?([^a-z]|$)", re.IGNORECASE)
 _BRACKETED = re.compile(r"\([^)]*\)|\[[^\]]*\]")  # "(Extended Mix)", "[Free DL]"
@@ -127,6 +132,97 @@ def _short_device(device: str) -> str:
     return device if device != "Camera" else "Cam"
 
 
+@dataclass
+class _Take:
+    """One press of record: a file, or a GoPro's chapters (each carries the time the first one started)."""
+
+    files: list[Path] = field(default_factory=list)
+    serial: str | None = None
+    start: float | None = None
+    seconds: float = 0.0
+
+    @property
+    def number(self) -> tuple[str, int]:
+        """(its name with the numbers out, the number the camera counts up)."""
+        name = self.files[0].name
+        gopro = parse_gopro_name(name)
+        digits = re.findall(r"\d+", self.files[0].stem)
+        return re.sub(r"\d+", "#", name.lower()), gopro.file_no if gopro else int(digits[-1]) if digits else 0
+
+
+def _at_once(a: _Take, b: _Take) -> bool:
+    """Whether the two were being filmed at the same time, so by two cameras. Some cameras write when a file
+    started and some when it ended: it has to hold either way. The same time to the second says nothing (a copy,
+    or parts that all carry the first one's time)."""
+    if a.start is None or b.start is None or a.start == b.start:
+        return False
+    from_start = min(a.start + a.seconds, b.start + b.seconds) - max(a.start, b.start)
+    to_end = min(a.start, b.start) - max(a.start - a.seconds, b.start - b.seconds)
+    return min(from_start, to_end) > OVERLAP_S
+
+
+def split_cameras(files: list[Path], infos: dict[Path, MediaInfo], own_folder: bool = False) -> list[list[Path]]:
+    """Files of one model and picture, a list per camera that filmed them. The serial number in the file says
+    which (GoPro writes one); without it, files filmed at the same time are from different cameras, and the rest
+    go with the camera whose file numbers they are nearest to. In a folder of its own (`own_folder`) the files
+    stay one camera unless that can't be. Cameras are in the order of their serial numbers, so the same two get
+    the same names every time, then of their first file."""
+    takes: dict[tuple, _Take] = {}
+    for f in files:
+        info, name, serial = infos[f], parse_gopro_name(f.name), camera_notes(f).serial
+        start = info.creation_time.timestamp() if info.creation_time else None
+        take = takes.setdefault((f.parent, name.prefix, name.file_no, serial, start) if name else (f,), _Take(serial=serial, start=start))
+        take.files.append(f)
+        take.seconds += info.duration_s
+    todo = list(takes.values())
+    if own_folder and not any(_at_once(a, b) for i, a in enumerate(todo) for b in todo[:i]):
+        return [files]
+    cams = [[t for t in todo if t.serial == s] for s in sorted({t.serial for t in todo if t.serial})]
+    todo = sorted((t for t in todo if not t.serial), key=lambda t: (t.start is None, t.start or 0.0))
+    if not cams and todo:
+        # as many cameras as were filming at one moment, a file of each to start from
+        cams = [[t] for t in max((_filming_with(t, todo) for t in todo), key=len)]
+        todo = [t for t in todo if not any(t is c[0] for c in cams)]
+    for t in todo:
+        free = [c for c in cams if not any(_at_once(t, x) for x in c)]
+        if free:
+            shape, n = t.number
+            min(free, key=lambda c: min((x.number[0] != shape, abs(x.number[1] - n)) for x in c)).append(t)
+        else:
+            cams.append([t])
+    place = {f: i for i, f in enumerate(files)}
+    out = [(c[0].serial or "", sorted((f for t in c for f in t.files), key=place.__getitem__)) for c in cams]
+    return [fs for _, fs in sorted(out, key=lambda c: (not c[0], c[0], place[c[1][0]]))]
+
+
+def _filming_with(t: _Take, takes: list[_Take]) -> list[_Take]:
+    """`t` and others that were all being filmed at the same time."""
+    out = [t]
+    for x in takes:
+        if all(_at_once(x, y) for y in out):
+            out.append(x)
+    return out
+
+
+def _room_takes(files: list[Path], infos: dict[Path, MediaInfo]) -> list[dict]:
+    """Room sound as Import adds it (api/rooms.py add_sounds): a recorder's take is one, however many files."""
+    def read(f: Path) -> RoomFile:
+        try:
+            return read_room_file(f)
+        except (FFmpegError, OSError, StopIteration):
+            return RoomFile(f, infos[f])
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        takes = group_takes(join_parts(list(pool.map(read, files))))
+    out = []
+    for tracks in takes:
+        paths = [f.path for part in tracks for f in part]
+        label = paths[0].name if len(paths) == 1 else take_name(paths[0]) if len(tracks) > 1 else paths[0].stem
+        out.append({"label": label, "files": [str(p) for p in paths],
+                    "duration_s": round(sum(f.info.duration_s for f in tracks[0]), 1)})
+    return out
+
+
 def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
     """The plan for a dropped folder (see the module docstring), or for `files` in it alone when files
     were dropped, not their folder. FolderError when it is not a folder or holds no media."""
@@ -150,8 +246,15 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
     sub_cams = any(k[0] != "." for k in groups)
     seen: dict[str, int] = {}
     cameras = []
-    for (rel, device, _pic), files in groups.items():
-        if named_dir(rel):
+    split = []
+    for (rel, device, _pic), found in groups.items():
+        # finished videos carry the time they were made, one right after another: no word on cameras
+        output = any(_OUTPUT_DIR.search(part) for part in Path(rel).parts)
+        parts = [found] if output else split_cameras(found, infos, own_folder=named_dir(rel))
+        # a folder that turns out to hold two cameras names neither
+        split += [(rel, device, part, named_dir(rel) and len(parts) == 1) for part in parts]
+    for rel, device, files, named in split:
+        if named:
             label = Path(rel).name
         elif len(files) == 1 and rel == "." and sub_cams:
             label = files[0].stem
@@ -162,7 +265,7 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
         cameras.append({
             "label": label, "device": device, "files": [str(f) for f in files],
             "clips": len(files), "duration_s": round(sum(infos[f].duration_s for f in files), 1),
-            "_base": None if named_dir(rel) or (len(files) == 1 and rel == "." and sub_cams) else _short_device(device),
+            "_base": None if named or (len(files) == 1 and rel == "." and sub_cams) else _short_device(device),
             # a finished video (a clips or export folder, or a file beside the camera folders) starts unticked
             "include": not (any(_OUTPUT_DIR.search(part) for part in Path(rel).parts) or (rel == "." and sub_cams)),
         })
@@ -202,7 +305,7 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
         "cameras": cameras,
         "tracks": [str(f) for f in tracks],
         # a long recording beside the music is the room's: a recorder left running (boothsync.room)
-        "rooms": [str(f) for f in long_left] if master else [],
+        "rooms": _room_takes(long_left, infos) if master else [],
         "left_out": {"long_audio": 0 if master else len(long_left), "unreadable": len(unreadable), "over_limit": over},
         "skipped": skipped,
     }

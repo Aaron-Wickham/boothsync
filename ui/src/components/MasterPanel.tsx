@@ -75,11 +75,11 @@ function editsCopy(n: number): string {
 
 function replaceCopy(total: number, offline: number): string {
   const online = total - offline;
-  const resync = offline === 0 ? `All ${recordings(total)} will be re-synced to the new file.` : `${recordings(online)} will be re-synced to the new file.`;
+  const resync = offline === 0 ? `All ${recordings(total)} will be lined up with the new file.` : `${recordings(online)} will be lined up with the new file.`;
   const waiting =
     offline === 0
       ? ""
-      : ` ${offline} offline ${offline === 1 ? "recording" : "recordings"} ${offline === 1 ? "stays" : "stay"} unsynced until you connect ${offline === 1 ? "its" : "their"} drive and sync ${offline === 1 ? "it" : "them"}.`;
+      : ` ${offline} offline ${offline === 1 ? "recording" : "recordings"} ${offline === 1 ? "waits" : "wait"} until you connect ${offline === 1 ? "its" : "their"} drive and sync ${offline === 1 ? "it" : "them"}.`;
   return `Every sync result is cleared, including moves and start times set by hand. ${resync}${waiting} Your footage files are not touched.`;
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, applyShuffle as applyShuffleCall, isAborted, type EditCalls } from "../api/client";
-import type { EditRange, EditSettings, EditSettingsPatch, EditView, EffectSettings, EffectSettingsPatch, GenerateBody, MotionPreset, Shot, ShotOp } from "../api/types";
+import type { Edit, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSettings, EffectSettingsPatch, GenerateBody, MotionPreset, Shot, ShotOp } from "../api/types";
 import {
   applyOpsOptimistic,
   applySettingsOptimistic,
@@ -22,15 +22,17 @@ import { useAbortScope } from "./useAbortScope";
 import { supersede } from "./seq";
 
 /**
- * What undo puts back: the edit's shots, settings, seed and inputs hash (sent as a `restore` op) and the
+ * What undo puts back: the edit's shots, settings, seed, re-cut ranges and inputs hash (sent as a `restore` op) and the
  * project's effect settings (sent as an effects patch; `restore` never touches them). The
  * hash goes back too: the engine compares it with the current inputs to say "Out of date", so undoing
- * Update edit is out of date again and undoing a settings change is not.
+ * Update edit is out of date again and undoing a settings change is not. The re-cut ranges go back so the
+ * next time the engine makes the edit again it doesn't replay a re-cut that was undone.
  */
 export interface Snapshot {
   shots: Shot[];
   settings: EditSettings;
   seed: number;
+  rerolls: NonNullable<Edit["rerolls"]>;
   inputs_hash: string;
   effects: EffectSettings;
 }
@@ -144,10 +146,10 @@ function moveEntry(s: Stacks, from: "undo" | "redo", entry: HistoryEntry, moved:
 
 const snapshotOf = (v: EditView): Snapshot => {
   const e = v.edit!;
-  return { shots: e.shots, settings: e.settings, seed: e.seed, inputs_hash: e.inputs_hash, effects: v.effects };
+  return { shots: e.shots, settings: e.settings, seed: e.seed, rerolls: e.rerolls ?? [], inputs_hash: e.inputs_hash, effects: v.effects };
 };
 /** the cut part of a snapshot (effect events are placed by the engine, not restored) */
-const cutOf = (s: Snapshot) => JSON.stringify([s.shots.map(({ effects: _e, ...rest }) => rest), s.settings, s.seed, s.inputs_hash]);
+const cutOf = (s: Snapshot) => JSON.stringify([s.shots.map(({ effects: _e, ...rest }) => rest), s.settings, s.seed, s.rerolls, s.inputs_hash]);
 const sameEffects = (a: EffectSettings | undefined, b: EffectSettings | undefined) => JSON.stringify(a) === JSON.stringify(b);
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 

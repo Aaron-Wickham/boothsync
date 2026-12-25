@@ -13,7 +13,7 @@ import pytest
 from boothsync.clips_framing import WINDOW_H, WINDOW_W, fit, offset_px
 from boothsync.colour_match import apply
 from boothsync.export.posters import frame_score, write_poster
-from boothsync.export.render import Look, RenderCancelled, piecewise, render_mp4, value_at
+from boothsync.export.render import Look, RenderCancelled, aac_args, piecewise, render_mp4, value_at
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
 
 RATE = Rate(timebase=30, ntsc=True)
@@ -217,3 +217,13 @@ def test_a_clip_starts_on_the_frame_nearest_its_time_at_another_frame_rate(tmp_p
     wanted = np.array([(s + n) / 25 * FPS for s in starts for n in range(10)])
     off = shown - wanted  # in the camera's frames; the encoder may blur a level or so
     assert abs(off.mean()) < 0.3 and np.abs(off).max() < 1.2
+
+
+@pytest.mark.parametrize(("listed", "used"), [(" A....D aac  AAC\n A....D aac_at  aac (AudioToolbox)\n", "aac_at"), (" A....D aac  AAC\n", "aac")])
+def test_sound_is_saved_with_apples_encoder_where_ffmpeg_has_it(monkeypatch, listed, used):
+    monkeypatch.setattr("boothsync.export.render.subprocess.run", lambda *a, **k: subprocess.CompletedProcess(a, 0, listed, ""))
+    aac_args.cache_clear()
+    try:
+        assert aac_args() == ["-c:a", used, "-b:a", "320k"]
+    finally:
+        aac_args.cache_clear()

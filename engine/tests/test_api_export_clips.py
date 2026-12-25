@@ -80,7 +80,7 @@ def test_export_all_skips_and_names(client, bank, clock):
     body = r.json()
     assert body["exported"] == [ids["drop"], ids["good"]]  # in the bank's order
     assert body["skipped"] == [
-        {"id": ids["stale"], "name": names[ids["stale"]], "reason": "Re-cut it first: something in it changed"},
+        {"id": ids["stale"], "name": names[ids["stale"]], "reason": "Re-cut it first: the song map or sync changed"},
         {"id": ids["long"], "name": names[ids["long"]], "reason": "Too long for a Reel: 1:20"},
         {"id": ids["short"], "name": names[ids["short"]], "reason": "Too short: 0:11"},
     ]

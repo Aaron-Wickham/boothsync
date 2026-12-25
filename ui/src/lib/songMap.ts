@@ -460,13 +460,23 @@ export function nextCheck(items: CheckItem[], ref: number): CheckItem | null {
   return items.find((c) => c.t > ref + 1e-3) ?? items[0] ?? null;
 }
 
-/** `[` / `]`: the previous / next visible drop from `ref`; `⌥[` / `⌥]` (`which` "possible"): possible drops. */
-export function stepDrop(drops: EffectiveDrop[], ref: number, dir: 1 | -1, which: "drop" | "possible" = "drop"): EffectiveDrop | null {
-  const sorted = drops.filter((d) => d.visible === (which === "drop")).sort((x, y) => x.t - y.t);
-  if (dir > 0) return sorted.find((d) => d.t > ref + 1e-3) ?? null;
-  for (let i = sorted.length - 1; i >= 0; i--) if (sorted[i].t < ref - 1e-3) return sorted[i];
-  return null;
+/** While it plays, "previous" just after an item means the one before it: pressed twice it goes back two, as on a music player. */
+export const BACK_GRACE_S = 1;
+
+/** The item (sorted by time) before or after the playhead: the menu, the keys and the Drops panel all step from there. */
+export function stepFrom<T extends { t: number }>(items: readonly T[], playhead: number, dir: 1 | -1, playing = false): T | null {
+  if (dir > 0) return items.find((d) => d.t > playhead + 1e-3) ?? null;
+  const before = playhead - (playing ? BACK_GRACE_S : 1e-3);
+  return items.findLast((d) => d.t < before) ?? null;
 }
+
+/** `[` / `]`: the visible drop before / after the playhead; `⌥[` / `⌥]` (`which` "possible"): possible drops. */
+export function stepDrop(drops: EffectiveDrop[], playhead: number, dir: 1 | -1, which: "drop" | "possible" = "drop", playing = false): EffectiveDrop | null {
+  return stepFrom(drops.filter((d) => d.visible === (which === "drop")).sort((x, y) => x.t - y.t), playhead, dir, playing);
+}
+
+/** Said when there is no drop that way. */
+export const noDropThatWay = (dir: 1 | -1, what = "drop") => `No ${what} ${dir > 0 ? "after" : "before"} the playhead.`;
 
 // ---- summary ------------------------------------------------------------------------------------------
 

@@ -81,8 +81,8 @@ export function setTimeoutsForTest(t: typeof TIMEOUTS | null): void {
 }
 
 interface SendOptions {
-  /** "long": the call does real work before it answers; null: it waits for the person (the file picker), so no limit */
-  timeout?: "long" | null;
+  /** "change": a read that can need as long as a change; "long": the call does real work before it answers; null: it waits for the person (the file picker), so no limit */
+  timeout?: "change" | "long" | null;
   /** a body sent as it is (a file's bytes) instead of JSON */
   raw?: BodyInit;
 }
@@ -185,7 +185,7 @@ async function send(method: string, url: string, body?: unknown, opts: SendOptio
   // read synchronously, at call time: `withAbort` only covers the call it wraps
   const read = method === "GET";
   const scope = read ? ambient : undefined;
-  const ms = opts.timeout === null ? null : opts.timeout === "long" ? limits.long : read ? limits.read : limits.change;
+  const ms = opts.timeout === null ? null : opts.timeout === "long" ? limits.long : read && opts.timeout !== "change" ? limits.read : limits.change;
   const timer = ms === null ? undefined : timeoutSignal(ms);
   const signals = [timer, scope].filter((s): s is AbortSignal => !!s);
   const failure = (e: unknown): ApiError => {
@@ -308,7 +308,7 @@ export const api = {
     request<AddedSounds>("POST", `${base(id)}/sounds`, roomId ? { paths, room_id: roomId } : { paths }, LONG),
   /** `what`: a room sound's id, or "music". */
   setSoundKind: (id: string, what: string, kind: "music" | "room") => request<Project>("PUT", `${base(id)}/sound-kind`, { id: what, kind }, LONG),
-  patchRoom: (id: string, roomId: string, patch: { label?: string; audio_pair?: number; mic_distance_m?: number; track?: string; on?: boolean }) =>
+  patchRoom: (id: string, roomId: string, patch: { label?: string; audio_pair?: number; mic_distance_m?: number; track?: string; on?: boolean; /** every take's tracks as they were */ tracks?: { rec: string; on: string[]; chosen: boolean }[] }) =>
     request<RoomSound>("PATCH", `${base(id)}/rooms/${seg(roomId)}`, patch),
   deleteRoom: (id: string, roomId: string) => request<{ ok: true }>("DELETE", `${base(id)}/rooms/${seg(roomId)}`),
   deleteCamera: (id: string, camId: string) => request<{ ok: true }>("DELETE", `${base(id)}/cameras/${seg(camId)}`),
@@ -394,6 +394,8 @@ export const api = {
   getMotion: () => request<MotionCatalogue>("GET", "/api/motion"),
   /** Save the user's own preset; one of theirs by that name is replaced. 400 invalid_name. */
   saveMotionPreset: (name: string, setting: EffectSettingT) => request<MotionPreset>("POST", "/api/motion/presets", { name, setting }),
+  /** 400 invalid_name (another preset has it), 404 unknown_preset. */
+  renameMotionPreset: (presetId: string, name: string) => request<MotionPreset>("PATCH", `/api/motion/presets/${seg(presetId)}`, { name }),
   /** Delete one of the user's own. 404 unknown_preset. */
   deleteMotionPreset: (presetId: string) => request<{ ok: true }>("DELETE", `/api/motion/presets/${seg(presetId)}`),
   /**
@@ -423,7 +425,8 @@ export const api = {
   patchClips: (id: string, ops: ClipOp[]) => request<ClipsResult>("PATCH", `${base(id)}/clips`, { ops }),
 
   /** The Premiere export: its settings, what they come to, and whether it can run. */
-  getExport: (id: string) => request<ExportView>("GET", `${base(id)}/export`),
+  // the first answer after a launch works out the whole sequence: a busy Mac can need longer than a read gets
+  getExport: (id: string) => request<ExportView>("GET", `${base(id)}/export`, undefined, { timeout: "change" }),
   /** Matched camera colour: switch it, or choose the reference camera. Answers the export view. */
   patchColour: (id: string, patch: { on?: boolean; reference_id?: string | null; strength?: number }) => request<ExportView>("PATCH", `${base(id)}/export/colour`, patch, LONG),
   /** Partial settings. 400 invalid_body / no_sound. Answers with the new view. */

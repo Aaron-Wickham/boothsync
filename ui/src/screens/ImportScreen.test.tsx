@@ -19,7 +19,7 @@ vi.mock("../api/client", async (orig) => {
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), health: vi.fn(), pick: vi.fn(),
       setMaster: vi.fn(), addCamera: vi.fn(), patchCamera: vi.fn(), deleteCamera: vi.fn(), importFiles: vi.fn(),
       patchSettings: vi.fn(), setColor: vi.fn(), resync: vi.fn(), listProjects: vi.fn(), createProject: vi.fn(),
-      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), addSounds: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
+      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), addSounds: vi.fn(), patchRoom: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -124,6 +124,61 @@ describe("Import screen: room sound", () => {
     const row = await screen.findByRole("region", { name: "H5 crowd" });
     expect(card("Cam 2").compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("Couldn't read notes.wav.")).toBeInTheDocument();
+  });
+});
+
+describe("Import screen: undo of a room take's tracks", () => {
+  type Take = { rec: string; on: string[]; chosen: boolean };
+  let takes: Take[];
+  const LABELS: Record<string, string> = { Mic: "Room mics", Tr1_2: "Inputs 1–2" };
+  /** an engine with one row of two takes, that does what the route does */
+  const engine = () => {
+    takes = [{ rec: "z1", on: ["Mic"], chosen: false }, { rec: "z2", on: ["Mic", "Tr1_2"], chosen: true }];
+    a.getProject.mockImplementation(async () =>
+      set012({
+        room_sounds: [{ id: "h5", label: "H5", channels: [], recordings: takes.map((t) => rec(t.rec, { tracks_set: t.chosen, tracks: Object.keys(LABELS).map((name) => ({ name, label: LABELS[name], files: [`/s/${t.rec}_${name}.WAV`], media: [], on: t.on.includes(name) })) })) }],
+      } as Partial<Project>),
+    );
+    a.patchRoom.mockImplementation(async (_p, _r, patch) => {
+      takes = patch.tracks ?? takes.map((t) => ({ ...t, chosen: true, on: patch.on ? [...new Set([...t.on, patch.track!])] : t.on.filter((n) => n !== patch.track) }));
+      return {} as never;
+    });
+  };
+  const inputs = () => screen.getByRole("switch", { name: "Inputs 1–2" });
+  const undo = (over = {}) => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true, ...over });
+
+  it("⌘Z puts every take back exactly as it was, ⇧⌘Z turns the track on again", async () => {
+    engine();
+    const start = structuredClone(takes);
+    renderScreen();
+    await userEvent.click(await screen.findByRole("switch", { name: "Inputs 1–2" }));
+    await waitFor(() => expect(inputs()).toBeChecked());
+    const after = structuredClone(takes);
+    undo();
+    await waitFor(() => expect(inputs()).not.toBeChecked());
+    expect(takes).toEqual(start);
+    expect(await screen.findByText("Undid: Inputs 1–2 on.")).toBeInTheDocument();
+    undo({ shiftKey: true });
+    await waitFor(() => expect(inputs()).toBeChecked());
+    expect(takes).toEqual(after);
+  });
+
+  it("a refused press is no step, and a refused undo says so and can be tried again", async () => {
+    engine();
+    renderScreen();
+    await screen.findByRole("switch", { name: "Inputs 1–2" });
+    a.patchRoom.mockRejectedValueOnce(new Error("no"));
+    await userEvent.click(inputs());
+    await screen.findByText(/Couldn't change it/);
+    undo();
+    expect(a.patchRoom).toHaveBeenCalledTimes(1);
+    await userEvent.click(inputs());
+    await waitFor(() => expect(inputs()).toBeChecked());
+    a.patchRoom.mockRejectedValueOnce(new Error("no"));
+    undo();
+    expect(await screen.findByText("Couldn't undo “Inputs 1–2 on”. Try again.")).toBeInTheDocument();
+    undo();
+    await waitFor(() => expect(inputs()).not.toBeChecked());
   });
 });
 
@@ -430,7 +485,7 @@ describe("Import screen", () => {
       expect(btn).toBeDisabled();
       expect(btn).toHaveAccessibleDescription("Waiting on 1 preview and 1 sync");
       expect(screen.getByText("Previews 1 of 2")).toBeInTheDocument();
-      expect(screen.getByText("Synced 1 of 2")).toBeInTheDocument();
+      expect(screen.getByText("In time 1 of 2")).toBeInTheDocument();
     });
 
     it("enables Continue when everything has a proxy and a sync result, and goes to Sync", async () => {
@@ -523,7 +578,7 @@ describe("Import screen", () => {
       const dlg = await screen.findByRole("dialog", { name: "Replace the music with Master 2.wav?" });
       expect(
         within(dlg).getByText(
-          "Every sync result is cleared, including moves and start times set by hand. All 2 recordings will be re-synced to the new file. Your footage files are not touched.",
+          "Every sync result is cleared, including moves and start times set by hand. All 2 recordings will be lined up with the new file. Your footage files are not touched.",
         ),
       ).toBeInTheDocument();
       expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -541,7 +596,7 @@ describe("Import screen", () => {
       expect(await screen.findByText("1 of 2 cameras ready")).toBeInTheDocument();
     });
 
-    it("replace: says offline recordings stay unsynced", async () => {
+    it("replace: says offline recordings wait for their drive", async () => {
       a.getProject.mockResolvedValue(
         set012({ cameras: [cam("Cam 1", [rec("r1"), rec("r9", { offline: true })], "c1")], sync: { r1: sync("ok"), r9: sync("manual") } }),
       );
@@ -553,7 +608,7 @@ describe("Import screen", () => {
       const dlg = await screen.findByRole("dialog", { name: "Replace the music with Master 2.wav?" });
       expect(
         within(dlg).getByText(
-          "Every sync result is cleared, including moves and start times set by hand. 1 recording will be re-synced to the new file. 1 offline recording stays unsynced until you connect its drive and sync it. Your footage files are not touched.",
+          "Every sync result is cleared, including moves and start times set by hand. 1 recording will be lined up with the new file. 1 offline recording waits until you connect its drive and sync it. Your footage files are not touched.",
         ),
       ).toBeInTheDocument();
     });
@@ -1020,9 +1075,9 @@ describe("Import screen", () => {
   });
 
   describe("review fixes", () => {
-    it("counts Synced as ok and set-by-hand only, and links what needs a look; Continue stays enabled", async () => {
+    it("counts In time as ok and set-by-hand only, and links what needs a look; Continue stays enabled", async () => {
       renderScreen();
-      expect(await screen.findByText("Synced 1 of 2")).toBeInTheDocument();
+      expect(await screen.findByText("In time 1 of 2")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "1 needs a look" })).toHaveAttribute("href", "/p/p1/sync");
       expect(screen.getByRole("button", { name: "Next: Sync" })).toBeEnabled();
       expect(within(screen.getByRole("region", { name: "Cam 2" })).getByText("Needs a look").closest(".cam-status")).toHaveClass("tone-review");
@@ -1403,7 +1458,7 @@ describe("Import screen", () => {
       a.projectJobs.mockResolvedValue([job("p4", { kind: "proxy", target: "r4" }), job("p5", { kind: "proxy", target: "r5", status: "queued" })]);
       renderScreen();
       expect(await screen.findByText("Previews 3 of 5")).toBeInTheDocument();
-      expect(screen.getByText("Synced 2 of 5")).toBeInTheDocument();
+      expect(screen.getByText("In time 2 of 5")).toBeInTheDocument();
       const link = screen.getByRole("link", { name: "1 needs a look" });
       expect(link).toHaveAttribute("href", "/p/p1/sync");
       expect(link).toHaveClass("counts-link");

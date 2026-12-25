@@ -1,6 +1,6 @@
 /**
- * Motion's numbers and presets (GET /api/motion): app-wide, so read once and shared by every panel. Saving or
- * deleting one of the user's own changes the list in place.
+ * Motion's numbers and presets (GET /api/motion): app-wide, so read once and shared by every panel. Saving,
+ * renaming or deleting one of the user's own changes the list in place.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { api } from "../api/client";
@@ -45,6 +45,12 @@ async function save(name: string, setting: EffectSetting): Promise<MotionPreset>
   if (have) set({ ...state, data: { ...have, presets: have.presets.some((x) => x.id === p.id) ? have.presets.map((x) => (x.id === p.id ? p : x)) : [...have.presets, p] } });
   return p;
 }
+/** Rejects with the engine's words (a name another preset has). */
+async function rename(id: string, name: string): Promise<MotionPreset> {
+  const p = await api.renameMotionPreset(id, name);
+  if (state.data) set({ ...state, data: { ...state.data, presets: state.data.presets.map((x) => (x.id === id ? p : x)) } });
+  return p;
+}
 async function remove(id: string): Promise<void> {
   await api.deleteMotionPreset(id);
   if (state.data) set({ ...state, data: { ...state.data, presets: state.data.presets.filter((p) => p.id !== id) } });
@@ -56,7 +62,7 @@ export function useMotionCatalogue(on: boolean) {
   useEffect(() => {
     if (on && !state.data && !state.failed) load();
   }, [on]);
-  return { ...s, retry: load, save, remove };
+  return { ...s, retry: load, save, rename, remove };
 }
 
 /** Which preset the whole set's (or the clip's) Motion is, as it stands on screen: the engine's answer only until the

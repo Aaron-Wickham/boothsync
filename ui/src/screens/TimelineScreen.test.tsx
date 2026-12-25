@@ -136,7 +136,7 @@ describe("Timeline: lanes", () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     expect(within(lane("Cam 2")).getByRole("button", { name: "Cam 2 GX010044, 0:50.0 to 9:10.0, Needs a look" })).toBeInTheDocument();
-    expect(within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 1:40.0 to 18:20.0, Synced" })).toBeInTheDocument();
+    expect(within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 1:40.0 to 18:20.0, In time" })).toBeInTheDocument();
   });
 
   it("marks a status edge on blocks that are not ok and shows +n chapters", async () => {
@@ -196,7 +196,7 @@ describe("Timeline: lanes", () => {
     // a dot beside the name, its word for screen readers and on hover
     expect(within(head).getByText("Needs a look").parentElement).toHaveClass("lane-dot", "review");
     expect(within(head).getByText("Needs a look").parentElement).toHaveAttribute("title", "Needs a look");
-    expect(within(screen.getByTestId("lane-head-c1")).queryByText(/Synced|listen|by hand/)).toBeNull();
+    expect(within(screen.getByTestId("lane-head-c1")).queryByText(/In time|listen|by hand/)).toBeNull();
     expect(within(screen.getByTestId("lane-head-c3")).getByText("Line up by hand")).toBeInTheDocument();
   });
 
@@ -332,7 +332,7 @@ describe("Timeline: video grid", () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     expect(within(screen.getByTestId("tile-c2")).getByText("Needs a look")).toBeInTheDocument();
-    expect(within(screen.getByTestId("tile-c1")).queryByText("Synced")).toBeNull();
+    expect(within(screen.getByTestId("tile-c1")).queryByText("In time")).toBeNull();
   });
 
   it("double-click maximises a tile, Esc restores", async () => {
@@ -1107,7 +1107,7 @@ describe("Timeline: the same rows on every step", () => {
   it("a dimmed camera row keeps its warning, Line up, and the blocks' names and focus", async () => {
     renderAt("/p/p1/drops");
     await screen.findAllByText(/^No cuts yet/);
-    const block = within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 1:40.0 to 18:20.0, Synced" });
+    const block = within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 1:40.0 to 18:20.0, In time" });
     block.focus();
     expect(block).toHaveFocus();
     expect(within(screen.getByTestId("lane-head-c2")).getByText("Needs a look")).toBeInTheDocument();
@@ -1357,6 +1357,25 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await waitFor(() => expect(strip()).toHaveTextContent("Exported to Premiere"));
     expect(within(strip()).queryByRole("button", { name: "Show in Finder" })).toBeNull();
     expect(primaries()).toHaveLength(1);
+  });
+
+  it("Export, changed since the last file was made: the strip says so, not as if nothing was ever exported", async () => {
+    getExport.mockResolvedValue(exportView({ done: false, last_export: { path: "/e/SET 012.xml", at: "2026-12-24T10:00:00", fingerprint: "old" } }));
+    withEdit();
+    renderScreen("/p/p1/export");
+    await waitFor(() => expect(strip()).toHaveTextContent("Changed since your last export"));
+    expect(strip()).toHaveTextContent("Save it again to include the changes.");
+  });
+
+  it("Export after several exports: the strip names the last one made", async () => {
+    getExport.mockResolvedValue(exportView({
+      done: true, last_export: { path: "/e/SET 012.xml", at: "2026-12-24T10:00:00", fingerprint: "f" },
+      video_done: true, last_video: { path: "/e/SET 012.mp4", at: "2026-12-24T09:00:00", fingerprint: "f" },
+      editor_done: true, last_editor: { path: "/e/SET 012.fcpxml", at: "2026-12-24T11:00:00", fingerprint: "f" },
+    }));
+    withEdit();
+    renderScreen("/p/p1/export");
+    await waitFor(() => expect(strip()).toHaveTextContent("Exported for Resolve / Final Cut"));
   });
 
   it("Export before a cut exists: the panel says Make your cut first, once, with no accent", async () => {

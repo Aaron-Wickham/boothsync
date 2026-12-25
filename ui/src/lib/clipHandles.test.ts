@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barsBetween, clipBounds, dragHandle, dropAtLabel, lengthLabel, moveHandle, snapToBeat, stopNote, tenths } from "./clipHandles";
+import { barsBetween, beatsTo, clipBounds, dragHandle, dropAtLabel, lengthChoices, lengthLabel, moveHandle, snapToBeat, stopNote, tenths } from "./clipHandles";
 
 // a beat every 0.5 s from 0 to 200 s (120 bpm: a bar is 2 s)
 const beats = Array.from({ length: 401 }, (_, i) => i * 0.5);
@@ -53,6 +53,27 @@ describe("dragHandle", () => {
   it("stops at the limit nearest where it was dragged", () => {
     expect(dragHandle("end", span, beats, 190)).toEqual({ start: 100, end: 160, stopped: "max" });
     expect(dragHandle("start", span, beats, 125)).toEqual({ start: 115, end: 130, stopped: "min" });
+  });
+});
+
+describe("lengthChoices", () => {
+  const grid = (bpm: number) => Array.from({ length: 2000 }, (_, i) => (i * 60) / bpm);
+  const clip = (bpm: number, bars: number) => ({ start: grid(bpm)[40], end: grid(bpm)[40 + bars * 4] });
+  it("offers only what 15 to 60 s allows at this tempo, and the length in use", () => {
+    expect(lengthChoices(clip(100, 16), grid(100), 16)).toEqual([8, 12, 16, 24]);
+    expect(lengthChoices(clip(140, 16), grid(140), 16)).toEqual([12, 16, 24, 32]);
+    expect(lengthChoices(clip(174, 20), grid(174), 20)).toEqual([12, 16, 20, 24, 32]);
+    expect(lengthChoices(clip(290, 24), grid(290), 24)).toEqual([24, 32]); // counted in double time
+  });
+  it("never past the last beat, and a length off the bar still lands on a beat", () => {
+    expect(lengthChoices({ start: 160, end: 184 }, beats, 12)).toEqual([8, 12, 16]);
+    expect(lengthChoices({ start: 100, end: 124.5 }, beats, 12.25)).toEqual([8, 12, 12.25, 16, 24]);
+  });
+  it("every length offered is one moveHandle doesn't refuse", () => {
+    for (const bpm of [90, 124, 128, 140, 150, 174, 180]) {
+      const span = clip(bpm, 16);
+      for (const n of lengthChoices(span, grid(bpm), 16)) expect(moveHandle("end", span, grid(bpm), beatsTo(n, 16)).stopped, `${n} bars at ${bpm}`).toBeNull();
+    }
   });
 });
 

@@ -105,7 +105,7 @@ describe("clipsExportErrorText", () => {
     const text = (e: unknown) => clipsExportErrorText(e).text;
     expect(text(new ApiError(409, "nothing_to_export", ""))).toBe("No clip can go yet: each card says why.");
     expect(text(new ApiError(409, "master_offline", ""))).toBe("The music is offline. Reconnect it, then export.");
-    expect(text(new ApiError(409, "no_synced_camera", ""))).toBe("No camera is synced yet. Sync one, then export.");
+    expect(text(new ApiError(409, "no_synced_camera", ""))).toBe("No camera is in time yet. Sync one, then export.");
     expect(text(new ApiError(409, "no_analysis", ""))).toBe("Wait for the music analysis to finish, then export.");
     expect(clipsExportErrorText(new ApiError(0, "network", "down"))).toEqual({ text: "BoothSync isn't responding. Try again in a moment.", raw: null });
     expect(clipsExportErrorText(new ApiError(500, "export_failed", "boom"))).toEqual({ text: "Couldn't export. Try again.", raw: "export_failed: boom" });
@@ -144,8 +144,8 @@ describe("exportThisWhy and skippedLine", () => {
     expect(exportThisWhy(clip(), false)).toBeNull();
     expect(exportThisWhy(clip({ seconds: 84, in_range: false }), true)).toBe("Too long for a Reel: 1:24");
     expect(exportThisWhy(clip({ seconds: 11.4, in_range: false }), false)).toBe("Too short: 0:11");
-    expect(exportThisWhy(clip({ stale: true }), false)).toBe("Re-cut it first: something in it changed.");
-    expect(exportThisWhy(clip(), true)).toBe("Re-cut it first: something in it changed.");
+    expect(exportThisWhy(clip({ stale: true }), false)).toBe("Re-cut it first: the song map or sync changed.");
+    expect(exportThisWhy(clip(), true)).toBe("Re-cut it first: the song map or sync changed.");
     expect(skippedLine({ id: "x", name: "Song 1 · 0:12–1:36", reason: "Too long for a Reel: 1:24" })).toBe("“Song 1 · 0:12–1:36” is left out (Too long for a Reel: 1:24).");
   });
 });

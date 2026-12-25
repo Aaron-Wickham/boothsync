@@ -129,6 +129,7 @@ export type ReasonCode =
   | "clock_disagrees"
   | "no_audio"
   | "placed_by_clock"
+  | "lined_up_closer"
   | "clock_estimate_only";
 
 /** Why a result needs a look ("warn") or how it was placed ("info"). Show `short` and `detail` as sent. */
@@ -160,6 +161,8 @@ export interface SyncResult {
   accepted_overlaps: string[];
   /** What Accept replaced; present only while the accept is the last decision (Undo is allowed). */
   pre_accept?: { status: SyncStatus; accepted_overlaps: string[] } | null;
+  /** How closely it was lined up; the engine brings older ones up to date by itself (engine boothsync/api/tighten.py). */
+  sync_version?: number;
 }
 
 export interface SyncSummary {
@@ -814,6 +817,8 @@ export interface Edit {
   schema_version: 1;
   created_at: string;
   seed: number;
+  /** the ranges re-cut since the edit was made, each with its own seed (absent on an older engine) */
+  rerolls?: { start: number; end: number; seed: number }[];
   inputs_hash: string;
   settings: EditSettings;
   shots: Shot[];
@@ -1109,8 +1114,8 @@ export interface FolderPlan {
   master: { path: string; duration_s: number } | null;
   cameras: { label: string; device: string; files: string[]; clips: number; duration_s: number; include: boolean }[];
   tracks: string[];
-  /** long sound files beside the music: the room, recorded */
-  rooms?: string[];
+  /** long sound files beside the music: the room, recorded. One per take, however many files its recorder wrote */
+  rooms?: { label: string; files: string[]; duration_s: number }[];
   left_out: { long_audio: number; unreadable: number; over_limit: number };
   /** subfolders with nothing to import, and why in a few words ("empty") */
   skipped?: { folder: string; reason: string }[];
@@ -1599,6 +1604,9 @@ export interface ExportView {
   /** the full set's last saved MP4, and whether nothing in it changed since; absent on an older engine */
   last_video?: LastExport | null;
   video_done?: boolean;
+  /** the full set's last Resolve / Final Cut file, the same way */
+  last_editor?: LastExport | null;
+  editor_done?: boolean;
 }
 
 export interface ColourView {

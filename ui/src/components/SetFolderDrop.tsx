@@ -167,7 +167,7 @@ export default function SetFolderDrop({
       const add = rooms.flatMap((_, i) => (useRooms[i] && !done.rooms[i] ? [i] : []));
       if (add.length) {
         try {
-          await api.addSounds(project.id, add.map((i) => rooms[i]));
+          await api.addSounds(project.id, add.flatMap((i) => rooms[i].files));
           for (const i of add) done.rooms[i] = true;
         } catch {
           failed.push("the room sound");
@@ -272,12 +272,16 @@ export default function SetFolderDrop({
                 </label>
               </li>
             ))}
-            {rooms.map((path, i) => (
-              <li key={path}>
+            {rooms.map((r, i) => (
+              <li key={r.files[0]}>
                 <label className="check">
                   <input type="checkbox" checked={useRooms[i] ?? false} disabled={!!added.rooms[i] || starting} onChange={(e) => setUseRooms((cur) => cur.map((v, j) => (j === i ? e.target.checked : v)))} />
                   <span className="set-plan-kind">Room sound</span>{" "}
-                  <span>{baseName(path)}</span>
+                  <span title={r.files.map(baseName).join(", ")}>{r.label}</span>{" "}
+                  <span className="muted">
+                    {r.files.length > 1 && `${plural(r.files.length, "file")} · `}
+                    <span className="mono">{formatDuration(r.duration_s)}</span>
+                  </span>
                   {added.rooms[i] && addedMark}
                 </label>
               </li>

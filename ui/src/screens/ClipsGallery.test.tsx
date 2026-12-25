@@ -300,7 +300,7 @@ describe("Clips page: re-cutting", () => {
     generate.mockResolvedValueOnce(mkView()).mockRejectedValueOnce(new ApiError(500, "boom"));
     renderAt("/p/p1/clips");
     const p = await panel();
-    expect(await p.findByText("Your songs or drops changed, so 2 clips need a re-cut.")).toBeInTheDocument();
+    expect(await p.findByText("The song map or sync changed, so 2 clips need a re-cut.")).toBeInTheDocument();
     a.getClips.mockResolvedValue({ clips: [clip("c", 600), stale[1], stale[2]] });
     fireEvent.click(p.getByRole("button", { name: "Re-cut all" }));
     await waitFor(() => expect(a.clipEdit.mock.calls.map(([, id]) => id)).toEqual(["c", "d"]));

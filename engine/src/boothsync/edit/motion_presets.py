@@ -171,6 +171,23 @@ def save_preset(name: str, setting: EffectSetting) -> MotionPreset:
     return new
 
 
+def rename_preset(preset_id: str, name: str) -> MotionPreset | None:
+    """The user's own preset under a new name; None when it is gone. ValueError for a name another preset has."""
+    with _lock:
+        have = user_presets()
+        old = next((p for p in have if p.id == preset_id), None)
+        if old is None:
+            return None
+        new = MotionPreset(id=old.id, name=name, setting=old.setting)
+        key = new.name.casefold()
+        if any(p.name.casefold() == key for p in BUILTIN):
+            raise ValueError(f"{new.name} is one of the app's own presets. Pick another name.")
+        if any(p is not old and p.name.casefold() == key for p in have):
+            raise ValueError(f"You already have a preset named {new.name}.")
+        _write([new if p is old else p for p in have])
+    return new
+
+
 def delete_preset(preset_id: str) -> bool:
     with _lock:
         have = user_presets()

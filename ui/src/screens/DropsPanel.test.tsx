@@ -311,11 +311,13 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     expect(panel().querySelector(".drops-suggest")).toHaveTextContent("1 of 4");
     expect(sugAnswers()).toHaveAccessibleName("Is 20:00 a drop?");
     expect(sugAnswers()).toHaveTextContent("Is this a drop?");
-    // ⌥] ⌥[ walk them, as the shortcut sheet says
+    // ⌥] ⌥[ walk them from the playhead, as the shortcut sheet says
     key("]", { code: "BracketRight", altKey: true });
-    await waitFor(() => expect(sugAnswers()).toHaveAccessibleName("Is 21:40 a drop?"));
+    await waitFor(() => expect(sugAnswers()).toHaveAccessibleName("Is 10:00 a drop?"));
+    key("]", { code: "BracketRight", altKey: true });
+    await waitFor(() => expect(sugAnswers()).toHaveAccessibleName("Is 12:02 a drop?"));
     key("[", { code: "BracketLeft", altKey: true });
-    await waitFor(() => expect(sugAnswers()).toHaveAccessibleName("Is 20:00 a drop?"));
+    await waitFor(() => expect(sugAnswers()).toHaveAccessibleName("Is 10:00 a drop?"));
     // Next: Cuts keeps the one accent: Add it is plain
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(next());
@@ -482,15 +484,21 @@ describe("Drops panel: keys and states", () => {
     input.remove();
   });
 
-  it("⌥[ ⌥] step through the drops (wrapping); ⌥← ⌥→ move the open drop a bar", async () => {
+  it("⌥[ ⌥] step through the drops from the playhead; ⌥← ⌥→ move the open drop a bar", async () => {
     renderScreen();
     await loaded();
     key("]", { code: "BracketRight", altKey: true });
+    await waitFor(() => expect(playheadAt()).toBe(410));
+    key("]", { code: "BracketRight", altKey: true });
     await waitFor(() => expect(openAt()).toBe("Is the drop at 13:30 a drop?"));
     expect(playheadAt()).toBe(810);
+    // the playhead moved on by hand: next is the one after it, not after the open card
+    key("End", { code: "End", shiftKey: true });
     key("[", { code: "BracketLeft", altKey: true });
-    key("[", { code: "BracketLeft", altKey: true }); // wraps to the last
     await waitFor(() => expect(openAt()).toBe("Is the drop at 28:30 a drop?"));
+    key("]", { code: "BracketRight", altKey: true }); // none after it: it stays, and says so
+    await waitFor(() => expect(document.body).toHaveTextContent("No drop after the playhead."));
+    expect(openAt()).toBe("Is the drop at 28:30 a drop?");
     key("ArrowRight", { altKey: true });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "move_drop", t: 1710, to: 1712 }]));
   });

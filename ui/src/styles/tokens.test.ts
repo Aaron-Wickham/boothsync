@@ -103,6 +103,12 @@ describe("Booth tokens", () => {
     expect(css).toMatch(/--sec-drop: color-mix\(in srgb, var\(--rec\) 48%, var\(--bg\)\)/);
   });
 
+  test("the playhead's head stands clear above the ruler's times", () => {
+    const px = (name: string) => Number(css.match(new RegExp(`${name}: (\\d+)px`))![1]);
+    // the ruler's bottom border takes 1px
+    expect(px("--playhead-head-h") + 2 * px("--playhead-ring") + px("--fs-xs")).toBeLessThanOrEqual(px("--ruler-h") - 1);
+  });
+
   test("manual and failed are told apart", () => {
     const manual = get("--st-manual");
     const failed = get("--st-failed");

@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { PICK, pageOf, pickerOptions, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
+const { PICK, pageOf, clipsPage, exportsFolder, nearestThere, pickerOptions, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
 
 const APP = "http://127.0.0.1:8765";
 
@@ -156,4 +156,30 @@ test("every picker says what to choose where a Mac sheet shows it: the message, 
 test("a restarted engine opens the screen that was open", () => {
   assert.equal(pageOf("http://127.0.0.1:8791/projects/ab12/import?x=1"), "/projects/ab12/import?x=1");
   for (const url of ["", "data:text/html,hi", "file:///x/start.html"]) assert.equal(pageOf(url), "/");
+});
+
+test("the Clips step is the list of clips or one of them, by the address", () => {
+  assert.equal(clipsPage(`${APP}/p/p1/clips`), "list");
+  assert.equal(clipsPage(`${APP}/p/p1/clips/?x=1`), "list");
+  assert.equal(clipsPage(`${APP}/p/p1/clips/c1`), "clip");
+  assert.equal(clipsPage(`${APP}/p/p1/cuts`), null);
+  assert.equal(clipsPage(`${APP}/`), null);
+  assert.equal(clipsPage(""), null);
+});
+
+test("Show Exports in Finder goes where the exports are saved: the project's choice, Settings', else its own folder", () => {
+  const picked = { export_settings: { folder: "/Volumes/Gigs/Out" } };
+  assert.deepEqual(exportsFolder("/p", picked, { export_folder: "/d" }), { path: "/Volumes/Gigs/Out", chosen: true });
+  assert.deepEqual(exportsFolder("/p", { export_settings: { folder: null } }, { export_folder: "/d" }), { path: "/d", chosen: true });
+  assert.deepEqual(exportsFolder("/p", { export_settings: {} }, { export_folder: null }), { path: "/p/exports", chosen: false });
+  assert.deepEqual(exportsFolder("/p", null, null), { path: "/p/exports", chosen: false }); // the engine didn't answer
+});
+
+test("Show in Finder on a folder that isn't made yet shows the nearest one above it", () => {
+  const there = new Set(["/", "/Users", "/Users/dj"]);
+  assert.equal(nearestThere("/Users/dj", (p) => there.has(p)), "/Users/dj");
+  assert.equal(nearestThere("/Users/dj/.boothsync/projects", (p) => there.has(p)), "/Users/dj");
+  assert.equal(nearestThere("/Volumes/Gone/x", (p) => there.has(p)), "/");
+  assert.equal(nearestThere("not/absolute", () => true), null);
+  assert.equal(nearestThere(undefined, () => true), null);
 });

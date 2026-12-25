@@ -164,6 +164,18 @@ def test_short_clip_is_placed_by_clock(signals):
     assert all(r.level == "info" for r in r3.reasons)
 
 
+def test_a_clip_placed_by_clock_lands_on_the_direct_sound_not_the_louder_echo(signals, monkeypatch):
+    master, recs = signals
+    monkeypatch.setitem(SPANS, "r3", (125.0, 133.0))
+    whole = make_camera(master, sr=SR, start_s=CAM_START, seconds=250, drift_ppm=DRIFT_PPM, seed=5)
+    clean, late = whole[125 * SR : 133 * SR], round(0.009 * SR)
+    r3 = 0.9 * clean
+    r3[late:] += clean[:-late]
+    cam = _camera("start")
+    out = place_camera(_project(cam, _base_sync(signals)), cam, master, _loader({**recs, "r3": r3}), _noop)
+    assert abs(out["r3"].offset_s - true_offset("r3")) < 0.002 and out["r3"].status == "ok"
+
+
 def test_end_convention_camera_is_detected_and_placed(signals):
     master, recs = signals
     cam = _camera("end")

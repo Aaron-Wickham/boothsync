@@ -8,7 +8,8 @@
 - PUT    /sound-kind       {id, kind}  -> the project: a file is the music or room sound. `id`: a room
                            sound's, or "music". The two trade places.
 - PATCH  /rooms/{id}       {label?, audio_pair?, mic_distance_m?, track? + on?}  -> the room sound. `track`: a track's
-                           name, turned on or off; 409 last_track: one stays on
+                           name, turned on or off; 409 last_track: one stays on.
+                           `tracks` [{rec, on, chosen}]: every take's tracks as they were (an undo)
 - DELETE /rooms/{id}       -> {ok}; the files stay where they are
 """
 from __future__ import annotations
@@ -47,12 +48,19 @@ class KindBody(BaseModel):
     kind: Literal["music", "room"]
 
 
+class TakeTracks(BaseModel):
+    rec: str
+    on: list[str]  # the names of the tracks that are on
+    chosen: bool  # whether the user picked them (Recording.tracks_set)
+
+
 class RoomPatch(BaseModel):
     label: str | None = Field(default=None, max_length=120)
     audio_pair: int | None = Field(default=None, ge=0)
     mic_distance_m: float | None = Field(default=None, ge=0.0, le=80.0)
     track: str | None = Field(default=None, max_length=120)
     on: bool = True
+    tracks: list[TakeTracks] | None = None
 
 
 def _room(p: Project, room_id: str) -> RoomSound:
@@ -325,6 +333,18 @@ def patch_room(project_id: str, room_id: str, body: RoomPatch, svc: Services = D
                     raise ApiError(409, {"error": "last_track", "detail": "One track stays on. Turn another on first."})
                 track.on, rec.tracks_set = body.on, True
                 use_heard(rec)
+                rec.proxy_path, rec.audio_gain_db = None, 0.0
+                redo.append(rec.id)
+        for was in body.tracks or []:
+            rec = next((r for r in room.recordings if r.id == was.rec), None)
+            if rec is None or not was.on or not set(was.on) <= {t.name for t in rec.tracks}:
+                raise ApiError(400, {"error": "invalid_body", "detail": "tracks: this recording has no such tracks"})
+            before = heard_key(rec)
+            for track in rec.tracks:
+                track.on = track.name in was.on
+            rec.tracks_set = was.chosen
+            use_heard(rec)
+            if heard_key(rec) != before:
                 rec.proxy_path, rec.audio_gain_db = None, 0.0
                 redo.append(rec.id)
         again = [rid for rid in redo if not _by_hand(p, rid)] if p.master_audio is not None else []

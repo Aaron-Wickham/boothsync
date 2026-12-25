@@ -202,7 +202,7 @@ describe("Edit panel: generate", () => {
     expect(p.getByRole("radiogroup", { name: "Energy" })).toBeInTheDocument();
     expect(p.getByRole("slider", { name: /target$/ })).toBeInTheDocument();
     expect(p.queryByRole("button", { name: "Change" })).toBeNull();
-    expect(p.getByText("From 2 cameras, on the beat")).toHaveAttribute("title", "Cuts on the beat, faster into drops, from 2 synced cameras.");
+    expect(p.getByText("From 2 cameras, on the beat")).toHaveAttribute("title", "Cuts on the beat, faster into drops, from 2 cameras in time with the music.");
     expect(p.queryByRole("button", { name: "Re-cut all" })).toBeNull();
     // it starts by itself on arrival
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", {}));
@@ -265,8 +265,8 @@ describe("Edit panel: stale, one camera, footage check", () => {
     renderScreen();
     const p = within(await panel());
     expect(p.getByText("Out of date")).toBeInTheDocument();
-    expect(p.getByText("The music or sync changed")).toBeInTheDocument();
-    expect(p.getByText(/music, sync or footage check changed since these cuts/)).toHaveClass("sr-only");
+    expect(p.getByText("The song map or sync changed")).toBeInTheDocument();
+    expect(p.getByText(/songs, drops, sections, sync or the footage check changed since these cuts/)).toHaveClass("sr-only");
     expect(p.getByRole("button", { name: "Update cuts" })).toHaveAttribute("title", "Locked cuts stay.");
     expect(document.querySelector(".stale-dim")).not.toBeNull(); // the controls under it are dimmed, still usable
     fireEvent.click(p.getByRole("button", { name: "Update cuts" }));

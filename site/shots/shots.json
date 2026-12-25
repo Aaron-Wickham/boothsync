@@ -20,7 +20,7 @@
       "file": "sync.jpg",
       "width": 2880,
       "height": 1800,
-      "alt": "The Sync step: every camera recording lined up with the mixer recording, each marked Synced."
+      "alt": "The Sync step: every camera recording lined up with the mixer recording, each marked In time."
     },
     {
       "name": "motion",
@@ -34,7 +34,7 @@
       "file": "export.jpg",
       "width": 2880,
       "height": 1800,
-      "alt": "The Export step: the Premiere Pro project, the crowd mix, matched colour and YouTube chapters."
+      "alt": "The Export step: the set's start and end, sound, colour and YouTube chapters, with the export buttons under them."
     },
     {
       "name": "clips",

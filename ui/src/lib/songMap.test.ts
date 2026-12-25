@@ -197,6 +197,9 @@ describe("To check and navigation", () => {
     expect(stepDrop(a.drops, 0, 1, "possible")?.t).toBe(600);
     expect(stepDrop(a.drops, 600, 1, "possible")).toBeNull();
     expect(stepDrop(a.drops, 1000, -1, "possible")?.t).toBe(600);
+    // playing, just past a drop: previous is the one before it; paused, it is that drop
+    expect(stepDrop(a.drops, 810.5, -1, "drop", true)?.t).toBe(410);
+    expect(stepDrop(a.drops, 810.5, -1)?.t).toBe(810);
   });
 });
 

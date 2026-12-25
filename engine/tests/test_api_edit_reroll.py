@@ -129,6 +129,59 @@ def test_undo_across_a_song_map_change_takes_the_hand_pick_back_and_keeps_the_ne
     assert picked["inputs_hash"] != v["edit"]["inputs_hash"]
 
 
+def _map(client, pid, *map_ops):
+    r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": list(map_ops)})
+    assert r.status_code == 200, r.text
+    return client.get(url(pid)).json()
+
+
+def test_undoing_a_song_map_change_brings_back_the_very_cuts_that_were_there(client, rig, monkeypatch):
+    """Locked cuts steer the cuts around them, so making the edit again gave a cut or two more or fewer."""
+    pid, cams = rig
+    monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "1")
+    first = gen(client, pid)["edit"]
+    for target in first["shots"][3:20:4]:  # hand picks, each locked
+        other = next(c for c in cams if c != target["camera_id"])
+        ops(client, pid, {"op": "set_camera", "t": target["start"] + 0.1, "camera_id": other})
+    was = client.get(url(pid)).json()["edit"]
+    drops = [80 * 4 * 60 / 128, 32 * 4 * 60 / 128]
+    before = client.get(f"/api/projects/{pid}/analysis").json()["overrides"]
+    one = _map(client, pid, {"op": "remove_drop", "t": drops[0]})["edit"]
+    middle = client.get(f"/api/projects/{pid}/analysis").json()["overrides"]
+    two = _map(client, pid, {"op": "add_drop", "t": 100 * 4 * 60 / 128})["edit"]
+    assert len({e["inputs_hash"] for e in (was, one, two)}) == 3
+    # a hand change on top, undone, doesn't break the way back
+    ops(client, pid, {"op": "lock", "start": 0, "end": 1})
+    ops(client, pid, _undo_restore(client.get(url(pid)).json()["edit"], two) | {})
+    assert _map(client, pid, {"op": "restore", "overrides": middle})["edit"]["shots"] == one["shots"]
+    back = _map(client, pid, {"op": "restore", "overrides": before})["edit"]
+    assert back["shots"] == was["shots"] and back["inputs_hash"] == was["inputs_hash"]
+
+
+def test_a_hand_change_since_is_kept_when_the_song_map_goes_back(client, rig, monkeypatch):
+    pid, _ = rig
+    monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "1")
+    gen(client, pid)
+    before = client.get(f"/api/projects/{pid}/analysis").json()["overrides"]
+    cur = _map(client, pid, {"op": "remove_drop", "t": 80 * 4 * 60 / 128})
+    target = shots(cur)[3]
+    ops(client, pid, {"op": "lock", "start": target["start"], "end": target["end"]})
+    back = _map(client, pid, {"op": "restore", "overrides": before})
+    assert [s["start"] for s in shots(back) if s["locked"]] == [target["start"]]
+
+
+def test_a_re_cut_that_was_undone_is_not_replayed(client, rig, monkeypatch):
+    """Undo sends the re-cut ranges back too, so the next automatic update makes the cuts that show."""
+    pid, _ = rig
+    first = gen(client, pid)["edit"]
+    recut = gen(client, pid, reroll={"start": 20, "end": 90})["edit"]
+    assert recut["rerolls"] and recut["shots"] != first["shots"]
+    undone = {k: first[k] for k in ("shots", "settings", "seed", "rerolls", "inputs_hash")}
+    v = ops(client, pid, {"op": "restore", "edit": recut | undone}).json()
+    assert v["edit"]["rerolls"] == []
+    assert gen(client, pid, keep_seed=True)["edit"]["shots"] == first["shots"]
+
+
 def test_two_forced_cuts_under_two_beats_apart_keep_only_the_first():
     a = make(200, parts=[("drop", 0, 200)], drops=[dict(beat=64), dict(beat=64, t=65 * P), dict(beat=128)])
     forced = [c for c in candidates(a, EditSettings()) if c.forced]

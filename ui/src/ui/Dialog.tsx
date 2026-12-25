@@ -38,7 +38,7 @@ export function Dialog({ title, onClose, children, actions, describedBy, dismiss
   }, []);
   useDialogFocus(ref);
   // a non-dismissible dialog still takes the Esc (it is modal), but stays open
-  useLayer(true, () => can.current && close.current());
+  useLayer(true, () => can.current && close.current(), true);
 
   return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && dismissible && onClose()}>

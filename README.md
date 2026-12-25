@@ -40,7 +40,7 @@ A project walks through seven steps, each a tab in the app:
 | Step | What happens |
 |---|---|
 | **Import** | Pick the set folder: the mixer recording (the master) and each camera's clips. Split camera chapters are chained, media is read (size, frame rate, colour profile) and light proxies are made for playback. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
-| **Sync** | Every recording is lined up with the master audio, drift included, and checked against the camera clocks. Each one reads "Synced" or asks for a look. |
+| **Sync** | Every recording is lined up with the master audio, drift included, and checked against the camera clocks. Each one reads "In time" or asks for a look. |
 | **Drops** | The music is analysed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
 | **Cuts** | The edit is generated: cuts on beats and kicks, a camera mix you set, never a cut on a beat it isn't sure of. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |
 | **Motion** | Slow zooms that build into each drop and release on it, per camera (full, half or off), in presets that mean the same at every energy level. |

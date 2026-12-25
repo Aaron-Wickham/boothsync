@@ -3,8 +3,8 @@ import { usePlayhead, type PlayheadStore } from "../lib/playhead";
 import { playheadGaps, playheadMask, type TextBox } from "../lib/playheadGaps";
 import { timeToX, type View } from "../lib/timeline";
 
-/** Every word the ruler or a row can hold where the playhead stands: names, sections, cuts, a row's message, the export's and a clip's chips. */
-const ROW_TEXT = ".tl-tracks :is(.tick-time, .export-music-label, .song-name, .song-num, .part-label, .lane-note, .cam-chip, .shot-label, .block-name, .block-off, .export-chip, .clip-chip), .tl-head-msg";
+/** Every word the ruler or a row can hold where the playhead stands: names, sections, cuts, a row's message, the export's and a clip's chips, a clip's "Drop at 0:14". */
+const ROW_TEXT = ".tl-tracks :is(.tick-time, .export-music-label, .song-name, .song-num, .part-label, .lane-note, .cam-chip, .shot-label, .block-name, .block-off, .export-chip, .clip-chip, .clip-drop-label), .tl-head-msg";
 /** While it plays, the words are measured again at most this often: they move only with the view, which measures at once. */
 const MEASURE_MS = 500;
 

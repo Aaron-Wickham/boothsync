@@ -193,6 +193,7 @@ ReasonCode = Literal[
     "no_audio",
     "placed_by_clock",
     "clock_estimate_only",
+    "lined_up_closer",
 ]
 
 
@@ -212,6 +213,11 @@ class PreAccept(BaseModel):
 
     status: SyncStatus
     accepted_overlaps: list[str] = Field(default_factory=list)
+
+
+# How closely a sync lines a recording up, counted: 1 since every check point is put on the first sound to reach the
+# mic (boothsync.sync.arrival). A result from before is lined up again when its project opens (boothsync.api.tighten).
+SYNC_VERSION = 1
 
 
 class SyncResult(BaseModel):
@@ -237,6 +243,7 @@ class SyncResult(BaseModel):
     # Set by Accept, cleared by any later decision (nudge, manual offset, new sync result);
     # while set, the accept is the last decision and Undo is allowed.
     pre_accept: PreAccept | None = None
+    sync_version: int = 0  # SYNC_VERSION when it was made (0: before that was recorded)
 
 
 class SyncSummary(BaseModel):
@@ -644,6 +651,8 @@ class ExportSettings(BaseModel):
     last_export: LastExport | None = None
     # the full set's last saved MP4
     last_video: LastExport | None = Field(default=None, exclude_if=lambda v: v is None)
+    # the full set's last Resolve / Final Cut file
+    last_editor: LastExport | None = Field(default=None, exclude_if=lambda v: v is None)
     # the crowd bed with the PA taken out (the master subtracted, else a high-pass); used when the crowd is on
     crowd_remove_pa: bool = True
     crowd_pa_method: Literal["subtract", "high_pass"] = "subtract"

@@ -32,11 +32,13 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import cache
 from pathlib import Path
 
 import numpy as np
 
-from boothsync.export.mixdown import seq_fps, write_mix
+from boothsync.export.lufs import PEAK_CEILING_DB
+from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Lumetri, Media, Param
 from boothsync.looks import apply_look, is_plain
 from boothsync.project.models import ColourLook
@@ -361,6 +363,47 @@ def encoder_args(codec: str, software: bool, seq: ExportSequence, k: float = 1.0
     return "h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", rate, "-profile:v", "high"]
 
 
+@cache
+def aac_args() -> list[str]:
+    """The sound of an MP4 or M4A at 320k: Apple's encoder where ffmpeg has it (the app's own does). ffmpeg's
+    encoder misses loud hits now and then: the 42-minute #014 went from a -1.1 dB peak to +1.7 dB."""
+    try:
+        have = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, check=False).stdout
+    except OSError:
+        have = ""
+    return ["-c:a", "aac_at" if " aac_at " in have else "aac", "-b:a", "320k"]
+
+
+SAVED_TRIES = 8  # a 45-minute set has settled in 4 or 5
+SAVED_UNDER_DB = 0.5  # how far under the ceiling a moment that came out over it is aimed
+
+
+def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Callable[[], bool] | None = None) -> Path:
+    """The sound `wav` (its own true peak at -1 dB or under) made into a compressed file by `encode`, whose true peak
+    is at -1 dB or under too: an encoder's loudest hits come out up to about 1 dB over the ones it was given. Only those
+    moments are held down, by as much as each needs, and the file is made again; the rest keeps its level. Answers the
+    sound the last file was made from."""
+    dips: dict[int, float] = {}
+    top = 10 ** (PEAK_CEILING_DB / 20)
+    trim = 0.0
+    fits = wav
+    for k in range(1, SAVED_TRIES + 1):
+        if cancel is not None and cancel():
+            raise RenderCancelled()
+        peaks = file_peaks(encode(fits))
+        if not (peaks > top).any() or k == SAVED_TRIES:
+            break
+        # the ones just under it too: the next go moves every peak a little
+        near = np.flatnonzero(peaks > top * 10 ** (-SAVED_UNDER_DB / 40))
+        if k >= SAVED_TRIES - 3:  # it won't settle: the whole sound comes down by what is left, again if that wasn't enough
+            trim -= db(float(peaks.max())) - PEAK_CEILING_DB + SAVED_UNDER_DB
+        else:
+            was = held_down(dips, (near + 0.5) * CELL_S)
+            dips |= {int(c): float(d + db(peaks[c]) - PEAK_CEILING_DB + SAVED_UNDER_DB) for c, d in zip(near, was)}
+        fits = write_dipped(wav, work / f"fit-{k % 2}.wav", dips, trim)
+    return fits
+
+
 def run(cmd: list[str], cancel: Callable[[], bool] | None = None, on_frame: Callable[[int], None] | None = None,
         cwd: Path | None = None) -> None:
     """ffmpeg with `-progress`: `on_frame(frames done)`; killed (RenderCancelled) when `cancel()` says so."""
@@ -483,14 +526,21 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
         say(0.86, "Mixing the sound")
         wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
                         progress=lambda f: say(0.86 + 0.1 * f, "Mixing the sound"))
+        say(0.96, "Saving the file")
+
+        def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
+            out = work / "trial.m4a"
+            run(["-i", str(src), "-map", "0:a:0", *aac_args(), "-ar", "48000", str(out)], cancel)
+            return out
+
+        wav = fit_peaks(wav, work, trial, cancel)
         listing = work / "parts.txt"
         listing.write_text("".join(f"file '{f.name}'\n" for f in files))
         part = dest.with_name(dest.name + ".part.mp4")
-        say(0.96, "Saving the file")
         # run inside the work folder and name the list relatively: the concat demuxer reads its entries as
         # URLs, so a "#" in the project's folder name would cut the path short
         run(["-f", "concat", "-safe", "0", "-i", listing.name, "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
-             "-c:v", "copy", "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-movflags", "+faststart", str(part)],
+             "-c:v", "copy", *aac_args(), "-ar", "48000", "-movflags", "+faststart", str(part)],
             cancel, cwd=work)
         os.replace(part, dest)
     except BaseException:
@@ -558,18 +608,26 @@ def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | Non
     try:
         wav = write_mix(seq, work / "mix.wav", 0.0, cancel=cancel, progress=lambda f: say(0.9 * f, "Mixing the sound"))
         say(0.9, "Saving the file")
-        source, how = wav, {
+        how = {
             ".wav": ["-c:a", "pcm_s24le", "-rf64", "auto", "-ar", "48000"],
-            ".m4a": ["-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", "-ar", "48000"],
+            ".m4a": [*aac_args(), "-movflags", "+faststart", "-ar", "48000"],
             ".mp3": ["-c:a", "copy", "-id3v2_version", "3"],
         }[dest.suffix]
-        if dest.suffix == ".mp3":
-            source = write_mp3(wav, work / "plain.mp3", MP3_KBPS[quality], cancel, lambda f: say(0.9 + 0.08 * f, "Saving the file"))
         about = work / "tags.txt"
         about.write_text(ffmetadata(tags or Tags(), chapters=dest.suffix != ".wav"), encoding="utf-8")
         made = work / f"sound{dest.suffix}"
-        run(["-i", str(source), "-f", "ffmetadata", "-i", str(about), "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
-             *how, str(made)], cancel)
+
+        def save(source: Path) -> Path:
+            if dest.suffix == ".mp3":
+                source = write_mp3(source, work / "plain.mp3", MP3_KBPS[quality], cancel, lambda f: say(0.9 + 0.08 * f, "Saving the file"))
+            run(["-i", str(source), "-f", "ffmetadata", "-i", str(about), "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
+                 *how, str(made)], cancel)
+            return made
+
+        if dest.suffix == ".wav":
+            save(wav)
+        else:
+            fit_peaks(wav, work, save, cancel)
         os.replace(made, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)

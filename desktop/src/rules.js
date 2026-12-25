@@ -201,4 +201,28 @@ function pageOf(url) {
   }
 }
 
-module.exports = { pageOf, PICK, pickerOptions, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };
+/** What the Clips step shows at an address: "list" (the clips' cards), "clip" (one open), null anywhere else. */
+function clipsPage(url) {
+  const m = /^\/p\/[^/]+\/clips(\/[^/]+)?\/?$/.exec(pageOf(url).split("?")[0]);
+  return m ? (m[1] ? "clip" : "list") : null;
+}
+
+/**
+ * Where a project's exports are saved, for Show Exports in Finder: its own choice, else the default folder in
+ * Settings, else `exports` in the project's folder (as engine export_saving.folder_of).
+ * @returns {{path: string, chosen: boolean}} chosen: someone picked it, so it may be on a drive that is away
+ */
+function exportsFolder(folder, project, defaults) {
+  const picked = project?.export_settings?.folder || defaults?.export_folder;
+  return picked ? { path: picked, chosen: true } : { path: path.join(folder, "exports"), chosen: false };
+}
+
+/** `p`, or the nearest folder above it that is there: a projects folder nobody has saved in yet isn't made, and Show in Finder still shows where it will be. Null for a path that isn't absolute. */
+function nearestThere(p, exists) {
+  if (typeof p !== "string" || !path.isAbsolute(p)) return null;
+  let at = path.resolve(p);
+  while (!exists(at) && at !== path.dirname(at)) at = path.dirname(at);
+  return at;
+}
+
+module.exports = { pageOf, clipsPage, exportsFolder, nearestThere, PICK, pickerOptions, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };

@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AnalysisData, Clip } from "../api/types";
-import { barsBetween, gridTimes, moveHandle, stopNote, type ClipEdge, type ClipSpanTimes, type Stopped } from "./clipHandles";
+import { barsBetween, gridTimes, lengthChoices, moveHandle, stopNote, type ClipEdge, type ClipSpanTimes, type Stopped } from "./clipHandles";
 import type { ClipsHook } from "./useClips";
 import type { EditHook } from "./useEdit";
 
@@ -29,6 +29,8 @@ export interface ClipStep {
   clip: Clip | null;
   span: ClipSpanTimes | null;
   bars: number | null;
+  /** the lengths it can be, in bars */
+  lengths: number[];
   beats: number[];
   downbeats: number[];
   /** visible drops, and the first one inside the clip */
@@ -65,6 +67,7 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, onOpen 
   const drops = useMemo(() => (data?.drops ?? []).filter((d) => d.visible).map((d) => d.t), [data]);
   const dropT = span ? (drops.find((t) => t >= span.start - EPS && t < span.end) ?? null) : null;
   const bars = span ? barsBetween(beats, span.start, span.end) : null;
+  const lengths = useMemo(() => (span && bars !== null ? lengthChoices(span, beats, bars) : []), [span, beats, bars]);
 
   const [stop, setStop] = useState<string | null>(null);
   /** counts failed set_span requests: each one's refusal reason is read after its render */
@@ -168,5 +171,5 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, onOpen 
     else if (failed === "recut") recut();
   }, [failed, copy, recut]);
 
-  return { clip, span, bars, beats, downbeats, drops, dropT, making, recutting, stop, failed, retry, setSpan, move, recut };
+  return { clip, span, bars, lengths, beats, downbeats, drops, dropT, making, recutting, stop, failed, retry, setSpan, move, recut };
 }

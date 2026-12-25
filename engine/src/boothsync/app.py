@@ -15,6 +15,7 @@ from boothsync.api import music_features, rooms
 from boothsync.api.edit_service import EditService
 from boothsync.api.export_watch import ExportRegistry, ExportWatch
 from boothsync.api.services import ApiError, Services
+from boothsync.api.tighten import Tightener
 from boothsync.jobs.queue import JobQueue
 from boothsync.local_guard import LOCAL_HOSTS, OriginGuard, TokenGuard, allowed_origins, engine_port, engine_token
 from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
@@ -136,6 +137,7 @@ def create_app(
         app.state.services.learner.schedule()  # learn from answers given since the model was kept
         yield
         app.state.services.learner.stop()
+        app.state.tighten.stop()
         jobs.shutdown()
         aside.stop()
 
@@ -156,6 +158,7 @@ def create_app(
     app.state.store = ProjectStore(data_dir if data_dir is not None else paths.app_dir() / "projects")
     app.state.services = Services(app.state.store, jobs)
     app.state.edit = EditService(app.state.services)
+    app.state.tighten = Tightener(app.state.services, app.state.edit, app.state.exports)
 
     @app.exception_handler(KeyError)
     async def _not_found(request: Request, exc: KeyError) -> JSONResponse:

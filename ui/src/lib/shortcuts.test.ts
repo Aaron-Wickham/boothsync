@@ -13,8 +13,14 @@ describe("the shortcut sheet's groups", () => {
     expect(titles("/p/p1/clips/c1").slice(0, 2)).toEqual(["This clip", "Timeline"]);
     expect(keys("/p/p1/clips/c1", "This clip")).toEqual(expect.arrayContaining(["[ ]", "F", "1–6", "⇧L"]));
   });
+  it("an open clip lists no key of the song and section rows, which it doesn't show", () => {
+    const timeline = shortcutGroups("/p/p1/clips/c1").find((g) => g.title === "Timeline")!;
+    expect(timeline.items.some((s) => s.action.startsWith("In Songs or Sections"))).toBe(false);
+    expect(shortcutGroups("/p/p1/drops").find((g) => g.title === "Timeline")!.items.some((s) => s.action.startsWith("In Songs or Sections"))).toBe(true);
+  });
+
   it("lists keys only, never a thing to click", () => {
-    expect(keys("/p/p1/import", "This screen")).toEqual(["⇧A", "⇧M", "⌘↵"]);
+    expect(keys("/p/p1/import", "This screen")).toEqual(["⇧A", "⇧M", "⌘Z ⇧⌘Z", "⌘↵"]);
     expect(TIMELINE_SHORTCUTS.every((s) => s.keys !== "Pencil")).toBe(true);
   });
 });

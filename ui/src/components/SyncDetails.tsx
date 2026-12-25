@@ -30,6 +30,8 @@ export default function SyncDetails({ project, reasons, checked, decided, rows }
     .slice(0, 2);
   const warns = reasons.filter((r) => r.level === "warn" && !checked && !decided);
   const notes = reasons.filter((r) => !warns.includes(r));
+  // the one note with its own line: BoothSync moved this camera by itself, and a set already exported now reads as changed
+  const closer = notes.find((r) => r.code === "lined_up_closer");
   const tip = [...rows.map(([k, v]) => `${k}: ${v}`), ...notes.map((r) => reasonText(r, project))].join("\n");
   return (
     <div className="stack-tight sync-details">
@@ -53,6 +55,11 @@ export default function SyncDetails({ project, reasons, checked, decided, rows }
           })}
         </ul>
       )}
+      {closer && (
+        <p className="t-caption" title={closer.detail ?? undefined}>
+          {reasonText(closer, project)}
+        </p>
+      )}
       {(line.length > 0 || rows.length > 0) && (
         <p className="t-caption sync-foot" title={tip}>
           {line.length ? line.join(" · ") : rows[0] ? `${rows[0][0]}: ${rows[0][1]}` : null}
@@ -66,7 +73,7 @@ export default function SyncDetails({ project, reasons, checked, decided, rows }
             <dd>{v}</dd>
           </div>
         ))}
-        {notes.map((r, i) => (
+        {notes.filter((r) => r !== closer).map((r, i) => (
           <div key={`n${i}`}>
             <dt>Note</dt>
             <dd>{reasonText(r, project)}</dd>

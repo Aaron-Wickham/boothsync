@@ -42,3 +42,50 @@ test("File › Open Project… is the app's (Finder's picker), All Projects goes
   file.find((i) => i.label === "All Projects").click();
   assert.deepEqual(sent, ["file.projects"]);
 });
+
+/** The items of a menu by label ("Timeline", "Camera 1" in its submenu too): enabled unless it says not. */
+function on(o, menu, label) {
+  const all = (items) => items.flatMap((i) => [i, ...(Array.isArray(i.submenu) ? all(i.submenu) : [])]);
+  return all(buildMenu({ ...base, ...o }).find((m) => m.label === menu || m.role === menu).submenu).find((i) => i.label === label).enabled !== false;
+}
+const clipsState = { state: { projectId: "p1", screen: "clips", hasEdit: true, cameras: 3 } };
+
+test("the list of clips has no timeline: only Add Clip and what works anywhere stay on", () => {
+  const list = { ...clipsState, clips: "list" };
+  for (const [menu, label] of [["Playback", "Play / Pause"], ["View", "Zoom In"], ["View", "Program"], ["Go", "Next Drop"], ["Go", "Next Cut"], ["Timeline", "Lock / Unlock"], ["Timeline", "Not a Drop"]])
+    assert.equal(on(list, menu, label), false, label);
+  for (const [menu, label] of [["Timeline", "Add Clip"], ["Go", "Cuts"], ["View", "Show Jobs"], ["File", "Export…"]]) assert.equal(on(list, menu, label), true, label);
+});
+
+test("with a clip open, nothing in the menu changes the full set or moves the clip by surprise", () => {
+  const clip = { ...clipsState, clips: "clip" };
+  for (const [menu, label] of [["Go", "Next Drop"], ["Go", "Previous Drop"], ["Timeline", "Split Song at Playhead"], ["Timeline", "Not a Drop"], ["Timeline", "Re-cut All"], ["Timeline", "Camera 1"], ["View", "Program"], ["Go", "Next Possible Drop"], ["Go", "Next Thing to Check"], ["Timeline", "Rename…"]])
+    assert.equal(on(clip, menu, label), false, label);
+  for (const [menu, label] of [["Playback", "Play / Pause"], ["View", "Zoom In"], ["Go", "Next Cut"], ["Timeline", "Lock / Unlock"]]) assert.equal(on(clip, menu, label), true, label);
+});
+
+test("the full set's steps keep them all", () => {
+  const cuts = { state: { ...clipsState.state, screen: "cuts", selection: "cut" }, clips: null };
+  for (const [menu, label] of [["Playback", "Play / Pause"], ["Go", "Next Drop"], ["Timeline", "Split Song at Playhead"], ["Timeline", "Camera 1"], ["Timeline", "Re-cut All"], ["Timeline", "Add Clip"], ["View", "Program"]])
+    assert.equal(on(cuts, menu, label), true, label);
+});
+
+test("Show Tour lists the steps with a tour of their own: Export too, not the clips' list", () => {
+  const tours = buildMenu({ ...base, ...clipsState }).find((m) => m.role === "help").submenu.find((i) => i.label === "Show Tour").submenu;
+  assert.deepEqual(tours.map((i) => i.label), ["Import", "Sync", "Drops", "Cuts", "Motion", "Export"]);
+});
+
+test("a dialog open on the page greys what the page would do; Undo and the app's own items stay", () => {
+  const o = { state: { ...clipsState.state, screen: "drops", dialog: true }, recent: [{ id: "p1", name: "Friday" }] };
+  for (const [menu, label] of [["Go", "Next Drop"], ["Go", "Cuts"], ["View", "Zoom In"], ["Playback", "Play / Pause"], ["Timeline", "Split Song at Playhead"], ["File", "Export…"], ["File", "Open Project…"], ["File", "Friday"]])
+    assert.equal(on(o, menu, label), false, label);
+  assert.equal(on(o, "Edit", "Undo"), true);
+  assert.equal(on(o, "help", "Show Logs"), true);
+});
+
+test("Open Recent goes through the app, which looks whether the project is still there", () => {
+  const opened = [];
+  const file = buildMenu({ ...base, recent: [{ id: "p1", name: "Friday" }], send: () => assert.fail("sent straight to the page"), openRecent: (p) => opened.push(p.id) }).find((m) => m.label === "File").submenu;
+  file.find((i) => i.label === "Open Recent").submenu[0].click();
+  assert.deepEqual(opened, ["p1"]);
+});

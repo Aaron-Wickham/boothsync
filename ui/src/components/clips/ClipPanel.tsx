@@ -7,7 +7,7 @@ import { presetName } from "../../lib/motionPresets";
 import { useMotionPreset } from "../../lib/useMotionCatalogue";
 import { useId, useState, type ReactNode } from "react";
 import type { AnalysisData, Camera, Clip, EditNote, EditView, RoomSound } from "../../api/types";
-import { BEATS_PER_BAR, tenths, type ClipEdge, type ClipSpanTimes } from "../../lib/clipHandles";
+import { beatsTo, tenths, type ClipEdge, type ClipSpanTimes } from "../../lib/clipHandles";
 import {
   exportThisWhy,
   mmss,
@@ -37,7 +37,7 @@ type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 /** The engine's notes a clip shows as notices: fresh cuts (the set had none there), a hand-set cut left outside. */
 export const CLIP_NOTES = ["fresh_not_copied", "cut_dropped"];
 /** Shown beside Re-cut this clip while the clip's edit is stale (Save clip waits for it, pointing at these words). */
-export const STALE_TEXT = "Re-cut it first: something in it changed.";
+export const STALE_TEXT = "Re-cut it first: the song map or sync changed.";
 
 interface Props {
   projectId: string;
@@ -59,6 +59,8 @@ interface Props {
   span: ClipSpanTimes | null;
   bars: number | null;
   dropT: number | null;
+  /** the lengths it can be, in bars, its own among them (lib/clipHandles lengthChoices) */
+  lengths: number[];
   /** a Length button: one beat or bar, earlier (−) or later (+) */
   onLength: (edge: ClipEdge, dBeats: number) => void;
   /** "A Reel is 60 s at most" when a handle stopped at a limit */
@@ -107,10 +109,6 @@ export function motionLine(view: EditView, level: Level, data: Data, preset?: st
   const r = effectiveMotion(l, view.effects, data, view.edit);
   return r.mixed ? "Mixed" : presetName(r.setting);
 }
-
-/** the Length choices, in bars (the current length joins them when it is none of these) */
-const LENGTH_BARS = [8, 12, 16, 24];
-
 
 /** The fade out's presets (s); the engine takes 0 to 4 s in half seconds. */
 const FADE_OUT_PRESETS = [0, 1, 2, 3, 4];
@@ -269,8 +267,8 @@ export function ClipPanel(p: Props) {
                 value={bars}
                 disabled={off}
                 describedBy={blockedId}
-                options={[...new Set([...LENGTH_BARS, bars])].sort((x, y) => x - y).map((n) => ({ value: n, label: String(n), title: `${n} bars` }))}
-                onChange={(n) => p.onLength("end", (n - bars) * BEATS_PER_BAR)}
+                options={p.lengths.map((n) => ({ value: n, label: String(n), title: `${n} bars` }))}
+                onChange={(n) => p.onLength("end", beatsTo(n, bars))}
               />
               <span className="t-label">bars</span>
             </div>

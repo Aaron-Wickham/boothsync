@@ -2,7 +2,7 @@
 
 Read from the file's header boxes only (a few reads, no video decoded, never written to):
 - GoPro: `moov/udta/GPMF`, GoPro's own key-value notes. `PTCL` is the colour setting ("LOG", "FLAT",
-  "NATURAL", "GOPRO"), `MINF` the camera's name;
+  "NATURAL", "GOPRO"), `MINF` the camera's name, `CASN` its serial number (only compared, never saved or shown);
 - Sony and others with an XML note in a `meta` box: `CaptureGammaEquation` ("s-log3-cine");
 - iPhone: "com.apple.log.apple-log" in the picture's sample description.
 DJI's Osmo Pocket 3 writes nothing about D-Log M (checked on real files): that one is chosen by hand.
@@ -25,6 +25,7 @@ _BOXES_MAX = 4000
 class CameraNotes:
     gopro_colour: str | None = None  # PTCL, upper case
     gopro_model: str | None = None  # MINF
+    serial: str | None = None  # CASN: which camera it is, when two are the same model
     gamma: str | None = None  # the curve's name as another maker wrote it
 
 
@@ -111,10 +112,10 @@ def _scan(f: BinaryIO, end: int) -> CameraNotes:
             elif k2 == b"udta":
                 for k3, a3, b3 in _boxes(f, a2, b2):
                     if k3 == b"GPMF":
-                        gopro = gpmf_text(_read(f, a3, b3), {b"PTCL", b"MINF"})
+                        gopro = gpmf_text(_read(f, a3, b3), {b"PTCL", b"MINF", b"CASN"})
                     elif k3 != b"free":
                         gamma = gamma or _gamma_in(_read(f, a3, b3))
-    return CameraNotes((gopro.get("PTCL") or "").upper() or None, gopro.get("MINF"), gamma)
+    return CameraNotes((gopro.get("PTCL") or "").upper() or None, gopro.get("MINF"), gopro.get("CASN"), gamma)
 
 
 @lru_cache(maxsize=512)

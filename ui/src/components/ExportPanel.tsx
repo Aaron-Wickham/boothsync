@@ -23,6 +23,7 @@ import { ExportExtras, ExportWarnings, RenderDone, RenderStatus, SavedFiles } fr
 import { createAuditionPlayer, type AuditionPlayer } from "../lib/audition";
 import {
   blockedText,
+  latestExport,
   changeErrorText,
   clock as fmtClock,
   endsNotes,
@@ -58,7 +59,7 @@ import { Section } from "../ui/Section";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import { ExportChapters, useChaptersCopy } from "./ExportChapters";
-import { ExportHandoff } from "./ExportHandoff";
+import { EditorHandoff, ExportHandoff } from "./ExportHandoff";
 import { ColourMatchSection } from "./ColourMatch";
 import { CrowdLevelControl, crowdNote } from "./CrowdLevel";
 import type { FadePreview } from "../lib/exportFades";
@@ -443,6 +444,23 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
   );
 }
 
+/** ms of loading before the panel says why it is taking long */
+export const SLOW_MS = 6000;
+
+/** Under the grey placeholders once loading takes long (a busy Mac just after opening the app). */
+function SlowNote() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), SLOW_MS);
+    return () => window.clearTimeout(t);
+  }, []);
+  return (
+    <p className="t-caption" role="status">
+      {slow ? "Still loading. Your Mac is busy." : ""}
+    </p>
+  );
+}
+
 /** fade lengths offered side by side (the engine takes 0.5 to 10 s in half seconds) */
 const FADE_PRESETS = [0.5, 1, 2, 3, 5];
 
@@ -573,13 +591,15 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   };
   const writeFcp = async (exists: Exists = "ask") => {
     setTaken(null);
-    setFcp({ busy: true, result: null, failed: null });
+    setFcp((f) => ({ ...f, busy: true, failed: null }));
     try {
       const r = await exportFcpxml(project.id, undefined, exists);
+      await exp.refetch(); // what was exported last, and the step's line
       setFcp({ busy: false, result: r, failed: null });
       toast(`Exported: ${fileName(r.path)}`);
     } catch (e) {
-      setFcp({ busy: false, result: null, failed: asks(e, (x) => void writeFcp(x)) ? null : exportErrorText(e) });
+      const failed = asks(e, (x) => void writeFcp(x)) ? null : exportErrorText(e);
+      setFcp((f) => ({ ...f, busy: false, failed }));
     }
   };
   const menu = view && view.effective ? musicMenuItems(view, music) : [];
@@ -602,6 +622,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     try {
       const r = await exp.exportNow(exists);
       setResult(r);
+      setFcp((f) => ({ ...f, result: null, failed: null })); // the foot shows the file just written
       if (r.loudness) setMeasure({ info: r.loudness, busy: false, failed: false, key: mixKey });
       toast(`Exported: ${fileName(r.path)}`);
     } catch (e) {
@@ -620,10 +641,13 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           Couldn't load the export settings.
         </Notice>
       ) : (
-        <div className="group" aria-hidden="true">
-          <Skeleton height={32} />
-          <Skeleton height={32} />
-          <Skeleton height={36} />
+        <div className="group">
+          <div className="group" aria-hidden="true">
+            <Skeleton height={32} />
+            <Skeleton height={32} />
+            <Skeleton height={36} />
+          </div>
+          <SlowNote />
         </div>
       );
   } else if (view.status === "blocked" || !view.effective || !view.limits) {
@@ -646,7 +670,11 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       </>
     );
   } else {
-    const last = view.done ? view.last_export : null;
+    // one card for an editor's file: the one written last (Premiere's, or Resolve / Final Cut's)
+    const forEditor = latestExport(view, ["premiere", "editor"]);
+    const editor = forEditor === "editor" ? view.last_editor! : null;
+    const editorMine = editor && fcp.result?.path === editor.path ? fcp.result : null;
+    const last = forEditor === "premiere" ? view.last_export : null;
     // the saved MP4 while nothing in it changed since
     const video = view.video_done ? (view.last_video ?? null) : null;
     // its line is on show (not a bar, not what went wrong): that line has the white button then
@@ -717,6 +745,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       <>
         {/* what the last export wrote and what needs a look scroll in their own box; the buttons under them never do */}
         <div className="export-foot-info group" hidden={!!taken && !lost}>
+          {editor && <EditorHandoff path={editor.path} onReveal={() => reveal(editor.path)} />}
           {last && (
             <ExportHandoff
               path={last.path}
@@ -741,8 +770,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           ))}
           <ExportWarnings warnings={warnings} onLower={(db) => void lowerMix(db)} lowered={sound.loudness !== "off"} lowering={lowering} />
           {failed && <ErrorLine className="notice error" words={failed} />}
-          {fcp.result && <SavedLine name={fileName(fcp.result.path)} onReveal={() => reveal(fcp.result!.path)} />}
-          {fcp.result && <ExportWarnings warnings={fcp.result.warnings.filter((w) => !warnings.includes(w))} />}
+          {editorMine && <ExportWarnings warnings={editorMine.warnings} />}
           {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
           <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} primary={videoShown} />
           {/* saved before the app was last opened: its job is gone, the file isn't */}

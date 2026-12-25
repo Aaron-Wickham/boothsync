@@ -10,6 +10,8 @@ const STEPS = [
   ["motion", "Motion", "Alt+5"], ["export", "Export", "Alt+6"], ["clips", "Clips", "Alt+7"],
 ];
 const TIMELINE = new Set(["drops", "cuts", "motion", "export", "clips"]);
+// the steps whose tour opens as soon as you are there: the Clips tour is an open clip's, not the list's
+const TOURS = STEPS.filter(([id]) => id !== "clips");
 
 /**
  * @param {object} o
@@ -21,18 +23,28 @@ const TIMELINE = new Set(["drops", "cuts", "motion", "export", "clips"]);
  * @param {() => void} o.showLogs
  * @param {(what: "project"|"exports") => void} o.reveal
  * @param {() => void} o.openProject  File › Open Project…: Finder's folder picker, then the project (main.js)
+ * @param {(p: {id: string, name: string}) => void} o.openRecent  File › Open Recent: the project, or a line saying it is gone (main.js)
  * @param {() => void} o.whatsNew
  * @param {() => void} o.checkUpdates
  * @param {boolean} [o.nativeEdit]  a window other than the main one is in front: Undo / Redo are its text field's
+ * @param {"list"|"clip"|null} [o.clips]  on the Clips step: its list (no timeline there), or one clip open (rules.js clipsPage)
  * @param {boolean} o.dev
  */
 function buildMenu(o) {
   const s = o.state || {};
   const project = !!s.projectId;
-  const timeline = project && TIMELINE.has(s.screen);
+  const list = project && o.clips === "list"; // the clips' cards: nothing to play, zoom or step through
+  const clip = project && o.clips === "clip"; // one clip: its own edit, apart from the full set's
+  const timeline = project && TIMELINE.has(s.screen) && !list;
   const edit = timeline && !!s.hasEdit;
+  // the full set's own: with a clip open, [ and ] move the clip's start and end instead of going to a drop, and
+  // the drops, the songs, a camera and Re-cut All would leave the clip and change the full set
+  const set = timeline && !clip;
+  const setEdit = edit && !clip;
   const sel = s.selection || null;
-  const item = (label, id, extra = {}) => ({ label, click: () => o.send(id, extra.arg), ...extra });
+  // a dialog open on the page has to be answered first: what the page would do waits, greyed (a popover or a tour
+  // card just closes, ui/src/lib/useAppMenu.ts). Undo and Redo stay: they are a text field's own while one is typed in
+  const item = (label, id, extra = {}) => ({ label, click: () => o.send(id, extra.arg), ...extra, ...(s.dialog && !id.startsWith("edit.") ? { enabled: false } : {}) });
   const key = (accel) => ({ accelerator: accel, registerAccelerator: false }); // shown; the page answers the key
 
   const template = [
@@ -56,12 +68,12 @@ function buildMenu(o) {
       label: "File",
       submenu: [
         item("New Project…", "file.new", { accelerator: "CmdOrCtrl+N" }),
-        { label: "Open Project…", accelerator: "CmdOrCtrl+O", click: () => o.openProject?.() },
+        { label: "Open Project…", accelerator: "CmdOrCtrl+O", click: () => o.openProject?.(), enabled: !s.dialog },
         item("All Projects", "file.projects"),
         {
           label: "Open Recent",
           enabled: o.recent.length > 0,
-          submenu: o.recent.map((p) => item(p.name, "file.open", { arg: p.id, checked: p.id === s.projectId, type: p.id === s.projectId ? "checkbox" : "normal" })),
+          submenu: o.recent.map((p) => ({ label: p.name, click: () => o.openRecent(p), enabled: !s.dialog, checked: p.id === s.projectId, type: p.id === s.projectId ? "checkbox" : "normal" })),
         },
         item("Close Project", "file.close", { accelerator: "CmdOrCtrl+Shift+W", enabled: project }),
         { type: "separator" },
@@ -99,7 +111,7 @@ function buildMenu(o) {
     {
       label: "View",
       submenu: [
-        item("Program", "view.program", { ...key("P"), type: "checkbox", checked: !!s.program, enabled: edit }),
+        item("Program", "view.program", { ...key("P"), type: "checkbox", checked: !!s.program, enabled: setEdit }),
         item("Effects in Preview", "view.effects", { ...key("Shift+E"), type: "checkbox", checked: !!s.effects, enabled: edit }),
         { type: "separator" },
         item("Zoom In", "view.zoomIn", { ...key("="), enabled: timeline }),
@@ -119,11 +131,11 @@ function buildMenu(o) {
       submenu: [
         ...STEPS.map(([id, label, accel]) => item(label, "go.step", { arg: id, ...key(accel), enabled: project, type: "checkbox", checked: s.screen === id })),
         { type: "separator" },
-        item("Next Thing to Check", "go.check", { ...key("Shift+N"), enabled: timeline }),
-        item("Previous Drop", "go.prevDrop", { ...key("["), enabled: timeline }),
-        item("Next Drop", "go.nextDrop", { ...key("]"), enabled: timeline }),
-        item("Previous Possible Drop", "go.prevMaybe", { ...key("Alt+["), enabled: timeline }),
-        item("Next Possible Drop", "go.nextMaybe", { ...key("Alt+]"), enabled: timeline }),
+        item("Next Thing to Check", "go.check", { ...key("Shift+N"), enabled: set }),
+        item("Previous Drop", "go.prevDrop", { ...key("["), enabled: set }),
+        item("Next Drop", "go.nextDrop", { ...key("]"), enabled: set }),
+        item("Previous Possible Drop", "go.prevMaybe", { ...key("Alt+["), enabled: set }),
+        item("Next Possible Drop", "go.nextMaybe", { ...key("Alt+]"), enabled: set }),
         item("Previous Cut", "go.prevCut", { ...key(","), enabled: edit }),
         item("Next Cut", "go.nextCut", { ...key("."), enabled: edit }),
       ],
@@ -146,29 +158,29 @@ function buildMenu(o) {
       label: "Timeline",
       submenu: [
         { label: "Drops", enabled: false },
-        item("Confirm Drop", "tl.confirm", { ...key("Y"), enabled: timeline }),
-        item("Not a Drop", "tl.notDrop", { ...key("N"), enabled: timeline }),
-        item("Add Drop at Playhead", "tl.addDrop", { ...key("D"), enabled: timeline }),
-        item("Remove Drop", "tl.removeDrop", { ...key("Backspace"), enabled: timeline && sel === "drop" }),
-        item("Watch Every Drop", "tl.watch", { enabled: timeline }),
+        item("Confirm Drop", "tl.confirm", { ...key("Y"), enabled: set }),
+        item("Not a Drop", "tl.notDrop", { ...key("N"), enabled: set }),
+        item("Add Drop at Playhead", "tl.addDrop", { ...key("D"), enabled: set }),
+        item("Remove Drop", "tl.removeDrop", { ...key("Backspace"), enabled: set && sel === "drop" }),
+        item("Watch Every Drop", "tl.watch", { enabled: set }),
         { type: "separator" },
         { label: "Songs", enabled: false },
-        item("Split Song at Playhead", "tl.split", { ...key("S"), enabled: timeline }),
-        item("Rename…", "tl.rename", { ...key("R"), enabled: timeline && (sel === "song" || sel === "part") }),
+        item("Split Song at Playhead", "tl.split", { ...key("S"), enabled: set }),
+        item("Rename…", "tl.rename", { ...key("R"), enabled: set && (sel === "song" || sel === "part") }),
         { type: "separator" },
         { label: "Cuts", enabled: false },
         item("Lock / Unlock", "tl.lock", { ...key("Shift+L"), enabled: edit }),
         item("Re-cut", "tl.reroll", { ...key("Shift+R"), enabled: edit && !!sel }),
-        item("Re-cut All", "tl.rerollAll", { enabled: edit }),
+        item("Re-cut All", "tl.rerollAll", { enabled: setEdit }),
         {
           label: "Camera",
-          enabled: edit,
+          enabled: setEdit,
           submenu: Array.from({ length: Math.max(1, Math.min(6, s.cameras || 0)) }, (_, i) =>
-            item(`Camera ${i + 1}`, `tl.camera${i + 1}`, { ...key(String(i + 1)), enabled: edit && i < (s.cameras || 0) })),
+            item(`Camera ${i + 1}`, `tl.camera${i + 1}`, { ...key(String(i + 1)), enabled: setEdit && i < (s.cameras || 0) })),
         },
         { type: "separator" },
         { label: "Clips", enabled: false },
-        item("Add Clip", "tl.addClip", { ...key("C"), enabled: timeline && !!sel }),
+        item("Add Clip", "tl.addClip", { ...key("C"), enabled: list || (set && !!sel) }),
       ],
     },
     { role: "windowMenu" },
@@ -180,7 +192,7 @@ function buildMenu(o) {
         {
           label: "Show Tour",
           enabled: project,
-          submenu: STEPS.filter(([id]) => id !== "export").map(([id, label]) => item(label, "help.tourStep", { arg: id })),
+          submenu: TOURS.map(([id, label]) => item(label, "help.tourStep", { arg: id })),
         },
         { type: "separator" },
         { label: "What's New", click: () => o.whatsNew() },

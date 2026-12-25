@@ -70,6 +70,12 @@ def test_sony_xml_and_apple_log_are_read(tmp_path):
     assert camera_notes(q).gamma == "Apple Log"
 
 
+def test_a_gopros_serial_number_is_read(tmp_path):
+    notes = gpmf_text(_klv("CASN", "C3530000000001") + _klv("MINF", "HERO13 Black"), {b"CASN"})
+    assert notes == {"CASN": "C3530000000001"}
+    assert camera_notes(_gopro_file(tmp_path, "LOG")).serial is None  # a file that doesn't say
+
+
 def test_broken_and_missing_notes_are_no_notes(tmp_path):
     p = tmp_path / "x.mp4"
     for raw in (b"", b"\0\0\0\1moov", _box(b"moov", _box(b"udta", _box(b"GPMF", b"PTCLc\1\xff\xff"))), b"\xff" * 100):
@@ -108,12 +114,39 @@ def test_every_curve_rises_and_keeps_greys_grey(profile):
     assert y[int(0.8 * 400)].max() < 0.99  # bright light is rolled off, not clipped
 
 
-def test_dlog_m_looks_the_way_djis_curve_is_known_to():
-    """A few colours read off another editor's D-Log M conversion (33 points a side), within a small step."""
-    x = np.array([[8, 8, 8], [16, 16, 16], [24, 24, 24], [18, 14, 12], [10, 14, 18], [12, 18, 12]]) / 32
-    want = [[0.193, 0.193, 0.193], [0.487, 0.487, 0.487], [0.774, 0.774, 0.774],
-            [0.604, 0.405, 0.303], [0.213, 0.428, 0.634], [0.239, 0.591, 0.266]]
-    assert to_normal("dlog_m", x) == pytest.approx(np.array(want), abs=0.02)
+def test_gp_log_looks_the_way_gopros_own_file_does():
+    """A few colours measured off GoPro's HERO13 file, within the distance the model is known to have."""
+    x = np.array([[8, 8, 8], [16, 16, 16], [24, 24, 24], [14, 12, 12], [12, 12, 14], [20, 22, 20]]) / 32
+    want = [[0.10, 0.10, 0.10], [0.37, 0.37, 0.37], [0.75, 0.75, 0.75],
+            [0.34, 0.18, 0.20], [0.16, 0.18, 0.33], [0.44, 0.72, 0.42]]
+    assert to_normal("gp_log", x) == pytest.approx(np.array(want), abs=0.05)
+    assert LOG_PROFILES["gp_log"].approximate  # strong club light is eased in, where GoPro's file cuts it off
+
+
+@pytest.mark.parametrize("profile", ["gp_log", "dlog_m"])
+def test_a_wall_in_club_light_keeps_its_texture(profile):
+    """Small differences on a strongly lit wall are still there, and no channel is cut to nothing."""
+    for wall in ([0.42, 0.52, 0.80], [0.80, 0.45, 0.60], [0.40, 0.75, 0.60]):
+        y = to_normal(profile, np.array(wall) + np.linspace(-0.03, 0.03, 7)[:, None])
+        assert y.min() > 1 / 255
+        assert (np.diff(y @ [0.2126, 0.7152, 0.0722]) > 1 / 255).all()
+
+
+@pytest.mark.parametrize("profile", ["gp_log", "dlog_m"])
+def test_log_stays_in_range_and_has_no_jumps_under_club_light(profile):
+    ramp = np.linspace(0, 1, 512)
+    for light in ((0.3, 0.3, 1.0), (1.0, 0.3, 0.3), (0.3, 1.0, 0.3), (1.0, 0.3, 1.0)):
+        y = to_normal(profile, ramp[:, None] * np.array(light))
+        assert np.isfinite(y).all() and y.min() >= 0 and y.max() <= 1
+        assert np.abs(np.diff(y, axis=0)).max() < 0.05
+
+
+def test_dlog_m_looks_the_way_djis_own_file_does():
+    """A few colours measured off DJI's Osmo Pocket 3 file, within the distance the model is known to have."""
+    x = np.array([[8, 8, 8], [16, 16, 16], [24, 24, 24], [18, 14, 12], [10, 14, 18], [12, 18, 12], [8, 10, 22], [22, 10, 10]]) / 32
+    want = [[0.19, 0.19, 0.19], [0.49, 0.49, 0.49], [0.77, 0.77, 0.77], [0.60, 0.41, 0.30],
+            [0.20, 0.43, 0.63], [0.26, 0.58, 0.28], [0.20, 0.22, 0.85], [0.81, 0.18, 0.21]]
+    assert to_normal("dlog_m", x) == pytest.approx(np.array(want), abs=0.035)
     assert LOG_PROFILES["dlog_m"].approximate  # until a real D-Log M recording has been looked at
 
 

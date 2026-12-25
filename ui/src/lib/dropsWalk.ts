@@ -88,13 +88,6 @@ export function openSuggestions(a: Drops): { t: number; drop: EffectiveDrop | nu
 /** A suggestion BoothSync thinks unlikely (a possible drop scored under UNLIKELY; never a bass jump). */
 export const isUnlikely = (sg: { drop: EffectiveDrop | null }) => !!sg.drop && likelihood(sg.drop) === "Unlikely";
 
-/** The next index from `i` in `dir`, wrapping; -1 on an empty list. */
-export function nextIndex<T>(list: readonly T[], i: number, dir: 1 | -1): number {
-  const n = list.length;
-  if (!n) return -1;
-  return (((i + dir) % n) + n) % n;
-}
-
 /** The next unconfirmed drop after `i`, wrapping, never `i` itself; -1 when there is none. */
 export function nextUnconfirmed(list: readonly EffectiveDrop[], i: number): number {
   const n = list.length;

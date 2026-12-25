@@ -102,6 +102,25 @@ export function barsBetween(beats: number[], start: number, end: number): number
   return Math.round(((pos(end) - pos(start)) / BEATS_PER_BAR) * 100) / 100;
 }
 
+/** The Length choices, in bars: 8 suits slow sets and 32 fast ones (15 to 60 s decides, see lengthChoices). */
+const LENGTH_BARS = [8, 12, 16, 24, 32];
+
+/** How far the end moves for a length of `to` bars, in whole beats. */
+export const beatsTo = (to: number, bars: number) => Math.round((to - bars) * BEATS_PER_BAR);
+
+/**
+ * The lengths to offer, in bars: those the clip can really have at this tempo (15 to 60 s, inside the grid), so no
+ * button is ever refused, and the length it has now.
+ */
+export function lengthChoices(span: ClipSpanTimes, beats: number[], bars: number, limits: SpanLimits = CLIP_LIMITS): number[] {
+  const end = nearestBeat(span.end, beats);
+  const fits = LENGTH_BARS.filter((n) => {
+    const t = beats[end + beatsTo(n, bars)];
+    return t !== undefined && t - span.start >= limits.min - EPS && t - span.start <= limits.max + EPS;
+  });
+  return [...new Set([...fits, bars])].sort((x, y) => x - y);
+}
+
 /** "0:42 · 24 bars"; the time alone when the bars are unknown. */
 export const lengthLabel = (seconds: number, bars: number | null) => (bars === null ? mmss(seconds) : `${mmss(seconds)} · ${plural(bars, "bar")}`);
 

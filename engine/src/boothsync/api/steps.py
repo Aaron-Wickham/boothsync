@@ -58,11 +58,12 @@ def _edit_steps(es: EditService, pid: str) -> dict:
     edit, _ = es._read(c)
     fresh = (edit is not None and c.a is not None and not c.blocked and edit.inputs_hash == c.hash
              and not es._picture_stale(edit, c) and not es._effects_stale(edit, c))
-    last, video = project.export_settings.last_export, project.export_settings.last_video
+    files = [x for x in (project.export_settings.last_export, project.export_settings.last_editor) if x is not None]
+    video = project.export_settings.last_video
     export = False
-    if fresh and (last is not None or video is not None):  # the finished video, or a file for an editor
+    if fresh and (files or video is not None):  # the finished video, or a file for an editor
         now = export_fingerprint(project, edit.shots, c.a)
-        export = (last is not None and last.fingerprint == now) or (video is not None and video.fingerprint == video_fingerprint(project, now))
+        export = any(x.fingerprint == now for x in files) or (video is not None and video.fingerprint == video_fingerprint(project, now))
     clips = False
     if fresh and project.clips and all(cl.last_export is not None for cl in project.clips):
         prints = clip_fingerprints(es, pid, project)

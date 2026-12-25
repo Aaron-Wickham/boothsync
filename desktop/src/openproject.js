@@ -46,4 +46,38 @@ async function openProject(o) {
   return null;
 }
 
-module.exports = { openProject, samePlace };
+/** The project's own folder can't be found: moved, renamed, deleted, or its drive is away (as ui/src/screens/ProjectsHome.tsx folderMissing). */
+const folderGone = (p) => !!p.offline && !p.sync_summary;
+
+/** Open Recent, from the engine's list: the ten newest projects whose folder is there. */
+function recentOf(list) {
+  return list
+    .filter((p) => !folderGone(p))
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .slice(0, 10)
+    .map((p) => ({ id: p.id, name: p.name }));
+}
+
+/**
+ * File › Open Recent: the project, when it is still there; else a line saying what became of it.
+ * @param {object} o
+ * @param {{id: string, name: string}} o.project
+ * @param {(pathname: string) => Promise<any>} o.get   the engine's JSON answer to a GET, or null
+ * @param {(id: string, arg?: string) => void} o.send  a menu action to the window
+ * @param {(message: string, detail: string) => void} o.showError
+ * @returns {Promise<any[]|null>} the engine's list as it is now (Open Recent is made again from it), null when it didn't answer
+ */
+async function openRecent({ project, get, send, showError }) {
+  const list = await get("/api/projects");
+  if (!Array.isArray(list)) {
+    send("file.open", project.id); // a busy engine: the project's own screen waits for it, or says what is wrong
+    return null;
+  }
+  const p = list.find((x) => x.id === project.id);
+  if (!p) showError(`${project.name} isn't in BoothSync any more`, "It was removed from your projects. To bring it back, choose Open Project in the File menu and pick its folder.");
+  else if (folderGone(p)) showError(`Couldn't find ${p.name}`, "Its folder was moved or deleted, or its drive isn't connected. All Projects in the File menu can find it again.");
+  else send("file.open", p.id);
+  return list;
+}
+
+module.exports = { openProject, openRecent, recentOf, samePlace };

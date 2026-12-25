@@ -19,7 +19,7 @@ vi.mock("../api/client", async (orig) => {
       ...actual.api,
       getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn(),
       getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn(), saveDefaultsFromProject: vi.fn(), patchCamera: vi.fn(),
-      getMotion: vi.fn(), saveMotionPreset: vi.fn(), deleteMotionPreset: vi.fn(), applyMotionPreset: vi.fn(),
+      getMotion: vi.fn(), saveMotionPreset: vi.fn(), renameMotionPreset: vi.fn(), deleteMotionPreset: vi.fn(), applyMotionPreset: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -233,12 +233,34 @@ describe("presets", () => {
     renderScreen();
     const p = await panel();
     const g = await ready_(p);
-    expect(p.getAllByRole("button", { name: /^Delete/ })).toHaveLength(1);
-    fireEvent.click(p.getByRole("button", { name: "Delete Friday" }));
+    expect(p.getAllByRole("button", { name: /^Actions for/ })).toHaveLength(1);
+    fireEvent.click(p.getByRole("button", { name: "Actions for Friday" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     expect(a.deleteMotionPreset).not.toHaveBeenCalled();
     fireEvent.click(p.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(a.deleteMotionPreset).toHaveBeenCalledWith("user-1"));
     await waitFor(() => expect(g.getAllByRole("radio")).toHaveLength(8));
+  });
+
+  it("renames one of the user's own, in place, and says why a name was refused", async () => {
+    a.renameMotionPreset.mockRejectedValueOnce(new ApiError(400, "invalid_name", "Club is one of the app's own presets. Pick another name."));
+    a.renameMotionPreset.mockImplementation(async (id, name) => ({ ...MINE, id, name }));
+    renderScreen();
+    const p = await panel();
+    const g = await ready_(p);
+    fireEvent.click(p.getByRole("button", { name: "Actions for Friday" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const field = p.getByLabelText("Preset name");
+    expect(field).toHaveValue("Friday");
+    fireEvent.change(field, { target: { value: "Club" } });
+    fireEvent.click(p.getByRole("button", { name: "Save" }));
+    expect(await p.findByRole("alert")).toHaveTextContent("Pick another name.");
+    fireEvent.change(p.getByLabelText("Preset name"), { target: { value: "Peak hour" } });
+    fireEvent.click(p.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(a.renameMotionPreset).toHaveBeenLastCalledWith("user-1", "Peak hour"));
+    expect(await g.findByRole("radio", { name: /Peak hour/ })).toBeInTheDocument();
+    expect(g.queryByRole("radio", { name: /Friday/ })).toBeNull();
+    expect(p.queryByLabelText("Preset name")).toBeNull();
   });
 
   it("a list that didn't load can be asked for again", async () => {
@@ -324,6 +346,13 @@ describe("every number's request, at the whole set", () => {
     fireEvent.change(box, { target: { value: "12.3" } });
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(lastPatch().motion?.params?.zoom).toMatchObject({ drop: 12.5, build: 5, other: 3 }));
+    const sent = a.patchEffects.mock.calls.length;
+    for (const words of ["abc", "-", "  "]) {
+      fireEvent.change(box, { target: { value: words } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(box).toHaveValue("12.5"); // no number in it: the old one stays
+    }
+    expect(a.patchEffects.mock.calls).toHaveLength(sent);
     fireEvent.change(box, { target: { value: "500%" } });
     fireEvent.blur(box);
     await waitFor(() => expect(lastPatch().motion?.params?.zoom).toMatchObject({ drop: 30 }));
