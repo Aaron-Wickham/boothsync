@@ -300,6 +300,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         if clip_id is None:
             built = ex._sequence(es, project_id, render=True)
             seq, ctx = built.seq, built.ctx
+            made_from = ex.video_fingerprint(ctx.project, built.fingerprint)
         else:
             seqs, _notes, ctx = _clip_seqs(es, project_id, [clip_id])
             if not seqs:
@@ -352,10 +353,13 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         ready.wait(5)
         _RENDERS[job_id[0]] = {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder,
                                "frames": res.frames, "notes": [*res.notes, *said], "poster": poster}
-        if clip_id is not None and made_from is not None:
+        if made_from is not None:
             last = LastExport(path=str(res.path), at=stamp, fingerprint=made_from)
 
             def store(p: Project) -> None:
+                if clip_id is None:
+                    p.export_settings = p.export_settings.model_copy(update={"last_video": last})
+                    return
                 p.clips = [x.model_copy(update={"last_export": last}) if x.id == clip_id else x for x in p.clips]
 
             svc.mutate(project_id, store)

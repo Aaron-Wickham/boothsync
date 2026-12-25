@@ -3,7 +3,7 @@
  * What reads recordings (sync, previews, jobs, offline files) goes through `soundRows`; what shows pictures reads
  * the cameras alone.
  */
-import type { Camera, ExportView, Project, RoomSound } from "../api/types";
+import type { Camera, ExportView, Project, Recording, RoomSound } from "../api/types";
 
 /** The sound files BoothSync reads (engine room.AUDIO_EXTS). */
 const AUDIO = /\.(wav|bwf|mp3|m4a|aac|aif|aiff|flac)$/i;
@@ -31,6 +31,12 @@ export const findRoom = (project: Pick<Project, "room_sounds">, id: string | nul
 export function shownRoom(project: Project, view: Pick<ExportView, "room_camera_id"> | null): RoomSound | null {
   return findRoom(project, view?.room_camera_id) ?? project.room_sounds?.[0] ?? null;
 }
+
+/** Changes when what a recording sounds like does: other channels, or other tracks of its take. */
+export const soundKey = (r: Recording) =>
+  [r.id, r.audio_pair ?? 0, ...(r.tracks ?? []).filter((t) => t.on).map((t) => t.name)].join(":");
+/** How many files a recording is, a take's tracks that are off included. */
+export const fileCount = (r: Recording) => (r.tracks?.length ? r.tracks.reduce((n, t) => n + t.files.length, 0) : r.files.length);
 
 const SPEED_OF_SOUND = 343; // m/s
 /** How much later the room plays for how far its recorder was from the speakers (seconds). */

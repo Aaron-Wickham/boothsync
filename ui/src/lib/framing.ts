@@ -14,6 +14,8 @@
  * - Otherwise it takes the shortest way that keeps to those bounds: still while it can be, then straight,
  *   starting before the DJ gets there because the whole cut is known. Holds of HOLD_S or more are centred on
  *   the DJ, and corners are rounded over EASE_S.
+ * - When the DJ leaves by the side of the picture, the window waits there and sets off in time to be where they
+ *   are seen again.
  * - Last, the head is kept within the middle SAFE of the window, before any speed limit.
  * - With nobody seen in the whole cut it holds where they were seen within NEAR_S of it, else at the slider.
  */
@@ -113,14 +115,36 @@ function plan(
     const x = Math.min(Math.max((Math.min(...seen) + Math.max(...seen)) / 2, Math.max(...safeLo)), Math.min(...safeHi));
     return [times, times.map(() => x)];
   }
+  const waiting = waits(heads, halves, dt);
   let xs: number[] = [];
   for (const zone of ZONES) {
     const [lo, hi] = bounds(zone);
+    for (const [k, x] of waiting) lo[k] = hi[k] = x;
     xs = centred(taut(lo, hi), lo, hi, heads, dt);
     if (speed(xs, dt) <= MAX_SPEED) break;
   }
   xs = eased(xs, Math.max(1, Math.floor(EASE_S / dt / 2 + 0.5)));
   return [times, xs.map((x, k) => Math.min(Math.max(x, safeLo[k]), safeHi[k]))];
+}
+
+/** [step, x] where the window waits at the side the DJ left by, until it has to set off for where they are seen again. */
+function waits(heads: (number | null)[], halves: number[], dt: number): [number, number][] {
+  const out: [number, number][] = [];
+  let last = -1;
+  heads.forEach((h, k) => {
+    if (h === null) return;
+    const was = last >= 0 ? heads[last] : null;
+    if (was !== null && k - last > 1 && (was < halves[last] || was > 1.0 - halves[last])) {
+      const there = Math.min(Math.max(h, halves[k]), 1.0 - halves[k]);
+      for (let j = last + 1; j < k; j++) {
+        const x = was < 0.5 ? halves[j] : 1.0 - halves[j];
+        if ((k - j) * dt < Math.abs(there - x) / (MAX_SPEED / 2) + EASE_S) break;
+        out.push([j, x]);
+      }
+    }
+    last = k;
+  });
+  return out;
 }
 
 /** The head seen nearest the cut, within NEAR_S before or after it. */

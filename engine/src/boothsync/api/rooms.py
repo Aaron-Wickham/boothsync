@@ -1,11 +1,14 @@
 """Room sound routes: sound recorded in the room with its own recorder (boothsync.room).
 
 - POST   /sounds           {paths, room_id?}  -> {project, music, rooms}: audio files added. The first one is the
-                           music while the project has none; every other take is a room sound (parts of one take
-                           joined). With `room_id` they join that row, each take synced on its own.
+                           music while the project has none (of a recorder's take, the track with the music on
+                           it); every other take is a room sound (parts of one take joined, the files a recorder
+                           wrote side by side its tracks). More tracks of a take that is there join it. With
+                           `room_id` they join that row, each take synced on its own.
 - PUT    /sound-kind       {id, kind}  -> the project: a file is the music or room sound. `id`: a room
                            sound's, or "music". The two trade places.
-- PATCH  /rooms/{id}       {label?, audio_pair?, mic_distance_m?}  -> the room sound
+- PATCH  /rooms/{id}       {label?, audio_pair?, mic_distance_m?, track? + on?}  -> the room sound. `track`: a track's
+                           name, turned on or off; 409 last_track: one stays on
 - DELETE /rooms/{id}       -> {ok}; the files stay where they are
 """
 from __future__ import annotations
@@ -13,16 +16,21 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from boothsync.api.projects import after_master, use_master
 from boothsync.api.services import ApiError, Services, get_services, project_view, require_path
 from boothsync.media.ffmpeg import FFmpegError
+from boothsync.media.audio_clip import clip_samples
 from boothsync.media.probe import probe_file
-from boothsync.project.models import Project, RoomSound
+from boothsync.project.models import Project, Recording, RoomSound
 from boothsync.project.store import NotFound
-from boothsync.room import RoomFile, channel_choices, find_room, join_parts, new_room, read_room_file, room_files, sound_rows, take_recording
+from boothsync.room import (
+    RoomFile, add_tracks, channel_choices, find_room, group_takes, heard_key, home_of, join_parts, new_room, read_room_file,
+    room_files, sound_rows, take_name, take_recording, use_heard,
+)
 
 router = APIRouter(prefix="/api/projects/{project_id}")
 
@@ -43,6 +51,8 @@ class RoomPatch(BaseModel):
     label: str | None = Field(default=None, max_length=120)
     audio_pair: int | None = Field(default=None, ge=0)
     mic_distance_m: float | None = Field(default=None, ge=0.0, le=80.0)
+    track: str | None = Field(default=None, max_length=120)
+    on: bool = True
 
 
 def _room(p: Project, room_id: str) -> RoomSound:
@@ -69,8 +79,59 @@ def _start(svc: Services, project_id: str, rec_ids: list[str]) -> None:
         svc.submit_proxy(project_id, rid)
 
 
-def _same(a: str, b: str) -> bool:
-    return Path(a).resolve() == Path(b).resolve()
+def _listen(svc: Services, project_id: str, rec_ids: list[str], redo: list[str]) -> None:
+    """More tracks came to these recordings: what each one is has to be heard, and `redo` play other sound."""
+    for rid in redo:
+        svc.submit_proxy(project_id, rid)
+    p = svc.load(project_id)
+    if p.master_audio is None or p.master_offline:
+        return
+    for rid in rec_ids:
+        if _by_hand(p, rid):
+            svc.submit_sync(project_id, rid, listen_only=True)
+        else:
+            svc.resync(project_id, rid)
+
+
+def _by_hand(p: Project, rec_id: str) -> bool:
+    """Whether the user put this recording where it is, moved it or said it is right."""
+    s = p.sync.get(rec_id)
+    return s is not None and (s.status == "manual" or s.decision_rev > 0)
+
+
+def _loudness(path: Path, seconds: float) -> float:
+    """How loud a file mostly is (linear, the middle of nine moments); 0 when it can't be read."""
+    got = []
+    for i in range(9):
+        t = seconds * (i + 0.5) / 9
+        try:
+            x = clip_samples(path, max(0.0, t - 1), t + 1, 8000)
+        except (FFmpegError, OSError, ValueError):
+            return 0.0
+        got.append(float(np.sqrt(np.mean(np.square(x, dtype=np.float64)))) if len(x) else 0.0)
+    return float(np.median(got))
+
+
+def pick_music(fresh: list[RoomFile]) -> RoomFile:
+    """Which of the first sounds of a project is its music: the first file; but of a recorder's take, a file
+    beside it if there is one, else the input the mixer was plugged into (clearly louder than the room's mics)."""
+    takes = group_takes(join_parts(fresh))
+    mine = next(g for g in takes if any(fresh[0] in t for t in g))
+    if len(mine) < 2:
+        return fresh[0]
+    other = next((f for f in fresh if any(len(g) == 1 and f in g[0] for g in takes)), None)
+    if other is not None:
+        return other
+    rec = take_recording(*mine)
+    level = {t.name: _loudness(Path(t.files[0]), t.media[0].duration_s) for t in rec.tracks if len(t.files) == 1}
+    inputs = [t for t in rec.tracks if t.label.startswith("Input") and level.get(t.name)]
+    if not inputs:
+        return fresh[0]
+    best = max(inputs, key=lambda t: level[t.name])
+    mics = max((level.get(t.name, 0.0) for t in rec.tracks if t.label == "Room mics"), default=0.0)
+    if level[best.name] < 2 * mics:
+        return fresh[0]
+    return next(f for f in fresh if str(f.path) == best.files[0])
 
 
 @router.post("/sounds")
@@ -86,7 +147,8 @@ def add_sounds(project_id: str, body: SoundsBody, svc: Services = Depends(get_se
         what = f"{bad[0]} can't be read as sound." if bad else "No sound files there. Add a WAV, MP3, M4A, AIFF or FLAC file."
         raise ApiError(400, {"error": "no_audio", "detail": what})
 
-    have = {str(Path(f).resolve()) for c in sound_rows(current) for r in c.recordings for f in r.files}
+    have = {str(Path(f).resolve()) for c in sound_rows(current) for r in c.recordings
+            for f in [*r.files, *(x for t in r.tracks for x in t.files)]}
     if current.master_audio is not None:
         have.add(str(Path(current.master_audio.path).resolve()))
     fresh = [f for f in files if str(f.path.resolve()) not in have]
@@ -95,16 +157,32 @@ def add_sounds(project_id: str, body: SoundsBody, svc: Services = Depends(get_se
 
     music: RoomFile | None = None
     if current.master_audio is None and body.room_id is None:
-        music, fresh = fresh[0], fresh[1:]
-    takes = join_parts(fresh)
+        music = pick_music(fresh)
+        fresh = [f for f in fresh if f is not music]
+    takes = group_takes(join_parts(fresh))
 
-    def add(p: Project) -> tuple[list[str], list[str]]:
+    def add(p: Project) -> tuple[list[str], list[str], list[str], list[str]]:
         if music is not None and p.master_audio is None:
             use_master(p, probe_file(music.path))
         known = {r.id for c in sound_rows(p) for r in c.recordings}
-        rooms, recs = [], []
-        for take in takes:
-            rec = take_recording(take)
+        rooms, recs, more, redo = [], [], [], []
+        for tracks in takes:
+            take = tracks[0]
+            home = home_of(p, tracks)
+            if home is not None:  # more tracks of a take that is here
+                room, rec = home
+                was, named = heard_key(rec), room.label == Path(rec.files[0]).stem
+                if not add_tracks(rec, tracks):
+                    continue
+                if named:  # after its only file until now
+                    room.label = take_name(take[0].path)
+                if heard_key(rec) != was:
+                    rec.proxy_path, rec.audio_gain_db = None, 0.0
+                    redo.append(rec.id)
+                more.append(rec.id)
+                rooms.append(room.id)
+                continue
+            rec = take_recording(*tracks)
             if rec.id in known:
                 continue
             recs.append(rec.id)
@@ -113,19 +191,38 @@ def add_sounds(project_id: str, body: SoundsBody, svc: Services = Depends(get_se
                 # the row's channels are picked once: a file without them keeps its first
                 if [c.first for c in channel_choices(take[0].tracks)] == [c.first for c in room.channels] and room.recordings:
                     rec.audio_pair = room.recordings[0].audio_pair
+                _same_choice(room, rec)
                 room.recordings.append(rec)
             else:
-                room = new_room(take, {c.label for c in sound_rows(p)})
+                room = new_room(take, {c.label for c in sound_rows(p)}, *tracks[1:])
                 p.room_sounds.append(room)
             rooms.append(room.id)
-        return rooms, recs
+        return rooms, recs, more, redo
 
-    rooms, recs = svc.mutate(project_id, add)
+    rooms, recs, more, redo = svc.mutate(project_id, add)
     if music is not None:
         after_master(project_id, None, svc)
     _start(svc, project_id, recs)
+    _listen(svc, project_id, more, redo)
     return {"project": project_view(svc.load(project_id)), "music": music is not None,
             "rooms": list(dict.fromkeys(rooms)), "unreadable": bad}
+
+
+def _same_choice(room: RoomSound, rec: Recording) -> None:
+    """The tracks the user chose in this row are the ones to hear in a take that joins it."""
+    chosen = next((r for r in room.recordings if r.tracks_set), None)
+    if chosen is None:
+        return
+    on = {t.name.lower() for t in chosen.tracks if t.on}
+    if any(t.name.lower() in on for t in rec.tracks):
+        for t in rec.tracks:
+            t.on = t.name.lower() in on
+        rec.tracks_set = True
+        use_heard(rec)
+
+
+def _files(r: Recording) -> int:
+    return max(len(r.files), sum(len(t.files) for t in r.tracks))
 
 
 @router.put("/sound-kind")
@@ -140,13 +237,13 @@ def set_kind(project_id: str, body: KindBody, svc: Services = Depends(get_servic
             return project_view(p0)
         if before is None:
             raise ApiError(400, {"error": "no_master", "detail": "There is no music yet."})
-        single = [r for r in p0.room_sounds if len(r.recordings) == 1 and len(r.recordings[0].files) == 1]
+        single = [r for r in p0.room_sounds if len(r.recordings) == 1 and _files(r.recordings[0]) == 1]
         rise = single[0] if len(p0.room_sounds) == 1 and single else None
     else:
         rise = _room(p0, body.id)
         if body.kind == "room":
             return project_view(p0)
-        if sum(len(r.files) for r in rise.recordings) != 1:
+        if sum(_files(r) for r in rise.recordings) != 1:
             raise ApiError(409, {"error": "joined_parts",
                                  "detail": f"{rise.label} is made of several files. The music has to be one file."})
 
@@ -161,7 +258,7 @@ def set_kind(project_id: str, body: KindBody, svc: Services = Depends(get_servic
     down = info_of(before.path, read_room_file) if before is not None else None
     rise_id = rise.id if rise is not None else None
 
-    def swap(p: Project) -> list[str]:
+    def swap(p: Project) -> tuple[list[str], list[str], list[str]]:
         if (p.master_audio.path if p.master_audio else None) != (before.path if before else None):
             raise ApiError(409, {"error": "changed", "detail": "The music changed meanwhile. Try again."})
         if rise_id is not None:
@@ -171,12 +268,21 @@ def set_kind(project_id: str, body: KindBody, svc: Services = Depends(get_servic
             svc._drop_room(p, room)
         use_master(p, music)
         if down is None:
-            return []
+            return [], [], []
+        home = home_of(p, [[down]])
+        if home is not None:  # a track of a take that is here
+            _, rec = home
+            was = heard_key(rec)
+            add_tracks(rec, [[down]])
+            moved = heard_key(rec) != was
+            if moved:
+                rec.proxy_path, rec.audio_gain_db = None, 0.0
+            return [], [rec.id], [rec.id] if moved else []
         room = new_room([down], {c.label for c in sound_rows(p)})
         p.room_sounds.append(room)
-        return [r.id for r in room.recordings]
+        return [r.id for r in room.recordings], [], []
 
-    recs = svc.mutate(project_id, swap)
+    recs, more, redo = svc.mutate(project_id, swap)
     if rise is not None:
         gone = {r.id for r in rise.recordings}
         for job in svc.jobs.list(project_id):
@@ -184,13 +290,14 @@ def set_kind(project_id: str, body: KindBody, svc: Services = Depends(get_servic
                 svc.jobs.cancel(job.id)
     after_master(project_id, before, svc)
     _start(svc, project_id, recs)
+    _listen(svc, project_id, more, redo)
     return project_view(svc.load(project_id))
 
 
 @router.patch("/rooms/{room_id}")
 def patch_room(project_id: str, room_id: str, body: RoomPatch, svc: Services = Depends(get_services)) -> RoomSound:
-    """Other channels are prepared again, and synced again unless the recording is in time already: they
-    were recorded by the same clock."""
+    """Other channels or tracks are prepared again, and synced again: the clock is the same, but a mic hears the
+    music some milliseconds after the mixer does. A place given by hand stays."""
 
     def patch(p: Project) -> tuple[RoomSound, list[str], list[str]]:
         room = _room(p, room_id)
@@ -207,10 +314,20 @@ def patch_room(project_id: str, room_id: str, body: RoomPatch, svc: Services = D
                 if rec.audio_pair != body.audio_pair and body.audio_pair < total:
                     rec.audio_pair, rec.proxy_path, rec.audio_gain_db = body.audio_pair, None, 0.0
                     redo.append(rec.id)
-        placed = {rid for rid, s in p.sync.items() if s.status in ("ok", "manual")}
-        again = [rid for rid in redo if rid not in placed] if p.master_audio is not None else []
-        for rid in again:
-            p.sync.pop(rid, None)
+        if body.track is not None:
+            mine = [(r, t) for r in room.recordings for t in r.tracks if t.name == body.track]
+            if not mine:
+                raise ApiError(400, {"error": "invalid_body", "detail": "track: this recording has no such track"})
+            for rec, track in mine:
+                if track.on == body.on:
+                    continue
+                if track.on and sum(t.on for t in rec.tracks) == 1:
+                    raise ApiError(409, {"error": "last_track", "detail": "One track stays on. Turn another on first."})
+                track.on, rec.tracks_set = body.on, True
+                use_heard(rec)
+                rec.proxy_path, rec.audio_gain_db = None, 0.0
+                redo.append(rec.id)
+        again = [rid for rid in redo if not _by_hand(p, rid)] if p.master_audio is not None else []
         return room.model_copy(deep=True), redo, again
 
     room, redo, again = svc.mutate(project_id, patch)

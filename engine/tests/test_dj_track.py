@@ -1,9 +1,12 @@
 """Who the DJ is through a whole recording (edit/dj_track.py), on made-up detections."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
-from boothsync.edit.dj_track import dj_track
+from boothsync.edit.dj_track import _Boxes, _clicked, _same, dj_track
 from boothsync.edit.people import Box
 
 RATE = 4.0
@@ -117,3 +120,77 @@ def test_a_friends_face_behind_the_dj_is_not_the_djs_head():
     samples = [[dj(0.35)]] * 12 + [[friend(0.56, w=0.1), dj(0.65, fx=0.56)]] * 4 + [[friend(0.56, w=0.1), dj(0.65)]] * 12
     track = dj_track(samples, RATE)
     assert track[14].hx == pytest.approx(0.65, abs=0.01)
+
+
+def walking_off(x: float, far: float) -> Box:
+    """The DJ, `far` (0..1) of the way to the back of the room: half the size, higher up the picture."""
+    return dj(x, w=0.2 - 0.12 * far, h=0.6 - 0.36 * far, y=0.6 - 0.15 * far, fy=0.4)
+
+
+def test_the_dj_walking_to_the_back_of_the_room_is_still_followed():
+    n = 24
+    away = [[walking_off(0.45, i / n)] for i in range(n)] + [[walking_off(0.45, 1.0)]] * 12
+    samples = [[dj(0.45)]] * 80 + away + away[::-1] + [[dj(0.45)]] * 80
+    assert None not in heads(dj_track(samples, RATE, "dj_face"))
+
+
+def test_a_dj_hurrying_out_by_the_side_is_followed_to_it_and_nobody_after():
+    # out to the right in a second, cut narrower by the picture's side, while a friend comes in from there
+    out = [[dj(x)] for x in (0.55, 0.66, 0.77)] + [[dj(0.88)], [dj(0.94, w=0.11, fx=0.95)]]
+    after = [[friend(0.92 - 0.04 * i)] for i in range(18)]
+    samples = [[dj(0.5)]] * 60 + out + after + [[]] * 20 + [[dj(0.5)]] * 60
+    xs = heads(dj_track(samples, RATE, "dj_face"))
+    assert xs[64] is not None and xs[64] > 0.85
+    assert all(x is None for x in xs[67:84])
+    assert xs[104] == pytest.approx(0.5, abs=0.01)
+
+
+def test_a_dj_hurrying_in_from_the_side_is_followed_from_there():
+    back = [[dj(0.05, w=0.1, fx=0.06), friend(0.8)], [dj(0.14), friend(0.8)], [dj(0.26), friend(0.8)], [dj(0.38), friend(0.8)]]
+    samples = [[dj(0.5), friend(0.8)]] * 60 + [[friend(0.8)]] * 40 + back + [[dj(0.5), friend(0.8)]] * 60
+    xs = heads(dj_track(samples, RATE, "dj_face"))
+    assert all(x is None for x in xs[62:98])
+    assert xs[100] is not None and xs[100] < 0.2
+
+
+def test_the_same_person_keeps_one_number_and_two_who_cant_be_told_apart_get_new_ones():
+    ids = _same([_Boxes(s) for s in [[dj(0.3), friend(0.7)], [friend(0.71), dj(0.32)], [], [dj(0.34)]]], RATE)
+    assert ids[0] == [0, 1] and ids[1] == [1, 0] and ids[3] == [0]
+    ids = _same([_Boxes(s) for s in [[dj(0.5)], [dj(0.46), dj(0.54)]]], RATE)
+    assert 0 not in ids[1]
+
+
+FRAMES = Path(__file__).parents[2] / "ui" / "src" / "lib" / "pickDj.frames.json"
+
+
+def test_clicks_on_two_people_who_overlap():
+    """21 real moments, with where someone would click on each of two people (read off the picture by eye). The app
+    asks which one it was where these can't be told well apart: ui/src/lib/pickDj.test.ts holds the same file."""
+    right = total = 0
+    for frame in json.loads(FRAMES.read_text()):
+        boxes = _Boxes([Box(x=x, y=y, w=w, h=h, fx=fx, fy=fy, conf=1.0) for x, y, w, h, fx, fy in frame["people"]])
+        for c in frame["clicks"]:
+            k, _ = _clicked(boxes, *c["at"])
+            assert k == c["engine"], (frame["name"], c)
+            right += k == c["person"]
+            total += 1
+    assert total == 77 and right >= 72
+
+
+def test_a_click_on_the_djs_shoulder_is_not_the_friend_behind_it():
+    there = [dj(0.45, w=0.26), friend(0.56, fx=0.56)]
+    for at, x in (((0.52, 0.52), 0.45), ((0.56, 0.34), 0.56)):
+        assert dj_track([there] * 40, RATE, pins=[(5.0, *at)])[20].x == pytest.approx(x, abs=0.01)
+
+
+def test_a_click_on_someone_missed_in_that_very_sample_is_them():
+    # the friend behind the DJ is found in every sample but the one clicked
+    samples = [[dj(0.45), friend(0.6)]] * 20 + [[dj(0.45)]] + [[dj(0.45), friend(0.6)]] * 20
+    xs = heads(dj_track(samples, RATE, pins=[(5.0, 0.6, 0.35)]))
+    assert set(xs) == {0.6}
+
+
+def test_who_was_followed_before_a_pick_is_not_mixed_into_the_person_picked():
+    samples = [[dj(0.3)]] * 40 + [[dj(0.3), friend(0.6)]] * 40
+    got = dj_track(samples, RATE, pins=[(10.0, 0.6, 0.35)], lag=0.11)
+    assert got[40].hx == pytest.approx(0.6)

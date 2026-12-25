@@ -99,10 +99,10 @@ def _num(v: float) -> str:
     return f"{v:.6f}".rstrip("0").rstrip(".") if "." in f"{v:.6f}" else f"{v}"
 
 
-def piecewise(points: list[tuple[int, float]], off: int = 0) -> str:
-    """An ffmpeg expression of the frame number `n` (plus `off`): straight between the points, held
+def piecewise(points: list[tuple[int, float]], off: int = 0, frame: str = "n") -> str:
+    """An ffmpeg expression of the frame number `frame` (plus `off`): straight between the points, held
     before the first and after the last."""
-    var = f"(n+{off})" if off else "n"
+    var = f"({frame}+{off})" if off else frame
     if len(points) == 1:
         return _num(points[0][1])
     # (from which frame, what to draw): halved again and again, so hundreds of keys nest a few ifs deep
@@ -126,21 +126,25 @@ def value_at(points: list[tuple[int, float]], n: float) -> float:
     return float(np.interp(n, fs, [v for _, v in points]))
 
 
-def geometry(item: ClipItem, media: Media, w: int, h: int, off: int = 0, k: float = 1.0) -> tuple[str, str]:
+def geometry(item: ClipItem, media: Media, w: int, h: int, off: int = 0, k: float = 1.0,
+             rate: str = "30") -> tuple[str, str]:
     """(scale, overlay): the item's picture sized by its Scale per frame (`scale` with per-frame sizes),
     then laid on a w x h black frame with its centre at the frame's centre plus its Position (`overlay`,
     which takes a picture of any size, frame by frame). The scaled size is worked out the same way in
     both, from the file's own size. `k`: the whole picture drawn k times its size (w x h is then the
-    sequence's frame times k: a small poster or a frame to score)."""
+    sequence's frame times k: a small poster or a frame to score). `rate`: the sequence's. The frame is read
+    off the picture's own time: ffmpeg's `n` is 1 on the first frame in these two filters (0 in others), which
+    drew every move a frame early."""
+    now = f"round(t*{rate})"
     scale = _points(item, _param(item, "scale"), 100.0)
     pos = _points(item, _param(item, "position"), (0.0, 0.0), point=True)
-    dx = piecewise([(f, (v or (0.0, 0.0))[0]) for f, v in pos], off)
-    dy = piecewise([(f, (v or (0.0, 0.0))[1]) for f, v in pos], off)
+    dx = piecewise([(f, (v or (0.0, 0.0))[0]) for f, v in pos], off, now)
+    dy = piecewise([(f, (v or (0.0, 0.0))[1]) for f, v in pos], off, now)
     sw, sh = media.width or w, media.height or h
     if k != 1.0:
         sw, sh = _num((media.width or w / k) * k), _num((media.height or h / k) * k)
         dx, dy = f"{_num(k)}*({dx})", f"{_num(k)}*({dy})"
-    s = piecewise(scale, off)
+    s = piecewise(scale, off, now)
     width = f"2*trunc({sw}*({s})/200+0.5)"
     height = f"2*trunc({sh}*({s})/200+0.5)"
     keyed = len(scale) > 1
@@ -289,7 +293,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     pre = ["setpts=PTS-STARTPTS", f"fps={rate_str(seq)}", f"tpad=stop_mode=clone:stop={frames}",
            f"trim=end_frame={frames}", "setpts=PTS-STARTPTS"]
     w, h = scaled_size(seq, k)
-    sc, ov = geometry(item, media, w, h, off, k)
+    sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     if look is not None and look.lut is not None:
         ov += ":format=yuv420p10"  # stretching log footage out of 8 bits leaves bands in a dark wall
     post = colour(look, folder)

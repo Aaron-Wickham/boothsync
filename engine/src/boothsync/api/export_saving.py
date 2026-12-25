@@ -122,6 +122,7 @@ def is_original(project: Project, path: Path) -> bool:
     """Whether `path` is one of the project's own recordings or its music."""
     files = [m.path for cam in [*project.cameras, *project.room_sounds] for r in cam.recordings for m in r.media]
     files += [f for cam in [*project.cameras, *project.room_sounds] for r in cam.recordings for f in r.files]
+    files += [f for room in project.room_sounds for r in room.recordings for t in r.tracks for f in t.files]
     if project.master_audio is not None:
         files.append(project.master_audio.path)
     for f in files:
@@ -246,7 +247,7 @@ def written(project: Project | None, project_id: str) -> list[Path]:
     with _LOCK:
         out = list(reversed(_WRITTEN.get(project_id, [])))
     if project is not None:
-        lasts = [project.export_settings.last_export, *(c.last_export for c in project.clips)]
+        lasts = [project.export_settings.last_video, project.export_settings.last_export, *(c.last_export for c in project.clips)]
         out += [Path(x.path).resolve() for x in lasts if x is not None]
     return out
 

@@ -1,9 +1,8 @@
 /**
- * What the Export step shows once a file is written: "Exported", the file's name (wraps, never cut), then the
- * hand-off to Premiere. With Premiere on this Mac, Open in Premiere is the accent button, Show in Finder plain, and a
+ * What the Export step shows once a Premiere file is written: "Exported", the file's name (wraps, never cut), then the
+ * hand-off, all plain (the panel's white button is the MP4's). With Premiere on this Mac, Open in Premiere, Show in Finder and a
  * short list of what the file holds (the sequence, its markers, the YouTube chapters to copy; "each export is a new
- * file" is the Export again button's tip, not a line here). Without it, Show in
- * Finder is the accent button and one line says how to bring the file in on the editing Mac.
+ * file" is the button's tip, not a line here). Without it, Show in Finder and one line that says how to bring the file in on the editing Mac.
  */
 import type { ExportResult, PremiereInfo } from "../api/types";
 import { fileName, markersText, sequenceText } from "../lib/exportPanel";
@@ -38,7 +37,7 @@ export function ExportHandoff({ path, result, premiere, onCopyChapters, onOpen, 
       {installed ? (
         <>
           <div className="btn-row">
-            <Button variant="primary" title={premiere?.name ? `Open in ${premiere.name}` : undefined} onClick={onOpen}>
+            <Button title={premiere?.name ? `Open in ${premiere.name}` : undefined} onClick={onOpen}>
               Open in Premiere
             </Button>
             <Button onClick={onReveal}>Show in Finder</Button>
@@ -61,9 +60,7 @@ export function ExportHandoff({ path, result, premiere, onCopyChapters, onOpen, 
       ) : (
         <>
           <div className="btn-row">
-            <Button variant="primary" onClick={onReveal}>
-              Show in Finder
-            </Button>
+            <Button onClick={onReveal}>Show in Finder</Button>
           </div>
           <p className="t-caption">On the editing Mac, use Import in Premiere's File menu and pick this file.</p>
         </>

@@ -26,7 +26,7 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
     steps: [
       { target: ".export-tour-mark", title: "Start and end", body: "Drag the handles, or pick a length." },
       { target: ".export-room", title: "Room sound", body: "The camera mic before and after the music. Hear it plays it." },
-      { target: ".export-go", title: "Export to Premiere", body: "One Premiere file with your cuts, Motion and fades." },
+      { target: ".export-go", title: "Save as MP4", body: "Your finished video, ready to upload." },
     ],
   },
   clips: { name: "Clips", steps: CLIPS_TOUR },

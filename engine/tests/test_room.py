@@ -16,7 +16,7 @@ from boothsync import room as room_mod
 from boothsync.media.audio_clip import clip_samples
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.probe import probe_file
-from boothsync.project.models import Camera, Project, Recording, RoomSound, SyncResult
+from boothsync.project.models import Camera, MediaInfo, Project, Recording, RoomSound, SyncResult
 from boothsync.room import (
     channel_choices, gain_for, join_parts, make_room_audio, new_room, read_room_file, room_files, sound_view, take_recording,
 )
@@ -274,3 +274,57 @@ def test_a_drifting_recorder_near_a_wall_locks_to_the_direct_sound(tmp_path):
     smeared = fine_offset(src, cam, 16000, 140.0, at)
     steady = fine_offset(src, cam, 16000, 140.0, at, drift=70e-6)
     assert steady[0] == pytest.approx(at, abs=0.0001) and smeared[0] == pytest.approx(at, abs=0.001)
+
+
+# -- tracks of one take
+
+
+def rf(name: str, seconds: float = 60.0, clock: int | None = None, channels: int = 2, size: int = 0) -> room_mod.RoomFile:
+    info = MediaInfo(path=f"/z/{name}", duration_s=seconds, width=0, height=0, fps=None, video_codec=None, bit_depth=32,
+                     aspect_label="", color_profile="standard", color_confidence=0.0, has_audio=True, audio_sample_rate=SR,
+                     creation_time=None, camera_model=None, is_gopro=False, variable_fps=False, audio_channels=channels)
+    return room_mod.RoomFile(Path(f"/z/{name}"), info, size, clock)
+
+
+def grouped(*files: room_mod.RoomFile) -> list[list[list[str]]]:
+    return [[[f.path.name for f in t] for t in g] for g in room_mod.group_takes(room_mod.join_parts(list(files)))]
+
+
+def test_a_takes_files_go_together_and_others_do_not():
+    one = [rf("A_Mic.WAV", clock=100), rf("A_Tr1_2.WAV", clock=100), rf("A_TrLR.WAV", clock=100)]
+    assert grouped(*one) == [[["A_Mic.WAV"], ["A_Tr1_2.WAV"], ["A_TrLR.WAV"]]]
+    # another take, another length, another start, more channels, plain names
+    for other in (rf("B_TrLR.WAV", clock=100), rf("A_Tr3.WAV", 58.0, clock=100), rf("A_Tr3.WAV", clock=SR * 9), rf("A_Tr3.WAV", clock=100, channels=4)):
+        assert len(grouped(one[0], other)) == 2
+    assert len(grouped(rf("REC_1.WAV"), rf("REC_2.WAV"), rf("Mic.WAV"))) == 3
+
+
+def test_parts_of_one_track_never_go_on_in_another():
+    """Every track of a long take is cut at the same moment, so the clock alone would join the mics to the inputs."""
+    n = 60 * SR
+    files = [rf(f"A_{t}_000{i + 1}.WAV", clock=5 + i * n) for i in range(2) for t in ("Mic", "Tr1_2")]
+    assert grouped(*files) == [[["A_Mic_0001.WAV", "A_Mic_0002.WAV"], ["A_Tr1_2_0001.WAV", "A_Tr1_2_0002.WAV"]]]
+
+
+@pytest.mark.parametrize("names,labels,on", [
+    (("ZOOM0001_LR.WAV", "ZOOM0001_Tr1.WAV", "ZOOM0001_Tr2.WAV"), ["Left and right", "Input 1", "Input 2"], ["LR"]),
+    (("Z_Tr1.WAV", "Z_Tr2.WAV"), ["Input 1", "Input 2"], ["Tr1", "Tr2"]),
+    (("Z_Tr12.WAV", "Z_TrMic.WAV"), ["Inputs 1\u20132", "Room mics"], ["TrMic"]),
+])
+def test_what_a_takes_tracks_are_called_and_which_is_heard(names, labels, on):
+    rec = room_mod.take_recording(*[[rf(n)] for n in names])
+    assert [t.label for t in rec.tracks] == labels and [t.name for t in rec.tracks if t.on] == on
+    assert rec.files == rec.tracks[next(i for i, t in enumerate(rec.tracks) if t.on)].files
+
+
+def test_an_unsure_mic_takes_the_clock_of_the_mixers_track():
+    from boothsync.project.models import SyncWindow
+    from boothsync.sync.take import _one_clock
+
+    feed = SyncResult(offset_s=5.0, drift_ppm=10.0, confidence=1.0, status="ok")
+    late = [SyncWindow(rec_t=t, offset_s=5.0 + t * 1e-5 - (0.016 if t % 90 else 0.2), score=0.2, inlier=False) for t in range(30, 600, 30)]
+    mic = SyncResult(offset_s=1.0, drift_ppm=400.0, confidence=0.2, status="needs_review", windows=late)
+    got = _one_clock(mic, [feed])
+    assert got.status == "ok" and got.drift_ppm == 10.0 and got.offset_s == pytest.approx(4.984, abs=1e-6)
+    assert _one_clock(mic.model_copy(update={"windows": []}), [feed]).offset_s == 5.0
+    assert _one_clock(mic, []) is mic

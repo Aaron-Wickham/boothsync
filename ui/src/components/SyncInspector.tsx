@@ -47,7 +47,7 @@ import { chooseWaveMode, chosenWaveMode, defaultWaveMode, type WaveMode } from "
 import Waveform, { type PeakSpan } from "./Waveform";
 import RoomSpot from "./RoomSpot";
 import SyncDetails from "./SyncDetails";
-import { findRoom } from "../lib/roomSound";
+import { findRoom, soundKey } from "../lib/roomSound";
 import SyncFineTune, { ZOOM_LABEL } from "./SyncFineTune";
 
 const FALLBACK_WIDTH = 800;
@@ -298,7 +298,7 @@ export default function SyncInspector(props: Props) {
     };
     // rangeKey stands for range: a nudge only refetches once the mapped range really moved
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.id, rec.id, rec.audio_pair, rangeKey, width, span, mode, retryToken]);
+  }, [project.id, soundKey(rec), rangeKey, width, span, mode, retryToken]);
 
   const camSpan: PeakSpan | null =
     camPeaks && sync ? { peaks: camPeaks.peaks, masterStart: toMaster(sync, camPeaks.recStart), masterEnd: toMaster(sync, camPeaks.recEnd), mode: camPeaks.mode } : null;

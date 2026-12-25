@@ -1,6 +1,6 @@
 /**
  * A room sound on Import: a recorder in the room, on the cameras' grid. The shape of its sound where a camera has
- * its picture, its name, length and status; then what it is for and which of its channels are used.
+ * its picture, its name, length and status; then what it is for and which of its channels and tracks are used.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api/client";
@@ -15,6 +15,7 @@ import { StatusDot } from "../ui/StatusDot";
 import { cameraStatus, TONE_DOT } from "./CameraCard";
 import ConfirmDialog from "./ConfirmDialog";
 import RecordingRow from "./RecordingRow";
+import RoomTracks from "./RoomTracks";
 import RoomWave from "./RoomWave";
 import SoundKind from "./SoundKind";
 
@@ -218,6 +219,7 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
             </span>
           </button>
         </div>
+        <RoomTracks projectId={project.id} room={room} disabled={readOnly} onChanged={onChanged} />
         {picking && <p className="hint">The Finder picker may be behind this window.</p>}
         {error && (
           <p className="field-error" role="alert">

@@ -105,10 +105,13 @@ def dj_spot(pa) -> tuple[float, float] | None:
     return (float(np.median(xs)), float(np.median(hs))) if xs else None
 
 
-def _presence(pa, r0: np.ndarray, r1: np.ndarray, role: str = "dj_face") -> np.ndarray:
-    """Per beat: the fraction of people samples in recording time [r0, r1) with the DJ in frame: a
-    person at the DJ's spot (dj_spot, within DJ_REACH for the role) at nearly their size; anyone
-    else (a friend at the side, the crowd behind) doesn't count. 1 where no sample falls in it."""
+def _dj_there(pa, role: str) -> np.ndarray:
+    """Prefix sums of whether each people sample has the DJ in frame: a person at the DJ's spot (dj_spot,
+    within DJ_REACH for the role) at nearly their size; anyone else (a friend at the side, the crowd behind)
+    doesn't count. Worked out once per check and role: every edit and undo asks."""
+    memo = getattr(pa, "_memo", None)
+    if memo is not None and ("there", role) in memo:
+        return memo["there", role]
     spot = dj_spot(pa)
     reach = DJ_REACH.get(role, 0.25)
 
@@ -117,8 +120,17 @@ def _presence(pa, r0: np.ndarray, r1: np.ndarray, role: str = "dj_face") -> np.n
             return False
         return any(b.conf >= PRESENT_CONF and abs(b.x - spot[0]) <= reach and b.h >= DJ_SIZE * spot[1] for b in s)
 
-    has = np.array([dj_in(s) for s in pa.samples], dtype=float)
-    cs, m = _prefix(has), len(has)
+    cs = _prefix(np.array([dj_in(s) for s in pa.samples], dtype=float))
+    if memo is not None:
+        memo["there", role] = cs
+    return cs
+
+
+def _presence(pa, r0: np.ndarray, r1: np.ndarray, role: str = "dj_face") -> np.ndarray:
+    """Per beat: the fraction of people samples in recording time [r0, r1) with the DJ in frame (_dj_there).
+    1 where no sample falls in it."""
+    cs = _dj_there(pa, role)
+    m = len(cs) - 1
     s0 = np.clip(np.floor(r0 * pa.rate).astype(int), 0, m)
     s1 = np.clip(np.maximum(np.ceil(r1 * pa.rate).astype(int), s0 + 1), 0, m)
     cnt = s1 - s0

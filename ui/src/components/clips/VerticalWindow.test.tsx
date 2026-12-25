@@ -8,7 +8,7 @@ import type { FramingHook } from "../../lib/useFraming";
 import { CHANGE_FAILED, CUT_FRAMING_LABEL, FIND_FAILED, NOBODY_TEXT, PICK_LABEL, UNPICK_LABEL, useVerticalMonitor as useMonitorHook, type MonitorView } from "../../lib/useVerticalMonitor";
 import { PlayheadStore } from "../../lib/playhead";
 import { cutFollowPath, downToTile, pathX, pictureSpan, pictureToTile, stepX, tileToPicture, windowAt } from "../../lib/verticalWindow";
-import { VerticalWindow } from "./VerticalWindow";
+import { EITHER_TIP, PICK_TIP, VerticalWindow } from "./VerticalWindow";
 
 vi.mock("../../api/client", async (orig) => {
   const real = await orig<typeof import("../../api/client")>();
@@ -85,7 +85,7 @@ const VIEW: MonitorView = {
   followed: null,
   holding: false,
   people: [],
-  pointAt: (x, y) => ({ x, y }),
+  whoAt: () => [], pointAt: (x, y) => ({ x, y }),
   dragNote: "Dragging the picture frames GOPRO 1 in every clip. Pick a cut first to nudge only that cut.",
   dragTip: "frames GOPRO 1 in every clip",
 };
@@ -171,8 +171,8 @@ describe("VerticalWindow while picking the DJ", () => {
     { left: 0.2, top: 0.3, width: 0.1, height: 0.5, at: { x: 0.25, y: 0.35 } },
     { left: 0.6, top: 0.2, width: 0.2, height: 0.7, at: { x: 0.7, y: 0.3 } },
   ];
-  const picking = (onPick = vi.fn(), onPickEnd = vi.fn(), onCommit = vi.fn()) => {
-    render(<VerticalWindow view={{ ...VIEW, people }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={onCommit} blocked={null} picking onPick={onPick} onPickEnd={onPickEnd} />);
+  const picking = (onPick = vi.fn(), onPickEnd = vi.fn(), onCommit = vi.fn(), whoAt: MonitorView["whoAt"] = () => []) => {
+    render(<VerticalWindow view={{ ...VIEW, people, whoAt }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={onCommit} blocked={null} picking onPick={onPick} onPickEnd={onPickEnd} />);
     const el = screen.getByTestId("vertical-window");
     el.getBoundingClientRect = () => ({ width: 1000, height: 500, left: 0, top: 0 }) as DOMRect;
     return { el, onPick, onPickEnd, onCommit };
@@ -196,6 +196,20 @@ describe("VerticalWindow while picking the DJ", () => {
     expect(onPick.mock.calls).toEqual([[{ x: 0.25, y: 0.35 }]]);
     fireEvent.keyDown(first, { key: "Escape" });
     expect(onPickEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("a click that could be on either of two asks which, and takes the head of the one clicked", () => {
+    const { el, onPick, onPickEnd } = picking(undefined, undefined, undefined, () => [people[1], people[0]]);
+    fireEvent.click(el, { clientX: 500, clientY: 250, detail: 1 });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(EITHER_TIP);
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["The one on the left", "The one on the right"]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "The one on the left" }), { key: "Escape" }); // back to everyone
+    expect(onPickEnd).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(PICK_TIP);
+    fireEvent.click(el, { clientX: 500, clientY: 250, detail: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "The one on the right" }), { clientX: 700, clientY: 150, detail: 1 });
+    expect(onPick.mock.calls).toEqual([[{ x: 0.7, y: 0.3 }]]);
   });
 });
 

@@ -64,8 +64,9 @@ from boothsync.project.sync_state import current_result, current_sync, master_st
 from boothsync.sync.audio import cancel_with, load_audio
 from boothsync.sync.clock_place import place_camera
 from boothsync.sync.review import review_camera
-from boothsync.room import find_room, make_room_audio, sound_rows
+from boothsync.room import find_room, heard_key, make_room_audio, sound_rows, use_heard
 from boothsync.sync.service import SYNC_SR, _load_master, clear_master_cache, default_project_fps, sync_recording
+from boothsync.sync.take import sync_take
 from boothsync.tracklist import merge_found
 
 T = TypeVar("T")
@@ -204,6 +205,8 @@ class Services:
         self._cache_guard = threading.Lock()
         self._rekordbox_read: set[str] = set()  # projects whose tracks were looked up in rekordbox (_read_rekordbox)
         self._effective_cache: dict[str, tuple] = {}  # project -> (stored, inputs key, EffectiveAnalysis)
+        self._analysis_reading: dict[str, threading.Lock] = {}  # held while a stored analysis is being read
+        self._effective_making: dict[str, threading.Lock] = {}  # held while one is being worked out
         # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
         self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
         self._home_cache: dict[str, tuple[tuple, dict]] = {}  # project -> (files' mtimes, home overview)
@@ -284,8 +287,8 @@ class Services:
 
             def put(p: Project) -> None:
                 r = next((r for room in p.room_sounds for r in room.recordings if r.id == rec_id), None)
-                if r is None or r.audio_pair != rec.audio_pair or r.files != rec.files:
-                    return  # removed, or other channels picked meanwhile: a newer job makes those
+                if r is None or heard_key(r) != heard_key(rec):
+                    return  # removed, or other channels or tracks picked meanwhile: a newer job makes those
                 r.proxy_path, r.audio_gain_db = str(path), gain
                 r.warnings = [w for w in r.warnings if not w.startswith((CLIP_PREFIX, SILENT_PREFIX))] + said
 
@@ -711,7 +714,8 @@ class Services:
                 out[cam.id] = "none"
         return out
 
-    def submit_sync(self, project_id: str, rec_id: str) -> Job:
+    def submit_sync(self, project_id: str, rec_id: str, listen_only: bool = False) -> Job:
+        """`listen_only`: a take whose tracks are only to be told apart; the place it was given by hand stays."""
         # Snapshot of what this job is about to replace; if the user changed it (manual offset,
         # nudge, accept) while the job ran, the result is discarded rather than clobbering them.
         try:
@@ -726,28 +730,43 @@ class Services:
                 raise JobError("no_music", "no master audio set")
             master_path = project.master_audio.path
             stamp = master_stamp(project.master_audio)
-            result = sync_recording(project, rec, Path(master_path), progress).model_copy(update=stamp)
+            tracks = None
+            if rec.tracks:  # room sound: which of its tracks are the music is heard on the way
+                result, tracks = sync_take(project, rec, Path(master_path), progress)
+            else:
+                result = sync_recording(project, rec, Path(master_path), progress)
+            result = result.model_copy(update=stamp)
+            other_sound = False
 
             def store_result(p: Project) -> None:
                 try:
                     now = find_recording(p, rec_id)
                 except KeyError:
                     return  # removed while syncing
-                if now.audio_pair != rec.audio_pair:
-                    return  # other channels were picked while syncing: they have their own sync job
+                if heard_key(now) != heard_key(rec) or [t.name for t in now.tracks] != [t.name for t in rec.tracks]:
+                    return  # other channels or tracks were picked while syncing: they have their own sync job
                 if p.master_audio is None or master_stamp(p.master_audio) != stamp:
                     # master changed (another file, or the same one re-exported): a newer job
                     # owns this recording
                     return
-                if _sync_stamp(p.sync.get(rec_id)) != before:
+                if tracks is not None:
+                    nonlocal other_sound
+                    now.tracks = tracks
+                    use_heard(now)
+                    if heard_key(now) != heard_key(rec):  # not what was being prepared
+                        other_sound = True
+                        now.proxy_path, now.audio_gain_db = None, 0.0
+                if listen_only or _sync_stamp(p.sync.get(rec_id)) != before:
                     return  # user decision (or newer result) since submit
                 p.sync[rec_id] = result
                 review_camera_of(p, rec_id)  # re-evaluate the camera: overlaps show up at once
 
             self.mutate(project_id, store_result)
+            if other_sound:
+                self.submit_proxy(project_id, rec_id)
 
         job = self.jobs.submit("sync", project_id, rec_id, run, lane="sync", retryable=True)
-        return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id})
+        return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id, "listen_only": listen_only})
 
     def _release_master_when_idle(self, jobs: list[Job]) -> None:
         """Drop the decoded master (hundreds of MB on a long set) once no sync or place job is
@@ -879,6 +898,8 @@ class Services:
             return self.reanalyze(spec["project_id"])  # 409 while another analysis runs
         if spec["kind"] == "tracks":
             return self.submit_track_files(spec["project_id"], spec["paths"])
+        if spec.get("listen_only"):
+            return self.submit_sync(spec["project_id"], spec["rec_id"], listen_only=True)
         return self.resync(spec["project_id"], spec["rec_id"])
 
     def sync_recordings(
@@ -1164,15 +1185,21 @@ class Services:
         key = (str(path), st.st_mtime_ns, st.st_size)
         with self._cache_guard:
             hit = self._analysis_cache.get(project_id)
+            reading = self._analysis_reading.setdefault(project_id, threading.Lock())
         if hit is not None and hit[0] == key:
             return hit[1], hit[1] is None
-        try:
-            stored = load_analysis(path.parent.parent)
-        except OSError as exc:
-            log.warning("could not read %s: %s", path, exc)
-            raise ApiError(503, {"error": "analysis_load_failed", "detail": str(exc)}) from None
-        with self._cache_guard:
-            self._analysis_cache[project_id] = (key, stored)
+        with reading:  # several places ask at once as a project opens: read once, and one object for all (`effective`)
+            with self._cache_guard:
+                hit = self._analysis_cache.get(project_id)
+            if hit is not None and hit[0] == key:
+                return hit[1], hit[1] is None
+            try:
+                stored = load_analysis(path.parent.parent)
+            except OSError as exc:
+                log.warning("could not read %s: %s", path, exc)
+                raise ApiError(503, {"error": "analysis_load_failed", "detail": str(exc)}) from None
+            with self._cache_guard:
+                self._analysis_cache[project_id] = (key, stored)
         return stored, stored is None
 
     def home_overview(self, project_id: str) -> dict | None:
@@ -1369,13 +1396,25 @@ class Services:
             self._read_rekordbox(project_id, tracklist)
         key = (ov.model_dump_json(), tracklist.model_dump_json() if tracklist is not None else None,
                learning.model_stamp(), use_rekordbox)
+
+        def kept() -> EffectiveAnalysis | None:
+            with self._cache_guard:
+                hit = self._effective_cache.get(project_id)
+            return hit[2] if hit is not None and hit[0] is stored and hit[1] == key else None
+
+        out = kept()
+        if out is not None:
+            return out
         with self._cache_guard:
-            hit = self._effective_cache.get(project_id)
-        if hit is not None and hit[0] is stored and hit[1] == key:
-            return hit[2]
-        out = effective_analysis(stored, ov, tracklist)
-        with self._cache_guard:
-            self._effective_cache[project_id] = (stored, key, out)
+            making = self._effective_making.setdefault(project_id, threading.Lock())
+        # opening a project asks from several places at once: the first works it out, the others wait for it
+        # (each on its own, they would take turns and all be as late as the last)
+        with making:
+            out = kept()
+            if out is None:
+                out = effective_analysis(stored, ov, tracklist)
+                with self._cache_guard:
+                    self._effective_cache[project_id] = (stored, key, out)
         return out
 
     def patch_overrides(self, project_id: str, ops: list) -> EffectiveAnalysis:

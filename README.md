@@ -12,7 +12,7 @@
   <img alt="macOS 13+ on Apple silicon" src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20silicon-070708">
 </p>
 
-BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. Premiere Pro opens it finished. It all runs on your Mac; your footage never leaves it.
+BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. It saves the finished video, or a project for Premiere Pro, Resolve or Final Cut. It all runs on your Mac; your footage never leaves it.
 
 <p align="center"><img src="site/shots/cameras.jpg" alt="BoothSync on a real set: both cameras side by side on the same moment, the song map with every drop, and the cut on one timeline." width="880"></p>
 
@@ -25,13 +25,13 @@ General video editors treat a DJ set like any long recording. BoothSync is built
 - **The mixer is the clock.** Every camera is synced to the mixer recording, drift included, even GoPros that overheated, restarted or split their files. On the test sets every check point landed within one frame.
 - **The drops are the moments.** The music is analysed (beats, bars, songs, stems) and the drops are found where the bass and kick come back. You hear each one and keep it or not.
 - **Cuts land on the beat.** The edit cuts on beats and kicks, never on a beat it isn't sure of, with the camera mix you set. Zooms build into each drop and release on it.
-- **The finish is Premiere.** One Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched colour, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
+- **The finish is a video, ready to upload.** Save as MP4 writes the whole set. To keep editing, export one Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched colour, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
 
 ## Download
 
 **[Download the latest BoothSync](https://aaron-wickham.github.io/boothsync-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/boothsync-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
 
-Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later, and Premiere Pro to finish the edit.
+Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later. Premiere Pro, Resolve and Final Cut are optional.
 
 ## How it works
 
@@ -44,7 +44,7 @@ A project walks through seven steps, each a tab in the app:
 | **Drops** | The music is analysed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
 | **Cuts** | The edit is generated: cuts on beats and kicks, a camera mix you set, never a cut on a beat it isn't sure of. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |
 | **Motion** | Slow zooms that build into each drop and release on it, per camera (full, half or off), in presets that mean the same at every energy level. |
-| **Export** | One Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. |
+| **Export** | **Save as MP4** writes the finished video. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. |
 | **Clips** | Vertical 9:16 clips for socials from any drop or range, framed to follow the DJ, exported the same way. |
 
 Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. Only BoothSync's own windows can talk to the engine (a per-launch key).

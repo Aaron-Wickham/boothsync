@@ -307,7 +307,7 @@ export const api = {
     request<AddedSounds>("POST", `${base(id)}/sounds`, roomId ? { paths, room_id: roomId } : { paths }, LONG),
   /** `what`: a room sound's id, or "music". */
   setSoundKind: (id: string, what: string, kind: "music" | "room") => request<Project>("PUT", `${base(id)}/sound-kind`, { id: what, kind }, LONG),
-  patchRoom: (id: string, roomId: string, patch: { label?: string; audio_pair?: number; mic_distance_m?: number }) =>
+  patchRoom: (id: string, roomId: string, patch: { label?: string; audio_pair?: number; mic_distance_m?: number; track?: string; on?: boolean }) =>
     request<RoomSound>("PATCH", `${base(id)}/rooms/${seg(roomId)}`, patch),
   deleteRoom: (id: string, roomId: string) => request<{ ok: true }>("DELETE", `${base(id)}/rooms/${seg(roomId)}`),
   deleteCamera: (id: string, camId: string) => request<{ ok: true }>("DELETE", `${base(id)}/cameras/${seg(camId)}`),

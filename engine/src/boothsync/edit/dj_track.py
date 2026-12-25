@@ -15,7 +15,12 @@ Going from one box to the next costs more the further apart and the less alike i
 reach over up to GAP_S without the DJ, so a few missed samples don't lose who was followed; a longer
 time away goes through "not seen", which remembers nobody.
 
-`pins` are the user's "this is the DJ" clicks: the path must go through the person clicked, and "looks
+Someone seen without a break is one person (`_same`), and what they look like is judged over all that while:
+the DJ walking to the back of the room stays the DJ, a friend stepping up to the camera stays a friend. Where
+the path still says "not seen", it is carried on for as long as that same person is there (`_carried`): to the
+picture's side as they leave, and from it as they come back.
+
+`pins` are the user's "this is the DJ" clicks (`_clicked`: whose head it is nearest, in their own size): the path must go through the person clicked, and "looks
 like the DJ" then means "looks like the person clicked" (so someone smaller than a bystander can be
 followed). They are held for a few seconds around the click, while nobody else can be mistaken for them.
 
@@ -26,7 +31,8 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
+from copy import copy
 from typing import NamedTuple, Protocol
 
 import numpy as np
@@ -53,9 +59,16 @@ PIN_LINK_MAX = 40.0  # ... unless the user said who the DJ is: then leaving that
 GAP_S = 2.0  # a link reaches over this long without the DJ
 DRIFT = 0.04  # picture widths per missed sample they may have moved for free
 BRIDGE_S = 1.5  # shorter gaps are bridged straight from where they were to where they are again
+EDGE = 0.01  # a box this near the picture's side is cut off by it
+CARRY_REACH = 0.3  # x their height: how far from where they were heading someone hurrying is still taken for them
+TURN = 0.06  # picture widths, for someone whose speed isn't known
+HEAD_REACH = 0.3  # box widths a head may be from where it usually is in the box
+HURRY = 0.05  # picture widths from one sample to the next
 PIN_REACH = 0.12  # a click this far outside a box (picture widths) is still that person
+SAME_POINT = 2e-4  # a click this near someone's head (picture widths) is the app sending that head
 PIN_HOLD_S = 3.0  # the person clicked is held this long before and after, while there is no mistaking them:
 HOLD_STEP = 0.1  # ... they move no further than this from one sample to the next
+MISS_S = 0.5  # the same person may be missed this long and still be known for them
 HOLD_CLEAR = 2.0  # ... and the next person is this many times further off
 
 # (size, place): how much each says "this is the DJ" on a camera of this role
@@ -107,9 +120,14 @@ class _Boxes:
         top = self.y - self.h / 2
         self.hy = np.array([_of(b, "fy", float(top[i] + 0.25 * self.h[i])) for i, b in enumerate(sure)], float)
 
-    def add(self, x: float, y: float, w: float, h: float) -> int:
-        """A person the detector missed, where the user clicked their head."""
-        for name, v in (("x", x), ("y", y + 0.25 * h), ("w", w), ("h", h), ("conf", 1.0), ("hx", x), ("hy", y)):
+    def cut(self) -> np.ndarray:
+        """Which boxes the side of the picture cuts off."""
+        return (self.x - self.w / 2 < EDGE) | (self.x + self.w / 2 > 1 - EDGE)
+
+    def add(self, x: float, y: float, w: float, h: float, hx: float | None = None, hy: float | None = None) -> int:
+        """A person the detector missed, their head where it was seen just before or after, or was clicked."""
+        for name, v in (("x", x), ("y", y), ("w", w), ("h", h), ("conf", 1.0), ("hx", x if hx is None else hx),
+                        ("hy", y - 0.25 * h if hy is None else hy)):
             setattr(self, name, np.append(getattr(self, name), v))
         self.head = np.append(self.head, True)
         self.n += 1
@@ -129,25 +147,76 @@ def _usual(frames: list[_Boxes]) -> tuple[float, float, float, float] | None:
     return float(area), float(x), float(low), float(h)
 
 
+def _missed(frames: list[_Boxes], same: list[list[int]], i: int, rate: float) -> list[tuple[int, tuple[float, ...]]]:
+    """(number, box and head) of everyone not found in sample i who was just before or after it: of two people one
+    behind the other, the detector often finds one."""
+    f = frames[i]
+    out: list[tuple[int, tuple[float, ...]]] = []
+    got = set(same[i])
+    for d in range(1, max(1, round(MISS_S * rate)) + 1):
+        for j in (i - d, i + d):
+            if not 0 <= j < len(frames):
+                continue
+            g = frames[j]
+            for k, num in enumerate(same[j]):
+                if num in got:
+                    continue
+                here = [v for v in range(f.n) if abs(f.x[v] - g.x[k]) + abs(f.y[v] - g.y[k]) < HOLD_STEP
+                        and abs(math.log(max(f.h[v], 1e-6) / max(g.h[k], 1e-6))) < 0.35]
+                near = [b for _, b in out if abs(b[0] - g.x[k]) + abs(b[1] - g.y[k]) < HOLD_STEP]
+                if not here and not near:
+                    out.append((num, tuple(float(getattr(g, name)[k]) for name in ("x", "y", "w", "h", "hx", "hy"))))
+                got.add(num)
+    return out
+
+
+def _clicked(f: _Boxes, px: float, py: float | None) -> tuple[int, float]:
+    """(the person clicked, how far outside their box): of the people the click is on, the one it is nearest the
+    head of, measured in their own size. A click on the DJ's shoulder is near their head and far from that of the
+    friend behind it; one on the friend's face the other way round. The app's twin is ui/src/lib/pickDj.ts: it asks
+    which of two it was when this can't tell them well apart, and sends the head of the one taken."""
+    hx = np.where([_others_head(f, k) for k in range(f.n)], f.x, f.hx)
+    dx = hx - px
+    dy = np.zeros(f.n) if py is None else f.hy - py
+    if py is not None:  # the very head the app showed
+        k = int(np.argmin(np.abs(dx) + np.abs(dy)))
+        if abs(dx[k]) + abs(dy[k]) <= SAME_POINT:
+            return k, 0.0
+    off = np.maximum(np.abs(f.x - px) - f.w / 2, 0.0)
+    if py is not None:
+        off = off + np.maximum(np.abs(f.y - py) - f.h / 2, 0.0)
+    w = np.maximum(f.w, 1e-6)
+    far = np.hypot(dx / w, dy / np.maximum(f.h, 1e-6)) + off / w
+    k = int(np.argmin(np.where(off <= PIN_REACH / 2, far, 1e3 + off)))
+    return k, float(off[k])
+
+
 def _pinned(frames: list[_Boxes], rate: float, lag: float, pins: Sequence[Pin],
-            usual: tuple[float, float, float, float]) -> dict[int, int]:
+            usual: tuple[float, float, float, float], same: list[list[int]]) -> dict[int, int]:
     """{sample: box} the path must go through. A click on nobody makes a person there, the DJ's usual size."""
     out: dict[int, int] = {}
+    new = 1 + max((k for ids in same for k in ids), default=-1)
     for t, px, py in pins:
         i = min(max(math.floor((t - lag) * rate + 0.5), 0), len(frames) - 1)
         f = frames[i]
-        if f.n:
-            dx = np.maximum(np.abs(f.x - px) - f.w / 2, 0.0)
-            dy = np.zeros(f.n) if py is None else np.maximum(np.abs(f.y - py) - f.h / 2, 0.0)
-            off = dx + dy
-            # of the boxes the click is on, the one whose head is nearest it (a big box can hold a small one)
-            near = np.abs(f.hx - px) + (0.0 if py is None else 0.5 * np.abs(f.hy - py))
-            k = int(np.argmin(np.where(off <= 1e-9, near, 10.0 + off)))
-            if off[k] <= PIN_REACH / 2:
+        there = f.n
+        missed = _missed(frames, same, i, rate)
+        everyone = copy(f)  # `add` replaces the arrays: f keeps its own
+        for _, box in missed:
+            everyone.add(*box)
+        if everyone.n:
+            k, off = _clicked(everyone, px, py)
+            if off <= PIN_REACH / 2:
+                if k >= there:
+                    num, box = missed[k - there]
+                    same[i].append(num)
+                    k = f.add(*box)
                 out[i] = k
                 continue
         h = usual[3]
-        out[i] = f.add(px, py if py is not None else 0.35, usual[0] / max(h, 1e-6), h)
+        out[i] = f.add(px, (py if py is not None else 0.35) + 0.25 * h, usual[0] / max(h, 1e-6), h)
+        same[i].append(new)
+        new += 1
     return out
 
 
@@ -173,8 +242,50 @@ def _held(frames: list[_Boxes], rate: float, pinned: dict[int, int]) -> dict[int
     return out
 
 
+def _same(frames: list[_Boxes], rate: float) -> list[list[int]]:
+    """Who is the same person from one sample to the next, only where there is no mistaking it: a number per box,
+    the same one for as long as that person is seen without a break of more than MISS_S. Someone hurrying is looked
+    for where they are heading as well as where they were. Two who can't be told apart both get a new number."""
+    out: list[list[int]] = []
+    live: list[tuple[int, int, float, float, float, float, float]] = []  # (number, last sample, x, head x, y, ln h, speed)
+    miss = max(1, round(MISS_S * rate))
+    count = 0
+    for i, f in enumerate(frames):
+        if i % ASIDE_EVERY == ASIDE_EVERY - 1:
+            time.sleep(ASIDE_S)
+        rows = list(zip(f.x.tolist(), f.hx.tolist(), f.y.tolist(), np.log(np.maximum(f.h, 1e-6)).tolist()))
+        live = [p for p in live if i - p[1] <= miss]
+        off = [[min(abs(x - p[2]), abs(hx - p[3]), abs(x - p[2] - p[6] * (i - p[1]))) + abs(y - p[4]) + 0.25 * abs(lh - p[5])
+                for x, hx, y, lh in rows] for p in live]
+        mine = [-1] * len(rows)
+        for a, row in enumerate(off):
+            if not row:
+                continue
+            k = min(range(len(row)), key=row.__getitem__)
+            d = row[k]
+            clear = HOLD_CLEAR * max(d, 0.03)
+            if d <= HOLD_STEP and all(v >= clear for j, v in enumerate(row) if j != k) \
+                    and all(o[k] >= clear for b, o in enumerate(off) if b != a):
+                mine[k] = a
+        new = []
+        ids = []
+        for k, (x, hx, y, lh) in enumerate(rows):
+            if mine[k] >= 0:
+                p = live[mine[k]]
+                num, speed = p[0], (x - p[2]) / (i - p[1])
+            else:
+                num, speed = count, 0.0
+                count += 1
+            ids.append(num)
+            new.append((num, i, x, hx, y, lh, speed))
+        taken = {a for a in mine if a >= 0}
+        live = [p for a, p in enumerate(live) if a not in taken] + new
+        out.append(ids)
+    return out
+
+
 def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, float, float, float],
-          pinned: dict[int, int]) -> list[int]:
+          pinned: dict[int, int], same: list[list[int]]) -> list[int]:
     """The box taken in each sample, -1 for "not seen": the cheapest path through all of them."""
     n = len(frames)
     size_w, place_w = ROLE_WEIGHTS.get(role, OTHER_ROLE)
@@ -182,15 +293,15 @@ def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, floa
     link_max = PIN_LINK_MAX if pinned else LINK_MAX
     pin_at = sorted(pinned)
 
-    def look(i: int) -> np.ndarray:
+    def like(i: int) -> np.ndarray:
+        """How unlike the DJ each box of the sample is."""
         f = frames[i]
-        cost = CONF_COST * (1.0 - f.conf)
         area = np.maximum(f.w * f.h, 1e-6)
         if pin_at:  # like the person clicked nearest in time
             k = min(pin_at, key=lambda p: abs(p - i))
             g, b = frames[k], pinned[k]
-            return cost + np.minimum(PIN_SIZE_COST * np.abs(np.log(area / (g.w[b] * g.h[b]))), SIZE_MAX)
-        cost = cost + size_w * np.clip(SIZE_COST * np.log(usual[0] / area), 0.0, SIZE_MAX)
+            return np.minimum(PIN_SIZE_COST * np.abs(np.log(area / (g.w[b] * g.h[b]))), SIZE_MAX)
+        cost = size_w * np.clip(SIZE_COST * np.log(usual[0] / area), 0.0, SIZE_MAX)
         cost = cost + place_w * np.minimum((np.abs(f.x - usual[1]) / PLACE_REACH) ** 2, 1.0)
         return cost + np.clip(LOW_COST * (usual[2] - (f.y + f.h / 2)), 0.0, LOW_MAX)
 
@@ -201,6 +312,22 @@ def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, floa
     lh = [np.log(np.maximum(f.h, 1e-6)) for f in frames]
     logh = np.concatenate(lh)
     total = np.zeros(len(of))  # `best`, in that row
+    # someone seen without a break is one person: what they look like is what they look like all that while, so the
+    # DJ walking off to the back of the room stays the DJ, and a friend stepping up to the camera stays a friend
+    # (or while all of them is in the picture, if that says DJ more: its side cuts them narrow, not further away)
+    who = np.array([k for ids in same for k in ids], int)
+    unlike = np.concatenate([like(i) for i in range(n)])
+    if len(who):
+        whole = np.concatenate([~f.cut() for f in frames])
+        always = np.bincount(who, unlike) / np.maximum(np.bincount(who), 1)
+        seen = np.bincount(who, whole)
+        entire = np.where(seen > 0, np.bincount(who, unlike * whole) / np.maximum(seen, 1), always)
+        unlike = np.minimum(always, entire)[who]
+        if pinned:  # the person clicked is the DJ all that while, and whoever else is there meanwhile is not
+            chosen = np.isin(who, [same[i][k] for i, k in pinned.items()])
+            meanwhile = np.zeros(n, bool)
+            meanwhile[of[chosen]] = True
+            unlike = np.where(chosen, 0.0, unlike + SIZE_MAX * meanwhile[of])
 
     best: list[np.ndarray] = []  # per sample, the cheapest path ending on each box
     back: list[np.ndarray] = []  # ... and where it came from: (sample, box), box -1 for "not seen"
@@ -237,7 +364,7 @@ def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, floa
             leave = float(best[i - 1].min()) + HIDE_COST if frames[i - 1].n else math.inf
             hidden[i] = min(stay, leave) + HIDDEN_COST
             hidden_from[i] = int(np.argmin(best[i - 1])) if leave < stay else -1
-        cost = cost + look(i)
+        cost = cost + CONF_COST * (1.0 - f.conf) + unlike[first[i]:first[i + 1]]
         if must is not None:
             cost = np.where(np.arange(f.n) == must, cost, math.inf)
             hidden[i] = math.inf
@@ -259,6 +386,53 @@ def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, floa
     return out
 
 
+def _carried(frames: list[_Boxes], path: list[int], rate: float, same: list[list[int]]) -> list[int]:
+    """The path carried on into each stretch of "not seen", from both its ends, for as long as the person followed is
+    still there: walking out of the picture, or off into the room, they look less like the DJ but they are the same
+    person. The next box has to be known for them (`_same`), or be someone who wasn't there the sample before,
+    where they were heading. Anyone who was already standing there is somebody else."""
+    out = list(path)
+    n = len(path)
+    miss = max(1, round(MISS_S * rate))
+    first: dict[int, int] = {}
+    last: dict[int, int] = {}
+    for i, ids in enumerate(same):
+        for k in ids:
+            first.setdefault(k, i)
+            last[k] = i
+    for step, born in ((1, first), (-1, last)):
+        for e in range(n) if step > 0 else range(n - 1, -1, -1):
+            if path[e] < 0 or not 0 <= e + step < n or path[e + step] >= 0:
+                continue
+            at, b, speed, turn = e, path[e], 0.0, TURN  # from a standstill: a little either way
+            if 0 <= e - step < n and path[e - step] >= 0:
+                speed = float(frames[e].x[b] - frames[e - step].x[path[e - step]])
+                turn = 0.0
+            j = e + step
+            while 0 <= j < n and path[j] < 0 and abs(j - at) <= miss:
+                if out[j] >= 0:  # carried here from the other side already
+                    break
+                f, g = frames[at], frames[j]
+                me = same[at][b]
+                k = same[j].index(me) if me in same[j] else -1
+                if k < 0 and g.n:
+                    away = abs(j - at)
+                    ahead = sorted((0.5 * speed * away, 1.5 * speed * away))  # nobody in a hurry turns round at once
+                    gone = g.x - f.x[b]
+                    off = (np.maximum(np.maximum(ahead[0] - gone, gone - ahead[1]) - turn, 0.0) + np.abs(g.y - f.y[b])
+                           + 0.5 * np.abs(np.log(np.maximum(g.h, 1e-6) / max(f.h[b], 1e-6))))
+                    off = np.where([born[q] == j for q in same[j]], off, math.inf)
+                    c = int(np.argmin(off))
+                    if off[c] <= CARRY_REACH * max(float(f.h[b]), 0.25):
+                        k = c
+                if k >= 0:
+                    speed, turn = float(g.x[k] - f.x[b]) / abs(j - at), 0.0
+                    out[j] = k
+                    at, b = j, k
+                j += step
+    return out
+
+
 def _others_head(f: _Boxes, b: int) -> bool:
     """The head found in box b is someone else's: a narrower box holds it, nearer its own middle."""
     x, y = f.hx[b], f.hy[b]
@@ -268,8 +442,8 @@ def _others_head(f: _Boxes, b: int) -> bool:
 
 
 def _heads(frames: list[_Boxes], path: list[int], rate: float) -> list[Seen | None]:
-    """The DJ per sample. A head that is someone else's (`_others_head`), or found well away from where theirs has been against their box (a friend's
-    face behind the DJ's shoulder) gives way to where theirs usually is."""
+    """The DJ per sample. A head that is someone else's (`_others_head`), or found well away from where theirs has
+    been against their box (a friend's face behind the DJ's shoulder), gives way to where theirs usually is."""
     n = len(path)
     off = np.full(n, np.nan)
     for i, b in enumerate(path):
@@ -287,8 +461,12 @@ def _heads(frames: list[_Boxes], path: list[int], rate: float) -> list[Seen | No
         near = near[~np.isnan(near)]
         if near.size:
             usual = float(np.median(near))
-            if math.isnan(off[i]) or abs(off[i] - usual) > 0.3:
+            if math.isnan(off[i]) or abs(off[i] - usual) > HEAD_REACH:
                 hx = float(f.x[b] + usual * f.w[b])
+                k = i - 1 if i and path[i - 1] >= 0 else i
+                pace = float(f.x[b] - frames[k].x[path[k]])
+                if abs(pace) > HURRY and pace * (off[i] - usual) > 0:  # hurrying: the head goes ahead of the body
+                    hx += math.copysign(HEAD_REACH * float(f.w[b]), pace)
         out.append(Seen(hx, float(f.hy[b]), float(f.x[b]), float(f.y[b]), float(f.w[b]), float(f.h[b])))
     return out
 
@@ -309,23 +487,30 @@ def _bridge(seen: list[Seen | None], rate: float) -> list[Seen | None]:
     return out
 
 
-def _smooth(seen: list[Seen | None], lag: float, rate: float) -> list[Seen | None]:
+def _smooth(seen: list[Seen | None], lag: float, rate: float, held: Container[int] = ()) -> list[Seen | None]:
     """Stray samples out (a median of 3), a light 1-2-1 blur, and each sample put on its own time: sample i
-    was taken `lag` s after i / rate."""
+    was taken `lag` s after i / rate. Nothing is mixed across the start or end of the `held` samples (the person
+    clicked), where the one followed before may be somebody else, nor blurred while they cross the picture in one go."""
     def over(rows: list[Seen | None], f) -> list[Seen | None]:
         out: list[Seen | None] = []
         for i, s in enumerate(rows):
-            a = rows[i - 1] if i > 0 else None
-            b = rows[i + 1] if i + 1 < len(rows) else None
+            a = rows[i - 1] if i > 0 and (i - 1 in held) == (i in held) else None
+            b = rows[i + 1] if i + 1 < len(rows) and (i + 1 in held) == (i in held) else None
             out.append(s if s is None or a is None or b is None else Seen(*(f(p, q, r) for p, q, r in zip(a, s, b))))
         return out
 
-    rows = over(over(seen, lambda p, q, r: max(min(p, q), min(max(p, q), r))), lambda p, q, r: (p + 2 * q + r) / 4)
+    def median(p: float, q: float, r: float) -> float:
+        return max(min(p, q), min(max(p, q), r))
+
+    def blur(p: float, q: float, r: float) -> float:
+        return q if abs(r - p) > 4 * HURRY else (p + 2 * q + r) / 4
+
+    rows = over(over(seen, median), blur)
     u = lag * rate
     if u <= 0:
         return rows
-    return [s if s is None or i == 0 or rows[i - 1] is None else Seen(*(q + (p - q) * u for p, q in zip(rows[i - 1], s)))
-            for i, s in enumerate(rows)]
+    return [s if s is None or i == 0 or rows[i - 1] is None or (i - 1 in held) != (i in held)
+            else Seen(*(q + (p - q) * u for p, q in zip(rows[i - 1], s))) for i, s in enumerate(rows)]
 
 
 def dj_track(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "", pins: Sequence[Pin] = (),
@@ -338,7 +523,8 @@ def dj_track(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "", 
         if not pins or not frames:
             return [None] * len(frames)
         usual = (0.15, 0.5, 0.9, 0.6)  # nobody found at all: a person clicked still counts, where they were clicked
-    pinned = _held(frames, rate, _pinned(frames, rate, lag, pins, usual))
-    path = _path(frames, rate, role, usual, pinned)
+    same = _same(frames, rate)
+    pinned = _held(frames, rate, _pinned(frames, rate, lag, pins, usual, same))
+    path = _carried(frames, _path(frames, rate, role, usual, pinned, same), rate, same)
     return [None if s is None else Seen(*(round(v, 4) for v in s))
-            for s in _smooth(_bridge(_heads(frames, path, rate), rate), lag, rate)]
+            for s in _smooth(_bridge(_heads(frames, path, rate), rate), lag, rate, pinned)]

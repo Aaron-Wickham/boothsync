@@ -147,7 +147,7 @@ export default function DesignShowcase() {
         <div className="ds-fit" data-testid="fit-240" style={{ width: 240 }}>
           <div className="row wrap">
             <Button>Use these settings for new projects</Button>
-            <Button variant="primary">Export to Premiere</Button>
+            <Button variant="primary">Save as MP4</Button>
             <Button size="sm">Earlier bar</Button>
             <Button size="sm">Later bar</Button>
           </div>

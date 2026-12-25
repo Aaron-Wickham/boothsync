@@ -16,6 +16,8 @@ aren't seen. From t0 to t1, in steps of about STEP_S:
   still while it can be, then straight and no faster than it has to be, starting before the DJ gets
   there because the whole cut is known. The zone is the narrowest of ZONES that keeps the window under
   MAX_SPEED.
+- When the DJ leaves by the side of the picture, the window waits at that side instead of drifting over the
+  people who are left, and sets off in time to be there, at half of MAX_SPEED, when they are seen again.
 - Where it holds still for HOLD_S or more it sits centred on the DJ, not at the edge of the zone.
 - The corners are rounded over EASE_S, so it speeds up and slows down instead of jerking.
 - Last, whatever the easing did, the head stays within the middle SAFE of the window, and the window
@@ -158,14 +160,38 @@ def _plan(track: Track, rate: float, t0: float, t1: float, start_x: float,
     if max(safe_lo) <= min(safe_hi):  # one place does for the whole cut
         x = min(max((min(seen) + max(seen)) / 2, max(safe_lo)), min(safe_hi))
         return times, [x] * (n + 1)
+    waits = _waits(heads, halves, dt)
     xs: list[float] = []
     for zone in ZONES:
         lo, hi = bounds(zone)
+        for k, x in waits.items():
+            lo[k] = hi[k] = x
         xs = _centred(_taut(lo, hi), lo, hi, heads, dt)
         if _speed(xs, dt) <= MAX_SPEED:
             break
     xs = _eased(xs, max(1, math.floor(EASE_S / dt / 2 + 0.5)))
     return times, [min(max(x, safe_lo[k]), safe_hi[k]) for k, x in enumerate(xs)]
+
+
+def _waits(heads: list[float | None], halves: list[float], dt: float) -> dict[int, float]:
+    """{step: x} where the window waits at the side the DJ left the picture by (their head was nearer to it than
+    the window's middle can get), until it has to set off for where they are seen again."""
+    out: dict[int, float] = {}
+    last = -1
+    for k, h in enumerate(heads):
+        if h is None:
+            continue
+        was = heads[last] if last >= 0 else None
+        if was is not None and k - last > 1 and (was < halves[last] or was > 1.0 - halves[last]):
+            left = was < 0.5
+            there = min(max(h, halves[k]), 1.0 - halves[k])
+            for j in range(last + 1, k):
+                x = halves[j] if left else 1.0 - halves[j]
+                if (k - j) * dt < abs(there - x) / (MAX_SPEED / 2) + EASE_S:
+                    break
+                out[j] = x
+        last = k
+    return out
 
 
 def _near(track: Track, rate: float, t0: float, t1: float) -> float | None:

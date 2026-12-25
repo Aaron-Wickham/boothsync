@@ -71,7 +71,7 @@ function buildMenu(o) {
         item("Tracklist from SoundCloud…", "file.soundcloud", { enabled: project }),
         item("Re-run Music Analysis", "file.reanalyze", { enabled: project }),
         { type: "separator" },
-        item("Export to Premiere…", "file.export", { accelerator: "CmdOrCtrl+E", enabled: project }),
+        item("Export…", "file.export", { accelerator: "CmdOrCtrl+E", enabled: project }),
         item("Copy YouTube Chapters", "file.chapters", { accelerator: "CmdOrCtrl+Shift+C", enabled: project }),
         { label: "Show Project in Finder", enabled: project, click: () => o.reveal("project") },
         { label: "Show Exports in Finder", enabled: project, click: () => o.reveal("exports") },

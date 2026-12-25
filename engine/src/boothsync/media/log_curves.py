@@ -11,8 +11,11 @@ Where each comes from:
 - GP-Log2 (GoPro Labs): the published curve, base 600, with GoPro's own +1.8 stops.
 - GP-Log (HERO12 / HERO13): GoPro publishes a LUT, not a formula. Base 400 with the same +1.8 stops looks
   right on real HERO13 footage: approximate.
-- D-Log M, and any log curve without a formula here: a gentle generic curve: approximate. The maker's own
-  colour file (media/color.py) is better.
+- D-Log M (DJI's small cameras): DJI publishes a LUT, not a formula. `_dlog_m` is a small model of our own,
+  fitted to how another editor's D-Log M conversion behaves (about 1 delta E away on club colours, 2026-12);
+  not yet seen on a real D-Log M recording: approximate.
+- Any log curve without a formula here: a gentle generic curve: approximate. The maker's own colour file
+  (media/color.py) is better.
 
 A file value `v` is what ffmpeg hands over: 0 to 1 over the file's own range. The makers who give code
 values (Sony, Panasonic, Canon, DJI) count them over the whole 0 to 1023, so a video-range file is put back
@@ -24,8 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-
-VERSION = 1  # raised when the maths changes: made files carry it in their names
+from scipy.interpolate import PchipInterpolator
 
 D65 = (0.3127, 0.3290)
 REC709 = ((0.640, 0.330), (0.300, 0.600), (0.150, 0.060))
@@ -120,6 +122,9 @@ class LogProfile:
     # how much of the way from the wide colours to Rec.709 (a curve without a formula: only part, so
     # colours that were milder than guessed don't come out loud)
     gamut: float = 1.0
+    # raised when this profile's maths changes: made files carry it in their names, so previews made with
+    # the old maths are told apart (and the other cameras' previews stay good)
+    version: int = 1
 
 
 LOG_PROFILES: dict[str, LogProfile] = {p.id: p for p in (
@@ -132,7 +137,7 @@ LOG_PROFILES: dict[str, LogProfile] = {p.id: p for p in (
     LogProfile("clog3", "C-Log3", _clog3, CINEMA_GAMUT, True),
     LogProfile("clog2", "C-Log2", _clog2, CINEMA_GAMUT, True),
     LogProfile("dlog", "D-Log", _dlog, D_GAMUT, True),
-    LogProfile("dlog_m", "D-Log M", _generic, REC2020, False, approximate=True, gamut=0.6),
+    LogProfile("dlog_m", "D-Log M", _generic, REC2020, False, approximate=True, gamut=0.6, version=2),
     LogProfile("log", "Another log", _generic, REC2020, False, approximate=True, gamut=0.6),
 )}
 
@@ -172,8 +177,29 @@ def to_linear_light(profile: str, v: np.ndarray, full_range: bool = False) -> np
     return p.curve(v * 876 / 1023 + 64 / 1023 if p.codes and not full_range else v)
 
 
+# D-Log M: how its greys look in normal colour (file value * 32 -> picture value), and how its colours open up
+_DLOGM_GREYS = PchipInterpolator(
+    np.array([0, 1, 2, 3, 4, 6, 8, 12, 13, 16, 20, 24, 28, 31, 32]) / 32,
+    [0.0, 0.003, 0.011, 0.028, 0.053, 0.119, 0.193, 0.349, 0.388, 0.487, 0.630, 0.774, 0.904, 0.983, 1.0])
+_DLOGM_BASE = 5.25
+_DLOGM_MIX = np.array([[0.43, -0.41, -0.02], [-0.10, 0.22, -0.12], [-0.11, -0.33, 0.44]])  # each row adds to 0
+
+
+def _dlog_m(v: np.ndarray) -> np.ndarray:
+    """D-Log M file values as a normal picture: greys through their curve, colours made fuller the brighter
+    they are."""
+    v = np.clip(v, 0.0, 1.0)
+    lin = (_DLOGM_BASE ** v - 1) / (_DLOGM_BASE - 1)
+    more = 1 + 1.62 * (v.mean(axis=-1, keepdims=True) - 0.5)
+    lin = compress_gamut(lin + more * (lin @ _DLOGM_MIX.T))
+    grey = np.log(lin * (_DLOGM_BASE - 1) + 1) / np.log(_DLOGM_BASE)  # the grey as bright as each channel
+    return np.clip(_DLOGM_GREYS(np.clip(grey, 0.0, 1.0)), 0.0, 1.0)
+
+
 def to_normal(profile: str, v: np.ndarray, full_range: bool = False) -> np.ndarray:
     """(…, 3) file values (0-1) of a log camera as normal Rec.709 picture values (0-1)."""
+    if profile == "dlog_m":
+        return _dlog_m(np.asarray(v, dtype=np.float64))
     p = LOG_PROFILES[profile]
     m = np.eye(3) + p.gamut * (to_709(p.primaries) - np.eye(3))
     lin = compress_gamut(to_linear_light(profile, v, full_range) @ m.T)

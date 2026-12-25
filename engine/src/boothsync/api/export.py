@@ -57,7 +57,7 @@ from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
 from boothsync.export.render import project_looks, video_mbps
 from boothsync.export.text_outputs import text_outputs
-from boothsync.room import find_room, sound_rows, sound_view, with_room_audio
+from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
 from boothsync.looks import is_plain
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, soft_limit, to_wav
 from boothsync.media.ffmpeg import FFmpegError
@@ -73,7 +73,7 @@ router = APIRouter(prefix="/api/projects/{project_id}/export")
 
 WINDOW_S = 5.0  # the stretch of intro / outro the room sound is matched over
 CEILING_DB = -1.0  # master plus crowd should peak no higher (true peak): room for the encode after Premiere
-SETTINGS_KEYS = [k for k in ExportSettings.model_fields if k != "last_export"]
+SETTINGS_KEYS = [k for k in ExportSettings.model_fields if k not in ("last_export", "last_video")]
 
 
 def get_edit_service(request: Request) -> EditService:
@@ -162,15 +162,40 @@ def _measured_gain(project: Project, master: Path, cam_id: str | None, t0: float
     return _GAINS[key]
 
 
+def _headroom_of(project: Project, cam_id: str, t0: float, t1: float) -> float:
+    """The most (dB) a room sound can be turned up over master [t0, t1] with its peaks at CEILING_DB."""
+    rec = _room_recording(sound_view(project), cam_id, t0, t1)
+    if rec is None or not rec.proxy_path:
+        return MAX_DB
+    sync = project.sync[rec.id]
+    try:
+        key = repr(("peak", rec.proxy_path, Path(rec.proxy_path).stat().st_mtime_ns, sync.offset_s, sync.nudge_s, sync.drift_ppm, t0, t1))
+        if key not in _GAINS:
+            x = clip_samples(Path(rec.proxy_path), to_recording(sync, t0), to_recording(sync, t1), 48000, channels=2)
+            _GAINS[key] = float(np.abs(x).max(initial=0.0))
+    except (OSError, FFmpegError, ValueError):
+        return MAX_DB
+    peak = _GAINS[key]
+    return MAX_DB if not peak else CEILING_DB - 20 * math.log10(peak)
+
+
 def _gains(project: Project, settings: ExportSettings, master: Path, span: tuple[float, float],
            unread: list[str], capped: list[str]) -> tuple[float, float]:
     """The intro and outro room gains (dB); the camera's label goes in `capped` when either hit
-    Premiere's Level ceiling (the room then stays quieter than the master there)."""
+    Premiere's Level ceiling, or a room sound's own peaks (the room then stays quieter than the master there)."""
     cam = room_camera_for(project, settings, span)
     m0, m1 = span
     gains = (_matched_gain(project, master, cam, m0, m0 + WINDOW_S, unread),
              _matched_gain(project, master, cam, m1 - WINDOW_S, m1, unread))
-    if max(gains) >= MAX_DB - 1e-9:
+    room = find_room(project, cam)
+    if room is not None:  # a recorder's quiet file is turned up a lot: a clap before the music must not clip
+        before, after = (m0 - settings.lead_s, m0 + settings.crossfade_s), (m1 - settings.crossfade_s, m1 + settings.tail_s)
+        free = tuple(min(g, _headroom_of(project, cam, *w)) for g, w in zip(gains, (before, after)))
+    else:
+        free = gains
+    held = free != gains
+    gains = free
+    if held or max(gains) >= MAX_DB - 1e-9:
         label = next((c.label for c in sound_rows(project) if c.id == cam), None)
         if label is not None:
             capped.append(label)
@@ -429,26 +454,45 @@ def _sequence(es: EditService, pid: str, render: bool = False,
     clean = pa_clean(settings.crowd_remove_pa, settings.crowd_pa_method) if cdb is not None else None
     # a room sound's file is on an XML's timeline itself, and only the MP4 needs its bed with the crowd off
     bed = (clean is not None if to_file else True) if room is not None else cdb is not None
+
+    def room_bed() -> Stem | None:
+        step("Crowd sound", 0.0)
+        return ensure_stem(project, cam, start, seconds, _crowd_folder(c.project_dir),
+                           f"{_fit(_safe_name(c.project.name))} full set", clean=clean, master=master,
+                           progress=lambda f: step("Crowd sound", f))
+
+    start, seconds = sequence_window(project, settings, span)
+    reached = any(st.b > start and st.a < start + seconds for st in bed_stretches(project, cam))
     if render and bed:
-        start, seconds = sequence_window(project, settings, span)
-        if any(st.b > start and st.a < start + seconds for st in bed_stretches(project, cam)):
-            step("Crowd sound", 0.0)
-            stem = ensure_stem(project, cam, start, seconds, _crowd_folder(c.project_dir),
-                               f"{_fit(_safe_name(c.project.name))} full set", clean=clean, master=master,
-                               progress=lambda f: step("Crowd sound", f))
+        if reached:
+            stem = room_bed()
             if stem is None:  # nothing to point the XML at: the room sound as without the crowd
                 cdb = None
                 notes.append(f"{_label(c.project, cam)}'s sound could not be read, so the crowd was left out.")
             elif settings.loudness == "off" and cdb is not None:  # with a target, the trim keeps it under the ceiling instead
                 notes += _headroom(master, cdb, stem)
-    seq = full_set_sequence(project, edit.shots, c.a, settings,
-                            _gains(project, settings, master, span, unread, capped),
-                            channels=audio_channels, crowd_db=cdb,
-                            colour=colour_lumetri(c.project, edit.shots, span),
-                            stills=c.project_dir / "exports" / "stills" if render else None,
-                            crowd_stem=stem, problems=notes,
-                            ride=ride_for(c.a, settings.crowd_ride) if cdb is not None else None, room_file=to_file)
-    if to_file and room is not None and _at_most(seq.audio[1:]):
+
+    gains = _gains(project, settings, master, span, unread, capped)
+
+    def sequence(bed: Stem | None, problems: list[str]) -> ExportSequence:
+        return full_set_sequence(project, edit.shots, c.a, settings, gains,
+                                 channels=audio_channels, crowd_db=cdb,
+                                 colour=colour_lumetri(c.project, edit.shots, span),
+                                 stills=c.project_dir / "exports" / "stills" if render else None,
+                                 crowd_stem=bed, problems=problems,
+                                 ride=ride_for(c.a, settings.crowd_ride) if cdb is not None else None, room_file=to_file)
+
+    said_before = len(notes)
+    seq = sequence(stem, notes)
+    if render and to_file and room is not None and stem is None and reached and _at_most(seq.audio[1:]):
+        # a 32-bit float recorder's file can sit 20 dB lower than an editor's Level reaches: its sound at the right
+        # level is a file of its own, and the recorder's waits under it, switched off
+        if (stem := room_bed()) is not None:
+            del notes[said_before:]  # said again as it is built again
+            if settings.loudness == "off" and cdb is not None:
+                notes += _headroom(master, cdb, stem)
+            seq = sequence(stem, notes)
+    if to_file and room is not None and stem is None and _at_most(seq.audio[1:]):  # its rendered sound is as loud as the video's
         notes.append(f"{_label(c.project, cam)} was recorded very quietly, and an editor turns a sound up by 12 dB at most. "
                      "Turn it up more in your editor, or use the saved video.")
     loud = None
@@ -481,7 +525,7 @@ def export_fingerprint(project: Project, shots, a) -> str:
         cams.append([cam.id, cam.label, recs] + ([cam.mic_distance_m] if cam.mic_distance_m else []))
     rooms = []
     for room in project.room_sounds:
-        recs = [[r.id, r.files, r.audio_pair, [repr(to_master(project.sync[r.id], t)) for t in (0.0, 1.0)]
+        recs = [[r.id, r.files if len(heard_tracks(r)) == 1 else [h.files for h in heard_tracks(r)], r.audio_pair, [repr(to_master(project.sync[r.id], t)) for t in (0.0, 1.0)]
                  if r.id in project.sync else None] for r in room.recordings]
         rooms.append([room.id, recs, room.mic_distance_m])
     master = project.master_audio
@@ -496,6 +540,12 @@ def export_fingerprint(project: Project, shots, a) -> str:
     if not is_plain(project.colour_look):
         what["look"] = project.colour_look.model_dump(mode="json")
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def video_fingerprint(project: Project, fingerprint: str) -> str:
+    """What `last_video.fingerprint` holds: the full set's export fingerprint and what only the MP4 follows."""
+    s = project.export_settings
+    return f"{fingerprint}:{s.render_size}:{s.render_quality}:{s.render_codec}"
 
 
 def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
@@ -568,7 +618,7 @@ def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], cap
 
 
 def _settings_json(s: ExportSettings) -> dict:
-    return s.model_dump(mode="json", exclude={"last_export"})
+    return s.model_dump(mode="json", exclude={"last_export", "last_video"})
 
 
 # settings added after exports were first fingerprinted: in the fingerprint only when not at their default,
@@ -655,7 +705,8 @@ def _view(es: EditService, pid: str) -> dict:
         "colour": {"on": project.colour_match.on, "reference_id": None, "cameras": [], "strength": project.colour_match.strength},
         "last_export": settings.last_export.model_dump(mode="json") if settings.last_export else None,
         "mp4": None, "saves": saving.saves_view(project, c.project_dir), "rate": rate_view(project), "description": None,
-        "artist": artist_of(project), "done": False, "not_carried": not_carried(edit.shots) if reason is None else [],
+        "last_video": settings.last_video.model_dump(mode="json") if settings.last_video else None,
+        "artist": artist_of(project), "done": False, "video_done": False, "not_carried": not_carried(edit.shots) if reason is None else [],
     }
     if c.a is None:
         return view
@@ -692,6 +743,8 @@ def _view(es: EditService, pid: str) -> dict:
             pass
         if settings.last_export is not None:
             view["done"] = settings.last_export.fingerprint == export_fingerprint(project, edit.shots, c.a)
+        if settings.last_video is not None:
+            view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(project, edit.shots, c.a))
     return view
 
 
@@ -738,6 +791,7 @@ def _colour_view(project: Project, shots, span: tuple[float, float]) -> dict:
     it is off and the cameras clearly differ."""
     ref = colour_reference(project, shots)
     out: dict[str, Any] = {"on": project.colour_match.on, "reference_id": ref, "cameras": [],
+                           "reference_auto": project.colour_match.reference_id is None or project.colour_match.reference_id != ref,
                            "strength": project.colour_match.strength,
                            "suggest": colour_suggest(project, shots, span)}
     if project.colour_match.on:
@@ -1156,7 +1210,10 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
         project = with_room_audio(cc.project, c.project_dir, extras.crowd_camera_id)
         clip = next(x for x in project.clips if x.id == cid)
         mine = extras
-        if extras.crowd_db is not None and extras.crowd_camera_id and not as_recorded:
+        # as the recorder has it, unless an editor's Level doesn't reach what it needs (a 32-bit float file)
+        whole = as_recorded and not _at_most(clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels,
+                                                           extras=extras).audio[1:])
+        if extras.crowd_db is not None and extras.crowd_camera_id and not whole:
             # the clip's own bed, on the master's clock from the clip's first frame
             start, seconds = clip_window(project, clip)
             if any(st.b > start and st.a < start + seconds for st in bed_stretches(project, extras.crowd_camera_id)):

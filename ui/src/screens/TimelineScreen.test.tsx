@@ -1315,29 +1315,38 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   const next = () => screen.getByRole("button", { name: /^Next: / });
   const primaries = () => document.querySelectorAll(".btn.primary");
 
-  it("Export: the panel beside the video with Export to Premiere as the one accent; the strip says what to do", async () => {
+  it("Export: the panel beside the video with Save as MP4 as the one accent; the strip says what to do", async () => {
     withEdit();
     renderScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
-    const go = await within(panel).findByRole("button", { name: "Export to Premiere" });
+    const go = await within(panel).findByRole("button", { name: "Save as MP4" });
     expect(go).toHaveClass("primary");
-    expect(strip()).toHaveTextContent("Set the start, end and room sound, then export");
+    expect(strip()).toHaveTextContent("Set the start, end and room sound, then save");
     expect(strip()).toHaveTextContent("The picture fades up from black and the room sound rises, then hands over to your music.");
-    // the next step, plain (audit U20): the panel's Export to Premiere stays the one accent
+    // the next step, plain (audit U20): the panel's Save as MP4 stays the one accent
     expect(next()).toHaveTextContent("Next: Clips");
     expect(next()).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
   });
 
-  it("Export: with the song map out of date beside it, Export to Premiere stays the one accent; Re-run analysis is plain", async () => {
+  it("Export: with the song map out of date beside it, Save as MP4 stays the one accent; Re-run analysis is plain", async () => {
     withEdit();
     a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale" });
     renderScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
-    expect(await within(panel).findByRole("button", { name: "Export to Premiere" })).toHaveClass("primary");
+    expect(await within(panel).findByRole("button", { name: "Save as MP4" })).toHaveClass("primary");
     const reruns = await screen.findAllByRole("button", { name: "Re-run analysis" });
     for (const b of reruns) expect(b).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
+  });
+
+  it("Export after saving the video: the strip says so, and the step is done", async () => {
+    getExport.mockResolvedValue(exportView({ last_video: { path: "/e/SET 012.mp4", at: "x", fingerprint: "f" }, video_done: true }));
+    withEdit();
+    renderScreen("/p/p1/export");
+    await waitFor(() => expect(strip()).toHaveTextContent("Saved as MP4"));
+    await waitFor(() => expect(primaries()).toHaveLength(1));
+    expect(primaries()[0]).toHaveTextContent("Show in Finder");
   });
 
   it("Export after exporting: the strip only says it's done; the panel's hand-off holds the actions", async () => {
@@ -1775,7 +1784,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   for (const [id, path, name, first, rest] of [
     ["cuts", "cuts", "Cuts", "The Cuts row", ["Looks", "A cut"]],
     ["motion", "motion", "Motion", "The Motion row", ["Off / Low / Medium / High"]],
-    ["export", "export", "Export", "Start and end", ["Room sound", "Export to Premiere"]],
+    ["export", "export", "Export", "Start and end", ["Room sound", "Save as MP4"]],
   ] as const) {
     it(`the ${name} tour opens once on a first visit and is in Help as Show the ${name} tour`, async () => {
       localStorage.removeItem(`boothsync:tour:${id}`);

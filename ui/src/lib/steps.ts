@@ -30,7 +30,7 @@ function currentStep(projectId: string, pathname: string): string | null {
  * The seven-step bar. Import is done when Continue would be enabled, Sync when every usable (online,
  * not failed) recording is synced and nothing needs the user. The engine says the rest (`useEngineSteps`) until the Timeline,
  * once loaded, reports it live (`status`): Drops is done when nothing needs a check and carries the to-check count, Cuts and Motion once an edit exists, Export once the
- * Premiere project is written and still matches the edit, Clips once every clip is exported since it last changed. The step you are on is current and keeps its check when it is done.
+ * video is saved (or a Premiere project written) and still matches the edit, Clips once every clip is exported since it last changed. The step you are on is current and keeps its check when it is done.
  */
 export function projectSteps(projectId: string, project: Project, jobs: Job[], pathname: string, status: TimelineStatus = {}): TrailStep[] {
   const current = currentStep(projectId, pathname);

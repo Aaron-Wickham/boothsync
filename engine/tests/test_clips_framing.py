@@ -111,6 +111,17 @@ def test_a_dj_out_of_sight_is_glided_to_where_they_come_back():
     assert max(speeds(path)) < 0.2 and min(speeds(path)) >= -1e-6
 
 
+def test_a_dj_who_left_by_the_side_is_waited_for_there():
+    # out to the right, away 10 s, back on the left: the window stays at that side, then goes to be there in time
+    seen = track([0.5] * 8 + [0.65, 0.8, 0.93] + [None] * 40 + [0.3] * 12)
+    path = follow_path(seen, RATE, 0.0, 15.5, 0.5, W, H, zoom1)
+    side = 1.0 - HALF
+    assert all(x_at(path, t / 2) == pytest.approx(side, abs=0.01) for t in range(7, 18))
+    assert keeps_the_head(path, seen, slack=0.03)
+    back = [(a, b) for a, b in zip(path, path[1:]) if a[0] >= 5.0]
+    assert max(abs(b[1] - a[1]) / (b[0] - a[0]) for a, b in back) < 0.4  # going back, no hurry
+
+
 def test_nobody_in_the_cut_holds_where_they_were_just_before_or_at_the_slider():
     assert {x for _, x in follow_path(track([0.6] * 8 + [None] * 40), RATE, 3.0, 9.0, 0.3, W, H, zoom1)} == {0.6}
     assert {x for _, x in follow_path(track([0.6] * 8 + [None] * 40), RATE, 6.0, 9.0, 0.3, W, H, zoom1)} == {0.3}

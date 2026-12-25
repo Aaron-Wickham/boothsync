@@ -6,7 +6,7 @@ import pytest
 import soundfile as sf
 
 from boothsync.export.lufs import Loudness, measure, plan_trim, target_lufs
-from boothsync.export.mixdown import apply_trim, level_at, measure_sequence, mix_blocks, write_mix
+from boothsync.export.mixdown import apply_trim, level_at, limited, measure_sequence, mix_blocks, write_mix
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Media, Param, Rate
 
 SR = 48000
@@ -94,3 +94,20 @@ def test_the_trim_never_takes_a_level_over_premieres_ceiling(tmp_path):
     assert apply_trim(seq, 6.0, LEVEL_MAX)
     p = seq.audio[0][0].params[0]
     assert p.value == LEVEL_MAX and p.keys[0].value == LEVEL_MAX
+
+
+def test_a_mix_over_full_scale_is_eased_down_not_clipped_and_nothing_else_is_touched():
+    rng = np.random.default_rng(2)
+    x = (rng.standard_normal((100_000, 2)) * 0.1).astype(np.float32)
+    x[0] = 1.5
+    x[29_999] = -1.8  # beside a block's edge
+    x[70_000:70_050, 0] = 1.2
+    x[99_999] = 1.4
+    whole = np.concatenate(list(limited([x])))
+    cut = np.concatenate(list(limited([x[:30_000], x[30_000:30_100], x[30_100:]])))
+    assert whole.shape == x.shape and np.allclose(whole, cut, atol=1e-6)  # the blocks make no difference
+    assert np.abs(whole).max() <= 0.981
+    far = np.r_[1000:29_000, 31_000:69_000, 71_000:99_000]
+    assert np.array_equal(whole[far], x[far])
+    hot = np.clip(x, -1, 1)  # a master that reaches full scale on its own
+    assert np.array_equal(np.concatenate(list(limited([hot[:50_000], hot[50_000:]]))), hot)

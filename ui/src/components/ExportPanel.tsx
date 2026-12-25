@@ -1,7 +1,7 @@
 /**
  * The Export step's panel (spec §5): Start and end, Room sound (with Hear it), Check the fades (Play the intro /
- * outro and the Fade lengths fold), then the one accent Export to Premiere button and what it saved. It sits beside
- * the video like the Cuts and Motion panels. Once a file is written its foot is the hand-off to Premiere (ExportHandoff). Every change goes through `useExport`, which waits for the engine's
+ * outro and the Fade lengths fold), then Save as MP4, the one white button, with the editors' files plain under it. It sits beside
+ * the video like the Cuts and Motion panels. What was saved stands over them (RenderStatus, ExportHandoff). Every change goes through `useExport`, which waits for the engine's
  * answer (it clamps the numbers) and records the undo step.
  */
 import { IssueList } from "./IssueList";
@@ -18,7 +18,7 @@ import { FULL_SET, SOUND, useRenders } from "../lib/useRenders";
 import { ChannelPick } from "./RoomCard";
 import { findRoom } from "../lib/roomSound";
 import { CrowdShaping, LoudnessControl, MicDistance, RoomMicTiles } from "./ExportPanelSound";
-import { ExportExtras, ExportWarnings, RenderStatus, SavedFiles } from "./ExportPanelOut";
+import { ExportExtras, ExportWarnings, RenderDone, RenderStatus, SavedFiles } from "./ExportPanelOut";
 import { createAuditionPlayer, type AuditionPlayer } from "../lib/audition";
 import {
   blockedText,
@@ -36,6 +36,7 @@ import {
 } from "../lib/exportPanel";
 import type { ExportHook } from "../lib/useExport";
 import { useColour } from "../lib/colour";
+import { useExportSteps } from "../lib/exportSteps";
 import { CameraColourSetting } from "./CameraColour";
 import { ColourLooks } from "./ColourLooks";
 import { ExportVideoFile } from "./ExportVideoFile";
@@ -287,9 +288,10 @@ interface RoomSoundProps {
   onHear: () => void;
   /** a mic distance was saved: read the view again (the export is now out of date) */
   onMicSaved: () => void;
+  onChannels: (room: NonNullable<Project["room_sounds"]>[number]) => Promise<void>;
 }
 
-function RoomSound({ project, view, patch, player, previewing, onHear, onMicSaved }: RoomSoundProps) {
+function RoomSound({ project, view, patch, player, previewing, onHear, onMicSaved, onChannels }: RoomSoundProps) {
   const why = useId();
   const room = roomCamera(view);
   // what Hear it is playing: the room camera before the music, or the crowd under it
@@ -370,7 +372,10 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
           disabled={noSound}
           describedBy={noSound ? why : undefined}
         />
-        {recorder && recorder.channels.length > 0 && <ChannelPick projectId={project.id} room={recorder} onChanged={onMicSaved} />}
+        {recorder && recorder.channels.length > 0 && <ChannelPick projectId={project.id} room={recorder} onChanged={() => {
+          onMicSaved();
+          return onChannels(recorder);
+        }} />}
         {roomCam && !noSound && <MicDistance projectId={project.id} camera={roomCam} room={!!recorder} onSaved={onMicSaved} />}
         {noListen && (
           <p id={why} className="t-caption disabled-reason">
@@ -493,6 +498,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const [measure, setMeasure] = useState<{ info: LoudnessInfo | null; busy: boolean; failed: boolean; key: string }>({ info: null, busy: false, failed: false, key: "" });
   const { view, status, patch } = exp;
   const colour = useColour(project.id, view);
+  const { matchColour, saveColour, channelsPicked } = useExportSteps(project, exp, colour);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
   const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
   const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look]) : "";
@@ -633,6 +639,10 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     );
   } else {
     const last = view.done ? view.last_export : null;
+    // the saved MP4 while nothing in it changed since
+    const video = view.video_done ? (view.last_video ?? null) : null;
+    // its line is on show (not a bar, not what went wrong): that line has the white button then
+    const videoShown = !!video && (render.job ? render.job.status === "done" : !render.error);
     const mine = last && result?.path === last.path ? result : null;
     const warnings = mine ? mine.warnings : [];
     const sound = soundSettings(view.settings);
@@ -642,8 +652,8 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       <>
         {view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
         <Ends view={view} patch={patch} music={music} />
-        <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null} onHear={onHear} onMicSaved={() => void exp.refetch()} />
-        <Section title="Fades" className="export-check" tip="Check the fades: play the start and the end as Premiere will.">
+        <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null} onHear={onHear} onMicSaved={() => void exp.refetch()} onChannels={channelsPicked} />
+        <Section title="Fades" className="export-check" tip="Check the fades: play the start and the end as the video will.">
           <div className="btn-row">
             <Button aria-label={playing === "intro" ? "Stop" : "Play the intro"} onClick={() => onPlay("intro")}>
               <Icon name={playing === "intro" ? "stop" : "play"} />
@@ -665,13 +675,13 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           measuring={measure.busy}
           measureFailed={measure.failed && measure.key === mixKey}
         />
-        <ColourMatchSection project={project} view={view} onChange={exp.patchColour} />
-        <ColourLooks projectId={project.id} colour={colour} />
+        <ColourMatchSection project={project} view={view} onChange={matchColour} />
+        <ColourLooks projectId={project.id} colour={saveColour} />
         {colour.view && colour.view.cameras.length > 0 && (
           <Section title="How it was filmed" tip="Flat (log) footage gets its normal colour back in the app, the MP4 and the clips. Your editor gets it as colour files beside the export." collapsible defaultOpen={false} hold={colour.view.cameras.some((c) => c.found || c.stale)}>
             {colour.view.cameras.map((c) => {
               const cam = project.cameras.find((x) => x.id === c.camera_id);
-              return cam?.recordings.length ? <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={colour} recIds={cam.recordings.map((r) => r.id)} /> : null;
+              return cam?.recordings.length ? <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={saveColour} recIds={cam.recordings.map((r) => r.id)} /> : null;
             })}
           </Section>
         )}
@@ -726,7 +736,13 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {fcp.result && <SavedLine name={fileName(fcp.result.path)} onReveal={() => reveal(fcp.result!.path)} />}
           {fcp.result && <ExportWarnings warnings={fcp.result.warnings.filter((w) => !warnings.includes(w))} />}
           {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
-          <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} />
+          <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} primary={videoShown} />
+          {/* saved before the app was last opened: its job is gone, the file isn't */}
+          {videoShown && !render.job && (
+            <div className="render-status group" role="group" aria-label="MP4">
+              <RenderDone projectId={project.id} path={video!.path} primary onReveal={reveal} />
+            </div>
+          )}
           {sideDone?.path && <SavedLine name={fileName(sideDone.path)} onReveal={() => reveal(sideDone.path!)} />}
           {sideDone?.failed && <ErrorLine className="notice error" words={sideDone.failed} />}
           {exporting && progress && <Progress label="Export" value={progress.progress} />}
@@ -737,30 +753,32 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           </p>
         )}
         {taken && !lost && <NameTaken taken={taken} onDone={() => setTaken(null)} />}
-        {/* after an export the hand-off has the accent button: Export again goes plain until something changes */}
+        {/* the finished video first: white until it is saved, then its Show in Finder is, until something changes */}
         <Button
-          variant={last ? "secondary" : "primary"}
+          className="export-go"
+          variant={videoShown ? "secondary" : "primary"}
           size="lg"
-          busy={exporting}
-          busyLabel={progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…"}
-          disabled={exp.saving || lost}
-          aria-describedby={lost ? lostId : undefined}
-          onClick={() => void run()}
-        >
-          {view.last_export ? "Export again" : "Export to Premiere"}
-        </Button>
-        <Button busy={fcp.busy} busyLabel="Exporting…" disabled={exp.saving || exporting || lost} aria-describedby={lost ? lostId : undefined} title="A file for DaVinci Resolve or Final Cut Pro, beside the Premiere files" onClick={() => void writeFcp()}>
-          Resolve / Final Cut
-        </Button>
-        <Button
           busy={render.starting || renders.active(FULL_SET)}
           busyLabel="Saving…"
           disabled={exp.saving || lost}
           aria-describedby={lost ? lostId : undefined}
-          title={"The whole set as one video, from your original files"}
+          title="The whole set as one finished video, from your original files"
           onClick={() => void startRender(FULL_SET)}
         >
-          Save as MP4
+          {video ? "Save MP4 again" : "Save as MP4"}
+        </Button>
+        <Button
+          busy={exporting}
+          busyLabel={progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…"}
+          disabled={exp.saving || lost}
+          aria-describedby={lost ? lostId : undefined}
+          title="For an editor: every cut stays changeable in Premiere"
+          onClick={() => void run()}
+        >
+          Export to Premiere
+        </Button>
+        <Button busy={fcp.busy} busyLabel="Exporting…" disabled={exp.saving || exporting || lost} aria-describedby={lost ? lostId : undefined} title="For an editor: a file for DaVinci Resolve or Final Cut Pro" onClick={() => void writeFcp()}>
+          Resolve / Final Cut
         </Button>
       </>
     );

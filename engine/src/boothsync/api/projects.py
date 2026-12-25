@@ -369,7 +369,8 @@ def sort_set_folder(project_id: str, body: FolderBody, svc: Services = Depends(g
 
 @router.patch("/{project_id}/cameras/{cam_id}")
 def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services = Depends(get_services)) -> Camera:
-    changes = body.model_dump(exclude_none=True)
+    # null is an answer only for the Motion pair (back to the mount's own: an undo of the first pick)
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in ("zoom", "motion_pct")}
 
     def patch(p: Project) -> Camera:
         cam = find_camera(p, cam_id)

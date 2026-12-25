@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from boothsync import paths
+from boothsync import aside, paths
 from boothsync.analysis import models
 from boothsync.api import analysis, clip_edit as clip_edit_api, clips as clips_api, defaults as defaults_api, edit, export as export_api, framing as framing_api, jobs as jobs_api, media, projects, soundcloud_api, sync, system, ws
 from boothsync.api import music_features, rooms
@@ -137,6 +137,7 @@ def create_app(
         yield
         app.state.services.learner.stop()
         jobs.shutdown()
+        aside.stop()
 
     app = FastAPI(title="BoothSync engine", lifespan=lifespan)
     # Innermost: exports under way count as active work (GET /api/jobs) and are followed by pruning

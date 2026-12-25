@@ -69,6 +69,18 @@ class MediaInfo(BaseModel):
     audio_float: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
+class RoomTrack(BaseModel):
+    """One of the files a recorder wrote at the same time (its own mics, its inputs, its mix): room sound only."""
+
+    name: str  # what the recorder calls it in the file's name: "Mic", "Tr1_2"; "" when it doesn't say
+    label: str  # "Room mics", "Inputs 1\u20132", "Recorder's mix"
+    files: list[str]
+    media: list[MediaInfo]
+    on: bool = False  # heard: the tracks that are on are added together
+    music: bool = Field(default=False, exclude_if=lambda v: not v)  # it is the music itself (the mixer plugged in, or a mix with it)
+    silent: bool = Field(default=False, exclude_if=lambda v: not v)  # nothing was plugged in
+
+
 class Recording(BaseModel):
     id: str
     files: list[str]
@@ -82,6 +94,10 @@ class Recording(BaseModel):
     # brings its loudest moment to just under full scale (a 32-bit float file can be far quieter, or over).
     audio_pair: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
     audio_gain_db: float = Field(default=0.0, exclude_if=lambda v: v == 0.0)
+    # Room sound only: the take's files side by side, one clock (boothsync.room). `files` and `media` are the first
+    # one that is on. `tracks_set`: the user chose which are on; until then BoothSync does.
+    tracks: list[RoomTrack] = Field(default_factory=list, exclude_if=lambda v: not v)
+    tracks_set: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
 PRESET_ROLES = ("wide", "decks", "dj_face", "crowd", "booth", "behind_dj", "other")
@@ -625,6 +641,8 @@ class ExportSettings(BaseModel):
     room_fade_s: float = 1.0
     crossfade_s: float = 2.0
     last_export: LastExport | None = None
+    # the full set's last saved MP4
+    last_video: LastExport | None = Field(default=None, exclude_if=lambda v: v is None)
     # the crowd bed with the PA taken out (the master subtracted, else a high-pass); used when the crowd is on
     crowd_remove_pa: bool = True
     crowd_pa_method: Literal["subtract", "high_pass"] = "subtract"

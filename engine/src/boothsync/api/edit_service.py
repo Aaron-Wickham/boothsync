@@ -5,6 +5,7 @@ Every route answers with the same view (`EditService.view`).
 """
 from __future__ import annotations
 
+import gc
 import secrets
 import threading
 from collections.abc import Callable, Sequence
@@ -48,6 +49,7 @@ REROLL_TRIES = 8  # seeds a range re-cut goes through until the range comes out 
 _parsed: dict[tuple[str, str], tuple[tuple, Any]] = {}
 _anchor_of: dict[str, tuple[Any, tuple[float, float] | None]] = {}  # recording id -> (its people check, where the DJ stands)
 _parsed_guard = threading.Lock()
+_reading: dict[tuple[str, str], threading.Lock] = {}  # held while a file is being parsed
 
 
 def _stamp(path: Path, proxy: Path) -> tuple | None:
@@ -67,11 +69,21 @@ def _cached(kind: str, path: Path, proxy: Path, load):
     key = (kind, str(path))
     with _parsed_guard:
         hit = _parsed.get(key)
+        reading = _reading.setdefault(key, threading.Lock())
     if hit is not None and hit[0] == stamp:
         return hit[1]
-    value = load()
-    with _parsed_guard:
-        _parsed[key] = (stamp, value)
+    with reading:  # asked for from several places at once (a project opening): read once, the others wait for it
+        with _parsed_guard:
+            hit = _parsed.get(key)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        value = load()
+        with _parsed_guard:
+            _parsed[key] = (stamp, value)
+        # A people check is a hundred thousand small objects that stay for good: left to Python's garbage
+        # collector, it walks them all every few answers and an undo now and then takes twice as long.
+        # Set aside from it here (they are still freed when a newer check replaces them).
+        gc.freeze()
     return value
 
 

@@ -40,6 +40,7 @@ import ClipHandles from "../components/clips/ClipHandles";
 import { useClipStep } from "../lib/useClipStep";
 import { LookPreview } from "../components/cuts/LookPreview";
 import { useFraming } from "../lib/useFraming";
+import { SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
 import { FramingSection } from "../components/clips/FramingSection";
 import { VerticalWindow } from "../components/clips/VerticalWindow";
 import { useVerticalMonitor } from "../lib/useVerticalMonitor";
@@ -668,9 +669,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const exportHook = useExport(project.id, step === "export");
   // the match and the look, drawn over every preview on this screen
   const colour = useColour(project.id, exportHook.view);
-  const exportDone = exportHook.view?.done;
+  const exportDone = exportHook.view && (exportHook.view.done || !!exportHook.view.video_done);
   useEffect(() => {
-    if (exportDone !== undefined) setStatus({ exportDone });
+    if (exportDone != null) setStatus({ exportDone });
   }, [exportDone, setStatus]);
   // ▶ Play the intro / outro: the engine's mix plays and, each frame, the paused playhead follows the
   // sound and the monitor fades with the picture's curve; Esc, a second click, Play, a scrub or
@@ -999,6 +1000,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   }, [step, setView, project.id, setBlocked, setGenerating, generateSet]);
   // each camera's framing is changed only with a clip open: read it, and join its undo steps to the history, only then
   const framing = useFraming(project.id, clipOpen);
+  // the settings the panels save outside the edit (cameras' motion, colour, mic distance, crowd): undone like the rest
+  const settings = useSettingHistory(project.id, (dir, label) => speak(`Couldn't ${dir} “${label}”. Try again.`));
+  const { save: saveSetting, change: changeSetting } = settings;
+  const settingSteps = useMemo(() => ({ save: saveSetting, change: changeSetting }), [saveSetting, changeSetting]);
   // a clip opens with the playhead in it (the vertical monitor shows the clip, not "Outside the edit"); once per open, so later seeks stand
   const playheadIntoClip = useCallback(
     (span: { start: number; end: number }) => {
@@ -1048,6 +1053,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: setEdit.undoAt, editRedo: setEdit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt,
     exportUndo: exportHook.tops.undoAt, exportRedo: exportHook.tops.redoAt, clipEditUndo: ceUndoTop?.undoAt ?? null, clipEditRedo: ceRedoTop?.redoAt ?? null,
     framingUndo: clipOpen ? framing.undoAt : null, framingRedo: clipOpen ? framing.redoAt : null,
+    settingsUndo: settings.undoAt, settingsRedo: settings.redoAt,
   };
   const uSide = undoSide(tops);
   const rSide = redoSide(tops);
@@ -1095,15 +1101,20 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     const label = dir === "undo" ? exportHook.tops.undoLabel : exportHook.tops.redoLabel;
     void (dir === "undo" ? exportHook.undo() : exportHook.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
+  const stepSettings = (dir: "undo" | "redo") => {
+    if (readOnly) return speak(ENGINE_DOWN);
+    const label = dir === "undo" ? settings.undoLabel : settings.redoLabel;
+    void (dir === "undo" ? settings.undo() : settings.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
+  };
   const histFns = useRef({ undo: () => {}, redo: () => {} });
-  const steppers = { edit: stepEdit, clipEdit: stepClipEdit, framing: stepFraming, clips: stepClips, export: stepExport, map: (dir: "undo" | "redo") => void (dir === "undo" ? map.edits.undo() : map.edits.redo()) };
+  const steppers = { edit: stepEdit, clipEdit: stepClipEdit, framing: stepFraming, clips: stepClips, export: stepExport, settings: stepSettings, map: (dir: "undo" | "redo") => void (dir === "undo" ? map.edits.undo() : map.edits.redo()) };
   histFns.current = {
     undo: () => uSide && steppers[uSide]("undo"),
     redo: () => rSide && steppers[rSide]("redo"),
   };
   const labels = {
     edit: [setEdit.undoLabel, setEdit.redoLabel], clipEdit: [ceUndoTop?.undoLabel ?? null, ceRedoTop?.redoLabel ?? null], framing: [framing.undoLabel, framing.redoLabel],
-    clips: [clipsHook.undoLabel, clipsHook.redoLabel], export: [exportHook.tops.undoLabel, exportHook.tops.redoLabel], map: [map.edits.undoLabel, map.edits.redoLabel],
+    clips: [clipsHook.undoLabel, clipsHook.redoLabel], export: [exportHook.tops.undoLabel, exportHook.tops.redoLabel], settings: [settings.undoLabel, settings.redoLabel], map: [map.edits.undoLabel, map.edits.redoLabel],
   };
   const undoLabel = uSide ? labels[uSide][0] : null;
   const redoLabel = rSide ? labels[rSide][1] : null;
@@ -1123,9 +1134,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { undoAt: cUndo, redoAt: cRedo, clearRedo: clearClipsRedo } = clipsHook;
   const { undoAt: xUndo, redoAt: xRedo } = exportHook.tops;
   const clearExportRedo = exportHook.clearRedo;
+  const { undoAt: sUndo, redoAt: sRedo, clearRedo: clearSettingsRedo } = settings;
   useEffect(() => {
     const f = freshChange(
-      { mapUndo: mUndo, mapRedo: mRedo, editUndo: eUndo, editRedo: eRedo, clipsUndo: cUndo, clipsRedo: cRedo, exportUndo: xUndo, exportRedo: xRedo, clipEditUndo: ceUndo, clipEditRedo: ceRedo, framingUndo: fUndo, framingRedo: fRedo },
+      { mapUndo: mUndo, mapRedo: mRedo, editUndo: eUndo, editRedo: eRedo, clipsUndo: cUndo, clipsRedo: cRedo, exportUndo: xUndo, exportRedo: xRedo, clipEditUndo: ceUndo, clipEditRedo: ceRedo, framingUndo: fUndo, framingRedo: fRedo, settingsUndo: sUndo, settingsRedo: sRedo },
       seenMax.current,
     );
     seenMax.current = f.seenMax;
@@ -1135,7 +1147,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     if (f.clearExportRedo) clearExportRedo();
     if (f.clearClipEditRedo) clearClipEditRedo();
     if (f.clearFramingRedo) clearFramingRedo();
-  }, [mUndo, mRedo, eUndo, eRedo, cUndo, cRedo, xUndo, xRedo, ceUndo, ceRedo, fUndo, fRedo, clearEditRedo, clearMapRedo, clearClipsRedo, clearExportRedo, clearClipEditRedo, clearFramingRedo]);
+    if (f.clearSettingsRedo) clearSettingsRedo();
+  }, [mUndo, mRedo, eUndo, eRedo, cUndo, cRedo, xUndo, xRedo, ceUndo, ceRedo, fUndo, fRedo, sUndo, sRedo, clearEditRedo, clearMapRedo, clearClipsRedo, clearExportRedo, clearClipEditRedo, clearFramingRedo, clearSettingsRedo]);
   const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly, history, clip: clipUi, quiet: step !== "drops" });
 
   // ---- keys ----
@@ -1713,7 +1726,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the shot inspector beside the timeline (not on Cuts or Motion: a cut is a level of the panel there)
   const shotSide = !!editSel && hasEdit && step !== "cuts" && step !== "motion";
   // off Drops the panel's Make it a drop is a plain button: only its Re-run analysis can be accent there
-  // the step panel's own accent (Generate / Update edit on Cuts, Export to Premiere on Export) wins: the song map
+  // the step panel's own accent (Generate / Update edit on Cuts, Save as MP4 on Export) wins: the song map
   // panel's Re-run analysis then shows as a plain button, so a screen never has two
   const stepPanelShown = master !== "unset" && lanes.length > 0;
   const stepOwnsAmber = stepPanelShown && ((step === "cuts" && !!editView && (!editView.edit || editView.status === "stale")) || step === "export");
@@ -1852,7 +1865,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
     />
   );
-  // ---- the Export step: the panel has the one accent (Export to Premiere); the strip says what to do, plainly ----
+  // ---- the Export step: the panel has the one accent (Save as MP4); the strip says what to do, plainly ----
   const onExport = step === "export";
   const exportView = exportHook.view;
   const exportOn = onExport && master !== "unset" && lanes.length > 0;
@@ -1892,7 +1905,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         onReveal={revealHandle}
       />
     ) : undefined;
-  // the picture as Premiere fades it: in the Program view, and in either view while the preview plays (read per frame by the picture)
+  // the picture as the export fades it: in the Program view, and in either view while the preview plays (read per frame by the picture)
   const fading = onExport && !!exportPlan && (videoView === "program" || !!preview.playing);
   const opacityAt = useMemo(
     () =>
@@ -1925,17 +1938,17 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     </>
   );
   const exportBlock = exportView && exportView.status === "blocked" ? blockedText(exportView.blocked_reason) : null;
-  const exportedTo = exportView?.done ? exportView.last_export : null;
+  const exportedAs = exportView?.video_done ? "Saved as MP4" : exportView?.done ? "Exported to Premiere" : null;
   // blocked, the panel itself says why and where to go
   const exportNote =
     exportOn && !exportBlock ? (
       <StepNote
-        status={exportedTo ? "Exported to Premiere" : "Set the start, end and room sound, then export"}
-        detail={exportedTo ? "Change anything and export again: each export is a new file." : "The picture fades up from black and the room sound rises, then hands over to your music."}
+        status={exportedAs ?? "Set the start, end and room sound, then save"}
+        detail={exportedAs ? "Change anything and save it again." : "The picture fades up from black and the room sound rises, then hands over to your music."}
       />
     ) : null;
   // ---- the way forward: one button at the app bar's right, on every step but the last. White unless the panel
-  // holds something more pressing (Make cuts, Update cuts, Re-run analysis); on Export the export is the way forward ----
+  // holds something more pressing (Make cuts, Update cuts, Re-run analysis); on Export saving the video is the way forward ----
   const noFootage = master === "unset" || lanes.length === 0 ? "Add the music and your cameras first" : null;
   const noCuts = editView && !editView.edit ? "Make your cuts first" : null;
   const go = (to: string) => () => navigate(`/p/${project.id}/${to}`);
@@ -2303,6 +2316,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const workStyle: React.CSSProperties = { gridTemplateRows: rowsFor(L.videoH) };
 
   return (
+    <SettingStepsContext.Provider value={settingSteps}>
     <EdgeDragContext.Provider value={onEdgeDrag}>
     <div ref={screenRef} className="tl-screen" data-page={galleryOn ? "clips" : clipOpen ? "clip" : undefined} data-span={exportHandles || clipOpen ? "" : undefined} style={screenStyle} data-side={L.side} data-panels={L.sideCollapsed ? "folded" : "open"} data-video={L.videoCollapsed ? "folded" : "open"}>
       <h1 className="sr-only">{galleryOn ? "Clips" : clipOpen ? "Clip" : "Timeline"}</h1>
@@ -2368,6 +2382,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       )}
     </div>
     </EdgeDragContext.Provider>
+    </SettingStepsContext.Provider>
   );
 }
 

@@ -294,12 +294,21 @@ def sync_arrays(
 
 
 def load_recording(rec: Recording, sr: int = SYNC_SR, room: bool = False) -> np.ndarray:
-    """A recording's sound for matching. Room sound (`room`): its picked pair, at an even level, since a
+    """A recording's sound for matching. Room sound (`room`): its picked pair or tracks, at an even level, since a
     32-bit float recording can sit so low that it would read as silent."""
-    from boothsync.room import DEAD_DB, pair_filter
+    from boothsync.room import DEAD_DB, heard_tracks, pair_filter
 
-    x = load_audio([Path(f) for f in rec.files], sr, pan=pair_filter(rec, mono=True) if room else None)
-    if room and len(x):
+    if not room:
+        return load_audio([Path(f) for f in rec.files], sr)
+    x = np.zeros(0, dtype=np.float32)
+    for h in heard_tracks(rec):  # the tracks that are on, added together as they will be heard
+        y = load_audio([Path(f) for f in h.files], sr, pan=pair_filter(h, mono=True))
+        if not len(x):
+            x = y
+        else:
+            n = min(len(x), len(y))
+            x = x[:n] + y[:n]
+    if len(x):
         peak = float(np.nanmax(np.abs(x)))
         if peak > 10 ** (DEAD_DB / 20):
             x = x * np.float32(0.9 / peak)

@@ -108,6 +108,15 @@ def test_every_curve_rises_and_keeps_greys_grey(profile):
     assert y[int(0.8 * 400)].max() < 0.99  # bright light is rolled off, not clipped
 
 
+def test_dlog_m_looks_the_way_djis_curve_is_known_to():
+    """A few colours read off another editor's D-Log M conversion (33 points a side), within a small step."""
+    x = np.array([[8, 8, 8], [16, 16, 16], [24, 24, 24], [18, 14, 12], [10, 14, 18], [12, 18, 12]]) / 32
+    want = [[0.193, 0.193, 0.193], [0.487, 0.487, 0.487], [0.774, 0.774, 0.774],
+            [0.604, 0.405, 0.303], [0.213, 0.428, 0.634], [0.239, 0.591, 0.266]]
+    assert to_normal("dlog_m", x) == pytest.approx(np.array(want), abs=0.02)
+    assert LOG_PROFILES["dlog_m"].approximate  # until a real D-Log M recording has been looked at
+
+
 def test_a_colour_outside_the_picture_is_eased_in_not_cut_off():
     lin = np.array([[0.5, -0.05, 0.02], [0.5, -0.02, 0.02], [0.5, 0.5, 0.5], [0.4, 0.3, 0.2]])
     out = compress_gamut(lin)

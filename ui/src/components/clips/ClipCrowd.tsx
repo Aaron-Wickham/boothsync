@@ -4,8 +4,9 @@
  */
 import { useEffect, useId, useMemo, useState } from "react";
 import { clipCrowdPreviewUrl } from "../../api/client";
-import type { Camera, Clip, RoomSound } from "../../api/types";
+import type { Camera, Clip, ClipCrowd, RoomSound } from "../../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../../lib/audition";
+import { useSettingSteps } from "../../lib/settingSteps";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -45,6 +46,13 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
   useEffect(() => () => player.stop(), [player, clip.id]);
 
   const crowd = hook.crowd;
+  const steps = useSettingSteps();
+  /** one step of the undo history: an undo sends the same keys as they were */
+  const set = (label: string, patch: Partial<ClipCrowd>) => {
+    const was: ClipCrowd = { remove_pa: true, ride: true, loudness: "off", loudness_custom_lufs: YOUTUBE_LUFS, ...crowd };
+    const before = Object.fromEntries(Object.keys(patch).map((k) => [k, was[k as keyof ClipCrowd]])) as Partial<ClipCrowd>;
+    return steps.save(label, () => hook.setCrowd(patch), () => hook.setCrowd(before));
+  };
   const camId = crowd.camera_id ?? roomCameraId ?? cameras.find(hasSound)?.id ?? null;
   const noSound = !cameras.some(hasSound);
   const options: CameraTileOption[] = cameras.map((c) => ({ id: c.id, disabled: !hasSound(c), title: hasSound(c) ? undefined : "No sound" }));
@@ -97,7 +105,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
           options={options}
           value={camId}
           onChange={(v) => {
-            if (v !== camId) void hook.setCrowd({ camera_id: v });
+            if (v !== camId) void set("Crowd sound from", { camera_id: v });
           }}
           disabled={off || noSound}
           describedBy={describedBy}
@@ -106,7 +114,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
           label="Crowd sound"
           level={crowd.level}
           customDb={crowd.custom_db}
-          onChange={(level, db) => void hook.setCrowd(db === undefined ? { level } : { level, custom_db: db })}
+          onChange={(level, db) => void set("Crowd sound", db === undefined ? { level } : { level, custom_db: db })}
           disabled={off || noSound}
           describedBy={[describedBy, `${id}-note`].filter(Boolean).join(" ")}
         />
@@ -121,7 +129,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
             ride={crowd.ride ?? true}
             showMethod={false}
             disabled={off}
-            onChange={(p) => void hook.setCrowd({ ...(p.removePa !== undefined && { remove_pa: p.removePa }), ...(p.ride !== undefined && { ride: p.ride }) })}
+            onChange={(p) => void set(p.removePa !== undefined ? "Remove the PA" : "Ride the music", { ...(p.removePa !== undefined && { remove_pa: p.removePa }), ...(p.ride !== undefined && { ride: p.ride }) })}
           />
         )}
         {hearError && (
@@ -134,7 +142,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
         mode={crowd.loudness ?? "off"}
         custom={crowd.loudness_custom_lufs ?? YOUTUBE_LUFS}
         disabled={off}
-        onChange={(p) => void hook.setCrowd({ ...(p.mode && { loudness: p.mode }), ...(p.custom !== undefined && { loudness_custom_lufs: p.custom }) })}
+        onChange={(p) => void set("Clip loudness", { ...(p.mode && { loudness: p.mode }), ...(p.custom !== undefined && { loudness_custom_lufs: p.custom }) })}
       />
     </>
   );

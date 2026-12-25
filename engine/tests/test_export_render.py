@@ -90,6 +90,19 @@ def test_the_picture_lands_where_the_app_puts_it(src):
     assert cx == pytest.approx(WINDOW_W / 2 + (SX - 960) * s / 100, abs=3)
 
 
+def test_a_fast_move_is_drawn_on_its_own_frame_not_the_next(src):
+    d, path, _ = src
+    s = fit(1920, 1080) * 100
+    keys = [(0, s * 1.5), (5, s), (20, s), (24, s * 1.4)]  # a punch let go in 5 frames, and one coming in
+    item = ClipItem(name="a", media_id="file-1", start=0, end=30, src_in=0, src_out=30, params=[
+        Param(name="scale", value=s, keys=[Keyframe(frame=f, value=v) for f, v in keys]),
+        Param(name="position", point=(-300.0, 0.0))])
+    res = render_mp4(_clip(path, [item], 30), d / "fast.mp4", lambda i: None)
+    for n in (0, 1, 3, 5, 20, 21, 23, 24):
+        cx, _ = _centre(_frame(res.path, n))
+        assert cx == pytest.approx(WINDOW_W / 2 - 300 + (SX - 960) * value_at(keys, n) / 100, abs=3), n
+
+
 def test_the_colour_match_is_the_compare_views_sum(src):
     d, _, gray = src
     lum = Lumetri(temperature=40.0, tint=0.0, exposure=0.5)

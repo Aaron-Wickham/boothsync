@@ -4,7 +4,8 @@ An editor plays a file at its own speed and starts it on a frame, so a recorder 
 fast or slow is followed in pieces: each starts on the nearest frame, and the next one begins where the
 sound would be more than half a frame out. The chosen pair of a file with more channels is named on each
 item (`ClipItem.first_channel`), and the level that the sound was prepared with (a 32-bit float file can
-be far too quiet or too loud) is part of the item's Level.
+be far too quiet or too loud) is part of the item's Level. A take with several of its tracks on is that many
+tracks on the timeline, side by side.
 """
 from __future__ import annotations
 
@@ -13,8 +14,8 @@ from collections.abc import Callable
 from boothsync.edit.footage import recording_spans
 from boothsync.export.common import Builder, MediaTable, item_name
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, Keyframe, Param
-from boothsync.project.models import Project, RoomSound
-from boothsync.room import sound_view
+from boothsync.project.models import Project, Recording, RoomSound
+from boothsync.room import heard_tracks, sound_view
 from boothsync.sync.service import to_recording
 
 HALF = 0.5 + 1e-6  # frames
@@ -23,12 +24,21 @@ HALF = 0.5 + 1e-6  # frames
 def original_items(
     b: Builder, project: Project, room: RoomSound, media: MediaTable, duration: int,
     gain: Callable[[float], float], keys_of: Callable[[ClipItem, Callable[[float], float]], list[Keyframe]],
-) -> list[ClipItem]:
-    """The room sound's files over sequence frames [0, duration) at `gain` (the level at a master moment)."""
+) -> list[list[ClipItem]]:
+    """The room sound's files over sequence frames [0, duration) at `gain` (the level at a master moment): a
+    list for each track that is on."""
     view = sound_view(project, originals=True)  # the recorder's distance is in its sync here
     spans = recording_spans(view)
     recs = sorted((r for c in view.cameras if c.id == room.id for r in c.recordings if r.id in spans),
                   key=lambda r: spans[r.id][0])
+    count = max((len(heard_tracks(r)) for r in recs), default=0)
+    out = [_track_items(b, view, [heard_tracks(r)[k] for r in recs if k < len(heard_tracks(r))], media, duration, gain, keys_of)
+           for k in range(count)]
+    return [items for items in out if items]
+
+
+def _track_items(b: Builder, view: Project, recs: list[Recording], media: MediaTable, duration: int,
+                 gain: Callable[[float], float], keys_of) -> list[ClipItem]:
     out: list[ClipItem] = []
     cursor = 0
     for rec in recs:

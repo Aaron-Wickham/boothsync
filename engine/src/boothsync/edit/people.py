@@ -25,6 +25,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, PrivateAttr, ValidationError, model_serializer
 
+from boothsync import aside
 from boothsync.edit.dj_track import Pin, Seen, dj_track
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
 
@@ -35,7 +36,11 @@ POSE_CONF = 0.3  # a body-pose head point at least this sure counts
 LAG_S = 0.11  # sample i is taken this long after i / RATE: ffmpeg's fps filter hands over the newest frame (measured)
 W = 640  # decode width in px; the height keeps the proxy's aspect
 
+ASIDE_FROM = 1200  # samples (5 minutes): following the DJ through more than this is done beside the engine (aside.run)
+
 ProgressFn = Callable[[float, str], None]
+
+_track_lock = threading.Lock()  # one track worked out at a time: who asks for the same one waits for it
 
 
 class Box(BaseModel):
@@ -79,15 +84,40 @@ class PeopleAnalysis(BaseModel):
     rate: float = RATE
     samples: list[list[Box]]
     _tracks: dict = PrivateAttr(default_factory=dict)
+    _file: tuple[Path, Path] | None = PrivateAttr(default=None)  # (the check's file, its proxy) it was read from
+    _memo: dict = PrivateAttr(default_factory=dict)  # what others work out from the samples once (footage._dj_there)
+
+    def __eq__(self, other: object) -> bool:
+        """The same check, whatever has been worked out from it since."""
+        return isinstance(other, PeopleAnalysis) and self.model_dump() == other.model_dump()
 
     def track(self, role: str = "", pins: Sequence[Pin] = ()) -> list[Seen | None]:
-        """The DJ in each sample (`dj_track`), worked out once per role and pins."""
+        """The DJ in each sample (`dj_track`), worked out once per role and pins. A long recording's takes a
+        good part of a second of solid work: that is done beside the engine, which keeps answering."""
         key = (role, tuple(pins))
-        if key not in self._tracks:
+        hit = self._tracks.get(key)
+        if hit is not None:
+            return hit
+        with _track_lock:
+            hit = self._tracks.get(key)
+            if hit is not None:
+                return hit
+            got = None
+            if self._file is not None and len(self.samples) >= ASIDE_FROM:
+                got = aside.run(_track_of, *self._file, self.rec_id, len(self.samples), role, key[1])
+            if got is None:
+                got = dj_track(self.samples, self.rate, role, pins, LAG_S)
             if len(self._tracks) >= 4:  # pins being placed one after the other
                 self._tracks.clear()
-            self._tracks[key] = dj_track(self.samples, self.rate, role, pins, LAG_S)
-        return self._tracks[key]
+            self._tracks[key] = got
+            return got
+
+
+def _track_of(path: Path, proxy: Path, rec_id: str, n: int, role: str, pins: Sequence[Pin]) -> list[Seen | None] | None:
+    """`track` from the check's own file (run in the helper process). None when the file is no longer the
+    check that was asked about."""
+    pa = _read_people(path, proxy, rec_id)
+    return dj_track(pa.samples, pa.rate, role, pins, LAG_S) if pa is not None and len(pa.samples) == n else None
 
 
 def people_path(project_dir: Path, rec_id: str) -> Path:
@@ -114,9 +144,17 @@ def save_people(project_dir: Path, pa: PeopleAnalysis) -> Path:
 def load_people(project_dir: Path, rec_id: str, proxy: Path) -> PeopleAnalysis | None:
     """The stored boxes, or None when missing, unreadable, of another recording, or not of this
     proxy file (the proxy was replaced: its mtime differs)."""
+    path = people_path(project_dir, rec_id)
+    pa = _read_people(path, Path(proxy), rec_id)
+    if pa is not None:
+        pa._file = (path, Path(proxy))
+    return pa
+
+
+def _read_people(path: Path, proxy: Path, rec_id: str) -> PeopleAnalysis | None:
     try:
-        pa = PeopleAnalysis.model_validate_json(people_path(project_dir, rec_id).read_text(encoding="utf-8"))
-        mtime = Path(proxy).stat().st_mtime_ns
+        pa = PeopleAnalysis.model_validate_json(path.read_text(encoding="utf-8"))
+        mtime = proxy.stat().st_mtime_ns
     except (OSError, ValueError, ValidationError):
         return None
     if pa.rec_id != rec_id or pa.proxy_mtime_ns != mtime:

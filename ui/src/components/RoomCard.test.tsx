@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project, RoomSound } from "../api/types";
@@ -59,6 +59,43 @@ describe("a room sound on Import", () => {
 
   it("two channels or fewer: nothing to choose", () => {
     expect(show(zoom({ channels: [] })).queryByRole("radiogroup", { name: /Channels/ })).toBeNull();
+  });
+
+  const track = (name: string, label: string, over = {}) => ({ name, label, files: [`/s/T_${name}.WAV`], media: [wav], on: false, ...over });
+  const take = (over: Record<string, object> = {}) =>
+    zoom({ channels: [] }, { tracks: [track("Mic", "Room mics", { on: true, ...over.Mic }), track("Tr1_2", "Inputs 1–2", { music: true, ...over.Tr1_2 }), track("TrLR", "Recorder's mix", { music: true, ...over.TrLR })] });
+
+  it("a take is one card: a switch per track, and what is the music said beside it", async () => {
+    const c = show(take());
+    const list = within(c.getByRole("list", { name: "Tracks of H5 crowd" }));
+    const [mics, inputs, mix] = list.getAllByRole("switch");
+    expect(mics).toBeChecked();
+    expect(mics).toBeDisabled(); // the only one on stays on
+    expect(inputs).not.toBeChecked();
+    expect(inputs).toHaveAccessibleDescription("The music");
+    expect(mix).toHaveAccessibleDescription("Has the music in it");
+    expect(c.queryByText(/will play twice/)).toBeNull();
+    await userEvent.click(inputs);
+    expect(a.patchRoom).toHaveBeenCalledWith("p1", "h5", { track: "Tr1_2", on: true });
+    expect(changed).toHaveBeenCalled();
+    a.patchRoom.mockRejectedValueOnce(new Error("409"));
+    await userEvent.click(mix);
+    expect(await c.findByRole("alert")).toBeInTheDocument();
+    expect(mix).not.toBeChecked();
+  });
+
+  it("says when the music would play twice, and when there is no room in it", () => {
+    show(take({ Tr1_2: { on: true } }));
+    expect(screen.getByText("The music will play twice.")).toBeInTheDocument();
+    cleanup();
+    show(zoom({ channels: [] }, { tracks: [track("TrLR", "Left and right", { on: true, music: true })] }));
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.getByText("This is the music, not the room.")).toBeInTheDocument();
+  });
+
+  it("a take of several files can't be the music, whichever tracks are on", () => {
+    show(take());
+    expect(screen.getByRole("radio", { name: "Music" })).toBeDisabled();
   });
 
   it("a missing file says so in its status", () => {

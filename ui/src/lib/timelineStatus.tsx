@@ -8,7 +8,7 @@ export interface TimelineStatus {
   dropsProgress?: { done: boolean; todo: number };
   /** An edit exists: Cuts and Motion are done. */
   hasEdit?: boolean;
-  /** The Premiere project was written and still matches the edit: Export is done. */
+  /** The video was saved, or a Premiere project written, and still matches the edit: Export is done. */
   exportDone?: boolean;
   /** Every clip has been exported since it last changed (and there is one): Clips is done. */
   clipsDone?: boolean;

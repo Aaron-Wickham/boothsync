@@ -9,6 +9,7 @@ import { cameraMotion } from "../../lib/cameraZoom";
 import { cameraColor, cameraReuses } from "../../lib/edit";
 import { plural } from "../../lib/editPanel";
 import { describeError } from "../../lib/errors";
+import { useSettingSteps } from "../../lib/settingSteps";
 import type { EditActions } from "../../lib/useEditActions";
 import { ProjectContext } from "../../lib/useProject";
 import { Notice } from "../../ui/Notice";
@@ -44,15 +45,23 @@ export function StillCameras({ cameras, only, project, actions, disabled }: { ca
 export function EachCamera({ project, cameras, sharp, disabled, describedBy, say }: RowState & { project: Project; cameras: CamInfo[]; sharp: boolean; say: (t: string) => void }) {
   // the project as the shell holds it: fetched again after a change, so the row never flicks back
   const shell = useContext(ProjectContext);
+  const steps = useSettingSteps();
   const [pending, setPending] = useState<Record<string, number>>({});
   const [fail, setFail] = useState<string | null>(null);
   if (!project.cameras.length) return null;
-  const save = async (id: string, label: string, v: number) => {
+  const save = async (cam: Project["cameras"][number], v: number) => {
+    const { id, label } = cam;
+    // null: it followed its zoom choice or its mount, and an undo goes back to that
+    const before = pending[id] ?? cam.motion_pct ?? null;
+    const send = (motion_pct: number | null) => async () => {
+      await api.patchCamera(project.id, id, { motion_pct });
+      await shell?.refetch();
+      return true;
+    };
     setFail(null);
     setPending((p) => ({ ...p, [id]: v }));
     try {
-      await api.patchCamera(project.id, id, { motion_pct: v });
-      await shell?.refetch();
+      await steps.save(`${label} motion ${v}%`, send(v), send(before));
       say(`${label}: ${v}% of the Motion.`);
     } catch (e) {
       const why = `Not saved. ${describeError(e, "")}`.trim();
@@ -78,7 +87,7 @@ export function EachCamera({ project, cameras, sharp, disabled, describedBy, say
               value={pending[cam.id] ?? cameraMotion(cam)}
               disabled={disabled}
               describedBy={describedBy}
-              onCommit={(v) => void save(cam.id, cam.label, v)}
+              onCommit={(v) => void save(cam, v)}
             />
             {most !== null && (
               <p className="t-caption">

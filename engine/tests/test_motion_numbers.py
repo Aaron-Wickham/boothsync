@@ -363,6 +363,11 @@ def test_a_cameras_percent_over_the_api(client, rig):  # noqa: F811
     v = client.get(url(pid)).json()
     assert next(c for c in v["motion"]["cameras"] if c["id"] == cam)["motion_pct"] == 35
     assert "motion_pct" not in client.patch(path, json={"zoom": "half"}).json()
+    # an undo of the first pick: null goes back to the zoom, then to the mount's own
+    client.patch(path, json={"motion_pct": 20})
+    back = client.patch(path, json={"motion_pct": None}).json()
+    assert "motion_pct" not in back and back["zoom"] == "half"
+    assert client.patch(path, json={"zoom": None, "motion_pct": None, "label": None}).json()["zoom"] is None
     assert client.patch(path, json={"motion_pct": 101}).status_code == 422
 
 

@@ -8,7 +8,7 @@ from boothsync.media import color
 from boothsync.media.color import (
     apply_cube, converter, detect_color_profile, hlg_to_rec709, lut_for, named_log_profile, pq_to_rec709, read_cube, write_cube,
 )
-from boothsync.media.log_curves import VERSION
+from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.media.ffmpeg import run_ffprobe
 
 
@@ -77,7 +77,7 @@ def test_log_footage_gets_a_made_cube_or_the_users_own(tmp_path, monkeypatch):
     monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path))
     assert lut_for("standard") is None
     made = lut_for("gp_log")
-    assert made is not None and made.name == f"gp_log-v{VERSION}.cube" and made.parent == tmp_path / "luts"
+    assert made is not None and made.name == f"gp_log-v{LOG_PROFILES["gp_log"].version}.cube" and made.parent == tmp_path / "luts"
     assert lut_for("gp_log", full_range=True) == made  # its curve is over the file's own range
     assert lut_for("slog3", full_range=True) != lut_for("slog3")
     own = tmp_path / "luts" / "gplog_to_rec709.cube"

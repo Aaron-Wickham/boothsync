@@ -7,11 +7,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePlayheadSelect, type PlayheadStore } from "./playhead";
 import { api, ApiError } from "../api/client";
-import type { DjPick, Framing, PeopleSamples, PeopleState, Project, Shot, ShotOp } from "../api/types";
+import type { DjPick, Framing, PeopleBox, PeopleSamples, PeopleState, Project, Shot, ShotOp } from "../api/types";
 import { shotAt } from "./edit";
 import { WINDOW_W, fit, clampX, type PathPoint } from "./framing";
 import type { Level } from "./ladder";
 import { readPeople } from "./peopleData";
+import { headsOf, whoAt } from "./pickDj";
 import type { FrameFn } from "./useProgramEffects";
 import type { FramingHook } from "./useFraming";
 import { toRecording } from "./syncMap";
@@ -78,6 +79,8 @@ export interface MonitorView {
   people: PersonSpot[];
   /** the point of the picture drawn at a point of the tile (fractions); null outside the picture */
   pointAt: (left: number, top: number) => { x: number; y: number } | null;
+  /** who a point of the picture can be on: nobody, one person, or the two it could be (while picking the DJ) */
+  whoAt: (at: { x: number; y: number }) => PersonSpot[];
   holding: boolean;
   /** what a drag on the picture changes, said before the drag */
   dragNote: string;
@@ -359,6 +362,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       let followed: MonitorView["followed"] = null;
       let holding = false;
       let people: PersonSpot[] = [];
+      let boxes: PeopleBox[] = [];
       const picH = pictureHeight(src.srcW, src.srcH);
       /** a box of the picture, as drawn in the tile */
       const drawn = (x: number, y: number, w: number, h: number) => {
@@ -371,16 +375,16 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
         holding = dj === null;
         if (dj) followed = drawn(dj[2], dj[3], dj[4], dj[5]);
         if (picking) {
-          people = peopleAt(r.follow, r.recT)
-            .sort((p, q) => p.x - q.x)
-            .map((b) => {
-              const y = b.y ?? 0.5;
-              return { ...drawn(b.x, y, b.w, b.h), at: { x: b.fx ?? b.x, y: b.fy ?? y - b.h / 4 } };
-            });
+          boxes = peopleAt(r.follow, r.recT).sort((p, q) => p.x - q.x);
+          const heads = headsOf(boxes);
+          people = boxes.map((b, i) => ({
+            ...drawn(b.x, b.y ?? 0.5, b.w, b.h),
+            at: heads[i],
+          }));
         }
       }
       const pointAt = (left: number, top: number) => tileToPicture(left, top, g, zoom, pic, picH);
-      return { window: g, pic, zoom, followed, people, pointAt, holding, dragNote: dragNote ?? "", dragTip };
+      return { window: g, pic, zoom, followed, people, pointAt, whoAt: (at) => whoAt(boxes, at).map((i) => people[i]), holding, dragNote: dragNote ?? "", dragTip };
     },
     [on, shot, project, dragsOnAir, dragging, xAt, dragNote, dragTip, picking],
   );

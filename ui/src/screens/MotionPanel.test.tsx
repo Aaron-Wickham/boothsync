@@ -255,7 +255,7 @@ describe("Motion panel: zoom per camera", () => {
   it("one row per camera with its name and Full / Half / Off, following the mount until picked; a pick saves to the camera", async () => {
     const proj = set012();
     proj.cameras = [{ ...proj.cameras[0], motion: "fixed" }, { ...proj.cameras[1], motion: "mobile" }];
-    a.getProject.mockResolvedValue(proj);
+    a.getProject.mockImplementation(async () => ({ ...proj })); // a new object per read, as the engine answers
     a.patchCamera.mockImplementation(async (_p, id, patch) => {
       proj.cameras = proj.cameras.map((c) => (c.id === id ? { ...c, ...patch } : c));
       return proj.cameras.find((c) => c.id === id)!;
@@ -273,6 +273,14 @@ describe("Motion panel: zoom per camera", () => {
     await waitFor(() => expect(a.patchCamera).toHaveBeenCalledWith("p1", "c2", { zoom: "half" }));
     await waitFor(() => expect(cam2.getByRole("radio", { name: "Half" })).toBeChecked());
     await waitFor(() => expect(live()).toHaveTextContent("Cam 2: zoom half."));
+    // one step of the history, like every other change: back to its mount's own, and forward again
+    undoKey();
+    await waitFor(() => expect(a.patchCamera).toHaveBeenLastCalledWith("p1", "c2", { zoom: null, motion_pct: null }));
+    await waitFor(() => expect(live()).toHaveTextContent("Undid: Cam 2 zoom."));
+    await waitFor(() => expect(cam2.getByRole("radio", { name: "Off" })).toBeChecked());
+    key("KeyZ", { key: "z", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(live()).toHaveTextContent("Redid: Cam 2 zoom."));
+    await waitFor(() => expect(cam2.getByRole("radio", { name: "Half" })).toBeChecked());
   });
 
   it("the Motion row follows each camera's zoom: an Off camera's cuts have no wedge", async () => {

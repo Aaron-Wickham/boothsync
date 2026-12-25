@@ -318,11 +318,13 @@ describe("Export panel: check the fades", () => {
 });
 
 describe("Export panel: export", () => {
-  it("Export to Premiere is the panel's one accent button", async () => {
+  it("Save as MP4 is the panel's one accent button; the editors' files are plain under it", async () => {
     await mount();
     const accent = panel().querySelectorAll(".btn.primary");
     expect(accent).toHaveLength(1);
-    expect(accent[0]).toHaveTextContent("Export to Premiere");
+    expect(accent[0]).toHaveTextContent("Save as MP4");
+    const foot = [...panel().querySelectorAll<HTMLElement>(".export-go, .export-go ~ .btn")].map((b) => b.textContent);
+    expect(foot).toEqual(["Save as MP4", "Export to Premiere", "Resolve / Final Cut"]);
   });
 
   const ANSWER = {
@@ -343,26 +345,24 @@ describe("Export panel: export", () => {
   /** the facts list as "label: value" lines */
   const facts = (box: HTMLElement) => [...box.querySelectorAll(".ui-row")].map((f) => `${f.querySelector(".ui-row-label")!.textContent}: ${f.querySelector(".ui-row-value")!.textContent}`);
 
-  it("with Premiere on this Mac: Exported, the file, Open in Premiere (the one accent), Show in Finder, the facts and a toast", async () => {
+  it("with Premiere on this Mac: Exported, the file, Open in Premiere, Show in Finder, the facts and a toast", async () => {
     const box = await exportNow();
     expect(within(box).getByRole("status")).toHaveTextContent("Exported");
     expect(within(box).getByRole("status")).toHaveClass("ok-text");
     expect(within(box).getByText("SET 012 full set 2026-11-18 2140.xml")).toHaveClass("file-name");
     const open = within(box).getByRole("button", { name: "Open in Premiere" });
-    expect(open).toHaveClass("primary");
+    expect(open).not.toHaveClass("primary");
     expect(open).toHaveAttribute("title", "Open in Adobe Premiere Pro 2026");
     expect(within(box).getByRole("button", { name: "Show in Finder" })).not.toHaveClass("primary");
     expect(facts(box)).toEqual(["Sequence: 4K · 33:44", "Markers: 15 songs, 23 drops"]);
     expect(box).not.toHaveTextContent("Changed something?");
-    expect(within(panel()).getByRole("button", { name: "Export again" })).toBeInTheDocument();
     expect(box).not.toHaveTextContent("File › Import");
     expect(within(panel()).getByText("GOPRO 2's files are offline: Premiere will ask you to find them.")).toBeInTheDocument();
     expect(await screen.findByText("Exported: SET 012 full set 2026-11-18 2140.xml")).toBeInTheDocument();
-    // Export again goes plain: the panel's one accent is Open in Premiere
-    expect(within(panel()).getByRole("button", { name: "Export again" })).not.toHaveClass("primary");
+    // the panel's one accent is still the video
     const accent = panel().querySelectorAll(".btn.primary");
     expect(accent).toHaveLength(1);
-    expect(accent[0]).toBe(open);
+    expect(accent[0]).toHaveTextContent("Save as MP4");
   });
 
   it("Open in Premiere asks the engine to open the file; Show in Finder reveals it", async () => {
@@ -379,22 +379,22 @@ describe("Export panel: export", () => {
     fireEvent.click(within(box).getByRole("button", { name: "Open in Premiere" }));
     expect(await screen.findByText("Premiere isn't on this Mac now. Show the file in Finder instead.")).toBeInTheDocument();
     expect(within(box).queryByRole("button", { name: "Open in Premiere" })).toBeNull();
-    expect(within(box).getByRole("button", { name: "Show in Finder" })).toHaveClass("primary");
+    expect(within(box).getByRole("button", { name: "Show in Finder" })).toBeEnabled();
   });
 
-  it("without Premiere: Exported, the file, Show in Finder is the one accent, and how to import it on the editing Mac", async () => {
+  it("without Premiere: Exported, the file, Show in Finder, and how to import it on the editing Mac", async () => {
     a.getPremiere.mockResolvedValue({ installed: false, name: null });
     const box = await exportNow();
     expect(within(box).getByRole("status")).toHaveTextContent("Exported");
     expect(within(box).getByText("SET 012 full set 2026-11-18 2140.xml")).toHaveClass("file-name");
     expect(within(box).queryByRole("button", { name: "Open in Premiere" })).toBeNull();
     const finder = within(box).getByRole("button", { name: "Show in Finder" });
-    expect(finder).toHaveClass("primary");
+    expect(finder).not.toHaveClass("primary");
     expect(box).toHaveTextContent("On the editing Mac, use Import in Premiere's File menu and pick this file.");
     expect(box.querySelector(".ui-row")).toBeNull();
     const accent = panel().querySelectorAll(".btn.primary");
     expect(accent).toHaveLength(1);
-    expect(accent[0]).toBe(finder);
+    expect(accent[0]).toHaveTextContent("Save as MP4");
     fireEvent.click(finder);
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
   });
@@ -402,7 +402,7 @@ describe("Export panel: export", () => {
   it("an engine that can't say whether Premiere is here reads as not installed", async () => {
     a.getPremiere.mockRejectedValue(new ApiError(0, "network", "Failed to fetch"));
     const box = await exportNow();
-    expect(within(box).getByRole("button", { name: "Show in Finder" })).toHaveClass("primary");
+    expect(within(box).getByRole("button", { name: "Show in Finder" })).toBeInTheDocument();
     expect(panel().querySelectorAll(".btn.primary")).toHaveLength(1);
   });
 
@@ -481,9 +481,9 @@ describe("Export panel: export", () => {
     const box = within(panel()).getByRole("group", { name: "Export result" });
     expect(box).toHaveTextContent("Exported");
     expect(box).toHaveTextContent("SET 012 full set 2026-11-18 2140.xml");
-    expect(within(box).getByRole("button", { name: "Open in Premiere" })).toHaveClass("primary");
+    expect(within(box).getByRole("button", { name: "Open in Premiere" })).toBeInTheDocument();
     expect(box.querySelector(".ui-row")).toBeNull();
-    expect(within(panel()).getByRole("button", { name: "Export again" })).not.toHaveClass("primary");
+    expect(within(panel()).getByRole("button", { name: "Export to Premiere" })).not.toHaveClass("primary");
     expect(panel().querySelectorAll(".btn.primary")).toHaveLength(1);
   });
 });
@@ -681,7 +681,7 @@ describe("Export panel: YouTube chapters", () => {
     expect(within(section()).getByRole("button", { name: "Copy" })).not.toHaveClass("primary");
     const accent = panel().querySelectorAll(".btn.primary");
     expect(accent).toHaveLength(1);
-    expect(accent[0]).toHaveTextContent("Export to Premiere");
+    expect(accent[0]).toHaveTextContent("Save as MP4");
   });
 });
 
@@ -1235,6 +1235,22 @@ describe("Export panel: Save as MP4", () => {
     fireEvent.click(within(box).getByRole("button", { name: "Play" }));
     expect(within(box).queryByLabelText("Saved SET full set 2026-11-22 1600.mp4")).toBeNull();
     expect(within(panel()).getByRole("button", { name: "Save as MP4" })).toBeEnabled();
+  });
+
+  it("once saved its Show in Finder is the one accent, also after the app was opened again; a change makes Save as MP4 it again", async () => {
+    jobs = [];
+    const done = { last_video: { path: "/x/SET.mp4", at: "2026-11-22T16:00:00", fingerprint: "f" }, video_done: true };
+    a.getExport.mockImplementation(async () => ({ ...viewOf(state), ...done }));
+    a.patchExport.mockImplementation(async (_id, body) => ({ ...viewOf((state = { ...state, ...body })), ...done, video_done: false }));
+    state = { ...DEFAULTS };
+    render(jobsTree());
+    const box = await within(await screen.findByRole("region", { name: "Export" })).findByRole("group", { name: "MP4" });
+    expect(within(box).getByText("SET.mp4")).toHaveClass("file-name");
+    const white = () => [...panel().querySelectorAll(".btn.primary")].map((b) => b.textContent);
+    expect(white()).toEqual(["Show in Finder"]);
+    expect(within(panel()).getByRole("button", { name: "Save MP4 again" })).toBeEnabled();
+    fireEvent.click(radio("Before", "10 s"));
+    await waitFor(() => expect(white()).toEqual(["Save as MP4"]));
   });
 
   it("a failed render says so with the engine's words under Details; a stopped one says it stopped", async () => {

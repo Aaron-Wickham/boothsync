@@ -97,11 +97,40 @@ export function ExportWarnings({ warnings, onLower, lowered, lowering }: { warni
   );
 }
 
+/** A finished file: "Saved {file}", with Play for a video (it plays here, from the engine) and Show in Finder. */
+export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }: { projectId: string; path: string; what?: "MP4" | "sound"; primary?: boolean; onReveal: (path: string) => void }) {
+  const [playing, setPlaying] = useState<string | null>(null); // the path whose player is open
+  const open = playing === path;
+  return (
+    <>
+      <p className="done-line render-file" role="status">
+        <span className="ok-text">
+          <Icon name="check" />
+        </span>
+        <span>
+          Saved <span className="file-name">{fileName(path)}</span>
+        </span>
+      </p>
+      <div className="btn-row">
+        {what === "MP4" && (
+          <Button aria-pressed={open} onClick={() => setPlaying(open ? null : path)}>
+            <Icon name="play" />
+            Play
+          </Button>
+        )}
+        <Button variant={primary ? "primary" : "secondary"} onClick={() => onReveal(path)}>
+          Show in Finder
+        </Button>
+      </div>
+      {open && <video className="render-player" src={api.renderUrl(projectId, path)} controls autoPlay playsInline aria-label={`Saved ${fileName(path)}`} />}
+    </>
+  );
+}
+
 /** A render (`what`: an MP4, or the sound on its own): its bar and Cancel while it runs; then "Saved {file}" with Play (it plays here, from the engine) and
  * Show in Finder; or what went wrong. */
-export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving MP4", what = "MP4" }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "MP4" | "sound" }) {
+export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving MP4", what = "MP4", primary }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "MP4" | "sound"; /** the file is the panel's answer: Show in Finder is its white button */ primary?: boolean }) {
   const { job, result, error } = state;
-  const [playing, setPlaying] = useState<string | null>(null); // the path whose player is open
   let body: ReactNode = null;
   if (error) {
     body = (
@@ -124,30 +153,7 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
     );
   } else if (job.status === "done") {
     body = result ? (
-      <>
-        <p className="done-line render-file" role="status">
-          <span className="ok-text">
-            <Icon name="check" />
-          </span>
-          <span>
-            Saved <span className="file-name">{fileName(result.path)}</span>
-          </span>
-        </p>
-        <div className="btn-row">
-          {what === "MP4" && (
-            <Button aria-pressed={playing === result.path} onClick={() => setPlaying(playing === result.path ? null : result.path)}>
-              <Icon name="play" />
-              Play
-            </Button>
-          )}
-          <Button onClick={() => onReveal(result.path)}>
-            Show in Finder
-          </Button>
-        </div>
-        {playing === result.path && (
-          <video className="render-player" src={api.renderUrl(projectId, result.path)} controls autoPlay playsInline aria-label={`Saved ${fileName(result.path)}`} />
-        )}
-      </>
+      <RenderDone projectId={projectId} path={result.path} what={what} primary={primary} onReveal={onReveal} />
     ) : (
       <p className="done-line render-file" role="status">
         <span className="ok-text">

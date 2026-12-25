@@ -169,8 +169,7 @@ def test_clip_crowd_follows_the_masters_fades():
     master = ClipItem(name="m", media_id="x", start=0, end=750, src_in=0, src_out=750, params=[
         Param(name="level", value=1.0, keys=[Keyframe(frame=0, value=0.0), Keyframe(frame=2, value=1.0),
                                               Keyframe(frame=700, value=1.0), Keyframe(frame=749, value=0.0)])])
-    items, room = _crowd_items(b, clip, master, "c1", -6.0, media)
-    assert room == []  # a camera's sound has no second track
+    (items,) = _crowd_items(b, clip, master, "c1", -6.0, media)
     g = 10 ** (-6 / 20)
     assert len(items) == 1
     assert [k.value for k in items[0].params[0].keys] == pytest.approx([0.0, g, g, 0.0])
@@ -193,7 +192,7 @@ def test_clip_crowd_ramps_where_the_cameras_sound_starts_or_stops_inside_the_cli
     master = ClipItem(name="m", media_id="x", start=0, end=750, src_in=0, src_out=750, params=[
         Param(name="level", value=1.0, keys=[Keyframe(frame=0, value=0.0), Keyframe(frame=2, value=1.0),
                                               Keyframe(frame=700, value=1.0), Keyframe(frame=749, value=0.0)])])
-    ((item,), _) = _crowd_items(b, clip, master, "c1", -6.0, MediaTable(b.fps), ramp=1.0)
+    ((item,),) = _crowd_items(b, clip, master, "c1", -6.0, MediaTable(b.fps), ramp=1.0)
     g = 10 ** (-6 / 20)
     at = {k.frame: k.value for k in item.params[0].keys}
     fr = lambda t: round((t - 200.0) * FPS)  # noqa: E731

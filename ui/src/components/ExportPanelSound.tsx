@@ -12,6 +12,7 @@ import type { Camera, ExportView, LoudnessInfo, LoudnessMode, MicDelay, PaMethod
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { LUFS_PRESETS, loudnessLine, loudnessTitle, metres, MIC_PRESETS, micReason, num, YOUTUBE_LUFS } from "../lib/exportExtras";
 import { reachText } from "../lib/exportPanel";
+import { useSettingSteps } from "../lib/settingSteps";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
@@ -87,6 +88,7 @@ export function MicDistance({ projectId, camera, room = false, onSaved, disabled
   const saved = camera.mic_distance_m ?? 0;
   const [value, setValue] = useState(saved);
   const [failed, setFailed] = useState(false);
+  const steps = useSettingSteps();
   const [estimate, setEstimate] = useState<MicDelay | null>(null);
   useEffect(() => setValue(saved), [saved, camera.id]);
   useEffect(() => {
@@ -106,9 +108,13 @@ export function MicDistance({ projectId, camera, room = false, onSaved, disabled
     const before = value;
     setValue(m);
     setFailed(false);
-    const saving: Promise<unknown> = room ? api.patchRoom(projectId, camera.id, { mic_distance_m: m }) : patchCameraMic(projectId, camera.id, m);
-    saving.then(
-      () => onSaved?.(),
+    const send = (d: number) => async () => {
+      await (room ? api.patchRoom(projectId, camera.id, { mic_distance_m: d }) : patchCameraMic(projectId, camera.id, d));
+      onSaved?.();
+      return true;
+    };
+    steps.save(`${camera.label} mic distance`, send(m), send(before)).then(
+      undefined,
       () => {
         setValue(before);
         setFailed(true);

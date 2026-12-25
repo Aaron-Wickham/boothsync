@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Recording } from "../api/types";
+import { soundKey } from "../lib/roomSound";
 import { Icon } from "../ui/Icon";
 
 const BARS = 48;
@@ -19,7 +20,7 @@ export function barHeights(peaks: number[]): number[] {
 export default function RoomWave({ projectId, recordings }: { projectId: string; recordings: Recording[] }) {
   // the longest one that is ready to read
   const rec = recordings.filter((r) => r.proxy_path).reduce<Recording | null>((a, r) => (a && a.duration_s >= r.duration_s ? a : r), null);
-  const key = rec ? `${rec.id}:${rec.audio_pair ?? 0}` : null;
+  const key = rec ? soundKey(rec) : null;
   const [got, setGot] = useState<{ key: string; bars: number[] } | null>(null);
   const recId = rec?.id;
   const length = rec?.duration_s ?? 0;

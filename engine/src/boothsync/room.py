@@ -4,10 +4,13 @@ A `RoomSound` (project/models.py) is a row beside the cameras, sound only. This 
 that is particular to one:
 
 - reading the files: which can be room sound (`room_files`), which are parts of one take (`join_parts`:
-  recorders start a new file at 2 or 4 GB), and which pairs of channels there are to pick from
-  (`channel_choices`, named from the file's own track names where it has them);
-- the sound itself (`make_room_audio`): the picked pair, the parts joined, brought to just under full
-  scale and written as `proxies/<id>.flac`. The preview, the waveform, the MP4 and the crowd bed play this
+  recorders start a new file at 2 or 4 GB), which are its tracks (`group_takes`: a Zoom writes its own mics,
+  its inputs and its mix as files side by side, by one clock), and which pairs of channels there are to pick
+  from (`channel_choices`, named from the file's own track names where it has them);
+- which of a take's tracks are heard (`choose_tracks`): the room mics, never the music again. Whether a track
+  is the music is heard against it when the take is synced (boothsync.sync.take);
+- the sound itself (`make_room_audio`): the picked pair or the tracks that are on, the parts joined, brought
+  to just under full scale and written as `proxies/<id>.flac`. The preview, the waveform, the MP4 and the crowd bed play this
   file; the XMLs point at the original (export/room_file.py). The original is only ever read;
 - `sound_view(project)`: the project as the sound code sees it, each room sound standing among the cameras
   as a camera with sound and no picture, first in line. Only code about sound asks for it: the edit, the
@@ -38,7 +41,7 @@ from boothsync.media.concat import CHAPTER_TIMELINE_AF, write_concat_list
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
 from boothsync.media.gopro import natural_key
 from boothsync.media.probe import probe_file
-from boothsync.project.models import Camera, ChannelChoice, MediaInfo, Project, Recording, RoomSound
+from boothsync.project.models import Camera, ChannelChoice, MediaInfo, Project, Recording, RoomSound, RoomTrack
 
 log = logging.getLogger(__name__)
 
@@ -94,9 +97,8 @@ def sound_view(project: Project, originals: bool = False) -> Project:
             if late and rec.id in sync:
                 sync[rec.id] = sync[rec.id].model_copy(update={"nudge_s": sync[rec.id].nudge_s + late})
             if not originals and has_audio_file(rec) and rec.media:
-                n = min(2, (rec.media[0].audio_channels or 2) - rec.audio_pair)
                 info = rec.media[0].model_copy(update={
-                    "path": rec.proxy_path, "duration_s": rec.duration_s, "audio_channels": max(1, n),
+                    "path": rec.proxy_path, "duration_s": rec.duration_s, "audio_channels": pair_count(rec),
                     "audio_sample_rate": SOUND_SR})
                 rec = rec.model_copy(update={"files": [rec.proxy_path], "media": [info]})
             recs.append(rec)
@@ -239,7 +241,7 @@ def _shape(name: str) -> str:
 
 
 def _same_kind(a: RoomFile, b: RoomFile) -> bool:
-    return (a.path.parent == b.path.parent and a.path.suffix.lower() == b.path.suffix.lower()
+    return (track_token(a.path) == track_token(b.path) and a.path.parent == b.path.parent and a.path.suffix.lower() == b.path.suffix.lower()
             and a.info.audio_sample_rate == b.info.audio_sample_rate
             and a.info.audio_channels == b.info.audio_channels and a.info.bit_depth == b.info.bit_depth)
 
@@ -289,22 +291,176 @@ def join_parts(files: list[RoomFile]) -> list[list[RoomFile]]:
     return takes
 
 
+# -- tracks of one take -------------------------------------------------------------
+
+# how recorders end the name of a take's file: 122326_163110_Mic, 122326_163110_Tr1_2, 122326_163110_TrLR, ZOOM0001_LR,
+# with a part's number after it when a long take was cut (_0002)
+_TRACK = re.compile(r"^(?P<base>.+)[ _-](?P<track>(?:tr(?:ack)?[ _-]?)?(?:lr|mic|ms|xy|bu)|tr(?:ack)?[ _-]?\d{1,2}(?:[_-]\d{1,2})?)"
+                    r"(?:[ _-]\d{3,4})?$", re.IGNORECASE)
+TAKE_NEAR_S = 0.05  # a take's files start and stop together
+
+
+def _split_name(path: str | Path) -> tuple[str, str]:
+    """(the take's name, the track's) in a file's name; the track is "" when the name has none."""
+    stem = Path(path).stem
+    m = _TRACK.match(stem)
+    return (m["base"], m["track"]) if m else (stem, "")
+
+
+def take_name(path: str | Path) -> str:
+    return _split_name(path)[0]
+
+
+def track_token(path: str | Path) -> str:
+    return _split_name(path)[1].lower()
+
+
+def _kind(name: str) -> str:
+    """mic (the recorder's own), lr (its left and right, or its mix), backup, input."""
+    t = re.sub(r"^tr(ack)?[ _-]?", "", name.lower())
+    return {"mic": "mic", "ms": "mic", "xy": "mic", "lr": "lr", "bu": "backup"}.get(t, "input")
+
+
+def _track_label(track: RoomTrack, has_mic: bool) -> str:
+    kind = _kind(track.name)
+    if kind == "mic":
+        return "Room mics"
+    if kind == "backup":
+        return "Backup"
+    if kind == "lr":
+        return "Recorder's mix" if has_mic else "Left and right"
+    n = re.findall(r"\d+", track.name)
+    if len(n) == 1 and len(n[0]) == 2 and n[0][0] != "0" and (track.media[0].audio_channels or 2) == 2:
+        n = list(n[0])  # Tr12: inputs 1 and 2 on a Zoom H6
+    return f"Inputs {int(n[0])}\u2013{int(n[1])}" if len(n) == 2 else f"Input {int(n[0])}" if n else "Sound"
+
+
+def same_take(a: list[RoomFile], b: list[RoomFile]) -> bool:
+    """Whether two takes' files are tracks of one: the same name but for the track's, in one folder, started
+    and stopped together."""
+    x, y = a[0], b[0]
+    (base_a, ta), (base_b, tb) = _split_name(x.path), _split_name(y.path)
+    if not ta or not tb or ta.lower() == tb.lower() or base_a.lower() != base_b.lower() or x.path.parent != y.path.parent:
+        return False
+    if any((f.info.audio_channels or 2) > 2 for f in (x, y)):  # its own channels to pick from
+        return False
+    rate = x.info.audio_sample_rate
+    if x.clock is not None and y.clock is not None and rate and rate == y.info.audio_sample_rate:
+        if abs(x.clock - y.clock) / rate > TAKE_NEAR_S:
+            return False
+    return abs(sum(f.info.duration_s for f in a) - sum(f.info.duration_s for f in b)) <= TAKE_NEAR_S
+
+
+def group_takes(takes: list[list[RoomFile]]) -> list[list[list[RoomFile]]]:
+    """Takes (each its parts in order) put together where they are the tracks of one."""
+    out: list[list[list[RoomFile]]] = []
+    for take in takes:
+        home = next((g for g in out if same_take(g[0], take)), None)
+        if home is None:
+            out.append([take])
+        else:
+            home.append(take)
+    return out
+
+
+def choose_tracks(rec: Recording) -> None:
+    """Names the take's tracks and, until the user chose, turns on the ones to hear: the recorder's own mics;
+    without them what else heard the room. Never one that is the music, unless there is nothing else."""
+    kinds = [_kind(t.name) for t in rec.tracks]
+    has_mic = "mic" in kinds or ("input" in kinds and any(t.music for t in rec.tracks if _kind(t.name) == "lr"))
+    for t in rec.tracks:
+        t.label = _track_label(t, has_mic)
+    by_kind = {k: [t for t in rec.tracks if _kind(t.name) == k and not t.music and not t.silent]
+               for k in ("mic", "lr", "input", "backup")}
+    if not rec.tracks_set or not any(t.on for t in rec.tracks):
+        # with mics of its own, a recorder's left and right is its mix: the mics and the inputs together
+        order = ("mic", "input", "lr", "backup") if has_mic else ("lr", "mic", "input", "backup")
+        on = next((by_kind[k] for k in order if by_kind[k]), None)
+        if on is None:  # only the music, or nothing: the mix has what little of the room there is
+            alive = [t for t in rec.tracks if not t.silent] or rec.tracks
+            on = [next((t for t in alive if _kind(t.name) == "lr"), alive[0])]
+        elif _kind(on[0].name) != "input":
+            on = on[:1]
+        for t in rec.tracks:
+            t.on = any(t is x for x in on)
+    use_heard(rec)
+
+
+def use_heard(rec: Recording) -> None:
+    """`files` and `media` follow the first track that is on."""
+    first = next((t for t in rec.tracks if t.on), None)
+    if first is not None:
+        rec.files, rec.media = list(first.files), list(first.media)
+
+
+def _as_track(take: list[RoomFile]) -> RoomTrack:
+    return RoomTrack(name=_split_name(take[0].path)[1], label="", files=[str(f.path) for f in take],
+                     media=[f.info for f in take])
+
+
+def _as_take(rec: Recording) -> list[RoomFile]:
+    """A recording that is in the project already, to compare new files with (its files may be away)."""
+    files, media = (rec.tracks[0].files, rec.tracks[0].media) if rec.tracks else (rec.files, rec.media)
+    return [RoomFile(Path(f), m) for f, m in zip(files, media)]
+
+
+def add_tracks(rec: Recording, takes: list[list[RoomFile]]) -> bool:
+    """More tracks of the take `rec` is, added to it. False when it had them all."""
+    if not rec.tracks:
+        rec.tracks = [RoomTrack(name=_split_name(rec.files[0])[1], label="", files=list(rec.files), media=list(rec.media), on=True)]
+    had = {t.name.lower() for t in rec.tracks}
+    fresh = [_as_track(t) for t in takes if track_token(t[0].path) not in had]
+    rec.tracks = sorted([*rec.tracks, *fresh], key=lambda t: natural_key(t.name))
+    choose_tracks(rec)
+    return bool(fresh)
+
+
+def home_of(project: Project, takes: list[list[RoomFile]]) -> tuple[RoomSound, Recording] | None:
+    """The recording in the project that `takes` are more tracks of."""
+    return next(((room, rec) for room in project.room_sounds for rec in room.recordings
+                 if rec.media and any(same_take(_as_take(rec), t) for t in takes)), None)
+
+
+def heard_tracks(rec: Recording) -> list[Recording]:
+    """What is heard of a recording, each track as a recording of its own; the recording itself when it has
+    no tracks to choose from."""
+    on = [t for t in rec.tracks if t.on]
+    return [rec.model_copy(update={"files": t.files, "media": t.media, "tracks": []}) for t in on] or [rec]
+
+
+def heard_key(rec: Recording) -> tuple:
+    """Changes when other sound of it is heard."""
+    return (rec.audio_pair, [h.files for h in heard_tracks(rec)])
+
+
+def only_music(room: RoomSound | None) -> bool:
+    """Whether all that is heard of a room sound is the music itself."""
+    return room is not None and bool(room.recordings) and all(
+        r.tracks and all(t.music for t in r.tracks if t.on) for r in room.recordings)
+
+
 def rec_id(path: str | Path) -> str:
     return sha1(str(Path(path).resolve()).encode()).hexdigest()[:12]
 
 
-def take_recording(take: list[RoomFile]) -> Recording:
-    return Recording(id=rec_id(take[0].path), files=[str(f.path) for f in take], media=[f.info for f in take],
-                     duration_s=sum(f.info.duration_s for f in take))
+def take_recording(*takes: list[RoomFile]) -> Recording:
+    """A take as a recording: its parts, or with several takes its tracks side by side."""
+    take = takes[0]
+    rec = Recording(id=rec_id(take[0].path), files=[str(f.path) for f in take], media=[f.info for f in take],
+                    duration_s=sum(f.info.duration_s for f in take))
+    if (take[0].info.audio_channels or 2) <= 2:
+        rec.tracks = sorted((_as_track(t) for t in takes), key=lambda t: natural_key(t.name))
+        choose_tracks(rec)
+    return rec
 
 
-def new_room(take: list[RoomFile], taken: set[str]) -> RoomSound:
-    """A row for a take, named after its file."""
-    base = take[0].path.stem.strip() or "Room"
+def new_room(take: list[RoomFile], taken: set[str], *tracks: list[RoomFile]) -> RoomSound:
+    """A row for a take (`tracks`: its other tracks), named after its file."""
+    base = (_split_name(take[0].path)[0] if tracks else take[0].path.stem).strip() or "Room"
     label, n = base, 2
     while label in taken:
         label, n = f"{base} ({n})", n + 1
-    return RoomSound(id=uuid.uuid4().hex[:8], label=label, recordings=[take_recording(take)],
+    return RoomSound(id=uuid.uuid4().hex[:8], label=label, recordings=[take_recording(take, *tracks)],
                      channels=channel_choices(take[0].tracks))
 
 
@@ -312,7 +468,9 @@ def new_room(take: list[RoomFile], taken: set[str]) -> RoomSound:
 
 
 def pair_count(rec: Recording) -> int:
-    """Channels in the picked pair: 2, or 1 (a mono file, or a lone last channel)."""
+    """Channels in the picked pair: 2, or 1 (a mono file, or a lone last channel). Of several tracks, the most."""
+    if any(t.on for t in rec.tracks):
+        return max(min(2, t.media[0].audio_channels or 2) for t in rec.tracks if t.on)
     total = (rec.media[0].audio_channels if rec.media else None) or 2
     return max(1, min(2, total - rec.audio_pair))
 
@@ -328,10 +486,29 @@ def pair_filter(rec: Recording, mono: bool = False) -> str | None:
     return f"pan=mono|c0=0.5*c{p}+0.5*c{p + 1}" if mono else f"pan=stereo|c0=c{p}|c1=c{p + 1}"
 
 
-def _read_command(rec: Recording, lst: Path) -> list[str]:
-    af = [x for x in (pair_filter(rec), CHAPTER_TIMELINE_AF) if x]
-    return ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-copyts", "-f", "concat", "-safe", "0",
-            "-i", str(lst), "-map", "0:a:0", "-vn", "-af", ",".join(af), "-ac", str(pair_count(rec)), "-ar", str(SOUND_SR)]
+def _read_command(rec: Recording, tmp: Path, gain: float = 0.0) -> list[str]:
+    """ffmpeg reading what is heard of the recording: its parts joined, its tracks added together."""
+    heard = heard_tracks(rec)
+    count = pair_count(rec)
+    volume = [f"volume={gain}dB:precision=float"] if gain else []
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-copyts"]
+    for i, h in enumerate(heard):
+        lst = write_concat_list((Path(f).resolve() for f in h.files), tmp / f"concat{i}.txt")
+        cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+    if len(heard) == 1:
+        af = [x for x in (pair_filter(rec), CHAPTER_TIMELINE_AF, *volume) if x]
+        cmd += ["-map", "0:a:0", "-vn", "-af", ",".join(af)]
+    else:
+        legs = []
+        for i, h in enumerate(heard):
+            mono = (h.media[0].audio_channels or 2) == 1
+            pan = "pan=stereo|c0=c0|c1=c0" if mono else "pan=stereo|c0=c0|c1=c1"
+            af = [CHAPTER_TIMELINE_AF, f"aresample={SOUND_SR}", "aformat=sample_fmts=fltp", *([pan] if count == 2 else [])]
+            legs.append(f"[{i}:a:0]{','.join(af)}[t{i}]")
+        mix = [f"amix=inputs={len(heard)}:duration=longest:normalize=0", *volume]
+        cmd += ["-filter_complex", ";".join([*legs, "".join(f"[t{i}]" for i in range(len(heard))) + ",".join(mix) + "[out]"]),
+                "-map", "[out]"]
+    return [*cmd, "-ac", str(count), "-ar", str(SOUND_SR)]
 
 
 def _stream(cmd: list[str], each: Callable[[bytes], None]) -> None:
@@ -372,7 +549,7 @@ def make_room_audio(rec: Recording, project_dir: Path, on_progress: Callable[[fl
     final = audio_path(project_dir, rec)
     final.parent.mkdir(parents=True, exist_ok=True)
     side = final.with_name(final.name + ".json")
-    sig = {"sources": [[f, Path(f).stat().st_mtime_ns, Path(f).stat().st_size] for f in rec.files],
+    sig = {"sources": [[f, Path(f).stat().st_mtime_ns, Path(f).stat().st_size] for h in heard_tracks(rec) for f in h.files],
            "pair": rec.audio_pair, "version": AUDIO_VERSION}
     try:
         kept = json.loads(side.read_text(encoding="utf-8"))
@@ -406,14 +583,10 @@ def make_room_audio(rec: Recording, project_dir: Path, on_progress: Callable[[fl
         proxy_mod._live_parts.add(str(part))
     try:
         with tempfile.TemporaryDirectory(prefix="boothsync-room-") as tmp:
-            lst = write_concat_list((Path(f).resolve() for f in rec.files), Path(tmp) / "concat.txt")
-            _stream([*_read_command(rec, lst), "-f", "f32le", "pipe:1"], hear)
+            _stream([*_read_command(rec, Path(tmp)), "-f", "f32le", "pipe:1"], hear)
             gain = gain_for(peak)
             done = 0
-            cmd = _read_command(rec, lst)
-            if gain:
-                i = cmd.index("-af") + 1
-                cmd[i] += f",volume={gain}dB:precision=float"
+            cmd = _read_command(rec, Path(tmp), gain)
             # -progress on the pipe: the file itself goes to disk
             _stream([*cmd, "-c:a", "flac", "-sample_fmt", "s16", "-f", "flac", "-progress", "pipe:1", str(part)],
                     lambda chunk: _said(chunk, rec.duration_s, on_progress))

@@ -45,7 +45,7 @@ export interface SongMapSlots {
   gridDim: boolean;
 }
 
-/** room between a ruler line and its time: clear of the playhead's head standing on the line (px; `.tick`) */
+/** room between a ruler line and its time (px; `.tick`) */
 const TICK_PAD_PX = 8;
 /** a press that moves less than this is a click, not a scrub */
 const CLICK_SLOP_PX = 4;
@@ -423,12 +423,12 @@ function Timeline(props: Props) {
           ))}
           {frames?.labels.map((l) => (
             <span key={`l${l.t}`} className="tick mono" style={{ left: `${timeToX(l.t, own, widthPx)}px` }}>
-              {tickFits(l.t, l.text) && l.text}
+              {tickFits(l.t, l.text) && <span className="tick-time">{l.text}</span>}
             </span>
           ))}
           {ticks.map((s) => (
             <span key={s} className="tick mono" style={{ left: `${timeToX(s, own, widthPx)}px` }}>
-              {tickFits(s, tickLabel(s)) && tickLabel(s)}
+              {tickFits(s, tickLabel(s)) && <span className="tick-time">{tickLabel(s)}</span>}
             </span>
           ))}
         </div>

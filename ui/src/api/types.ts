@@ -54,6 +54,23 @@ export interface Recording {
   /** room sound: the first of the two channels it uses (0 when absent), and how much its sound was turned up */
   audio_pair?: number;
   audio_gain_db?: number;
+  /** room sound: the files of one take side by side (a recorder's mics, inputs and mix); absent for a plain file */
+  tracks?: RoomTrack[];
+  /** the user chose which tracks are on (otherwise the engine does) */
+  tracks_set?: boolean;
+}
+
+/** One track of a recorder's take (engine RoomTrack): on or off in the room sound. */
+export interface RoomTrack {
+  /** as in its file name: "Mic", "Tr1_2", "TrLR" */
+  name: string;
+  label: string;
+  files: string[];
+  media: MediaInfo[];
+  on: boolean;
+  /** it is the music, not the room (heard against the master); absent when it isn't, or not known yet */
+  music?: boolean;
+  silent?: boolean;
 }
 
 /** Channels of a recorder's file that can be the room sound: "Mics 1–2", "Stereo mix". */
@@ -318,9 +335,10 @@ export interface CameraPatch {
   label?: string;
   role?: Role;
   motion?: Motion;
-  zoom?: CameraZoom;
-  /** 0..100, over `zoom`; sending `zoom` clears it */
-  motion_pct?: number;
+  /** null = back to the mount's own */
+  zoom?: CameraZoom | null;
+  /** 0..100, over `zoom`; sending `zoom` clears it, null leaves `zoom` (or the mount) to say */
+  motion_pct?: number | null;
   /** "Use in the full set" for a portrait or odd-shaped camera */
   full_set?: boolean;
 }
@@ -1155,7 +1173,7 @@ export interface EffectSetting {
 
 export interface Camera {
   /** how much of all Motion this camera's cuts take, %; over `zoom` when set (PATCH `zoom` clears it) */
-  motion_pct?: number;
+  motion_pct?: number | null;
 }
 
 /** One preset (GET /api/motion): `setting` is whole, and fits any level. */
@@ -1573,9 +1591,14 @@ export interface EditView {
 
 export interface ExportView {
   issues?: Issue[];
+  /** the full set's last saved MP4, and whether nothing in it changed since; absent on an older engine */
+  last_video?: LastExport | null;
+  video_done?: boolean;
 }
 
 export interface ColourView {
+  /** nobody picked `reference_id`: it is the automatic one */
+  reference_auto?: boolean;
   /** the cameras look clearly different while Match colour is off */
   suggest?: boolean;
 }

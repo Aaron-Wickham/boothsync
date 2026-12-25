@@ -283,8 +283,8 @@ def _crowd_items(b: Builder, clip: Clip, master: ClipItem, cam_id: str, db: floa
     master's own level (its fade in and fade out), so both end together. Where the camera's sound
     starts or stops inside the clip the level rises from and sinks to that moment over `ramp` seconds
     (the full set's room fade), never a hard cut. As tracks: one, or none when the camera has no sound over the clip. A room sound
-    with `room_file` is the recorder's own file; with a bed too (the PA taken out) it is a second track,
-    switched off."""
+    with `room_file` is the recorder's own files, a track for each that is on; with a bed too (the PA taken
+    out, or a file too quiet for an editor's Level) they come after it, switched off."""
     t0, t1 = b.time(0), b.time(master.end)
     stretches = [s for s in bed_stretches(b.project, cam_id) if s.b > t0 and s.a < t1]
     if not stretches or master.end <= 0:
@@ -311,20 +311,20 @@ def _crowd_items(b: Builder, clip: Clip, master: ClipItem, cam_id: str, db: floa
                    LEVEL_MAX)
 
     room = find_room(b.project, cam_id)
-    own: list[ClipItem] = []
+    own: list[list[ClipItem]] = []
     if room is not None and room_file:
         def keys_of(item: ClipItem, fn) -> list[Keyframe]:
             return [Keyframe(frame=fr, value=fn(b.time(fr))) for fr in sorted(frames) if item.start <= fr < item.end]
 
         own = original_items(b, b.project, room, media, master.end, lambda t: at(min(max(b.frame(t), 0), last)), keys_of)
         if stem is None:
-            return [own]
-        own = [i.model_copy(update={"enabled": False}) for i in own]
+            return own
+        own = [[i.model_copy(update={"enabled": False}) for i in t] for t in own]
     stem = stem or CROWD_STEM
     item = ClipItem(name=item_name(stem.path), media_id=media.stem(stem, master.end), start=0, end=master.end,
                     src_in=0, src_out=master.end)
     item.params.append(Param(name="level", value=at(0), keys=[Keyframe(frame=fr, value=at(fr)) for fr in sorted(frames)]))
-    return [[item], own]
+    return [[item], *own]
 
 
 def _master_level_at(keys: list[Keyframe], frame: int) -> float:

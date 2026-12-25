@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { Project, RoomSound, SyncResult } from "../api/types";
-import { roomDelay } from "./roomSound";
+import { roomDelay, soundKey } from "./roomSound";
 import { toMaster, toRecording } from "./syncMap";
 import type { View } from "./timeline";
 import { PEAKS_DEBOUNCE_MS, type MasterPeaks } from "./useMasterPeaks";
@@ -25,7 +25,7 @@ export function placedSounds(project: Pick<Project, "sync">, room: RoomSound | n
   return room.recordings.flatMap((r) => {
     const s = project.sync[r.id];
     if (!r.proxy_path || !s || !PLACED.has(s.status)) return [];
-    return [{ recId: r.id, sync: late ? { ...s, nudge_s: s.nudge_s + late } : s, duration: r.duration_s, key: `${r.id}:${r.audio_pair ?? 0}` }];
+    return [{ recId: r.id, sync: late ? { ...s, nudge_s: s.nudge_s + late } : s, duration: r.duration_s, key: soundKey(r) }];
   });
 }
 

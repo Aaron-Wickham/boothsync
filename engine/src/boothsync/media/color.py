@@ -12,7 +12,7 @@ import numpy as np
 from boothsync import paths
 from boothsync.media.camera_notes import camera_notes
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
-from boothsync.media.log_curves import LOG_PROFILES, VERSION, to_normal
+from boothsync.media.log_curves import LOG_PROFILES, to_normal
 from boothsync.project.models import ColorProfile
 
 _SAMPLES = 5
@@ -306,7 +306,7 @@ def lut_for(profile: ColorProfile, full_range: bool = False) -> Path | None:
         if _own_cube(profile) is not None:
             return own_cube_path(profile)
         wide = full_range and LOG_PROFILES[profile].codes  # the others read the same in both
-        name, fn = f"{profile}{'-full' if wide else ''}-v{VERSION}.cube", lambda g: to_normal(profile, g, full_range)
+        name, fn = f"{profile}{'-full' if wide else ''}-v{LOG_PROFILES[profile].version}.cube", lambda g: to_normal(profile, g, full_range)
     elif profile in fns:
         name, fn = fns[profile]
     else:

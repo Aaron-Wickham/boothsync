@@ -33,7 +33,7 @@ from boothsync.export.rate import export_fps
 from boothsync.export.room_file import original_items
 from boothsync.jobs.failure import SaidError
 from boothsync.project.models import ExportSettings, MediaInfo, Project
-from boothsync.room import find_room, room_ids, sound_view
+from boothsync.room import find_room, only_music, room_ids, sound_view
 
 _EPS = 1e-9
 # the music must leave this much between the end of the first crossfade and the start of the second:
@@ -125,9 +125,10 @@ def default_room_camera(project: Project, music_span: tuple[float, float]) -> st
     """"Auto": the camera whose mic scores best (export/room_mic.py: coverage, clipping, rumble,
     steadiness); when no camera's sound can be read, the first with 15 s handles, else the first with sound.
     A recorder that was put in the room for this comes before any camera's mic, when it heard at least
-    ROOM_MIN of the music."""
+    ROOM_MIN of the music and has the room on it, not just the music again (a mixer's output)."""
     cams = [c for c in room_cameras(project, music_span) if c.has_sound]
-    rooms = [c for c in cams if c.kind == "room" and _heard(project, c.camera_id, music_span) >= ROOM_MIN]
+    rooms = [c for c in cams if c.kind == "room" and not only_music(find_room(project, c.camera_id))
+             and _heard(project, c.camera_id, music_span) >= ROOM_MIN]
     cams = rooms or [c for c in cams if c.kind != "room"] or cams
     if len(cams) > 1:
         from boothsync.export.room_mic import best_mic, mic_scores
@@ -266,9 +267,10 @@ def full_set_sequence(
     room_sound = find_room(project, cam_id)
     if room_sound is not None and room_file:
         level = _bed_level(b, project, settings, cam_id, plan, room_gain_db, crowd_db, duration, ride)
-        room = [] if level is None else original_items(b, project, room_sound, media, duration, *level)
+        tracks = [] if level is None else original_items(b, project, room_sound, media, duration, *level)
+        room, more = (tracks[0], tracks[1:]) if tracks else ([], [])
         if crowd_stem is not None and room:
-            more = [[i.model_copy(update={"enabled": False}) for i in room]]
+            more = [[i.model_copy(update={"enabled": False}) for i in t] for t in tracks]
             room = _crowd_item(b, project, settings, a.music_span, plan, room_gain_db, crowd_db, crowd_stem,
                                media, duration, ride)
     elif crowd_db is not None or (room_sound is not None and crowd_stem is not None):

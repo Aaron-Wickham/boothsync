@@ -163,14 +163,15 @@ OFFSET, PPM = -10.0, 200.0
 
 
 @pytest.fixture
-def live(client, media, fake, tmp_path):
+def live(client, media, fake, tmp_path, request):
     """An analysed project (music 0-240 s) with a camera and a four-channel float recorder: noise, on mics
-    3 and 4, from master -10 s, its clock 200 ppm slow. (project id, the room's id, its file, its samples)"""
+    3 and 4, from master -10 s, its clock 200 ppm slow; quiet, unless the test asks for another level.
+    (project id, the room's id, its file, its samples)"""
     pid = with_master(client, media[0], name="Gig")
     wait_status(client, pid, "ready")
     cam = new_camera(client, pid, label="GOPRO 1")
     rng = np.random.default_rng(7)
-    heard = (rng.standard_normal(int(LEN_S * SR)) * 0.02).astype(np.float32)
+    heard = (rng.standard_normal(int(LEN_S * SR)) * getattr(request, "param", 0.02)).astype(np.float32)
     x = np.zeros((len(heard), 4), dtype=np.float32)
     x[:, 2], x[:, 3] = heard, heard
     wav = write(tmp_path / "zoom.wav", x)
@@ -223,13 +224,17 @@ def expected(heard: np.ndarray, t0: float, seconds: float) -> np.ndarray:
     return np.interp((t - OFFSET) / (1 + PPM * 1e-6) * SR, np.arange(len(heard)), heard)
 
 
+LOUD = pytest.mark.parametrize("live", [0.15], indirect=True)
+
+
+@LOUD
 def test_the_xml_plays_the_recorders_own_file_in_time(client, live, clock):
     pid, rid, wav, heard = live
     client.patch(url(pid, "/settings"), json={"crowd_level": "high", "crowd_remove_pa": False, "crowd_ride": False})
     body = client.post(url(pid, "/premiere")).json()
     xml = Path(body["path"]).read_text("utf-8")
     assert f"file://localhost{wav}" in {unquote(u.text) for u in ET.fromstring(xml).iter("pathurl")}
-    assert any("recorded very quietly" in w for w in body["warnings"])  # +12 dB is an editor's most
+    assert not any("recorded very quietly" in w for w in body["warnings"])
     assert "/crowd/" not in xml  # nothing rendered: the file itself
     left, right = tracks(xml)[-2:]
     assert {i.findtext("sourcetrack/trackindex") for i in left} == {"3"}
@@ -252,6 +257,49 @@ def test_the_xml_plays_the_recorders_own_file_in_time(client, live, clock):
     root = ET.fromstring(Path(fcp["path"]).read_text("utf-8"))
     src = {e.get("srcCh") for e in root.iter("audio-channel-source")}
     assert src == {"3, 4"}
+
+
+def test_a_recording_too_quiet_for_an_editors_level_is_there_at_its_level(client, live, clock):
+    """+12 dB is an editor's most, and a 32-bit float file can need more: its sound at the right level plays,
+    the recorder's own file waits under it."""
+    pid, rid, wav, _ = live
+    client.patch(url(pid, "/settings"), json={"crowd_level": "off"})
+    body = client.post(url(pid, "/premiere")).json()
+    ts = tracks(Path(body["path"]).read_text("utf-8"))
+    assert {i.findtext("name") for i in ts[-1]} == {"zoom.wav"} and {i.findtext("enabled") for i in ts[-1]} == {"FALSE"}
+    assert {i.findtext("enabled") for i in ts[2]} == {None}
+    assert not any("recorded very quietly" in w for w in body["warnings"])
+    seq = export_api._sequence(client.app.state.edit, pid, render=True, to_file=True).seq
+    video = export_api._sequence(client.app.state.edit, pid, render=True).seq
+    for q in (seq, video):
+        q.audio[0] = []
+    lead = int(client.get(url(pid)).json()["effective"]["lead_s"] * SR)
+    a, b = (np.concatenate(list(mix_blocks(q)))[lead - 3 * SR: lead - SR, 0] for q in (seq, video))
+    assert np.sqrt(np.mean(a**2)) == pytest.approx(np.sqrt(np.mean(b**2)), rel=0.02)  # as loud as in the MP4
+
+
+def test_a_clap_before_the_music_does_not_clip_when_the_room_is_turned_up(client, media, fake, tmp_path):
+    pid = with_master(client, media[0], name="Gig")
+    wait_status(client, pid, "ready")
+    rng = np.random.default_rng(7)
+    x = (rng.standard_normal(int(LEN_S * SR)) * 0.004).astype(np.float32)
+    at = int(5 * SR)  # master -5 s
+    x[at: at + 200] = 0.4
+    wav = write(tmp_path / "zoom.wav", np.stack([x, x], 1))
+    add(client, pid, wav)
+    wait_idle(client, pid)
+
+    def apply(p):
+        p.sync[p.room_sounds[0].recordings[0].id] = SyncResult(offset_s=OFFSET, drift_ppm=0.0, confidence=0.9, status="ok")
+
+    client.app.state.services.mutate(pid, apply)
+    svc = client.app.state.services
+    p = svc.load(pid)
+    settings = p.export_settings.model_copy(update={"room_camera_id": p.room_sounds[0].id, "lead_s": 8})
+    capped: list[str] = []
+    before, _ = export_api._gains(p, settings, Path(p.master_audio.path), (0.0, 240.0), [], capped)
+    clap = 20 * np.log10(0.4)
+    assert before + clap == pytest.approx(-1.0, abs=0.2) and capped
 
 
 def test_with_the_music_taken_out_the_untouched_file_waits_switched_off(client, live, clock):
@@ -339,6 +387,7 @@ def test_hear_it_plays_the_room_recording(client, live):
     assert abs(late) < 0.1 and alike > 0.9
 
 
+@LOUD
 def test_a_clips_crowd_can_be_the_room(client, live, clock):
     pid, rid, wav, _ = live
     r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "add_span", "start": 60.0, "end": 90.0}]})
@@ -350,3 +399,146 @@ def test_a_clips_crowd_can_be_the_room(client, live, clock):
         assert "zoom.wav" in {i.findtext("name") for i in ts[-1]}
         assert {i.findtext("enabled") for i in ts[-1]} == {"FALSE" if clean else None}
         assert ("/crowd/" in Path(body["path"]).read_text("utf-8")) is clean
+
+
+# -- a recorder's take: its files side by side
+
+
+def take(folder: Path, music: np.ndarray, seconds: float, name="122326_163110", start_s=0.0, room_amp=0.02) -> dict[str, Path]:
+    """What a Zoom H5studio writes with the mixer in its inputs: its mics (very quiet, the music after 16 ms and off
+    the walls), the inputs, and the two added together. `start_s`: when it was started, on the music's clock."""
+    n = int(seconds * SR)
+    rng = np.random.default_rng(1)
+    src = np.concatenate([np.zeros(SR), music, np.zeros(n)])
+    feed = src[int((1 + start_s) * SR):][:n] * 0.5
+    wet = np.zeros(n)
+    for ms, amp in ((16.0, 1.0), (23.1, -0.7), (31.7, 0.8), (44.3, 0.6), (59.0, -0.6), (71.7, 0.5)):
+        d = int(ms / 1000 * SR)
+        wet[d:] += feed[: n - d] * amp
+    mic = (wet + rng.standard_normal(n) * 0.03) * room_amp
+    folder.mkdir(exist_ok=True)
+    out = {}
+    for track, x in (("Mic", mic), ("Tr1_2", feed), ("TrLR", mic + feed)):
+        out[track] = write(folder / f"{name}_{track}.WAV", np.stack([x, x], 1))
+    return out
+
+
+@pytest.fixture
+def gig(client, tmp_path):
+    """(project id, its music's samples, the music)."""
+    music = noise_bursts(200, SR, seed=5)
+    master = write(tmp_path / "master.wav", music * 0.8, "PCM_24")
+    pid = new_project(client)
+    assert add(client, pid, master).json()["music"] is True
+    wait_idle(client, pid)
+    return pid, music, master
+
+
+def on_of(rec: dict) -> list[str]:
+    return [t["name"] for t in rec["tracks"] if t["on"]]
+
+
+@pytest.mark.parametrize("order", [("Mic", "Tr1_2", "TrLR"), ("TrLR", "Tr1_2", "Mic"), None])
+def test_a_takes_files_are_one_room_with_the_mics_on(client, gig, tmp_path, order):
+    pid, music, _ = gig
+    files = take(tmp_path / "h5", music, 180, start_s=5.0)
+    if order is None:
+        assert len(add(client, pid, *files.values()).json()["rooms"]) == 1
+    else:
+        for name in order:
+            assert add(client, pid, files[name]).status_code == 200
+            wait_idle(client, pid)
+    wait_idle(client, pid)
+    (room,) = rooms(client, pid)
+    (rec,) = room["recordings"]
+    assert room["label"] == "122326_163110"
+    assert [(t["label"], t["on"], t.get("music", False)) for t in rec["tracks"]] == [
+        ("Room mics", True, False), ("Inputs 1\u20132", False, True), ("Recorder's mix", False, True)]
+    assert rec["files"] == [str(files["Mic"])] and rec["audio_gain_db"] > 12
+    place = project(client, pid)["sync"][rec["id"]]
+    assert place["status"] == "ok" and place["offset_s"] == pytest.approx(5.0 - 0.016, abs=0.001)
+    assert add(client, pid, files["TrLR"]).json()["error"] == "already_added"
+
+
+def test_turning_tracks_on_and_off(client, gig, tmp_path):
+    pid, music, _ = gig
+    files = take(tmp_path / "h5", music, 180, start_s=5.0, room_amp=1.0)
+    rid = add(client, pid, *files.values()).json()["rooms"][0]
+    wait_idle(client, pid)
+    here = f"/api/projects/{pid}/rooms/{rid}"
+    r = client.patch(here, json={"track": "Mic", "on": False})
+    assert r.status_code == 409 and r.json()["error"] == "last_track"
+    assert client.patch(here, json={"track": "Tr9", "on": True}).status_code == 400
+    assert client.patch(here, json={"track": "Tr1_2", "on": True}).status_code == 200
+    wait_idle(client, pid)
+    rec = rooms(client, pid)[0]["recordings"][0]
+    assert on_of(rec) == ["Mic", "Tr1_2"] and rec["tracks_set"]
+    both, _ = sf.read(rec["proxy_path"])
+    want, _ = sf.read(files["TrLR"])  # the recorder's own sum
+    k = 10 ** (rec["audio_gain_db"] / 20) if rec.get("audio_gain_db") else 1.0
+    assert np.abs(both[SR: 9 * SR] - want[SR: 9 * SR] * k).max() < 2e-3
+    # the inputs alone: on the music to the sample, not 16 ms early as the mics' place would have it
+    client.patch(here, json={"track": "Mic", "on": False})
+    wait_idle(client, pid)
+    p = project(client, pid)
+    rec = p["room_sounds"][0]["recordings"][0]
+    assert on_of(rec) == ["Tr1_2"] and p["sync"][rec["id"]]["offset_s"] == pytest.approx(5.0, abs=0.0005)
+
+
+def test_a_place_given_by_hand_stays_when_tracks_come_or_change(client, gig, tmp_path):
+    pid, music, _ = gig
+    files = take(tmp_path / "h5", music, 180, start_s=5.0)
+    rid = add(client, pid, files["Mic"]).json()["rooms"][0]
+    wait_idle(client, pid)
+    rec = rooms(client, pid)[0]["recordings"][0]
+
+    def by_hand(p):
+        p.sync[rec["id"]] = p.sync[rec["id"]].model_copy(update={"status": "manual", "offset_s": 4.9, "decision_rev": 1})
+
+    client.app.state.services.mutate(pid, by_hand)
+    add(client, pid, files["Tr1_2"])
+    wait_idle(client, pid)
+    p = project(client, pid)
+    assert p["sync"][rec["id"]]["offset_s"] == 4.9 and p["room_sounds"][0]["recordings"][0]["tracks"][1]["music"]
+    client.patch(f"/api/projects/{pid}/rooms/{rid}", json={"track": "Tr1_2", "on": True})
+    wait_idle(client, pid)
+    assert project(client, pid)["sync"][rec["id"]]["offset_s"] == 4.9
+
+
+def test_a_take_with_no_music_yet_gives_the_mixers_track_as_the_music(client, tmp_path):
+    pid = new_project(client)
+    files = take(tmp_path / "h5", noise_bursts(200, SR, seed=5), 180)
+    body = add(client, pid, *files.values()).json()
+    assert body["music"] is True
+    wait_idle(client, pid)
+    p = project(client, pid)
+    assert p["master_audio"]["path"] == str(files["Tr1_2"])
+    (rec,) = p["room_sounds"][0]["recordings"]
+    assert on_of(rec) == ["Mic"] and [t["name"] for t in rec["tracks"]] == ["Mic", "TrLR"]
+    # and with the finished music beside it, that one
+    pid = new_project(client, name="Gig 2")
+    master = write(tmp_path / "master.wav", noise_bursts(200, SR, seed=5), "PCM_24")
+    add(client, pid, *files.values(), master)
+    assert project(client, pid)["master_audio"]["path"] == str(master)
+
+
+def test_only_the_music_is_never_the_automatic_room(client, gig, tmp_path):
+    pid, music, _ = gig
+    files = take(tmp_path / "h5", music, 180, start_s=5.0)
+    add(client, pid, files["Tr1_2"], files["TrLR"])
+    wait_idle(client, pid)
+    from boothsync.room import only_music
+    from boothsync.export.full_set import default_room_camera
+
+    p = client.app.state.services.load(pid)
+    assert only_music(p.room_sounds[0]) and on_of(rooms(client, pid)[0]["recordings"][0]) == ["TrLR"]
+
+    def camera(p):
+        from boothsync.project.models import Camera
+
+        m = _media("cam.wav", 180.0).model_copy(update={"path": str(files["Mic"])})
+        p.cameras.append(Camera(id="c", label="Cam", recordings=[Recording(id="r-cam", files=[m.path], media=[m], duration_s=180.0)]))
+        p.sync["r-cam"] = SyncResult(offset_s=5.0, drift_ppm=0.0, confidence=0.9, status="ok")
+
+    client.app.state.services.mutate(pid, camera)
+    assert default_room_camera(client.app.state.services.load(pid), (10.0, 170.0)) == "c"

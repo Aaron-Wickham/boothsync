@@ -287,7 +287,8 @@ class ProjectStore:
         # Offline = a referenced file is missing. References are never removed.
         for cam in [*p.room_sounds, *p.cameras]:
             for rec in cam.recordings:
-                rec.offline = any(not Path(f).exists() for f in rec.files)
+                heard = [f for t in rec.tracks if t.on for f in t.files]  # room sound: every track that is on
+                rec.offline = any(not Path(f).exists() for f in heard or rec.files)
         p.master_offline = p.master_audio is not None and not Path(p.master_audio.path).exists()
         return p
 

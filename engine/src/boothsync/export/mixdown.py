@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import math
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -174,15 +174,52 @@ def measure_sequence(seq: ExportSequence, cancel: Callable[[], bool] | None = No
     return meter.result()
 
 
+LIMIT_TO = 0.98  # where a peak over full scale is brought to (-0.2 dB)
+LIMIT_S = 0.004  # how long before and after a peak the level eases down and back
+
+
+def limited(blocks: Iterable[np.ndarray], sr: int = SR) -> Iterator[np.ndarray]:
+    """The mix with its peaks kept under full scale: the level eases down around each moment that is over it and
+    back. A sound that never goes over comes out exactly as it went in (a master on its own is never touched), a
+    master and a room that add up to more than full scale don't clip."""
+    from scipy.ndimage import minimum_filter1d
+
+    w = max(1, int(round(LIMIT_S * sr)))
+    ease = np.hanning(2 * w + 3)[1:-1]
+    ease /= ease.sum()
+    pad = 2 * w  # a gain looks this far either way
+    held = np.zeros((pad, 2), dtype=np.float32)  # silence before the start, then what later samples still weigh on
+
+    def out_of(x: np.ndarray) -> np.ndarray:
+        """`x` without its first and last `pad` samples, limited."""
+        mid = x[pad: len(x) - pad]
+        peak = np.abs(x).max(axis=1)
+        if peak.max(initial=0.0) <= 1.0:
+            return mid
+        gain = np.where(peak > 1.0, LIMIT_TO / np.maximum(peak, 1e-9), 1.0)
+        eased = np.convolve(minimum_filter1d(gain, 2 * w + 1, mode="nearest"), ease, mode="same")[pad: len(x) - pad]
+        return (mid * np.where(eased > 1 - 1e-9, 1.0, eased)[:, None]).astype(np.float32)
+
+    for block in blocks:
+        held = np.concatenate([held, block])
+        if len(held) <= 2 * pad:
+            continue
+        yield out_of(held)
+        held = held[-2 * pad:]
+    held = np.concatenate([held, np.zeros((pad, 2), dtype=np.float32)])
+    if len(held) > 2 * pad:
+        yield out_of(held)
+
+
 def write_mix(seq: ExportSequence, dest: Path, trim_db: float = 0.0, cancel: Callable[[], bool] | None = None,
               progress: Callable[[float], None] | None = None) -> Path:
-    """The mix as a 32-bit float stereo WAV (never clipped on the way: the encode does that)."""
+    """The mix as a 32-bit float stereo WAV with its peaks under full scale (`limited`)."""
     import soundfile as sf
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     kind = "WAV" if total_samples(seq) * 8 < 3_900_000_000 else "RF64"
     with sf.SoundFile(str(dest), "w", samplerate=SR, channels=2, subtype="FLOAT", format=kind) as fh:
-        for block in mix_blocks(seq, SR, trim_db, cancel, progress):
+        for block in limited(mix_blocks(seq, SR, trim_db, cancel, progress)):
             fh.write(block)
     return dest
 
