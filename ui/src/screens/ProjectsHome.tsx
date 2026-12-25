@@ -506,7 +506,7 @@ function OpenFolderDialog({ locate, path: startPath = "", error: startError, onC
                 id={id}
                 className="input grow"
                 autoFocus
-                placeholder="/Volumes/T7/Sets/#013 Panorama Bar"
+                placeholder="/Volumes/T7/Sets/Friday at Panorama Bar"
                 title="The folder with project.json in it"
                 aria-describedby={describedBy}
                 aria-invalid={error ? true : undefined}
@@ -668,8 +668,8 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
               id={id}
               className="input"
               autoFocus
-              placeholder="#013 Panorama Bar"
-              title="The set's name, for example #013 Panorama Bar"
+              placeholder="Friday at Panorama Bar"
+              title="The set's name, for example Friday at Panorama Bar"
               aria-describedby={describedBy}
               value={name}
               onChange={(e) => setName(e.target.value)}

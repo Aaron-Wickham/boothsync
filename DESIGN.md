@@ -28,9 +28,9 @@ House rules:
 - Calm and scannable: a screen reads as a tool, not a form. Visible choices over hidden ones, a few words over sentences.
 
 ## 2. Brand
-- **Mark**: the "Offset Cut": one frame, one cut, the right half drops a beat. A cut landing on the drop.
-- **Wordmark**: Inter Bold, outlined to paths (no font needed to show it).
-- **In the app**: on Projects home the app bar shows the horizontal lockup (mark and wordmark in `--text`) at 22px tall, about 75px wide; inside a project it shows the mark alone (20px, `variant="mark"`), a link home named "BoothSync, all projects". Component: `Logo` (`ui/src/ui/Logo.tsx`), accessible name "BoothSync", coloured `--text`.
+- **Mark**: "lanes in sync": three camera lanes, offset before the slash and lined up after it.
+- **Wordmark**: booth/sync in Geist Medium, outlined to paths (no font needed to show it).
+- **In the app**: on Projects home the app bar shows the horizontal lockup (mark and wordmark in `--text`) at 22px tall, about 146px wide; inside a project it shows the mark alone (20px, `variant="mark"`), a link home named "BoothSync, all projects". Component: `Logo` (`ui/src/ui/Logo.tsx`), accessible name "BoothSync", coloured `--text`.
 - **Files and rules**: `docs/brand/USAGE.md` (which file for which use, clear space, minimum sizes, don'ts). Browser icons and the manifest are in `ui/public/brand/`, linked from `ui/index.html`.
 
 ## 3. Colour
@@ -227,7 +227,7 @@ Geist (`--font-ui`) for words, Geist Mono (`--font-mono`) for numbers; three wei
 |---|---|---|
 | `--z-1` … `--z-5` | 1–5 | Stacking inside one component (lane marks, hit targets) |
 | `--z-transport` | 5 | Sticky transport |
-| `--z-readiness` | 10 | Import's sticky page header (`.import-strip`) |
+| `--z-readiness` | 10 | Import's sticky page header (`.import-header`) and the notice bar |
 | `--z-appbar` | 15 | Sticky app bar |
 | `--z-menu` | 30 | Menus |
 | `--z-popover` | 40 | Popovers, tour cards |
@@ -290,7 +290,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Purpose**: pick one of a few short options that apply at once (Energy, Shot plan, waveform zoom, view mode), and the app's presets in place of a stepper or slider: 0 / 5 / 10 / 15 / 30 s (Export's Before and After), Off / Low / Medium / High (crowd sound), 1 / 2 / 4 / 8 / 16 beats (a cut), 8 / 12 / 16 / 24 / 32 bars (a clip: those that fit 15 to 60 s at its tempo), Off / 1–4 s (a clip's fade out).
 - **A saved value that isn't a preset** shows as its own extra option, checked, in its place in the order ("Custom" for a Motion strength saved by an older version, or a crowd level that is no preset; a clip's current length), so nothing jumps and nothing is hidden.
 - **Labels stay short** (a word or a number): a label that needs a name or a picture is a tile instead (see Tiles).
-- **Look**: `.segmented`, a `--surface-2` pill track with no edge; the checked option is a `--surface-3` pill in `--text`, the others muted. A chip toggle (`.chip-toggle`) looks like one segment.
+- **Look**: `.segmented`, a `--surface-2` pill track with no edge; the checked option is a `--surface-3` pill in `--text`, the others muted.
 - **One highlighted state per row**: the fill is for a value chosen here. A value the row only follows (`inherited`: a section following the whole set's Motion, a camera's zoom following its mount) is marked quietly, a 2px `--text-muted` underline in the same weight, never a second fill or bold; it is still the checked option for screen readers. `.segmented.sm` is 28px. One look everywhere. Option labels never wrap or truncate (`white-space: nowrap`); an option may carry a `title` with the longer words.
 - **Keyboard**: arrows move and choose (wrapping); one tab stop (roving tabindex).
 - **ARIA**: `role="radiogroup"` with a label; each option `role="radio"` and `aria-checked`.
@@ -550,7 +550,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Words**: "Re-cut all", "Re-cut selection", "Re-cut this section" make those cuts again (locked cuts stay); on one cut it is "Try another". Never "re-roll".
 - **Shot plan** (whole set or clip, under Energy): Club, Crowd, DJ, Even, a segmented control; each plan's help is its option's tooltip. A plan weights each camera's share by its role in each type of section (the DJ in builds, the room on a drop's first cut, the decks while tracks blend); a mix set on a section type or a section replaces it there, and a camera at 0 % stays at 0 %. New projects start on Club (saved with "Use for new projects"); a project made before plans reads Even, so its cuts don't move until you pick one.
 - One panel for the whole ladder: the selection picks the level, shown as the Ladder. A crumb, or a section type's row, moves the level until the selection changes. The panel's body is that level's own controls: Energy and camera mix, the kinds, a song or section, a range, a cut.
-- **Section types** are rows under "Cut about every" (Cuts) ("Drop 8 beats"); in Motion, chips that open each type ("All drops"). **Camera mix** is the Camera mix bar; "Reset camera mix" is in the panel's ⋯ menu. The footer is one line: "A cut about every 8 beats" (the liveliness score, "59 of 100", is its tooltip and sr-only text, never a bare number on screen).
+- **Section types** are rows under "Cut about every" (Cuts) ("Drop 4 beats"); in Motion, chips that open each type ("All drops"). **Camera mix** is the Camera mix bar; "Reset camera mix" is in the panel's ⋯ menu. The footer is one line: "A cut about every 8 beats" (the liveliness score, "59 of 100", is its tooltip and sr-only text, never a bare number on screen).
 - **Before an edit**: Energy and the Camera mix bar, then Make cuts with "From 2 cameras, on the beat". **Out of date**: one accent note "The song map or sync changed · Update cuts"; the controls under it dim but still work. **Footage check**: one row, "Checking footage", a bar, "2 of 4".
 - A cut's level: its range to the tenth ("6:50.0 – 8:20.0") with a lock icon button (the ladder already says "Cut N"), one fact line ("24 beats · on the drop"; the full "Why here", seconds and liveliness as its title and sr-only text), Length as presets (1 / 2 / 4 / 8 / 16 beats, or drag its edges on the Cuts row; edges snap to the beat), camera tiles with pictures, then Split at playhead / Merge with next / Re-cut / Shuffle… and a "Motion" row. "Choosing a camera locks the cut" is the tiles' tooltip.
 - Keys: `,` `.` previous or next cut, `⌥← ⌥→` move the selected cut's end one beat (each edge handle also takes focus: ← → move that edge, the start edge too), `⇧L` lock, `⇧R` re-cut, `1`–`6` camera. All are in the `?` sheet.

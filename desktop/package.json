@@ -15,6 +15,8 @@
     "test": "node --test test/",
     "feed": "node scripts/write-feed.js",
     "licences": "node scripts/write-licences.js",
+    "downloads": "node scripts/downloads.js",
+    "og": "electron scripts/make-og.js",
     "smoke": "./scripts/smoke-engine.sh",
     "auto-release": "./scripts/auto-release.sh",
     "setup-auto-release": "./scripts/setup-auto-release.sh",

@@ -8,7 +8,7 @@
 <p align="center"><b>Multicam DJ sets, cut on every drop.</b></p>
 
 <p align="center">
-  <a href="https://github.com/Aaron-Wickham/boothsync-releases/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Aaron-Wickham/boothsync-releases?label=download&color=FFB23E&labelColor=070708"></a>
+  <a href="https://github.com/Aaron-Wickham/boothsync-releases/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Aaron-Wickham/boothsync-releases?label=download&color=F2F2F0&labelColor=070708"></a>
   <img alt="macOS 13+ on Apple silicon" src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20silicon-070708">
 </p>
 
@@ -24,12 +24,12 @@ General video editors treat a DJ set like any long recording. BoothSync is built
 
 - **The mixer is the clock.** Every camera is synced to the mixer recording, drift included, even GoPros that overheated, restarted or split their files. On the test sets every check point landed within one frame.
 - **The drops are the moments.** The music is analysed (beats, bars, songs, stems) and the drops are found where the bass and kick come back. You hear each one and keep it or not.
-- **Cuts land on the beat.** The edit cuts on beats and kicks, never on a beat it isn't sure of, with the camera mix you set. Zooms build into each drop and release on it.
+- **Cuts land on the beat.** The edit cuts on beats and kicks, never on a beat it isn't sure of. The first cut makes itself; pick a Look (Smooth, Club, Hype or DJ focus) to change how it feels. Zooms build into each drop and release on it.
 - **The finish is a video, ready to upload.** Save as MP4 writes the whole set. To keep editing, export one Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched colour, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
 
 ## Download
 
-**[Download the latest BoothSync](https://aaron-wickham.github.io/boothsync-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/boothsync-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
+**[Download the latest BoothSync](https://aaron-wickham.github.io/boothsync-releases/)** (a `.dmg`, about 420 MB; [every release](https://github.com/Aaron-Wickham/boothsync-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
 
 Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later. Premiere Pro, Resolve and Final Cut are optional.
 
@@ -39,13 +39,13 @@ A project walks through seven steps, each a tab in the app:
 
 | Step | What happens |
 |---|---|
-| **Import** | Pick the set folder: the mixer recording (the master) and each camera's clips. Split camera chapters are chained, media is read (size, frame rate, colour profile) and light proxies are made for playback. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
+| **Import** | Pick the set folder: the mixer recording (**Music**) and each camera's files. Split camera chapters are chained, media is read (size, frame rate, colour profile) and light proxies are made for playback. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
 | **Sync** | Every recording is lined up with the master audio, drift included, and checked against the camera clocks. Each one reads "In time" or asks for a look. |
 | **Drops** | The music is analysed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
-| **Cuts** | The edit is generated: cuts on beats and kicks, a camera mix you set, never a cut on a beat it isn't sure of. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |
-| **Motion** | Slow zooms that build into each drop and release on it, per camera (full, half or off), in presets that mean the same at every energy level. |
-| **Export** | **Save as MP4** writes the finished video. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. |
-| **Clips** | Vertical 9:16 clips for socials from any drop or range, framed to follow the DJ, exported the same way. |
+| **Cuts** | The edit is generated: cuts on beats and kicks, never on a beat it isn't sure of. Pick a Look, or open **Fine-tune** for the energy, shot plan and camera mix. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |
+| **Motion** | Zooms that build into each drop and release on it. Eight presets from Still to Strobe, and every number under **Fine-tune**, for the whole set or one song, section, cut or camera. |
+| **Export** | **Save as MP4** writes the finished video; WAV, M4A and MP3 save the sound alone. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. **Resolve / Final Cut** writes an FCPXML. |
+| **Clips** | Vertical 9:16 clips for socials, one made for every drop, best first, framed to follow the DJ. **Save clip** writes the video; Premiere is there too. |
 
 Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. Only BoothSync's own windows can talk to the engine (a per-launch key).
 
@@ -118,12 +118,16 @@ BoothSync was called SetCut. The older `SETCUT_*` names of these variables still
 | `desktop/` | Electron app, installer build and the auto-release ([README](desktop/README.md)) |
 | `site/` | The public download page (https://aaron-wickham.github.io/boothsync-releases/), published by each release |
 | `scripts/` | `setup.sh`, `start.sh` |
-| `docs/` | Brand kit, verification log, design specs and plans ([index](docs/README.md)) |
+| `docs/` | User guide, current state, brand kit, verification log, design specs and plans ([index](docs/README.md)) |
+| `CHANGELOG.md` | What changed in each version since 1.0.0 |
 | `DESIGN.md` | The design system: tokens, components, copy rules |
 | `BoothSync.command` | Finder launcher for `start.sh` |
 
 ## Docs
 
+- [docs/USER-GUIDE.md](docs/USER-GUIDE.md): how to use the app, step by step
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version
+- [docs/STATE.md](docs/STATE.md): where the project stands and what is still open
 - [DESIGN.md](DESIGN.md): how BoothSync looks, moves and talks
 - [docs/brand/USAGE.md](docs/brand/USAGE.md): the logo, its files and rules
 - [desktop/README.md](desktop/README.md): the Mac app, installer, updates and releases

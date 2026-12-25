@@ -68,4 +68,52 @@ async function retryOn409(step, waitReady, { tries = 3, log = console.log } = {}
   }
 }
 
-module.exports = { analysisReady, waitForAnalysis, retryOn409, is409 };
+/**
+ * What of a project (GET /api/projects/<id>) can't be read: "the music", or a camera's or room sound's
+ * name per recording that is offline. The website's images are only taken from a set that is all there:
+ * an offline one fills every screen with "Files missing" and the folder it was in.
+ */
+function offlineIn(project) {
+  const out = [];
+  const p = project || {};
+  if (p.master_offline || (p.master_audio && p.master_audio.offline)) out.push("the music");
+  for (const group of [p.cameras || [], p.room_sounds || []]) {
+    for (const g of group) {
+      const n = (g.recordings || []).filter((r) => r && r.offline).length;
+      if (n) out.push(`${g.label || g.name || "a camera"} (${n} recording${n === 1 ? "" : "s"})`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Poll `getJobs()` (GET /api/projects/<id>/jobs) until nothing is queued or running: opening a project
+ * can start background work (cameras lined up closer, people found again), and its progress would sit
+ * in the top bar of every image. Throws after `timeoutMs`.
+ */
+async function waitForJobs(getJobs, { timeoutMs = 15 * 60_000, pollMs = 3000, quietMs = 4000, log = console.log, wait = sleep, now = Date.now } = {}) {
+  const start = now();
+  let quietSince = null;
+  let said = false;
+  for (;;) {
+    let live = 0;
+    try {
+      const jobs = await getJobs();
+      live = (Array.isArray(jobs) ? jobs : []).filter((j) => j && (j.status === "queued" || j.status === "running")).length;
+    } catch {
+      live = 1; // no answer counts as busy
+    }
+    if (live === 0) {
+      quietSince ??= now();
+      if (now() - quietSince >= quietMs) return; // quiet for a while: one job can queue the next
+    } else {
+      quietSince = null;
+      if (!said) log(`waiting for the demo set's background work (${live} job${live === 1 ? "" : "s"})`);
+      said = true;
+    }
+    if (now() - start >= timeoutMs) throw new Error(`the demo set's background work wasn't done after ${Math.round(timeoutMs / 1000)} s`);
+    await wait(pollMs);
+  }
+}
+
+module.exports = { analysisReady, waitForAnalysis, retryOn409, is409, offlineIn, waitForJobs };

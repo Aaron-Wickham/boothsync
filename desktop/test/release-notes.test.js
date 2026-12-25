@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { describe, itemsFrom, notesFrom, readPrBody, releaseNotesIn } = require("../scripts/release-notes.js");
+const { describe, itemsFrom, notesFrom, readPrBody, releaseNotesIn, summaryOf } = require("../scripts/release-notes.js");
 
 test("a PR's Release note: lines win over its title; \"none\" leaves it out", () => {
   const merges = [
@@ -90,4 +90,19 @@ test("asking gh: tried again after a failure, \"no such pull request\" is not a 
     throw Object.assign(new Error("x"), { stderr: "GraphQL: Could not resolve to a PullRequest with the number of 12." });
   };
   assert.equal(readPrBody(12, issue, [0, 0]), "");
+});
+
+test("the update prompt's summary keeps whole items and says how many more there are", () => {
+  const items = Array.from({ length: 12 }, (_, i) => `Change number ${i + 1} is described in a full sentence of ordinary length.`);
+  const s = summaryOf(items, 300);
+  assert.ok(s.length <= 300, s);
+  assert.match(s, / And \d+ more\.$/);
+  const kept = s.replace(/ And \d+ more\.$/, "");
+  assert.ok(items.join(" ").startsWith(kept) && kept.endsWith("."), "no item is cut");
+  assert.equal(Number(s.match(/And (\d+) more/)[1]) + kept.split(". ").length, 12);
+  assert.equal(summaryOf(["One.", "Two."], 300), "One. Two.");
+  assert.equal(summaryOf([], 300), "");
+  const long = summaryOf(["First sentence here. " + "word ".repeat(100), "Other."], 120);
+  assert.equal(long, "First sentence here. And 1 more.");
+  assert.ok(summaryOf(["word ".repeat(100)], 80).length <= 80);
 });

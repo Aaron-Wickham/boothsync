@@ -21,6 +21,9 @@ function variantNames(name, width) {
   return out;
 }
 
+/** The full-size images among `files`: not their smaller copies, and not the videos' posters (a poster can't offer sizes or formats). */
+const fullSize = (files) => files.filter((f) => f.endsWith(".jpg") && !f.endsWith(`-${SMALL}.jpg`) && f !== "drop.jpg" && f !== "result.jpg");
+
 /** In the blank page: draw the image at `width` and hand back its bytes as base64. */
 const ENCODE = (dataUrl, width, type, quality) => `(async () => {
   const img = new Image();
@@ -62,7 +65,7 @@ async function variantsOf(win, name, source, mime, width, out) {
   return made;
 }
 
-module.exports = { SMALL, variantNames, variantWindow, variantsOf };
+module.exports = { SMALL, variantNames, fullSize, variantWindow, variantsOf };
 
 // run by itself (`electron scripts/site-variants.js <folder>`; under Electron require.main isn't this
 // module): the variants of every full-size image already in the folder
@@ -73,8 +76,7 @@ if (process.versions.electron && process.argv[1] && path.resolve(process.argv[1]
   app.whenReady().then(async () => {
     try {
       const win = await variantWindow(BrowserWindow);
-      // not the variants themselves, and not the video's poster (a poster can't offer sizes or formats)
-      const shots = fs.readdirSync(dir).filter((f) => /\.jpg$/.test(f) && !/-\d+\.jpg$/.test(f) && f !== "drop.jpg");
+      const shots = fullSize(fs.readdirSync(dir));
       for (const f of shots) {
         const bytes = fs.readFileSync(path.join(dir, f));
         const { width } = nativeImage.createFromBuffer(bytes).getSize();

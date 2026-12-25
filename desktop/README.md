@@ -55,7 +55,7 @@ Logs: Help › Show BoothSync's logs (`~/Library/Logs/BoothSync/engine.log`).
   the window and the Dock's Quit first ask the engine `GET /api/jobs` (every project's queued and running
   jobs, and exports being written, each with its project's name and a title). When something is under way
   it asks "BoothSync is still working", one line per project ("Friday set: Music analysis, Making
-  proxies"), **Keep working** (Return and Esc) or **Quit anyway** (`quitQuestion` in `src/rules.js`).
+  previews"), **Keep working** (Return and Esc) or **Quit anyway** (`quitQuestion` in `src/rules.js`).
   Nothing running, no engine answering, or an engine that isn't the app's (BoothSync.command's): it just
   quits.
 - **Repo mode's entry point** (`engine.json` mode `repo`, this Mac's copy): the engine runs from this
@@ -71,15 +71,16 @@ BoothSync · File · Edit · View · Go · Playback · Timeline · Window · Hel
 action the screens already have: the menu sends its id to the page (`ui/src/lib/appMenu.ts`,
 `useAppMenu.ts`), which presses the same key the screens answer, or calls the screen's own handler (Undo
 and Redo, Show Suggested Drops, Show Beat Warnings) or does it in place (open a project, a step, add track
-files, copy the YouTube chapters, a step's tour). **File › Open Project… (⌘O)** is the app's own
+files, copy the YouTube chapters, a step's tour). Open Recent, Show Project in Finder and
+Show Exports in Finder are in File too. **File › Open Project… (⌘O)** is the app's own
 (`src/openproject.js`): Finder's folder picker, then the engine's `POST /api/projects/open`, then the
 window goes to that project (a project already in BoothSync is simply opened; a folder that isn't one says
 why); **All Projects** goes back to the projects home. Keys the page answers (Space, Y, D, ⌥1 …) are shown in
 the menus but not taken from the page, so typing in a field still types; ⌘ shortcuts the page doesn't use
 (⌘N, ⌘O, ⌘E, ⌘,, ⇧⌘C, ⇧⌘W) and ⌘Z / ⇧⌘Z are the menu's. The page reports what is open and selected, so
 items grey out when they don't apply and Undo reads "Undo Move Drop 2". **Settings… (⌘,)** opens
-`/settings` in its own window: new-project defaults (Energy, Shot plan, Motion), SoundCloud, the projects
-folder, the engine. The window's title bar is BoothSync's own top bar (`titleBarStyle: hiddenInset`;
+`/settings` in its own window: new-project defaults (Energy, Shot plan, Motion, where they are saved), the
+exports folder, the music folder, song lookup, drop answers, SoundCloud and the versions. The window's title bar is BoothSync's own top bar (`titleBarStyle: hiddenInset`;
 `html.is-app` styles make room for the window buttons and let the bar drag the window).
 
 The app uses the engine's usual port (8765) when it is free, so the page keeps what it remembers (tours
@@ -129,7 +130,7 @@ Apple silicon, macOS 13 or later. About 800 MB installed, mostly PyTorch.
 ### The small installer: the runtime pack (not yet the default)
 
 `npm run dist:runtime` builds an installer of the app and its screens only. The frozen engine, ffmpeg and
-the models (what makes the full one ~520 MB) are the **runtime pack**: one `.tar.gz` published once per
+the models (what makes the full one ~420 MB) are the **runtime pack**: one `.tar.gz` published once per
 engine version, downloaded by the app on first launch and kept, so most updates are a few MB.
 
 - **The key**: `scripts/build-engine.sh`'s engine key (the engine's committed code, packaging,
@@ -180,7 +181,7 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
 (`app.boothsync.auto-release`) that runs every 15 minutes and at login. When main has moved:
 
 1. **The installer**, at most once a day: a clean copy of main (`~/.boothsync-release/build`) is tested, builds
-   the `.dmg`, numbered `1.0.<merges to main since 1.0>` (`0.1.<commits on main>` before that; `version_of` in the script), and publishes it with `latest.json` as a release of the
+   the `.dmg`, gives it the next [version number](#version-numbers), and publishes it with `latest.json` as a release of the
    public repo [Aaron-Wickham/boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases)
    (installers only; the source stays private). Every shared copy's update check reads
    `releases/latest/download/latest.json` there (package.json `"updateFeed"`).
@@ -188,6 +189,14 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
    which moves to the new main and is rebuilt only while BoothSync is closed (within 15 minutes of
    quitting it). It never runs from the folder code is written in, so it never runs unmerged work, and it
    doesn't show the download prompt (it updates itself).
+
+### Version numbers
+
+`1.0.<merges to main since 1.0>`. The first merge after commit `a6f33f5` is 1.0.0, the next 1.0.1. Every
+merge (or commit pushed straight to main) counts, released or not, so numbers can skip. Commits up to `a6f33f5` keep their old numbers,
+`0.1.<commits on main>`. The code is `version_of` and `V1_BASE` in `scripts/auto-release.sh`.
+
+### What a release does
 
 **One release a day.** The rule: a release is built when main has moved since the last one *and* the
 last one went out at least 24 hours ago. Merges in between wait and go out together, with all their
@@ -217,16 +226,20 @@ lines, written for the people using BoothSync, else its title. For a commit push
 message's `Release note:` lines, else its first line. `**Release note:** …` and `- Release note: …` read
 the same. `Release note: none` leaves out a change nobody using the app would notice (docs, tooling).
 When GitHub can't be asked for a pull request's description, its title is not used (it could be a
-"none" change). The same notes go on the release in boothsync-releases, in `latest.json` (the update
+"none" change). A release lists at most 12. The same notes go on the release in boothsync-releases, in `latest.json` (the update
 prompt), on a matching release in this repo (same version, tagged on the commit it was built from,
 linking the download) and into the build as `src/whatsnew.json`, the app's Help › What's New. The
-committed `whatsnew.json` is only what a copy run from source shows.
+committed `whatsnew.json` is only what a copy run from source shows. `latest.json` also has a short
+`notes` summary of about 300 characters: whole items only, then how many more there are (`summaryOf` in
+`scripts/release-notes.js`).
 
-A release takes about 4 minutes of tests, then about 2 minutes when the engine hasn't changed (the
-frozen engine and the models are reused, keyed by the engine's committed code and lock file), about 3
-when it has, plus the ~520 MB upload. A notification says when a version is out or which step stopped
+1.0.0 took 14 minutes from start to published, tests, a new engine build and the ~420 MB upload included.
+The frozen engine and the models are reused when the engine hasn't changed (keyed by its committed code and
+lock file). A notification says when a version is out or which step stopped
 it; details in `~/.boothsync-release/auto-release.log` (set aside as `auto-release.log.1` once it passes 5 MB).
-The Mac has to be on (asleep is fine: it catches up when it wakes). Turn it off with
+The Mac has to be on. Asleep between releases is fine: it catches up when it wakes. While a release
+runs, the script keeps the Mac awake (`caffeinate`), but closing the lid on battery still puts it to sleep
+and can fail the tests. Turn it off with
 `launchctl bootout gui/$(id -u)/app.boothsync.auto-release`.
 
 **What the build Mac trusts.** It builds and publishes whatever is on main, with the `gh` account it is
@@ -244,9 +257,9 @@ the user drags the new copy to Applications (true in-place updates need a signed
 Releases are made by the auto-release (above). By hand, the same steps:
 
 ```bash
-BOOTHSYNC_VERSION=0.1.60 npm run dist       # dist/BoothSync-0.1.60-arm64.dmg
-BOOTHSYNC_VERSION=0.1.60 npm run feed -- https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.60/ "What's new"
-gh release create v0.1.60 --repo Aaron-Wickham/boothsync-releases dist/BoothSync-0.1.60-arm64.dmg dist/latest.json
+BOOTHSYNC_VERSION=1.0.1 npm run dist       # dist/BoothSync-1.0.1-arm64.dmg
+BOOTHSYNC_VERSION=1.0.1 npm run feed -- https://github.com/Aaron-Wickham/multicut-releases/releases/download/v1.0.1/ "What's new"
+gh release create v1.0.1 --repo Aaron-Wickham/boothsync-releases dist/BoothSync-1.0.1-arm64.dmg dist/latest.json
 ```
 
 The feed's download link keeps the old repo name, `multicut-releases`, which GitHub redirects to
@@ -273,7 +286,9 @@ trackers from other sites, and a strict content security policy).
   by `scripts/capture-site.js`, which opens each step on a project and saves 2× images, then records the
   video by piping painted frames to ffmpeg. Each image also gets a half-size copy and WebP copies
   (`scripts/site-variants.js`, encoded by Chromium itself, no image tool needed), which the page offers
-  through `srcset`. The copies in `site/shots` are the last ones committed; the live site keeps its own,
+  through `srcset`. Last come `cam-1.jpg`, `cam-2.jpg`… (one moment of the set from every camera, from the
+  original files) and `result.mp4` with `result.jpg` (the set's best clip, as Save clip writes it, at most
+  30 s; `scripts/capture-result.js`). The job badge is hidden in the pictures. The copies in `site/shots` are the last ones committed; the live site keeps its own,
   retaken when the screens changed (below).
 - **Publishing**: each auto-release copies main's `site/` and its `latest.json` into the releases repo's
   `docs/` (GitHub Pages). The images there stay as they are unless `ui/` or the capture scripts changed
@@ -285,9 +300,14 @@ trackers from other sites, and a strict content security policy).
   A capture that fails never holds the page back: it goes out with the new `latest.json` and notes and
   the last images, and the images are tried again on the next release. The demo engine runs on port 8798
   (`BOOTHSYNC_CAPTURE_PORT`, set the same way, to change it) and is stopped however the run ends.
-  `npm run setup-auto-release -- --demo "#013 (Jaycon)"` copies that project to `~/.boothsync-release/demo`
-  (its proxies linked, read-only; `~/.boothsync` is never touched) and run it again to refresh the copy.
-  On the copy only, drops still to check are confirmed and a stale edit is made again before the shots.
+  `npm run setup-auto-release -- --demo "<project name or folder>"` copies that project to
+  `~/.boothsync-release/demo` (`scripts/make-demo.py`; with previews of its own, an instant clone; the project itself only read). The
+  site shows it as "Friday Night Set", or the `--demo-title "<title>"` you give. Run it again to refresh the
+  copy. The project's footage and music must be on this Mac at each release: with any of it offline no images
+  are taken and the last ones stand.
+  On the copy only, drops still to check are confirmed, a stale edit is made again, and a camera filmed flat
+  (log) gets its colour before the shots; its previews are then remade once, which takes a while on a long
+  set. A copy made before previews were cloned is refused that: make it again with `--demo`.
 
 By hand, against any engine serving a copy of a project:
 

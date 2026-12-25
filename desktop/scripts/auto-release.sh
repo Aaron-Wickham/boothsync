@@ -109,7 +109,7 @@ shots_stale() {
   [[ -n "$taken" ]] || return 0
   [[ "$taken" == "$released" ]] && return 1
   git -C "$dir" cat-file -e "$taken" 2>/dev/null || return 0
-  if git -C "$dir" diff --quiet "$taken" "$released" -- ui desktop/scripts/capture-site.js desktop/scripts/site-variants.js 2>/dev/null; then
+  if git -C "$dir" diff --quiet "$taken" "$released" -- ui desktop/scripts/capture-site.js desktop/scripts/capture-result.js desktop/scripts/site-variants.js 2>/dev/null; then
     return 1
   fi
   return 0
@@ -261,7 +261,7 @@ build_release() {
   STEP="the release notes"
   node "$BUILD/desktop/scripts/release-notes.js" "$BUILD" "$(state released)" "$NEW" "$VERSION" "$notes_json" || return 1
   cp "$notes_json" "$BUILD/desktop/src/whatsnew.json" || return 1
-  notes_line=$(node -e 'const n=require(process.argv[1]); console.log(n.items.join("; ").slice(0, 300))' "$notes_json") || return 1
+  notes_line=$(node -e 'const { summaryOf } = require(process.argv[2]); console.log(summaryOf(require(process.argv[1]).items))' "$notes_json" "$BUILD/desktop/scripts/release-notes.js") || return 1
   NOTES_MD=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$notes_json") || return 1
   if [[ "${BOOTHSYNC_RUNTIME_PACK:-}" == "1" ]]; then
     STEP="the runtime pack's key"

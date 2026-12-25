@@ -54,7 +54,6 @@ What was measured on real recordings as each part of BoothSync was built, newest
 - Grid contract (script, all four edits): every shot start is a confident beat outside Beat unsure, a timed drop or a kick cut (within 1 ms); no two neighbouring shots share a camera. Every timed drop is a shot start except #013 26:08.1 and 28:38.9 (as shown in the map), where only one camera has footage, so a cut there would repeat the camera on screen.
 - Kick cuts measured against the drums stem: median 1–4 ms from the kick attack, 95th percentile 8–16 ms; 0–6 of about 340 are over 20 ms depending on where the attack is read, worst 36 ms.
 - Footage check: both sets are fixed cameras with steady picture (darkest sample mean luma 0.22, largest shake 2.1 px against a 6 px limit), so nothing is judged unusable and the frames at the extremes look fine. A synthetic black stretch is caught in full. The 70 / 30 mix lands 5–7 points short of the target (a majority-camera shot stops growing at 3× its nominal length).
-- Details: `.superpowers/sdd/2026-11-17-setcut-phase2b-generator-preview/task-10-report.md`.
 
 **Effects and clip bank, Phase 2c** (2026-11-17, Apple M5, the branch engine on instant copies of both projects, their existing 2b edits at 70 / 30):
 
@@ -92,3 +91,27 @@ What was measured on real recordings as each part of BoothSync was built, newest
 
 - Not yet verified: playback follower timing with the browser window visible and in focus (measure with the Timeline on screen), and audition left/right by ear.
 - Not yet verified: chaptered recordings (one recording split across several camera files). Set #012 was single files. After the chapter-timeline fix, check one real multi-chapter GoPro recording at its last chapter: the picture and an independent `/audio` check against the master.
+
+## Version 1.0.0
+
+Measured 2026-12-24 and 2026-12-25, before the release. #014 is a 42:39 set filmed in 4K; most checks ran on copies of it and of #013.
+
+| What | Result |
+|---|---|
+| Tests at the end of round 6 | UI 2433, engine 3069, desktop 122, all passing |
+| Camera sync on #014 | GOPRO 2 went from up to 10 ms off to within 1 ms |
+| Room sound from a Zoom H5 Studio on #014 | Within 0.7 ms at 25 points |
+| Short clips in the wrong place, 84 clips per length | #013: 48 before, 1 after. #014: 34 before, 1 after. Both left are flagged. Worst small slip 17 ms |
+| Follow the DJ, clips kept aside | Head outside the frame 1.7% to 0.0%, cut off 14.5% to 6.0%, wrong person 5.9% to 2.9% |
+| Cut variety on #014 | A-B-A-B runs from 68 to 11; the three commonest lengths from 91% to 75% of shots |
+| Full MP4 of #014 with the peak limit | -1.2 dBTP, -10.4 LUFS, sound 0.0 ms off at 9 points, 30 of 30 sampled cuts on the frame |
+| Full MP4 of #014 before the peak limit | 20 GB, 31 min to render, no black or frozen frames, 758 of 759 cuts on the exact frame (the other is a GoPro file rolling over) |
+| Premiere 2027 at 29.97, 25 and 23.976 fps | 760 of 760 clips and 80 of 80 markers each, no errors |
+| GP-Log in club light, pixels with a channel cut to 0 | 3.9%, against 41% with GoPro's own file |
+| D-Log M against DJI's file | About 0.5 delta E on stand-in pictures, worst 10. No real clip tested yet |
+| Undo on #014 | 0.1 to 0.2 s |
+
+- **Every control**, from an empty first launch to export, was pressed in the browser against a scratch engine. About 60 bugs were fixed on the way.
+- **The packaged Mac app**, built as 1.0.0, was run from an empty first launch through a saved clip: its own engine, Finder drag, file pickers, full screen, crash recovery, the menu bar.
+- **Short clips** are reliable from 6 s. They were tested in two rooms only.
+- **Not verified**: the Resolve / Final Cut file opened in either app, a real D-Log M clip, and how the peak limiter sounds. [STATE.md](STATE.md) has the current list.
