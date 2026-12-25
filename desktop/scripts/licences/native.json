@@ -84,6 +84,12 @@
       "licence": "OFL-1.1",
       "note": "The Geist Project Authors. The typefaces of the app, the website, the About window and the installer.",
       "source": "https://github.com/vercel/geist-font"
+    },
+    {
+      "name": "Anton",
+      "licence": "OFL-1.1",
+      "note": "The Anton Project Authors. The website's headline.",
+      "source": "https://github.com/googlefonts/AntonFont"
     }
   ],
   "offer": {
