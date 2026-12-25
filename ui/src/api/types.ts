@@ -125,6 +125,7 @@ export type ReasonCode =
   | "few_check_points"
   | "low_agreement"
   | "ambiguous_match"
+  | "music_not_heard"
   | "overlaps_recording"
   | "clock_disagrees"
   | "no_audio"
@@ -348,7 +349,17 @@ export interface CameraPatch {
   /** 0..100, over `zoom`; sending `zoom` clears it, null leaves `zoom` (or the mount) to say */
   motion_pct?: number | null;
   /** "Use in the full set" for a portrait or odd-shaped camera */
-  full_set?: boolean;
+  full_set?: boolean | null;
+}
+
+/** Where a recording goes: a camera, or one of its own. `camera` (without recordings) makes that very camera, for an undo. */
+export interface MoveTo {
+  camera_id?: string;
+  camera?: Camera;
+  /** its place among the camera's recordings; without it, by filming time */
+  at?: number;
+  /** the made camera's place among the cameras */
+  camera_at?: number;
 }
 
 /** Events pushed over /ws. */

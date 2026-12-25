@@ -141,10 +141,15 @@ def test_no_saved_file_peaks_over_the_ceiling(tmp_path, suffix):
     sf.write(str(path), hits(), SR, subtype="FLOAT")
     seq = _seq(path, Param(name="level", value=1.0))
     out = tmp_path / f"out{suffix}"
+    said: list[tuple[float, str]] = []
     if suffix == ".mp4":
-        render_mp4(seq, out, lambda _i: None, software=True)
+        render_mp4(seq, out, lambda _i: None, software=True, progress=lambda f, m: said.append((f, m)))
     else:
-        save_sound(seq, out)
+        save_sound(seq, out, progress=lambda f, m: said.append((f, m)))
+    at = [f for f, _ in said]
+    assert at == sorted(at) and at[-1] == 1.0  # the bar never jumps back
+    if suffix != ".wav":  # and it moves while the file is made again
+        assert len({f for f, m in said if m == "Saving the file"}) > 1
     assert -2.0 < db(file_peaks(out).max()) <= -0.99
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(out), "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"],
                        capture_output=True, text=True).stderr

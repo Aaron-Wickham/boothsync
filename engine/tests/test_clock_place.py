@@ -243,6 +243,19 @@ def test_unconfirmed_clip_is_flagged_at_clock_estimate(signals):
 # -- review fixes: disagreeing evidence must never become a silent ok -----------------
 
 
+def test_a_clip_without_its_music_goes_where_the_clock_puts_it_for_a_look(signals):
+    """The engine didn't hear the music in it (the set hadn't started): its camera's other files know when it was."""
+    master, recs = signals
+    recs = {**recs, "r3": noise_bursts(2.5, SR, seed=99)}
+    cam = _camera()
+    sync = _base_sync(signals)
+    sync["r3"] = sync_arrays(master, recs["r3"], SR, FPS, _noop)
+    assert sync["r3"].status == "manual_required" and [r.code for r in sync["r3"].reasons] == ["music_not_heard"]
+    out = place_camera(_project(cam, sync), cam, master, _loader(recs), _noop)
+    assert out["r3"].status == "needs_review" and abs(out["r3"].offset_s - true_offset("r3")) < 1.0
+    assert {r.code for r in out["r3"].reasons} >= {"music_not_heard", "clock_estimate_only"}
+
+
 def test_disagreeing_windows_do_not_confirm():
     # three weak windows a second apart: a 125 000 ppm "line" through them is not evidence
     assert _fit([(4.0, 100.0, 0.25), (12.0, 101.0, 0.25), (20.0, 99.3, 0.25)], FPS, 0.0) is None

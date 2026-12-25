@@ -45,12 +45,16 @@ const plain: SettingSteps = {
   change: async (_label, run) => (await run()) !== null,
 };
 
+/** What an undo or redo that did not work says. */
+export const couldnt = (dir: "undo" | "redo", label: string, gone: boolean) => (gone ? `Can't ${dir} “${label}”: it was removed.` : `Couldn't ${dir} “${label}”. Try again.`);
+
 /** Outside a screen with a history the change is just made. */
 export const SettingStepsContext = createContext<SettingSteps>(plain);
 export const useSettingSteps = () => useContext(SettingStepsContext);
 
-/** `onFail`: an undo or redo the engine refused; the step stays where it was. */
-export function useSettingHistory(projectId: string, onFail: (dir: "undo" | "redo", label: string) => void): SettingHistory {
+/** `onFail`: an undo or redo the engine refused. The step stays where it was, unless what it changed is `gone` (a removed
+ * camera): then it is dropped, so the steps before it can still be taken back. */
+export function useSettingHistory(projectId: string, onFail: (dir: "undo" | "redo", label: string, gone: boolean) => void): SettingHistory {
   const [stacks, setState] = useState<{ undo: Entry[]; redo: Entry[] }>({ undo: [], redo: [] });
   const ref = useRef(stacks);
   const idRef = useRef(projectId);
@@ -103,10 +107,15 @@ export function useSettingHistory(projectId: string, onFail: (dir: "undo" | "red
           // the change it waited for was refused, or the project was left
           const entry = ref.current[dir].find((e) => e.at === top.at);
           if (!entry || id !== idRef.current) return false;
-          const ok = await entry[dir]().catch(() => false);
+          let gone = false;
+          const ok = await entry[dir]().catch((e) => {
+            gone = (e as { status?: number } | null)?.status === 404;
+            return false;
+          });
           if (id !== idRef.current) return false;
           if (!ok) {
-            fail.current(dir, entry.label);
+            if (gone) setStacks({ ...ref.current, [dir]: ref.current[dir].filter((e) => e !== entry) });
+            fail.current(dir, entry.label, gone);
             return false;
           }
           const to = dir === "undo" ? "redo" : "undo";

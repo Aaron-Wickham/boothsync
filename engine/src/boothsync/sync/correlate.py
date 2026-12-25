@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy.fft import irfft, next_fast_len, rfft
+from scipy.ndimage import maximum_filter1d
 from scipy.signal import resample_poly
 
 from boothsync.sync.audio import envelope
@@ -22,6 +23,14 @@ CLIP_SR = 8000  # clip_offset's own rate
 CLIP_PROBE_S = 8.0
 CLIP_PROBES = 3
 CLIP_BIN_S = 0.005
+CLIP_PLACES = 240  # places in the music looked at closely...
+CLIP_NEAR_S = 0.03  # ...this far apart; closer is the same place
+FIT_CHUNK_S = 4.0  # a clip is compared this much at a time (a clock's drift doesn't show in it)...
+FIT_CHUNKS = 6  # ...at most this many times
+FIT_WIN_S = 0.064  # longer than a room's strong echoes
+FIT_BAND_HZ = (100.0, 3900.0)
+FIT_HEARD = 1000.0  # less than this explained is any sound against any music (sets #013 and #014, one
+# FIT_CHUNK_S: up to 960; the music itself: from 1230. Of 20 s: up to 2970, and from 8200)
 FINE_PSR_NOISE = 7.0
 FINE_PSR_SURE = 22.0
 
@@ -95,19 +104,49 @@ def coarse_offset(master: np.ndarray, rec: np.ndarray, sr: int) -> tuple[float, 
     return offset_s, ratio
 
 
-def clip_offset(master: np.ndarray, rec: np.ndarray, sr: int) -> tuple[float, float]:
+def _explained(m: np.ndarray, x: np.ndarray, at: int, fs: float) -> float:
+    """How much of the clip `x` the music from sample `at` on explains: 0 for nothing, higher the surer. The two are
+    compared pitch by pitch over FIT_CHUNK_S at a time (coherence, as the likelihood it stands for): every layer of
+    the music counts, where a match by its sharpest sounds alone takes any bar with the same drums. The room's echoes
+    and the mic's own sound don't matter to it, as they stay the same all through."""
+    win, hop = int(FIT_WIN_S * fs), int(FIT_WIN_S * fs) // 4
+    n = int(min(FIT_CHUNK_S * fs, len(x)))
+    rows = (n - win) // hop + 1
+    if rows < 8:
+        return 0.0
+    own = 1.0 / (rows * 0.375)  # what unlike sound reaches by chance: overlapping windows count for less than their number
+    count = min(FIT_CHUNKS, max(1, len(x) // n))
+    hann = np.hanning(win).astype(np.float32)
+    lo, hi = (int(f * win / fs) for f in FIT_BAND_HZ)
+    total = 0.0
+    for r in np.linspace(0, len(x) - n, count).astype(int):
+        i = at + int(r)
+        if i < 0 or i + n > len(m):
+            continue
+        a, b = (rfft(np.lib.stride_tricks.sliding_window_view(y, win)[::hop] * hann, axis=1)[:, lo:hi]
+                for y in (x[r : r + n], m[i : i + n]))
+        power = (np.abs(a) ** 2).sum(0) * (np.abs(b) ** 2).sum(0)
+        same = np.abs((a * np.conj(b)).sum(0)) ** 2 / np.maximum(power, 1e-20)
+        same = np.clip((same - own) / (1 - own), 0.0, 0.9999)
+        total -= float(np.log1p(-same).sum()) / own
+    return total
+
+
+def clip_offset(master: np.ndarray, rec: np.ndarray, sr: int) -> tuple[float, float, bool]:
     """Where a short clip is in the whole music, by the sound itself: (offset_s to CLIP_BIN_S, peak_ratio as
-    `coarse_offset`'s).
+    `coarse_offset`'s, whether the music was heard in it at all).
 
     A few seconds of onsets are like many other bars of a set (of 4 to 16 s clips of set #014, `coarse_offset` put
     9 in 10 somewhere else); the waveform is not. Up to CLIP_PROBES stretches of the clip are matched (GCC-PHAT)
-    against the music a block at a time, each block against its own noise level, and added up."""
+    against the music a block at a time, each block against its own noise level, and added up. In a loop a few
+    seconds long the same drums come round many times, so that only names the places worth a closer look:
+    the CLIP_PLACES best are then told apart by how much of the whole clip the music there explains."""
     down = max(1, sr // CLIP_SR)
     m, x = (resample_poly(np.asarray(a, dtype=np.float32), 1, down) for a in (master, rec))
     fs = sr / down
     n = min(len(x), int(CLIP_PROBE_S * fs))
     if n < fs or len(m) < fs:
-        return 0.0, 1.0
+        return 0.0, 1.0, False
     count = min(CLIP_PROBES, int(np.ceil(len(x) / n)))
     starts = [int(v) for v in (np.linspace(0, len(x) - n, count) if count > 1 else [0])]
     size = next_fast_len(2 * n, real=True)
@@ -119,6 +158,14 @@ def clip_offset(master: np.ndarray, rec: np.ndarray, sr: int) -> tuple[float, fl
     padded = np.concatenate([np.zeros(lead, np.float32), m, np.zeros(lead + 2 * size, np.float32)])
     bins = (lead + len(m)) // bin_n + 1
     total = np.zeros(bins, dtype=np.float32)
+    near = int(CLIP_NEAR_S / CLIP_BIN_S)
+    places: set[int] = set()
+
+    def best(score: np.ndarray, k: int) -> None:
+        """The `k` highest of `score`, CLIP_NEAR_S apart."""
+        tops = np.flatnonzero((score > 0) & (score >= maximum_filter1d(score, 2 * near + 1)))
+        places.update(int(i) for i in tops[np.argsort(score[tops])[::-1][:k]])
+
     for r, probe in zip(starts, probes):
         top = np.zeros_like(total)
         for b in range(0, bins * bin_n, step):
@@ -130,15 +177,20 @@ def clip_offset(master: np.ndarray, rec: np.ndarray, sr: int) -> tuple[float, fl
             if sigma > 0:
                 peaks = cc[:step].reshape(-1, bin_n).max(axis=1)[: bins - b // bin_n] / sigma
                 top[b // bin_n : b // bin_n + len(peaks)] = peaks
+        if count > 1:  # the music may be in one stretch of the clip only
+            best(top, CLIP_PLACES // 4)
         # a clock's drift can put the next stretch a bin away
         total += np.maximum(top, np.maximum(np.append(top[1:], 0), np.append(0, top[:-1])))
-    i = int(np.argmax(total))
-    best = float(total[i])
-    ex = int(PEAK_EXCLUDE_S / CLIP_BIN_S)
-    total[max(0, i - ex) : i + ex + 1] = 0
-    second = float(total.max())
-    ratio = 1.0 if best <= 0 else (best / second if second > 0 else float("inf"))
-    return ((i + 0.5) * bin_n - lead) / fs, ratio
+    best(total, CLIP_PLACES)
+    if not places:
+        return 0.0, 1.0, False
+    fits = {i: _explained(padded, x, int((i + 0.5) * bin_n), fs) for i in places}
+    i = max(fits, key=fits.__getitem__)
+    fit = fits[i]
+    second = max((v for j, v in fits.items() if abs(j - i) * CLIP_BIN_S > 0.1), default=0.0)
+    ratio = 1.0 if fit <= 0 else (fit / second if second > 0 else float("inf"))
+    chunks = min(FIT_CHUNKS, max(1, int(len(x) / fs / FIT_CHUNK_S)))
+    return ((i + 0.5) * bin_n - lead) / fs, ratio, fit >= FIT_HEARD * chunks**0.8
 
 
 def _steady(rec: np.ndarray, r0: int, n: int, drift: float) -> np.ndarray:

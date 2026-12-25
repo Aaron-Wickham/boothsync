@@ -104,19 +104,31 @@ Checks at the end: UI 2433, engine 3069, desktop 122 tests pass.
 - **Website** (`site/index.html`) leads with the finished MP4. Not deployed. Its pictures in `site/shots` still show the old app: retake at the next release.
 - **Listening page** for #013's section labels: `.scratch/sections-013/listen.html` (100 labels, 25 to check first). `apply_answers.py` there writes a corrected file beside it.
 
+## Round 7: the last open items, and 1.0 (2026-12-25)
+- **Version numbers are 1.0.x now**: `1.0.<merges to main since 1.0>`, the polish pass being 1.0.0 (`desktop/scripts/auto-release.sh`, `V1_BASE`). Older releases keep 0.1.x. Copies on 0.1.525 are offered 1.0.0.
+- **The release keeps the Mac awake** while it runs (0.1.527 failed because the Mac slept on battery mid-test). Lid closed on battery still fails.
+- **Follow the DJ** keeps the body poses it finds and uses them to hold the DJ through a lean or a bend. On clips kept aside: head outside 1.7 → 0.0%, cut off 14.5 → 6.0%, wrong person 5.9 → 2.9%. People found by an older BoothSync are found again in the background when the project opens (`Services.refresh_people`); the old result serves until then.
+- **Identical cameras with no serial** are told apart by overlapping files, file numbers, then what the camera sees (`media/view.py`). Import's Details has "Move to" per camera and "New camera".
+- **Short clips**: wrong places on 84 clips per length went 48 → 1 (#013) and 34 → 1 (#014), both left ones flagged. A clip whose music can't be heard isn't placed and says so. Small slips are slightly up (worst 17 ms, was 9).
+- **Undo**: Import's undo lasts while the project is open and covers names, role, how the camera is held, "Use in the full set", the mic and moved files. A song-map undo survives a restart (`edit/before`, last 8).
+- **Export progress** moves while the sound is re-encoded to fit the peak limit.
+- **Checked**: the 42-minute #014 MP4 with the peak limit (-1.2 dBTP, -10.4 LUFS, sound 0.0 ms off at 9 points, 30 of 30 sampled cuts on the frame); the packaged app built as 1.0.0, first launch from empty through a saved clip.
+
 Still open:
-- #013's section labels: Aaron to listen (page above).
-- A real D-Log M clip from the Pocket 3 (club light and a face). DJI's file says "Mavic 3 Pro" inside.
-- Resolve and Final Cut aren't installed: that export has never been opened in either. The menu paths on its export card are from memory.
-- Follow the DJ: leaning or bending far sideways (the detector finds no one), fast crossings, a bystander never seen beside the DJ.
-- Two identical cameras with no serial number and no overlapping files still merge.
-- No full-length MP4 rendered since the peak limit; not checked in a packaged build.
-- Not pressed in the Mac app: Hide, Show All, Services, Bring All to Front, Cut/Copy/Paste in text fields. The last menu fixes were run from source, not a packaged app.
-- Import undo clears when you leave Import; renaming and the mic choice there aren't in undo.
+- #013's section labels: Aaron to listen (`.scratch/sections-013/listen.html`).
+- A real D-Log M clip from the Pocket 3 (club light and a face). Both log colours stay "Approximate".
+- Resolve and Final Cut aren't installed: that export has never been opened in either.
+- Follow the DJ: bent right down with the face hidden (about 1 s of guessing), a very fast lean close to the camera, the first half second walking in from the edge.
+- Identical cameras: two files with following numbers from two different spots stay one camera (it could be one camera that was moved). Fixed by hand on Import.
+- Short clips: tested in two rooms only. A clip over a silent part of the music file can't be placed by sound. An echo about 3 dB louder than the direct sound still wins.
+- The limiter works on nearly every kick of #014's master (2 s held by more than 1 dB). Nobody has listened to it.
+- Import undo doesn't cover Music / Room sound (asked first), added or removed files and cameras.
+- Not pressed in the Mac app: Hide Others, Show All, Services, quitting while a job runs.
+- GitHub Actions doesn't run (account billing); the release runs its own tests on this Mac.
 - Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
 
 ## Waiting on Aaron
-- [ ] Polish pass: the pull request is open. Try the branch, then merge it on GitHub (a merge releases to everyone).
+- [ ] Fix GitHub billing so the checks on pull requests run again.
 - [ ] Listen to #013's section labels.
 - [ ] A short D-Log M clip from the Pocket 3.
 - [ ] Open a Resolve / Final Cut export in one of those apps, if you can get one.

@@ -1061,6 +1061,8 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .rec-facts .ui-row-value > .t-label:not(.muted), .rec-files { color: var(--text); }
 .rec-facts .ui-row.top { grid-column: 1 / -1; align-items: baseline; min-height: 0; padding-block: var(--sp-1); }
 .rec-files { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); overflow-wrap: anywhere; }
+.rec-move { display: flex; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
+.rec-move .btn { height: auto; min-height: var(--ctl-h-sm); max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .rec-remove { align-self: flex-start; margin-left: calc(-1 * var(--sp-3)); color: var(--text-muted); }
 .cam-role { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .cam-role-prompt { flex: 1 0 100%; margin: 0; font: var(--type-label); }

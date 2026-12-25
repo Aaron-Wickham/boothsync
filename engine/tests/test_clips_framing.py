@@ -104,6 +104,25 @@ def test_the_head_stays_in_even_when_that_needs_more_than_the_top_speed():
     assert max(speeds(path)) > 0.35
 
 
+def test_a_dj_crossing_the_picture_stays_near_the_middle_of_the_window():
+    # 0.45 of the picture in 1.75 s: the window keeps up instead of trailing them with half a head cut off
+    xs = [0.25] * 16 + [round(0.25 + 0.45 * k / 7, 4) for k in range(1, 8)] + [0.7] * 16
+    path = follow_path(track(xs), RATE, 0.0, 9.5, 0.5, W, H, zoom1)
+    off = [abs(x_at(path, i / RATE) - x) for i, x in enumerate(xs)]
+    assert max(off) < 0.36 * HALF
+    v = [s for s in speeds(path) if abs(s) > 0.005]
+    assert v and min(v) > 0  # one way, no turning back
+
+
+def test_swaying_does_not_make_the_window_tighter():
+    from boothsync.clips_framing import _rooms
+
+    sway = [0.5 + (0.02 if k // 5 % 2 else -0.02) for k in range(60)]
+    assert _rooms(sway, 0.1) == [1.0] * 60
+    assert min(_rooms([0.2 + 0.02 * k for k in range(30)], 0.1)) == pytest.approx(0.3)
+    assert _rooms([None, 0.2, None], 0.1) == [1.0] * 3
+
+
 def test_a_dj_out_of_sight_is_glided_to_where_they_come_back():
     seen = track([0.3] * 20 + [None] * 16 + [0.7] * 20)
     path = follow_path(seen, RATE, 0.0, 13.75, 0.5, W, H, zoom1)

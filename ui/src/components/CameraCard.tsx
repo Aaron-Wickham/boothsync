@@ -21,6 +21,7 @@ import { Notice } from "../ui/Notice";
 import { StatusDot, type DotKind } from "../ui/StatusDot";
 import { CameraColourSetting } from "./CameraColour";
 import type { ColourHook } from "../lib/colour";
+import { useSettingSteps } from "../lib/settingSteps";
 import RecordingRow from "./RecordingRow";
 
 
@@ -94,9 +95,10 @@ function chosenRoles(projectId: string): string[] {
     return []; // storage blocked or unreadable: an "Other" camera just asks again
   }
 }
-function markRoleChosen(projectId: string, cameraId: string) {
+function markRoleChosen(projectId: string, cameraId: string, chosen = true) {
   try {
-    window.localStorage.setItem(roleKey(projectId), JSON.stringify([...new Set([...chosenRoles(projectId), cameraId])]));
+    const others = chosenRoles(projectId).filter((x) => x !== cameraId);
+    window.localStorage.setItem(roleKey(projectId), JSON.stringify(chosen ? [...others, cameraId] : others));
   } catch {
     /* storage blocked */
   }
@@ -176,12 +178,9 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
   /** focus comes back to the role tiles when the New role input closes */
   const refocusRole = useRef(false);
   // "Other" counts as a role only once it was picked here (the engine starts every camera on it)
-  const [roleChosen, setRoleChosen] = useState(() => !roleUnset(project.id, camera));
-  const unsetRole = view.role === "other" && !roleChosen;
+  const unsetRole = roleUnset(project.id, view);
   const chooseRole = (v: string) => {
-    markRoleChosen(project.id, camera.id);
-    setRoleChosen(true);
-    if (v !== view.role) void save({ role: v as Role }, "role");
+    if (v !== view.role || unsetRole) void save({ role: v as Role }, "role", `${view.label} role`);
   };
   const cardRef = useRef<HTMLElement>(null);
   /** After a recording is removed its row is gone: focus this camera's ⋯ button. */
@@ -221,20 +220,42 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
     onEditStarted();
   }, [autoEdit, camera.label, onEditStarted]);
 
-  async function save(patch: CameraPatch, what: string) {
+  const steps = useSettingSteps();
+  const live = useRef(camera);
+  live.current = camera;
+  /** `step`: its name in Undo; without one it can't be taken back (a name the footage gave, not a person). */
+  async function save(patch: CameraPatch, what: string, step?: string) {
+    const keys = Object.keys(patch) as (keyof CameraPatch)[];
+    const known = patch.role === camera.role; // "Other" picked: the engine has it, only the choosing is new
+    const send = async (to: CameraPatch, chosen = true) => {
+      setPending((p) => ({ ...p, ...to }));
+      if (to.role) markRoleChosen(project.id, camera.id, chosen);
+      try {
+        if (!known) await api.patchCamera(project.id, camera.id, to);
+        await onChanged().catch(() => undefined); // saved: the next refetch catches up
+        return true;
+      } finally {
+        setPending((p) => {
+          const next = { ...p };
+          for (const k of keys) delete next[k];
+          return next;
+        });
+      }
+    };
     setSaveError(null);
     setPending((p) => ({ ...p, ...patch }));
+    const wasChosen = !roleUnset(project.id, live.current);
     try {
-      await api.patchCamera(project.id, camera.id, patch);
-      await onChanged();
+      if (!step) await send(patch);
+      else
+        await steps.change(step, async () => {
+          const was = Object.fromEntries(keys.map((k) => [k, live.current[k] ?? null])) as CameraPatch; // now: an undo pressed just before has landed
+          await send(patch);
+          return { undo: () => send(was, wasChosen), redo: () => send(patch) };
+        });
     } catch (e) {
+      if (patch.role && !wasChosen) markRoleChosen(project.id, camera.id, false);
       setSaveError(`Couldn't save the ${what}. ${describeError(e, "")}`.trim());
-    } finally {
-      setPending((p) => {
-        const next = { ...p };
-        for (const k of Object.keys(patch) as (keyof CameraPatch)[]) delete next[k];
-        return next;
-      });
     }
   }
 
@@ -243,7 +264,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
     refocus.current = keepFocus;
     setEditing(false);
     const v = draft.trim();
-    if (v && v !== view.label) void save({ label: v }, "name");
+    if (v && v !== view.label) void save({ label: v }, "name", `Rename to ${v}`);
   }
 
   useEffect(() => {
@@ -429,7 +450,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
           value={view.motion}
           disabled={readOnly}
           options={MOTIONS.map(([v]) => ({ value: v, label: MOTION_SHORT[v] ?? v, title: MOTION_TIPS[v] }))}
-          onChange={(v) => void save({ motion: v as Motion }, "way it's held")}
+          onChange={(v) => void save({ motion: v as Motion }, "way it's held", `How ${view.label} is held`)}
         />
         <span className="grow" />
         {recs.length > 0 && (
@@ -443,7 +464,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
       </div>
       {odd && (
         <div className="cam-full-set stack-tight">
-          <Switch label="Use in the full set" checked={view.full_set === true} disabled={readOnly} onChange={() => void save({ full_set: view.full_set !== true }, "full set switch")} />
+          <Switch label="Use in the full set" checked={view.full_set === true} disabled={readOnly} onChange={() => void save({ full_set: view.full_set !== true }, "full set switch", `${view.label} in the full set`)} />
           {view.full_set !== true && <p className="muted hint">Its shape doesn't fit the set. Clips still use it.</p>}
         </div>
       )}

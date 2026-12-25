@@ -12,7 +12,7 @@ vi.mock("../api/client", async (orig) => {
     ...actual,
     api: {
       // the Sync route renders the real screen
-      proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(),
+      proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(), getEnvelope: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), getAnalysis: vi.fn(),
       listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(), renameProject: vi.fn(),
       getPremiere: vi.fn(async () => ({ installed: false, name: null })),
@@ -61,6 +61,7 @@ beforeEach(() => {
   seeStepTours(); // the Cuts, Motion and Clips tours too (TimelineScreen.test)
   vi.resetAllMocks();
   vi.mocked(api.waveform).mockResolvedValue({ peaks: [] });
+  vi.mocked(api.getEnvelope).mockResolvedValue({ values: [], peak_abs: 0, full_peak_abs: 0 });
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};

@@ -15,6 +15,7 @@ import type {
   FramingPatch,
   FramingState,
   Job,
+  MoveTo,
   MotionCatalogue,
   MotionPreset,
   PeopleSamples,
@@ -319,6 +320,8 @@ export const api = {
   setColor: (id: string, recId: string, profile: ColorProfile | null) =>
     request<Recording>("PUT", `${base(id)}/recordings/${seg(recId)}/color`, { profile }),
   deleteRecording: (id: string, recId: string) => request<{ ok: true }>("DELETE", `${base(id)}/recordings/${seg(recId)}`),
+  /** To another camera, or one of its own. A camera left with nothing goes. Answers with the camera it is in now. */
+  moveRecording: (id: string, recId: string, to: MoveTo) => request<Camera>("POST", `${base(id)}/recordings/${seg(recId)}/move`, to),
   processRecording: (id: string, recId: string) => request<Job[]>("POST", `${base(id)}/recordings/${seg(recId)}/process`),
   cancelJob: (jobId: string) => request<Job>("POST", `/api/jobs/${seg(jobId)}/cancel`),
   retryJob: (jobId: string) => request<Job>("POST", `/api/jobs/${seg(jobId)}/retry`),

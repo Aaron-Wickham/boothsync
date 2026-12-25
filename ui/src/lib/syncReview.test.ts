@@ -451,7 +451,7 @@ describe("old words stay out of the main view", () => {
   const reason = (short: string) => ({ code: "low_agreement", short, detail: "d", level: "warn" }) as SyncResult["reasons"][number];
   it("the engine's 'Check points disagree' reads 'Spots along the recording disagree'", () => {
     expect(reasonText(reason("Check points disagree"), P)).toBe("Spots along the recording disagree");
-    expect(reasonText(reason("Short clip, few check points"), P)).toBe("Short clip, few spots to check");
+    expect(reasonText(reason("Short clip, few check points"), P)).toBe("Short clip: check it's in time");
     expect(reasonText(reason("Overlaps another clip"), P)).toBe("Overlaps another clip");
   });
   it("movesPhrase says frames, never ms", () => {

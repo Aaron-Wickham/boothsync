@@ -26,11 +26,13 @@ LATEST = 0.15  # the share of the newest check point in the running pattern (a c
 MIN_FOLLOWED = 0.6  # of the check points that heard the music; fewer: they stay as they were
 SMOOTH_S = 0.0005  # the whole pattern is smoothed over this: a peak rings either side of itself, 0.3 ms away
 FIRST_SHARE = 0.5  # the first arrival is the earliest at least this share of the strongest
-CLIP_FIRST_SHARE = 0.35  # in a clip, too short to even out how loud each arrival happens to be (set #014, 3 to 16 s)
+CLIP_FIRST_SHARE = 0.35  # in a clip, too short to even out how loud each arrival happens to be (sets #013 and #014, 4 to 30 s)
 CLIP_WIN_S = 4.0  # a clip's pattern is the mean of windows this long (all of a shorter one)...
 CLIP_STEP_S = 1.0  # ...this far apart
 CLIP_REACH_S = 0.05  # the first arrival is looked for this far about the strongest
 CLIP_CLEAR = 6.0  # times the noise: a clip whose strongest arrival is lower has none to go by
+CLIP_FLOOR = 6.0  # FLOOR, against that quieter noise (4 took noise for an arrival, up to 28 ms off; 8 let echoes win)
+CLIP_QUIET_S = 0.02  # no arrival is louder than the direct sound by coming this much later
 CLIP_DRIFT_FROM_S = 12.0  # a clip this long shows its clock's drift
 CLIP_DRIFTS_PPM = [p for p in range(-100, 101, 5) if p]
 
@@ -112,7 +114,12 @@ def clip_arrival(master: np.ndarray, rec: np.ndarray, sr: int, offset: float, dr
     noise = 1.4826 * float(np.median(np.abs(clear - np.median(clear))))
     if clear.max() < CLIP_CLEAR * noise:
         return None
-    p = _first(whole, max(CLIP_FIRST_SHARE, FLOOR * noise / float(clear.max())))
+    floor = FLOOR
+    # behind the strongest arrival the room's echoes fill the pattern; well before it there is only noise
+    quiet = clear[int(np.argmax(clear)) + int(CLIP_QUIET_S * GRID_HZ) :]
+    if len(quiet) > CLIP_QUIET_S * GRID_HZ:
+        noise, floor = 1.4826 * float(np.median(np.abs(quiet - np.median(quiet)))), CLIP_FLOOR
+    p = _first(whole, min(1.0, max(CLIP_FIRST_SHARE, floor * noise / float(clear.max()))))
     if p is None:
         return None
     direct = offset + float(grid[p]) + _parabolic(*map(float, clear[p - 1 : p + 2])) / GRID_HZ

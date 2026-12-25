@@ -7,7 +7,8 @@ changed here.
 
 - Videos are grouped into cameras by the subfolder they sit in (relative to the dropped folder),
   then, within one folder, by the device that filmed them (its model, else GoPro or not) and its
-  picture (size and frame rate), then by which one of two alike it was (`split_cameras`). A camera is
+  picture (size and frame rate), then by which one of two alike it was (`split_cameras`: its serial number,
+  recordings at the same time, file numbers one camera can't have given, and where it stood). A camera is
   named after its subfolder, unless that is the dropped folder itself, a memory card's own (DCIM,
   100GOPRO) or one that holds two alike: then after its device ("GoPro 1", "iPhone").
 - The master is the audio file whose name says so (master, mix, set, rec; not in brackets, as in a
@@ -28,12 +29,14 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.camera_notes import camera_notes
 from boothsync.media.gopro import _VIDEO_EXTS, natural_key, parse_gopro_name
 from boothsync.media.probe import probe_file
+from boothsync.media.view import STEADY_MIN_S, Views, same_place, views
 from boothsync.project.models import MediaInfo
 from boothsync.room import RoomFile, group_takes, is_recorder_name, join_parts, read_room_file, take_name
 from boothsync.trackfiles import AUDIO_EXT
@@ -43,7 +46,13 @@ MASTER_MIN_S = 10 * 60
 NAMED_SHARE = 0.7  # a name wins the master only on audio at least this share of the longest one's length
 TRACK_MAX_S = 15 * 60
 OVERLAP_S = 2.0  # two files filmed at the same time for longer than this are from two cameras (clocks tell whole seconds)
+LOOK_MAX = 24  # takes of one model looked at (a few frames of each): a folder of phone clips isn't worth the wait
+PLACES_MAX = 4  # more places than this is a camera carried about, not a camera at each
+RESTART_MAX = 10  # a later file with a lower number than this may be a new card, its count begun again
 _AUDIO_EXT = AUDIO_EXT - _VIDEO_EXTS
+# cameras that count every file they make, and the names Finder gives the second of two ("GX010024 2.MP4")
+_COUNTED = re.compile(r"^(G[XHSP]\d{6}|GOPR\d{4}|DJI_.*\d{4}(_\w+)?|(IMG|MVI|DSC|DSCF|MAH|C|P|A\d{3}C)_?\d{3,8})$", re.IGNORECASE)
+_SECOND = re.compile(r"(?: (?:copy ?)?\d{0,2}| ?\(\d{1,2}\)| copy)$", re.IGNORECASE)
 _MASTER_NAME = re.compile(r"master|mix|(^|[^a-z])set([^a-z]|$)|rec(ording)?([^a-z]|$)", re.IGNORECASE)
 _BRACKETED = re.compile(r"\([^)]*\)|\[[^\]]*\]")  # "(Extended Mix)", "[Free DL]"
 # folders of finished videos, not camera footage: shown, but not ticked. Whole words ("Edits",
@@ -132,7 +141,7 @@ def _short_device(device: str) -> str:
     return device if device != "Camera" else "Cam"
 
 
-@dataclass
+@dataclass(eq=False)
 class _Take:
     """One press of record: a file, or a GoPro's chapters (each carries the time the first one started)."""
 
@@ -141,13 +150,29 @@ class _Take:
     start: float | None = None
     seconds: float = 0.0
 
+    lengths: list[float] = field(default_factory=list)
+
     @property
     def number(self) -> tuple[str, int]:
         """(its name with the numbers out, the number the camera counts up)."""
-        name = self.files[0].name
-        gopro = parse_gopro_name(name)
-        digits = re.findall(r"\d+", self.files[0].stem)
-        return re.sub(r"\d+", "#", name.lower()), gopro.file_no if gopro else int(digits[-1]) if digits else 0
+        stem = _camera_stem(self.files[0])
+        gopro = parse_gopro_name(stem + self.files[0].suffix)
+        digits = re.findall(r"\d+", stem)
+        return re.sub(r"\d+", "#", stem.lower()), gopro.file_no if gopro else int(digits[-1]) if digits else 0
+
+    @property
+    def counted(self) -> bool:
+        return bool(_COUNTED.match(_camera_stem(self.files[0])))
+
+    @cached_property
+    def views(self) -> Views:
+        return views(list(zip(self.files, self.lengths)))
+
+
+def _camera_stem(f: Path) -> str:
+    """The name the camera gave the file: "GX010024" of "GX010024 2.MP4", two cameras' files put in one folder."""
+    bare = _SECOND.sub("", f.stem)
+    return bare if _COUNTED.match(bare) else f.stem
 
 
 def _at_once(a: _Take, b: _Take) -> bool:
@@ -161,18 +186,66 @@ def _at_once(a: _Take, b: _Take) -> bool:
     return min(from_start, to_end) > OVERLAP_S
 
 
+def _numbers_differ(a: _Take, b: _Take) -> bool:
+    """Whether one camera can't have numbered both: it counts up as it goes, and gives no number twice. Two copies of
+    one file (the same start and length) say nothing."""
+    if not (a.counted and b.counted) or a.number[0] != b.number[0]:
+        return False
+    n, m = a.number[1], b.number[1]
+    if n == m:
+        return n > RESTART_MAX and a.files[0].stem != b.files[0].stem and (a.start != b.start or abs(a.seconds - b.seconds) > 0.5)
+    if a.start is None or b.start is None or abs(a.start - b.start) <= OVERLAP_S:
+        return False
+    later, earlier = (n, m) if a.start > b.start else (m, n)
+    return RESTART_MAX < later < earlier
+
+
+def _follows(a: _Take, b: _Take) -> bool:
+    """Whether the camera's very next file after one is the other."""
+    return a.number[0] == b.number[0] and abs(a.number[1] - b.number[1]) == 1
+
+
+def _by_place(todo: list[_Take]) -> list[list[_Take]]:
+    """The takes of each fixed place, when what they see says more than one camera filmed them; else one list of all.
+    One camera moved to another spot also sees two places, so its next file (by number) from a new one is still its."""
+    long = [t for t in todo if t.seconds >= STEADY_MIN_S]
+    if not 1 < len(long) <= LOOK_MAX:
+        return [todo]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda t: t.views, long))
+    places: list[list[_Take]] = []
+    for t in (t for t in long if t.views.steady):
+        seen = [p for p in places if any(same_place(t.views, x.views) for x in p)]
+        places = [p for p in places if p not in seen] + [[t, *(x for p in seen for x in p)]]
+    if not 1 < len(places) <= PLACES_MAX or not all(
+            same_place(x.views, y.views) is False for i, p in enumerate(places) for q in places[:i] for x in p for y in q):
+        return [todo]
+    # left for another place and came back, or two places neither of which leads on to the other: not one camera
+    order = sorted((t for p in places for t in p), key=lambda t: t.number[1])
+    where = [next(i for i, p in enumerate(places) if t in p) for t in order]
+    moves = [(a, b) for a, b, i, j in zip(order, order[1:], where, where[1:]) if i != j]
+    if len(moves) < len(places) and all(_follows(a, b) for a, b in moves):
+        return [todo]
+    return places
+
+
 def split_cameras(files: list[Path], infos: dict[Path, MediaInfo], own_folder: bool = False) -> list[list[Path]]:
     """Files of one model and picture, a list per camera that filmed them. The serial number in the file says
-    which (GoPro writes one); without it, files filmed at the same time are from different cameras, and the rest
-    go with the camera whose file numbers they are nearest to. In a folder of its own (`own_folder`) the files
-    stay one camera unless that can't be. Cameras are in the order of their serial numbers, so the same two get
-    the same names every time, then of their first file."""
+    which (GoPro writes one). Without it, two files are from different cameras when they were filmed at the same
+    time, when one camera can't have numbered both, or when they look out from two fixed places (boothsync.media.view)
+    and it isn't one camera that was moved. The rest go with the camera that sees the same, else with the one whose
+    file numbers they are nearest to. In a folder of its own (`own_folder`) the files stay one camera unless that
+    can't be. Cameras are in the order of their serial numbers, so the same two get the same names every time, then
+    of their first file."""
     takes: dict[tuple, _Take] = {}
     for f in files:
-        info, name, serial = infos[f], parse_gopro_name(f.name), camera_notes(f).serial
+        info, serial = infos[f], camera_notes(f).serial
+        name = parse_gopro_name(_camera_stem(f) + f.suffix)
         start = info.creation_time.timestamp() if info.creation_time else None
-        take = takes.setdefault((f.parent, name.prefix, name.file_no, serial, start) if name else (f,), _Take(serial=serial, start=start))
+        second = f.stem[len(_camera_stem(f)):]  # " 2" of a second camera's chapters
+        take = takes.setdefault((f.parent, name.prefix, name.file_no, second, serial, start) if name else (f,), _Take(serial=serial, start=start))
         take.files.append(f)
+        take.lengths.append(info.duration_s)
         take.seconds += info.duration_s
     todo = list(takes.values())
     if own_folder and not any(_at_once(a, b) for i, a in enumerate(todo) for b in todo[:i]):
@@ -182,14 +255,27 @@ def split_cameras(files: list[Path], infos: dict[Path, MediaInfo], own_folder: b
     if not cams and todo:
         # as many cameras as were filming at one moment, a file of each to start from
         cams = [[t] for t in max((_filming_with(t, todo) for t in todo), key=len)]
-        todo = [t for t in todo if not any(t is c[0] for c in cams)]
+        if len(cams) == 1:
+            cams = _by_place(todo)
+            if len(cams) == 1:
+                cams = [todo[:1]]
+        todo = [t for t in todo if not any(t is x for c in cams for x in c)]
+    look = len(todo) <= LOOK_MAX
+
+    def apart(t: _Take, x: _Take) -> bool:
+        if _at_once(t, x):
+            return True
+        return _numbers_differ(t, x) and not (look and same_place(t.views, x.views))
+
     for t in todo:
-        free = [c for c in cams if not any(_at_once(t, x) for x in c)]
-        if free:
-            shape, n = t.number
-            min(free, key=lambda c: min((x.number[0] != shape, abs(x.number[1] - n)) for x in c)).append(t)
-        else:
+        free = [c for c in cams if not any(apart(t, x) for x in c)]
+        if not free:
             cams.append([t])
+            continue
+        shape, n = t.number
+        # looked at only to choose: between two cameras, what it sees comes before its number
+        seen = [c for c in free if any(same_place(t.views, x.views) for x in c)] if look and len(free) > 1 else []
+        min(seen or free, key=lambda c: min((x.number[0] != shape, abs(x.number[1] - n)) for x in c)).append(t)
     place = {f: i for i, f in enumerate(files)}
     out = [(c[0].serial or "", sorted((f for t in c for f in t.files), key=place.__getitem__)) for c in cams]
     return [fs for _, fs in sorted(out, key=lambda c: (not c[0], c[0], place[c[1][0]]))]

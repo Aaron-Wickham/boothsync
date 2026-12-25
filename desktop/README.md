@@ -180,7 +180,7 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
 (`app.boothsync.auto-release`) that runs every 15 minutes and at login. When main has moved:
 
 1. **The installer**, at most once a day: a clean copy of main (`~/.boothsync-release/build`) is tested, builds
-   the `.dmg`, numbered `0.1.<commits on main>`, and publishes it with `latest.json` as a release of the
+   the `.dmg`, numbered `1.0.<merges to main since 1.0>` (`0.1.<commits on main>` before that; `version_of` in the script), and publishes it with `latest.json` as a release of the
    public repo [Aaron-Wickham/boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases)
    (installers only; the source stays private). Every shared copy's update check reads
    `releases/latest/download/latest.json` there (package.json `"updateFeed"`).

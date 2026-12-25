@@ -6,6 +6,7 @@ import TimelineSkeleton from "../components/TimelineSkeleton";
 import { useEngineLost } from "../lib/engine";
 import { TimelineStatusProvider } from "../lib/timelineStatus";
 import { stepOfPath } from "../lib/timelineStep";
+import { ImportHistoryContext, useKeptImportHistory } from "../lib/useImportHistory";
 import { describeError } from "../lib/errors";
 import { JobsContext, ProjectContext, useProject, type ProjectCoreValue } from "../lib/useProject";
 import { Button } from "../ui/Button";
@@ -22,6 +23,7 @@ import AppFrame from "./AppFrame";
 export default function ProjectShell() {
   const { id = "" } = useParams();
   const state = useProject(id);
+  const importHistory = useKeptImportHistory(id);
   const lost = useEngineLost();
   const { pathname } = useLocation();
   const onImport = pathname.endsWith("/import");
@@ -85,9 +87,11 @@ export default function ProjectShell() {
   return (
     <TimelineStatusProvider projectId={id}>
       <JobsContext.Provider value={jobs}>
-        <AppFrame projectId={id} state={state}>
-          {body}
-        </AppFrame>
+        <ImportHistoryContext.Provider value={importHistory}>
+          <AppFrame projectId={id} state={state}>
+            {body}
+          </AppFrame>
+        </ImportHistoryContext.Provider>
       </JobsContext.Provider>
     </TimelineStatusProvider>
   );

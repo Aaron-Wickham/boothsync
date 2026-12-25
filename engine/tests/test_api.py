@@ -606,6 +606,61 @@ def test_delete_recording(client, media):
     assert json.dumps(all_recs(p)[0], sort_keys=True) == before_kept
 
 
+def test_move_recording_splits_a_camera_and_goes_back(client, media):
+    master, clip = media
+    pid = new_project(client)
+    cam = new_camera(client, pid, label="GoPro 1")
+    clip2 = clip.with_name("clip2.mp4")
+    clip2.write_bytes(clip.read_bytes())
+    import_and_wait_proxies(client, pid, cam, [clip])
+    import_and_wait_proxies(client, pid, cam, [clip2])
+    wait_for(lambda: not _live(client, pid), "jobs idle")
+    # no music: a start time for both, overlapping, as two cameras' files in one have
+    from boothsync.project.models import SyncResult
+
+    def place(p):
+        for c in p.cameras:
+            for r in c.recordings:
+                p.sync[r.id] = SyncResult(status="ok", offset_s=0.0, drift_ppm=0.0, confidence=0.9)
+
+    svc = client.app.state.services
+    svc.mutate(pid, place)
+    was = project(client, pid)
+    a, b = was["cameras"][0]["recordings"]
+    url = f"/api/projects/{pid}/recordings/{b['id']}/move"
+    made = client.post(url, json={}).json()
+    assert made["label"] == "GoPro 2" and made["motion"] == was["cameras"][0]["motion"]
+    now = project(client, pid)
+    assert [[r["id"] for r in c["recordings"]] for c in now["cameras"]] == [[a["id"]], [b["id"]]]
+    assert now["cameras"][1]["recordings"][0] == b and now["sync"][b["id"]]["offset_s"] == 0.0
+
+    # back again: the made camera is empty and goes; everything is as it was but the overlap it now sees
+    assert client.post(url, json={"camera_id": cam, "at": 1}).status_code == 200
+    back = project(client, pid)
+    assert back["cameras"] == was["cameras"]
+    assert any(x["code"] == "overlaps_recording" for r in back["sync"].values() for x in r["reasons"])
+    # the redo makes the same camera, and the overlap is gone with it
+    assert client.post(url, json={"camera": made, "camera_at": 1}).json()["id"] == made["id"]
+    again = project(client, pid)
+    assert again["cameras"] == now["cameras"]
+    assert not any(r["reasons"] for r in again["sync"].values())
+    # moving a camera's last recording takes the camera; the undo makes it again, name, role and place
+    assert client.post(f"/api/projects/{pid}/recordings/{a['id']}/move", json={"camera_id": made["id"]}).status_code == 200
+    assert [c["id"] for c in project(client, pid)["cameras"]] == [made["id"]]
+    client.post(f"/api/projects/{pid}/recordings/{a['id']}/move", json={"camera": now["cameras"][0], "at": 0, "camera_at": 0})
+    assert project(client, pid)["cameras"] == now["cameras"]
+    assert client.post(f"/api/projects/{pid}/recordings/{a['id']}/move", json={"camera_id": "nope"}).status_code == 404
+    assert client.post(f"/api/projects/{pid}/recordings/nope/move", json={}).status_code == 404
+
+
+def test_full_set_goes_back_to_not_picked(client):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    url = f"/api/projects/{pid}/cameras/{cam}"
+    assert client.patch(url, json={"full_set": True}).json()["full_set"] is True
+    assert client.patch(url, json={"full_set": None}).json()["full_set"] is None
+
+
 def test_delete_recording_while_proxy_runs(client, media):
     master, clip = media
     pid = new_project(client)

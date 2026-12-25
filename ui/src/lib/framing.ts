@@ -14,6 +14,8 @@
  * - Otherwise it takes the shortest way that keeps to those bounds: still while it can be, then straight,
  *   starting before the DJ gets there because the whole cut is known. Holds of HOLD_S or more are centred on
  *   the DJ, and corners are rounded over EASE_S.
+ * - While they cross the picture, not just sway in place, the zone gets smaller the further they go (TRAVEL), so
+ *   the window sets off sooner and keeps up.
  * - When the DJ leaves by the side of the picture, the window waits there and sets off in time to be where they
  *   are seen again.
  * - Last, the head is kept within the middle SAFE of the window, before any speed limit.
@@ -27,6 +29,11 @@ export const WINDOW_H = 1920;
 export const ZONES = [0.3, 0.4, 0.5];
 /** the head never leaves this middle fraction of the window */
 export const SAFE = 0.6;
+/** picture widths the head goes in TRAVEL_S: past the first the zone gets smaller, down to TRAVEL_ZONE of it at the second */
+export const TRAVEL = [0.05, 0.15];
+export const TRAVEL_ZONE = 0.3;
+/** measured over this long around each step */
+export const TRAVEL_S = 1.0;
 /** picture widths per second */
 export const MAX_SPEED = 0.35;
 /** a change of speed is spread over about this long */
@@ -100,9 +107,9 @@ function plan(
   const halves = times.map((t) => Math.min(0.5, halfWindow(srcW, srcH, zooms(t))));
   const heads = times.map((t) => djAt(track, rate, t)?.[0] ?? null);
   const keep = (x: number, k: number) => Math.min(Math.max(x, halves[k]), 1.0 - halves[k]); // inside the picture
-  const bounds = (zone: number): [number[], number[]] => [
-    heads.map((h, k) => (h !== null ? keep(h - zone * halves[k], k) : halves[k])),
-    heads.map((h, k) => (h !== null ? keep(h + zone * halves[k], k) : 1.0 - halves[k])),
+  const bounds = (zone: number, rooms: number[]): [number[], number[]] => [
+    heads.map((h, k) => (h !== null ? keep(h - zone * halves[k] * rooms[k], k) : halves[k])),
+    heads.map((h, k) => (h !== null ? keep(h + zone * halves[k] * rooms[k], k) : 1.0 - halves[k])),
   ];
 
   const seen = heads.filter((h): h is number => h !== null);
@@ -110,21 +117,34 @@ function plan(
     const x = near(track, rate, t0, t1) ?? startX;
     return [times, times.map((_, k) => keep(x, k))];
   }
-  const [safeLo, safeHi] = bounds(SAFE);
+  const [safeLo, safeHi] = bounds(SAFE, heads.map(() => 1.0));
   if (Math.max(...safeLo) <= Math.min(...safeHi)) { // one place does for the whole cut
     const x = Math.min(Math.max((Math.min(...seen) + Math.max(...seen)) / 2, Math.max(...safeLo)), Math.min(...safeHi));
     return [times, times.map(() => x)];
   }
+  const rooms = roomsFor(heads, dt);
   const waiting = waits(heads, halves, dt);
   let xs: number[] = [];
   for (const zone of ZONES) {
-    const [lo, hi] = bounds(zone);
+    const [lo, hi] = bounds(zone, rooms);
     for (const [k, x] of waiting) [lo[k], hi[k]] = [keep(x - zone * halves[k], k), keep(x + zone * halves[k], k)];
     xs = centred(taut(lo, hi), lo, hi, heads, dt);
     if (speed(xs, dt) <= MAX_SPEED) break;
   }
   xs = eased(xs, Math.max(1, Math.floor(EASE_S / dt / 2 + 0.5)));
   return [times, xs.map((x, k) => Math.min(Math.max(x, safeLo[k]), safeHi[k]))];
+}
+
+/** The share of the zone the head may use at every step: all of it, less the further it goes in the TRAVEL_S around the step. */
+function roomsFor(heads: (number | null)[], dt: number): number[] {
+  const r = Math.max(1, Math.floor(TRAVEL_S / dt / 2 + 0.5));
+  const n = heads.length - 1;
+  return heads.map((_, k) => {
+    const a = heads[Math.max(0, k - r)];
+    const b = heads[Math.min(n, k + r)];
+    const far = a === null || b === null ? 0.0 : Math.abs(b - a);
+    return 1.0 - (1.0 - TRAVEL_ZONE) * Math.min(Math.max((far - TRAVEL[0]) / (TRAVEL[1] - TRAVEL[0]), 0.0), 1.0);
+  });
 }
 
 /**

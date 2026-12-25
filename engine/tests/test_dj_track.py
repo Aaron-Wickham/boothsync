@@ -229,3 +229,73 @@ def test_the_dj_coming_back_where_a_bystander_was_just_lost_is_the_dj():
 def test_the_neighbour_can_still_be_picked():
     samples = [[dj(0.45), neighbour(0.9)]] * 40 + [[neighbour(0.9)]] * 24 + [[dj(0.45), neighbour(0.9)]] * 40
     assert set(heads(dj_track(samples, RATE, "booth", [(5.0, 0.9, 0.6)]))) == {0.9}
+
+
+# -- what the body poses know, and people who come up while the DJ is out of sight
+
+
+def pose(x: float, **over) -> Box:
+    return dj(x, **{"conf": 0.8, **over})
+
+
+def test_a_dj_only_the_poses_find_is_followed_through_a_lean():
+    # the detector loses them for 1.25 s, leaning to 0.2 and back; a man behind them is found all the while
+    lean = [0.38, 0.25, 0.2, 0.25, 0.38]
+    behind = friend(0.62)
+    samples = [[dj(0.5), behind]] * 20 + [[behind]] * 5 + [[dj(0.5), behind]] * 20
+    poses = [[pose(0.5)]] * 20 + [[pose(x), friend(0.62)] for x in lean] + [[pose(0.5)]] * 20
+    assert min(heads(dj_track(samples, RATE))) == pytest.approx(0.5)
+    xs = heads(dj_track(samples, RATE, poses=poses))
+    assert xs[22] < 0.27 and None not in xs
+    assert xs[:18] == [0.5] * 18 and xs[28:] == [0.5] * 17
+
+
+def test_a_pose_too_far_to_be_the_dj_is_not_taken_for_them():
+    samples = [[dj(0.3)]] * 20 + [[]] * 3 + [[dj(0.3)]] * 20
+    poses = [[]] * 20 + [[pose(0.8)]] * 3 + [[]] * 20
+    assert set(heads(dj_track(samples, RATE, poses=poses))) == {0.3}
+
+
+def test_a_pose_alone_never_becomes_the_dj():
+    samples = [[dj(0.3)]] * 20 + [[]] * 40
+    poses = [[]] * 20 + [[pose(0.7)]] * 40
+    assert set(heads(dj_track(samples, RATE, poses=poses))[22:]) == {None}
+
+
+def test_the_head_on_the_djs_own_shoulders_wins_over_the_face_behind_them():
+    # the box's head was the face of the man behind; the pose as big as the box says where the DJ's is
+    samples = [[dj(0.4, fx=0.48, fy=0.35)]] * 20
+    assert set(heads(dj_track(samples, RATE, poses=[[pose(0.4, fx=0.33, fy=0.45)]] * 20))) == {0.33}
+
+
+def test_a_small_pose_found_in_the_djs_box_does_not_take_their_head_away():
+    # side on, the DJ's pose is much narrower than their box: it says nothing new, and must not count as a second person
+    samples = [[dj(0.35, w=0.45, h=0.9, fx=0.49)]] * 30
+    poses = [[pose(0.46, w=0.2, h=0.6)]] * 30
+    assert set(heads(dj_track(samples, RATE, poses=poses))) == {0.49}
+
+
+def test_someone_who_comes_up_while_the_dj_is_down_is_not_followed():
+    # never seen beside the DJ: they step in right after the DJ ducks and are gone when the DJ is back
+    guest = dj(0.75, w=0.17, h=0.5, fy=0.35)
+    samples = [[dj(0.4)]] * 40 + [[guest]] * 16 + [[dj(0.4)]] * 40
+    assert {x for x in heads(dj_track(samples, RATE, "booth")) if x is not None} == {0.4}
+
+
+def test_the_dj_moving_over_and_staying_is_still_followed():
+    samples = [[dj(0.4)]] * 40 + [[]] * 6 + [[dj(0.75, w=0.17, h=0.5)]] * 60 + [[]] * 6 + [[dj(0.4)]] * 40
+    assert heads(dj_track(samples, RATE))[70] == pytest.approx(0.75)
+
+
+def test_a_click_on_the_head_the_app_shows_is_that_person_whatever_the_poses_say():
+    # the poses put the DJ's head where the friend's is shown; the click is on the friend's, to the point
+    samples = [[dj(0.4, fx=0.40), friend(0.47, fx=0.47, fy=0.4)]] * 40
+    poses = [[pose(0.4, fx=0.47, fy=0.4)]] * 40
+    got = dj_track(samples, RATE, pins=[(5.0, 0.47, 0.4)], poses=poses)
+    assert got[20].w == pytest.approx(0.12)
+
+
+def test_a_picked_person_is_not_swapped_for_the_dj_where_they_are_missed():
+    samples = [[dj(0.4), friend(0.6)]] * 20 + [[dj(0.5)]] * 3 + [[dj(0.4), friend(0.6)]] * 20
+    got = dj_track(samples, RATE, pins=[(2.0, 0.6, 0.35)], poses=[[]] * 43)
+    assert min(heads(got)) == pytest.approx(0.6, abs=0.01)

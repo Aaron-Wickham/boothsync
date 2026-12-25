@@ -97,18 +97,19 @@ def test_the_crowd_sound_of_a_camera_in_chapters_is_on_the_music_to_the_end(tmp_
 # -- clips too short for check points to compare ---------------------------
 
 
-def echoing(cam: np.ndarray) -> np.ndarray:
+def echoing(cam: np.ndarray, direct: float = 0.8) -> np.ndarray:
     """The direct sound, and a wall 9 ms behind it that is louder all through."""
     late = round(0.009 * SR)
-    out = 0.9 * cam
+    out = direct * cam
     out[late:] += cam[:-late]
     return out.astype(np.float32)
 
 
 @pytest.mark.parametrize("at", [37.3, 251.8, 480.1])
 @pytest.mark.parametrize("seconds", [4.0, 8.0, 12.0, 20.0, 45.0])
-def test_a_short_clip_lands_on_the_direct_sound_not_the_louder_echo(music, seconds, at):
-    got = sync_arrays(music, echoing(make_camera(music, start_s=at, seconds=seconds, drift_ppm=30.0)), SR, 30.0, quiet)
+@pytest.mark.parametrize("direct", [0.9, 0.8])  # at 0.7 of the echo's level it is the echo
+def test_a_short_clip_lands_on_the_direct_sound_not_the_louder_echo(music, seconds, at, direct):
+    got = sync_arrays(music, echoing(make_camera(music, start_s=at, seconds=seconds, drift_ppm=30.0), direct), SR, 30.0, quiet)
     assert slip(got, at, 30.0, seconds) < 0.0015
     assert got.status == "needs_review"  # one or two check points: still the user's to look at
     assert {r.code for r in got.reasons} <= {"few_check_points", "low_agreement"}
@@ -119,6 +120,25 @@ def test_a_clip_of_a_bar_that_repeats_says_so(music):
     looped[400 * SR : 420 * SR] = looped[100 * SR : 120 * SR]
     got = sync_arrays(looped, make_camera(looped, start_s=405.0, seconds=6.0), SR, 30.0, quiet)
     assert got.status == "needs_review" and "ambiguous_match" in {r.code for r in got.reasons}
+
+
+@pytest.mark.parametrize("at", [402.0, 409.0, 416.5])
+def test_a_loop_with_something_new_on_top_is_told_apart_by_it(music, at):
+    """Eight bars of the same drums, four seconds apart, with a quieter line over them that doesn't repeat."""
+    looped = 0.25 * music
+    for k in range(8):
+        looped[(400 + 4 * k) * SR : (404 + 4 * k) * SR] += music[100 * SR : 104 * SR]
+    got = sync_arrays(looped, make_camera(looped, start_s=at, seconds=4.0), SR, 30.0, quiet)
+    assert slip(got, at, 0.0, 4.0) < 0.003
+    assert "ambiguous_match" not in {r.code for r in got.reasons}
+
+
+def test_a_clip_from_before_the_music_starts_is_not_put_anywhere(music):
+    late = music.copy()
+    late[: 30 * SR] = 1e-5 * np.random.default_rng(0).standard_normal(30 * SR)  # dither: a file's own silence
+    got = sync_arrays(late, noise_bursts(8, SR, seed=5), SR, 30.0, quiet)
+    assert got.status == "manual_required" and got.offset_s == 0.0
+    assert [r.code for r in got.reasons] == ["music_not_heard"]
 
 
 def test_a_clip_with_other_sound_is_never_ok(music):

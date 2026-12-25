@@ -188,6 +188,7 @@ ReasonCode = Literal[
     "few_check_points",
     "low_agreement",
     "ambiguous_match",
+    "music_not_heard",
     "overlaps_recording",
     "clock_disagrees",
     "no_audio",

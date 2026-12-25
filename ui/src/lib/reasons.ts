@@ -20,7 +20,8 @@ export const placedByClock = (sync: SyncResult | undefined): boolean =>
 /** Engine shorts that still use old words ("check points"); the UI says "spots". */
 const PLAIN_SHORT: Record<string, string> = {
   "Check points disagree": "Spots along the recording disagree",
-  "Short clip, few check points": "Short clip, few spots to check",
+  "Short clip, few check points": "Short clip: check it's in time",
+  "Music repeats; match unsure": "The music repeats: check the spot",
 };
 const plainShort = (short: string): string => PLAIN_SHORT[short] ?? short;
 

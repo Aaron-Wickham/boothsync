@@ -251,3 +251,29 @@ def test_a_project_saved_before_the_picks_loads_and_saves_the_same():
     old = {"mode": "follow", "x": 0.549}
     f = Framing.model_validate(old)
     assert f.dj == [] and f.model_dump(mode="json") == old
+
+
+def test_people_found_before_poses_were_kept_are_found_again_on_open(client, tmp_path, fake_vision, monkeypatch):
+    """An older BoothSync's boxes have no body poses: opening the project looks again in the background,
+    and the camera stays "done" (the old boxes serve) the whole time."""
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [make_video(tmp_path, "a.mp4", seconds=1.0)])
+    client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    wait_for(lambda: _settled(client, pid) and _framing(client, pid)["people"][cam] == "done", "people jobs")
+    rec = all_recs(project(client, pid))[0]
+    pdir = client.app.state.store.project_dir(pid)
+    old = load_people(pdir, rec["id"], rec["proxy_path"])
+    assert old.poses is not None
+    people.save_people(pdir, old.model_copy(update={"poses": None}))  # as an older BoothSync saved it
+    svc = client.app.state.services
+    before = len(_people_jobs(client, pid))
+    monkeypatch.setenv("BOOTHSYNC_AUTO_PEOPLE", "1")
+    svc._people_refreshed.discard(pid)
+    project(client, pid)  # opening it
+    wait_for(lambda: len(_people_jobs(client, pid)) > before, "the refresh is queued")
+    assert _framing(client, pid)["people"][cam] == "done"
+    wait_for(lambda: _settled(client, pid), "the refresh")
+    assert load_people(pdir, rec["id"], rec["proxy_path"]).poses is not None
+    project(client, pid)  # once per project: opening again queues nothing
+    assert len(_people_jobs(client, pid)) == before + 1

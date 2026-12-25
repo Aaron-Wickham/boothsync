@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from boothsync.api import clip_edit_ops, edit_service
+from boothsync.edit import before as before_mod
 from boothsync.edit.cadence import MIN_BEATS, candidates
 from boothsync.edit.video import VideoAnalysis, video_path
 from boothsync.project.models import EditSettings
@@ -135,8 +136,10 @@ def _map(client, pid, *map_ops):
     return client.get(url(pid)).json()
 
 
-def test_undoing_a_song_map_change_brings_back_the_very_cuts_that_were_there(client, rig, monkeypatch):
-    """Locked cuts steer the cuts around them, so making the edit again gave a cut or two more or fewer."""
+@pytest.mark.parametrize("closed", [False, True])
+def test_undoing_a_song_map_change_brings_back_the_very_cuts_that_were_there(client, rig, monkeypatch, closed):
+    """Locked cuts steer the cuts around them, so making the edit again gave a cut or two more or fewer. The app
+    `closed` and opened again in between gives them back too: they are kept in the project's folder."""
     pid, cams = rig
     monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "1")
     first = gen(client, pid)["edit"]
@@ -150,12 +153,33 @@ def test_undoing_a_song_map_change_brings_back_the_very_cuts_that_were_there(cli
     middle = client.get(f"/api/projects/{pid}/analysis").json()["overrides"]
     two = _map(client, pid, {"op": "add_drop", "t": 100 * 4 * 60 / 128})["edit"]
     assert len({e["inputs_hash"] for e in (was, one, two)}) == 3
+    if closed:
+        client.app.state.edit = edit_service.EditService(client.app.state.services)
     # a hand change on top, undone, doesn't break the way back
     ops(client, pid, {"op": "lock", "start": 0, "end": 1})
     ops(client, pid, _undo_restore(client.get(url(pid)).json()["edit"], two) | {})
     assert _map(client, pid, {"op": "restore", "overrides": middle})["edit"]["shots"] == one["shots"]
     back = _map(client, pid, {"op": "restore", "overrides": before})["edit"]
     assert back["shots"] == was["shots"] and back["inputs_hash"] == was["inputs_hash"]
+
+
+def test_the_kept_cuts_stay_few_and_a_broken_one_only_loses_the_way_back(client, rig, monkeypatch):
+    pid, _ = rig
+    monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "1")
+    monkeypatch.setattr(before_mod, "KEEP", 3)
+    gen(client, pid)
+    folder = client.app.state.store.project_dir(pid) / "edit" / "before"
+    maps = [client.get(f"/api/projects/{pid}/analysis").json()["overrides"]]
+    for bar in (60, 90, 100, 110, 120):
+        _map(client, pid, {"op": "add_drop", "t": bar * 4 * 60 / 128})
+        maps.append(client.get(f"/api/projects/{pid}/analysis").json()["overrides"])
+    assert [f.name for f in sorted(folder.iterdir())] == ["000003.json.gz", "000004.json.gz", "000005.json.gz"]
+    assert _map(client, pid, {"op": "restore", "overrides": maps[4]})["status"] == "ready"
+    assert len(list(folder.iterdir())) == 2  # used up
+    (folder / "000004.json.gz").write_bytes(b"half a file")
+    (folder / ".before.left").write_bytes(b"")
+    assert _map(client, pid, {"op": "restore", "overrides": maps[3]})["status"] == "ready"  # made again instead
+    assert not (folder / ".before.left").exists() and len(list(folder.iterdir())) <= 3
 
 
 def test_a_hand_change_since_is_kept_when_the_song_map_goes_back(client, rig, monkeypatch):

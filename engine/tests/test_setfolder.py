@@ -10,6 +10,7 @@ import pytest
 
 from boothsync import setfolder
 from boothsync.media.camera_notes import CameraNotes
+from boothsync.media.view import OTHER, SAME, Views, alike, same_place, view_of
 from boothsync.project.models import MediaInfo
 from boothsync.setfolder import FolderError, sort_folder, split_cameras
 
@@ -184,6 +185,92 @@ def test_a_file_goes_with_the_camera_whose_numbers_it_follows(filmed):
 def test_files_that_can_be_one_camera_stay_one(filmed, clips):
     files, infos = filmed(clips)
     assert split_cameras(files, infos) == [files]
+
+
+# -- ... told apart by what they see
+
+
+@pytest.fixture
+def sees(monkeypatch):
+    """`sees({name: place})`: the fixed place each file is filmed from; None for a camera that moves."""
+    def look(places: dict):
+        rng = np.random.default_rng(3)
+        made = {p: view_of([rng.uniform(0, 255, (180, 320))]) for p in set(places.values()) if p is not None}
+
+        def views(files):
+            here = [places[f.name] for f, _ in files]
+            if here[0] is None:
+                return Views(view_of([rng.uniform(0, 255, (180, 320))]), view_of([rng.uniform(0, 255, (180, 320))]), 600.0)
+            return Views(made[here[0]], made[here[-1]], sum(s for _, s in files))
+        monkeypatch.setattr(setfolder, "views", views)
+    return look
+
+
+@pytest.mark.parametrize("first", [0, 1])
+def test_two_fixed_places_are_two_cameras_whatever_order_they_filmed_in(filmed, sees, first):
+    names_ = ["GX010033.MP4", "GX010035.MP4"]
+    files, infos = filmed({n: (0 if i == first else 5000, 700, None) for i, n in enumerate(names_)})
+    sees({"GX010033.MP4": "booth", "GX010035.MP4": "balcony"})
+    assert names(split_cameras(files, infos)) == [[n] for n in names_]
+
+
+def test_numbers_that_run_into_each_other_are_told_apart_by_the_place(filmed, sees):
+    files, infos = filmed({f"GX01006{i}.MP4": (i * 1000, 700, None) for i in range(4)})
+    sees({"GX010060.MP4": "a", "GX010061.MP4": "b", "GX010062.MP4": "a", "GX010063.MP4": "b"})
+    assert names(split_cameras(files, infos)) == [["GX010060.MP4", "GX010062.MP4"], ["GX010061.MP4", "GX010063.MP4"]]
+
+
+@pytest.mark.parametrize("clips,places", [
+    ({"GX010033.MP4": 0, "GX010034.MP4": 1000}, ["a", "b"]),  # its next file, from another spot: one camera moved
+    ({"GX010033.MP4": 0, "GX010036.MP4": 1000}, ["a", "a"]),  # the same place
+    ({"DJI_0001.MP4": 0, "DJI_0005.MP4": 1000}, [None, None]),  # in the hand: it says nothing
+    ({f"IMG_{i}.MOV": i * 1000 for i in (1, 3, 5, 7, 9)}, list("abcde")),  # a phone carried about
+])
+def test_one_camera_stays_one_whatever_it_sees(filmed, sees, clips, places):
+    files, infos = filmed({n: (at, 700, None) for n, at in clips.items()})
+    sees(dict(zip(clips, places)))
+    assert split_cameras(files, infos) == [files]
+
+
+def test_one_camera_counts_up_and_gives_no_number_twice(filmed, sees):
+    # set #013's two GoPros, their clocks hours apart; Finder named the second GX010024 and GX010025
+    files, infos = filmed({"GX010022.MP4": (9000, 1300, None), "GX010024 2.MP4": (0, 1400, None), "GX010024.MP4": (11000, 120, None),
+                           "GX010025 2.MP4": (1500, 300, None), "GX010025.MP4": (11500, 400, None)})
+    sees(dict.fromkeys(["GX010022.MP4", "GX010024 2.MP4", "GX010024.MP4", "GX010025 2.MP4", "GX010025.MP4"]))
+    assert names(split_cameras(files, infos)) == [["GX010022.MP4", "GX010024.MP4", "GX010025.MP4"], ["GX010024 2.MP4", "GX010025 2.MP4"]]
+    # a new card starts the count again
+    files, infos = filmed({"GX010033.MP4": (0, 700, None), "GX010001.MP4": (1000, 700, None)})
+    sees({"GX010033.MP4": None, "GX010001.MP4": None})
+    assert split_cameras(files, infos) == [files]
+
+
+def test_a_view_is_its_edges_not_its_light():
+    rng = np.random.default_rng(1)
+
+    def room(seed):
+        r = np.random.default_rng(seed)
+        img = np.full((180, 320), 90.0)
+        for _ in range(25):
+            y, x, h, w = r.integers(0, 150), r.integers(0, 280), r.integers(8, 60), r.integers(8, 80)
+            img[y:y + h, x:x + w] += r.uniform(-60, 60)
+        return img
+
+    def night(img):
+        """The same room under other light, somebody walking through and the camera's noise."""
+        light = np.linspace(rng.uniform(0.1, 1), rng.uniform(0.1, 1), 320)[None]
+        out = img * light
+        x = rng.integers(0, 260)
+        out[60:, x:x + 50] = rng.uniform(0, 200)
+        return np.clip(out + rng.normal(0, 2, img.shape), 0, 255)
+
+    a, b = room(1), room(2)
+    va, again, vb = (view_of([night(r) for _ in range(4)]) for r in (a, np.roll(a, 3, axis=1), b))
+    assert alike(va, again) > SAME and alike(va, vb) < OTHER
+    fixed_a, fixed_b, held = Views(va, again, 600), Views(vb, vb, 600), Views(va, vb, 600)
+    assert same_place(fixed_a, fixed_b) is False and same_place(fixed_a, Views(again, va, 5)) is True
+    assert held.steady is False and same_place(held, Views(None, None, 0)) is None
+    assert Views(vb, vb, 5).steady is False  # too short to say it wasn't carried off after
+    assert view_of([np.zeros((180, 320))]) is None and view_of([]) is None
 
 
 def test_a_cameras_own_folder_stays_one_unless_it_cant_be(filmed):

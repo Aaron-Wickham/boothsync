@@ -19,7 +19,7 @@ vi.mock("../api/client", async (orig) => {
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), health: vi.fn(), pick: vi.fn(),
       setMaster: vi.fn(), addCamera: vi.fn(), patchCamera: vi.fn(), deleteCamera: vi.fn(), importFiles: vi.fn(),
       patchSettings: vi.fn(), setColor: vi.fn(), resync: vi.fn(), listProjects: vi.fn(), createProject: vi.fn(),
-      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), addSounds: vi.fn(), patchRoom: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
+      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), moveRecording: vi.fn(), addSounds: vi.fn(), patchRoom: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -179,6 +179,119 @@ describe("Import screen: undo of a room take's tracks", () => {
     expect(await screen.findByText("Couldn't undo “Inputs 1–2 on”. Try again.")).toBeInTheDocument();
     undo();
     await waitFor(() => expect(inputs()).not.toBeChecked());
+  });
+});
+
+describe("Import screen: undo of the cards' own settings", () => {
+  const undo = (over = {}) => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true, ...over });
+  /** an engine that keeps what it is told */
+  const engine = (over: Partial<Project> = {}) => {
+    let p = set012(over);
+    a.getProject.mockImplementation(async () => structuredClone(p));
+    a.patchCamera.mockImplementation(async (_p, id, patch) => {
+      p = { ...p, cameras: p.cameras.map((c) => (c.id === id ? ({ ...c, ...patch } as typeof c) : c)) };
+      return {} as never;
+    });
+    a.patchRoom.mockImplementation(async (_p, id, patch) => {
+      p = {
+        ...p,
+        room_sounds: p.room_sounds!.map((r) => (r.id !== id ? r : { ...r, label: patch.label ?? r.label, recordings: r.recordings.map((x) => ({ ...x, audio_pair: patch.audio_pair ?? x.audio_pair })) })),
+      };
+      return {} as never;
+    });
+    a.moveRecording.mockImplementation(async (_p, id, to) => {
+      const cams = structuredClone(p.cameras);
+      const from = cams.find((c) => c.recordings.some((r) => r.id === id))!;
+      const moved = from.recordings.splice(from.recordings.findIndex((r) => r.id === id), 1)[0];
+      let dst = cams.find((c) => c.id === (to.camera_id ?? to.camera?.id));
+      if (!dst) {
+        dst = to.camera ? { ...to.camera, recordings: [] } : cam("Cam 3", [], "made");
+        cams.splice(to.camera_at ?? cams.indexOf(from) + 1, 0, dst);
+      }
+      dst.recordings.splice(to.at ?? dst.recordings.length, 0, moved);
+      p = { ...p, cameras: cams.filter((c) => c.recordings.length) };
+      return structuredClone(dst);
+    });
+    return () => p;
+  };
+  const steps = () => within(screen.getByRole("navigation", { name: "Project steps" }));
+  const rename = async (from: string, to: string) => {
+    await userEvent.click(await screen.findByRole("button", { name: `Rename ${from}` }));
+    await userEvent.keyboard(`${to}{Enter}`);
+    await screen.findByRole("region", { name: to });
+  };
+
+  it("a camera's name, role and how it's held come back one by one, also after a look at Sync", async () => {
+    const start: Project["cameras"][number] = { ...cam("Cam 1", [rec("r1")], "c1"), role: "other" };
+    const now = engine({ cameras: [start, cam("Cam 2", [gp()], "c2")] });
+    renderScreen();
+    await rename("Cam 1", "Booth cam");
+    await waitFor(() => expect(now().cameras[0].label).toBe("Booth cam"));
+    const c = within(card("Booth cam"));
+    expect(c.queryByRole("radio", { name: "Decks", checked: true })).toBeNull();
+    await userEvent.click(c.getByRole("radio", { name: "Decks" }));
+    await userEvent.click(c.getByRole("radio", { name: "Handheld" }));
+    await waitFor(() => expect(now().cameras[0].motion).toBe("mobile"));
+    await userEvent.click(steps().getByRole("link", { name: /Sync/ }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/sync"));
+    await userEvent.click(steps().getByRole("link", { name: /Import/ }));
+    await screen.findByRole("region", { name: "Booth cam" });
+    undo();
+    await waitFor(() => expect(now().cameras[0].motion).toBe(start.motion));
+    undo();
+    // back to nothing picked, not to "Other" picked
+    expect(await within(card("Booth cam")).findByText("Choose what this camera shows")).toBeInTheDocument();
+    expect(now().cameras[0].role).toBe(start.role);
+    undo();
+    expect(await screen.findByRole("region", { name: "Cam 1" })).toBeInTheDocument();
+    undo({ shiftKey: true });
+    expect(await screen.findByRole("region", { name: "Booth cam" })).toBeInTheDocument();
+  });
+
+  it("a room sound's name and its mics come back", async () => {
+    const h5 = { id: "h5", label: "H5", channels: [{ first: 0, count: 2, label: "Mics 1–2" }, { first: 2, count: 2, label: "Mics 3–4" }], recordings: [rec("z1", { audio_pair: 0 })] };
+    const now = engine({ room_sounds: [h5] } as Partial<Project>);
+    renderScreen();
+    await rename("H5", "Balcony");
+    await userEvent.click(screen.getByRole("radio", { name: "Mics 3–4" }));
+    await waitFor(() => expect(now().room_sounds![0].recordings[0].audio_pair).toBe(2));
+    undo();
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Mics 1–2" })).toBeChecked());
+    undo();
+    expect(await screen.findByRole("region", { name: "H5" })).toBeInTheDocument();
+  });
+
+  it("two cameras' files in one: the overlap shows with Details closed, one press splits them, and undo joins them again", async () => {
+    const over = { code: "overlaps_recording", short: "Overlaps another clip", detail: "GX010035 overlaps GX010033 by 700.0 s.", level: "warn", ref_recording_id: "r1" };
+    const two = [rec("r1", { files: ["/v/GX010033.MP4"] }), rec("r3", { files: ["/v/GX010035.MP4"] })];
+    const now = engine({ cameras: [cam("Cam 1", two, "c1"), cam("Cam 2", [gp()], "c2")], sync: { r1: sync("ok", 0.9), r3: { ...sync("needs_review", 0.8), reasons: [over] } } } as Partial<Project>);
+    renderScreen();
+    const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+    expect(c.getByText("GX010035 was filmed at the same time as GX010033")).toBeInTheDocument();
+    await userEvent.click(c.getByRole("button", { name: "Make it its own camera" }));
+    expect(await screen.findByRole("region", { name: "Cam 3" })).toBeInTheDocument();
+    expect(now().cameras.map((x) => x.recordings.map((r) => r.id))).toEqual([["r1"], ["r3"], ["r2"]]);
+    undo();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Cam 3" })).toBeNull());
+    expect(now().cameras.map((x) => x.recordings.map((r) => r.id))).toEqual([["r1", "r3"], ["r2"]]);
+    undo({ shiftKey: true });
+    expect(await screen.findByRole("region", { name: "Cam 3" })).toBeInTheDocument();
+  });
+
+  it("Details moves a file to another camera; a camera left empty goes, and undo brings it back in its place", async () => {
+    const now = engine();
+    const start = now().cameras;
+    renderScreen();
+    await screen.findByRole("region", { name: "Cam 1" });
+    await openDetails("Cam 1");
+    const move = within(within(card("Cam 1")).getByRole("group", { name: /^Move .* to$/ }));
+    expect(move.queryByRole("button", { name: "New camera" })).toBeNull(); // its only file: it has its own camera already
+    await userEvent.click(move.getByRole("button", { name: "Cam 2" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Cam 1" })).toBeNull());
+    expect(now().cameras).toHaveLength(1);
+    undo();
+    expect(await screen.findByRole("region", { name: "Cam 1" })).toBeInTheDocument();
+    expect(now().cameras).toEqual(start);
   });
 });
 

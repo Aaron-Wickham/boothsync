@@ -416,7 +416,7 @@ def place_camera(
         r for r in camera.recordings
         if r.id in cur
         and r.id not in model.anchors
-        and cur[r.id].status in ("ok", "needs_review")
+        and (cur[r.id].status in ("ok", "needs_review") or any(x.code == "music_not_heard" for x in cur[r.id].reasons))
         and cur[r.id].decision_rev == 0
         and not r.offline
         and r.media

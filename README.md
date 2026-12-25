@@ -107,7 +107,7 @@ BoothSync was called SetCut. The older `SETCUT_*` names of these variables still
 
 ## Releases
 
-`main` is released by itself, at most once a day: a Mac set up with `npm run setup-auto-release` runs the engine, UI and desktop tests on a clean copy of `main`, builds the installer, numbered `0.1.<commits on main>`, starts its frozen engine once to check it, and publishes it to [boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases/releases), where the app's update check looks. Merges within a day of the last release go out together (the app isn't signed yet, so every update asks its users to allow it once). That Mac's own BoothSync runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#main-released-once-a-day-the-auto-release).
+`main` is released by itself, at most once a day: a Mac set up with `npm run setup-auto-release` runs the engine, UI and desktop tests on a clean copy of `main`, builds the installer, numbered `1.0.<merges to main since 1.0>`, starts its frozen engine once to check it, and publishes it to [boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases/releases), where the app's update check looks. Merges within a day of the last release go out together (the app isn't signed yet, so every update asks its users to allow it once). That Mac's own BoothSync runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#main-released-once-a-day-the-auto-release).
 
 ## Project layout
 

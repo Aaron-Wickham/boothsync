@@ -8,6 +8,7 @@ import type { Job, Project, RoomSound } from "../api/types";
 import { describeError } from "../lib/errors";
 import { lengthLabel } from "../lib/mediaWarnings";
 import { soundRows } from "../lib/roomSound";
+import { useSettingSteps } from "../lib/settingSteps";
 import { Icon } from "../ui/Icon";
 import { MenuButton } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
@@ -27,14 +28,25 @@ export function ChannelPick({ projectId, room, disabled, onChanged }: { projectI
   const [busy, setBusy] = useState(false);
   useEffect(() => setTo(null), [stored]);
   const [error, setError] = useState<string | null>(null);
+  const steps = useSettingSteps();
+  const live = useRef(stored);
+  live.current = stored;
   if (!room.channels.length) return null;
+  const send = async (first: number) => {
+    await api.patchRoom(projectId, room.id, { audio_pair: first });
+    await Promise.resolve(onChanged()).catch(() => undefined); // saved: the jobs stream catches up
+    return true;
+  };
   const pick = async (first: number) => {
     setTo(first);
     setBusy(true);
     setError(null);
     try {
-      await api.patchRoom(projectId, room.id, { audio_pair: first });
-      await onChanged();
+      await steps.change(`${room.label}: ${room.channels.find((c) => c.first === first)?.label ?? "channels"}`, async () => {
+        const was = live.current; // now: an undo pressed just before has landed
+        await send(first);
+        return { undo: () => send(was), redo: () => send(first) };
+      });
     } catch (e) {
       setTo(null);
       setError(describeError(e, "Couldn't change it. Try again."));
@@ -91,6 +103,9 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
     }
   }, [editing]);
 
+  const steps = useSettingSteps();
+  const live = useRef(room.label);
+  live.current = room.label;
   async function commit(keep: boolean, focus: boolean) {
     done.current = true;
     refocus.current = focus;
@@ -100,8 +115,16 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
     setSaved(v);
     setError(null);
     try {
-      await api.patchRoom(project.id, room.id, { label: v });
-      await onChanged();
+      const send = async (to: string) => {
+        await api.patchRoom(project.id, room.id, { label: to });
+        await onChanged().catch(() => undefined); // saved: the next refetch catches up
+        return true;
+      };
+      await steps.change(`Rename to ${v}`, async () => {
+        const was = live.current;
+        await send(v);
+        return { undo: () => send(was), redo: () => send(v) };
+      });
     } catch (e) {
       setError(`Couldn't save the name. ${describeError(e, "")}`.trim());
     } finally {

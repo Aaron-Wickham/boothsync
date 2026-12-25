@@ -20,6 +20,14 @@ the DJ walking to the back of the room stays the DJ, a friend stepping up to the
 the path still says "not seen", it is carried on for as long as that same person is there (`_carried`): to the
 picture's side as they leave, and from it as they come back.
 
+`poses` are the people the body poses found, each as a box (`people.pose_box`). They know what the boxes don't
+(`_with_poses`): someone bent over, leaning far to one side or turned away, whom the detector misses for a second
+or two, and which of two heads in a big box belongs to the shoulders below it. Someone only a pose found never
+starts a path: they fill it in between two sightings of the DJ (`_filled`), when they could be them.
+
+Someone the path only visits, away from the DJ and back, is somebody who came up while the DJ was out of sight
+(`_detours`).
+
 `pins` are the user's "this is the DJ" clicks (`_clicked`: whose head it is nearest, in their own size): the path must go through the person clicked, and "looks
 like the DJ" then means "looks like the person clicked" (so someone smaller than a bystander can be
 followed). They are held for a few seconds around the click, while nobody else can be mistaken for them.
@@ -60,7 +68,7 @@ GAP_S = 2.0  # a link reaches over this long without the DJ
 DRIFT = 0.04  # picture widths per missed sample they may have moved for free
 BRIDGE_S = 1.5  # shorter gaps are bridged straight from where they were to where they are again
 EDGE = 0.01  # a box this near the picture's side is cut off by it
-CARRY_REACH = 0.3  # x their height: how far from where they were heading someone hurrying is still taken for them
+CARRY_REACH = 0.35  # x their height: how far from where they were heading someone hurrying is still taken for them
 TURN = 0.06  # picture widths, for someone whose speed isn't known
 HEAD_REACH = 0.3  # box widths a head may be from where it usually is in the box
 HURRY = 0.05  # picture widths from one sample to the next
@@ -71,12 +79,19 @@ HOLD_STEP = 0.1  # ... they move no further than this from one sample to the nex
 BESIDE_S = 0.5  # someone seen beside the DJ for this long in all is not the DJ ...
 BESIDE_CLEAR = 0.5  # ... when they look this much less like the DJ (cost) than the one followed meanwhile
 BESIDE_APART = 0.6  # ... and stand this many box widths away: not the same person found twice
+DETOUR_JUMP = 0.12  # picture widths between two people followed one after the other: not the same person moving
+DETOUR_S = 12.0  # someone followed for less than this, away from the DJ and back, is not the DJ
 BESIDE_PASSES = 3  # look for them, and for the DJ again without them, this many times at most
 NOT_DJ = 16.0  # how unlike the DJ (cost) they count as from then on
 FOUND_REACH = 0.2  # as far as this (picture widths and heights) from where someone was lost, they are found again ...
 FOUND_LIKE = 2.0  # ... unless the one found looks this much more like the DJ (cost)
 MISS_S = 0.5  # the same person may be missed this long and still be known for them
 HOLD_CLEAR = 2.0  # ... and the next person is this many times further off
+FILL_LIKE = 2.5  # how unlike the DJ (cost) someone may look who is taken for them where the path left a sample out
+FILL_PACE = 0.6  # picture widths per second a head moves at most, bending or stepping aside
+POSE_ALIKE = 0.6  # |ln(width ratio)| of a box and a body pose that can be the same person
+POSE_BIG = 0.6  # a body pose without a box counts as someone missed when it is this share of the DJ's usual width
+POSE_FACE = 0.05  # picture widths: the face found this near the pose's head is that head, and better placed
 
 # (size, place): how much each says "this is the DJ" on a camera of this role
 ROLE_WEIGHTS = {"dj_face": (1.2, 0.8), "booth": (0.8, 2.0), "behind_dj": (0.8, 2.0)}
@@ -112,11 +127,12 @@ def _of(b: BoxLike, name: str, other: float) -> float:
 class _Boxes:
     """One sample's boxes as arrays."""
 
-    __slots__ = ("x", "y", "w", "h", "conf", "hx", "hy", "head", "n")
+    __slots__ = ("x", "y", "w", "h", "conf", "hx", "hy", "head", "n", "sure")
 
     def __init__(self, boxes: Sequence[BoxLike]):
         sure = [b for b in boxes if b.conf >= SURE]
         self.n = len(sure)
+        self.sure = np.zeros(self.n, bool)  # the head is known to be theirs: it sits on their own shoulders
         self.x = np.array([b.x for b in sure], float)
         self.y = np.array([_of(b, "y", 0.5) for b in sure], float)
         self.w = np.array([b.w for b in sure], float)
@@ -131,12 +147,14 @@ class _Boxes:
         """Which boxes the side of the picture cuts off."""
         return (self.x - self.w / 2 < EDGE) | (self.x + self.w / 2 > 1 - EDGE)
 
-    def add(self, x: float, y: float, w: float, h: float, hx: float | None = None, hy: float | None = None) -> int:
+    def add(self, x: float, y: float, w: float, h: float, hx: float | None = None, hy: float | None = None,
+            conf: float = 1.0, sure: bool = False) -> int:
         """A person the detector missed, their head where it was seen just before or after, or was clicked."""
-        for name, v in (("x", x), ("y", y), ("w", w), ("h", h), ("conf", 1.0), ("hx", x if hx is None else hx),
+        for name, v in (("x", x), ("y", y), ("w", w), ("h", h), ("conf", conf), ("hx", x if hx is None else hx),
                         ("hy", y - 0.25 * h if hy is None else hy)):
             setattr(self, name, np.append(getattr(self, name), v))
         self.head = np.append(self.head, True)
+        self.sure = np.append(self.sure, sure)
         self.n += 1
         return self.n - 1
 
@@ -152,6 +170,36 @@ def _usual(frames: list[_Boxes]) -> tuple[float, float, float, float] | None:
         return None
     area, x, low, h = np.median(np.array(rows), axis=0)
     return float(area), float(x), float(low), float(h)
+
+
+def _usual_width(frames: list[_Boxes]) -> float:
+    """How wide the largest person in a sample usually is."""
+    return float(np.median([f.w.max() for f in frames if f.n])) if any(f.n for f in frames) else 0.0
+
+
+def _with_poses(f: _Boxes, poses: Sequence[BoxLike], big: float) -> list[BoxLike]:
+    """What the body poses know put into one sample's boxes. A pose whose head is in the upper part of a box as wide
+    as it is that person: the box takes its head (the face, when it is the same head). Returned are those that fit no
+    box and are `big` wide or more: someone the detector missed."""
+    taken: set[int] = set()
+    fits = []
+    for p, b in enumerate(poses):
+        px, py = _of(b, "fx", b.x), _of(b, "fy", 0.5)
+        for k in range(f.n):
+            alike = abs(math.log(max(b.w, 1e-6) / max(f.w[k], 1e-6)))
+            if alike <= POSE_ALIKE and abs(px - f.x[k]) <= f.w[k] / 2 and abs(py - (f.y[k] - f.h[k] / 4)) <= 0.4 * f.h[k]:
+                fits.append((alike + abs(b.x - f.x[k]) / f.w[k] + abs(b.y - f.y[k]) / f.h[k], p, k))
+    left = set(range(len(poses)))
+    for _, p, k in sorted(fits):
+        if p not in left or k in taken:
+            continue
+        left.discard(p)
+        taken.add(k)
+        b = poses[p]
+        if not (f.head[k] and abs(f.hx[k] - b.fx) <= POSE_FACE and abs(f.hy[k] - b.fy) <= 2 * POSE_FACE):
+            f.hx[k], f.hy[k] = b.fx, b.fy
+        f.head[k] = f.sure[k] = True
+    return [poses[p] for p in sorted(left) if poses[p].w >= big]
 
 
 def _missed(frames: list[_Boxes], same: list[list[int]], i: int, rate: float) -> list[tuple[int, tuple[float, ...]]]:
@@ -291,23 +339,28 @@ def _same(frames: list[_Boxes], rate: float) -> list[list[int]]:
     return out
 
 
+def _odd(f: _Boxes, role: str, usual: tuple[float, float, float, float]) -> np.ndarray:
+    """How unlike the DJ (cost) each box of one sample is, by itself."""
+    size_w, place_w = ROLE_WEIGHTS.get(role, OTHER_ROLE)
+    cost = size_w * np.clip(SIZE_COST * np.log(usual[0] / np.maximum(f.w * f.h, 1e-6)), 0.0, SIZE_MAX)
+    cost = cost + place_w * np.minimum((np.abs(f.x - usual[1]) / PLACE_REACH) ** 2, 1.0)
+    return cost + np.clip(LOW_COST * (usual[2] - (f.y + f.h / 2)), 0.0, LOW_MAX)
+
+
 def _unlike(frames: list[_Boxes], role: str, usual: tuple[float, float, float, float], pinned: dict[int, int],
             same: list[list[int]]) -> np.ndarray:
     """How unlike the DJ each box is: every box of the recording in one row, sample after sample."""
     n = len(frames)
-    size_w, place_w = ROLE_WEIGHTS.get(role, OTHER_ROLE)
     pin_at = sorted(pinned)
 
     def like(i: int) -> np.ndarray:
         f = frames[i]
-        area = np.maximum(f.w * f.h, 1e-6)
         if pin_at:  # like the person clicked nearest in time
             k = min(pin_at, key=lambda p: abs(p - i))
             g, b = frames[k], pinned[k]
+            area = np.maximum(f.w * f.h, 1e-6)
             return np.minimum(PIN_SIZE_COST * np.abs(np.log(area / (g.w[b] * g.h[b]))), SIZE_MAX)
-        cost = size_w * np.clip(SIZE_COST * np.log(usual[0] / area), 0.0, SIZE_MAX)
-        cost = cost + place_w * np.minimum((np.abs(f.x - usual[1]) / PLACE_REACH) ** 2, 1.0)
-        return cost + np.clip(LOW_COST * (usual[2] - (f.y + f.h / 2)), 0.0, LOW_MAX)
+        return _odd(f, role, usual)
 
     # someone seen without a break is one person: what they look like is what they look like all that while, so the
     # DJ walking off to the back of the room stays the DJ, and a friend stepping up to the camera stays a friend
@@ -367,6 +420,37 @@ def _beside(frames: list[_Boxes], path: list[int], same: list[list[int]], unlike
         last.update((num, (i, k, float(unlike[at + k]))) for k, num in enumerate(ids))
         at += f.n
     return out
+
+
+def _detours(frames: list[_Boxes], path: list[int], same: list[list[int]], unlike: np.ndarray, rate: float) -> set[int]:
+    """The numbers (`_same`) of everyone the path only visits: it leaves the DJ for someone standing elsewhere who looks
+    less like them (by BESIDE_CLEAR), and within DETOUR_S is back with the DJ about where they were lost. Nobody
+    walked there and back: the DJ was out of sight, and that is somebody who came up meanwhile."""
+    first = np.concatenate([[0], np.cumsum([f.n for f in frames])])
+    legs: list[list[int]] = []  # samples in which the path stays with someone, without a jump
+    for i, b in enumerate(path):
+        if b < 0:
+            continue
+        if legs:
+            j = legs[-1][-1]
+            f, g = frames[j], frames[i]
+            jump = min(abs(g.x[b] - f.x[path[j]]), abs(g.hx[b] - f.hx[path[j]])) > DETOUR_JUMP
+            if same[i][b] == same[j][path[j]] or not jump:
+                legs[-1].append(i)
+                continue
+        legs.append([i])
+    odd = [float(np.mean([unlike[first[i] + path[i]] for i in leg])) for leg in legs]
+
+    def head(i: int) -> float:
+        return float(frames[i].hx[path[i]])
+
+    out: set[int] = set()
+    for k in range(1, len(legs) - 1):
+        a, leg, c = legs[k - 1][-1], legs[k], legs[k + 1][0]
+        apart = min(abs(head(leg[0]) - head(a)), abs(head(leg[-1]) - head(c)))
+        if c - a <= DETOUR_S * rate and abs(head(c) - head(a)) < apart and odd[k] >= max(odd[k - 1], odd[k + 1]) + BESIDE_CLEAR:
+            out.update(same[i][path[i]] for i in leg)
+    return out - {same[i][path[i]] for leg in legs if len(leg) > DETOUR_S * rate for i in leg}
 
 
 def _path(frames: list[_Boxes], rate: float, unlike: np.ndarray, pinned: dict[int, int]) -> list[int]:
@@ -440,6 +524,42 @@ def _path(frames: list[_Boxes], rate: float, unlike: np.ndarray, pinned: dict[in
     return out
 
 
+def _filled(frames: list[_Boxes], path: list[int], rate: float, usual: tuple[float, float, float, float], role: str,
+            others: Container[int], same: list[list[int]], picked: bool) -> list[int]:
+    """The path with the samples it stepped over filled in, between two where the DJ was seen no more than GAP_S apart.
+    Bending or leaning fast, they change shape so much from one sample to the next that leaving a sample out is
+    cheaper than linking it. Someone is only taken for them who looks like the DJ (FILL_LIKE), isn't known for
+    somebody else, and could have got there from the last sample and on to the next one (FILL_PACE). Once the user
+    `picked` them, looking like the DJ is being the size they were in the last sample."""
+    out = list(path)
+    pace = FILL_PACE / rate
+    last = -1
+    for e, end in enumerate(path):
+        if end < 0:
+            continue
+        if last >= 0 and 1 < e - last <= round(GAP_S * rate) + 1:
+            goal = float(frames[e].hx[end])
+            at, x = last, float(frames[last].hx[path[last]])
+            for i in range(last + 1, e):
+                f = frames[i]
+                if out[i] >= 0:
+                    at, x = i, float(f.hx[out[i]])
+                    continue
+                if picked:
+                    g, b = frames[last], path[last]
+                    odd = PIN_SIZE_COST * np.abs(np.log(np.maximum(f.w * f.h, 1e-6) / max(g.w[b] * g.h[b], 1e-6)))
+                else:
+                    odd = _odd(f, role, usual)
+                fits = [(abs(float(f.hx[k]) - (x + (goal - x) * (i - at) / (e - at))), k) for k in range(f.n)
+                        if f.head[k] and odd[k] <= FILL_LIKE and same[i][k] not in others
+                        and abs(f.hx[k] - x) <= pace * (i - at) and abs(goal - f.hx[k]) <= pace * (e - i)]
+                if fits:
+                    out[i] = min(fits)[1]
+                    at, x = i, float(f.hx[out[i]])
+        last = e
+    return out
+
+
 def _carried(frames: list[_Boxes], path: list[int], rate: float, same: list[list[int]]) -> list[int]:
     """The path carried on into each stretch of "not seen", from both its ends, for as long as the person followed is
     still there: walking out of the picture, or off into the room, they look less like the DJ but they are the same
@@ -489,6 +609,8 @@ def _carried(frames: list[_Boxes], path: list[int], rate: float, same: list[list
 
 def _others_head(f: _Boxes, b: int) -> bool:
     """The head found in box b is someone else's: a narrower box holds it, nearer its own middle."""
+    if f.sure[b]:
+        return False
     x, y = f.hx[b], f.hy[b]
     off = np.abs(f.x - x)
     holds = (off < f.w / 2) & (np.abs(f.y - y) < f.h / 2) & (f.w < f.w[b]) & (off < abs(f.x[b] - x))
@@ -515,7 +637,7 @@ def _heads(frames: list[_Boxes], path: list[int], rate: float) -> list[Seen | No
         near = near[~np.isnan(near)]
         if near.size:
             usual = float(np.median(near))
-            if math.isnan(off[i]) or abs(off[i] - usual) > HEAD_REACH:
+            if math.isnan(off[i]) or abs(off[i] - usual) > HEAD_REACH and not f.sure[b]:
                 hx = float(f.x[b] + usual * f.w[b])
                 k = i - 1 if i and path[i - 1] >= 0 else i
                 pace = float(f.x[b] - frames[k].x[path[k]])
@@ -568,7 +690,7 @@ def _smooth(seen: list[Seen | None], lag: float, rate: float, held: Container[in
 
 
 def dj_track(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "", pins: Sequence[Pin] = (),
-             lag: float = 0.0) -> list[Seen | None]:
+             lag: float = 0.0, poses: Sequence[Sequence[BoxLike]] | None = None) -> list[Seen | None]:
     """The DJ in each sample (at i / rate), None while they aren't seen. `lag`: how long after i / rate the
     samples were really taken (people.LAG_S)."""
     frames = [_Boxes(s) for s in samples]
@@ -579,16 +701,27 @@ def dj_track(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "", 
         usual = (0.15, 0.5, 0.9, 0.6)  # nobody found at all: a person clicked still counts, where they were clicked
     same = _same(frames, rate)
     pinned = _held(frames, rate, _pinned(frames, rate, lag, pins, usual, same))
+    # after the clicks: they were made on the heads the app shows, which are the boxes' own
+    big = POSE_BIG * _usual_width(frames)
+    missed = [_with_poses(f, found, big) for f, found in zip(frames, poses or [])]
     unlike = _unlike(frames, role, usual, pinned, same)
     path = _path(frames, rate, unlike, pinned)
     clicked = {same[i][k] for i, k in pinned.items()}
     who = np.array([k for ids in same for k in ids], int)
+    others: set[int] = set()
     for _ in range(BESIDE_PASSES):
-        others = _beside(frames, path, same, unlike, rate) - clicked
+        others = (_beside(frames, path, same, unlike, rate) | _detours(frames, path, same, unlike, rate)) - clicked
         if not any(b >= 0 and same[i][b] in others for i, b in enumerate(path)):
             break  # nobody else was followed
         unlike = np.where(np.isin(who, list(others)), np.maximum(unlike, NOT_DJ), unlike)
         path = _path(frames, rate, unlike, pinned)
     path = _carried(frames, path, rate, same)
+    if poses is not None:
+        # only now: someone only a pose found is the DJ between two sightings of them, never the one to set off after
+        for i, found in enumerate(missed):
+            for b in found if path[i] < 0 else ():
+                frames[i].add(b.x, b.y, b.w, b.h, b.fx, b.fy, b.conf, True)
+                same[i].append(-1)
+        path = _filled(frames, path, rate, usual, role, others, same, bool(pinned))
     return [None if s is None else Seen(*(round(v, 4) for v in s))
             for s in _smooth(_bridge(_heads(frames, path, rate), rate), lag, rate, pinned)]

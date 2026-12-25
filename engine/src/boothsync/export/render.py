@@ -378,7 +378,13 @@ SAVED_TRIES = 8  # a 45-minute set has settled in 4 or 5
 SAVED_UNDER_DB = 0.5  # how far under the ceiling a moment that came out over it is aimed
 
 
-def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Callable[[], bool] | None = None) -> Path:
+def _tried(k: float) -> float:
+    """How far along `fit_peaks` is after `k` goes: nobody knows how many it takes, so each covers part of what is left."""
+    return 1 - 0.6 ** k
+
+
+def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Callable[[], bool] | None = None,
+              progress: Callable[[float], None] | None = None) -> Path:
     """The sound `wav` (its own true peak at -1 dB or under) made into a compressed file by `encode`, whose true peak
     is at -1 dB or under too: an encoder's loudest hits come out up to about 1 dB over the ones it was given. Only those
     moments are held down, by as much as each needs, and the file is made again; the rest keeps its level. Answers the
@@ -391,6 +397,8 @@ def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Cal
         if cancel is not None and cancel():
             raise RenderCancelled()
         peaks = file_peaks(encode(fits))
+        if progress is not None:
+            progress(_tried(k))  # each go is most of a minute on a full set: the bar moves
         if not (peaks > top).any() or k == SAVED_TRIES:
             break
         # the ones just under it too: the next go moves every peak a little
@@ -533,7 +541,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
             run(["-i", str(src), "-map", "0:a:0", *aac_args(), "-ar", "48000", str(out)], cancel)
             return out
 
-        wav = fit_peaks(wav, work, trial, cancel)
+        wav = fit_peaks(wav, work, trial, cancel, lambda f: say(0.96 + 0.03 * f, "Saving the file"))
         listing = work / "parts.txt"
         listing.write_text("".join(f"file '{f.name}'\n" for f in files))
         part = dest.with_name(dest.name + ".part.mp4")
@@ -616,10 +624,17 @@ def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | Non
         about = work / "tags.txt"
         about.write_text(ffmetadata(tags or Tags(), chapters=dest.suffix != ".wav"), encoding="utf-8")
         made = work / f"sound{dest.suffix}"
+        goes = 0
+
+        def saving(f: float) -> None:
+            say(0.9 + 0.08 * f, "Saving the file")
 
         def save(source: Path) -> Path:
+            nonlocal goes
             if dest.suffix == ".mp3":
-                source = write_mp3(source, work / "plain.mp3", MP3_KBPS[quality], cancel, lambda f: say(0.9 + 0.08 * f, "Saving the file"))
+                before = goes  # a second go carries on from the first: the bar never jumps back
+                source = write_mp3(source, work / "plain.mp3", MP3_KBPS[quality], cancel, lambda f: saving(_tried(before + f)))
+            goes += 1
             run(["-i", str(source), "-f", "ffmetadata", "-i", str(about), "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
                  *how, str(made)], cancel)
             return made
@@ -627,7 +642,7 @@ def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | Non
         if dest.suffix == ".wav":
             save(wav)
         else:
-            fit_peaks(wav, work, save, cancel)
+            fit_peaks(wav, work, save, cancel, saving)
         os.replace(made, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)

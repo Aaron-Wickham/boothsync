@@ -45,6 +45,38 @@ def test_analyze_keeps_the_proxy_aspect(tmp_path, monkeypatch):
     assert set(calls) == {(480, 640, 4)}
 
 
+def test_the_people_the_poses_found_are_kept_with_each_sample(tmp_path, monkeypatch):
+    def detect(frame):
+        found = people.Found([Box(x=0.4, w=0.1, h=0.3, conf=0.9)])
+        found.poses = [Box(x=0.2, w=0.1, h=0.3, conf=0.6, fx=0.2, fy=0.3)]
+        return found
+
+    monkeypatch.setattr(people, "detect", detect)
+    proxy = make_video(tmp_path, "p.mp4", seconds=1.0, no_audio=True)
+    pa = analyze_people(proxy, "r1", _noop)
+    assert len(pa.poses) == len(pa.samples) and pa.poses[0][0].fx == 0.2
+    save_people(tmp_path / "proj", pa)
+    assert load_people(tmp_path / "proj", "r1", proxy) == pa
+
+
+def test_a_check_from_before_the_poses_were_kept_still_follows():
+    old = PeopleAnalysis.model_validate({"rec_id": "r1", "proxy_mtime_ns": 1,
+                                         "samples": [[{"x": 0.4, "w": 0.2, "h": 0.6, "conf": 0.9}]] * 8})
+    assert old.poses is None and old.track()[4].hx == pytest.approx(0.4)
+
+
+def test_pose_box():
+    head = [(0.40, 0.30, 0.9), (0.42, 0.30, 0.9)]
+    b = people.pose_box(head, (0.41, 0.45, 0.8), [(0.33, 0.5, 0.8), (0.49, 0.5, 0.8)], 16 / 9)
+    assert (b.fx, b.fy, b.x) == (0.41, 0.3, 0.41) and b.w == pytest.approx(1.4 * 0.16)
+    # side on, the shoulders fall together: the neck tells the size
+    side = people.pose_box(head, (0.41, 0.45, 0.8), [(0.41, 0.5, 0.8), (0.42, 0.5, 0.8)], 16 / 9)
+    assert side.w == pytest.approx(1.4 * 1.7 * 0.15 * 9 / 16, abs=1e-3)
+    assert people.pose_box([], (0.41, 0.45, 0.8), [], 16 / 9) is None
+    assert people.pose_box(head, None, [], 16 / 9) is None  # no telling how big they are
+    assert people.pose_box(head, (0.0, 0.0, 0.05), [(0.33, 0.5, 0.05)], 16 / 9) is None  # points it isn't sure of
+
+
 def test_people_round_trip(tmp_path):
     proxy = make_video(tmp_path, "p.mp4", seconds=1.0, no_audio=True)
     pa = PeopleAnalysis(rec_id="r1", proxy_mtime_ns=os.stat(proxy).st_mtime_ns,

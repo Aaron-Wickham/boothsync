@@ -69,7 +69,7 @@ export default function ImportScreen() {
   useHelpTour("Show the Import tour", tour.start);
 
   const colour = useColour(project.id);
-  const { steps, said } = useImportHistory(project.id, readOnly);
+  const { steps, said } = useImportHistory(readOnly);
 
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);

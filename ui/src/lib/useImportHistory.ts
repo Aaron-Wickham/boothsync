@@ -1,18 +1,28 @@
 /**
- * Undo on Import: the settings its rows save (a room take's tracks), over the same steps as the edit screens'
- * (lib/settingSteps.ts). ⌘Z and ⇧⌘Z, and the menu bar's Undo and Redo, while Import is open.
+ * Undo on Import: what its rows save (names, roles, how a camera is held, which mics are the room sound, a take's tracks,
+ * a file moved to another camera), over the same steps as the edit screens' (lib/settingSteps.ts). The steps are kept by
+ * the project's shell, so they are still there after a visit to another screen, until another project opens. ⌘Z and ⇧⌘Z,
+ * and the menu bar's Undo and Redo, work while Import is open.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { topLayerOpen } from "../ui/layers";
 import { useToast } from "../ui/Toast";
 import { useMenuHandler, useMenuState } from "./appMenu";
-import { useSettingHistory, type SettingSteps } from "./settingSteps";
+import { couldnt, useSettingHistory, type SettingHistory, type SettingSteps } from "./settingSteps";
 import { controlKeeps, isTyping } from "./shortcuts";
 
-export function useImportHistory(projectId: string, readOnly: boolean): { steps: SettingSteps; /** read out after an undo or redo */ said: string } {
+export const ImportHistoryContext = createContext<SettingHistory | null>(null);
+
+/** Import's steps, for the one who outlives the screen (ProjectShell). */
+export function useKeptImportHistory(projectId: string): SettingHistory {
   const toast = useToast();
+  return useSettingHistory(projectId, (dir, label, gone) => toast(couldnt(dir, label, gone)));
+}
+
+export function useImportHistory(readOnly: boolean): { steps: SettingSteps; /** read out after an undo or redo */ said: string } {
   const [said, setSaid] = useState("");
-  const history = useSettingHistory(projectId, (dir, label) => toast(`Couldn't ${dir} “${label}”. Try again.`));
+  const history = useContext(ImportHistoryContext);
+  if (!history) throw new Error("useImportHistory must be used inside ProjectShell");
   const { save, change, undoLabel, redoLabel } = history;
   const live = useRef({ history, readOnly });
   live.current = { history, readOnly };

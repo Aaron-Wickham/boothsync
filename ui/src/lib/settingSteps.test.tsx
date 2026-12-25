@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ColourSettings, ColourView } from "../api/types";
 import { colourStep, matchBefore } from "./exportSteps";
-import { useSettingHistory } from "./settingSteps";
+import { couldnt, useSettingHistory } from "./settingSteps";
 
 const setup = () => {
   const onFail = vi.fn();
@@ -30,6 +30,18 @@ describe("settings saved outside the edit", () => {
     expect(value()).toBe(50);
     expect(h.result.current.redoLabel).toBe("Cam 1 motion 20%");
   });
+  it("a step whose camera was removed is dropped, so the one before it can be taken back", async () => {
+    const { h, onFail, to, value } = setup();
+    const gone = () => Promise.reject(Object.assign(new Error("gone"), { status: 404 }));
+    await act(() => h.result.current.save("Look", to(50), to(100)));
+    await act(() => h.result.current.save("Cam 1 role", to(20), gone));
+    await act(() => h.result.current.undo());
+    expect(onFail).toHaveBeenCalledWith("undo", "Cam 1 role", true);
+    expect(couldnt("undo", "Cam 1 role", true)).toBe("Can't undo “Cam 1 role”: it was removed.");
+    expect(h.result.current.undoLabel).toBe("Look");
+    await act(() => h.result.current.undo());
+    expect(value()).toBe(100);
+  });
   it("can be undone while it is still saving, and never overtakes it", async () => {
     const { h, to, value } = setup();
     let land = () => {};
@@ -56,7 +68,7 @@ describe("settings saved outside the edit", () => {
     expect(h.result.current.undoAt).toBeNull();
     await act(() => h.result.current.save("Look", to(2), () => Promise.reject(new Error("offline"))));
     await act(() => h.result.current.undo());
-    expect(onFail).toHaveBeenCalledWith("undo", "Look");
+    expect(onFail).toHaveBeenCalledWith("undo", "Look", false);
     expect(h.result.current.undoLabel).toBe("Look");
   });
   it("another project starts with no steps", async () => {

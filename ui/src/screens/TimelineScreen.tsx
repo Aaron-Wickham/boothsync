@@ -40,7 +40,7 @@ import ClipHandles from "../components/clips/ClipHandles";
 import { useClipStep } from "../lib/useClipStep";
 import { LookPreview } from "../components/cuts/LookPreview";
 import { useFraming } from "../lib/useFraming";
-import { SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
+import { couldnt, SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
 import { FramingSection } from "../components/clips/FramingSection";
 import { VerticalWindow } from "../components/clips/VerticalWindow";
 import { useVerticalMonitor } from "../lib/useVerticalMonitor";
@@ -1008,7 +1008,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // each camera's framing is changed only with a clip open: read it, and join its undo steps to the history, only then
   const framing = useFraming(project.id, clipOpen);
   // the settings the panels save outside the edit (cameras' motion, colour, mic distance, crowd): undone like the rest
-  const settings = useSettingHistory(project.id, (dir, label) => speak(`Couldn't ${dir} “${label}”. Try again.`));
+  const settings = useSettingHistory(project.id, (dir, label, gone) => speak(couldnt(dir, label, gone)));
   const { save: saveSetting, change: changeSetting } = settings;
   const settingSteps = useMemo(() => ({ save: saveSetting, change: changeSetting }), [saveSetting, changeSetting]);
   // a clip opens with the playhead in it (the vertical monitor shows the clip, not "Outside the edit"); once per open, so later seeks stand

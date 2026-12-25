@@ -180,6 +180,7 @@ def remove_project(project_id: str, svc: Services = Depends(get_services)) -> di
 def get_project(project_id: str, request: Request, svc: Services = Depends(get_services)) -> Project:
     project = svc.load(project_id)
     request.app.state.tighten.look(project)  # synced by an older BoothSync: lined up closer, in the background
+    svc.refresh_people(project)  # people found by an older BoothSync: found again with body poses, in the background
     return project_view(project)
 
 
@@ -378,8 +379,8 @@ def sort_set_folder(project_id: str, body: FolderBody, svc: Services = Depends(g
 
 @router.patch("/{project_id}/cameras/{cam_id}")
 def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services = Depends(get_services)) -> Camera:
-    # null is an answer only for the Motion pair (back to the mount's own: an undo of the first pick)
-    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in ("zoom", "motion_pct")}
+    # null is an answer only where nothing picked is a state of its own (an undo of the first pick)
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in ("zoom", "motion_pct", "full_set")}
 
     def patch(p: Project) -> Camera:
         cam = find_camera(p, cam_id)
@@ -427,6 +428,19 @@ def set_color(project_id: str, rec_id: str, body: ColorBody, svc: Services = Dep
 def delete_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> dict:
     svc.remove_recording(project_id, rec_id)
     return {"ok": True}
+
+
+class MoveBody(BaseModel):
+    camera_id: str | None = None  # an existing camera; None: one of its own
+    camera: Camera | None = None  # ... made as this one was (its recordings are ignored), for an undo or redo
+    at: int | None = Field(default=None, ge=0)  # its place among the camera's recordings (None: by filming time)
+    camera_at: int | None = Field(default=None, ge=0)  # the made camera's place among the cameras
+
+
+@router.post("/{project_id}/recordings/{rec_id}/move")
+def move_recording(project_id: str, rec_id: str, body: MoveBody, svc: Services = Depends(get_services)) -> Camera:
+    """Two cameras' files came in as one, or one camera's as two: the recording goes to another camera."""
+    return svc.move_recording(project_id, rec_id, body.camera_id, body.camera, body.at, body.camera_at)
 
 
 @router.post("/{project_id}/recordings/{rec_id}/process")

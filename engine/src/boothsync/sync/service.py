@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.jobs.queue import ProgressFn, cancel_check
-from boothsync.project.models import SYNC_VERSION, Fps, Project, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
+from boothsync.project.models import SYNC_VERSION, Fps, Project, ReasonCode, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
 from boothsync.sync.review import fmt_mss
 from boothsync.sync.arrival import clip_arrival, one_arrival
 from boothsync.sync.audio import cancel_with, load_audio
@@ -32,7 +32,7 @@ LOCK_MIN_WINDOWS = 3
 LOCK_MIN_SCORE = 0.3
 REFIT_EVERY = 5
 CLIP_S = 70.0  # shorter: too few check points to compare, so the clip is matched whole (`_sync_clip`)
-CLIP_MIN_RATIO = 1.3  # a clip's match must stand this far above the next one (noise alone, or an exact repeat: 1.0 to 1.2)
+CLIP_MIN_RATIO = 1.2  # the music must explain a clip this much better there than anywhere else (an exact repeat: 1.0 to 1.1)
 STEADY_PASSES = 2  # windows measured again with the drift taken out
 PEAK_RATIO_CAP = 1e6
 MIN_CONFIDENCE = 0.6
@@ -143,12 +143,16 @@ def _silent(audio: np.ndarray, sr: int) -> bool:
 
 def _no_usable_audio(detail: str) -> SyncResult:
     """manual_required with the reason the row and inspector show (as for no audio track)."""
+    return _not_placed("no_audio", "No usable audio", detail)
+
+
+def _not_placed(code: ReasonCode, short: str, detail: str) -> SyncResult:
     return SyncResult(
         offset_s=0.0,
         drift_ppm=0.0,
         confidence=0.0,
         status="manual_required",
-        reasons=[SyncReason(code="no_audio", short="No usable audio", detail=detail, level="warn")],
+        reasons=[SyncReason(code=code, short=short, detail=detail, level="warn")],
     )
 
 
@@ -172,15 +176,17 @@ def steady_windows(master: np.ndarray, rec: np.ndarray, sr: int, windows: list[t
     return windows
 
 
-def _sync_clip(master: np.ndarray, rec: np.ndarray, sr: int, on_progress: ProgressFn) -> SyncResult | None:
-    """A clip under CLIP_S: its place by its whole sound, on the first arrival in it. None when nothing in the clip
-    is found in the music."""
-    at, ratio = clip_offset(master, rec, sr)
+def _sync_clip(master: np.ndarray, rec: np.ndarray, sr: int, on_progress: ProgressFn) -> SyncResult:
+    """A clip under CLIP_S: its place by its whole sound, on the first arrival in it. When the music isn't heard in it
+    (it is silent then, or the crowd drowns it) no place is made up: the clip waits to be lined up, or for its
+    camera's clock to place it."""
+    at, ratio, heard = clip_offset(master, rec, sr)
     on_progress(0.7, "checking the match")
+    if not heard:
+        return _not_placed("music_not_heard", "Music not heard in this clip",
+                           "The music is too quiet or too short in this clip to find its place. Line it up by hand.")
     direct = clip_arrival(master, rec, sr, at)
     if direct is None:
-        if ratio < CLIP_MIN_RATIO:
-            return None
         direct = (at, 0.0)  # its place is sure, which of the sounds there came first is not
     offset, drift = direct
     rec_len = len(rec) / sr
@@ -219,9 +225,7 @@ def sync_arrays(
         )
     on_progress(0.0, "coarse alignment")
     if len(rec) / sr < CLIP_S:
-        clip = _sync_clip(master, rec, sr, on_progress)
-        if clip is not None:
-            return clip
+        return _sync_clip(master, rec, sr, on_progress)
     coarse, peak_ratio = coarse_offset(master, rec, sr)
     coarse = _finite(coarse)
     peak_ratio = _finite(peak_ratio, 1.0)
@@ -305,21 +309,21 @@ def _result(offset: float, drift_ppm: float, confidence: float, windows: list[tu
     """The result with every doubt about it. `repeats`: how little the match stands above the next, when too little."""
     n_inliers, n = sum(inliers), len(windows)
     reasons: list[SyncReason] = []
-    if n and confidence < MIN_CONFIDENCE:  # with no check points, few_check_points says it
-        reasons.append(
-            SyncReason(
-                code="low_agreement",
-                short="Check points disagree",
-                detail=f"{n_inliers} of {n} check points agree.",
-                level="warn",
-            )
-        )
     if repeats is not None:
         reasons.append(
             SyncReason(
                 code="ambiguous_match",
                 short="Music repeats; match unsure",
                 detail=f"The best match is only {repeats:.1f}\u00d7 stronger than the next.",
+                level="warn",
+            )
+        )
+    if n and confidence < MIN_CONFIDENCE:  # with no check points, few_check_points says it
+        reasons.append(
+            SyncReason(
+                code="low_agreement",
+                short="Check points disagree",
+                detail=f"{n_inliers} of {n} check points agree.",
                 level="warn",
             )
         )

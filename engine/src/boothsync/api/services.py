@@ -26,8 +26,12 @@ the master, so it runs beside the import / proxy / sync pipeline, on the queue's
 
 from __future__ import annotations
 
+import itertools
 import logging
+import math
+import re
 import threading
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -210,6 +214,7 @@ class Services:
         self._effective_making: dict[str, threading.Lock] = {}  # held while one is being worked out
         # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
         self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
+        self._people_refreshed: set[str] = set()  # projects whose older people were looked at (refresh_people)
         self._home_cache: dict[str, tuple[tuple, dict]] = {}  # project -> (files' mtimes, home overview)
         # learns from the drop answers again, in the background, when they change (boothsync.analysis.learning)
         self.learner = learning.AutoLearner(store)
@@ -224,6 +229,7 @@ class Services:
             self._home_cache.pop(project_id, None)
             for key in [k for k in self._people_cache if k[0] == project_id]:
                 del self._people_cache[key]
+            self._people_refreshed.discard(project_id)
         with self._analyze_submit:
             self._analysed.pop(project_id, None)
         with self._locks_guard:
@@ -372,6 +378,38 @@ class Services:
                    for j in self.jobs.list(project_id)):
                 return None
         return self.submit_people(project_id, rec_id)
+
+    def refresh_people(self, project: Project) -> None:
+        """People found by an older BoothSync carry no body poses, which Follow the DJ now uses to hold
+        the DJ through a lean or a bend. Once per project and run of the engine, in the background,
+        such a recording is looked through again; the boxes it has stay in use until the new ones are
+        saved (the save replaces the file in one step). Off with BOOTHSYNC_AUTO_PEOPLE=0."""
+        if env("AUTO_PEOPLE", "1") == "0":
+            return
+        with self._cache_guard:
+            if project.id in self._people_refreshed:
+                return
+            self._people_refreshed.add(project.id)
+        recs = [r for c in project.cameras for r in c.recordings if self.has_proxy_file(r)]
+        if not recs:
+            return
+        project_id, project_dir = project.id, self.store.project_dir(project.id)
+
+        def look() -> None:
+            for rec in recs:
+                try:
+                    pa = people_mod.load_people(project_dir, rec.id, Path(rec.proxy_path or ""))
+                    if pa is None or pa.poses is not None:
+                        continue  # none yet (found when asked for), or already with poses
+                    with self._people_submit:
+                        if any(j.kind == "people" and j.target == rec.id and j.status in ("queued", "running", "failed")
+                               for j in self.jobs.list(project_id)):
+                            continue
+                    self.submit_people(project_id, rec.id)
+                except Exception:
+                    log.info("could not refresh the people of %s", rec.id, exc_info=True)
+
+        threading.Thread(target=look, name="people-refresh", daemon=True).start()
 
     def submit_video(self, project_id: str, rec_id: str) -> Job:
         project_dir = self.store.project_dir(project_id)
@@ -710,10 +748,11 @@ class Services:
         for cam in project.cameras:
             ids = [r.id for r in cam.recordings]
             with_proxy = [r for r in cam.recordings if self.has_proxy_file(r)]
-            if any(newest.get(i) in ("queued", "running") for i in ids):
-                out[cam.id] = "running"
-            elif with_proxy and all(self._people_current(project.id, r) for r in with_proxy):
+            # current boxes come first: while they are being refreshed (refresh_people) they still serve
+            if with_proxy and all(self._people_current(project.id, r) for r in with_proxy):
                 out[cam.id] = "done"
+            elif any(newest.get(i) in ("queued", "running") for i in ids):
+                out[cam.id] = "running"
             elif any(newest.get(i) == "failed" for i in ids):
                 out[cam.id] = "failed"
             else:
@@ -1026,6 +1065,55 @@ class Services:
             for job in self.jobs.list(project_id):
                 if job.target == rec_id and job.status in ("queued", "running"):
                     self.jobs.cancel(job.id)
+
+    def move_recording(self, project_id: str, rec_id: str, camera_id: str | None = None, camera: Camera | None = None,
+                       at: int | None = None, camera_at: int | None = None) -> Camera:
+        """Put a recording under another camera, or under one of its own (`camera` says which, else one is made and
+        named after the camera it leaves). Its start time stays; one that rested on its old camera's clock is synced
+        again. A camera left with nothing goes: moving back with it as `camera` makes it again. `at` and `camera_at` are
+        places in their lists, for an undo that puts everything back where it was; without them, by filming time."""
+
+        def filmed(r: Recording) -> tuple[float, str]:
+            when = r.media[0].creation_time if r.media else None
+            return when.timestamp() if when else math.inf, r.files[0]
+
+        def apply(p: Project) -> tuple[Camera, bool]:
+            src = next((c for c in p.cameras if any(r.id == rec_id for r in c.recordings)), None)
+            if src is None:
+                raise NotFound(f"unknown recording: {rec_id}")
+            if camera_id is not None:
+                dst = find_camera(p, camera_id)
+            elif camera is not None and any(c.id == camera.id for c in p.cameras):
+                dst = find_camera(p, camera.id)
+            else:
+                stem = re.sub(r"\s+\d+$", "", src.label) or src.label
+                taken = {c.label for c in p.cameras}
+                label = next(f"{stem} {n}" for n in itertools.count(2) if f"{stem} {n}" not in taken)
+                dst = (camera or Camera(id=uuid.uuid4().hex[:8], label=label, motion=src.motion)).model_copy(update={"recordings": []})
+                p.cameras.insert(p.cameras.index(src) + 1 if camera_at is None else camera_at, dst)
+            if dst is src:
+                return dst, False
+            rec = next(r for r in src.recordings if r.id == rec_id)
+            src.recordings.remove(rec)
+            by_time = next((i for i, r in enumerate(dst.recordings) if filmed(r) > filmed(rec)), len(dst.recordings))
+            dst.recordings.insert(by_time if at is None else at, rec)
+            importing = any(j.kind == "import" and j.target == src.id and j.status in ("queued", "running") for j in self.jobs.list(project_id))
+            if not src.recordings and not importing:
+                p.cameras.remove(src)
+            else:
+                for r in src.recordings[:1]:
+                    review_camera_of(p, r.id)
+            review_camera_of(p, rec_id)
+            res = p.sync.get(rec_id)
+            by_clock = res is not None and res.status == "ok" and any(x.code == "placed_by_clock" for x in res.reasons)
+            return dst, by_clock
+
+        dst, by_clock = self.mutate(project_id, apply)
+        if by_clock:
+            project = self.store.load(project_id)
+            if project.master_audio is not None and not project.master_offline:
+                self.sync_recordings(project, [rec_id])
+        return dst
 
     def remove_camera(self, project_id: str, cam_id: str) -> None:
         """Remove a camera (or a room sound) and its recordings from the project. Files stay on disk; jobs still

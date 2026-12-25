@@ -16,6 +16,8 @@ aren't seen. From t0 to t1, in steps of about STEP_S:
   still while it can be, then straight and no faster than it has to be, starting before the DJ gets
   there because the whole cut is known. The zone is the narrowest of ZONES that keeps the window under
   MAX_SPEED.
+- While they cross the picture, not just sway in place, the zone gets smaller the further they go (TRAVEL), so the
+  window sets off sooner and keeps up instead of trailing them with half a head cut off.
 - When the DJ leaves by the side of the picture, the window waits at that side instead of drifting over the
   people who are left, and sets off in time to be there, at half of MAX_SPEED, when they are seen again.
 - Where it holds still for HOLD_S or more it sits centred on the DJ, not at the edge of the zone.
@@ -40,6 +42,9 @@ from boothsync.project.models import Framing, Project, framing_for
 WINDOW_W, WINDOW_H = 1080, 1920
 ZONES = (0.3, 0.4, 0.5)  # middle fraction of the window the head may move in without the window following
 SAFE = 0.6  # the head never leaves this middle fraction of the window
+TRAVEL = (0.05, 0.15)  # picture widths the head goes in TRAVEL_S: past the first the zone gets smaller, down to ...
+TRAVEL_ZONE = 0.3  # ... this share of it at the second: someone crossing the picture is kept near the middle
+TRAVEL_S = 1.0  # measured over this long around each step
 MAX_SPEED = 0.35  # picture widths per second
 EASE_S = 0.7  # a change of speed is spread over about this long
 HOLD_S = 1.5  # a hold at least this long is centred on the DJ
@@ -144,10 +149,10 @@ def _plan(track: Track, rate: float, t0: float, t1: float, start_x: float,
     def keep(x: float, k: int) -> float:  # inside the picture
         return min(max(x, halves[k]), 1.0 - halves[k])
 
-    def bounds(zone: float) -> tuple[list[float], list[float]]:
+    def bounds(zone: float, rooms: list[float]) -> tuple[list[float], list[float]]:
         lo, hi = [], []
         for k, h in enumerate(heads):
-            room = zone * halves[k]
+            room = zone * halves[k] * rooms[k]
             lo.append(keep(h - room, k) if h is not None else halves[k])
             hi.append(keep(h + room, k) if h is not None else 1.0 - halves[k])
         return lo, hi
@@ -156,14 +161,15 @@ def _plan(track: Track, rate: float, t0: float, t1: float, start_x: float,
     if not seen:
         x = _near(track, rate, t0, t1)
         return times, [keep(start_x if x is None else x, k) for k in range(n + 1)]
-    safe_lo, safe_hi = bounds(SAFE)
+    safe_lo, safe_hi = bounds(SAFE, [1.0] * (n + 1))
     if max(safe_lo) <= min(safe_hi):  # one place does for the whole cut
         x = min(max((min(seen) + max(seen)) / 2, max(safe_lo)), min(safe_hi))
         return times, [x] * (n + 1)
+    rooms = _rooms(heads, dt)
     waits = _waits(heads, halves, dt)
     xs: list[float] = []
     for zone in ZONES:
-        lo, hi = bounds(zone)
+        lo, hi = bounds(zone, rooms)
         for k, x in waits.items():
             lo[k], hi[k] = keep(x - zone * halves[k], k), keep(x + zone * halves[k], k)
         xs = _centred(_taut(lo, hi), lo, hi, heads, dt)
@@ -171,6 +177,19 @@ def _plan(track: Track, rate: float, t0: float, t1: float, start_x: float,
             break
     xs = _eased(xs, max(1, math.floor(EASE_S / dt / 2 + 0.5)))
     return times, [min(max(x, safe_lo[k]), safe_hi[k]) for k, x in enumerate(xs)]
+
+
+def _rooms(heads: list[float | None], dt: float) -> list[float]:
+    """The share of the zone the head may use at every step: all of it, less the further it goes in the TRAVEL_S
+    around the step. Someone who sways or nods stays under TRAVEL; someone crossing the picture doesn't."""
+    r = max(1, math.floor(TRAVEL_S / dt / 2 + 0.5))
+    n = len(heads) - 1
+    out = []
+    for k in range(n + 1):
+        a, b = heads[max(0, k - r)], heads[min(n, k + r)]
+        far = 0.0 if a is None or b is None else abs(b - a)
+        out.append(1.0 - (1.0 - TRAVEL_ZONE) * min(max((far - TRAVEL[0]) / (TRAVEL[1] - TRAVEL[0]), 0.0), 1.0))
+    return out
 
 
 def _waits(heads: list[float | None], halves: list[float], dt: float) -> dict[int, float]:

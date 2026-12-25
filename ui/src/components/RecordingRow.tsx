@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api/client";
-import type { ColorProfile, Job, MediaInfo, Project, Recording } from "../api/types";
+import type { Camera, ColorProfile, Job, MediaInfo, MoveTo, Project, Recording } from "../api/types";
 import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
 import { latestJob, runAgain } from "../lib/jobs";
 import { baseName, colourText, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
 import { audioWarningLine } from "../lib/exportExtras";
+import { useSettingSteps } from "../lib/settingSteps";
 import { statusLabel } from "../lib/status";
 import ErrorDetails from "./ErrorDetails";
 import JobProgress from "./JobProgress";
@@ -75,6 +76,38 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
   /** The file name as the row shows it, without its extension: "GX010044". */
   const shortName = name.replace(/\.[^.]+$/, "");
   const warnings = recordingWarnings(rec, project).filter((w) => open || isUrgent(w));
+
+  const steps = useSettingSteps();
+  const [moving, setMoving] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const live = useRef(project);
+  live.current = project;
+  /** To another camera, or (null) one of its own. Its undo puts it, and a camera left empty by it, back as they were. */
+  async function move(to: Camera | null) {
+    setMoving(true);
+    setMoveError(null);
+    const send = async (where: MoveTo) => {
+      const at = await api.moveRecording(project.id, rec.id, where);
+      await onChanged().catch(() => undefined); // moved: the next refetch catches up
+      return at;
+    };
+    try {
+      await steps.change(to ? `Move ${shortName} to ${to.label}` : `Make ${shortName} its own camera`, async () => {
+        const cameras = live.current.cameras; // now: an undo pressed just before has landed
+        const from = cameras.findIndex((c) => c.recordings.some((r) => r.id === rec.id));
+        if (from < 0) return null;
+        const back: MoveTo = { camera: { ...cameras[from], recordings: [] }, camera_at: from, at: cameras[from].recordings.findIndex((r) => r.id === rec.id) };
+        const made = await send(to ? { camera_id: to.id } : {});
+        const again: MoveTo = to ? { camera_id: to.id } : { camera: { ...made, recordings: [] }, camera_at: from + 1 };
+        return { undo: () => send(back).then(() => true), redo: () => send(again).then(() => true) };
+      });
+      onRemoved?.();
+    } catch (e) {
+      setMoveError(describeError(e, "Couldn't move it. Try again."));
+    } finally {
+      setMoving(false);
+    }
+  }
 
   async function setColor(profile: ColorProfile | null) {
     setColorBusy(true);
@@ -155,7 +188,11 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
   const failureLines = failedJobs.map((j) => ({ job: j, text: room && j.kind !== "sync" ? `Couldn't read ${room.label}.` : plainJobError(j.kind === "sync" ? "sync" : "proxy", owner?.label) }));
   const m = rec.media[0];
   const several = (owner?.recordings.length ?? 0) > 1;
-  if (!open && warnings.length + failureLines.length === 0 && !retryError && !colorError) return null;
+  // one camera can't film two files at once: a second camera's files came in with this one's
+  const over = camera && res?.status === "needs_review" ? res.reasons.find((r) => r.code === "overlaps_recording") : undefined;
+  const overRec = over && camera?.recordings.find((r) => r.id === over.ref_recording_id);
+  const others = camera ? project.cameras.filter((c) => c.id !== camera.id) : [];
+  if (!open && warnings.length + failureLines.length === 0 && !overRec && !retryError && !colorError && !moveError) return null;
 
   return (
     <li className={rec.offline ? "offline" : undefined}>
@@ -215,9 +252,26 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
               {typeof preview === "string" ? <span className="t-label">{preview}</span> : preview}
             </Row>
           )}
+          {camera && (several || others.length > 0) && (
+            <Row aligned label="Move to" className="top">
+              <span className="rec-move" role="group" aria-label={`Move ${shortName} to`}>
+                {others.map((c) => (
+                  <Button key={c.id} size="sm" disabled={readOnly || moving} onClick={() => void move(c)}>
+                    {c.label}
+                  </Button>
+                ))}
+                {several && (
+                  <Button size="sm" disabled={readOnly || moving} onClick={() => void move(null)}>
+                    <Icon name="add" />
+                    New camera
+                  </Button>
+                )}
+              </span>
+            </Row>
+          )}
         </div>
       )}
-      {warnings.length + failureLines.length > 0 && (
+      {warnings.length + failureLines.length + (overRec ? 1 : 0) > 0 && (
         <ul className="warnings" aria-label={`Warnings for ${stem}`}>
           {failureLines.map(({ job, text }) => (
             <li key={job.id}>
@@ -230,6 +284,16 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
               <ErrorDetails raw={job.error} why={jobErrorReason({ ...job, retryable: true })} />
             </li>
           ))}
+          {overRec && (
+            <li>
+              <StatusDot kind="review" />
+              <span className="sr-only">{PREFIX.warn}</span>
+              <span title={over?.detail}>{`${shortName} was filmed at the same time as ${stemText(recordingLabel(overRec, camera!, project))}`}</span>
+              <button type="button" className="btn" disabled={readOnly || moving} onClick={() => void move(null)}>
+                Make it its own camera
+              </button>
+            </li>
+          )}
           {warnings.map((w, i) => (
             <li key={i}>
               <StatusDot kind={DOT[w.level]} />
@@ -261,6 +325,11 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
       {retryError && (
         <p className="field-error" role="alert">
           {retryError}
+        </p>
+      )}
+      {moveError && (
+        <p className="field-error" role="alert">
+          {moveError}
         </p>
       )}
       {colorError && (
