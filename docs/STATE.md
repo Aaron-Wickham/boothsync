@@ -3,10 +3,10 @@
 Updated 2026-12-25. Read this first in any new session; update it when something below changes.
 
 ## Now
-- Latest release: **v1.0.0** (2026-12-25), the merge of PR #77. It holds the whole polish pass: new layout, Looks, the Clips page, room sound, Follow the DJ, tighter sync. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
-- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.1. Older releases keep 0.1.x.
+- Latest release: **v1.0.1** (2026-12-25), the merge of PR #78: the website rebuilt on the Synced Up brand kit with new pictures, a drop video and a finished clip, and the update prompt's summary kept to whole sentences. It was released the same day as 1.0.0 with `auto-release.sh --force`. **v1.0.0** (PR #77) holds the whole polish pass: new layout, Looks, the Clips page, room sound, Follow the DJ, tighter sync.
+- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.2. Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
-- On branch `site/1-0-refresh` (pull request open, not merged): the website rebuilt on the Synced Up brand kit (booth/sync lockup, #111 / white / greys, one REC red, Geist Mono camera labels), new pictures and drop video, the update feed's short summary kept to whole sentences, and these docs. Merging it releases 1.0.1.
+- Nothing in progress. The website (`site/`) is on the Synced Up brand kit: booth/sync lockup, #111 / white / greys, one REC red, Geist Mono camera labels, the hero headline in Anton.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
 ## How 1.0.0 works, and what was decided
@@ -52,7 +52,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 ## Still open
 - **Website extras** (same branch): each release also saves a 30-second finished vertical clip (`result.mp4`) and one clean still per camera (`cam-N.jpg`), adds the normal colour to log footage in the demo copy (the copy has its own preview files, cloned, so the source project is never written), and hides the job badge in pictures. `npm run downloads` (in `desktop/`) prints installer downloads per release; `npm run og` re-renders the link preview card `site/og.jpg`. The page's buttons use the `boothsync-releases` address; the update feed keeps `multicut-releases` on purpose (older copies accept only that).
 - **Website demo set**: the pictures come from a copy of a three-camera set shown as "Friday Night Set" (`desktop/scripts/make-demo.py`, installed in `~/.boothsync-release/demo`). The source project must stay on this Mac: a release refuses to take pictures when any file is offline. A venue's "BPM614" banners are readable in the footage; swap the demo set if that matters. The page's camera-grid and phone crops are pixel positions in `site/site.css` (`.crop`): re-measure them if the Clips or Cameras screens move. The hero headline is the brand's one loud line, set in Anton (`site/fonts/Anton-Regular.woff2`, a Latin subset from Google Fonts, SIL OFL); everything else is Geist.
-- **Update feed**: the short `notes` summary in 1.0.0's `latest.json` was cut in the middle of a word. Being fixed on the same branch.
+- **Export picture on the website** shows the build Mac's folder under "Saves to" (`~/.boothsync-release/demo/projects/set/exports`). Harmless; hide or shorten it in the capture if it bothers.
 - Two UI tests in `TimelineScreen.test.tsx`, and the Export tests, have each failed once in a full run and passed on the next. It looks load-dependent; the cause is not found.
 - #013's section labels: Aaron to listen (`.scratch/sections-013/listen.html`).
 - A real D-Log M clip from the Pocket 3 (club light and a face). Both log colours stay "Approximate".
