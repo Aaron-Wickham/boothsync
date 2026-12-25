@@ -346,7 +346,7 @@ describe("New project dialog", () => {
     renderHome();
     const dialog = await openDialog();
     const name = within(dialog).getByLabelText("Name");
-    expect(name).toHaveAttribute("placeholder", "#013 Panorama Bar");
+    expect(name).toHaveAttribute("placeholder", "Friday at Panorama Bar");
     expect(within(dialog).queryByText(/For example/)).toBeNull();
     const create = within(dialog).getByRole("button", { name: "Create" });
     expect(create).toBeDisabled();

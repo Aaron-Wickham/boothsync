@@ -261,7 +261,7 @@ build_release() {
   STEP="the release notes"
   node "$BUILD/desktop/scripts/release-notes.js" "$BUILD" "$(state released)" "$NEW" "$VERSION" "$notes_json" || return 1
   cp "$notes_json" "$BUILD/desktop/src/whatsnew.json" || return 1
-  notes_line=$(node -e 'const n=require(process.argv[1]); console.log(n.items.join("; ").slice(0, 300))' "$notes_json") || return 1
+  notes_line=$(node -e 'const { summaryOf } = require(process.argv[2]); console.log(summaryOf(require(process.argv[1]).items))' "$notes_json" "$BUILD/desktop/scripts/release-notes.js") || return 1
   NOTES_MD=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$notes_json") || return 1
   if [[ "${BOOTHSYNC_RUNTIME_PACK:-}" == "1" ]]; then
     STEP="the runtime pack's key"

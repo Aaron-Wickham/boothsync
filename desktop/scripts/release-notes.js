@@ -95,6 +95,27 @@ function readPrBody(n, run, waits = [2000, 6000]) {
   }
 }
 
+/** The update prompt's short summary (latest.json's `notes`): whole items only, as many as fit in
+ * `max` characters, then how many more there are. Never cut inside a sentence. */
+function summaryOf(items, max = 300) {
+  const list = (items || []).filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim());
+  if (!list.length) return "";
+  const more = (n) => (n > 0 ? ` And ${n} more.` : "");
+  const kept = [];
+  for (const item of list) {
+    const next = [...kept, item];
+    if (kept.length && next.join(" ").length + more(list.length - next.length).length > max) break;
+    kept.push(item);
+  }
+  if (kept.length === 1 && kept[0].length + more(list.length - 1).length > max) {
+    // one very long item: its first sentence, else cut at a word
+    const first = kept[0].match(/^.*?[.!?](?=\s|$)/);
+    const room = max - more(list.length - 1).length;
+    kept[0] = first && first[0].length <= room ? first[0] : kept[0].slice(0, room - 1).replace(/\s+\S*$/, "") + "…";
+  }
+  return kept.join(" ") + more(list.length - kept.length);
+}
+
 function main() {
   const [dir, from, to, version, out] = process.argv.slice(2);
   if (!dir || !to || !version || !out) throw new Error("usage: release-notes.js <dir> <from|''> <to> <version> <out.json>");
@@ -129,4 +150,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { describe, itemsFrom, notesFrom, readPrBody, releaseNotesIn };
+module.exports = { describe, itemsFrom, notesFrom, readPrBody, releaseNotesIn, summaryOf };

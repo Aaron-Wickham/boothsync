@@ -21,17 +21,15 @@ function metaParts(feed) {
 }
 const metaLine = (feed) => metaParts(feed).join(" · ");
 
-/** The line under the button, each part kept whole when it wraps on a phone. */
+/** The line under each download button, each part kept whole when it wraps on a phone. */
 function showMeta(feed) {
-  const meta = document.getElementById("meta");
-  meta.replaceChildren();
-  metaParts(feed).forEach((part, i) => {
-    if (i) meta.append(" · ");
-    const span = document.createElement("span");
-    span.className = "nowrap";
-    span.textContent = part;
-    meta.append(span);
-  });
+  for (const meta of document.querySelectorAll("#meta, [data-meta]")) {
+    meta.replaceChildren();
+    metaParts(feed).forEach((part, i) => {
+      if (i) meta.append(" · ");
+      meta.append(Object.assign(document.createElement("span"), { className: "nowrap", textContent: part }));
+    });
+  }
 }
 
 /** The .dmg's SHA-256 from the feed (64 hex characters, lower case), or "" when it has none. */
@@ -63,6 +61,9 @@ function usable(feed) {
   return !!feed && typeof feed.version === "string" && typeof feed.url === "string" && /^https:\/\//.test(feed.url);
 }
 
+/** How many of the release's changes show before "more changes" is opened. */
+const NOTES_SHOWN = 4;
+
 async function show() {
   let feed = null;
   try {
@@ -81,8 +82,12 @@ async function show() {
   const items = noteItems(feed);
   if (items.length) {
     document.getElementById("notes-title").textContent = `What's new in ${feed.version}`;
-    const list = document.getElementById("notes-list");
-    list.replaceChildren(...items.map((t) => Object.assign(document.createElement("li"), { textContent: t })));
+    const row = (t) => Object.assign(document.createElement("li"), { textContent: t });
+    const rest = items.slice(NOTES_SHOWN);
+    document.getElementById("notes-list").replaceChildren(...items.slice(0, NOTES_SHOWN).map(row));
+    document.getElementById("notes-rest").replaceChildren(...rest.map(row));
+    document.getElementById("notes-more-label").textContent = `${rest.length} more ${rest.length === 1 ? "change" : "changes"}`;
+    document.getElementById("notes-more").hidden = !rest.length;
     for (const el of document.querySelectorAll("[data-notes]")) el.hidden = false;
   }
 }
@@ -100,14 +105,17 @@ function clock(s) {
   return `${m}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 }
 
+/** A song's name, or "Song 3" when the set has no tracklist (its name is null). */
+const songName = (song, i) => (typeof song.name === "string" && song.name.trim()) || `Song ${i + 1}`;
+
 /**
- * The set strip: a real set's songs as alternating bands and its drops as white lines, from shots/set.json
+ * The set strip: a real set's songs as alternating bands and its drops as red lines, from shots/set.json
  * (the same capture as the images, so it changes with them). Positions are fractions of the set's length.
  */
 function setStrip(set) {
   if (!set || !(set.duration > 0)) return null;
   const x = (t) => Math.max(0, Math.min(1000, (t / set.duration) * 1000));
-  const songs = (set.songs || []).map((s, i) => ({ x0: x(s.start), x1: x(s.end), cls: i % 2 ? "song-b" : "song-a", title: `${clock(s.start)} ${s.name}` }));
+  const songs = (set.songs || []).map((s, i) => ({ x0: x(s.start), x1: x(s.end), cls: i % 2 ? "song-b" : "song-a", title: `${clock(s.start)} ${songName(s, i)}` }));
   const drops = (set.drops || []).map((t) => ({ x: x(t), title: `Drop at ${clock(t)}` }));
   const ticks = [];
   for (let m = 0; m * 60 <= set.duration; m += 10) ticks.push({ pct: (m * 60 / set.duration) * 100, label: `${m}:00` });
@@ -124,29 +132,47 @@ function drawSet(set) {
     if (title) n.append(Object.assign(document.createElementNS(NS, "title"), { textContent: title }));
     return n;
   };
-  const svg = el("svg", { viewBox: "0 0 1000 96", preserveAspectRatio: "none", "aria-hidden": "true" });
-  for (const s of strip.songs) svg.append(el("rect", { x: s.x0, y: 0, width: Math.max(0, s.x1 - s.x0), height: 96, class: s.cls }, s.title));
-  for (const d of strip.drops) {
-    svg.append(el("rect", { x: d.x - 3, y: 0, width: 6, height: 96, class: "drop-glow" }));
-    svg.append(el("rect", { x: d.x - 0.6, y: 0, width: 1.2, height: 96, class: "drop" }, d.title));
-  }
-  document.getElementById("strip").replaceChildren(svg);
-  const scale = document.getElementById("strip-scale");
-  scale.replaceChildren(...strip.ticks.map((t) => {
+  const svg = el("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none", "aria-hidden": "true" });
+  for (const s of strip.songs) svg.append(el("rect", { x: s.x0, y: 0, width: Math.max(0, s.x1 - s.x0), height: 100, class: s.cls }, s.title));
+  const box = document.getElementById("strip");
+  // each drop turns red as the playhead passes it, once (site.css, .strip). Set through the DOM, not a style
+  // attribute: the page's security policy allows no inline styles.
+  const drops = strip.drops.map((d) => {
+    const line = Object.assign(document.createElement("span"), { className: "strip-drop", title: d.title });
+    line.style.left = `${d.x / 10}%`;
+    line.style.setProperty("--at", String(d.x / 1000));
+    return line;
+  });
+  box.replaceChildren(svg, ...drops, Object.assign(document.createElement("span"), { className: "strip-head" }));
+  sweepOnce(box);
+  document.getElementById("strip-scale").replaceChildren(...strip.ticks.map((t) => {
     const span = Object.assign(document.createElement("span"), { textContent: t.label });
-    span.dataset.at = String(t.pct);
+    span.style.left = `${t.pct}%`;
     return span;
   }));
-  // positions without inline styles (the page's security policy allows none): the nearest 1 % class
-  for (const span of scale.children) span.className = `at-${Math.round(Number(span.dataset.at))}`;
   // what a screen reader hears for the strip: the same numbers as the facts beside it
-  document.getElementById("strip").setAttribute("aria-label", stripLabel(set));
+  box.setAttribute("aria-label", stripLabel(set));
   const caption = document.getElementById("set-caption");
   const words = setCaption(set);
   if (caption && words) caption.textContent = words;
   const facts = document.getElementById("set-facts");
   if (facts) facts.replaceChildren(...setFacts(set).map((p) => Object.assign(document.createElement("span"), { textContent: p })));
 }
+
+/** The playhead crosses the strip once, the first time it is on screen. Not for people who asked for less
+ * motion, or in a browser that can't tell what is on screen: they see the drops red from the start. */
+function sweepOnce(box) {
+  if (reducedMotion() || !("IntersectionObserver" in window)) return;
+  box.classList.add("waiting");
+  const seen = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    seen.disconnect();
+    box.classList.replace("waiting", "sweep");
+  }, { threshold: 0.6 });
+  seen.observe(box);
+}
+
+const reducedMotion = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 /** The facts beside the strip: the set's name, length, songs, drops and tempo. */
 function setFacts(set) {
@@ -162,7 +188,7 @@ function stripLabel(set) {
 function setCaption(set) {
   if (!set || !(set.analysis_s > 0) || !(set.cuts > 0)) return "";
   const minutes = Math.max(1, Math.ceil(set.analysis_s / 60));
-  return `Every song and drop above came from the audio alone, in under ${minutes} minutes on an Apple silicon Mac. Then ${set.cuts} cuts, each on a beat, in under a second.`;
+  return `Each red line is a drop. BoothSync found them from the music alone, in under ${minutes} ${minutes === 1 ? "minute" : "minutes"} on an Apple silicon Mac, then made ${set.cuts} cuts.`;
 }
 
 async function showSet() {
@@ -198,7 +224,7 @@ function watch() {
     visible: false,
     paused: false, // the visitor pressed Pause
     started: false, // the visitor pressed Play
-    reducedMotion: !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches),
+    reducedMotion: reducedMotion(),
   };
   video.controls = false;
   controls.hidden = false;
@@ -221,11 +247,21 @@ function watch() {
     sound.setAttribute("aria-pressed", String(!video.muted));
     sound.textContent = video.muted ? "Sound on" : "Sound off";
   });
+  // "Watch a drop with sound": to the video, from its start, playing with its sound on
+  const link = document.getElementById("watch");
+  if (link) {
+    link.addEventListener("click", () => {
+      Object.assign(state, { paused: false, started: true, visible: true });
+      if (video.readyState > 0) video.currentTime = 0;
+      if (video.muted) sound.click();
+      apply();
+    });
+  }
   if ("IntersectionObserver" in window) {
     new IntersectionObserver((entries) => {
       state.visible = entries[entries.length - 1].isIntersecting;
       apply();
-    }, { threshold: 0.35 }).observe(video);
+    }, { threshold: 0.25 }).observe(video);
   } else {
     state.visible = true;
     apply();
@@ -233,9 +269,92 @@ function watch() {
   label();
 }
 
-if (typeof module !== "undefined") module.exports = { checksumOf, clock, formatSize, metaLine, noteItems, setCaption, setFacts, setStrip, stripLabel, usable, videoShouldPlay };
+/** Where in the set a moment of the drop video is, as a camera's clock shows it: "00:10:53". */
+function setClock(start, at) {
+  const t = Math.max(0, Math.floor(Number(start) + Number(at)));
+  return Number.isFinite(t) ? [t / 3600, (t / 60) % 60, t % 60].map((n) => String(Math.floor(n)).padStart(2, "0")).join(":") : "";
+}
+
+/** The tag over the video: the set's own time while the drop plays (its start is in shots/shots.json). */
+async function runClock() {
+  const video = document.getElementById("drop-video");
+  const out = document.getElementById("timecode");
+  if (!video || !out) return;
+  try {
+    const res = await fetch("shots/shots.json", { cache: "no-cache" });
+    const drop = res.ok && (await res.json()).shots.find((s) => s.name === "drop");
+    if (!drop || !(drop.start >= 0)) return;
+    const tick = () => (out.textContent = setClock(drop.start, video.currentTime));
+    video.addEventListener("timeupdate", tick);
+    tick();
+  } catch {
+    /* the clock keeps the time written in the page */
+  }
+}
+
+/** Which step an arrow key (or Home, End) moves to in the row of step names; -1 for any other key. */
+function nextStep(key, at, count) {
+  if (key === "ArrowRight" || key === "ArrowDown") return (at + 1) % count;
+  if (key === "ArrowLeft" || key === "ArrowUp") return (at - 1 + count) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return -1;
+}
+
+/**
+ * How it works: the page has all seven steps one under the other; here they become a row of step names over
+ * one large screen. The screens load together when the section comes near, so a step never opens on a gap.
+ */
+function steps() {
+  const list = document.getElementById("steps");
+  const row = document.getElementById("step-tabs");
+  if (!list || !row) return;
+  const panels = [...list.children];
+  const tabs = panels.map((panel) => {
+    const tab = Object.assign(document.createElement("button"), { type: "button", className: "tab", id: `${panel.id}-tab`, textContent: panel.querySelector("h3").textContent });
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    return tab;
+  });
+  const pick = (at) => {
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("aria-selected", String(i === at));
+      tab.tabIndex = i === at ? 0 : -1;
+      panels[i].hidden = i !== at;
+    });
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => pick(i));
+    tab.addEventListener("keydown", (e) => {
+      const to = nextStep(e.key, i, tabs.length);
+      if (to < 0) return;
+      e.preventDefault();
+      pick(to);
+      tabs[to].focus();
+    });
+  });
+  list.setAttribute("role", "presentation");
+  list.classList.add("one-at-a-time");
+  row.replaceChildren(...tabs);
+  row.hidden = false;
+  pick(0);
+  const load = () => list.querySelectorAll("img").forEach((img) => (img.loading = "eager"));
+  if (!("IntersectionObserver" in window)) return load();
+  const near = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    near.disconnect();
+    load();
+  }, { rootMargin: "600px" });
+  near.observe(list);
+}
+
+if (typeof module !== "undefined") module.exports = { checksumOf, clock, formatSize, metaLine, nextStep, noteItems, setCaption, setClock, setFacts, setStrip, stripLabel, usable, videoShouldPlay };
 else {
   show();
   showSet();
   watch();
+  steps();
+  runClock();
 }

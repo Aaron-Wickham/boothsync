@@ -1,15 +1,19 @@
 # BoothSync docs
 
-BoothSync edits multicam DJ sets: every camera synced to the mixer recording, the drops found, the edit cut on the beat and finished in Premiere Pro. These are its docs.
+BoothSync edits multicam DJ sets: every camera synced to the mixer recording, the drops found, the edit cut on the beat, and the finished video saved or handed to Premiere Pro. These are its docs.
 
 | Doc | What |
 |---|---|
 | [../README.md](../README.md) | What BoothSync does for multicam DJ sets, download, develop |
-| [Website](https://aaron-wickham.github.io/boothsync-releases/) | The public site (`site/`), its product images retaken from the app each release |
+| [USER-GUIDE.md](USER-GUIDE.md) | How to use the app, step by step |
+| [../CHANGELOG.md](../CHANGELOG.md) | What changed in each version since 1.0.0 |
+| [STATE.md](STATE.md) | Where the project stands: latest release, open items, what is not verified yet |
+| [Website](https://aaron-wickham.github.io/boothsync-releases/) | The public site (`site/`), its product images retaken from the app when the screens change |
 | [../DESIGN.md](../DESIGN.md) | The design system ("Booth"): tokens, components, copy rules |
 | [brand/USAGE.md](brand/USAGE.md) | The logo: which file for which use, colour, clear space, don'ts |
-| [../desktop/README.md](../desktop/README.md) | The Mac app, the installer, updates and the auto-release |
+| [../desktop/README.md](../desktop/README.md) | The Mac app, the installer, updates, and how a release goes out |
 | [verification.md](verification.md) | What was measured on real sets as each part was built |
+| [audit-2026-11-22.md](audit-2026-11-22.md) | The full audit from November 2026, before 1.0, and what was done about it |
 
 ## Design specs
 
@@ -59,4 +63,4 @@ The step-by-step plans each part was built from.
 
 | Date | Spike |
 |---|---|
-| report.md | [SetCut P2 spike — music-analysis approach C (beat_this + Demucs + rules)](superpowers/spikes/2026-11-16-phase2-analysis/report.md) |
+| 2026-11-16 | [SetCut P2 spike — music-analysis approach C (beat_this + Demucs + rules)](superpowers/spikes/2026-11-16-phase2-analysis/report.md) |

@@ -17,7 +17,7 @@ const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
 const { app, BrowserWindow } = require("electron");
 const { variantWindow, variantsOf } = require("./site-variants.js");
-const { waitForAnalysis, retryOn409 } = require("./capture-wait.js");
+const { waitForAnalysis, retryOn409, offlineIn, waitForJobs } = require("./capture-wait.js");
 
 const [base, pid, out] = process.argv.slice(-3);
 const W = 1440;
@@ -74,7 +74,7 @@ const PREPARE = (pid) => `(async () => {
 const SET = (pid) => `fetch("/api/projects/${pid}").then((r) => r.json()).then(async (p) => {
   const a0 = await fetch("/api/projects/${pid}/analysis").then((r) => r.json());
   const a = a0.analysis || a0;
-  const name = (p.name || "").split(" ")[0];
+  const name = p.name || "";
   const edit = await fetch("/api/projects/${pid}/edit").then((r) => r.json()).catch(() => null);
   const cuts = edit && edit.edit ? edit.edit.shots.length : null;
   return {
@@ -92,6 +92,10 @@ async function settle(win) {
   await sleep(3500);
   await win.webContents.executeJavaScript(
     "Promise.all([...document.querySelectorAll('video')].map((v) => v.readyState >= 2 ? 1 : new Promise((r) => { v.addEventListener('loadeddata', r, { once: true }); setTimeout(r, 4000); })))",
+  );
+  // nothing still loading: no placeholder bars, no busy region (the Export panel fills in last)
+  await win.webContents.executeJavaScript(
+    `new Promise((done) => { const t0 = Date.now(); const look = () => (!document.querySelector('.skeleton, .tl-skeleton, [aria-busy="true"]') || Date.now() - t0 > 20000) ? done(true) : setTimeout(look, 250); look(); })`,
   );
   await sleep(800);
 }
@@ -183,10 +187,15 @@ app.whenReady().then(async () => {
     const encoder = await variantWindow(BrowserWindow);
     await win.loadURL(base + "/");
     await win.webContents.executeJavaScript(`(${JSON.stringify(TOURS)}).forEach((t) => localStorage.setItem("boothsync:tour:" + t, "1")); true`);
+    const offline = offlineIn(await fetchJson(`/api/projects/${pid}`));
+    if (offline.length) throw new Error(`the demo set isn't all on this Mac (${offline.join(", ")}): no images taken. Connect its drive, or make the demo copy again (setup-auto-release.sh --demo)`);
     const ready = () => waitForAnalysis(() => fetchJson(`/api/projects/${pid}/analysis`), { timeoutMs: ANALYSIS_WAIT_MS });
     await ready();
     const prepared = await retryOn409(() => win.webContents.executeJavaScript(PREPARE(pid)), ready);
     console.log("prepared:", JSON.stringify(prepared));
+    // opening the project and remaking its edit can start background work: wait it out
+    await win.loadURL(base + `/p/${pid}/import`);
+    await waitForJobs(() => fetchJson(`/api/projects/${pid}/jobs`));
     const set = await win.webContents.executeJavaScript(SET(pid));
     fs.writeFileSync(path.join(out, "set.json"), JSON.stringify(set, null, 1) + "\n");
     // the clip shot opens the set's second clip (the first is often the set's opening)
@@ -208,6 +217,9 @@ app.whenReady().then(async () => {
       await win.loadURL(base + shot.path.replace("{clip}", clipId));
       win.webContents.setZoomFactor(SCALE);
       await settle(win);
+      // Program view, whatever the last capture left the app on (the Cameras shot switches it with P itself)
+      await win.webContents.executeJavaScript(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Program" && b.getAttribute("aria-pressed") !== "true")?.click(); true`);
+      await sleep(400);
       for (const k of shot.keys || []) await press(win, k);
       if (shot.keys) await settle(win);
       const img = await win.webContents.capturePage();

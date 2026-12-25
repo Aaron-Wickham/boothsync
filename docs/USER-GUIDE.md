@@ -1,0 +1,137 @@
+# Using BoothSync
+
+BoothSync turns a DJ set filmed on several cameras into one finished video, plus vertical clips. You work through seven steps, left to right along the top of the window: **Import, Sync, Drops, Cuts, Motion, Export, Clips**. The **Next** button at the top right takes you on.
+
+Most of the work is done for you. The shortest route is: add your files, check the sync, answer the drops, press **Save as MP4**.
+
+## Before you start
+
+- A Mac with Apple silicon (M1 or newer) on macOS 13 or later.
+- The recording from your mixer, for the whole set: WAV, AIFF, FLAC or MP3.
+- The files from each camera, ideally one folder per camera.
+- An internet connection the first time a set is analysed. BoothSync downloads one file (84 MB), once.
+
+[Download BoothSync](https://aaron-wickham.github.io/boothsync-releases/), drag it to Applications and open it. macOS will say it can't check the app, because it isn't signed with Apple yet. Go to System Settings › Privacy & Security and choose **Open Anyway**. You do this once for each version you install.
+
+Everything stays on your Mac, and your recordings are never changed.
+
+## 1. Import
+
+Choose **New project** and drop in the folder that holds the set. BoothSync sorts it into music, cameras, room sound and track files. Untick anything you don't want, then press **Start import**.
+
+You can also add things one by one: **Choose music…**, **Add camera**, **Add room sound**.
+
+- **What each camera shows.** Pick a role for each one: Wide, Decks, DJ face, Crowd, Booth side, Behind the DJ, or your own. The cut uses these to decide who is on screen.
+- **How it's held.** Fixed, Handheld or Gimbal.
+- **A file on the wrong camera.** Open that camera's **Details** and use **Move to**.
+- **Room sound.** This is a separate recorder in the room, such as a Zoom H5. Add it here and mix it in on Export.
+- **Tracklist** (optional). Paste one track per line, or a SoundCloud playlist link. Song names then show on the timeline and in your YouTube chapters.
+- **Log footage.** If a camera filmed flat, **Filmed in** in Details shows Auto, Normal or Log. Auto is usually right.
+
+BoothSync makes a light preview of each file so it plays smoothly. Your video is still made from the originals.
+
+## 2. Sync
+
+BoothSync lines every camera up with the music. A green dot and **In time** mean it is done.
+
+Pick a camera and press **Play to check**. Watch the hands match the music.
+
+| If you see | Do this |
+|---|---|
+| In time | Nothing |
+| Needs a look | Play it. If it matches, press **Looks right** |
+| The picture is early or late | Press **Looks off?**, then **Picture is early** or **Picture is late** until it matches, then **Looks right** |
+| Needs lining up | BoothSync couldn't match it. Mark the same moment on the camera and in the music, then press **These line up** |
+
+## 3. Drops
+
+BoothSync finds the drops in the music. Each one has a card that asks **Is this a drop?**
+
+- Press **Yes** (`Y`) or **No** (`N`).
+- **Play through** plays each drop in turn, so you can answer as you listen.
+- A drop in the wrong place moves a bar at a time with **Earlier** and **Later**, or drag its flag on the timeline.
+- If one is missing, press `D` as it hits.
+
+You don't have to check them all before you go on. The cuts already follow the drops BoothSync is sure of.
+
+## 4. Cuts
+
+The first cut makes itself. Then pick a **Look**:
+
+| Look | How it feels |
+|---|---|
+| Smooth | Long shots, gentle |
+| Club | Faster on drops |
+| Hype | Fast, flips into drops |
+| DJ focus | Mostly on the DJ |
+
+Rest the pointer on a Look to preview it on your own footage.
+
+**Fine-tune** holds the detail: energy, shot plan, camera mix and how often it cuts in each type of section. If you like what you made, **Save as my Look** keeps it for every project.
+
+To change one cut, click it on the timeline:
+
+- Pick another camera or another length.
+- **Split at playhead** or **Merge with next**.
+- **Re-cut** or **Shuffle…** for other versions.
+
+A cut you change by hand is locked, so it stays when you re-cut the rest. Click a song or a section to change only that part.
+
+## 5. Motion
+
+Motion is the zooms and hits. Pick a preset: Still, Subtle, Cinematic, Club, Bounce, Hype, Handheld or Strobe.
+
+**Fine-tune** has every number, and **Save as my preset** keeps your own. Click a song, section or cut on the timeline to give it its own motion.
+
+**Keep the picture sharp** is on by default. It stops a camera zooming past its own detail, so a camera with no spare detail stays still.
+
+## 6. Export
+
+Press **Save as MP4** for the finished video. That is all most sets need.
+
+Settings worth knowing, in the panel above the button:
+
+| Setting | What it does |
+|---|---|
+| Start and end | How much of the room to keep before and after the music |
+| Room sound | Which microphone you hear before and after the music |
+| Crowd under the music | Keeps a little of the room under the whole set. Off by default |
+| Fades | How the start and end fade. Play each one to check |
+| Loudness | Off keeps your music's own level. YouTube sets it for YouTube |
+| Match colour | Makes your cameras look alike |
+| Look | A colour over the whole set |
+| YouTube chapters, YouTube description | Text ready to copy |
+| Poster | Saves the picture at the playhead as a thumbnail |
+| MP4 | Size, quality and format |
+| Sound only | Saves a WAV, M4A or MP3 of the same mix |
+
+To keep editing somewhere else, use **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them. The Resolve / Final Cut file has not been tested inside those apps yet.
+
+## 7. Clips
+
+Clips are upright videos for Reels, TikTok and Shorts. The first time you open this step, BoothSync makes one for every drop and puts the best first.
+
+- **Save all clips** saves the lot. To save one, use **Save** in its card's ⋯ menu, or open it and press **Save clip**.
+- **Add a clip** makes one from another drop, or from any part of 15 to 60 seconds.
+- Click a card to open the clip. Drag either end to change its length.
+- **Framing** is **Follow the DJ** or **Fixed**. If it follows someone else, press **Wrong person? Pick the DJ** and click the right one.
+
+Changes to a clip's cuts and length never touch your full set. Framing counts for that camera in every clip.
+
+## Good to know
+
+- **Undo** is `⌘Z`, and redo is `⇧⌘Z`.
+- **Keyboard shortcuts**: press `?` to see the ones for the screen you are on.
+- **Tours**: the Help button replays the short tour of each step.
+- **Panels and rows**: drag the side panel by its title to move it left or right. Drag a row's bottom edge to resize it, and use its arrow to fold it.
+- **Updates**: BoothSync tells you when a new version is out. Download it and drag it to Applications.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| Files missing, or offline | Connect the drive your recordings are on |
+| Couldn't sync a camera | Press **Try again**, or line it up by hand |
+| The first analysis fails | Check your internet connection, then press **Try again** |
+| BoothSync isn't responding | Quit it and open it again |
+| Something else failed | Open **Details** beside the message and copy the text. Help › Show Logs has the full log |

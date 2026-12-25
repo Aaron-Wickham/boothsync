@@ -5,8 +5,11 @@
 # data would live. Seeded with the slow build parts this checkout already has (ffmpeg, the models); then a
 # launchd agent that runs the auto-release every 15 minutes and at login (it releases at most once a day:
 # see auto-release.sh). Safe to run again.
-#   --demo "<project name>": also copy that project to ~/.boothsync-release/demo, the set the website's product
-#   images are taken from on each release (its proxies are linked, read-only; ~/.boothsync and ~/.setcut are never touched).
+#   --demo "<project name or folder>": also copy that project to ~/.boothsync-release/demo, the set the website's
+#   product images are taken from on each release (scripts/make-demo.py: its proxies are linked, read-only;
+#   ~/.boothsync and ~/.setcut are never touched). The website shows it as "Friday Night Set", or the
+#   --demo-title "<title>" given, and its music file as "Mixer recording". Its footage and music must be
+#   on this Mac at each release: with any of it offline the images are not retaken (the last ones stand).
 #   Run it again to refresh the copy from the project as it is now.
 # Undo: launchctl bootout gui/$(id -u)/app.boothsync.auto-release; rm ~/Library/LaunchAgents/app.boothsync.auto-release.plist
 set -euo pipefail
@@ -43,7 +46,14 @@ if [[ -d "$OLD_ROOT" && ! -d "$ROOT" ]]; then
 fi
 mkdir -p "$ROOT/state"
 DEMO=""
-if [[ "${1:-}" == "--demo" ]]; then DEMO="${2:?--demo needs a project name}"; fi
+DEMO_TITLE="Friday Night Set"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --demo) DEMO="${2:?--demo needs a project name or folder}"; shift 2 ;;
+    --demo-title) DEMO_TITLE="${2:?--demo-title needs a title}"; shift 2 ;;
+    *) echo "unknown option: $1" >&2; exit 1 ;;
+  esac
+done
 
 # the repo is Aaron-Wickham/boothsync now (GitHub redirects the old name)
 ORIGIN="$(git -C "$REPO" remote get-url origin | sed -E 's#/multicut(\.git)?$#/boothsync\1#')"
@@ -66,18 +76,14 @@ for part in bin models-home; do
 done
 
 if [[ -n "$DEMO" ]]; then
-  # the project, as the registry names it: a copy of its folder, the proxies linked rather than copied
-  FIND='import json,os,sys; h=os.path.expanduser("~/.boothsync"); h=h if os.path.isdir(h) else os.path.expanduser("~/.setcut"); r=json.load(open(h+"/projects.json")); m=[(k,v["folder"]) for k,v in r.items() if v["name"]==os.environ["DEMO"]]; m or sys.exit(1); print(m[0][int(sys.argv[1])])'
-  PID="$(DEMO="$DEMO" python3 -c "$FIND" 0)" || { echo "no project named $DEMO in the projects list (~/.boothsync/projects.json)"; exit 1; }
-  SRC="$(DEMO="$DEMO" python3 -c "$FIND" 1)"
-  DST="$ROOT/demo/projects/$(basename "$SRC")"
-  rm -rf "$ROOT/demo/projects"
-  mkdir -p "$DST"
-  rsync -a --exclude proxies --exclude exports "$SRC/" "$DST/"
-  ln -s "$SRC/proxies" "$DST/proxies"
-  ROOT="$ROOT" DST="$DST" PID="$PID" DEMO="$DEMO" python3 -c 'import json,os; json.dump({os.environ["PID"]: {"folder": os.environ["DST"], "name": os.environ["DEMO"], "created_at": "2026-01-01T00:00:00+00:00"}}, open(os.environ["ROOT"] + "/demo/projects.json", "w"))'
-  echo "{\"project\": \"$PID\", \"name\": \"$DEMO\"}" >"$ROOT/demo.json"
-  echo "demo copy of $DEMO in $ROOT/demo (the website's images)"
+  # a project folder as given, else the project of that name in the projects list (read, never changed)
+  if [[ -f "$DEMO/project.json" ]]; then
+    SRC="$DEMO"
+  else
+    FIND='import json,os,sys; h=os.path.expanduser("~/.boothsync"); h=h if os.path.isdir(h) else os.path.expanduser("~/.setcut"); r=json.load(open(h+"/projects.json")); m=[v["folder"] for v in r.values() if v["name"]==os.environ["DEMO"]]; m or sys.exit(1); print(m[0])'
+    SRC="$(DEMO="$DEMO" python3 -c "$FIND")" || { echo "no project folder at $DEMO, and no project of that name in the projects list (~/.boothsync/projects.json)"; exit 1; }
+  fi
+  python3 "$HERE/scripts/make-demo.py" "$SRC" "$ROOT" "$DEMO_TITLE"
 fi
 
 cp "$HERE/scripts/auto-release.sh" "$ROOT/auto-release.sh" && chmod +x "$ROOT/auto-release.sh"

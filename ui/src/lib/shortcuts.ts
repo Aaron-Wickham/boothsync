@@ -35,7 +35,7 @@ export const HOME_SHORTCUTS: Shortcut[] = [
 export const IMPORT_SHORTCUTS: Shortcut[] = [
   { keys: "⇧A", action: "Add a camera" },
   { keys: "⇧M", action: "Choose music" },
-  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo a track switch", hint: "Undo or redo turning a room sound's track on or off" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo a change", hint: "Undo or redo a name, role, mic, track or moved file" },
   { keys: "⌘↵", action: "Next: Sync" },
 ];
 

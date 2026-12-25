@@ -5,12 +5,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { setFacts, stripLabel, videoShouldPlay } = require("../../site/site.js");
+const { setCaption, setFacts, stripLabel, videoShouldPlay } = require("../../site/site.js");
 const { variantNames } = require("../scripts/site-variants.js");
 
 const SITE = path.join(__dirname, "..", "..", "site");
 const URL_ = "https://aaron-wickham.github.io/boothsync-releases/";
 const html = fs.readFileSync(path.join(SITE, "index.html"), "utf8");
+const css = fs.readFileSync(path.join(SITE, "site.css"), "utf8");
 const attr = (tag, name) => (new RegExp(`\\s${name}="([^"]*)"`).exec(tag) || [])[1];
 const meta = (key) => attr((html.match(new RegExp(`<meta (?:property|name)="${key}"[^>]*>`)) || [""])[0], "content");
 
@@ -27,7 +28,7 @@ test("a shared link shows the page's own address, title and image (absolute addr
 });
 
 test("every image the page can ask for is in site/shots, with its size and a description", () => {
-  const imgs = html.match(/<img [^>]*>/g) || [];
+  const imgs = (html.match(/<img [^>]*>/g) || []).filter((tag) => !attr(tag, "src").startsWith("brand/"));
   assert.ok(imgs.length >= 9);
   const asked = new Set();
   for (const tag of [...imgs, ...(html.match(/<source [^>]*>/g) || [])]) {
@@ -42,8 +43,8 @@ test("every image the page can ask for is in site/shots, with its size and a des
     assert.ok(attr(tag, "alt"), `alt text: ${tag.slice(0, 60)}`);
     assert.ok(attr(tag, "srcset") && attr(tag, "sizes"), `a smaller copy on offer: ${tag.slice(0, 60)}`);
     assert.equal(attr(tag, "decoding"), "async");
-    // only the first image (the hero) loads straight away
-    assert.equal(attr(tag, "loading"), tag.includes("fetchpriority") ? undefined : "lazy");
+    // the hero is the video, whose poster loads straight away: every image is below it
+    assert.equal(attr(tag, "loading"), "lazy");
   }
 });
 
@@ -81,6 +82,7 @@ test("the set strip's words and the facts beside it come from the same set", () 
   const committed = JSON.parse(fs.readFileSync(path.join(SITE, "shots", "set.json"), "utf8"));
   assert.ok(html.includes(`aria-label="${stripLabel(committed)}"`), "the strip's aria-label matches shots/set.json");
   assert.ok(html.includes(setFacts(committed).map((f) => `<span>${f}</span>`).join("")), "the facts match shots/set.json");
+  assert.ok(html.includes(`id="set-caption">${setCaption(committed)}</p>`), "the caption matches shots/set.json");
 });
 
 test("the page says what is true: the footage stays on the Mac, each update needs Open Anyway once", () => {
@@ -91,6 +93,66 @@ test("the page says what is true: the footage stays on the Mac, each update need
   assert.ok(!/two, three, four cameras/.test(html));
   assert.match(html, /two cameras or more/);
   assert.match(html, /Sets are tested on two/);
+  assert.match(html, /hasn't been tested inside those apps yet/, "the Resolve / Final Cut file");
+});
+
+test("the demo set has a plain title, and nothing on the site names a brand or a set number", () => {
+  for (const file of ["index.html", "site.js", "site.css", "shots/set.json", "shots/shots.json"]) {
+    const text = fs.readFileSync(path.join(SITE, file), "utf8");
+    assert.ok(!/backdrp/i.test(text), `${file} names BACKDRP`);
+    assert.ok(!/#0\d\d\b(?![0-9a-f])/i.test(text.replace(/#[0-9a-f]{6}\b/gi, "")), `${file} shows a set number`);
+  }
+});
+
+test("every download button says it is free, and the header's stays on screen", () => {
+  const buttons = [...html.matchAll(/<a [^>]*(?:id="download(?:-2)?"|href="#download-band")[^>]*>(.*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
+  assert.equal(buttons.length, 3);
+  for (const words of buttons) assert.match(words, /^Download free/);
+  assert.match(css, /\.top \{ position: sticky;/);
+});
+
+test("installing: three steps in order beside the download, Open Anyway last", () => {
+  const list = /<ol class="install">(.*?)<\/ol>/s.exec(html)[1];
+  const steps = [...list.matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+  assert.deepEqual(steps, ["Download the disk image", "Drag BoothSync to Applications", "Choose Open Anyway"]);
+  assert.ok(html.indexOf('id="download-2"') < html.indexOf('class="install"'));
+});
+
+test("the brand's logos are its own files, white on black, with their size and a name", () => {
+  const logos = (html.match(/<img [^>]*src="brand\/[^>]*>/g) || []);
+  assert.deepEqual(logos.map((t) => attr(t, "src")), ["brand/lockup-horizontal-white.svg", "brand/wordmark-by-synced-up-white.svg", "brand/synced-up-media-wordmark-white.svg"]);
+  for (const tag of logos) {
+    assert.ok(attr(tag, "width") && attr(tag, "height") && attr(tag, "alt"));
+    assert.match(fs.readFileSync(path.join(SITE, attr(tag, "src")), "utf8"), /fill="#FFFFFF"/);
+  }
+  const ours = path.join(__dirname, "..", "..", "docs", "brand");
+  for (const f of ["lockup-horizontal-white.svg", "wordmark-by-synced-up-white.svg"]) {
+    assert.ok(fs.readFileSync(path.join(SITE, "brand", f)).equals(fs.readFileSync(path.join(ours, f))), `${f} is the kit's file, unchanged`);
+  }
+});
+
+test("only the brand's colours: black, white, two greys, REC red, and see-through black or white", () => {
+  const allowed = ["#111111", "#5e5e5e", "#e2e2e2", "#ffffff", "#ff3b30"];
+  const rules = css.replace(/\/\*.*?\*\//gs, "");
+  for (const hex of rules.match(/#[0-9a-f]{3,8}\b/gi) || []) assert.ok(allowed.includes(hex.toLowerCase()), `${hex} is not a brand colour`);
+  for (const fn of rules.match(/\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color|color-mix)\([^)]*\)/g) || []) {
+    assert.match(fn, /^rgb\((?:255 255 255|17 17 17) \/ [\d.]+\)$/, `${fn} is not black or white`);
+  }
+  assert.ok(!/gradient\(/.test(rules), "no gradients");
+  assert.ok(!/(?:color|background|fill):\s*(?:red|white|black|gr[ae]y)\b/.test(rules), "no named colours");
+  assert.ok(!/\s(?:fill|stroke)="(?!none|currentColor)/.test(html), "the page's drawings take their colours from site.css");
+});
+
+test("what the page says of the demo set in words matches shots/set.json", () => {
+  const set = JSON.parse(fs.readFileSync(path.join(SITE, "shots", "set.json"), "utf8"));
+  assert.ok(html.includes(`a ${Math.floor(set.duration / 60)}-minute set`));
+  assert.ok(html.includes(`<span class="tag-set">${set.name}</span>`));
+});
+
+test("without scripts all seven steps are there to read, in order", () => {
+  const steps = [...html.matchAll(/<li class="step" id="step-\w+">\s*<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+  assert.deepEqual(steps, ["Import", "Sync", "Drops", "Cuts", "Motion", "Export", "Clips"]);
+  assert.match(html, /id="step-tabs" role="tablist"[^>]* hidden>/, "the row of step names needs the script");
 });
 
 test("help is one click away, and the page still loads nothing from anywhere else", () => {
