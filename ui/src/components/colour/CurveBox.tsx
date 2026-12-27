@@ -1,4 +1,4 @@
-/** A curve drawn by hand: dark at the left, bright at the right. Press it for a new point, drag one, double-click to take it away. */
+/** A curve drawn by hand: dark at the left, bright at the right. Press it for a new point, drag one, double-click to take it away. With the keys: Enter adds one, the arrows move it, Delete takes it away. */
 import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { addPoint, curveAt, CURVE_GAP, movePoint, removePoint, STRAIGHT, type Point } from "../../lib/gradeCurve";
 import type { CurveName } from "../../api/types";
@@ -61,9 +61,17 @@ export function CurveBox({ name, label, value, disabled, onDrag, onCommit }: { n
   const key = (e: KeyboardEvent, i: number) => {
     const a = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, Point>)[e.key];
     const gone = e.key === "Delete" || e.key === "Backspace";
-    if (disabled || e.altKey || e.metaKey || e.ctrlKey || (!a && !gone)) return;
+    if (disabled || e.altKey || e.metaKey || e.ctrlKey || (!a && !gone && e.key !== "Enter")) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.key === "Enter") {
+      // a new one halfway to the next (from the last: to the one before)
+      const k = i === shown.length - 1 ? i - 1 : i;
+      const made = addPoint(shown, (shown[k][0] + shown[k + 1][0]) / 2);
+      if (!made) return;
+      move(made.points, true);
+      return focus(made.at);
+    }
     if (gone) return drop(i);
     const k = e.shiftKey ? 5 * STEP : STEP;
     move(movePoint(shown, i, shown[i][0] + a[0] * k, shown[i][1] + a[1] * k), true);

@@ -15,7 +15,7 @@ from boothsync.looks import apply_look
 from boothsync.media import working
 from boothsync.media.color import apply_cube, converter, lut_for, read_cube, write_cube
 from boothsync.media.ffmpeg import lut_filter
-from boothsync.media.log_curves import LOG_PROFILES
+from boothsync.media.log_curves import LOG_PROFILES, to_normal
 from boothsync.project.models import ColourLook
 
 
@@ -181,7 +181,6 @@ def test_a_preview_with_its_colour_in_it_is_graded_like_the_file(profile):
 
 def test_a_colour_file_made_for_log_takes_the_place_of_the_conversion(tmp_path):
     from boothsync.media.color import apply_cube, read_cube, write_cube
-    from boothsync.media.log_curves import to_normal
     from boothsync.project.grading import Grade
 
     path = tmp_path / "maker.cube"
@@ -238,3 +237,20 @@ def test_a_tool_switched_off_does_nothing_and_is_kept():
     g = Grade(exposure=1, wheels={"shadows": Wheel(x=0.5)}, off=["light", "curves"])
     assert g.off == ["light"] and g.live == Grade(wheels={"shadows": Wheel(x=0.5)})
     assert Grade.model_validate(g.model_dump()) == g and Grade(off=["wheels"]).plain
+
+
+def test_a_match_still_works_under_a_colour_file_made_for_the_cameras_own_log(tmp_path):
+    path = tmp_path / "log.cube"
+    write_cube(path, lambda v: to_normal("slog3", v), 33)
+    own = tmp_path / "own.cube"
+    write_cube(own, lambda v: to_normal("slog3", v), 33)
+    px = np.array([[.5, .45, .4], [.4, .4, .4], [.6, .5, .45]])
+
+    def drawn(match, file="slog3"):
+        return grade.values(grade.Look(lut=own, profile="slog3", mood=ColourLook(name="file", file="0" * 12),
+                                       file=grade.LookFile(path, file), lumetri=match), px)
+
+    plain = grade.values(grade.Look(lut=own, profile="slog3", lumetri=MATCH), px)
+    assert np.abs(drawn(None) - grade.values(grade.Look(lut=own, profile="slog3"), px)).max() < 0.02
+    assert np.abs(drawn(MATCH) - drawn(None)).max() > 0.05
+    assert np.abs(drawn(MATCH) - plain).max() < 0.04

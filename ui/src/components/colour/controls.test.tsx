@@ -85,6 +85,15 @@ describe("a curve", () => {
     fireEvent.keyDown(screen.getByRole("slider", { name: "Point 2 of 3" }), { key: "Delete" });
     expect(onCommit).toHaveBeenCalledWith([[0, 0], [1, 1]]);
   });
+  it("Enter adds a point halfway to the next, from the last one halfway back", () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<CurveBox key={1} name="light" label="Light" value={undefined} onCommit={onCommit} />);
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Point 1 of 2" }), { key: "Enter" });
+    expect(screen.getByRole("slider", { name: "Point 2 of 3" })).toHaveAttribute("aria-valuetext", "50% to 50%");
+    rerender(<CurveBox key={2} name="light" label="Light" value={[[0, 0], [0.5, 0.7], [1, 1]]} onCommit={onCommit} />);
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Point 3 of 3" }), { key: "Enter" });
+    expect(screen.getByRole("slider", { name: "Point 3 of 4" }).getAttribute("aria-valuetext")).toMatch(/^75% to/);
+  });
 });
 
 describe("a spot in the picture", () => {

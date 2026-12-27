@@ -4,7 +4,7 @@
  */
 import { api, colourApi } from "../api/client";
 import type { ColourSettings, ColourView, Project, RoomSound } from "../api/types";
-import type { ColourHook } from "./colour";
+import { runOrGone, type ColourHook } from "./colour";
 import { useSettingSteps, type Landed } from "./settingSteps";
 import type { ExportHook } from "./useExport";
 
@@ -26,7 +26,7 @@ export function colourStep(was: ColourSettings, is: ColourSettings, run: ColourH
   const cam = is.cameras.find((c) => was.cameras.some((w) => w.camera_id === c.camera_id && w.choice !== c.choice));
   if (!cam) return null;
   const before = was.cameras.find((c) => c.camera_id === cam.camera_id)!.choice;
-  const to = (choice: typeof before) => () => run((id) => colourApi.setCamera(id, cam.camera_id, choice));
+  const to = (choice: typeof before) => () => runOrGone(run)((id) => colourApi.setCamera(id, cam.camera_id, choice));
   return { label: "How it was filmed", undo: to(before), redo: to(cam.choice) };
 }
 

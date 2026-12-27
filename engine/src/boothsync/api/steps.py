@@ -16,6 +16,7 @@ from boothsync.api.export import clip_fingerprints, export_fingerprint, get_edit
 from boothsync.api.services import ApiError
 from boothsync.clips import export_state_of
 from boothsync.edit.store import read_edit
+from boothsync.grade import as_drawn
 from boothsync.jobs.queue import Job
 from boothsync.project.models import Project, Recording
 from boothsync.room import sound_rows
@@ -69,7 +70,7 @@ def _edit_steps(es: EditService, pid: str) -> dict:
     video = project.export_settings.last_video
     export = False
     if fresh and (files or video is not None):  # the finished video, or a file for an editor
-        now = export_fingerprint(project, edit.shots, c.a)
+        now = export_fingerprint(as_drawn(project, c.project_dir), edit.shots, c.a)
         export = any(x.fingerprint == now for x in files) or (video is not None and video.fingerprint == video_fingerprint(project, now))
     clips = False
     if fresh and project.clips and all(cl.last_export is not None for cl in project.clips):

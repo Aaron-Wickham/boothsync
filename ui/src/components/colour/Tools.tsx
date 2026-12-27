@@ -1,5 +1,5 @@
 /** The grading tools. Each control draws its change on the picture as it moves and saves it when it is let go. */
-import { useState, type ReactNode } from "react";
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { ColourName, CurveName, Grade, GradeLight, GradeTool, OneColour, WheelName } from "../../api/types";
 import { colourApi } from "../../api/client";
 import { HUES, NEW_WHEEL, oneColour, resetTool, switchTool, used, withColour, withWheel } from "../../lib/grading";
@@ -71,10 +71,12 @@ export function LightTool({ grading, disabled: locked, stage, projectId }: ToolP
         : {
             what: "white",
             done: async ({ rec, of, rgb }) => {
-              const got = await colourApi.pick(projectId, { rec_id: rec, of, camera_id: grading.camera, grade, rgb }).catch(() => null);
+              const at = grading.now(); // the panel works while the pick waits: this is the grade now
+              const got = await colourApi.pick(projectId, { rec_id: rec, of, camera_id: at.camera, grade: at.grade, rgb }).catch(() => null);
+              if (grading.now().camera !== at.camera) return;
               if (!got) return void toast("Couldn't read that spot. Try again.");
               if (!got.white) return void toast("That spot is too dark or too bright. Pick something light grey.");
-              save("Pick white", { ...grade, ...got.white });
+              save("Pick white", { ...grading.now().grade, ...got.white });
             },
           },
     );
@@ -167,7 +169,7 @@ export interface ColourPickState {
 export const FIRST_COLOUR: ColourPickState = { name: "red", kept: {}, alone: false };
 export const currentColour = (grade: Grade, s: ColourPickState): OneColour => grade.colours[s.name] ?? s.kept[s.name] ?? oneColour(s.name === "picked" ? 0 : HUES[s.name]);
 
-export function ColoursTool({ grading, disabled: locked, stage, projectId, state, setState }: ToolProps & { stage: ColourStage; projectId: string; state: ColourPickState; setState: (s: ColourPickState) => void }) {
+export function ColoursTool({ grading, disabled: locked, stage, projectId, state, setState }: ToolProps & { stage: ColourStage; projectId: string; state: ColourPickState; setState: Dispatch<SetStateAction<ColourPickState>> }) {
   const { grade, drag, save } = grading;
   const toast = useToast();
   const disabled = locked || grade.off.includes("colours");
@@ -180,14 +182,17 @@ export function ColoursTool({ grading, disabled: locked, stage, projectId, state
         : {
             what: "colour",
             done: async ({ rec, of, rgb }) => {
-              const got = await colourApi.pick(projectId, { rec_id: rec, of, camera_id: grading.camera, grade, rgb }).catch(() => null);
+              const at = grading.now();
+              const got = await colourApi.pick(projectId, { rec_id: rec, of, camera_id: at.camera, grade: at.grade, rgb }).catch(() => null);
+              if (grading.now().camera !== at.camera) return;
               if (!got) return void toast("Couldn't read that spot. Try again.");
-              if (got.hue === null) return void toast("That spot has no colour. Pick a stronger one.");
-              const kept = { ...state.kept, picked: oneColour(got.hue) };
-              setState({ ...state, name: "picked", kept });
+              const { hue } = got;
+              if (hue === null) return void toast("That spot has no colour. Pick a stronger one.");
+              setState((s) => ({ ...s, name: "picked", kept: { ...s.kept, picked: oneColour(hue) } }));
               // the moves made on the last picked colour go with it
-              const was = grade.colours.picked;
-              if (was) save("Picked colour", withColour(grade, "picked", { ...was, hue: got.hue }));
+              const now = grading.now().grade;
+              const was = now.colours.picked;
+              if (was) save("Picked colour", withColour(now, "picked", { ...was, hue }));
             },
           },
     );

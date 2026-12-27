@@ -1300,6 +1300,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         void (e.code === "BracketLeft" ? k.moveClip("start", -n) : k.moveClip("end", n));
         return;
       }
+      // B on Colour is Before (lib/useColourStage), never the song map's
+      if (k.onColour && e.code === "KeyB" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) return;
       // song map keys first: ⇧N, ⇧B, ⌥ arrows and ⌘Z come before the modifier returns below.
       // With a clip open none of them act: the songs and drops are the full set's, and aren't on that screen
       if (!k.clipOpen && k.mapKey(e)) return;

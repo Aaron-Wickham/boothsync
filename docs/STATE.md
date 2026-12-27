@@ -63,6 +63,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Saved in the project as `grade` (`all`, `cameras`, `looks`) and `colour_files` (`project/grading.py`, `project/models.py`, `ui/src/api/types.ts`; change them together). Added LUTs are copied into the project's `colour` folder.
 - While a control is dragged the app asks for a 33-point table (`POST /colour/draft`); what is saved is always 65.
 - A graded camera goes to an editor with a `.cube` and no Lumetri numbers, so nothing is applied twice.
+- Exports and "changed since export" use `grade.as_drawn(project, folder)`: the project with looks whose LUT file is gone taken off.
 - The first Colour answer after the app starts takes about 7 s on #014: the match is measured again each time. Step 5 keeps it on disk.
 
 **Track files**

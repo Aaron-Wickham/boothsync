@@ -224,6 +224,9 @@ function getPainter(): Painter | null {
   return painter;
 }
 
+/** Whether the pictures can be drawn in their colour here at all. */
+export const canShowColour = () => getPainter() !== null;
+
 // ---- the Colour step: how the pictures show, and a grade that isn't saved yet. Kept out of React: a drag changes them 60 times a second ----
 
 export type Compare = "after" | "before" | "split";

@@ -24,7 +24,7 @@ from boothsync.clips import InvalidOp, OpsBody, apply_ops, clean_edges, clip_vie
 from boothsync.clips_thumb import first_cut, render_thumb, thumb_keys, thumb_source
 from boothsync.api.clip_edit_ops import find_clip
 from boothsync.edit import store as edit_store
-from boothsync.grade import shown_look
+from boothsync.grade import as_drawn, shown_look
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.export.common import has_sound
 from boothsync.project.models import ClipCrowd, Project
@@ -52,6 +52,7 @@ def _people(project: Project, project_dir: Path):
 
 
 def _colour(es: EditService, project_id: str, project: Project) -> str:
+    project = as_drawn(project, es.svc.store.project_dir(project_id))
     return colour_state(project, set_shots(es, project_id) if project.colour_match.on else [])
 
 

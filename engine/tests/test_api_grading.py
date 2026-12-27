@@ -225,3 +225,47 @@ def test_a_tiles_picture_comes_from_the_cameras_file_until_it_has_a_preview(clie
     assert _file_at(rec, 70) is None  # its card is unplugged
     rec.proxy_path = str(parts[0])
     assert _file_at(rec, 70) == (parts[0], 70)
+
+
+def test_a_camera_left_natural_has_no_file_to_add(client, rig, clock):
+    pid, loud, _ = rig
+    gen(client, pid)
+    client.patch(f"{_base(pid)}/look", json={"name": "warm"})
+    client.patch(f"{_base(pid)}/look", json={"camera_id": loud, "name": "natural"})
+    b = client.post(url(pid, "/premiere")).json()
+    assert [Path(p).name for p in b["files"]["colour"]] == ["Look - Warm club.cube"]
+    said = " ".join(b["warnings"])
+    label = next(c.label for c in client.app.state.services.load(pid).cameras if c.id == loud)
+    assert "graded" not in said and f"for every camera but {label}." in said
+    assert "graded in BoothSync" not in Path(b["path"]).read_text()
+
+
+def test_an_export_reads_as_changed_only_when_a_picture_would_differ(client, rig, clock, tmp_path):
+    pid, loud, _ = rig
+    gen(client, pid)
+    f = client.post(f"{_base(pid)}/files", json={"paths": [str(_file(tmp_path / "in"))]}).json()["files"][0]
+    client.patch(f"{_base(pid)}/look", json={"name": "file", "file": f["id"]})
+    client.post(url(pid, "/premiere"))
+    assert client.get(url(pid)).json()["done"]
+    client.patch(f"{_base(pid)}/look", json={"camera_id": loud, "name": "file", "file": f["id"]})
+    assert client.get(url(pid)).json()["done"]  # its own look is the set's
+    for kept in (client.app.state.services.store.project_dir(pid) / "colour").iterdir():
+        kept.unlink()
+    assert not client.get(url(pid)).json()["done"]
+    b = client.post(url(pid, "/premiere")).json()
+    said = " ".join(b["warnings"])
+    assert not b["files"]["colour"] and "is missing" in said and "graded" not in said
+    assert client.get(url(pid)).json()["done"]
+
+
+def test_a_clip_moved_to_a_camera_of_its_own_keeps_its_grade(client, rig):
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    client.put(f"{_base(pid)}/grade", json={"camera_id": loud, "grade": {"exposure": 1}})
+    client.patch(f"{_base(pid)}/look", json={"camera_id": loud, "name": "warm"})
+    was = _live(client.get(_base(pid)).json(), "r-loud")["original"]
+    old = next(c for c in svc.load(pid).cameras if c.id == loud)
+    new = svc.move_recording(pid, "r-loud")
+    assert new.id != loud and _live(client.get(_base(pid)).json(), "r-loud")["original"] == was
+    svc.move_recording(pid, "r-loud", camera=old.model_copy(update={"recordings": []}))
+    assert _live(client.get(_base(pid)).json(), "r-loud")["original"] == was

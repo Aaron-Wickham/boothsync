@@ -31,6 +31,21 @@ export interface ColourHook {
   refetch: () => void;
 }
 
+/** `run` for an undo step: a change to something that was removed (404) is thrown, so the history lets the step go. */
+export const runOrGone = (run: ColourHook["run"]): ColourHook["run"] => async (change) => {
+  let gone: unknown = null;
+  const ok = await run(async (id) => {
+    try {
+      return await change(id);
+    } catch (e) {
+      if ((e as { status?: number } | null)?.status === 404) gone = e;
+      throw e;
+    }
+  });
+  if (gone) throw gone;
+  return ok;
+};
+
 /** The project's colour; read again when the project changes (another screen, the previews being made). */
 export function useColour(projectId: string, exportView?: ExportView | null): ColourHook {
   const [view, setView] = useState<ColourSettings | null>(null);
@@ -38,6 +53,9 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
   const [failed, setFailed] = useState(false);
   const lost = useEngineLost(); // the app says so in one place; read again once it is back
   const seq = useRef(0);
+  /** the last request whose answer is on screen, and the last change that answered */
+  const shown = useRef(0);
+  const answered = useRef(0);
   const now = useRef({ projectId, has: false });
   if (now.current.projectId !== projectId) now.current = { projectId, has: false };
   const refetch = useCallback(() => {
@@ -49,6 +67,7 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
           // asked again meanwhile: the newer answer is the one, unless there is nothing on screen yet
           if (mine !== seq.current && (now.current.has || now.current.projectId !== projectId)) return;
           now.current.has = !!v;
+          shown.current = mine;
           setView(v ?? null);
           setFailed(false);
         },
@@ -66,9 +85,13 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
       setBusy(true);
       try {
         const v = await change(projectId);
-        if (mine === seq.current) {
+        // its own answer always shows: the refetch the change itself set off may still be on its way
+        if (mine > answered.current) {
+          answered.current = mine;
+          now.current.has = !!v;
           setView(v);
           setFailed(false);
+          if (shown.current > mine) refetch(); // a later read was here first, and may hold more than this
         }
         return true;
       } catch {
@@ -77,7 +100,7 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
         setBusy(false);
       }
     },
-    [projectId],
+    [projectId, refetch],
   );
   return { view, busy, failed: failed && !view && !lost, run, refetch };
 }

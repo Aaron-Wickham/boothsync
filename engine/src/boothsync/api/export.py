@@ -59,7 +59,7 @@ from boothsync.export.extras import song_sequences, stacked_sequence
 from boothsync.export.render import project_looks, video_mbps
 from boothsync.export.text_outputs import text_outputs
 from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
-from boothsync.grade import saved_state
+from boothsync.grade import as_drawn, saved_state
 from boothsync.looks import is_plain
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, soft_limit, to_wav
 from boothsync.media.ffmpeg import FFmpegError
@@ -462,7 +462,8 @@ def _sequence(es: EditService, pid: str, render: bool = False,
     span = c.a.music_span
     cam = room_camera_for(c.project, settings, span)
     room = find_room(c.project, cam)
-    project = with_room_audio(c.project, c.project_dir, cam) if render else c.project
+    drawn = as_drawn(c.project, c.project_dir)
+    project = with_room_audio(drawn, c.project_dir, cam) if render else drawn
     cdb = crowd_db(project, master, cam, settings.crowd_level, span, unread, settings.crowd_custom_db)
     stem: Stem | None = None
     clean = pa_clean(settings.crowd_remove_pa, settings.crowd_pa_method) if cdb is not None else None
@@ -514,7 +515,7 @@ def _sequence(es: EditService, pid: str, render: bool = False,
         step("Loudness", 0.0)
         loud, said = land_loudness(seq, settings.loudness, settings.loudness_custom_lufs)
         notes += said
-    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(c.project, edit.shots, c.a), loud)
+    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(drawn, edit.shots, c.a), loud)
 
 
 def _at_most(tracks: list[list[ClipItem]]) -> bool:
@@ -755,12 +756,13 @@ def _view(es: EditService, pid: str) -> dict:
             view["description"] = describe_set(project, chapters.text)
         except ValueError:
             pass
+        drawn = as_drawn(project, c.project_dir)
         if settings.last_export is not None:
-            view["done"] = settings.last_export.fingerprint == export_fingerprint(project, edit.shots, c.a)
+            view["done"] = settings.last_export.fingerprint == export_fingerprint(drawn, edit.shots, c.a)
         if settings.last_editor is not None:
-            view["editor_done"] = settings.last_editor.fingerprint == export_fingerprint(project, edit.shots, c.a)
+            view["editor_done"] = settings.last_editor.fingerprint == export_fingerprint(drawn, edit.shots, c.a)
         if settings.last_video is not None:
-            view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(project, edit.shots, c.a))
+            view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(drawn, edit.shots, c.a))
     return view
 
 
@@ -1142,14 +1144,15 @@ def clip_fingerprints(es: EditService, pid: str, project: Project, ids: list[str
             edit, c = es.current(pid, cl.id)
         except ApiError:
             continue
-        clip = next(x for x in c.project.clips if x.id == cl.id)
+        drawn = as_drawn(c.project, c.project_dir)
+        clip = next(x for x in drawn.clips if x.id == cl.id)
         if set_shots is None:  # as write_clips reads them (the automatic colour reference)
             try:
                 set_shots = es.current(pid)[0].shots
             except ApiError:
                 set_shots = []
         # channels are not in it; the crowd and colour are, by their settings
-        out[cl.id] = clip_fingerprint(c.project, clip, edit, c.a, people) + settings_fingerprint(c.project, set_shots)
+        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people) + settings_fingerprint(drawn, set_shots)
     return out
 
 
@@ -1229,7 +1232,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
         if reason is not None:
             skipped.append({"id": cid, "name": names[cid], "reason": reason})
             continue
-        project = with_room_audio(cc.project, c.project_dir, extras.crowd_camera_id)
+        project = with_room_audio(as_drawn(cc.project, c.project_dir), c.project_dir, extras.crowd_camera_id)
         clip = next(x for x in project.clips if x.id == cid)
         mine = extras
         # as the recorder has it, unless an editor's Level doesn't reach what it needs (a 32-bit float file)

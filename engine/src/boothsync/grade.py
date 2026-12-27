@@ -25,14 +25,14 @@ from boothsync.media.color import apply_cube, converter, own_cube_path, read_cub
 from boothsync.media.log_write import written_in
 from boothsync.media.working import Light, from_picture, into, white_of
 from boothsync.project.grading import Grade, OneColour
-from boothsync.project.models import ColourLook, Project, Recording
+from boothsync.project.models import Camera, ColourLook, Project, Recording
 
 log = logging.getLogger(__name__)
 
 POINTS = 65
 _UNUSED_S = 14 * 86400  # a table file no export has used for this long is thrown away
 _guard = threading.Lock()
-VERSION = 3  # raised when the maths here changes: files made from it are kept between exports
+VERSION = 4  # raised when the maths here changes: files made from it are kept between exports
 
 
 @dataclass(frozen=True)
@@ -149,6 +149,7 @@ def values(look: Look, rgb: np.ndarray) -> np.ndarray:
     fn = _input(look)
     if fn is not None:
         out = np.clip(fn(out), 0.0, 1.0)
+    normal = out
     if look.lumetri is not None:
         out = apply_match(out, look.lumetri)
     filed = look.file is not None and not is_plain(look.mood)
@@ -159,6 +160,8 @@ def values(look: Look, rgb: np.ndarray) -> np.ndarray:
         if look.graded:
             out = grade_tools.finish(light, own)
     if filed:
+        if before is not None and look.lumetri is not None:  # the match is one of the changes the file is given
+            before = _light(replace(look, lumetri=None), v, normal)
         return np.clip(_through_file(look, v, out, light, before), 0.0, 1.0)
     return np.clip(out if is_file(look.mood) else apply_look(out, look.mood), 0.0, 1.0)
 
@@ -230,20 +233,52 @@ def mood_of(project: Project, camera_id: str) -> ColourLook:
     return project.grade.looks.get(camera_id, project.colour_look)
 
 
+def _same_look(a: ColourLook, b: ColourLook) -> bool:
+    return a == b or (is_plain(a) and is_plain(b))
+
+
 def graded_cameras(project: Project) -> set[str]:
-    """The cameras whose colour is more than a conversion, a match and the set's look: an editor gets all of it in one file."""
-    if not project.grade.all.live.plain or is_file(project.colour_look):
-        return {c.id for c in project.cameras}
-    ids = {k for k, g in project.grade.cameras.items() if not g.live.plain} | set(project.grade.looks)
-    return {c.id for c in project.cameras if c.id in ids}
+    """The cameras whose colour is more than a conversion, a match and the set's look: an editor gets all of it in one
+    file. One left Natural under the set's look has nothing of its own to put in it."""
+    def own_file(cam: Camera) -> bool:
+        g, mood = project.grade.cameras.get(cam.id), mood_of(project, cam.id)
+        return (not project.grade.all.live.plain or (g is not None and not g.live.plain)
+                or (not is_plain(mood) and (is_file(mood) or not follows_look(project, cam.id))))
+
+    return {c.id for c in project.cameras if own_file(c)}
+
+
+def follows_look(project: Project, camera_id: str) -> bool:
+    """The camera has the whole set's look, not one of its own."""
+    return _same_look(mood_of(project, camera_id), project.colour_look)
+
+
+def as_drawn(project: Project, project_dir: Path) -> Project:
+    """The project with every look whose colour file is gone taken off, as the pictures and the exports draw it."""
+    gone = {f.id for f in project.colour_files if missing(project_dir, f.id)}
+    known = {f.id for f in project.colour_files} - gone
+
+    def lost(m: ColourLook) -> bool:
+        return is_file(m) and m.file not in known
+
+    if not any(lost(m) for m in (project.colour_look, *project.grade.looks.values())):
+        return project
+    looks = {k: ColourLook() if lost(m) else m for k, m in project.grade.looks.items()}
+    return project.model_copy(update={"colour_look": ColourLook() if lost(project.colour_look) else project.colour_look,
+                                      "grade": project.grade.model_copy(update={"looks": looks})})
 
 
 def saved_state(project: Project) -> dict:
-    """What the look, the grades and the colour files in use add to an export's fingerprint; {} with none."""
+    """What the look, the grades and the colour files in use add to an export's fingerprint; {} with none. Only what is
+    drawn counts (give it `as_drawn`): not a tool that is off, nor a camera's own look when it is the set's."""
     out: dict = {} if is_plain(project.colour_look) else {"look": project.colour_look.model_dump(mode="json")}
-    if not project.grade.plain:
-        out["grade"] = project.grade.model_dump(mode="json")
-    used = {m.file for m in (project.colour_look, *project.grade.looks.values()) if is_file(m)}
+    g, here = project.grade, [c.id for c in project.cameras]
+    grade = {"all": None if g.all.live.plain else g.all.live.model_dump(mode="json"),
+             "cameras": {i: g.cameras[i].live.model_dump(mode="json") for i in here if i in g.cameras and not g.cameras[i].live.plain},
+             "looks": {i: g.looks[i].model_dump(mode="json") for i in here if i in g.looks and not follows_look(project, i)}}
+    if any(grade.values()):
+        out["grade"] = grade
+    used = {m.file for m in (project.colour_look, *(g.looks[i] for i in here if i in g.looks)) if is_file(m) and not is_plain(m)}
     files = [[f.id, f.made_for] for f in project.colour_files if f.id in used]
     return out | ({"colour_files": files} if files else {})
 

@@ -4,10 +4,11 @@
  */
 import { useState } from "react";
 import { gradeFileUrl } from "../../api/client";
-import type { GradeTool, Project } from "../../api/types";
+import type { Grade, GradeTool, Project } from "../../api/types";
 import type { ColourHook } from "../../lib/colour";
 import { useExportSteps } from "../../lib/exportSteps";
 import { copiedGrade, copyGrade, NEW_GRADE, plainGrade, used } from "../../lib/grading";
+import { canShowColour } from "../../lib/liveColour";
 import type { ColourStage, Level } from "../../lib/useColourStage";
 import type { ExportHook } from "../../lib/useExport";
 import { useGrading } from "../../lib/useGrading";
@@ -47,12 +48,12 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
 }) {
   const [tab, setTab] = useState<Tab>("look");
   const [pick, setPick] = useState<ColourPickState>(FIRST_COLOUR);
+  const [drawable] = useState(canShowColour);
   const toast = useToast();
   const { matchColour, saveColour } = useExportSteps(project, exp, colour);
   const { view } = colour;
   const g = view?.grade;
-  const at = (stage.camera === null ? g?.all : g?.cameras[stage.camera]) ?? NEW_GRADE;
-  const only = tab === "colours" && pick.alone && stage.showing !== "before" && !at.off.includes("colours") ? currentColour(at, pick) : null;
+  const only = tab === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
   const grading = useGrading(project.id, colour, stage.camera, only);
   const off = !!blocked || !view;
   const cam = cameras.find((c) => c.camera.id === grading.camera);
@@ -95,6 +96,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
         </Notice>
       )}
       {!view && !colour.failed && <Skeleton height={240} />}
+      {view && !drawable && <Notice tone="warning">This Mac can't show the colour here. The video you save still has it.</Notice>}
       {view && (
         <>
           {exp.view && <ColourMatchSection project={project} view={exp.view} onChange={matchColour} disabled={!!blocked} />}

@@ -762,7 +762,7 @@ One screen with six steps, each its own route, over one mounted timeline (see Pa
 - **Motion**: the editing ladder for Motion (see Motion panel). Songs, Sections, Music and Motion lit; each cut's wedge shows its zoom in or out and how big it is.
 - **Colour** (`components/colour/`): the stage is three columns: scopes (Wave / RGB / Vector, and the histogram under them), the picture being graded, and every camera as it is graded. Pressing a camera shows it and grades it when the level is Camera. The transport carries **After / Before / Split** (hold B for Before) and **Warn on clipping** (stripes, never a colour).
   - The panel, top to bottom: **Match colour** (its switch; which camera, how strong and what each got are behind **Details**), the level **Whole set / Camera**, then one tool at a time: **Look / Light / Wheels / Curves / Colours**. A dot marks a level or tool that changes something; such a tool shows **Turn off** and **Reset**.
-  - Every control shows its number, takes the arrow keys, and goes back to nothing on a double-click. A drag draws on the picture while it moves and is one Undo step.
+  - Every control shows its number, takes the arrow keys, and goes back to nothing on a double-click. On a curve, Enter adds a point halfway to the next and Delete takes one away. A drag draws on the picture while it moves and is one Undo step.
   - The rainbow rings of the wheels and the swatches are the only bright colours besides REC red and the camera colours: they are what is being chosen.
   - Keys: 1–6 pick a camera, `,` and `.` step a frame.
 - **Export**: the Export panel (see Export panel). Music lit. The panel's first line says what to do, or that it is exported; Next: Clips is grey.

@@ -1469,6 +1469,13 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(compare.getByRole("radio", { name: "Before" })).toBeChecked();
     fireEvent.keyUp(window, { code: "KeyB", key: "b" });
     expect(compare.getByRole("radio", { name: "After" })).toBeChecked();
+    // and nothing else: with a part selected it would move that part's beat 1 on the other steps
+    const patch = vi.spyOn(api, "patchOverrides").mockResolvedValue(ready());
+    fireEvent.pointerDown(screen.getByTestId("parts-row"), { clientX: 175, pointerId: 1, button: 0 });
+    await screen.findByText(/^Build · /);
+    fireEvent.keyDown(window, { code: "KeyB", key: "b" });
+    fireEvent.keyUp(window, { code: "KeyB", key: "b" });
+    expect(patch).not.toHaveBeenCalled();
     expect(next()).toHaveTextContent("Next: Export");
     expect(primaries()).toHaveLength(1);
     // the cuts are not changed from here
