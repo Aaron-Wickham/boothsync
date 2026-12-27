@@ -89,33 +89,36 @@ export function ExportVideoFile({ projectId, mp4, rate, fps, size, quality, code
   const sound = renders.active(SOUND) || renders.state(SOUND).starting;
   return (
     <>
-      <Section title="MP4" tip="The whole set as one video, ready to upload.">
+      <Section title="Video" tip="The whole set as one video, ready to upload.">
         {mp4 && (
           <Row label="Size" aligned>
-            <Segmented<RenderSize> label="MP4 size" value={size} disabled={disabled} options={sizeOptions(mp4.project_height, size)} onChange={(v) => v !== size && onChange({ render_size: v })} />
+            <Segmented<RenderSize> label="Video size" value={size} disabled={disabled} options={sizeOptions(mp4.project_height, size)} onChange={(v) => v !== size && onChange({ render_size: v })} />
           </Row>
         )}
-        <Row label="Quality" aligned>
-          <Segmented<RenderQuality>
-            label="MP4 quality"
-            value={quality}
-            disabled={disabled}
-            options={[
-              { value: "small", label: "Small", title: "Half the file size. Dark, busy light can look blocky." },
-              { value: "standard", label: "Good", title: "Right for YouTube" },
-              { value: "best", label: "Best", title: "Nearly twice the file size" },
-            ]}
-            onChange={(v) => v !== quality && onChange({ render_quality: v })}
-          />
-        </Row>
+        {codec !== "prores" && (
+          <Row label="Quality" aligned>
+            <Segmented<RenderQuality>
+              label="Video quality"
+              value={quality}
+              disabled={disabled}
+              options={[
+                { value: "small", label: "Small", title: "Half the file size. Dark, busy light can look blocky." },
+                { value: "standard", label: "Good", title: "Right for YouTube" },
+                { value: "best", label: "Best", title: "Nearly twice the file size" },
+              ]}
+              onChange={(v) => v !== quality && onChange({ render_quality: v })}
+            />
+          </Row>
+        )}
         <Row label="Format" aligned>
           <Segmented<RenderCodec>
-            label="MP4 picture"
+            label="Video format"
             value={codec}
             disabled={disabled}
             options={[
               { value: "h264", label: "H.264", title: "Plays everywhere" },
-              { value: "hevc", label: "HEVC", title: "Smaller files" },
+              { value: "hevc", label: "HEVC", title: "Smaller files, and smoother dark walls (10-bit)" },
+              { value: "prores", label: "ProRes", title: "Best quality, for an editor. Very big files." },
             ]}
             onChange={(c) => c !== codec && onChange({ render_codec: c })}
           />

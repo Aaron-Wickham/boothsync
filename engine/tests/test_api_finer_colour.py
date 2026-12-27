@@ -9,10 +9,14 @@ import pytest
 from boothsync import grade
 from boothsync.api import clips as clips_api, export as export_api
 from boothsync.api.edit_service import EditService
-from boothsync.colour_files import editor_notes, files_gone, save_beside
+from boothsync.colour_files import editor_notes, files_gone, name_files, save_beside
 from boothsync.export.common import apply_cuts
+from boothsync.export.fcpxml import write_fcpxml
 from boothsync.export.full_set import full_set_sequence
 from boothsync.export.render import project_looks
+from boothsync.export.timeline import Lumetri
+from boothsync.export.xmeml import write_xmeml
+from boothsync.media.color import read_cube
 from boothsync.project.grading import Grade
 from boothsync.project.models import ColourLook, LightStretch
 
@@ -177,13 +181,85 @@ def test_a_colour_file_taken_off_or_lost_leaves_the_section_and_cut_drawn(cut, t
     grade.values(look, grade.grid(5))
 
 
-def test_an_editor_is_told_what_does_not_travel(cut):
-    client, pid, *_ = cut
-    p, folder, edit, _ = _sequence(client, pid)
-    assert editor_notes(p, folder, edit.shots) == []
+def _coloured(client, pid, every=False):
+    """The project, its folder, the shots, the full set's sequence and the files its clips take."""
+    p, folder, edit, a = _sequence(client, pid)
+    seq = full_set_sequence(p, edit.shots, a, p.export_settings)
+    return p, folder, edit.shots, seq, name_files(p, folder, [seq], {}, every)
+
+
+def test_an_editor_gets_a_file_for_each_colour_and_each_clip_says_its_own(cut, tmp_path):
+    client, pid, loud, *_ = cut
+    p, folder, shots, seq, files = _coloured(client, pid)
+    assert files.files == [] and save_beside(files, tmp_path / "none") == [] and not (tmp_path / "none").exists()
+    assert editor_notes(p, folder, files, shots) == [] and not any(i.colour_file for i in seq.video[0])
+    _put(client, pid, camera_id=loud, grade={"exposure": 0.2})
     _put(client, pid, cut_t=5, grade={"exposure": 1})
-    p, folder, edit, _ = _sequence(client, pid)
-    assert [n for n in editor_notes(p, folder, edit.shots) if "only in the MP4" in n]
+    _put(client, pid, section_t=50, grade={"saturation": 20})
+    p, folder, shots, seq, files = _coloured(client, pid)
+    looks, drawn = dict(files.files), project_looks(p, folder)
+    written = {f.stem: read_cube(f) for f in save_beside(files, tmp_path / "f")}
+    probe = np.array([[0.5, 0.4, 0.45], [0.2, 0.3, 0.1]])
+    assert len(looks) == len({grade.key(x) for x in looks.values()}) == len(written) > 2
+    for i in seq.video[0]:
+        want = drawn(i)
+        if want is None:
+            assert i.colour_file is None and not i.graded
+            continue
+        assert i.graded and np.abs(grade.apply_cube(written[i.colour_file], probe) - grade.values(want, probe)).max() < 0.01
+        assert i.name.endswith(f" · {i.colour_file}") == (i.colour_file != "GOPRO 1 colour")  # Quiet has clips that take none
+    xml, fcp = write_xmeml([seq]), write_fcpxml([seq])
+    for name in looks:
+        assert f'add "{name}.cube"' in xml and f"{name}.cube" in fcp
+    said = " ".join(editor_notes(p, folder, files, shots))
+    assert "the clip's name says which file" in said and "only in" not in said
+    # the most used colour has the plain name
+    frames = {n: sum(i.end - i.start for i in seq.video[0] if i.colour_file == n) for n in looks}
+    assert frames["GOPRO 1 colour"] == max(v for n, v in frames.items() if n.startswith("GOPRO 1"))
+
+
+def test_a_clip_never_has_lumetri_numbers_and_a_file(cut):
+    client, pid, loud, quiet, _ = cut
+    lum = {c: Lumetri(temperature=20, exposure=0.3) for c in (loud, quiet)}
+
+    def written(every=False):
+        p, folder, edit, a = _sequence(client, pid)
+        seq = full_set_sequence(p, edit.shots, a, p.export_settings, colour=lum)
+        return name_files(p, folder, [seq], lum, every), write_xmeml([seq])
+
+    files, xml = written()
+    assert files.files == [] and "Lumetri Color" in xml and "lognote" not in xml
+    assert [n for n, _ in written(every=True)[0].files] == ["GOPRO 1 colour", "Quiet colour"]  # FCPXML has no place for the numbers
+    _put(client, pid, camera_id=loud, grade={"exposure": 1})
+    for clip in written()[1].split("<clipitem ")[1:]:
+        assert not ("Lumetri Color" in clip and ".cube" in clip)
+    _put(client, pid, camera_id=quiet, grade={"exposure": 1})
+    assert "Lumetri Color" not in written()[1]
+
+
+def test_two_cameras_with_one_name_have_two_files(cut, tmp_path):
+    client, pid, loud, quiet, _ = cut
+    client.app.state.services.mutate(pid, lambda p: [setattr(c, "label", "Cam/1") for c in p.cameras] and None)
+    _put(client, pid, camera_id=loud, grade={"exposure": 1})
+    _put(client, pid, camera_id=quiet, grade={"exposure": -1})
+    made = save_beside(_coloured(client, pid)[4], tmp_path / "f")
+    assert [f.name for f in made] == ["Cam-1 colour.cube", "Cam-1 colour (2).cube"]
+
+
+def test_the_file_for_normal_footage_gives_what_the_camera_file_does(cut, tmp_path):
+    client, pid, loud, *_ = cut
+    client.put(f"{_base(pid)}/cameras/{loud}", json={"profile": "gp_log"})
+    _put(client, pid, camera_id=loud, grade={"exposure": 0.4, "contrast": 20, "saturation": 120})
+    _, _, _, _, files = _coloured(client, pid)
+    made = {(f.parent.name, f.stem): read_cube(f) for f in save_beside(files, tmp_path / "f")}
+    filmed = np.random.default_rng(3).uniform(0.15, 0.62, (400, 3))  # what the log holds short of cut-off white
+    look = dict(files.files)["GOPRO 1 colour"]
+    normal = grade.values(grade.converted(look), filmed)
+    kept = normal.max(1) < 0.97
+    a = grade.apply_cube(made["From camera original", "GOPRO 1 colour"], filmed)
+    b = grade.apply_cube(made["On normal colour", "GOPRO 1 colour"], normal)
+    off = np.abs(a - b)[kept]
+    assert kept.sum() > 100 and np.median(off) < 0.01 and np.percentile(off, 95) < 0.04, (np.median(off), off.max())
 
 
 def test_a_section_keeps_its_colour_when_its_edge_moves():
@@ -261,9 +337,9 @@ def test_detail_alone_needs_no_colour_file_and_an_editor_is_told(cut, tmp_path):
     client, pid, loud, _, _ = cut
     for detail, files, said in (({"sharpen": 40}, 0, True), ({"sharpen": 40, "fade": 20}, 1, True), ({"fade": 20}, 1, False)):
         _put(client, pid, camera_id=loud, grade={"detail": detail})
-        p, folder, edit, _ = _sequence(client, pid)
-        assert len(save_beside(p, folder, tmp_path / str(files + said), {})) == files
-        assert any("Sharpen, less noise" in n for n in editor_notes(p, folder, edit.shots)) is said
+        p, folder, shots, _, beside = _coloured(client, pid)
+        assert len(save_beside(beside, tmp_path / str(files + said))) == files
+        assert any("Sharpen, less noise" in n for n in editor_notes(p, folder, beside, shots)) is said
     assert client.get(f"{_base(pid)}/export.cube", params={"camera_id": loud}).status_code == 200
     _put(client, pid, camera_id=loud, grade={"detail": {"grain": 40}})
     assert client.get(f"{_base(pid)}/export.cube", params={"camera_id": loud}).status_code == 409
@@ -295,7 +371,8 @@ def test_every_cut_has_the_light_it_is_in_under_its_section_and_its_own(cut):
     for x, exposures in zip(spans, want, strict=True):
         _, got = _table(client, pid, "r-loud", x["recs"]["r-loud"]["original"]) if exposures else (0, grade.grid(65))
         assert np.abs(got - grade.values(grade.Look(grades=tuple(Grade(exposure=e) for e in exposures)), grade.grid(65))).max() < 0.002
-    assert any("Where the light changes" in n for n in editor_notes(p, folder, edit.shots))
+    files = _coloured(client, pid)[4]  # each light's colour is a file of its own
+    assert files.numbered and {round(sum(g.exposure for g in x.grades), 2) for n, x in files.files if n.startswith("GOPRO 1")} >= {1.4, 2.2}
 
 
 def test_a_light_changes_what_an_export_and_a_clip_picture_are_made_of(cut):
@@ -392,7 +469,7 @@ def test_a_colour_file_only_a_cut_uses_counts_and_is_named_when_its_copy_is_gone
         f.unlink()
     gone = made_of()
     assert gone[0] != now[0] and gone[1] != now[1]
-    assert "Night film is missing" in files_gone(p, folder, edit.shots)[0] and "Night film is missing" in " ".join(editor_notes(p, folder, edit.shots))
+    assert "Night film is missing" in files_gone(p, folder, edit.shots)[0] and "Night film is missing" in " ".join(editor_notes(p, folder, _coloured(client, pid)[4], edit.shots))
 
 
 def test_a_held_frame_is_drawn_plain_where_the_preview_is(cut, monkeypatch):
@@ -404,3 +481,18 @@ def test_a_held_frame_is_drawn_plain_where_the_preview_is(cut, monkeypatch):
     monkeypatch.setattr(media_api, "key", lambda look: seen.append(look) or "k")
     client.get(f"/api/projects/{pid}/proxies/r-loud/still", params={"t": 1, "v": "as-is"})
     assert seen == []
+
+
+def test_a_natural_section_under_a_look_is_told_apart_in_an_editor(cut, tmp_path):
+    client, pid, *_ = cut
+    client.app.state.services.mutate(pid, lambda p: setattr(p, "colour_look", ColourLook(name="warm", strength=100)))
+    p, folder, shots, seq, files = _coloured(client, pid)
+    assert files.look is not None and not files.numbered
+    assert client.patch(f"{_base(pid)}/look", json={"section_t": 20, "name": "natural", "strength": 100}).status_code == 200
+    p, folder, shots, seq, files = _coloured(client, pid)
+    assert files.look is None and files.numbered
+    marked = [i for i in seq.video[0] if i.colour_file]
+    assert 0 < len(marked) < len(seq.video[0]) and all(i.colour_file in i.name for i in marked)
+    assert any("the clip's name says which file" in n for n in editor_notes(p, folder, files, shots))
+    marker = next(m for m in seq.markers if m.kind == "colour")
+    assert "add its colour file" in marker.comment

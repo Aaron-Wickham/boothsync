@@ -459,10 +459,10 @@ def test_the_mp4_draws_the_flash(src, tmp_path):  # noqa: F811
 
 
 def test_a_light_that_began_before_the_piece_goes_on_where_it_was():
-    out = light_filters([Light(frame=-4, frames=8, amount=1, kind="light")], 30.0, 1920, 20)
-    assert "between(n,0,3)" in out[1] and f"st={60 - 4 / 30:.6f}" in out[1]
-    assert light_filters([Light(frame=0, frames=12, amount=1, kind="split")], 30.0, 1920, 20)[0].startswith("chromashift=")
-    assert light_filters([], 30.0, 1920, 20) == []
+    out = light_filters([Light(frame=-4, frames=8, amount=1, kind="light")], 1920, 20)
+    assert len(out) == 4 and "eq(n,0)" in out[0] and "val*0.50000+117.500" in out[0] and "eq(n,3)" in out[3]
+    assert light_filters([Light(frame=0, frames=12, amount=1, kind="split")], 1920, 20)[0].startswith("chromashift=")
+    assert light_filters([], 1920, 20) == []
 
 
 def test_a_vertical_clips_item_has_one_position():

@@ -921,7 +921,7 @@ describe("Export panel: progress and the clipping fix", () => {
 });
 
 describe("Export panel: extras and other outputs", () => {
-  it("Sequence per song, Multicam sequence and Poster frames are switches; the MP4 picture is H.264 / HEVC", async () => {
+  it("Sequence per song, Multicam sequence and Poster frames are switches; the video is H.264, HEVC or ProRes", async () => {
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "Extras" }));
     expect(within(panel()).getByRole("switch", { name: "Poster frames" })).toHaveAttribute("aria-checked", "true");
@@ -929,7 +929,7 @@ describe("Export panel: extras and other outputs", () => {
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { song_sequences: true }));
     fireEvent.click(within(panel()).getByRole("switch", { name: "Multicam sequence" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { multicam_sequence: true }));
-    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP4 picture" })).getByRole("radio", { name: "HEVC" }));
+    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Video format" })).getByRole("radio", { name: "HEVC" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_codec: "hevc" }));
   });
 
@@ -937,16 +937,20 @@ describe("Export panel: extras and other outputs", () => {
     mp4 = { width: 1920, height: 1080, project_height: 1080, seconds: 2640, bytes: 5.3e9, render_s: 940 };
     vi.mocked(startRender).mockResolvedValue({ id: "s1", kind: "render", project_id: "p1", target: "audio", status: "queued", progress: 0, message: "", error: null } as Job);
     await mount();
-    const size = within(panel()).getByRole("radiogroup", { name: "MP4 size" });
+    const size = within(panel()).getByRole("radiogroup", { name: "Video size" });
     expect(within(size).getAllByRole("radio").map((r) => r.textContent)).toEqual(["1080p", "4K"]);
     expect(within(size).getByRole("radio", { name: "1080p" })).toBeChecked();
     expect(within(panel()).getByText("5.3 GB, 16 min to save")).toBeInTheDocument();
     fireEvent.click(within(size).getByRole("radio", { name: "4K" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_size: "2160" }));
-    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP4 quality" })).getByRole("radio", { name: "Best" }));
+    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Video quality" })).getByRole("radio", { name: "Best" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_quality: "best" }));
     fireEvent.click(within(panel()).getByRole("button", { name: "Save M4A" }));
     await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { audio: "m4a", exists: "ask" }));
+    // ProRes has one quality, and the button says what it saves
+    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Video format" })).getByRole("radio", { name: "ProRes" }));
+    expect(await within(panel()).findByRole("button", { name: "Save as ProRes" })).toBeInTheDocument();
+    expect(within(panel()).queryByRole("radiogroup", { name: "Video quality" })).toBeNull();
     mp4 = null;
   });
 
@@ -1253,7 +1257,7 @@ describe("Export panel: Save as MP4", () => {
     expect(startRender).toHaveBeenCalledWith("p1", { full_set: true, exists: "ask" });
     jobs = [job({ status: "running", progress: 0.4, message: "Rendering 40%" })];
     r.rerender(jobsTree());
-    const bar = await within(panel()).findByRole("progressbar", { name: "Saving MP4" });
+    const bar = await within(panel()).findByRole("progressbar", { name: "Saving the video" });
     expect(bar).toHaveAttribute("aria-valuenow", "40");
     expect(within(panel()).getByRole("button", { name: "Saving…" })).toBeDisabled();
     fireEvent.click(within(panel()).getByRole("button", { name: "Cancel" }));
@@ -1262,7 +1266,7 @@ describe("Export panel: Save as MP4", () => {
     r.rerender(jobsTree());
     expect(await within(panel()).findByText("SET full set 2026-11-22 1600.mp4")).toHaveClass("file-name");
     expect(renderResult).toHaveBeenCalledWith("p1", "j1");
-    const box = within(panel()).getByRole("group", { name: "MP4" });
+    const box = within(panel()).getByRole("group", { name: "Video" });
     fireEvent.click(within(box).getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenLastCalledWith("p1", "/x/SET full set 2026-11-22 1600.mp4");
     // Play: the render plays right here, from the engine's exports route
@@ -1282,7 +1286,7 @@ describe("Export panel: Save as MP4", () => {
     a.patchExport.mockImplementation(async (_id, body) => ({ ...viewOf((state = { ...state, ...body })), ...done, video_done: false }));
     state = { ...DEFAULTS };
     render(jobsTree());
-    const box = await within(await screen.findByRole("region", { name: "Export" })).findByRole("group", { name: "MP4" });
+    const box = await within(await screen.findByRole("region", { name: "Export" })).findByRole("group", { name: "Video" });
     expect(within(box).getByText("SET.mp4")).toHaveClass("file-name");
     const white = () => [...panel().querySelectorAll(".btn.primary")].map((b) => b.textContent);
     expect(white()).toEqual(["Show in Finder"]);
@@ -1296,12 +1300,12 @@ describe("Export panel: Save as MP4", () => {
     state = { ...DEFAULTS };
     const r = render(jobsTree());
     await screen.findByRole("heading", { name: "Export" });
-    const box = within(panel()).getByRole("group", { name: "MP4" });
-    expect(box).toHaveTextContent("Couldn't save the MP4. Try again.");
+    const box = within(panel()).getByRole("group", { name: "Video" });
+    expect(box).toHaveTextContent("Couldn't save the video. Try again.");
     expect(within(box).getByText("ffmpeg exited 1")).toBeInTheDocument();
     jobs = [job({ status: "cancelled" })];
     r.rerender(jobsTree());
-    expect(within(panel()).getByRole("group", { name: "MP4" })).toHaveTextContent("MP4 stopped");
+    expect(within(panel()).getByRole("group", { name: "Video" })).toHaveTextContent("Video stopped");
   });
 
   it("a refused start says what to do", async () => {
@@ -1312,6 +1316,87 @@ describe("Export panel: Save as MP4", () => {
     await screen.findByRole("heading", { name: "Export" });
     fireEvent.click(within(panel()).getByRole("button", { name: "Save as MP4" }));
     expect(await within(panel()).findByRole("alert")).toHaveTextContent(/Update it on Cuts|out of date/);
+  });
+});
+
+describe("Export panel: graded clips", () => {
+  const job = (over: Partial<Job>): Job => ({ id: "g1", kind: "render", project_id: "p1", target: "graded", status: "queued", progress: 0, message: "", error: null, ...over });
+  let jobs: Job[];
+  const jobsTree = () => <JobsContext.Provider value={jobs}>{tree()}</JobsContext.Provider>;
+  const open = async (graded: { clips: number; away?: number; seconds: number; bytes: number; render_s: number }) => {
+    jobs = [];
+    state = { ...DEFAULTS, graded_clips: true };
+    a.getExport.mockImplementation(async () => ({ ...viewOf(state), graded: { away: 0, ...graded } }));
+    vi.mocked(startRender).mockResolvedValue(job({}));
+    const r = render(jobsTree());
+    await screen.findByRole("heading", { name: "Export" });
+    return r;
+  };
+
+  it("says what they take, makes them, then exports by itself", async () => {
+    const r = await open({ clips: 320, seconds: 2900, bytes: 78e9, render_s: 840 });
+    const extras = within(panel()).getByRole("button", { name: "Extras" }); // open or closed is remembered
+    if (extras.getAttribute("aria-expanded") !== "true") fireEvent.click(extras);
+    expect(within(panel()).getByRole("switch", { name: "Graded clips" })).toHaveAttribute("aria-checked", "true");
+    expect(within(panel()).getByText("About 78 GB, 14 min to make")).toBeInTheDocument();
+    a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { graded: true }));
+    jobs = [job({ status: "running", progress: 0.4 })];
+    r.rerender(jobsTree());
+    expect(await within(panel()).findByRole("progressbar", { name: "Making graded clips" })).toHaveAttribute("aria-valuenow", "40");
+    expect(a.exportPremiere).toHaveBeenCalledTimes(1);
+    jobs = [job({ status: "done", progress: 1 })];
+    r.rerender(jobsTree());
+    await waitFor(() => expect(a.exportPremiere).toHaveBeenCalledTimes(2));
+    expect(within(panel()).queryByRole("progressbar", { name: "Making graded clips" })).toBeNull();
+  });
+
+  it("asked for a second time it says so instead of going round", async () => {
+    const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
+    a.exportPremiere.mockRejectedValue(new ApiError(409, "graded_first", ""));
+    vi.mocked(startRender).mockClear();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalledTimes(1));
+    jobs = [job({ status: "done", progress: 1 })];
+    r.rerender(jobsTree());
+    expect(await within(panel()).findByText("Your edit changed while its clips were made. Export again.")).toBeInTheDocument();
+    expect(startRender).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on with the export when the panel was left meanwhile", async () => {
+    const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
+    a.exportPremiere.mockReset();
+    vi.mocked(startRender).mockClear();
+    a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalledTimes(1));
+    r.unmount();
+    jobs = [job({ status: "done", progress: 1 })];
+    render(jobsTree());
+    await waitFor(() => expect(a.exportPremiere).toHaveBeenCalledTimes(2));
+  });
+
+  it("says when footage isn't connected", async () => {
+    await open({ clips: 3, away: 3, seconds: 9, bytes: 1e8, render_s: 2 });
+    const extras = within(panel()).getByRole("button", { name: "Extras" });
+    if (extras.getAttribute("aria-expanded") !== "true") fireEvent.click(extras);
+    expect(within(panel()).getByText("Some footage isn't connected")).toBeInTheDocument();
+  });
+
+  it("stopped, nothing is exported; no room says so in the engine's words", async () => {
+    const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
+    a.exportPremiere.mockReset();
+    a.exportPremiere.mockRejectedValue(new ApiError(409, "graded_first", ""));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalled());
+    jobs = [job({ status: "cancelled" })];
+    r.rerender(jobsTree());
+    expect(await within(panel()).findByText("Stopped")).toBeInTheDocument();
+    expect(a.exportPremiere).toHaveBeenCalledTimes(1);
+    vi.mocked(startRender).mockRejectedValueOnce(new ApiError(409, "no_room", "This needs about 78 GB free while it saves, and that disk has 9.0 GB."));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    expect(await within(panel()).findByText(/that disk has 9.0 GB/)).toBeInTheDocument();
   });
 });
 

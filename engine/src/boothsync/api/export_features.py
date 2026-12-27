@@ -40,6 +40,7 @@ from boothsync.export.fcpxml import write_fcpxml
 from boothsync.export.lufs import plan_trim, target_lufs
 from boothsync.export.mic_delay import estimate_delay
 from boothsync.export.mixdown import MixCancelled, seq_fps
+from boothsync.export.graded_clips import make as make_graded
 from boothsync.export.render import RenderCancelled, Tags, project_looks, render_mp4, save_sound, scaled_size
 from boothsync.jobs.failure import JobError
 from boothsync.jobs.queue import JobCancelled, cancel_check
@@ -202,16 +203,20 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     if ids is None:
         saving.check_name(project, folder, f"{saving.stem_of(project)}.fcpxml", exists)
     stamp = ex.now()
+    cut = None
     if ids is None:
+        if project.export_settings.graded_clips:
+            ex.graded_ready(ex._sequence(es, project_id))
         built = ex._sequence(es, project_id, render=True, to_file=True)
         seq, c, eff = built.seq, built.ctx, built.eff
         unread, capped, notes = built.unread, built.capped, built.notes
-        seqs = [seq]
         settings = c.project.export_settings
+        cut = ex.graded_ready(built) if settings.graded_clips else None
+        seqs = [cut.seq if cut else seq]
         start, _ = ex.sequence_window(c.project, settings, c.a.music_span)
         fps = ex.export_fps(c.project)
         if settings.song_sequences:
-            seqs += ex.song_sequences(seq, c.a, start, fps)
+            seqs += ex.song_sequences(seqs[0], c.a, start, fps)
         if settings.multicam_sequence:
             edit, _ = es.current(project_id)
             seqs.append(ex.stacked_sequence(c.project, seq, c.a, start, fps,
@@ -228,25 +233,25 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
         name = f"{ex._fit(ex._safe_name(c.project.name))} {ex._fit(what)} {stamp:%Y-%m-%d %H%M}.fcpxml"
         exists = "both"
     starts = {p: file_start(p) for p in {m.path for q in seqs for m in q.media}}
+    try:
+        set_shots = es.current(project_id)[0].shots
+    except ApiError:
+        set_shots = []
+    # FCPXML has no place for the match: it goes in the cameras' colour files too
+    coloured = ex.files_of(cut, c, seqs, set_shots, True)
     path = saving.write_main(c.project, saving.save_folder(c.project, c.project_dir), name,
                              write_fcpxml(seqs, event=c.project.name, starts=starts), exists)
     saving.remember(project_id, path)
     saving.note_stems(c.project_dir, path, seqs)
     if ids is None:
-        last = LastExport(path=str(path), at=stamp, fingerprint=built.fingerprint)
+        last = LastExport(path=str(path), at=stamp, fingerprint=ex.editor_fingerprint(c.project, built.fingerprint))
 
         def store(p: Project) -> None:
             p.export_settings = p.export_settings.model_copy(update={"last_editor": last})
 
         svc.mutate(project_id, store)
     lost = ex.lights_lost(seqs[:1] if ids is None else seqs)  # a song's own sequence repeats the full set's
-    try:
-        set_shots = es.current(project_id)[0].shots
-    except ApiError:
-        set_shots = []
-    # FCPXML has no place for the match: it goes in the cameras' colour files too
-    colour_files, said = ex.colour_beside(c.project, c.project_dir, path, ex.colour_lumetri(c.project, set_shots, c.a.music_span), True,
-                                         over=exists == "replace")
+    colour_files, said = ex.colour_beside(c.project, c.project_dir, path, coloured, shots=set_shots, graded=cut, over=exists == "replace")
     return {"path": str(path), "sequences": [s.name for s in seqs],
             "warnings": warnings + ex.not_carried_notes(lost) + said, "not_carried": lost, "colour_files": colour_files}
 
@@ -272,7 +277,7 @@ def sound_tags(project: Project, a) -> Tags:
 @router.post("/render")
 def start_render(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit),
                  svc: Services = Depends(get_services)) -> dict:
-    """Body {clip_id} (a vertical clip: `<name> · <clip> <stamp>.mp4`) or {full_set: true} (`<its name>.mp4`): an
+    """Body {clip_id} (a vertical clip: `<name> · <clip> <stamp>.mp4`) or {full_set: true} (`<its name>.mp4`, a .mov for ProRes): an
     MP4 rendered from the original files, saved where exports are (export_saving), with the picked poster beside
     it; {audio: "wav" | "m4a" | "mp3"}: the full set's sound on its own (target "audio"), tagged. The full set's
     two take {exists} as the Premiere export does (409 file_exists before anything is queued). Answers the job (kind "render": progress, cancel through
@@ -280,10 +285,10 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
     pdir = svc.store.project_dir(project_id)
     exists = saving.exists_of(body)
     asked = {k: v for k, v in body.items() if k != "exists"} if isinstance(body, dict) else {}
-    if not (set(asked) == {"clip_id"} and isinstance(asked["clip_id"], str) or asked == {"full_set": True}
+    if not (set(asked) == {"clip_id"} and isinstance(asked["clip_id"], str) or asked in ({"full_set": True}, {"graded": True})
             or (set(asked) == {"audio"} and asked["audio"] in ("wav", "m4a", "mp3"))):
         raise ApiError(400, {"error": "invalid_body",
-                             "detail": 'Send {clip_id}, {full_set: true} or {audio: "wav" | "m4a" | "mp3"}.'})
+                             "detail": 'Send {clip_id}, {full_set: true}, {graded: true} or {audio: "wav" | "m4a" | "mp3"}.'})
     audio = body.get("audio")
     clip_id = body.get("clip_id")
     c = es.context(project_id)
@@ -295,8 +300,14 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
     if clip_id is None:
         es.current(project_id)  # 409 no_edit / edit_stale before a job is queued
     folder = saving.save_folder(c.project, pdir)
+    if asked == {"graded": True}:
+        return _make_graded(project_id, svc, es, folder)
     if clip_id is None:
-        saving.check_name(c.project, folder, f"{saving.stem_of(c.project)}.{audio or 'mp4'}", exists)
+        saving.check_name(c.project, folder, f"{saving.stem_of(c.project)}{f'.{audio}' if audio else ex.SUFFIX[c.project.export_settings.render_codec]}", exists)
+        if audio is None:
+            s = c.project.export_settings
+            # its parts and the whole are both there at the end
+            ex.room_for(2 * ex.mp4_view(c.project, ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span))["bytes"], folder)
 
     def run(progress) -> None:
         check = cancel_check(progress)
@@ -338,14 +349,14 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
                                    "frames": seq.duration, "notes": []}
             return
         if clip_id is None:
-            dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}.mp4", exists)
+            dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}{ex.SUFFIX[s.render_codec]}", exists)
         else:
             what = ex._fit(f"· {ex._safe_name(seq.name)}")
             dest = saving.free(into / f"{ex._fit(ex._safe_name(ctx.project.name))} {what} {stamp:%Y-%m-%d %H%M}.mp4")
         size = ex.render_scale(s, seq.width, seq.height) if clip_id is None else 1.0
         picture_s = ex.RENDER_PACE["times"] * ex.render_cost(ctx.project, *scaled_size(seq, size))
         try:
-            res = render_mp4(seq, dest, project_looks(ctx.project, ctx.project_dir), codec=s.render_codec,
+            res = render_mp4(seq, dest, project_looks(ctx.project, ctx.project_dir), codec="h264" if clip_id is not None and s.render_codec == "prores" else s.render_codec,
                              cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks",
                              size=size, quality=s.render_quality, picture_s=picture_s)
             length = res.frames / seq_fps(seq.rate)
@@ -384,6 +395,41 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
     job_id[0] = job.id
     ready.set()
     return job.model_dump(mode="json")
+
+
+def _make_graded(project_id: str, svc: Services, es: EditService, folder: Path) -> dict:
+    """A job (kind "render", target "graded") that makes the graded clips an editors' file will point at."""
+    def cut_now() -> ex.GradedSet:
+        built = ex._sequence(es, project_id)
+        return ex.graded_set(built.ctx.project, built.ctx.project_dir, built.seq)
+
+    running = next((j for j in svc.jobs.active() if j.project_id == project_id and j.kind == "render" and j.target == "graded"), None)
+    if running is not None:  # another window asked already
+        return running.model_dump(mode="json")
+    first = cut_now()
+    first.check()
+    ex.room_for(round(1.05 * ex.graded_size(first.missing(), seq_fps(first.seq.rate))), folder)
+
+    def run(progress) -> None:
+        check = cancel_check(progress)
+
+        def cancelled() -> bool:
+            try:
+                check()
+                return False
+            except JobCancelled:
+                return True
+
+        progress(0.0, "Getting ready")
+        built = ex._sequence(es, project_id, render=True)  # a held frame's still is written here
+        ctx = built.ctx
+        cut = ex.graded_set(ctx.project, ctx.project_dir, built.seq)
+        try:
+            make_graded(cut.clips, cut.seq, ctx.project_dir / "exports" / "looks", cancelled, progress)
+        except RenderCancelled:
+            raise JobCancelled() from None
+
+    return svc.jobs.submit("render", project_id, "graded", run).model_dump(mode="json")
 
 
 @router.get("/render/{job_id}")

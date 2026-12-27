@@ -33,6 +33,7 @@ export function soundSettings(s: ExportSettings) {
     songSequences: s.song_sequences ?? false,
     multicam: s.multicam_sequence ?? false,
     posters: s.posters ?? true,
+    graded: s.graded_clips ?? false,
     codec: s.render_codec ?? "h264",
     size: s.render_size ?? "project",
     quality: s.render_quality ?? "standard",

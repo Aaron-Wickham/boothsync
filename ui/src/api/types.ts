@@ -1342,7 +1342,7 @@ export type PaMethod = "subtract" | "high_pass";
 /** A loudness target: none, YouTube's −14 LUFS, or the custom value. */
 export type LoudnessMode = "off" | "youtube" | "custom";
 /** The direct MP4 render's picture codec. */
-export type RenderCodec = "h264" | "hevc";
+export type RenderCodec = "h264" | "hevc" | "prores";
 
 export interface ExportSettings {
   crowd_remove_pa?: boolean;
@@ -1354,6 +1354,8 @@ export interface ExportSettings {
   song_sequences?: boolean;
   multicam_sequence?: boolean;
   posters?: boolean;
+  /** the editors' files point at ProRes files that have their colour already */
+  graded_clips?: boolean;
   render_codec?: RenderCodec;
 }
 
@@ -1943,8 +1945,20 @@ export interface Mp4Info {
   render_s: number;
 }
 
+/** The graded clips an editors' file still needs (graded_clips on); size and time are estimates. */
+export interface GradedInfo {
+  clips: number;
+  /** of those, how many can't be made: their camera's files aren't there */
+  away: number;
+  seconds: number;
+  bytes: number;
+  render_s: number;
+}
+
 export interface ExportView {
   mp4?: Mp4Info | null;
+  /** null while graded clips are off */
+  graded?: GradedInfo | null;
 }
 
 export interface ExportFiles {

@@ -8,13 +8,13 @@ import { IssueList } from "./IssueList";
 import ErrorDetails from "./ErrorDetails";
 import { Note } from "./Note";
 import { Icon } from "../ui/Icon";
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, exportFcpxml, exportPreviewUrl, getExportProgress, getLoudness, saveDescription, savePoster } from "../api/client";
 import type { ColourSettings, Exists, ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, LoudnessInfo, PremiereInfo, Project, SoundFile } from "../api/types";
 import { loweredTarget, savedFiles, soundSettings } from "../lib/exportExtras";
 import { Progress } from "../ui/Progress";
-import { FULL_SET, SOUND, useRenders } from "../lib/useRenders";
+import { FULL_SET, GRADED, SOUND, useRenders } from "../lib/useRenders";
 import { ChannelPick } from "./RoomCard";
 import { useStopKeys } from "../lib/useStopKeys";
 import { findRoom } from "../lib/roomSound";
@@ -487,6 +487,13 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
   );
 }
 
+interface After {
+  to: "premiere" | "fcp";
+  exists: Exists;
+}
+/** by project: the editors' file to write once its graded clips are made */
+const WAITING = new Map<string, After>();
+
 export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay = noop, playing = null, setPlays = false, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
@@ -508,7 +515,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const colour = useColour(project.id, view);
   const { channelsPicked } = useExportSteps(project, exp, colour);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
-  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
+  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, graded_clips: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
   const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look, colour.view?.grade, colour.view?.files]) : "";
   const measured = measure.key === mixKey ? measure.info : null;
   const measureNow = () => {
@@ -571,6 +578,21 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     const e = await renders.start(key, sound, exists);
     if (e) asks(e, (x) => void startRender(key, sound, x));
   };
+  // an editors' file on graded clips waits for them to be made, then is written; asked again after that, it's an error
+  // (kept outside the panel: the wait can be long, and the panel goes when another step is opened)
+  const [after, keepAfter] = useState<After | null>(() => WAITING.get(project.id) ?? null);
+  const setAfter = (a: After | null) => {
+    if (a) WAITING.set(project.id, a);
+    else WAITING.delete(project.id);
+    keepAfter(a);
+  };
+  const made = useRef(false);
+  const makeFirst = (e: unknown, to: "premiere" | "fcp", exists: Exists) => {
+    if (!(e instanceof ApiError) || e.code !== "graded_first" || made.current) return false;
+    setAfter({ to, exists });
+    if (!renders.active(GRADED)) void renders.start(GRADED);
+    return true;
+  };
   const writeFcp = async (exists: Exists = "ask") => {
     setTaken(null);
     setFcp((f) => ({ ...f, busy: true, failed: null }));
@@ -580,7 +602,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       setFcp({ busy: false, result: r, failed: null });
       toast(`Exported: ${fileName(r.path)}`);
     } catch (e) {
-      const failed = asks(e, (x) => void writeFcp(x)) ? null : exportErrorText(e);
+      const failed = makeFirst(e, "fcp", exists) || asks(e, (x) => void writeFcp(x)) ? null : exportErrorText(e);
       setFcp((f) => ({ ...f, busy: false, failed }));
     }
   };
@@ -608,11 +630,30 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       if (r.loudness) setMeasure({ info: r.loudness, busy: false, failed: false, key: mixKey });
       toast(`Exported: ${fileName(r.path)}`);
     } catch (e) {
-      if (!asks(e, (x) => void run(x))) setFailed(exportErrorText(e));
+      if (!makeFirst(e, "premiere", exists) && !asks(e, (x) => void run(x))) setFailed(exportErrorText(e));
     } finally {
       setExporting(false);
     }
   };
+
+  // "needs 566 GB free" is about the video as it was set then
+  const { forget } = renders;
+  const videoSet = view ? soundSettings(view.settings) : null;
+  const asSet = videoSet ? `${videoSet.codec} ${videoSet.size} ${videoSet.quality} ${videoSet.fps}` : "";
+  useEffect(() => forget(FULL_SET), [forget, asSet]);
+  const clips = renders.state(GRADED);
+  const making = clips.starting || renders.active(GRADED);
+  const clipsEnd = clips.error ? "failed" : (clips.job?.status ?? null);
+  useEffect(() => {
+    if (!after || making || clipsEnd === null) return;
+    setAfter(null);
+    if (clipsEnd !== "done") return;
+    made.current = true;
+    void (after.to === "fcp" ? writeFcp(after.exists) : run(after.exists)).finally(() => {
+      made.current = false;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the clips are ready
+  }, [after, making, clipsEnd]);
 
   let body: ReactNode;
   let foot: ReactNode;
@@ -714,7 +755,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
             from={pictureKey}
           />
         )}
-        <ExportExtras songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
+        <ExportExtras graded={sound.graded} toMake={view.graded} songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
         <ExportVideoFile projectId={project.id} mp4={view.mp4 ?? null} rate={view.rate} fps={sound.fps} mp3={sound.mp3} artist={view.artist} onSound={(kind) => void startRender(SOUND, kind)} size={sound.size} quality={sound.quality} codec={sound.codec} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
       </>
@@ -750,10 +791,11 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {failed && <ErrorLine className="notice error" words={failed} />}
           {editorMine && <ExportWarnings warnings={editorMine.warnings} />}
           {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
+          {sound?.graded && clipsEnd !== "done" && <RenderStatus projectId={project.id} state={clips} onCancel={() => renders.cancel(GRADED)} onReveal={reveal} label="Making graded clips" what="graded clips" />}
           <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} primary={videoShown} />
           {/* saved before the app was last opened: its job is gone, the file isn't */}
           {videoShown && !render.job && (
-            <div className="render-status group" role="group" aria-label="MP4">
+            <div className="render-status group" role="group" aria-label="Video">
               <RenderDone projectId={project.id} path={video!.path} primary onReveal={reveal} />
             </div>
           )}
@@ -779,11 +821,11 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           title="The whole set as one finished video, from your original files"
           onClick={() => void startRender(FULL_SET)}
         >
-          {video ? "Save MP4 again" : "Save as MP4"}
+          {`${video ? "Save" : "Save as"} ${sound.codec === "prores" ? "ProRes" : "MP4"}${video ? " again" : ""}`}
         </Button>
         <Button
-          busy={exporting}
-          busyLabel={progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…"}
+          busy={exporting || (making && after?.to !== "fcp")}
+          busyLabel={making ? "Making clips…" : progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…"}
           disabled={exp.saving || lost}
           aria-describedby={lost ? lostId : undefined}
           title="For an editor: every cut stays changeable in Premiere"
@@ -791,7 +833,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
         >
           Export to Premiere
         </Button>
-        <Button busy={fcp.busy} busyLabel="Exporting…" disabled={exp.saving || exporting || lost} aria-describedby={lost ? lostId : undefined} title="For an editor: a file for DaVinci Resolve or Final Cut Pro" onClick={() => void writeFcp()}>
+        <Button busy={fcp.busy || (making && after?.to === "fcp")} busyLabel={making ? "Making clips…" : "Exporting…"} disabled={exp.saving || exporting || making || lost} aria-describedby={lost ? lostId : undefined} title="For an editor: a file for DaVinci Resolve or Final Cut Pro" onClick={() => void writeFcp()}>
           Resolve / Final Cut
         </Button>
       </>

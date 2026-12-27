@@ -6,9 +6,11 @@
 import "../styles/export-extras.css";
 import { useState, type ReactNode } from "react";
 import { api } from "../api/client";
+import type { GradedInfo } from "../api/types";
 import { peakLowerDb, warningLine, type SavedFile } from "../lib/exportExtras";
 import { jobErrorReason } from "../lib/errors";
 import { fileName } from "../lib/exportPanel";
+import { fileSize, saveTime } from "../lib/exportVideo";
 import { useJobMinutes } from "../lib/jobs";
 import type { RenderState } from "../lib/useRenders";
 import { Button } from "../ui/Button";
@@ -21,15 +23,20 @@ import ErrorDetails from "./ErrorDetails";
 import JobProgress from "./JobProgress";
 
 /** Extras: more in the same file (a sequence per song, every camera stacked) and poster frames. */
-export function ExportExtras({ songs, multicam, posters, onChange, disabled }: {
+export function ExportExtras({ graded, toMake, songs, multicam, posters, onChange, disabled }: {
+  graded: boolean;
+  /** what turning graded clips on still has to make */
+  toMake?: GradedInfo | null;
   songs: boolean;
   multicam: boolean;
   posters: boolean;
-  onChange: (p: { song_sequences?: boolean; multicam_sequence?: boolean; posters?: boolean }) => void;
+  onChange: (p: { graded_clips?: boolean; song_sequences?: boolean; multicam_sequence?: boolean; posters?: boolean }) => void;
   disabled?: boolean;
 }) {
   return (
     <Section title="Extras" collapsible defaultOpen={false} storageKey="boothsync:export-extras">
+      <Switch label="Graded clips" title="Your editor opens the clips with their colour done, as ProRes files. They take a lot of space." checked={graded} disabled={disabled} onChange={() => onChange({ graded_clips: !graded })} />
+      {graded && toMake && <p className="t-caption">{toMake.away ? "Some footage isn't connected" : toMake.clips ? `About ${fileSize(toMake.bytes)}, ${saveTime(toMake.render_s)} to make` : "Made and up to date"}</p>}
       <Switch label="Sequence per song" title="One more sequence for each song, in the same file" checked={songs} disabled={disabled} onChange={() => onChange({ song_sequences: !songs })} />
       <Switch label="Multicam sequence" title="One more sequence with every camera on its own track, over the music" checked={multicam} disabled={disabled} onChange={() => onChange({ multicam_sequence: !multicam })} />
       <Switch label="Poster frames" title="A picture per song, just after its drop, beside the export" checked={posters} disabled={disabled} onChange={() => onChange({ posters: !posters })} />
@@ -99,9 +106,10 @@ export function ExportWarnings({ warnings, onLower, lowered, lowering }: { warni
 }
 
 /** A finished file: "Saved {file}", with Play for a video (it plays here, from the engine) and Show in Finder. */
-export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }: { projectId: string; path: string; what?: "MP4" | "sound"; primary?: boolean; onReveal: (path: string) => void }) {
+export function RenderDone({ projectId, path, what = "video", primary, onReveal }: { projectId: string; path: string; what?: "video" | "sound"; primary?: boolean; onReveal: (path: string) => void }) {
   const [playing, setPlaying] = useState<string | null>(null); // the path whose player is open
   const open = playing === path;
+  const playable = what === "video" && !path.toLowerCase().endsWith(".mov"); // the app's player can't read ProRes
   const [lost, setLost] = useState(false); // it wouldn't play
   return (
     <>
@@ -114,7 +122,7 @@ export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }:
         </span>
       </p>
       <div className="btn-row">
-        {what === "MP4" && (
+        {playable && (
           <Button aria-pressed={open} onClick={() => {
               setLost(false);
               setPlaying(open ? null : path);
@@ -137,9 +145,9 @@ export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }:
   );
 }
 
-/** A render (`what`: an MP4, or the sound on its own): its bar and Cancel while it runs; then "Saved {file}" with Play (it plays here, from the engine) and
+/** A render (`what`: a video, or the sound on its own): its bar and Cancel while it runs; then "Saved {file}" with Play (it plays here, from the engine) and
  * Show in Finder; or what went wrong. */
-export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving MP4", what = "MP4", primary }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "MP4" | "sound"; /** the file is the panel's answer: Show in Finder is its white button */ primary?: boolean }) {
+export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving the video", what = "video", primary }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "video" | "sound" | "graded clips"; /** the file is the panel's answer: Show in Finder is its white button */ primary?: boolean }) {
   const { job, result, error } = state;
   const minutes = useJobMinutes(job);
   let body: ReactNode = null;
@@ -164,7 +172,7 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
     );
   } else if (job.status === "done") {
     body = result ? (
-      <RenderDone projectId={projectId} path={result.path} what={what} primary={primary} onReveal={onReveal} />
+      <RenderDone projectId={projectId} path={result.path} what={what === "sound" ? "sound" : "video"} primary={primary} onReveal={onReveal} />
     ) : (
       <p className="done-line render-file" role="status">
         <span className="ok-text">
@@ -185,12 +193,12 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
   } else {
     body = (
       <p className="t-caption render-file" role="status">
-        {what === "MP4" ? "MP4 stopped" : "Stopped"}
+        {what === "video" ? "Video stopped" : "Stopped"}
       </p>
     );
   }
   return (
-    <div className="render-status group" role="group" aria-label={what === "MP4" ? "MP4" : "Sound file"}>
+    <div className="render-status group" role="group" aria-label={what === "video" ? "Video" : what === "sound" ? "Sound file" : "Graded clips"}>
       {body}
     </div>
   );

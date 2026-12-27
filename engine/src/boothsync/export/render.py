@@ -1,4 +1,4 @@
-"""A sequence rendered straight to an MP4 with ffmpeg, from the original files: no Premiere needed.
+"""A sequence rendered straight to an MP4 (or a ProRes .mov) with ffmpeg, from the original files: no Premiere needed.
 
 What the XML tells Premiere is what is drawn here, item by item from the same `ExportSequence`:
 - each picture item from its file at its in-point (held frames from their still), at the sequence's rate;
@@ -13,7 +13,7 @@ What the XML tells Premiere is what is drawn here, item by item from the same `E
 
 The picture is made in chunks of a few items (one ffmpeg each: a two-hour set never opens hundreds of
 4K decoders at once), joined without re-encoding, then muxed with the sound. VideoToolbox encodes
-(H.264 or HEVC); when it can't, the same chunk is made again in software (libx264 / libx265). The
+(H.264 in 8 bits, HEVC and ProRes in 10); when it can't, the same chunk is made again in software. The
 render can be stopped between and inside chunks; nothing half-made is left behind.
 """
 from __future__ import annotations
@@ -161,13 +161,14 @@ def fades(item: ClipItem, fps: float) -> list[str]:
 
 SPLIT_WIDTH = 0.011  # a full colour split pulls red and blue this share of the picture apart, each way
 SPLIT_STEPS = 6
-_AHEAD = 60  # s: fade takes no start before 0, so the clock is moved on for it
 
 
-def light_filters(lights: list[Light], fps: float, width: int, frames: int) -> list[str]:
-    """`lights` (frames counted from the picture's first; one may have begun before it) drawn over `frames`
-    frames. A flash is a fade in from white, already under way when it is weaker than full white."""
+def light_filters(lights: list[Light], width: int, frames: int, pix: str = "yuv420p") -> list[str]:
+    """`lights` (frames counted from the picture's first; one may have begun before it) drawn over `frames` frames of
+    `pix`. A flash is mixed with white frame by frame, already on its way down when it is weaker than full white: ffmpeg's
+    own fade from white works in 8-bit RGB, which shifts the whole cut."""
     out, white = [], []
+    k8 = 1 if pix == "yuv420p" else 4
     for x in lights:
         a, b = max(0, x.frame), min(frames, x.frame + x.frames) - 1
         if b < a or x.amount <= 0:
@@ -181,11 +182,11 @@ def light_filters(lights: list[Light], fps: float, width: int, frames: int) -> l
                     out.append(f"chromashift=cbh={-px}:crh={px}:enable='between(n,{f0},{f1})'")
             continue
         whole = x.frames / min(1.0, x.amount)  # how long it would take from full white
-        start = _AHEAD + (x.frame + x.frames - whole) / fps
-        white.append(f"fade=t=in:st={start:.6f}:d={whole / fps:.6f}:color=white:enable='between(n,{a},{b})'")
-    if white:
-        out += [f"setpts=PTS+{_AHEAD}/TB", *white, f"setpts=PTS-{_AHEAD}/TB"]
-    return out
+        for n in range(a, b + 1):
+            w = min(1.0, (x.frame + x.frames - n) / whole)
+            y, c = (f"val*{1 - w:.5f}+{v * k8 * w:.3f}" for v in (235, 128))
+            white.append(f"lutyuv=y='{y}':u='{c}':v='{c}':enable='eq(n,{n})'")
+    return out + white
 
 
 # every file says it is normal video colour in the usual range, whatever the first camera's file was: a GoPro's
@@ -214,9 +215,9 @@ def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, o
 
 
 def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | None, frames: int, folder: Path,
-               src: str, out: str, off: int = 0, k: float = 1.0, lights: list[Light] = ()) -> str:
+               src: str, out: str, off: int = 0, k: float = 1.0, lights: list[Light] = (), pix: str = "yuv420p") -> str:
     """Filtergraph lines from the item's decoded input `[src]` to `[out]`: `frames` frames of finished
-    picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry)."""
+    picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry), in `pix`."""
     fps = seq_fps(seq.rate)
     tag = out.strip("[]")
     # the seek leaves each frame its distance from the time asked for: counting from the first frame instead
@@ -228,12 +229,14 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     pre = as_whole(media) + pre
     w, h = scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
-    if look is not None and not look.plain:
+    if pix != "yuv420p":
+        ov += f":format={pix}"
+    elif look is not None and not look.plain:
         ov += ":format=yuv420p10"  # stretching a picture out of 8 bits leaves bands in a dark wall
     post = look_filters(look, folder, w, h, rate_str(seq), tag)
     if off == 0:
         post += fades(item, fps)
-    post += ["format=yuv420p", SAY_709, "setsar=1", *light_filters(list(lights), fps, w, frames)]
+    post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix)]
     return (f"{src}{','.join(pre)},{sc}[{tag}s];"
             f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={frames}[{tag}b];"
             f"[{tag}b][{tag}s]{ov},{','.join(post)}{out}")
@@ -275,8 +278,17 @@ def pieces(seq: ExportSequence) -> list[_Piece]:
 QUALITY = {"small": (0.5, 4), "standard": (1.0, 0), "best": (1.8, -3)}
 
 
+# The pixels each format holds: 8 bits leave bands in a graded dark wall, so only H.264, which has to play everywhere, has them
+# ProRes 422 HQ for the finished video; the graded clips of an edit are plain 422, a third smaller: (profile, bits a pixel)
+PRORES = {"prores": ("hq", 3.55), "prores_422": ("standard", 2.37)}
+PIXELS = {"h264": "yuv420p", "hevc": "yuv420p10", "prores": "yuv422p10"}
+SUFFIX = {"h264": ".mp4", "hevc": ".mp4", "prores": ".mov"}
+
+
 def video_mbps(codec: str, w: int, h: int, fps: float, quality: str = "standard") -> int:
-    """The picture's data rate in Mbit/s."""
+    """The picture's data rate in Mbit/s. ProRes has one of its own, whatever the quality (Apple's table: 220 at 1080p30)."""
+    if codec in PRORES:
+        return round(w * h * fps * PRORES[codec][1] / 1e6)
     return max(4, round(w * h * fps * (0.25 if codec == "h264" else 0.15) * QUALITY[quality][0] / 1e6))
 
 
@@ -284,13 +296,19 @@ def encoder_args(codec: str, software: bool, seq: ExportSequence, k: float = 1.0
                  quality: str = "standard") -> tuple[str, list[str]]:
     rate = f"{video_mbps(codec, *scaled_size(seq, k), seq_fps(seq.rate), quality)}M"
     crf = QUALITY[quality][1]
+    if codec in PRORES:
+        profile = PRORES[codec][0]
+        if software:
+            return "prores_ks", ["-c:v", "prores_ks", "-profile:v", profile, "-vendor", "apl0", "-pix_fmt", "yuv422p10le"]
+        # allow_sw: a Mac whose chip has no ProRes encoder makes it with Apple's own code
+        return "prores_videotoolbox", ["-c:v", "prores_videotoolbox", "-profile:v", profile, "-allow_sw", "1", "-pix_fmt", "p210le"]
     if codec == "hevc":
         if software:
-            return "libx265", ["-c:v", "libx265", "-preset", "medium", "-crf", str(20 + crf), "-tag:v", "hvc1"]
-        return "hevc_videotoolbox", ["-c:v", "hevc_videotoolbox", "-b:v", rate, "-tag:v", "hvc1"]
+            return "libx265", ["-c:v", "libx265", "-preset", "medium", "-crf", str(20 + crf), "-tag:v", "hvc1", "-pix_fmt", "yuv420p10le"]
+        return "hevc_videotoolbox", ["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-b:v", rate, "-tag:v", "hvc1", "-pix_fmt", "p010le"]
     if software:
-        return "libx264", ["-c:v", "libx264", "-preset", "medium", "-crf", str(18 + crf), "-profile:v", "high"]
-    return "h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", rate, "-profile:v", "high"]
+        return "libx264", ["-c:v", "libx264", "-preset", "medium", "-crf", str(18 + crf), "-profile:v", "high", "-pix_fmt", "yuv420p"]
+    return "h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", rate, "-profile:v", "high", "-pix_fmt", "yuv420p"]
 
 
 def _encoders() -> str:
@@ -424,7 +442,7 @@ Looks = Callable[[ClipItem], Look | None]
 
 
 def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
-               out: Path, enc: list[str], size: float = 1.0) -> list[str]:
+               out: Path, enc: list[str], size: float = 1.0, pix: str = "yuv420p") -> list[str]:
     w, h = scaled_size(seq, size)
     inputs: list[str] = []
     graph: list[str] = []
@@ -434,11 +452,11 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
         n = p.end - p.start
         if p.item is None or p.item.media_id not in media:
             graph.append(f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={n},"
-                         f"setpts=PTS-STARTPTS,format=yuv420p,{SAY_709},setsar=1[p{j}]")
+                         f"setpts=PTS-STARTPTS,format={pix},{SAY_709},setsar=1[p{j}]")
         else:
             m = media[p.item.media_id]
             inputs += item_input(p.item, m, seq, n)
-            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", f"[p{j}]", k=size,
+            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", f"[p{j}]", k=size, pix=pix,
                                     lights=[x.model_copy(update={"frame": x.frame - p.start}) for x in seq.lights
                                             if x.frame < p.end and x.frame + x.frames > p.start]))
             k += 1
@@ -449,14 +467,14 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
     total = sum(p.end - p.start for p in chunk)
     num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
     return [*inputs, "-/filter_complex", str(script), "-map", "[out]", "-frames:v", str(total), "-an",
-            "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, "-pix_fmt", "yuv420p", *COLOUR_TAGS, str(out)]
+            "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, *COLOUR_TAGS, str(out)]
 
 
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h264", trim_db: float = 0.0,
                cancel: Callable[[], bool] | None = None, progress: Callable[[float, str], None] | None = None,
                lut_folder: Path | None = None, software: bool = False, size: float = 1.0,
                quality: str = "standard", picture_s: float = 1.0) -> RenderResult:
-    """Render `seq` to `dest` (.mp4), `size` times its frame size. `looks(item)`: the item's colour. Writes
+    """Render `seq` to `dest` (.mp4; a ProRes .mov has the sound uncompressed), `size` times its frame size. `looks(item)`: the item's colour. Writes
     `dest` only when whole. `picture_s`: how long a second of picture is expected to take, for the bar's shares."""
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
@@ -472,17 +490,19 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
     whole = picture_s + MIX_S + GOES_S + JOIN_S
     mix_at, goes_at, join_at = picture_s / whole, (picture_s + MIX_S) / whole, (picture_s + MIX_S + GOES_S) / whole
     name, enc = encoder_args(codec, software, seq, size, quality)
+    pix, suffix = PIXELS[codec], SUFFIX[codec]
+    part = dest.with_name(f"{dest.name}.part{suffix}")
     try:
         files: list[Path] = []
         for i, chunk in enumerate(chunks):
-            out = work / f"part-{i:04d}.mp4"
+            out = work / f"part-{i:04d}{suffix}"
             frames = sum(p.end - p.start for p in chunk)
 
             def tick(n: int, base=done) -> None:
                 say(mix_at * min(1.0, (base + n) / total), "Rendering the picture")
 
             try:
-                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size), cancel, tick)
+                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size, pix), cancel, tick)
             except RenderFailed as exc:
                 if software or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
                     raise
@@ -492,7 +512,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
                 notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
                 software = True
                 name, enc = encoder_args(codec, True, seq, size, quality)
-                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size), cancel, tick)
+                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size, pix), cancel, tick)
             files.append(out)
             done += frames
         say(mix_at, "Mixing the sound")
@@ -506,20 +526,19 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
             run(["-i", str(src), "-map", "0:a:0", *aac_args(), "-ar", "48000", str(out)], cancel, on_seconds=goes.written)
             return out
 
-        wav = fit_peaks(wav, work, trial, cancel, goes)
+        if codec != "prores":
+            wav = fit_peaks(wav, work, trial, cancel, goes)
         say(join_at, "Saving the file")
         listing = work / "parts.txt"
         listing.write_text("".join(f"file '{f.name}'\n" for f in files))
-        part = dest.with_name(dest.name + ".part.mp4")
         # run inside the work folder and name the list relatively: the concat demuxer reads its entries as
         # URLs, so a "#" in the project's folder name would cut the path short
         run(["-f", "concat", "-safe", "0", "-i", listing.name, "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
-             "-c:v", "copy", *aac_args(), "-ar", "48000", "-movflags", "+faststart", str(part)],
+             "-c:v", "copy", *(["-c:a", "pcm_s24le"] if codec == "prores" else aac_args()), "-ar", "48000", "-movflags", "+faststart", str(part)],
             cancel, cwd=work, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
         os.replace(part, dest)
     except BaseException:
-        for p in (dest.with_name(dest.name + ".part.mp4"),):
-            p.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
         raise
     finally:
         shutil.rmtree(work, ignore_errors=True)

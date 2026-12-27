@@ -224,7 +224,7 @@ def test_every_job_kind_has_a_title_in_plain_words():
 
     kinds = get_args(Job.model_fields["kind"].annotation)
     assert set(kinds) <= set(TITLES), set(kinds) - set(TITLES)
-    assert TITLES["render"] == "Rendering MP4"
+    assert TITLES["render"] == "Saving the video"
     assert (TITLES["library"], TITLES["history"], TITLES["lookup"]) == (
         "Indexing your music folder", "Importing DJ history", "Looking up songs online")
 

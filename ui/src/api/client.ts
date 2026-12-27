@@ -591,7 +591,7 @@ export const savePoster = (id: string, exists: Exists, clipId?: string) => reque
 export const saveDescription = (id: string, exists: Exists) => request<{ path: string }>("POST", `${base(id)}/export/description`, { exists }, LONG);
 
 /** Start a render (a job, kind "render"): one clip or the full set as MP4, or the full set's sound. */
-export const startRender = (id: string, what: { clip_id: string } | { full_set: true; exists?: Exists } | { audio: SoundFile; exists?: Exists }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
+export const startRender = (id: string, what: { clip_id: string } | { full_set: true; exists?: Exists } | { graded: true } | { audio: SoundFile; exists?: Exists }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
 
 /** The finished render's file; 404 not_ready before it is done. */
 export const renderResult = (id: string, jobId: string) => request<RenderResult>("GET", `${base(id)}/export/render/${seg(jobId)}`);

@@ -43,8 +43,8 @@ describe("overallPct and groupJobs", () => {
 
 describe("jobShort", () => {
   it("names the clip a save is for, and keeps MP4 in capitals", () => {
-    expect(jobShort(job("1", { kind: "render", target: "k1", label: "Song 1 · Drop 2" }), null)).toBe("Song 1 · Drop 2 · save as MP4");
-    expect(jobShort(job("2", { kind: "render", target: "full_set" }), null)).toBe("Full set · save as MP4");
+    expect(jobShort(job("1", { kind: "render", target: "k1", label: "Song 1 · Drop 2" }), null)).toBe("Song 1 · Drop 2 · save the video");
+    expect(jobShort(job("2", { kind: "render", target: "full_set" }), null)).toBe("Full set · save the video");
     expect(jobShort(job("3", { kind: "probe", target: null }), null)).toBe("File check");
   });
 });

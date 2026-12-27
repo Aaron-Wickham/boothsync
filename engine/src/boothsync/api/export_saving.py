@@ -228,9 +228,10 @@ def side_folder(path: Path, replace: bool) -> Path:
 def same_files(a: Path, b: Path) -> bool:
     """Two folders hold the same files, byte for byte (and nothing else)."""
     try:
-        names = sorted(p.name for p in a.iterdir())
-        return names == sorted(p.name for p in b.iterdir()) and all(
-            (a / n).read_bytes() == (b / n).read_bytes() for n in names)
+        def names(d: Path) -> list[Path]:
+            return sorted(p.relative_to(d) for p in d.rglob("*") if p.is_file())
+
+        return a.is_dir() and b.is_dir() and names(a) == names(b) and all((a / n).read_bytes() == (b / n).read_bytes() for n in names(a))
     except OSError:
         return False
 
@@ -262,14 +263,15 @@ def written(project: Project | None, project_id: str) -> list[Path]:
     return out
 
 
-# ------------------------------------------------------------------ the posters an export wrote
+# ------------------------------------------------------------------ the posters and colour files an export wrote
 
 POSTERS = "posters.json"  # in the project's folder: {an export's path: {a poster beside it ("Name posters/01 Song.jpg"): its hash}}
+COLOURS = "colour-files.json"  # the same, for "Name colour/…"
 
 
-def _posters_book(project_dir: Path) -> dict[str, dict[str, str]]:
+def _book(project_dir: Path, name: str) -> dict[str, dict[str, str]]:
     try:
-        book = json.loads((Path(project_dir) / POSTERS).read_text("utf-8"))
+        book = json.loads((Path(project_dir) / name).read_text("utf-8"))
     except (OSError, ValueError):
         return {}
     return {k: v for k, v in book.items() if isinstance(v, dict)} if isinstance(book, dict) else {}
@@ -279,30 +281,33 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def settle_posters(project_dir: Path, path: Path, made: list[Path], replaced: bool, wanted: bool = True) -> list[Path]:
+def settle_posters(project_dir: Path, path: Path, made: list[Path], replaced: bool, wanted: bool = True,
+                   book_name: str = POSTERS) -> list[Path]:
     """Note which posters the export at `path` wrote. When it `replaced` an earlier export, that one's posters
     which weren't written again go: only files this project's export wrote, and only while they are still as it
     wrote them. Anything else in their folder stays. None could be made though they were `wanted` (a camera's
-    drive is away): the old ones stay too. Returns what was removed."""
+    drive is away): the old ones stay too. COLOURS does the same for its colour files. Returns what was removed."""
     if replaced and wanted and not made:
         return []
     removed: list[Path] = []
     with _LOCK:
-        book = _posters_book(project_dir)
+        book = _book(project_dir, book_name)
         old = book.pop(str(path), {})
         now = {str(p.relative_to(path.parent)): _digest(p) for p in made}
         keep = {k.casefold() for k in now}
+        # the Premiere and the Resolve file of one name share a folder
+        keep |= {k.casefold() for other, names in book.items() if Path(other).parent == path.parent and Path(other).exists() for k in names}
         for name, digest in old.items() if replaced else ():
             f = path.parent / name
-            # one folder down, by name: a book edited by hand can't point anywhere else
-            if len(Path(name).parts) != 2 or ".." in Path(name).parts or name.casefold() in keep or f.is_symlink():
+            # in a folder beside it, by name: a book edited by hand can't point anywhere else
+            if len(Path(name).parts) not in (2, 3) or Path(name).is_absolute() or ".." in Path(name).parts or name.casefold() in keep or f.is_symlink():
                 continue
             try:
                 if f.is_file() and _digest(f) == digest:
                     f.unlink()
                     removed.append(f)
             except OSError as exc:
-                log.warning("could not remove the old poster %s: %s", f, exc)
+                log.warning("could not remove the old file %s: %s", f, exc)
         for folder in {f.parent for f in removed}:
             try:
                 folder.rmdir()  # only when nothing is left in it
@@ -311,7 +316,7 @@ def settle_posters(project_dir: Path, path: Path, made: list[Path], replaced: bo
         if now:
             book[str(path)] = now
         if old or now:
-            write_over(Path(project_dir) / POSTERS, json.dumps(book, indent=1, ensure_ascii=False).encode())
+            write_over(Path(project_dir) / book_name, json.dumps(book, indent=1, ensure_ascii=False).encode())
     return removed
 
 
