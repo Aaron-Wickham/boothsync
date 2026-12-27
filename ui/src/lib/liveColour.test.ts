@@ -100,6 +100,32 @@ describe("live colour", () => {
     expect(() => parseCube(new ArrayBuffer(0))).toThrow();
   });
 
+  it("reads each area: where it is, and a table under the picture's", () => {
+    const table = 8 * 8;
+    const buf = new ArrayBuffer(20 + table + 2 * (32 + table));
+    const v = new DataView(buf);
+    v.setUint32(0, 2, true);
+    [0, 1].forEach((i) => {
+      const at = 20 + table + i * (32 + table);
+      [i, 0.25, 0.5, 0.5, 0.5, 30, 50, 1].forEach((x, k) => v.setFloat32(at + 4 * k, x, true));
+      v.setUint16(at + 32, 100 + i, true);
+    });
+    const cube = parseCube(buf);
+    expect(cube.areas).toEqual([[0, 0.25, 0.5, 0.5, 0.5, 30, 50, 1], [1, 0.25, 0.5, 0.5, 0.5, 30, 50, 1]]);
+    expect([cube.rgba.length, cube.rgba[32], cube.rgba[64]]).toEqual([96, 100, 101]);
+    expect(() => parseCube(buf.slice(0, -2))).toThrow();
+  });
+
+  it("a cut whose colour changes has its end's table, and changes over the cut on screen", () => {
+    const recs = { r1: { preview: "a", original: "a", to: { preview: "b", original: null } } };
+    const own = { start: 10, end: 20, locked: true, grade: {}, look: null, recs };
+    const v = { cameras: [{ camera_id: "c", live: { r1: { preview: null, original: null } } }], grade: { all: {}, cameras: {}, looks: {}, cuts: [own] } } as unknown as ColourSettings;
+    const shot = (start: number, end: number) => ({ start, end, camera_id: "c", recording_id: "r1", cut: "beat" }) as unknown as Shot;
+    const [cut] = placeColours(liveColours("p", v), [shot(12, 18), shot(18, 30)], true).r1.spans!;
+    expect(cut.over).toEqual([12, 18]); // not from before the first cut, where the export holds it as it starts
+    expect([colourName(cut.to!.preview), cut.to!.original]).toEqual(["b", AS_IS]);
+  });
+
   it("draws no finer than the screen or the picture, and fills a box the picture is cropped to", () => {
     expect(canvasSize({ w: 5312, h: 2988 }, { w: 640, h: 360 }, 2)).toEqual({ w: 1280, h: 720 });
     expect(canvasSize({ w: 960, h: 540 }, { w: 1200, h: 675 }, 2)).toEqual({ w: 960, h: 540 });

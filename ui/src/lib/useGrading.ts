@@ -33,6 +33,8 @@ export interface Grading {
   /** a control is being moved: draw it, save nothing */
   drag: (next: Grade) => void;
   save: (label: string, next: Grade) => void;
+  /** a cut's colour changes on the way to its end, or (null) no longer */
+  setEnd: (label: string, next: Grade | null, was: Grade | null) => void;
   /** what is being graded at this moment, for an answer that comes later than the render that asked */
   now: () => { key: string; level: ColourLevel & { t?: number }; grade: Grade };
   dragLook: (look: ColourLook) => void;
@@ -101,8 +103,9 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
       const on = shownNow();
       const g = live.current.ground;
       const all = liveColours(projectId, is, true);
-      const url = on && colourAt((g ? placeColours(all, g.shots) : all)[on.rec], g?.now() ?? 0)?.[on.of];
-      if (url) await loadCube(url).catch(() => undefined);
+      const at = on && colourAt((g ? placeColours(all, g.shots) : all)[on.rec], g?.now() ?? 0);
+      const urls = on && at ? [at[on.of], at.to?.[on.of]].filter((u): u is string => !!u) : [];
+      await Promise.all(urls.map((u) => loadCube(u).catch(() => undefined)));
       await drawn();
       return true;
     },
@@ -133,6 +136,16 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
       void record(label, send((id) => colourApi.setGrade(id, level, next)), send((id) => colourApi.setGrade(id, level, was, back))).finally(() => setGrade1((x) => (x === mine ? null : x)));
     },
     [ask, letGo, settle, record, send],
+  );
+  const setEnd = useCallback(
+    (label: string, next: Grade | null, was: Grade | null) => {
+      const { nothing: none, target: at, back } = live.current;
+      if (none || at.kind !== "cut") return;
+      const level = { ...levelOf(at), end: true as const };
+      letGo();
+      void record(label, send((id) => colourApi.setGrade(id, level, next)), send((id) => colourApi.setGrade(id, level, was, back)));
+    },
+    [letGo, record, send],
   );
   const saveLook = useCallback(
     (label: string, next: ColourLook | null) => {
@@ -210,5 +223,5 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
     return { key: targetKey(at), level: { ...levelOf(at), ...(where && place && { t: place.now() }) }, grade: g };
   }, []);
 
-  return { now, target, held: held !== null, grade, look, ownLook: target.kind === "set" || !!own, drag, save, dragLook, saveLook };
+  return { now, target, held: held !== null, grade, look, ownLook: target.kind === "set" || !!own, drag, save, setEnd, dragLook, saveLook };
 }

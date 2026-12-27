@@ -14,6 +14,9 @@ import type { PlayheadStore } from "./playhead";
 export interface ColourSpan extends ColourTables {
   start: number;
   end: number;
+  /** the tables at its end, when its colour changes on the way, and the cut it changes over */
+  to?: ColourTables;
+  over?: [number, number];
 }
 
 export interface LiveColour {
@@ -47,8 +50,9 @@ export function liveColours(projectId: string, view: ColourSettings | null, stag
   const out: Record<string, LiveColour> = {};
   for (const c of view?.cameras ?? [])
     for (const [rec, t] of Object.entries(c.live ?? {})) out[rec] = { ...both(rec, t), ...(stage && { before: both(rec, t.before ?? { preview: null, original: null }, true) }) };
-  const finer = (list: { start: number; end: number; recs: Record<string, ColourTables> }[], rec: string) =>
-    list.flatMap((x) => (x.recs[rec] ? [{ start: x.start, end: x.end, preview: url(rec, "preview", x.recs[rec].preview) ?? AS_IS, original: url(rec, "original", x.recs[rec].original) ?? AS_IS }] : []));
+  const drawn = (rec: string, t: ColourTables) => ({ preview: url(rec, "preview", t.preview) ?? AS_IS, original: url(rec, "original", t.original) ?? AS_IS });
+  const finer = (list: { start: number; end: number; recs: Record<string, ColourTables & { to?: ColourTables }> }[], rec: string) =>
+    list.flatMap((x) => (x.recs[rec] ? [{ start: x.start, end: x.end, ...drawn(rec, x.recs[rec]), ...(x.recs[rec].to && { to: drawn(rec, x.recs[rec].to) }) }] : []));
   const { cuts = [], spans = [] } = view?.grade ?? {};
   const sections = spans.length ? spans : (view?.grade?.sections ?? []);
   if (sections.length || cuts.length)
@@ -67,10 +71,10 @@ export function liveColours(projectId: string, view: ColourSettings | null, stag
  */
 export function placeColours(colours: Record<string, LiveColour>, shots: Shot[], beyond = false): Record<string, LiveColour> {
   if (!Object.values(colours).some((c) => c.finer)) return colours;
-  const runs: { start: number; end: number; mid: number; recs: Set<string | null> }[] = [];
+  const runs: { start: number; end: number; over: [number, number]; mid: number; recs: Set<string | null> }[] = [];
   for (let i = 0; i < shots.length; ) {
     const b = runOf(shots, i)[1];
-    runs.push({ start: shots[i].start, end: shots[b].end, mid: (shots[i].start + shots[b].end) / 2, recs: new Set(shots.slice(i, b + 1).map((s) => s.recording_id)) });
+    runs.push({ start: shots[i].start, end: shots[b].end, over: [shots[i].start, shots[b].end], mid: (shots[i].start + shots[b].end) / 2, recs: new Set(shots.slice(i, b + 1).map((s) => s.recording_id)) });
     i = b + 1;
   }
   if (beyond && runs.length) {
@@ -86,7 +90,7 @@ export function placeColours(colours: Record<string, LiveColour>, shots: Shot[],
       if (!c.finer) return [rec, c];
       const cuts = runs.flatMap((r) => {
         const own = (beyond || r.recs.has(rec)) && c.finer!.cuts.find((x) => x.start - 1e-6 <= r.mid && r.mid < x.end - 1e-6);
-        return own ? [{ ...own, start: r.start, end: r.end }] : [];
+        return own ? [{ ...own, start: r.start, end: r.end, ...(own.to && { over: r.over }) }] : [];
       });
       const sections = c.finer.sections.map((s) => ({ ...s, start: edge(s.start), end: edge(s.end) })).filter((s) => s.end > s.start);
       return [rec, { ...c, spans: [...cuts, ...sections] }];
@@ -98,7 +102,7 @@ export function placeColours(colours: Record<string, LiveColour>, shots: Shot[],
 const FAR = 1e6;
 const spanAt = <T extends { start: number; end: number }>(spans: T[] | undefined, t: number): T | null => spans?.find((s) => s.start - 1e-6 <= t && t < s.end - 1e-6) ?? null;
 /** A recording's tables at a time. */
-export const colourAt = (c: LiveColour | undefined, t: number): ColourTables | null => spanAt(c?.spans, t) ?? c ?? null;
+export const colourAt = (c: LiveColour | undefined, t: number): (ColourTables & { to?: ColourTables }) | null => spanAt(c?.spans, t) ?? c ?? null;
 
 /** The name of the colour at such an address, for a picture the engine colours itself (a held frame). */
 export const colourName = (url: string | null | undefined) => (url === AS_IS ? AS_IS : url ? new URLSearchParams(url.split("?")[1]).get("v") : null);
@@ -209,6 +213,12 @@ void main() {
   }
 }`;
 
+/** Another table, and how much of the way to it the picture is (0 to 1). */
+interface Toward {
+  cube: Cube;
+  by: number;
+}
+
 class Painter {
   private readonly canvas = new OffscreenCanvas(1, 1);
   private readonly gl: WebGL2RenderingContext;
@@ -297,7 +307,7 @@ class Painter {
   }
 
   /** The picture through one table, and its Detail; `part`: only that share from the left. */
-  private one(cube: Cube, w: number, h: number, y: number, view: View, warn: boolean, part = 1) {
+  private one(cube: Cube, w: number, h: number, y: number, view: View, warn: boolean, part = 1, toward: Toward | null = null) {
     const { gl } = this;
     const passes = cube.detail ? this.detail() : false;
     if (passes) passes.into(w, h);
@@ -313,12 +323,21 @@ class Painter {
       gl.scissor(0, y, Math.round(w * part), h);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (toward && toward.by > 0) {
+      // on top, as much of it as there is by now
+      this.use(toward.cube, w, h);
+      gl.enable(gl.BLEND);
+      gl.blendColor(0, 0, 0, Math.min(1, toward.by));
+      gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.BLEND);
+    }
     gl.disable(gl.SCISSOR_TEST);
     if (passes) passes.onto(w, h, y, cube.detail!, view, warn, part);
   }
 
-  /** `view`: where the picture is in its frame, for a vignette. `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. */
-  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false, view = WHOLE }: { left?: Cube | null; warn?: boolean; view?: View } = {}) {
+  /** `toward`: what the colour is on its way to. `view`: where the picture is in its frame, for a vignette. `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. */
+  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false, view = WHOLE, toward }: { left?: Cube | null; warn?: boolean; view?: View; toward?: Toward | null } = {}) {
     const { gl } = this;
     const { width: w, height: h } = onto.canvas;
     // only ever grown: another size each time would remake its memory for every picture in turn
@@ -327,7 +346,7 @@ class Painter {
     gl.activeTexture(gl.TEXTURE0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
     const y = this.canvas.height - h;
-    this.one(cube, w, h, y, view, warn);
+    this.one(cube, w, h, y, view, warn, 1, toward);
     if (left) this.one(left, w, h, y, view, warn, 0.5);
     onto.drawImage(this.canvas, 0, 0, w, h, 0, 0, w, h);
   }
@@ -380,13 +399,16 @@ export function clearDrafts(): void {
   for (const d of had) painter?.forget(d.cube);
 }
 
-const tables = new WeakMap<HTMLCanvasElement, () => Cube | null>();
+const tables = new WeakMap<HTMLCanvasElement, () => { cube: Cube; toward: Toward | null } | null>();
 /** Put an area of the picture there is on `canvas` somewhere else, until the draft goes. False when it isn't one of them. */
 export function moveDrawn(canvas: HTMLCanvasElement, rec: string, of: "preview" | "original", from: Place, to: Place, within: [number, number] | null): boolean {
-  const cube = tables.get(canvas)?.();
+  const now = tables.get(canvas)?.();
   // the narrowest level's areas come last
-  const i = cube?.areas?.findLastIndex((a) => a.every((v, k) => Math.abs(v - from[k]) < 1e-4)) ?? -1;
-  if (!cube?.areas || i < 0) return false;
+  const where = (c: Cube | undefined) => c?.areas?.findLastIndex((a) => a.every((v, k) => Math.abs(v - from[k]) < 1e-4)) ?? -1;
+  // on a cut that changes: the end that is nearer first
+  const cube = (now?.toward && now.toward.by > 0.5 ? [now.toward.cube, now.cube] : [now?.cube, now?.toward?.cube]).find((c) => where(c) >= 0);
+  if (!cube?.areas) return false;
+  const i = where(cube);
   setDraft(rec, of, { ...cube, areas: cube.areas.map((a, k) => (k === i ? to : a)) }, within);
   return true;
 }
@@ -394,10 +416,10 @@ export function moveDrawn(canvas: HTMLCanvasElement, rec: string, of: "preview" 
 /** The canvas's picture as graded, without the stripes or the split: a copy no larger than `onto`. False when there is none. */
 export function readGraded(canvas: HTMLCanvasElement, onto: CanvasRenderingContext2D): boolean {
   const video = canvas.previousElementSibling;
-  const cube = tables.get(canvas)?.();
+  const now = tables.get(canvas)?.();
   if (!stage.warn && stage.compare !== "split") return canvas.width > 1 && canvas.style.visibility !== "hidden" && (onto.drawImage(canvas, 0, 0, onto.canvas.width, onto.canvas.height), true);
-  if (!cube || !(video instanceof HTMLVideoElement) || video.readyState < 2) return false;
-  getPainter()?.paint(video, cube, onto, { view: cube.detail && viewOf(canvas) });
+  if (!now || !(video instanceof HTMLVideoElement) || video.readyState < 2) return false;
+  getPainter()?.paint(video, now.cube, onto, { view: now.cube.detail && viewOf(canvas), toward: now.toward });
   return true;
 }
 
@@ -419,7 +441,7 @@ export function filmedAt(video: HTMLVideoElement, x: number, y: number): [number
  * Keep `canvas` showing `video`'s picture in its colour until the returned function is called. The video goes
  * see-through only once the canvas has its picture, so nothing blinks. `spans`: other tables where `clock` is inside one.
  */
-export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, url: string, more: { before?: string | null; draft?: string; spans?: { start: number; end: number; url: string }[]; clock?: ColourClock | null } = {}): () => void {
+export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, url: string, more: { before?: string | null; draft?: string; spans?: { start: number; end: number; url: string; to?: string; over?: [number, number] }[]; clock?: ColourClock | null } = {}): () => void {
   let on = true;
   let cube: Cube | null = null;
   let before: Cube | null = null;
@@ -442,11 +464,15 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
       () => finer.set(s.url, false),
     ).then(draw);
   };
+  const both = (s: (typeof spans)[number] | null) => {
+    get(s);
+    if (s?.to) get({ url: s.to });
+  };
   /** The table for where the music is, and the next one before it is needed. */
   const ahead = () => {
     const t = clock?.get() ?? 0;
-    get(span);
-    get(spans.reduce<(typeof spans)[number] | null>((a, s) => (s.start > t && (!a || s.start < a.start) ? s : a), null));
+    both(span);
+    both(spans.reduce<(typeof spans)[number] | null>((a, s) => (s.start > t && (!a || s.start < a.start) ? s : a), null));
   };
   const drafted = () => {
     const d = more.draft ? drafts.get(more.draft) : undefined;
@@ -456,7 +482,15 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
   /** the table in force now; null keeps the picture there is until the right one is here */
   const table = () => {
     const own = span && finer.get(span.url);
-    return (stage.compare === "before" && before) || drafted() || own || (span && own !== false && video.paused ? null : cube);
+    const end = span?.to ? finer.get(span.to) : false;
+    const tried = (stage.compare === "before" && before) || drafted();
+    if (tried) return { cube: tried, toward: null };
+    if (own && end !== null) {
+      const [a, b] = span?.over ?? [0, 0];
+      return { cube: own, toward: end && b > a ? { cube: end, by: ((clock?.get() ?? a) - a) / (b - a) } : null };
+    }
+    const still = span && own !== false && video.paused ? null : cube;
+    return still && { cube: still, toward: null };
   };
   const draw = () => {
     const now = table();
@@ -471,7 +505,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
       canvas.height = h;
     }
     try {
-      p.paint(video, now, onto, { left: split ? before : null, warn: stage.warn, view: now.detail && viewOf(canvas) });
+      p.paint(video, now.cube, onto, { left: split ? before : null, warn: stage.warn, view: now.cube.detail && viewOf(canvas), toward: now.toward });
     } catch {
       return hide();
     }

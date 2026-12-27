@@ -242,7 +242,9 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
         ov += f":format={pix}"
     elif look is not None and not look.plain:
         ov += ":format=yuv420p10"  # stretching a picture out of 8 bits leaves bands in a dark wall
-    post = look_filters(look, folder, w, h, rate_str(seq), tag, picture=(media.width or w, media.height or h), place=place)
+    # how far it is into its cut, for a colour that changes over it
+    ease = (f"(N+{item.start + off - look.over[0]})/{look.over[1] - look.over[0]}", frames) if look is not None and look.over is not None else None
+    post = look_filters(look, folder, w, h, rate_str(seq), tag, ease=ease, picture=(media.width or w, media.height or h), place=place)
     if off == 0:
         post += fades(item, fps)
     post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix)]
@@ -682,7 +684,8 @@ def project_looks(project, project_dir: Path) -> Looks:
         if k not in made:
             made[k] = (camera_look(project, project_dir, *recs[item.rec_id], more=item.colour) if item.rec_id in recs
                        else Look(mood=project.colour_look, file=file_of(project, project_dir, project.colour_look)))
-        got = replace(made[k], lumetri=item.lumetri)
+        got = made[k]
+        got = replace(got, lumetri=item.lumetri, end=got.end and replace(got.end, lumetri=item.lumetri))
         return None if got.plain else got
 
     return look

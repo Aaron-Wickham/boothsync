@@ -63,7 +63,7 @@ def copy_span(set_edit: Edit, start: float, end: float, a: EffectiveAnalysis) ->
     if not hit:
         return None
     hit, _ = _merge_slivers(hit, start, end, a)
-    out = [s.model_copy(update={"effects": [], "grade": None, "look": None}) for s in hit]
+    out = [s.model_copy(update={"effects": [], "grade": None, "grade_to": None, "look": None}) for s in hit]
     if abs(out[0].start - start) > _EPS:
         part = _containing(a.parts, start)
         out[0] = out[0].model_copy(update={**_new_start(start), "part_id": part.id if part else None})

@@ -81,9 +81,9 @@ class ColourFiles:
 
 
 def _drawable(look: Look) -> Look:
-    """What a table can hold: no areas, and of Detail only a fade. So two clips that differ in sharpness share a file."""
+    """What a table can hold: how the look starts, no areas, and of Detail only a fade. So two clips that differ in sharpness share a file."""
     grades = (g.model_copy(update={"areas": [], "detail": Detail(fade=g.detail.fade)}) for g in look.grades)
-    return replace(look, grades=tuple(g for g in grades if not g.plain))
+    return replace(look, grades=tuple(g for g in grades if not g.plain), end=None, over=None)
 
 
 def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequence], match: dict[str, Lumetri],
@@ -217,11 +217,13 @@ def editor_notes(project: Project, project_dir: Path, files: ColourFiles, shots:
     """What to say after an export for an editor about colour that is left to do there. `drawn`: its clips are graded files."""
     notes = files_gone(project, project_dir, shots)
     project = as_drawn(project, project_dir)
-    levels = [project.grade.all, *project.grade.cameras.values(), *(s.grade for s in (*project.grade.sections, *shots) if s.grade is not None)]
+    levels = [project.grade.all, *project.grade.cameras.values(), *(s.grade for s in (*project.grade.sections, *shots) if s.grade is not None), *(s.grade_to for s in shots if getattr(s, "grade_to", None) is not None)]
     if drawn and any(g.live.detail.vignette for g in levels):
         notes.append("The vignette is only in the saved video, not in your editor.")
     if not drawn and (detailed(project) or any(s.grade is not None and any(detail_of([s.grade.live]).drawn) for s in (*project.grade.sections, *shots))):
         notes.append("Sharpen, less noise, grain and vignette are only in the saved video, not in your editor.")
+    if not drawn and any(getattr(s, "grade_to", None) is not None for s in shots):
+        notes.append("A colour that changes over its cut stays as it starts in your editor. To take it with you, turn on Graded clips.")
     if not drawn and any(g.live.areas for g in levels):
         notes.append("Areas are only in the saved video, not in your editor. To take them with you, turn on Graded clips.")
     for names, was, how in ((files.graded, ("is", "are"), "graded"), (files.flat, ("was", "were"), "filmed flat (log)")):

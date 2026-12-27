@@ -1982,7 +1982,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       ? { head: <LightLaneHead />, lane: <LightLane lights={lights} view={view} widthPx={widthPx} end={setShots.at(-1)?.end ?? musicSpan?.end ?? masterDuration} disabled={readOnly || colour.auto !== null || colour.busy} onMove={moveLight} onEdgeDrag={onEdgeDrag} /> }
       : null;
   const colourPanel = onColour && master !== "unset" && lanes.length > 0 ? (
-    <ColourPanel project={project} colour={colour} exp={exportHook} stage={colourStage} cameras={stageCameras} playhead={playhead} shots={setShots} data={mapData ?? null} blocked={readOnly ? ENGINE_DOWN : null} />
+    <ColourPanel project={project} colour={colour} exp={exportHook} stage={colourStage} cameras={stageCameras} playhead={playhead} seekTo={seekTo} shots={setShots} data={mapData ?? null} blocked={readOnly ? ENGINE_DOWN : null} />
   ) : null;
   const exportLimits = exportView?.status === "ready" ? exportView.limits : null;
   const exportHandles =

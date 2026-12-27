@@ -78,11 +78,17 @@ class Shot(BaseModel):
     zoom_dir: Literal["in", "out"] | None = None
     # this cut's own colour, over its section's and camera's (set_colour); None = nothing of its own
     grade: Grade | None = Field(default=None, exclude_if=lambda v: v is None)
+    grade_to: Grade | None = Field(default=None, exclude_if=lambda v: v is None)  # what `grade` has become at its end; None = the same all through
     look: ColourLook | None = Field(default=None, exclude_if=lambda v: v is None)
     framing: Framing | None = None  # this shot's own vertical crop; None = the camera's (vertical edits only)
     # a held frame (flag held_frame): where no camera has picture, the recording's frame at this many seconds
     # in holds still for the whole shot; None for every shot with picture
     hold: float | None = None
+
+    @property
+    def coloured(self) -> bool:
+        """It has a colour of its own."""
+        return self.grade is not None or self.grade_to is not None or self.look is not None
 
     @field_validator("effects", mode="before")
     @classmethod

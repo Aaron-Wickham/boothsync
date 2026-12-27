@@ -240,6 +240,7 @@ class SetColourOp(BaseModel):
     t: float
     grade: Grade | None
     look: ColourLook | None
+    grade_to: Grade | None = None  # what the grade has become at the cut's end
     locked: bool | None = None
 
 
@@ -986,8 +987,8 @@ class EditService:
             shots = list(cur.shots)
             grade = op.grade if op.grade is not None and not op.grade.plain else None
             for k in range(*_run_of(shots, idx)):
-                locked = op.locked if op.locked is not None else shots[k].locked or grade is not None or op.look is not None
-                shots[k] = shots[k].model_copy(update={"grade": grade, "look": op.look, "locked": locked})
+                locked = op.locked if op.locked is not None else shots[k].locked or grade is not None or op.grade_to is not None or op.look is not None
+                shots[k] = shots[k].model_copy(update={"grade": grade, "grade_to": op.grade_to, "look": op.look, "locked": locked})
             return cur.model_copy(update={"shots": shots})
         if isinstance(op, (SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp)):
             out = _Edges(i, cur, c, tracks).apply(op)
@@ -1216,7 +1217,7 @@ class _Edges:
             if other is None:
                 raise self.refuse(SPLIT_ONE_CAMERA)
             left = [self.refit(x, x.start, min(x.end, b)) for x in run if x.start < b - EPS]
-            right = run[-1].model_copy(update={"camera_id": other, "motion": None, "zoom_dir": None, "grade": None, "look": None, "framing": None,
+            right = run[-1].model_copy(update={"camera_id": other, "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None,
                                                "effects": [], "flags": []})
             shots = list(self.cur.shots)
             shots[ra:rb] = [*left, self.hand(right, b, s1)]

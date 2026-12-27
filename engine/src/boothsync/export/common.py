@@ -482,7 +482,7 @@ def apply_cuts(b: Builder, project: Project, shots: Sequence[Shot], video: list[
     camera is one cut; an item before the first cut is the first's, one past the last the last's. The colour is made on
     the set's cuts (`set_shots`): a clip's cut has that of the set's cut its middle is in, when it shows the same camera,
     with the light and the section of that whole cut. Another camera standing in where a graded cut's has no picture has only its own."""
-    own = [s for s in set_shots if s.grade is not None or s.look is not None]
+    own = [s for s in set_shots if s.coloured]
     if not project.grade.sections and not project.grade.lights and not own:
         return
     graded = [(start, end, next(s for s in own if s.start == start)) for start, end in whole_shots(sorted(set_shots, key=lambda s: s.start))
@@ -495,9 +495,10 @@ def apply_cuts(b: Builder, project: Project, shots: Sequence[Shot], video: list[
         mid = (start + end) / 2
         x, y, cut = next((g for g in graded if g[0] - 1e-6 <= mid < g[1] - 1e-6 and g[2].camera_id == first[start].camera_id), (start, end, None))
 
-        def made_of(cam: str | None, x=x, y=y, cut=cut) -> CutColour | None:
+        def made_of(cam: str | None, x=x, y=y, cut=cut, over=(b.frame(start), b.frame(end))) -> CutColour | None:
             own_ = cut if cut is not None and cut.camera_id == cam else None
-            return cut_colour(project, parts, x, y, own_ and own_.grade, own_ and own_.look, cam)
+            made = cut_colour(project, parts, x, y, own_ and own_.grade, own_ and own_.look, cam, own_ and own_.grade_to)
+            return made.model_copy(update={"over": over}) if made is not None and made.to is not None and over[1] > over[0] else made
 
         cuts.append((b.frame(start), made_of))
     for item in video:

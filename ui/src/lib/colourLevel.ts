@@ -16,13 +16,13 @@ export type Target =
   | { kind: "camera"; id: string }
   | ({ kind: "section" } & Stretch)
   /** `locked`: as the edit has it now */
-  | ({ kind: "cut"; camera: string | null; locked: boolean } & Stretch);
+  | ({ kind: "cut"; camera: string | null; locked: boolean; /** what it has become at its end is graded */ atEnd?: boolean } & Stretch);
 
 export const SET: Target = { kind: "set" };
-export const targetKey = (t: Target): string => (t.kind === "set" ? "set" : t.kind === "camera" ? `camera:${t.id}` : `${t.kind}:${t.start}`);
+export const targetKey = (t: Target): string => (t.kind === "set" ? "set" : t.kind === "camera" ? `camera:${t.id}` : `${t.kind}:${t.start}${t.kind === "cut" && t.atEnd ? ":end" : ""}`);
 /** the middle: it stays inside when an edge moves a little */
 const mid = (s: Stretch) => (s.start + s.end) / 2;
-export const levelOf = (t: Target): ColourLevel => (t.kind === "set" ? { camera_id: null } : t.kind === "camera" ? { camera_id: t.id } : t.kind === "section" ? { section_t: mid(t) } : { cut_t: mid(t) });
+export const levelOf = (t: Target): ColourLevel => (t.kind === "set" ? { camera_id: null } : t.kind === "camera" ? { camera_id: t.id } : t.kind === "section" ? { section_t: mid(t) } : { cut_t: mid(t), ...(t.atEnd && { end: true }) });
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 
@@ -46,8 +46,13 @@ export function savedOf(view: ColourSettings | null, target: Target): { grade: G
   if (target.kind === "set") return { grade: g?.all ?? NEW_GRADE, look: view?.look ?? null };
   if (target.kind === "camera") return { grade: g?.cameras[target.id] ?? NEW_GRADE, look: g?.looks[target.id] ?? null, ...(g?.lights?.length && { back: { lights: !g.unlit?.includes(target.id) } }) };
   const own = target.kind === "section" ? g?.sections?.find((s) => holds(s, mid(target))) : g?.cuts?.find((c) => holds(c, mid(target)));
+  if (target.kind === "cut" && target.atEnd && own && "grade_to" in own && own.grade_to) // Detail stays as it starts
+    return { grade: { ...own.grade_to, detail: own.grade.detail }, look: own.look, back: { locked: own.locked } };
   return { grade: own?.grade ?? NEW_GRADE, look: own?.look ?? null, ...(target.kind === "cut" && { back: { locked: own && "locked" in own ? own.locked : target.locked } }) };
 }
+
+/** What the cut's grade has become at its end; null while it has one colour all through. */
+export const endOf = (view: ColourSettings | null, target: Target | null): Grade | null => (target?.kind === "cut" && view?.grade?.cuts?.find((c) => holds(c, mid(target)))?.grade_to) || null;
 
 /** The look a level shows while it has none of its own. */
 export function lookAround(view: ColourSettings | null, target: Target): ColourLook {

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { gradeFileUrl } from "../../api/client";
 import type { AnalysisData, Grade, GradeTool, Project, Shot } from "../../api/types";
 import type { ColourHook } from "../../lib/colour";
-import { cutAt, levelOf, plainAround, sectionAt, SET, targetKey, type Level, type Target } from "../../lib/colourLevel";
+import { cutAt, endOf, levelOf, plainAround, sectionAt, SET, targetKey, type Level, type Target } from "../../lib/colourLevel";
 import { useExportSteps } from "../../lib/exportSteps";
 import { copiedGrade, copyGrade, NEW_GRADE, plainGrade, used } from "../../lib/grading";
 import { canShowColour } from "../../lib/liveColour";
@@ -18,6 +18,7 @@ import { Notice } from "../../ui/Notice";
 import { Panel } from "../../ui/Panel";
 import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
+import { Switch } from "../../ui/Switch";
 import { Skeleton } from "../../ui/Skeleton";
 import { useToast } from "../../ui/Toast";
 import { CameraColourSetting } from "../CameraColour";
@@ -40,18 +41,21 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "areas", label: "Areas" },
   { value: "detail", label: "Detail" },
 ];
+/** The last frame of a cut, and not the first of the next. */
+const LAST = 0.05;
 /** Something is set there. */
 const Dot = () => <span className="seg-dot" />;
 const sameTarget = (a: Target | null, b: Target | null) =>
-  a === b || (!!a && !!b && targetKey(a) === targetKey(b) && (a.kind !== "cut" || b.kind !== "cut" || (a.end === b.end && a.locked === b.locked && a.camera === b.camera && a.name === b.name)) && (a.kind !== "section" || b.kind !== "section" || (a.end === b.end && a.name === b.name)));
+  a === b || (!!a && !!b && targetKey(a) === targetKey(b) && (a.kind !== "cut" || b.kind !== "cut" || (a.end === b.end && a.locked === b.locked && a.camera === b.camera && a.name === b.name && a.atEnd === b.atEnd)) && (a.kind !== "section" || b.kind !== "section" || (a.end === b.end && a.name === b.name)));
 
-export function ColourPanel({ project, colour, exp, stage, cameras, playhead, shots, data, blocked }: {
+export function ColourPanel({ project, colour, exp, stage, cameras, playhead, seekTo, shots, data, blocked }: {
   project: Project;
   colour: ColourHook;
   exp: ExportHook;
   stage: ColourStage;
   cameras: StageCamera[];
   playhead: PlayheadStore;
+  seekTo: (t: number) => void;
   /** the set's cuts; none before there are any */
   shots: Shot[];
   data: Pick<AnalysisData, "songs" | "parts" | "drops"> | null;
@@ -67,7 +71,12 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, sh
   const g = view?.grade;
   const only = tab === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
   const { level, camera } = stage;
-  const at = useCallback((t: number): Target | null => (level === "camera" ? (camera ? { kind: "camera", id: camera } : null) : level === "section" ? sectionAt(data, t) : level === "cut" ? cutAt(shots, t) : SET), [level, camera, data, shots]);
+  const [atEnd, setAtEnd] = useState(false);
+  const cutTarget = useCallback((t: number): Target | null => {
+    const c = cutAt(shots, t);
+    return c && { ...c, atEnd: atEnd && !!endOf(view, c) };
+  }, [shots, view, atEnd]);
+  const at = useCallback((t: number): Target | null => (level === "camera" ? (camera ? { kind: "camera", id: camera } : null) : level === "section" ? sectionAt(data, t) : level === "cut" ? cutTarget(t) : SET), [level, camera, data, cutTarget]);
   const target = usePlayheadSelect(playhead, at, sameTarget);
   const ground = useMemo<Ground>(() => ({
     now: playhead.get,
@@ -116,8 +125,23 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, sh
     { value: "section" as const, label: "Section", title: data?.parts.length ? "The section under the playhead, on every camera" : "There are no sections yet", disabled: !data?.parts.length, icon: g?.sections?.length ? <Dot /> : undefined },
     { value: "cut" as const, label: "This cut", title: shots.length ? "The cut under the playhead. Its colour locks it." : "There are no cuts yet", disabled: !shots.length, icon: g?.cuts?.length ? <Dot /> : undefined },
   ];
-  const tabs = TABS.map((t) => ({ ...t, icon: (t.value === "look" ? grading.ownLook && grading.look.name !== "natural" : used(grade, t.value)) ? <Dot /> : undefined }));
+  const ending = on?.kind === "cut" && !!on.atEnd;
+  const tabs = TABS.map((t) => ({ ...t, icon: (t.value === "look" ? grading.ownLook && grading.look.name !== "natural" : used(grade, t.value)) ? <Dot /> : undefined, ...(ending && (t.value === "look" || t.value === "detail") && { disabled: true, title: "The same all through a cut: set it at the start" }) }));
   const props = { grading, disabled: off || !on };
+  const end = endOf(view, on);
+  /** The start or the end of the cut is graded, with the playhead there to see it. */
+  const goTo = (last: boolean) => {
+    if (on?.kind !== "cut") return;
+    setAtEnd(last);
+    if (last && (tab === "look" || tab === "detail")) setTab("light");
+    seekTo(last ? Math.max(on.start, on.end - LAST) : on.start + 0.01);
+  };
+  const changes = () => {
+    if (on?.kind !== "cut") return;
+    grading.setEnd(end ? "One colour through the cut" : "Change over the cut", end ? null : grade, end);
+    if (end) setAtEnd(false);
+    else goTo(true);
+  };
   // Auto grade does what Match colour did: a set matched before keeps its switch until it is graded
   const oldMatch = view && (view.match.on || !(view.auto?.available || view.auto?.done));
 
@@ -145,6 +169,8 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, sh
               </p>
             )}
             {!on && level !== "camera" && <p className="t-caption" role="status">{level === "section" ? "No section here. Move the playhead into one." : "No cut here. Move the playhead onto one."}</p>}
+            {on?.kind === "cut" && <Switch label="Change over the cut" title="Its colour goes from one grade to another, from its start to its end" checked={!!end} disabled={off} onChange={changes} />}
+            {on?.kind === "cut" && end && <Segmented<boolean> label="Which end to grade" options={[{ value: false, label: "Start" }, { value: true, label: "End" }]} value={!!on.atEnd} onChange={goTo} />}
             <div className="tool-tabs">
               <Segmented<Tab> label="Tool" options={tabs} value={tab} onChange={(t) => (stage.setPicking(null), setTab(t))} />
             </div>

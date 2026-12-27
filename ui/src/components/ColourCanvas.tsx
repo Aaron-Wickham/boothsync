@@ -17,7 +17,7 @@ export function ColourCanvas({ cube, spans, of = "preview", before, draft, hidde
   const on = cube !== null;
   const clock = useContext(ColourClockContext);
   // by value: the colour is read again on every change to the project
-  const finer = spans?.length ? JSON.stringify(spans.map((s) => ({ start: s.start, end: s.end, url: s[of] }))) : null;
+  const finer = spans?.length ? JSON.stringify(spans.map((s) => ({ start: s.start, end: s.end, url: s[of], ...(s.to && { to: s.to[of], over: s.over }) }))) : null;
   // `cube` alone changing keeps the old colour up until the new one is drawn
   useLayoutEffect(() => {
     const video = ref.current?.previousElementSibling;

@@ -633,8 +633,8 @@ export const colourApi = {
   setLook: (id: string, patch: Partial<ColourLook> & ColourLevel & { locked?: boolean }) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, patch, LONG),
   /** The level has the look around it again. */
   followLook: (id: string, level: ColourLevel, locked?: boolean) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, { ...level, name: null, locked }, LONG),
-  /** A level's whole grade. */
-  setGrade: (id: string, level: ColourLevel, grade: Grade, back?: GradeBack) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, ...back }, LONG),
+  /** A level's whole grade. null: a cut's `end`, which then has one colour all through again. */
+  setGrade: (id: string, level: ColourLevel, grade: Grade | null, back?: GradeBack) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, ...back }, LONG),
   /** The same with the level's own look; null: it has the look around it. */
   setGradeAndLook: (id: string, level: ColourLevel, grade: Grade, look: ColourLook | null, back?: GradeBack) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, look, ...back }, LONG),
   /** The app's saved grades. Saving and using one are a project's: what a level has now, and where it goes. */

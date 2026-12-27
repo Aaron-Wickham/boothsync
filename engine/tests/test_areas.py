@@ -112,3 +112,29 @@ def test_an_area_that_does_nothing_is_kept_and_not_drawn():
     off = Grade(areas=[ONE], off=["areas"])
     assert off.off == ["areas"] and off.live.plain
     assert grade.key(_look(ONE)) != grade.key(_look(TWO)) and not _look(ONE).plain and _look(ONE).table_plain
+
+
+@pytest.mark.parametrize("off", [0, 10])
+def test_a_colour_that_changes_over_its_cut_is_mixed_evenly(tmp_path, off):
+    """Each frame of the export is the start's picture and the end's, by how far into the cut it is; areas and Detail with it."""
+    w, h, frames = 160, 90, 20
+    start = grade.Look(grades=(Grade(exposure=0.6),))
+    end = _look(ONE, exposure=-0.8)
+    look = grade.replace(start, end=end, over=(100, 140))
+    item = ClipItem(name="a", media_id="m", start=100, end=140, src_in=0, src_out=40)
+    media = Media(id="m", path="x", duration=60, width=w, height=h)
+    seq = ExportSequence(name="s", width=w, height=h, duration=140, rate=Rate(timebase=30, ntsc=False), media=[media], video=[[item]], audio=[])
+    img = _colours(h, w)
+    graph = item_graph(item, media, seq, look, frames, tmp_path, "[0:v]", "[out]", off=off, pix="yuv422p10")
+    got = _ffmpeg(img, graph, 25).reshape(-1, h, w, 3)
+    assert len(got) == frames
+    a, b = grade.draw(start, img), grade.draw(end, img)
+    for n in (0, 7, 19):
+        p = (off + n) / 40
+        assert np.abs(got[n] - (a * (1 - p) + b * p)).mean() < 0.006
+    assert np.abs(got[0] - got[19]).mean() > 0.05
+
+
+def test_a_still_of_it_is_as_the_cut_starts(tmp_path):
+    look = grade.Look(end=grade.Look(grades=(Grade(exposure=1),)), over=(0, 40))
+    assert not look.plain and grade.look_filters(look, tmp_path, 160, 90) == []

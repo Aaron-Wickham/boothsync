@@ -9,6 +9,7 @@ vi.mock("../../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: (
 import { api, colourApi } from "../../api/client";
 import { useColour } from "../../lib/colour";
 import { resetGradePresets } from "../../lib/gradePresets";
+import { newArea } from "../../lib/areas";
 import { copyGrade, NEW_GRADE } from "../../lib/grading";
 import { useColourStage } from "../../lib/useColourStage";
 import { PlayheadStore } from "../../lib/playhead";
@@ -54,8 +55,10 @@ beforeEach(() => {
   vi.spyOn(colourApi, "get").mockImplementation(async () => view);
   vi.spyOn(api, "getExport").mockImplementation(async () => exportView());
   a.patchColour = vi.spyOn(api, "patchColour") as never;
-  setGrade = vi.spyOn(colourApi, "setGrade").mockImplementation(async (_p, level, g: Grade) => {
+  setGrade = vi.spyOn(colourApi, "setGrade").mockImplementation(async (_p, level, g0: Grade | null) => {
     const now = view.grade!;
+    if (level.end) return (view = { ...view, grade: { ...now, cuts: [{ start: 10, end: 30, locked: true, grade: now.cuts?.[0]?.grade ?? NEW_GRADE, look: null, recs: {}, ...(g0 && { grade_to: g0 }) }] } });
+    const g = g0!;
     if (level.section_t !== undefined) return (view = { ...view, grade: { ...now, sections: [{ t: 30, start: 20, end: 40, grade: g, look: null, recs: {} }] } });
     if (level.cut_t !== undefined) return (view = { ...view, grade: { ...now, cuts: [{ start: 10, end: 30, locked: true, grade: g, look: null, recs: {} }] } });
     return (view = { ...view, grade: level.camera_id == null ? { ...now, all: g } : { ...now, cameras: { ...now.cameras, [level.camera_id]: g } } });
@@ -85,7 +88,7 @@ function Inner({ blocked }: { blocked: string | null }) {
   const exp = useExport("p1", true);
   const stage = useColourStage(true, "p1", () => "c2");
   const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined }));
-  return <ColourPanel project={P} colour={c} exp={exp} stage={stage} cameras={cameras} playhead={playhead} shots={cuts} data={cuts.length ? DATA : null} blocked={blocked} />;
+  return <ColourPanel project={P} colour={c} exp={exp} stage={stage} cameras={cameras} playhead={playhead} seekTo={(t) => playhead.set(t)} shots={cuts} data={cuts.length ? DATA : null} blocked={blocked} />;
 }
 const show = (blocked: string | null = null) =>
   render(
@@ -292,6 +295,51 @@ describe("the Colour panel: grading", () => {
     await light("Saturation", "-30");
     await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, expect.objectContaining({ colours: { blue: { hue: 267.8, shade: 0, saturation: -30, brightness: 0, range: 40 } } })));
     expect(await screen.findByRole("button", { name: "Blue, changed" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("an area is added, lit and taken away, on what is being graded", async () => {
+    show();
+    await tool("Areas");
+    fireEvent.click(screen.getByRole("button", { name: "Add: Oval" }));
+    await waitFor(() => expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ exposure: 0, areas: [{ shape: "oval", x: 0.5, exposure: 0 }] }));
+    await light("Exposure", "1");
+    await waitFor(() => expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ exposure: 0, areas: [{ shape: "oval", exposure: 1 }] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add: Oval" }));
+    expect(await screen.findByRole("radio", { name: "Oval 2" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "Oval" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Oval" }));
+    await waitFor(() => expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ areas: [{ exposure: 0 }] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reset Areas" }));
+    await waitFor(() => expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ areas: [] }));
+  });
+
+  it("four areas is the most", async () => {
+    view.grade!.all = { ...NEW_GRADE, areas: Array.from({ length: 4 }, () => newArea("gradient")) };
+    show();
+    await tool("Areas");
+    expect(screen.getByRole("button", { name: "Add: Oval" })).toBeDisabled();
+    expect(screen.getAllByRole("radio", { name: /Gradient/ })).toHaveLength(4);
+  });
+
+  it("a cut's colour can change on its way: each end is graded with the playhead there", async () => {
+    show();
+    await tool("This cut");
+    fireEvent.click(await screen.findByRole("switch", { name: "Change over the cut" }));
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { cut_t: 20, end: true }, NEW_GRADE));
+    expect(await screen.findByRole("radio", { name: "End" })).toHaveAttribute("aria-checked", "true");
+    expect(playhead.get()).toBeCloseTo(29.95);
+    expect(screen.getByRole("radio", { name: "Look" })).toBeDisabled(); // the same all through
+    await tool("Light");
+    await light("Contrast", "30");
+    await waitFor(() => expect(setGrade.mock.calls.at(-1)!.slice(1, 3)).toMatchObject([{ cut_t: 20, end: true }, { contrast: 30 }]));
+    await tool("Start");
+    expect(playhead.get()).toBeCloseTo(10.01);
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Look" })).toBeEnabled()); // once the end's change is saved
+    fireEvent.click(screen.getByRole("switch", { name: "Change over the cut" }));
+    await waitFor(() => expect(setGrade.mock.calls.at(-1)!.slice(1, 3)).toEqual([{ cut_t: 20, end: true }, null]));
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "End" })).toBeNull());
+    await act(async () => void (await steps.undo()));
+    expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ contrast: 30 });
   });
 
   it("a grade copied elsewhere is pasted on this level", async () => {

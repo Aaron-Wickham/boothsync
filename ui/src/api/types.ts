@@ -774,6 +774,8 @@ export interface Shot {
   motion?: EffectSetting | null;
   /** this cut's own colour (the Colour step); absent = none */
   grade?: Grade;
+  /** what `grade` has become at its end; absent = the same all through */
+  grade_to?: Grade;
   look?: ColourLook;
   /** this cut's own vertical framing (set_framing, a clip's edit); null = the camera's. Absent on older edits. */
   framing?: Framing | null;
@@ -1840,6 +1842,8 @@ export interface ColourLevel {
   camera_id?: string | null;
   section_t?: number;
   cut_t?: number;
+  /** what the cut's grade has become at its end */
+  end?: true;
 }
 /** A section's own colour. `recs`: every recording's table inside it. */
 export interface GradedSection {
@@ -1850,14 +1854,16 @@ export interface GradedSection {
   look: ColourLook | null;
   recs: Record<string, ColourTables>;
 }
-/** A cut's own colour. `recs`: the tables of what it shows, its section's colour in them. */
+/** A cut's own colour. `recs`: the tables of what it shows, its section's colour in them; `to`: those at its end, when it changes on the way. */
 export interface GradedCut {
   start: number;
   end: number;
   locked: boolean;
   grade: Grade;
+  /** absent: one colour all through */
+  grade_to?: Grade;
   look: ColourLook | null;
-  recs: Record<string, ColourTables>;
+  recs: Record<string, ColourTables & { to?: ColourTables }>;
 }
 /** The room's light from `start` on, until `end` (null: the last one). */
 export interface LightSpan {

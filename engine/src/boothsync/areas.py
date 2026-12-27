@@ -77,6 +77,18 @@ def filters(base: str | None, own: Sequence[tuple[Area, str]], picture: tuple[in
     return ";".join(parts)
 
 
+def eased(start: Sequence[str], end: Sequence[str], by: str, frames: int, w: int, h: int, rate: str, tag: str) -> str:
+    """One ffmpeg chain that draws a w x h picture through `start` and through `end`, and mixes them: `by` is the share of
+    `end` on frame `N` of `frames`."""
+    way = f"4095*clip({by},0,1)"
+    return ";".join([
+        f"format=gbrp12,split[{tag}a][{tag}b]",
+        f"[{tag}a]{','.join([*start, 'format=gbrp12'])}[{tag}s]",
+        f"[{tag}b]{','.join([*end, 'format=gbrp12'])}[{tag}t]",
+        f"color=c=black:s=2x2:r={rate},format=gbrp12,geq=r='{way}':g='{way}':b='{way}',trim=end_frame={frames},scale={w}:{h}:flags=neighbor,format=gbrp12[{tag}w]",
+        f"[{tag}s][{tag}t][{tag}w]maskedmerge"])
+
+
 def mixed(base: np.ndarray, own: Sequence[tuple[Area, np.ndarray]]) -> np.ndarray:
     """The same on finished pictures (h, w, 3), 0 to 1."""
     h, w = base.shape[:2]

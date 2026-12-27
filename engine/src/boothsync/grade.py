@@ -57,12 +57,14 @@ class Look:
     full_range: bool = False
     grades: tuple[Grade, ...] = ()
     file: LookFile | None = None
+    end: Look | None = None  # what it has become when `over` (the timeline's frames) is over: mixed in evenly
+    over: tuple[int, int] | None = None
     was: str | None = None  # how a picture that has its normal colour already was filmed: how bright its white was
     only: OneColour | None = None  # everything but this colour in grey, while it is being picked
 
     @property
     def plain(self) -> bool:
-        return self.table_plain and not any(self.detail.drawn) and not self.areas
+        return self.table_plain and not any(self.detail.drawn) and not self.areas and self.end is None
 
     @property
     def areas(self) -> tuple[Area, ...]:
@@ -248,16 +250,25 @@ def draw(look: Look, img: np.ndarray, size: int = POINTS) -> np.ndarray:
     return areas.mixed(base, [(a, apply_cube(cube_of(look.inside(a), size), img)) for a in look.areas]) if look.areas else base
 
 
-def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "30", tag: str = "d", grain: bool = True,
+def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "30", tag: str = "d", grain: bool = True, ease: tuple[str, int] | None = None,
                  picture: tuple[int, int] | None = None, place: Callable[[str], str] | None = None) -> list[str]:
     """All of a look as ffmpeg filters for a w x h frame. `tag`: the graph's name for its own parts. `grain`: False on a
-    still. `picture`, `place`: where the camera's picture is not the whole frame (boothsync.areas.filters)."""
+    still. `picture`, `place`: where the camera's picture is not the whole frame (boothsync.areas.filters). `ease`: how far
+    the picture is on its way to `look.end`, as an ffmpeg expression of the frame `N`, and how many frames there are;
+    without it the look is as it starts."""
     if look is None or look.plain:
         return []
-    table = [] if look.table_plain else [lut_filter(cube_file(look.around, folder))]
-    if look.areas:
-        own = [(a, lut_filter(cube_file(look.inside(a), folder))) for a in look.areas]
-        table = [areas.filters(table[0] if table else None, own, picture or (w, h), folder, f"{tag}a", place or (lambda _: f"scale={w}:{h}:flags=bicubic"))]
+
+    def colour(of: Look, tag: str) -> list[str]:
+        table = [] if of.table_plain else [lut_filter(cube_file(of.around, folder))]
+        if not of.areas:
+            return table
+        own = [(a, lut_filter(cube_file(of.inside(a), folder))) for a in of.areas]
+        return [areas.filters(table[0] if table else None, own, picture or (w, h), folder, f"{tag}a", place or (lambda _: f"scale={w}:{h}:flags=bicubic"))]
+
+    table = colour(look, tag)
+    if look.end is not None and ease is not None:
+        table = [areas.eased(table, colour(look.end, f"{tag}z"), *ease, w, h, rate, f"{tag}e")]
     return table + detail_filters(look.detail, w, h, rate, folder, tag, grain)
 
 
@@ -388,30 +399,42 @@ def light_at(project: Project, t: float) -> LightStretch | None:
 
 
 def cut_colour(project: Project, parts: Sequence, start: float, end: float, grade: Grade | None, look: ColourLook | None,
-               camera_id: str | None = None) -> CutColour | None:
+               camera_id: str | None = None, to: Grade | None = None) -> CutColour | None:
     """What a cut's stretch of light (on its camera), its section and the cut itself add to its camera's colour; None for
-    nothing. A cut has one colour from end to end: it is in the light and the section its middle is in."""
+    nothing. A cut is in the light and the section its middle is in, from end to end. `to`: what its own grade has become at
+    its end. Detail doesn't change on the way."""
     light = light_at(project, (start + end) / 2) if camera_id is not None else None
     section = section_grade(project, parts, (start + end) / 2)
     added = light.cameras.get(camera_id) if light is not None and lit(project, camera_id) else None
-    levels = [g for g in (added, section.grade if section is not None else None, grade) if g is not None]
-    grades = [g.live for g in levels if not g.live.plain]
+    around = [g for g in (added, section.grade if section is not None else None) if g is not None]
+
+    def with_own(g: Grade | None) -> list[Grade]:
+        return [x.live for x in (*around, *([g] if g is not None else [])) if not x.live.plain]
+
+    grades = with_own(grade)
+    end = with_own(to.model_copy(update={"detail": (grade or Grade()).live.detail})) if to is not None else None
+    if end == grades:
+        end = None
     look = look if look is not None else section.look if section is not None else None
-    return CutColour(grades=grades, look=look) if grades or look is not None else None
+    return CutColour(grades=grades, look=look, to=end) if grades or end or look is not None else None
 
 
 def camera_look(project: Project, project_dir: Path, camera_id: str, rec: Recording, lumetri: Lumetri | None = None,
                 more: CutColour | None = None) -> Look:
     """Everything done to a camera's recording: its colour, match, grade and look. `more`: in one cut (`cut_colour`)."""
     mood = more.look if more is not None and more.look is not None else mood_of(project, camera_id)
-    levels = (project.grade.all, project.grade.cameras.get(camera_id), *(more.grades if more is not None else ()))
-    grades = tuple(g.live for g in levels if g is not None and not g.live.plain)
+    levels = (project.grade.all, project.grade.cameras.get(camera_id))
+
+    def with_cut(own: Sequence[Grade]) -> tuple[Grade, ...]:
+        return tuple(g.live for g in (*levels, *own) if g is not None and not g.live.plain)
+
     try:
         look = look_of(rec, lumetri, mood)
     except OSError as exc:  # no room for the camera's colour file: the picture as filmed
         log.warning("no colour file for %s: %s", rec.id, exc)
         look = Look(lumetri=lumetri, mood=None if is_plain(mood) else mood)
-    return replace(look, grades=grades, file=file_of(project, project_dir, mood))
+    look = replace(look, grades=with_cut(more.grades if more is not None else ()), file=file_of(project, project_dir, mood))
+    return look if more is None or more.to is None else replace(look, end=replace(look, grades=with_cut(more.to)), over=more.over)
 
 
 def converted(look: Look) -> Look:
@@ -453,5 +476,5 @@ def shown_look(rec: Recording, look: Look, original: bool = False) -> Look | Non
     """What the app still has to draw over the recording's preview, or over its own files as the browser plays them
     (which turns HDR and wide colour into normal colour itself). None for nothing."""
     done = look.lut is None or not is_log(profile_of(rec)) if original else preview_lut(rec) is None
-    rest = replace(look, lut=None, profile=None, was=look.profile) if done else look
+    rest = replace(look, lut=None, profile=None, was=look.profile, end=look.end and shown_look(rec, look.end, original)) if done else look
     return None if rest.plain else rest
