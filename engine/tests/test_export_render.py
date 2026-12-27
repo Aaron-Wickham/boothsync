@@ -12,6 +12,8 @@ import pytest
 
 from boothsync.clips_framing import WINDOW_H, WINDOW_W, fit, offset_px
 from boothsync.colour_match import apply
+from boothsync.export import render as rendering
+from boothsync.export.bitrate import read_bitrate
 from boothsync.export.posters import frame_score, write_poster
 from boothsync.export.render import Look, RenderCancelled, aac_args, piecewise, render_mp4, value_at
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
@@ -291,3 +293,42 @@ def test_a_flash_leaves_the_rest_of_its_cut_as_it_was(src, tmp_path, codec):
     plain, lit = luma(False), luma(True)
     assert np.abs(lit[[2, 7, 25, 38]] - plain[[2, 7, 25, 38]]).max() < 1.5  # of 1023
     assert lit[10][0] > 900 and lit[13][0] == pytest.approx((plain[13][0] + 940) / 2, abs=25)
+
+
+def test_there_is_no_jump_in_bitrate_where_pieces_meet(tmp_path):
+    path = tmp_path / "busy.mp4"
+    _ffmpeg("-f", "lavfi", "-i", "gradients=s=1920x1080:r=30000/1001:d=4:speed=0.03:c0=0x050510:c1=0x401060:c2=0x103050:n=3,noise=alls=14:allf=t",
+            "-t", "4", "-c:v", "h264_videotoolbox", "-b:v", "60M", "-pix_fmt", "yuv420p", str(path))
+    m = Media(id="file-1", path=str(path), duration=119, width=1920, height=1080, audio_channels=0)
+    items = [ClipItem(name="g", media_id="file-1", start=a, end=a + 30, src_in=a % 90, src_out=a % 90 + 30) for a in range(0, 720, 30)]
+    seq = ExportSequence(name="S", width=1920, height=1080, rate=RATE, duration=720, video=[items], audio=[[]], media=[m])
+    seconds = read_bitrate(render_mp4(seq, tmp_path / "out.mp4", lambda _: None).path).seconds[1:]
+    assert max(seconds) < 1.5 * np.median(seconds), [round(s, 1) for s in seconds]
+
+
+def test_a_gap_at_the_end_keeps_the_length(src):
+    d, path, _ = src
+    items = [ClipItem(name="a", media_id="file-1", start=a, end=a + 10, src_in=a, src_out=a + 10) for a in range(0, 70, 10)]
+    res = render_mp4(_clip(path, items, 71), d / "gap.mp4", lambda _: None)
+    v, a = _streams(res.path)
+    assert int(v["nb_frames"]) == 71
+    assert float(a["duration"]) == pytest.approx(71 / FPS, abs=0.05)
+    assert _frame(res.path, 70).max() < 20
+
+
+def test_the_maximum_is_half_again_the_target():
+    assert (rendering.max_mbps("h264", 62), rendering.max_mbps("prores", 220)) == (93, None)
+
+
+def test_a_file_that_came_out_too_big_says_so(src, monkeypatch):
+    d, path, _ = src
+    seq = _clip(path, [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
+    target = rendering.video_mbps("h264", WINDOW_W, WINDOW_H, FPS)
+    monkeypatch.setattr(rendering, "read_average", lambda p: target * 2)
+    assert render_mp4(seq, d / "big.mp4", lambda _: None).notes == [f"The file is bigger than planned: {2 * target} Mbps, not {target}."]
+
+    def broken(p):
+        raise ValueError("can't read it")
+
+    monkeypatch.setattr(rendering, "read_average", broken)
+    assert render_mp4(seq, d / "unread.mp4", lambda _: None).notes == []
