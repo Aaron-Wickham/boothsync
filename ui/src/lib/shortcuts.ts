@@ -75,7 +75,7 @@ export const TIMELINE_EVERYWHERE: Shortcut[] = [
   { keys: "T", action: "Speak the timecode" },
   { keys: "⌘ wheel, pinch", action: "Zoom around the pointer" },
   { keys: "⇧ wheel", action: "Pan" },
-  { keys: "↵", action: "Go to a block's start; maximise a camera", hint: "Seek to the focused block's start; maximise or restore the focused camera (Esc restores too)" },
+  { keys: "↵", action: "Go to a block's start; maximize a camera", hint: "Seek to the focused block's start; maximize or restore the focused camera (Esc restores too)" },
   { keys: ", .", action: "In Songs or Sections: the one before or after", hint: "With a song, section or drop focused on the timeline: go to the one before or after it (↵ selects it)" },
   { keys: "⌘Z ⇧⌘Z", action: "Undo or redo (one history for everything)", hint: "Undo or redo the last change, song map, edit or clips (one history)" },
   { keys: "⇧C", action: "Go to Clips, or back to the step you were on" },

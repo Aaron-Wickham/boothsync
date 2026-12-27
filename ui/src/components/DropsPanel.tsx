@@ -117,7 +117,7 @@ function StateView({ state, onRerun, onReload, rerunBlocked }: Pick<Props, "stat
     case "queued":
       return <p className="t-label">{COPY.queued}</p>;
     case "running":
-      return <p>{`Analysing the music… ${state.pct ?? 0}%`}</p>;
+      return <p>{`Analyzing the music… ${state.pct ?? 0}%`}</p>;
     case "idle":
       return (
         <>

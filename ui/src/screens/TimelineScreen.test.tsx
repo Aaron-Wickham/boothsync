@@ -379,7 +379,7 @@ describe("Timeline: video grid", () => {
   it("a visible maximise button per tile; ↵ on a focused tile maximises", async () => {
     renderScreen();
     await loaded();
-    fireEvent.click(screen.getByRole("button", { name: "Maximise Cam 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Maximize Cam 1" }));
     expect(screen.getByTestId("tile-c1")).toHaveClass("max");
     fireEvent.click(screen.getByRole("button", { name: "Restore · Esc" }));
     expect(screen.getByTestId("tile-c2")).toBeVisible();

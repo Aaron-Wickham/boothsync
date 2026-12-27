@@ -941,11 +941,11 @@ describe("review fixes", () => {
   it("keeps cancelled jobs in their own group with matching badge, and row ETA (8, 12)", async () => {
     projectJobs.mockResolvedValue([job("c", { kind: "proxy", target: "r1", status: "cancelled", retryable: true })]);
     renderAt();
-    const btn = await screen.findByRole("button", { name: /1 cancelled/ });
+    const btn = await screen.findByRole("button", { name: /1 canceled/ });
     expect(btn.querySelector(".badge")).not.toBeNull();
     await userEvent.click(btn);
     const pop = screen.getByRole("dialog", { name: /Jobs/ });
-    expect(within(pop).getByText("Cancelled (1)")).toBeInTheDocument();
+    expect(within(pop).getByText("Canceled (1)")).toBeInTheDocument();
     expect(within(pop).queryByText("Failed")).toBeNull();
     expect(within(pop).getByRole("button", { name: /^Try again/ })).toBeInTheDocument();
   });

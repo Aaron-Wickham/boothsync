@@ -230,7 +230,7 @@ describe("summary lines", () => {
     expect(unsureSummary(g)).toBe("Beat unsure: 1:31 in 2 stretches");
   });
   it("footer from created_at and the sum of timings", () => {
-    expect(analysedFooter("2026-11-17T21:14:05", { stems: 100, beats: 51 })).toBe("Analysed 17 Nov, 21:14 · took 2:31");
+    expect(analysedFooter("2026-11-17T21:14:05", { stems: 100, beats: 51 })).toBe("Analyzed 17 Nov, 21:14 · took 2:31");
     expect(analysedFooter("not a date", { stems: 100, beats: 51 })).toBe("Took 2:31");
   });
   it("orphaned edits read as plain sentences", () => {
@@ -266,12 +266,12 @@ describe("mapState", () => {
       phase: "queued", head: "Queued", note: { text: "Music analysis is queued." }, data: null,
     });
     expect(st({ status: "running", job_id: "a1", progress: 0.42, message: "Splitting the song (3/8)" })).toMatchObject({
-      phase: "running", head: "Analysing… 42%", note: { text: "Analysing the music…" },
+      phase: "running", head: "Analyzing… 42%", note: { text: "Analyzing the music…" },
     });
   });
   it("re-run of the same master keeps the map at full strength", () => {
     const s = st({ ...ready(), status: "running", progress: 0.1 });
-    expect(s).toMatchObject({ phase: "ready", head: "Re-analysing… 10%", dim: false, readOnly: false, note: null });
+    expect(s).toMatchObject({ phase: "ready", head: "Re-analyzing… 10%", dim: false, readOnly: false, note: null });
     expect(s.data).not.toBeNull();
   });
   it("ready: drop count, to check count, no note", () => {
@@ -283,7 +283,7 @@ describe("mapState", () => {
   });
   it("stale with the previous map: 45%, read-only, badge, note by job state", () => {
     const live = st({ ...ready(), status: "stale", progress: 0.42 });
-    expect(live).toMatchObject({ phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: "Re-analysing… 42%" });
+    expect(live).toMatchObject({ phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: "Re-analyzing… 42%" });
     expect(live.note).toEqual({ text: "The music changed. Showing the last song map until the new one is ready." });
     const idle = st({ ...ready(), status: "stale" });
     expect(idle).toMatchObject({ head: "", note: { text: "The music changed.", action: "rerun" } });
@@ -293,25 +293,25 @@ describe("mapState", () => {
     expect(up).toMatchObject({
       phase: "stale",
       staleNotice: "BoothSync got better at finding drops. Your drops and edits stay.",
-      staleProgress: "Re-analysing…",
+      staleProgress: "Re-analyzing…",
     });
     expect(up.note?.text).not.toMatch(/master/);
     const moved = st({ ...ready(), status: "stale", stale_reason: "master", job_id: "a2", progress: 0.3 });
-    expect(moved).toMatchObject({ staleProgress: "Analysing the new music…" });
+    expect(moved).toMatchObject({ staleProgress: "Analyzing the new music…" });
   });
   it("stale for another master path is analysing the new master", () => {
     expect(st({ status: "stale", job_id: "a2", progress: 0.2, message: "" })).toMatchObject({
-      phase: "running", head: "Analysing… 20%", note: { text: "Analysing the new music." }, data: null,
+      phase: "running", head: "Analyzing… 20%", note: { text: "Analyzing the new music." }, data: null,
     });
-    expect(st({ status: "stale" })).toMatchObject({ phase: "queued", head: "Queued", note: { text: "Analysing the new music." } });
+    expect(st({ status: "stale" })).toMatchObject({ phase: "queued", head: "Queued", note: { text: "Analyzing the new music." } });
   });
   it("stale for another path with the master offline: nothing can run", () => {
-    expect(st({ status: "stale" }, { ...ok, masterOffline: true })).toMatchObject({ phase: "offline", head: "Music offline", note: { text: "Connect the music's drive to analyse it." } });
+    expect(st({ status: "stale" }, { ...ok, masterOffline: true })).toMatchObject({ phase: "offline", head: "Music offline", note: { text: "Connect the music's drive to analyze it." } });
   });
   it("a cancelled job (a job id, no progress, no data) is idle with Re-run, never 'queued'", () => {
     for (const status of ["pending", "stale"] as const)
       expect(st({ status, job_id: "a1" })).toMatchObject({
-        phase: "idle", head: "Cancelled", live: false, note: { text: "Music analysis was cancelled.", action: "rerun" }, rerunBlocked: null,
+        phase: "idle", head: "Canceled", live: false, note: { text: "Music analysis was canceled.", action: "rerun" }, rerunBlocked: null,
       });
     expect(st({ status: "pending", job_id: "a1" }, { ...ok, masterOffline: true })).toMatchObject({ phase: "offline" });
   });
@@ -351,7 +351,7 @@ describe("mapState", () => {
   });
   it("master offline: none -> connect the drive; with an analysis -> shown, re-run blocked", () => {
     expect(st({ status: "pending", detail: "master_offline" }, { ...ok, masterOffline: true })).toMatchObject({
-      phase: "offline", head: "Music offline", note: { text: "Connect the music's drive to analyse it." },
+      phase: "offline", head: "Music offline", note: { text: "Connect the music's drive to analyze it." },
     });
     expect(st(ready(), { ...ok, masterOffline: true })).toMatchObject({ phase: "ready", readOnly: false, rerunBlocked: "Connect the drive to re-run." });
   });

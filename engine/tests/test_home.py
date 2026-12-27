@@ -128,9 +128,9 @@ def test_stale_analysis_not_running_reads_as_to_analyse(client, live, monkeypatc
     svc._home_cache.clear()
     monkeypatch.setattr(svc, "analysis_running", lambda _pid: False)
     st = listed(client, pid)["home"]["stage"]
-    assert st["key"] == "analysing" and st["label"] == "Music to analyse" and st["tone"] == "muted"
+    assert st["key"] == "analysing" and st["label"] == "Music to analyze" and st["tone"] == "muted"
     monkeypatch.setattr(svc, "analysis_running", lambda _pid: True)
-    assert listed(client, pid)["home"]["stage"]["label"] == "Analysing music"
+    assert listed(client, pid)["home"]["stage"]["label"] == "Analyzing music"
 
 
 def test_overview_is_cached_until_a_file_changes(client, live, monkeypatch):

@@ -45,8 +45,8 @@ describe("a color wheel", () => {
   it("stays on the wheel and says where it is", () => {
     expect(onWheel(3, 4)).toEqual({ x: 0.6, y: 0.8 });
     expect(wheelWords(0, 0)).toBe("No color");
-    expect(wheelWords(0.5, 0)).toBe("Towards red, 50%");
-    expect(wheelWords(-0.12, -0.21)).toBe("Towards blue, 24%");
+    expect(wheelWords(0.5, 0)).toBe("Toward red, 50%");
+    expect(wheelWords(-0.12, -0.21)).toBe("Toward blue, 24%");
   });
   it("does nothing when it is off", () => {
     const onDrag = vi.fn();

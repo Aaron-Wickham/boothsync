@@ -320,7 +320,7 @@ describe("Import screen", () => {
     expect(c.getByText("Needs a look").closest(".cam-status")).toHaveClass("tone-review");
     // only the question that needs an answer shows without opening anything
     const list = () => within(c.getByRole("list", { name: "Warnings for GX010044" }));
-    expect(list().getByText("Looks flat and grey, like log footage. Is it?")).toBeInTheDocument();
+    expect(list().getByText("Looks flat and gray, like log footage. Is it?")).toBeInTheDocument();
     expect(list().queryByText("Cropped to 16:9 in the full set.")).toBeNull();
     expect(c.queryByText("Frame rate")).toBeNull();
     await openDetails("Cam 2");
@@ -567,7 +567,7 @@ describe("Import screen", () => {
       const motion = within(c.getByRole("radiogroup", { name: "How it's held" }));
       expect(motion.getAllByRole("radio").map((o) => o.textContent)).toEqual(["Fixed", "Handheld", "Gimbal"]);
       expect(motion.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
-      expect(motion.getByRole("radio", { name: "Gimbal" })).toHaveAttribute("title", "On a gimbal or stabilised");
+      expect(motion.getByRole("radio", { name: "Gimbal" })).toHaveAttribute("title", "On a gimbal or stabilized");
       await user.click(motion.getByRole("radio", { name: "Handheld" }));
       expect(a.patchCamera).toHaveBeenCalledWith("p1", "c1", { motion: "mobile" });
     });

@@ -95,7 +95,7 @@ def list_projects(request: Request, svc: Services = Depends(get_services)) -> li
         home = svc.home_overview(s.id, s.offline_folder) if s.sync_summary is not None else None
         if home and home["stage"]["key"] == "analysing" and not svc.analysis_running(s.id):
             # out of date, not running: it runs when the project is opened
-            home = {**home, "stage": {**home["stage"], "label": "Music to analyse", "tone": "muted"}}
+            home = {**home, "stage": {**home["stage"], "label": "Music to analyze", "tone": "muted"}}
         if home:
             done = home_steps(request, s.id)
             home = {**home, "steps": done or []}

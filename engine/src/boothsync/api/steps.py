@@ -1,4 +1,4 @@
-"""Which of a project's seven steps are done, by the rules every screen shows: the app bar before the
+"""Which of a project's eight steps are done, by the rules every screen shows: the app bar before the
 Timeline has loaded (Import and Sync never load it) and the Projects home's card.
 
 The Timeline works the same facts out from what it has on screen (ui `lib/steps.ts`, `lib/readiness.ts`);

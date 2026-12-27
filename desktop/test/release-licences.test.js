@@ -137,7 +137,7 @@ test("what no lock file names is there too: the LGPL parts with a source offer, 
     assert.match(html, /boothsync-releases\/issues/, page);
     assert.match(html, /--disable-autodetect/, `${page}: FFmpeg's configure flags`);
     assert.match(html, /beat_this, checkpoint final0/, page);
-    assert.match(html, /beat_this, checkpoint final0[\s\S]{0,200}included in BoothSync[\s\S]{0,200}weights under the MIT licence/, page);
+    assert.match(html, /beat_this, checkpoint final0[\s\S]{0,200}included in BoothSync[\s\S]{0,200}weights under the MIT license/, page);
     // the stem model: not shipped, downloaded once from its author's page, its licence not stated (quoted)
     assert.match(html, /Demucs, model htdemucs<\/span><span class="lic">Not stated by their author<\/span>/, page);
     assert.match(html, /Demucs, model htdemucs[\s\S]{0,200}not part of BoothSync: the first analysis downloads them once/, page);

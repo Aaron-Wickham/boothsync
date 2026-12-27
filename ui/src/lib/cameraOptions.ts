@@ -14,7 +14,7 @@ export const PRESET_ROLES: [string, string][] = [
 export const MOTIONS: [Motion, string][] = [
   ["fixed", "Fixed (tripod or stand)"],
   ["mobile", "Handheld or moving"],
-  ["gimbal", "Gimbal or stabilised"],
+  ["gimbal", "Gimbal or stabilized"],
 ];
 
 export const roleLabel = (role: string): string => PRESET_ROLES.find(([v]) => v === role)?.[1] ?? role;

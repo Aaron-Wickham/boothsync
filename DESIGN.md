@@ -529,7 +529,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Play through** plays each card from 2 bars before to 4 after, back to back, opening each as it plays so Y / N act on the one you hear; a countdown tag (`.drop-countdown`) over the video counts into each drop. Pausing ends it.
 - **Mark drop at {time}** (D), the panel's foot, adds a drop at the playhead, confirmed: one PATCH and one undo step. A ⋯ menu holds the rare ones: "Add the {n} likely drops", "Mark the {n} unlikely ones as not drops" (each one undo step) and "Song map summary".
 - **Anything missed?** (once every drop is checked): the possible drops, most likely first, then the bass jumps; the ones BoothSync thinks **Unlikely** wait behind a quiet "Show {n} unlikely" (last in the list, kept per project with the walk), so Y / N walk the rest.
-- **After an app update** that re-analyses the same music, the notice says so ("BoothSync got better at finding drops. Your drops and edits stay.", "Re-analysing… 40%"), never "the new music".
+- **After an app update** that re-analyses the same music, the notice says so ("BoothSync got better at finding drops. Your drops and edits stay.", "Re-analyzing… 40%"), never "the new music".
 - **"Not a drop" is a song map edit, so Undo takes it back.** Nothing is deleted; the guess stays in the data, marked.
 - **Engine away**: changes are disabled with "Reconnecting…"; hearing still works.
 - **Done** = every found drop confirmed and no possible drop left. Then the step bar shows Drops as done and the "n drops to check" link leaves the Cuts and Motion headers. Steps guide; they never block.

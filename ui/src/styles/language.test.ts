@@ -66,6 +66,18 @@ describe("one design language", () => {
     expect(hits(files, word)).toEqual([]);
   });
 
+  it("uses American spelling wherever people read it (code names and saved values keep theirs)", () => {
+    // a word by itself is a value ("cancelled", "centre"): with a capital, or others round it, it is read
+    const w = "(?:re-)?(?:analys(?:e[ds]?|ing)|cancell(?:ed|ing)|licences?|gr[e]y(?:s|ed)?|cent(?:re[sd]?|ring)|(?:max|min)imis\\w+|stabilis\\w+|towards|favourites?|neighbours?|labell\\w+|recognis\\w+|organis\\w+|normalis\\w+|synchronis\\w+)";
+    const cap = "(?:Re-)?(?:Analys(?:e[ds]?|ing)|Cancell(?:ed|ing)|Licences?|Gr[e]y|Cent(?:re|ring)|(?:Max|Min)imis\\w+|Stabilis\\w+|Towards|Favourites?|Neighbours?|Labell\\w+|Recognis\\w+|Organis\\w+|Normalis\\w+|Synchronis\\w+)";
+    const word = new RegExp(`["'\`>]${cap}(?![\\w-])|"[^"]*(?:\\s${w}(?![\\w-])|(?<![\\w-])${w}\\s)[^"]*"|\`[^\`]*\\s${w}(?=[\\s.,?!…\`])[^\`]*\``);
+    const files = Object.entries(code)
+      .filter(([f]) => !/\.test\.tsx?$/.test(f) && !f.includes("/api/"))
+      .map(([f, s]): [string, string] => [f, strip(s)]);
+    expect(word.test('text: "Looks flat and gr' + 'ey, like log"') && word.test('head: "Cancel' + 'led"') && !word.test('status === "cancel' + 'led"')).toBe(true);
+    expect(hits(files, word).filter((l) => !/: className=/.test(l))).toEqual([]);
+  });
+
   it("no typed icon glyph in CSS, `content` included", () => {
     expect(hits(Object.entries(styles).map(([f, s]) => [f, strip(s, false)]), GLYPH)).toEqual([]);
   });

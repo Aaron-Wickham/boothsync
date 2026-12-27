@@ -112,7 +112,7 @@ export function recordingWarnings(rec: Recording, project: Project): Warning[] {
     if (m.fps && pf && !sameFps(m.fps, pf)) out.push({ level: "warn", text: `Filmed at ${fpsLabel(m.fps)} frames a second. It will be matched to the project's ${fpsLabel(pf)}.` });
     if (m.variable_fps) out.push({ level: "warn", text: "The frame rate changes in this file. It will be evened out." });
     if (!NOT_LOG.includes(m.color_profile) && rec.color_override === null && !m.color_ask && m.color_confidence < 0.8) // the camera asks (CameraColour)
-      out.push({ level: "warn", text: "Looks flat and grey, like log footage. Is it?", action: "confirm-color" });
+      out.push({ level: "warn", text: "Looks flat and gray, like log footage. Is it?", action: "confirm-color" });
     if (m.width < project.settings.width)
       out.push({ level: "warn", text: `${m.width}×${m.height} is below the project's ${project.settings.width}×${project.settings.height}. It will be scaled up.` });
     if (m.aspect_label === "8:7" || m.aspect_label === "4:3") out.push({ level: "info", text: "Cropped to 16:9 in the full set." });

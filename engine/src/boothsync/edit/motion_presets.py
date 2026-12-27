@@ -100,7 +100,7 @@ FIELDS: list[dict] = [
     _number("shake", "Handheld", 0, 0, 100, 1, "%"),
     _number("shake_speed", "Handheld speed", 0.8, 0.2, 4, 0.1, "Hz", needs="shake"),
     _number("pan_pct", "Slow pan on wide shots", 1.2, 0, 5, 0.1, "% a second"),
-    _choice("aim", "Aim", "dj", [("dj", "At the DJ"), ("centre", "Centre")]),
+    _choice("aim", "Aim", "dj", [("dj", "At the DJ"), ("centre", "Center")]),
     _choice("drop_in", "Into the drop", "cut", [("cut", "Cut"), ("flash", "Flash"), ("whip", "Whip")]),
     _number("drop_in_s", "Length", 0.25, 0.05, 1, 0.05, "s", needs="drop_in"),
     _choice("light", "Lights on the drop", "off", [("off", "Off"), ("flash", "Flash"), ("strobe", "Strobe")]),

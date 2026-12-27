@@ -4,7 +4,7 @@
     {
       "name": "FFmpeg {ffmpeg}",
       "licence": "LGPL-2.1-or-later",
-      "note": "ffmpeg and ffprobe, built by BoothSync from FFmpeg's own release, unchanged, with no GPL or non-free parts and no outside libraries. Its licence ships beside them in the app: BoothSync.app/Contents/Resources/bin/FFMPEG-LICENSE.txt.",
+      "note": "ffmpeg and ffprobe, built by BoothSync from FFmpeg's own release, unchanged, with no GPL or non-free parts and no outside libraries. Its license ships beside them in the app: BoothSync.app/Contents/Resources/bin/FFMPEG-LICENSE.txt.",
       "flags": "ffmpeg",
       "source": "https://ffmpeg.org/releases/ffmpeg-{ffmpeg}.tar.xz"
     },
@@ -17,7 +17,7 @@
     {
       "name": "LAME",
       "licence": "LGPL-2.0-or-later",
-      "note": "MP3 encoding, built into libsndfile. Used under version 2.1 of the licence, as it allows.",
+      "note": "MP3 encoding, built into libsndfile. Used under version 2.1 of the license, as it allows.",
       "source": "https://lame.sourceforge.io"
     },
     {
@@ -35,7 +35,7 @@
     {
       "name": "libsoxr",
       "licence": "LGPL-2.1-or-later",
-      "note": "Resampling, built into the soxr {pkg.soxr} package together with PFFFT (FFTPACK licence, BSD-style).",
+      "note": "Resampling, built into the soxr {pkg.soxr} package together with PFFFT (FFTPACK license, BSD-style).",
       "source": "https://github.com/dofuuz/python-soxr"
     },
     {
@@ -53,7 +53,7 @@
     {
       "name": "SQLite, XZ Utils, mpdecimal, libffi, zlib, bzip2",
       "licence": "Public domain, 0BSD, BSD-2-Clause, MIT, Zlib, bzip2",
-      "note": "Inside the Python runtime, each under its own licence, in that order."
+      "note": "Inside the Python runtime, each under its own license, in that order."
     },
     {
       "name": "LLVM",
@@ -103,17 +103,17 @@
     {
       "name": "beat_this, checkpoint final0",
       "licence": "MIT",
-      "note": "The beat tracker's weights, included in BoothSync. Institute of Computational Perception, JKU Linz: its authors release the code and the published weights under the MIT licence, and note that some of the music it was trained on is copyrighted or under limited Creative Commons licences.",
+      "note": "The beat tracker's weights, included in BoothSync. Institute of Computational Perception, JKU Linz: its authors release the code and the published weights under the MIT license, and note that some of the music it was trained on is copyrighted or under limited Creative Commons licenses.",
       "source": "https://github.com/CPJKU/beat_this"
     },
     {
       "name": "Demucs, model htdemucs",
       "licence": "Not stated by their author",
-      "note": "The stem separation weights are not part of BoothSync: the first analysis downloads them once (84 MB) from their author's page. Their author doesn't state a licence for them: \"The license of the weights is not clear\" (Demucs README). The Demucs code BoothSync runs them with is under the MIT licence (listed with the Python libraries).",
+      "note": "The stem separation weights are not part of BoothSync: the first analysis downloads them once (84 MB) from their author's page. Their author doesn't state a license for them: \"The license of the weights is not clear\" (Demucs README). The Demucs code BoothSync runs them with is under the MIT license (listed with the Python libraries).",
       "source": "https://huggingface.co/adefossez/HTDemucs"
     }
   ],
-  "pythonIntro": "The engine's libraries, from its lock file (engine/uv.lock), with the copyright holders their licences name.",
+  "pythonIntro": "The engine's libraries, from its lock file (engine/uv.lock), with the copyright holders their licenses name.",
   "npmIntro": "Built into the app's screens, from their lock file (ui/package-lock.json).",
   "leftOutIntro": "Installed with the libraries above but left out of the app, because BoothSync never runs them:",
   "leftOut": [
@@ -126,7 +126,7 @@
       "licence": "LGPL-3.0-or-later"
     }
   ],
-  "textsIntro": "The text of each licence named above. Where one says \"the copyright holders\", they are the ones listed with each part.",
+  "textsIntro": "The text of each license named above. Where one says \"the copyright holders\", they are the ones listed with each part.",
   "textTitles": {
     "0BSD": "BSD Zero Clause License (0BSD)",
     "Apache-2.0": "Apache License 2.0",

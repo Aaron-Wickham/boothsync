@@ -26,7 +26,7 @@ describe("warningsFor", () => {
   it("warns on an unconfirmed guess at log, with the confirm action", () => {
     const w = texts(one({ color_profile: "gp_log", color_confidence: 0.72 }));
     expect(w).toEqual([
-      { level: "warn", text: "Looks flat and grey, like log footage. Is it?", recId: "r1", action: "confirm-color" },
+      { level: "warn", text: "Looks flat and gray, like log footage. Is it?", recId: "r1", action: "confirm-color" },
     ]);
   });
 

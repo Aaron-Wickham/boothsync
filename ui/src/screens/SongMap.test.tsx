@@ -306,9 +306,9 @@ describe("Song map: summary and keys", () => {
       "Song 2 · Drop 1: bar start unsure",
     ].forEach((name, i) => expect(rows[i]).toHaveAccessibleName(name)); // the ▲ / ┈ glyphs are aria-hidden
     expect(side()).toHaveTextContent("Beat unsure: 0:31 in 1 stretch");
-    expect(side()).toHaveTextContent("Analysed 17 Nov, 21:14");
+    expect(side()).toHaveTextContent("Analyzed 17 Nov, 21:14");
     expect(side()).not.toHaveTextContent("took 2:31"); // how long it took is the footer's tooltip
-    expect(side().querySelector(".side-footer")).toHaveAttribute("title", "Analysed 17 Nov, 21:14 · took 2:31");
+    expect(side().querySelector(".side-footer")).toHaveAttribute("title", "Analyzed 17 Nov, 21:14 · took 2:31");
     expect(side()).not.toHaveTextContent("Your edits");
   });
 
@@ -435,8 +435,8 @@ describe("Song map: analysis states", () => {
     view({ status: "running", job_id: "a1", progress: 0.42, message: "Splitting the song (3/8)" });
     a.projectJobs.mockResolvedValue([job("a1", { kind: "analyze", status: "running", progress: 0.42, message: "Splitting the song (3/8)" })]);
     renderScreen();
-    expect(await within(await stripReady()).findByText("Analysing the music…")).toBeInTheDocument();
-    expect(head()).toHaveTextContent("Analysing… 42%");
+    expect(await within(await stripReady()).findByText("Analyzing the music…")).toBeInTheDocument();
+    expect(head()).toHaveTextContent("Analyzing… 42%");
     expect(within(side()).getByRole("progressbar", { name: "Music analysis" })).toHaveAttribute("aria-valuenow", "42");
     expect(side()).toHaveTextContent("Splitting the song (3/8)");
     expect(within(strip()).queryAllByRole("button")).toHaveLength(0);
@@ -446,7 +446,7 @@ describe("Song map: analysis states", () => {
     view({ ...ready(), status: "running", progress: 0.1, message: "Beats" });
     renderScreen();
     await loaded();
-    expect(head()).toHaveTextContent("Re-analysing… 10%");
+    expect(head()).toHaveTextContent("Re-analyzing… 10%");
     expect(strip()).not.toHaveClass("dim");
   });
 
@@ -528,7 +528,7 @@ describe("Song map: analysis states", () => {
     a.getProject.mockResolvedValue(withMaster({ master_offline: true }));
     view({ status: "pending", detail: "master_offline" });
     renderScreen();
-    expect(await within(await stripReady()).findByText("Connect the music's drive to analyse it.")).toBeInTheDocument();
+    expect(await within(await stripReady()).findByText("Connect the music's drive to analyze it.")).toBeInTheDocument();
     expect(head()).toHaveTextContent("Music offline");
   });
 
@@ -555,9 +555,9 @@ describe("Song map: refresh, re-run and announcements", () => {
   it("progress comes from job events; a finished job refetches and is announced with its result", async () => {
     a.getAnalysis.mockResolvedValue({ status: "running", job_id: "a1", progress: 0.1, message: "Stems" });
     renderScreen();
-    await waitFor(() => expect(head()).toHaveTextContent("Analysing… 10%"));
+    await waitFor(() => expect(head()).toHaveTextContent("Analyzing… 10%"));
     act(() => emit({ type: "job", job: job("a1", { kind: "analyze", status: "running", progress: 0.5, message: "Beats" }) }));
-    await waitFor(() => expect(head()).toHaveTextContent("Analysing… 50%"));
+    await waitFor(() => expect(head()).toHaveTextContent("Analyzing… 50%"));
     expect(a.getAnalysis).toHaveBeenCalledTimes(1);
     a.getAnalysis.mockResolvedValue(ready());
     act(() => emit({ type: "job", job: job("a1", { kind: "analyze", status: "done", progress: 1 }) }));
@@ -569,7 +569,7 @@ describe("Song map: refresh, re-run and announcements", () => {
   it("a failed job is announced", async () => {
     a.getAnalysis.mockResolvedValue({ status: "running", job_id: "a1", progress: 0.1, message: "Stems" });
     renderScreen();
-    await waitFor(() => expect(head()).toHaveTextContent("Analysing… 10%"));
+    await waitFor(() => expect(head()).toHaveTextContent("Analyzing… 10%"));
     a.getAnalysis.mockResolvedValue({ status: "failed", job_id: "a1", code: "model_unavailable", detail: "ModelUnavailable: x" });
     act(() => emit({ type: "job", job: job("a1", { kind: "analyze", status: "failed", error: "ModelUnavailable: x" }) }));
     await waitFor(() =>
@@ -695,7 +695,7 @@ describe("Song map: fix round 1", () => {
     view({ ...ready(), status: "stale", job_id: "a2", progress: 0.42, message: "Beats" });
     renderScreen();
     await loaded();
-    expect(head()).toHaveTextContent("Re-analysing… 42%");
+    expect(head()).toHaveTextContent("Re-analyzing… 42%");
     expect(head()).not.toHaveTextContent("to check");
     expect(strip()).toHaveAccessibleName("Song map, out of date");
     expect(side().querySelector(".side-body.dim")).not.toBeNull();
@@ -705,8 +705,8 @@ describe("Song map: fix round 1", () => {
   it("stale for another master path: analysing the new master", async () => {
     view({ status: "stale", job_id: "a2", progress: 0.2, message: "Stems" });
     renderScreen();
-    expect(await within(await stripReady()).findByText("Analysing the new music.")).toBeInTheDocument();
-    expect(head()).toHaveTextContent("Analysing… 20%");
+    expect(await within(await stripReady()).findByText("Analyzing the new music.")).toBeInTheDocument();
+    expect(head()).toHaveTextContent("Analyzing… 20%");
     expect(within(side()).getByRole("progressbar", { name: "Music analysis" })).toBeInTheDocument();
   });
 
@@ -714,8 +714,8 @@ describe("Song map: fix round 1", () => {
     view({ status: "pending", job_id: "a1" });
     a.reanalyze.mockResolvedValue(job("a2", { kind: "analyze", status: "queued" }));
     renderScreen();
-    expect(await within(await stripReady()).findByText(/Music analysis was cancelled\./)).toBeInTheDocument();
-    expect(head()).toHaveTextContent("Cancelled");
+    expect(await within(await stripReady()).findByText(/Music analysis was canceled\./)).toBeInTheDocument();
+    expect(head()).toHaveTextContent("Canceled");
     expect(screen.queryByText("Music analysis is queued.")).toBeNull();
     fireEvent.click(within(strip()).getByRole("button", { name: "Re-run analysis" }));
     await waitFor(() => expect(a.reanalyze).toHaveBeenCalledTimes(1));

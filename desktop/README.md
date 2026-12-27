@@ -123,7 +123,7 @@ The .dmg's BoothSync.app needs nothing installed on the Mac (no Homebrew, Python
   (`engine/src/boothsync/analysis/stem_model.py`). Offline, the analysis fails with
   `model_download_failed` and a Try again. A Mac that already has them in `~/.boothsync/models` keeps them.
 - **Licences**: `npm run licences` (first step of `npm run dist` and `npm run pack`) writes the app's
-  About › Licences page and the website's from the lock files; see [Licences](#licences).
+  About › Licenses page and the website's from the lock files; see [Licences](#licences).
 
 Apple silicon, macOS 13 or later. About 800 MB installed, mostly PyTorch.
 
@@ -320,7 +320,7 @@ npx electron scripts/site-variants.js ../site/shots    # only the smaller and We
 
 BoothSync › About BoothSync opens a small window of the app's own (`src/about.js`, the page in
 `src/about/`): the version, Check for Updates…, whether the engine is running (Apple GPU or CPU, from
-`/api/health`), the projects folder, What's New, Licences (`src/about/licences.html`, written by
+`/api/health`), the projects folder, What's New, Licenses (`src/about/licences.html`, written by
 `npm run licences`) and Show Logs. A
 local page with no Node in it; its preload reaches only those. Esc closes it.
 

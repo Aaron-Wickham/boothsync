@@ -489,14 +489,14 @@ export function unsureSummary(g: Grid): string | null {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "Analysed 17 Nov, 21:14 · took 2:31" */
+/** "Analyzed 17 Nov, 21:14 · took 2:31" */
 export function analysedFooter(createdAt: string, timings: Record<string, number>): string {
   const d = new Date(createdAt);
   const took = Object.values(timings).reduce((s, x) => s + (Number.isFinite(x) ? x : 0), 0);
   const when = Number.isNaN(d.getTime())
     ? ""
     : `${d.getDate()} ${MONTHS[d.getMonth()]}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return when ? `Analysed ${when} · took ${fmtMinSec(took)}` : `Took ${fmtMinSec(took)}`;
+  return when ? `Analyzed ${when} · took ${fmtMinSec(took)}` : `Took ${fmtMinSec(took)}`;
 }
 
 const num = (e: OverrideEntry, k: string) => (typeof e[k] === "number" ? (e[k] as number) : 0);
@@ -530,26 +530,26 @@ export const editCount = (ov: AnalysisData["overrides"]) => Object.values(ov).re
 
 export const COPY = {
   queued: "Music analysis is queued.",
-  running: "Analysing the music…",
-  newMaster: "Analysing the new music.",
+  running: "Analyzing the music…",
+  newMaster: "Analyzing the new music.",
   failed: "Music analysis failed.",
   stale: "The music changed. Showing the last song map until the new one is ready.",
   staleIdle: "The music changed.",
   noMaster: "No music yet.",
-  offline: "Connect the music's drive to analyse it.",
+  offline: "Connect the music's drive to analyze it.",
   noBeats: "No steady beat found in this music.",
   modelUnavailable: "BoothSync needs one download to find your drops. Connect to the internet, then try again.",
   modelDownload: "Couldn't download what BoothSync needs to find drops (84 MB, once). Connect to the internet, then try again.",
   unreadable: "The saved analysis couldn't be read. Re-run it to rebuild the map.",
   staleNotice: "The music changed: this is the old map, read-only. Your edits come back after the new analysis.",
-  staleUpgrade: "BoothSync got better at finding drops: re-analysing. Showing the previous map until then.",
+  staleUpgrade: "BoothSync got better at finding drops: re-analyzing. Showing the previous map until then.",
   staleUpgradeIdle: "BoothSync got better at finding drops.",
   staleUpgradeNotice: "BoothSync got better at finding drops. Your drops and edits stay.",
   /** the progress line under the stale notice, per reason */
-  staleProgress: "Analysing the new music…",
-  staleUpgradeProgress: "Re-analysing…",
+  staleProgress: "Analyzing the new music…",
+  staleUpgradeProgress: "Re-analyzing…",
   rerunOffline: "Connect the drive to re-run.",
-  cancelled: "Music analysis was cancelled.",
+  cancelled: "Music analysis was canceled.",
   engineLost: "BoothSync isn't responding. Quit and reopen it, then try again.",
   loadFailed: "Couldn't load the song map.",
   rerunRunning: "Music analysis is already running.",
@@ -596,7 +596,7 @@ export interface MapState {
   /** what the to-check count is made of, in words ("1 drop off the beat and 6 stretches where the bar start is unsure") */
   /** the stale notice: the master changed, or BoothSync's analysis improved */
   staleNotice?: string;
-  /** the progress line while the stale map's re-run runs ("Re-analysing…" or "Analysing the new master…") */
+  /** the progress line while the stale map's re-run runs ("Re-analyzing…" or "Analyzing the new master…") */
   staleProgress?: string;
   toCheckWhat: string;
   noBeats: boolean;
@@ -615,7 +615,7 @@ export interface MapContext {
   fetchError?: boolean;
 }
 
-const cancelled = (s: MapState): MapState => ({ ...s, phase: "idle", head: "Cancelled", note: { text: COPY.cancelled, action: "rerun" } });
+const cancelled = (s: MapState): MapState => ({ ...s, phase: "idle", head: "Canceled", note: { text: COPY.cancelled, action: "rerun" } });
 
 export const hasData = (v: AnalysisView | null): v is AnalysisView & AnalysisData => !!v && !!v.grid && Array.isArray(v.drops);
 
@@ -675,7 +675,7 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
   if (v.status === "stale") {
     if (data)
       return {
-        ...s, phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: pct !== null ? `Re-analysing… ${pct}%` : "",
+        ...s, phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: pct !== null ? `Re-analyzing… ${pct}%` : "",
         note: v.stale_reason === "version"
           ? live ? { text: COPY.staleUpgrade } : { text: COPY.staleUpgradeIdle, action: "rerun" }
           : live ? { text: COPY.stale } : { text: COPY.staleIdle, action: "rerun" },
@@ -686,7 +686,7 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
     if (ctx.masterOffline && !live) return { ...s, phase: "offline", head: "Music offline", note: { text: COPY.offline } };
     if (v.job_id && !live) return cancelled(s);
     return live && (v.progress ?? 0) > 0
-      ? { ...s, phase: "running", head: `Analysing… ${pct}%`, note: { text: COPY.newMaster } }
+      ? { ...s, phase: "running", head: `Analyzing… ${pct}%`, note: { text: COPY.newMaster } }
       : { ...s, phase: "queued", head: "Queued", note: { text: COPY.newMaster } };
   }
   if (v.status === "pending") {
@@ -695,13 +695,13 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
     if (v.job_id && !live) return cancelled(s);
     return { ...s, phase: "queued", head: "Queued", note: { text: COPY.queued } };
   }
-  if (v.status === "running" && !data) return { ...s, phase: "running", head: `Analysing… ${pct ?? 0}%`, note: { text: COPY.running } };
+  if (v.status === "running" && !data) return { ...s, phase: "running", head: `Analyzing… ${pct ?? 0}%`, note: { text: COPY.running } };
   if (!data) return s;
   const visible = data.drops.filter((d) => d.visible).length;
   return {
     ...s,
     phase: "ready",
-    head: v.status === "running" ? `Re-analysing… ${pct ?? 0}%` : plural(visible, "drop"),
+    head: v.status === "running" ? `Re-analyzing… ${pct ?? 0}%` : plural(visible, "drop"),
     note: s.noBeats ? { text: COPY.noBeats } : null,
   };
 }
