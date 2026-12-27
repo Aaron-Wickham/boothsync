@@ -37,6 +37,10 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - A track's tempo is searched over the whole range near the set's (`steady_beats` in `engine/src/boothsync/trackfiles.py`), never outside it. Before, two of #014's 12 tracks were read at 171 and 106 BPM and never placed.
 - Files that play nowhere in the set are kept in `Tracklist.not_found` and named on the Tracklist card. They stay out of `tracks`, because the song map counts those.
 
+**Top bar and Details**
+- The bar is 48px. The Mac window buttons were moved down 4px to match (`desktop/src/main.js`), not yet seen in the Mac app.
+- A camera's Details show each label above its value in five columns (`RecordingRow`).
+
 **Follow the DJ**
 - It keeps the body poses it finds and uses them to hold the DJ through a lean or a bend. People found by an older BoothSync are found again in the background when the project opens (`Services.refresh_people`); the old result serves until then.
 
