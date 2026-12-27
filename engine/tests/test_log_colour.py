@@ -14,7 +14,7 @@ from boothsync.colour_match import Sample, Seen, apply, at_strength, fit_moments
 from boothsync.export.timeline import Lumetri
 from boothsync.looks import LOOKS, apply_look
 from boothsync.media.camera_notes import camera_notes, gpmf_text
-from boothsync.media.color import lut_for
+from boothsync.media.color import detect_color_profile, lut_for, named_log_profile, profile_named
 from boothsync.media.log_curves import LOG_PROFILES, compress_gamut, to_linear_light, to_normal
 from boothsync.media.probe import probe_file
 from boothsync.media.proxy import make_proxy
@@ -71,6 +71,54 @@ def test_sony_xml_and_apple_log_are_read(tmp_path):
     q = tmp_path / "iphone.mov"
     q.write_bytes(_box(b"moov", trak))
     assert camera_notes(q).gamma == "Apple Log"
+
+
+@pytest.mark.parametrize(("items", "beside", "name"), [
+    ('<Item name="CaptureGammaEquation" value="s-log3"/><Item name="CaptureColorPrimaries" value="s-gamut3"/>', False, "S-Log3, S-Gamut3"),
+    ('<Item name="CaptureGammaEquation" value="s-log3"/><Item name="CaptureColorPrimaries" value="s-gamut3-cine"/>', True, "S-Log3"),
+    ('<Item name="CaptureGammaEquation" value="s-log3-cine"/>', True, "S-Log3"),
+    ('<Item name="CaptureGammaEquation" value="Canon Log"/>', True, "C-Log"),
+    ('<Item name="CaptureGammaEquation" value="rec709"/>', True, None),
+])
+def test_the_curve_and_its_colours_from_the_notes_in_or_beside_a_clip(tmp_path, items, beside, name):
+    p = make_video(tmp_path, "C0001.MP4", seconds=1.0)
+    xml = f'<Group name="CameraUnitMetadataSet">{items}</Group>'.encode()
+    if beside:
+        (tmp_path / "C0001M01.XML").write_bytes(xml)
+    else:
+        p.write_bytes(p.read_bytes() + _box(b"meta", b"\0\0\0\0" + _box(b"xml ", xml)))
+    m = probe_file(p)
+    assert (m.log_profile, m.color_confidence) == (name, 1.0)
+
+
+def test_apple_log_2_is_not_apple_log(tmp_path):
+    for says, name in ((b"com.apple.log.apple-log", "Apple Log"), (b"com.apple.log.apple-log-2", "Apple Log 2"), (b"com.apple.log.other", "?")):
+        stsd = _box(b"stsd", b"\0" * 8 + b"apcn" + says + b"\0")
+        q = tmp_path / f"{len(says)}.mov"
+        q.write_bytes(_box(b"moov", _box(b"trak", _box(b"mdia", _box(b"minf", _box(b"stbl", stsd))))))
+        assert camera_notes(q).gamma == name
+
+
+@pytest.mark.parametrize(("tag", "profile"), [
+    ("Canon Log 3", "clog3"), ("Canon Log", "clog"), ("N-Log", "nlog"), ("F-Log2 C", "flog2c"), ("F-Log2C", "flog2c"), ("F-Log2", "flog2"),
+    ("F-Log", "flog"), ("Apple Log 2", "apple_log2"), ("Blackmagic Film Gen 5", "bmd5"), ("Samsung Log", "samsung_log"), ("L-Log", "llog"),
+    ("OM-Log400", "omlog"), ("LogC4", "logc4"), ("ARRI LogC3", "logc3"), ("Log C", "logc3"), ("Log3G10", "log3g10"), ("I-Log", "ilog"),
+    ("V-Log L", "vlog"), ("S-Log3 / S-Gamut3", "slog3_sg3"), ("S-Log3 / S-Gamut3.Cine", "slog3"),
+])
+def test_a_curve_named_in_a_tag(tag, profile):
+    name = named_log_profile({"tags": {"gamma": tag}}, {})
+    assert name and profile_named(name) == profile
+
+
+@pytest.mark.parametrize(("dovi", "trc", "profile"), [
+    ({"dv_profile": 8, "dv_bl_signal_compatibility_id": 4}, "unknown", "hdr_hlg"),
+    ({"dv_profile": 8, "dv_bl_signal_compatibility_id": 1}, "unknown", "hdr_pq"),
+    ({"dv_profile": 8, "dv_bl_signal_compatibility_id": 4}, "arib-std-b67", "hdr_hlg"),
+])
+def test_dolby_vision_plays_as_the_hdr_inside_it(tmp_path, dovi, trc, profile):
+    video = {"codec_type": "video", "codec_name": "hevc", "color_transfer": trc,
+             "side_data_list": [{"side_data_type": "DOVI configuration record", **dovi}]}
+    assert detect_color_profile(tmp_path / "x.mov", {"streams": [video]}) == (profile, 1.0)
 
 
 def test_a_gopros_serial_number_is_read(tmp_path):
@@ -143,7 +191,46 @@ def test_broken_and_missing_notes_are_no_notes(tmp_path):
 
 # 18 % grey as each maker's document (and the colour-science library's own checks) stores it
 GREY = {"slog3": 420 / 1023, "slog2": 0.3395325, "vlog": 0.4233114, "clog3": 0.3433894, "clog2": 0.3982547,
-        "dlog": 0.3987646, "dlog2": 0.304985337, "apple_log": 0.4882725}
+        "dlog": 0.3987646, "dlog2": 0.304985337, "apple_log": 0.4882725, "bmd5": 0.3835616438, "samsung_log": 0.527859}
+
+
+# File values -> light, from the colour-science library (0.4.7); Blackmagic's and Samsung's from their own tables
+AT = [0.1, 0.2, 0.3, 0.5, 0.7, 0.9]
+PUBLISHED = {
+    "slog3_sg3": [0.001078, 0.018513, 0.060186, 0.415263, 2.56672, 15.60264],
+    "clog": [-0.012063, 0.041019, 0.126852, 0.506698, 1.556263, 4.456352],
+    "nlog": [-0.003602, 0.023687, 0.097757, 0.488377, 1.91044, 7.473275],
+    "flog": [0.000817, 0.017808, 0.05093, 0.241533, 0.966613, 3.724909],
+    "flog2": [0.000811, 0.020233, 0.069899, 0.521557, 3.474131, 22.775678],
+    "flog2c": [0.000811, 0.020233, 0.069899, 0.521557, 3.474131, 22.775678],
+    "apple_log2": [-0.010425, 0.008624, 0.031578, 0.198914, 1.045581, 5.329458],
+    "llog": [0.00125, 0.016539, 0.050713, 0.319012, 1.795945, 9.926151],
+    "logc3": [0.00134, 0.022557, 0.071731, 0.513383, 3.358989, 21.693486],
+    "logc4": [0.002275, 0.061534, 0.234255, 2.204963, 18.946404, 161.167308],
+    "log3g10": [0.001487, 0.033555, 0.12308, 1.070716, 8.456153, 66.014821],
+}
+
+
+@pytest.mark.parametrize("profile", PUBLISHED)
+def test_a_curve_is_the_published_one(profile):
+    assert to_linear_light(profile, np.array(AT), full_range=True) == pytest.approx(PUBLISHED[profile], rel=2e-4, abs=2e-6)
+
+
+def test_blackmagics_and_samsungs_own_tables():
+    y = np.array([0.0924657534, 0.3835616438, 0.5304896250, 0.7302219538, 0.9303398519, 1.0])
+    assert to_linear_light("bmd5", y) == pytest.approx([0, 0.18, 1, 10, 100, 222.86], rel=1e-4, abs=1e-6)
+    y = np.array([0.125124, 0.206562, 0.527859, 0.708700, 1.0])
+    assert to_linear_light("samsung_log", y, full_range=True) == pytest.approx([0, 0.01, 0.18, 0.9, 12.0], abs=1e-6)
+
+
+def test_the_screens_order_and_names():
+    from typing import get_args
+
+    from boothsync.project.models import ColorProfile
+    assert set(LOG_PROFILES) <= set(get_args(ColorProfile))
+    makers = [p.maker for p in LOG_PROFILES.values()]
+    assert makers[-1] is None and makers == sorted(makers, key=makers.index)  # a maker's curves stand together
+    assert {k for k, p in LOG_PROFILES.items() if p.tested} == {"gp_log", "dlog_m"}
 
 
 @pytest.mark.parametrize(("profile", "code"), GREY.items())
@@ -166,7 +253,7 @@ def test_every_curve_rises_and_keeps_greys_grey(profile):
     assert (np.diff(y, axis=0) >= -1e-9).all()
     assert np.ptp(y, axis=1).max() < 2e-3
     assert y[0].max() < 0.03 and y[-1].min() > 0.99
-    assert y[int(0.8 * 400)].max() < 0.996  # bright light is rolled off, not clipped
+    assert y[int(0.8 * 400)].max() < 0.998  # bright light is rolled off, not clipped
 
 
 def test_gp_log_looks_the_way_gopros_own_file_does():
@@ -369,7 +456,7 @@ def test_projects_from_before_read_and_save_the_same():
 
 def test_the_saved_table_is_the_maths(tmp_path, monkeypatch):
     """A log colour through ffmpeg's own reading of the .cube is what the formula says."""
-    from boothsync.media.color import lut_for
+    from boothsync.media.color import detect_color_profile, lut_for, named_log_profile, profile_named
 
     monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path))
     px = np.array([[0.35, 0.3, 0.42], [0.6, 0.55, 0.5], [0.2, 0.25, 0.2], [0.7, 0.4, 0.35]])

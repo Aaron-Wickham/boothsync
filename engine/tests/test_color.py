@@ -128,7 +128,7 @@ def test_lut_for_hdr_generates_lazily(tmp_path, monkeypatch):
     assert p == tmp_path / "luts" / "hlg_to_rec709.cube"
     assert p.exists() and p.read_text().startswith("LUT_3D_SIZE 33")
     q = lut_for("hdr_pq")
-    assert q is not None and q.name == "pq_to_rec709.cube" and q.exists()
+    assert q is not None and q.name == "pq_to_rec709-v2.cube" and q.read_text().startswith("LUT_3D_SIZE 65")
     mtime = p.stat().st_mtime_ns
     assert lut_for("hdr_hlg") == p and p.stat().st_mtime_ns == mtime
 

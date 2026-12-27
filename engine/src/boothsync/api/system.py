@@ -84,7 +84,7 @@ _SCRIPTS = {
         "set AppleScript's text item delimiters to linefeed\n"
         "return out as text"
     ),
-    "colour": 'return POSIX path of (choose file with prompt "Choose the colour file (.cube)" of type {"cube", "public.plain-text"})',
+    "colour": 'return POSIX path of (choose file with prompt "Choose the colour file" of type {"cube", "3dl", "csp", "clf", "look", "png"})',
     "folder": 'return POSIX path of (choose folder with prompt "Choose a folder")',
     "audio": 'return POSIX path of (choose file with prompt "Choose the music" of type {"public.audio"})',
     "sounds": (

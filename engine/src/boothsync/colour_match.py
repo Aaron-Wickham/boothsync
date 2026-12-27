@@ -26,6 +26,7 @@ from boothsync.camera_colour import as_normal, profile_of
 from boothsync.edit.models import Shot
 from boothsync.export.timeline import Lumetri
 from boothsync.looks import s_curve
+from boothsync.media.ffmpeg import read_args
 from boothsync.media.log_curves import shoulder
 from boothsync.project.models import Camera, Project, Recording
 from boothsync.sync.service import to_recording
@@ -101,7 +102,7 @@ def edge_moments(span: tuple[float, float], spans: dict[str, tuple[float, float]
 def decode_frame(path: Path, t: float, width: int = FRAME_W) -> np.ndarray | None:
     """The frame at `t` s of `path`, `width` px wide, as (h, w, 3) float RGB in [0, 1]."""
     proc = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, t):.3f}", "-i", str(path),
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", *read_args(path), "-ss", f"{max(0.0, t):.3f}", "-i", str(path),
          "-frames:v", "1", "-vf", f"scale={width}:-2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
         capture_output=True,
     )

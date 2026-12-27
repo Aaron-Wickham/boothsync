@@ -40,7 +40,8 @@ import numpy as np
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Lumetri, Media, Param
-from boothsync.media.as_filmed import SAY_709, read_as
+from boothsync.jobs.failure import JobError, classify
+from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 from boothsync.looks import apply_look, is_plain
 from boothsync.project.models import ColourLook
 
@@ -298,6 +299,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
            f"trim=end_frame={frames}", "setpts=PTS-STARTPTS"]
     if media.matrix is not None:
         pre.insert(0, read_as(media.matrix))
+    pre = as_whole(media) + pre
     w, h = scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     if look is not None and look.lut is not None:
@@ -365,15 +367,18 @@ def encoder_args(codec: str, software: bool, seq: ExportSequence, k: float = 1.0
     return "h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", rate, "-profile:v", "high"]
 
 
+def _encoders() -> str:
+    try:
+        return subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, check=False).stdout
+    except OSError:
+        return ""
+
+
 @cache
 def aac_args() -> list[str]:
     """The sound of an MP4 or M4A at 320k: Apple's encoder where ffmpeg has it (the app's own does). ffmpeg's
     encoder misses loud hits now and then: the 42-minute #014 went from a -1.1 dB peak to +1.7 dB."""
-    try:
-        have = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, check=False).stdout
-    except OSError:
-        have = ""
-    return ["-c:a", "aac_at" if " aac_at " in have else "aac", "-b:a", "320k"]
+    return ["-c:a", "aac_at" if " aac_at " in _encoders() else "aac", "-b:a", "320k"]
 
 
 SAVED_TRIES = 8  # a 45-minute set has settled in 4 or 5
@@ -553,8 +558,10 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
             try:
                 run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size), cancel, tick)
             except RenderFailed as exc:
-                if software:
+                if software or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
                     raise
+                if f" {encoder_args(codec, True, seq, size, quality)[0]} " not in _encoders():  # the app's own ffmpeg has none
+                    raise JobError("said", "This Mac's video encoder couldn't start. Restart the Mac, then export again.") from exc
                 log.warning("hardware encode failed, using software: %s", exc)
                 notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
                 software = True

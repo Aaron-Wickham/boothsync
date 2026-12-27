@@ -28,7 +28,7 @@ PATCHES = (LEVELS[None, :, None] * HUES[:, None, :]).reshape(-1, 3)  # picture v
 
 
 def _source(folder: Path, name: str, size=(1920, 1080), matrix="bt709", rng="tv", trc="bt709", prim="bt709",
-            tagged=True) -> Path:
+            tagged=True, more="", flags=()) -> Path:
     w, h = size
     img = np.repeat(np.repeat(PATCHES.reshape(ROWS, COLS, 3), h // ROWS, axis=0), w // COLS, axis=1)
     raw = (img * 65535).round().astype("<u2").tobytes()
@@ -37,8 +37,8 @@ def _source(folder: Path, name: str, size=(1920, 1080), matrix="bt709", rng="tv"
     out = folder / f"{name}.mov"
     tags = (["-colorspace", matrix, "-color_primaries", prim, "-color_trc", trc, "-color_range", rng] if tagged else [])
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", f"{w}x{h}", "-r", "30",
-                    "-i", "-", "-vf", f"scale=out_color_matrix={matrix}:out_range={rng},format=yuv420p10le,{say}",
-                    "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", *tags, str(out)],
+                    "-i", "-", "-vf", f"scale=out_color_matrix={matrix}:out_range={rng},format=yuv420p10le,{say}{more}",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", *flags, *tags, str(out)],
                    input=raw * 6, check=True)
     return out
 
@@ -108,6 +108,9 @@ CASES = {
     "PQ": (dict(matrix="bt2020nc", prim="bt2020", trc="smpte2084"), None),
     "BT.2020, not HDR": (dict(matrix="bt2020nc", prim="bt2020", trc="bt709"), None),
     "P3": (dict(prim="smpte432"), None),
+    "squeezed pixels": (dict(size=(1440, 1080), more=",setsar=4/3"), None),
+    "half pictures, log": (dict(more=",setfield=tff", flags=("-flags", "+ilme+ildct")), "slog3"),
+    "N-Log": (dict(), "nlog"),
 }
 
 

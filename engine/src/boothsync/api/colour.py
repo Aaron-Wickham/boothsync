@@ -68,7 +68,8 @@ def _view(es: EditService, svc: Services, project_id: str) -> dict:
     own = own_names()
     return {
         "cameras": [camera_state(c) for c in p.cameras],
-        "profiles": [{"id": k, "name": v.name, "approximate": v.approximate, "own_file": own.get(k)}
+        "profiles": [{"id": k, "name": v.name, "approximate": v.approximate, "own_file": own.get(k),
+                      "maker": v.maker, "tested": v.tested}
                      for k, v in LOG_PROFILES.items()],
         "looks": [{"name": k, "label": v.name, "saturation": v.saturation, "bend": list(v.bend), "contrast": v.contrast}
                   for k, v in LOOKS.items()],

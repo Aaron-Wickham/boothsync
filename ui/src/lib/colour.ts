@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { colourApi } from "../api/client";
-import type { CameraColour, ColourSettings, ExportView, LogProfileId, LookInfo } from "../api/types";
+import type { CameraColour, ColourSettings, ExportView, LookInfo } from "../api/types";
 import { useEngineEvents, useEngineLost } from "./engine";
 
 const LUMA = [0.2126, 0.7152, 0.0722];
@@ -33,15 +33,6 @@ export function lookCurve(look: LookInfo, strength: number, channel: number): nu
 export const isPlain = (name: string, strength: number) => name === "natural" || strength === 0;
 
 export const isLog = (c: CameraColour) => c.name !== null;
-
-/** The maker's name on the "choose its colour file" button. */
-export function maker(id: LogProfileId): string | null {
-  if (id.startsWith("gp_")) return "GoPro";
-  if (id.startsWith("dlog")) return "DJI";
-  if (id.startsWith("slog")) return "Sony";
-  if (id.startsWith("clog")) return "Canon";
-  return id === "vlog" ? "Panasonic" : id === "apple_log" ? "Apple" : null;
-}
 
 /** Normal brightness, in more colours than ordinary video holds. */
 export const isWide = (p: string | null) => p === "sdr_2020" || p === "sdr_p3";

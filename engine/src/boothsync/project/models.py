@@ -39,6 +39,8 @@ def standard_fps(fps: Fps) -> Fps | None:
 # maths isn't known. ui/src/api/types.ts mirrors it.
 ColorProfile = Literal["standard", "hdr_hlg", "hdr_pq", "unknown", "gp_log", "gp_log2", "slog3", "slog2",
                        "apple_log", "vlog", "clog3", "clog2", "dlog", "dlog2", "dlog_m", "log",
+                       "slog3_sg3", "clog", "nlog", "flog", "flog2", "flog2c", "apple_log2", "samsung_log", "ilog", "bmd5",
+                       "llog", "omlog", "logc3", "logc4", "log3g10",
                        "sdr_2020", "sdr_p3"]  # the last two: normal brightness, in a wider range of colours
 
 
@@ -68,6 +70,12 @@ class MediaInfo(BaseModel):
     color_range: Literal["tv", "pc"] | None = Field(default=None, exclude_if=lambda v: v is None)  # video or full range
     # The file's own YUV matrix, "untagged" when it doesn't say; None in projects made before it was read.
     color_space: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Squeezed pixels ("4:3"): width is then the width it is shown at, not the one stored. None: square.
+    pixel_aspect: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # ... and the size it is stored at, turned as it is shown.
+    stored_size: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Filmed as half pictures (interlaced): the half shown first. None: whole frames.
+    interlaced: Literal["top", "bottom"] | None = Field(default=None, exclude_if=lambda v: v is None)
     # Nothing in the file settles how it was filmed: the likely answer, for the user to check. None: settled.
     color_ask: ColorProfile | None = Field(default=None, exclude_if=lambda v: v is None)
     # its samples are floating point (a 32-bit float recorder); only read for room sound (boothsync.room)

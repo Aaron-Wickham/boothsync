@@ -28,8 +28,9 @@ from boothsync.analysis.effective import effective_analysis
 from boothsync.analysis.store import StoredAnalysis, is_current
 from boothsync.camera_colour import lut_tag, preview_lut, rec_lut
 from boothsync.edit import store as edit_store
-from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffmpeg
-from boothsync.project.models import Project, Recording
+from boothsync.media.as_filmed import as_whole, unsqueezed
+from boothsync.media.ffmpeg import FFmpegError, lut_filter, read_args, run_ffmpeg
+from boothsync.project.models import MediaInfo, Project, Recording
 from boothsync.sync.service import to_recording
 
 PLACED = {"ok", "manual", "needs_review"}
@@ -121,6 +122,7 @@ class Picture(NamedTuple):
     path: Path
     t: float
     lut: Path | None = None
+    filmed: MediaInfo | None = None  # the file is the camera's own
 
 
 def _picture(rec: Recording, project_dir: Path, t: float) -> Picture | None:
@@ -134,7 +136,7 @@ def _picture(rec: Recording, project_dir: Path, t: float) -> Picture | None:
     at = 0.0
     for path, m in zip(rec.files, rec.media):
         if t < at + m.duration_s and Path(path).is_file():
-            return Picture(rec.id, Path(path), round(t - at, 2), rec_lut(rec))
+            return Picture(rec.id, Path(path), round(t - at, 2), rec_lut(rec), m)
         at += m.duration_s
     return None
 
@@ -210,9 +212,10 @@ def render_thumb(project_dir: Path, src: Picture, prefix: str = "home", width: i
         return path
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / f".{prefix}-{os.getpid()}-{secrets.token_hex(4)}.tmp.jpg"
+    own = [*as_whole(src.filmed), *unsqueezed(src.filmed)] if src.filmed else []
     try:
-        run_ffmpeg(["-ss", f"{src.t:.3f}", "-i", str(src.path), "-an", "-frames:v", "1",
-                    "-vf", ",".join([f"scale={width}:-2", *([lut_filter(src.lut)] if src.lut else [])]), "-q:v", "4", "-f", "image2", str(tmp)])
+        run_ffmpeg([*read_args(src.path), "-ss", f"{src.t:.3f}", "-i", str(src.path), "-an", "-frames:v", "1",
+                    "-vf", ",".join([*own, f"scale={width}:-2", *([lut_filter(src.lut)] if src.lut else [])]), "-q:v", "4", "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None
         os.replace(tmp, path)

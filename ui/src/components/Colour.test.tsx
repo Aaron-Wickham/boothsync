@@ -13,9 +13,11 @@ const state = (over: Partial<CameraColour> = {}): CameraColour => ({ camera_id: 
 const settings = (over: Partial<ColourSettings> = {}): ColourSettings => ({
   cameras: [state()],
   profiles: [
-    { id: "gp_log", name: "GP-Log", approximate: true, own_file: null },
-    { id: "dlog_m", name: "D-Log M", approximate: true, own_file: null },
-    { id: "log", name: "Other log", approximate: true, own_file: null },
+    { id: "gp_log", name: "GP-Log", approximate: true, own_file: null, maker: "GoPro", tested: true },
+    { id: "gp_log2", name: "GP-Log2", approximate: false, own_file: null, maker: "GoPro", tested: false },
+    { id: "dlog_m", name: "D-Log M", approximate: true, own_file: null, maker: "DJI", tested: true },
+    { id: "nlog", name: "N-Log", approximate: false, own_file: null, maker: "Nikon", tested: false },
+    { id: "log", name: "Another log", approximate: true, own_file: null, maker: null, tested: false },
   ],
   looks: [
     { name: "natural", label: "Natural", saturation: 1, bend: [0, 0, 0], contrast: 0 },
@@ -61,9 +63,20 @@ describe("how a camera was filmed", () => {
     expect(await screen.findByText("Filmed in normal colour.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: "Log" }));
     await waitFor(() => expect(set).toHaveBeenLastCalledWith("p1", "c1", "gp_log")); // what its file says
-    const kinds = await screen.findByRole("radiogroup", { name: "GOPRO 1, which log" });
-    fireEvent.click(within(kinds).getByRole("radio", { name: "D-Log M" }));
-    await waitFor(() => expect(set).toHaveBeenLastCalledWith("p1", "c1", "dlog_m"));
+    const kinds = await screen.findByRole("radiogroup", { name: "GOPRO 1, which log" }); // the maker's own, not all of them
+    expect(within(kinds).getAllByRole("radio").map((r) => r.textContent)).toEqual(["GP-Log", "GP-Log2"]);
+    const makers = screen.getByRole("radiogroup", { name: "GOPRO 1, whose camera" });
+    expect(within(makers).getByRole("radio", { name: "GoPro" })).toBeChecked();
+    fireEvent.click(within(makers).getByRole("radio", { name: "DJI" }));
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith("p1", "c1", "dlog_m")); // a maker's first log
+  });
+
+  it("a maker with one log offers nothing more, and says it hasn't been tested", async () => {
+    view = settings({ cameras: [state({ choice: "nlog", profile: "nlog", name: "N-Log", approximate: false })] });
+    show(<Setting />);
+    expect(await screen.findByText("Not tested with this camera yet")).toBeInTheDocument();
+    expect(screen.getByText("Exact")).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "GOPRO 1, which log" })).toBeNull();
   });
 
   it("an older project's log camera asks once, with one button", async () => {
@@ -108,7 +121,7 @@ describe("how a camera was filmed", () => {
     show(<Setting />);
     const choose = await screen.findByRole("button", { name: "Choose GoPro's colour file…" });
     fireEvent.click(choose);
-    expect(await screen.findByText("That file can't be used. Choose a .cube file.")).toBeInTheDocument();
+    expect(await screen.findByText("That isn't a colour file BoothSync can use. Try the .cube version.")).toBeInTheDocument();
     fireEvent.click(choose);
     await waitFor(() => expect(file).toHaveBeenLastCalledWith("p1", "gp_log", "/x/gopro.cube"));
     expect(await screen.findByText("Your colour file")).toBeInTheDocument();

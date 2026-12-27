@@ -25,6 +25,16 @@ def read_as(matrix: str) -> str:
     return f"setparams=colorspace={matrix}:color_primaries=bt709:color_trc=bt709"
 
 
+def as_whole(m) -> list[str]:
+    """The filter that makes whole frames of half pictures, one for one (MediaInfo or the export's Media)."""
+    return ["bwdif=mode=send_frame:deint=interlaced"] if m.interlaced else []
+
+
+def unsqueezed(m: MediaInfo) -> list[str]:
+    """The filters that give a squeezed picture square pixels, at the size it is shown."""
+    return [f"scale={m.width}:{m.height}:flags=bicubic", "setsar=1"] if m.pixel_aspect else []
+
+
 def browser_converts(m: MediaInfo) -> bool:
     """Whether a player changes the file's colours by its tags, so a preview must not carry them."""
     return m.color_transfer in HDR or m.color_primaries in WIDE or m.color_profile in ("hdr_hlg", "hdr_pq", "sdr_2020", "sdr_p3")

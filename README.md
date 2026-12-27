@@ -103,7 +103,7 @@ BoothSync was called SetCut. The older `SETCUT_*` names of these variables still
 
 - **App data** (`~/.boothsync/`): `projects.json` (the registry: each project's folder), the analysis models, logs and LUTs.
 - **Each project** has its own folder, named after it, wherever you chose (an external drive is fine; default `~/.boothsync/projects/`): `project.json` (cameras, recordings, sync, settings), `analysis/`, `proxies/`, the edit, and `exports/`. Your original recordings are never changed.
-- **Log, HDR and wide-colour footage** (GP-Log, D-Log M, S-Log3, Apple Log, HLG and others): the engine makes its own conversion to normal colour, as `.cube` files under `~/.boothsync/luts/`. To use the camera maker's file instead, choose it in a camera's Details on Import.
+- **Log, HDR and wide-colour footage** (GP-Log, D-Log M, S-Log3, Apple Log, HLG and others): the engine makes its own conversion to normal colour, as `.cube` files under `~/.boothsync/luts/`. To use the camera maker's file instead, choose it in a camera's Details on Import (`.cube`, `.3dl`, `.csp`, `.clf`, `.look` or a Hald picture).
 
 ## Releases
 

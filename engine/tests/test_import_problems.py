@@ -39,36 +39,36 @@ def test_whole_files_are_never_called_cut_off(tmp_path):
 
 
 def test_files_left_out_are_named_with_what_to_do(tmp_path):
-    for name in ("C0001.MXF", "GS010001.360", "A001.braw", "GX010001.LRV", "GX010001.THM", "notes.pdf", ".hidden.mxf"):
+    for name in ("C0001.webm", "GS010001.360", "A001.braw", "GX010001.LRV", "GX010001.THM", "notes.pdf", ".hidden.webm"):
         (tmp_path / name).write_bytes(b"x")
-    picked = {p.name: why for p, why in left_out([tmp_path / n for n in ("C0001.MXF", "GX010001.LRV", "notes.pdf", ".hidden.mxf")])}
-    assert set(picked) == {"C0001.MXF", "notes.pdf"} and "MXF" in picked["C0001.MXF"]
-    assert {p.name for p, _ in left_out([tmp_path])} == {"C0001.MXF", "GS010001.360", "A001.braw"}  # a folder: its video only
+    picked = {p.name: why for p, why in left_out([tmp_path / n for n in ("C0001.webm", "GX010001.LRV", "notes.pdf", ".hidden.webm")])}
+    assert set(picked) == {"C0001.webm", "notes.pdf"} and "WebM" in picked["C0001.webm"]
+    assert {p.name for p, _ in left_out([tmp_path])} == {"C0001.webm", "GS010001.360", "A001.braw"}  # a folder: its video only
 
 
 def test_what_was_left_out_is_said_when_the_rest_is_in_the_project_already(client, tmp_path):
     pid, cam = _camera(client)
-    a, mxf = make_video(tmp_path, "a.mp4", seconds=2.0), tmp_path / "B.MXF"
-    mxf.write_bytes(b"x")
+    a, webm = make_video(tmp_path, "a.mp4", seconds=2.0), tmp_path / "B.webm"
+    webm.write_bytes(b"x")
     assert _import(client, pid, cam, [a])["status"] == "done"
-    assert _import(client, pid, cam, [a, mxf])["status"] == "done"
+    assert _import(client, pid, cam, [a, webm])["status"] == "done"
     (rec,) = client.get(f"/api/projects/{pid}").json()["cameras"][0]["recordings"]
     assert [w for w in rec["warnings"] if w.startswith("Not added")] == [
-        "Not added: B.MXF is MXF. Convert it to MOV or MP4 without changing its colour, then add that."]
+        "Not added: B.webm is WebM. Convert it to MP4, then add that."]
 
 
 def test_a_dropped_set_names_them_too(tmp_path):
     from boothsync.setfolder import FolderError, sort_folder
 
-    (tmp_path / "C0001.MXF").write_bytes(b"x")
-    with pytest.raises(FolderError, match="C0001.MXF is MXF"):
+    (tmp_path / "C0001.webm").write_bytes(b"x")
+    with pytest.raises(FolderError, match="C0001.webm is WebM"):
         sort_folder(tmp_path)
     make_video(tmp_path, "a.mp4", seconds=1.0)
     (tmp_path / "Cam A").mkdir()
     (tmp_path / "Cam A" / "A001.braw").write_bytes(b"x")  # the usual layout: a folder per camera
     plan = sort_folder(tmp_path)
     assert any(r.startswith("A001.braw is Blackmagic RAW") for r in plan["refused"])
-    assert plan["left_out"]["unreadable"] == 2 and any(r.startswith("C0001.MXF") for r in plan["refused"])
+    assert plan["left_out"]["unreadable"] == 2 and any(r.startswith("C0001.webm") for r in plan["refused"])
 
 
 def _camera(client):
@@ -84,16 +84,16 @@ def _import(client, pid, cam, paths):
 
 def test_an_import_says_what_it_left_out_and_what_is_cut(client, tmp_path):
     pid, cam = _camera(client)
-    mxf = tmp_path / "C0001.MXF"
+    mxf = tmp_path / "C0001.webm"
     mxf.write_bytes(b"x")
     job = _import(client, pid, cam, [mxf])
-    assert job["status"] == "failed" and job["error_code"] == "said" and "C0001.MXF is MXF" in str(job)
+    assert job["status"] == "failed" and job["error_code"] == "said" and "C0001.webm is WebM" in str(job)
     cut = _long(tmp_path)
     raw = cut.read_bytes()
     cut.write_bytes(raw[: int(len(raw) * 0.6)])
     assert _import(client, pid, cam, [mxf, cut])["status"] == "done"
     said = client.get(f"/api/projects/{pid}").json()["cameras"][0]["recordings"][0]["warnings"]
-    assert any(w.startswith("Not added: C0001.MXF") for w in said) and any("long.mp4 is cut short" in w for w in said)
+    assert any(w.startswith("Not added: C0001.webm") for w in said) and any("long.mp4 is cut short" in w for w in said)
     assert _import(client, pid, cam, [make_video(tmp_path, "next.mp4", seconds=2.0)])["status"] == "done"
     said = client.get(f"/api/projects/{pid}").json()["cameras"][0]["recordings"][0]["warnings"]
     assert not any(w.startswith("Not added") for w in said) and any("cut short" in w for w in said)

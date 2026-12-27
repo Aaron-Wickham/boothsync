@@ -59,9 +59,9 @@ from boothsync.edit import video as video_mod
 from boothsync.jobs.failure import ErrorCode, JobError
 from boothsync.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn, cancel_check
 from boothsync.media.color import read_colour
-from boothsync.media.cut_off import picture_until
+from boothsync.media.cut_off import can_decode, picture_until
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
-from boothsync.media.probe import probe_file
+from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
 from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, RoomSound, SyncResult
 from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
@@ -1300,12 +1300,19 @@ class Services:
         failures = [f"{f.name} {why}." for f, why in left_out(paths)]
         if not files:
             raise JobError("said", _not_added(failures)) if failures else JobError("no_media", "no media files found")
+        # a recording's later parts, picked again with ones the project has: only the new ones are looked at
+        had = {str(Path(f).resolve()) for c in sound_rows(self.load(project_id)) for r in c.recordings for f in r.files}
         infos: dict[Path, MediaInfo] = {}
         cut: dict[str, str] = {}  # file -> what to say about a picture that stops before its end
         for i, f in enumerate(files):
             progress(0.9 * i / len(files), f"Reading {f.name}")
             try:
                 info = probe_file(f)
+                if info.video_codec == "av1" and not can_decode(f):
+                    raise CantUse("is AV1, which this Mac can't play. Convert it to HEVC or H.264, then add that")
+            except CantUse as exc:
+                failures.append(f"{f.name} {exc.why}.")
+                continue
             except Exception as exc:  # noqa: BLE001 - one unreadable file must not sink the batch
                 log.warning("import: %s can't be read: %s", f, exc)
                 failures.append(f"{f.name} can't be read. Copy it from the card again.")
@@ -1319,7 +1326,8 @@ class Services:
             infos[f] = info
         if not infos:
             raise JobError("said", _not_added(failures))
-        recordings = group_recordings([f for f in files if f in infos], infos)
+        recordings = group_recordings([f for f in files if f in infos and str(f.resolve()) not in had], infos,
+                                      [Path(f) for f in had])
         for rec in recordings:
             rec.warnings += [cut[f] for f in rec.files if f in cut]
 
