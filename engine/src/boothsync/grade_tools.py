@@ -12,7 +12,7 @@ from collections.abc import Sequence
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
-from boothsync.media.working import FROM_709, GREY, LUMA, TO_709, Light, from_log, out_of, to_log
+from boothsync.media.working import FROM_709, GREY, LIMIT, LUMA, TO_709, Light, from_log, out_of, to_log
 from boothsync.project.grading import Grade, OneColour, Wheel
 
 MID = float(to_log(np.array(GREY)))
@@ -225,6 +225,25 @@ def stack(grades: Sequence[Grade]) -> tuple[Grade, tuple[Grade, ...]]:
     return Grade.model_construct(**total, saturation=saturation, wheels=moved, curves={}, colours={}), tuple(g for g in grades if g.curves or g.colours)
 
 
+def _strength(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(the brightest channel, how far the lowest is under it as a share of it): over 1 the screen has no such colour."""
+    top = rgb.max(axis=-1, keepdims=True)
+    return top, np.where(top > 1e-6, (top - rgb.min(axis=-1, keepdims=True)) / np.maximum(top, 1e-6), 0.0)
+
+
+def _keep_texture(before: np.ndarray, after: np.ndarray) -> np.ndarray:
+    """WIDE linear light whose colours grew no stronger than the picture can hold (media/working.py eases in up to
+    `LIMIT`). A wall in LED light is there already: with its bright channel turned down and the others not, all of it
+    would land on one flat red."""
+    seen = after @ TO_709.T
+    _, was = _strength(before @ TO_709.T)
+    top, now = _strength(seen)
+    room = np.maximum(LIMIT - was, 1e-3)
+    eased = was + room * np.tanh(np.maximum(now - was, 0.0) / room)
+    k = np.where(now > was, eased / np.maximum(now, 1e-6), 1.0)
+    return np.where(k < 1.0, (top - (top - seen) * k) @ FROM_709.T, after)
+
+
 def develop(light: Light, grades: Sequence[Grade], only: OneColour | None = None) -> tuple[Light, tuple[Grade, ...]]:
     """The light with every level's tools on it, before it is made a picture (`finish`)."""
     grades = tuple(g for g in grades if not g.plain)
@@ -234,6 +253,7 @@ def develop(light: Light, grades: Sequence[Grade], only: OneColour | None = None
     rgb = light.rgb @ balance(g.temperature, g.tint).T * 2 ** g.exposure
     # turned up, the brightest parts roll off instead of being cut; turned down, they come down
     white = light.white * 2 ** max(g.exposure, 0.0)
+    lit = rgb
     if g.contrast or g.highlights or g.shadows or g.whites or g.blacks or g.wheels:
         top = float(to_log(np.array(white)))
         rgb = from_log(wheels(tone(to_log(rgb), g, top), g.wheels, top))
@@ -243,7 +263,7 @@ def develop(light: Light, grades: Sequence[Grade], only: OneColour | None = None
         for x in own:
             seen = move_colours(seen, tuple(x.colours.values()))
         rgb = (show_only(seen, only) if only is not None else seen) @ FROM_709.T
-    return Light(rgb, white), own
+    return Light(rgb if only is not None else _keep_texture(lit, rgb), white), own
 
 
 def finish(light: Light, own: Sequence[Grade]) -> np.ndarray:

@@ -176,7 +176,8 @@ def test_a_preview_with_its_colour_in_it_is_graded_like_the_file(profile):
     v, g = _spread(), (Grade(exposure=-1, highlights=-40, saturation=130),)
     normal = grade.values(_filmed(profile), v)
     a, b = grade.values(_filmed(profile, grades=g), v), grade.values(grade.Look(grades=g, was=profile), normal)
-    assert np.abs(a - b).mean() < 0.004 and np.quantile(np.abs(a - b), 0.99) < 0.03
+    # Canon's widest colours are cut off in the preview already: 1 in 100 of these random ones is up to 0.04 away
+    assert np.abs(a - b).mean() < 0.004 and np.quantile(np.abs(a - b), 0.99) < 0.045
 
 
 def test_a_colour_file_made_for_log_takes_the_place_of_the_conversion(tmp_path):

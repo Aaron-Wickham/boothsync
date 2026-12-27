@@ -112,3 +112,13 @@ def test_what_a_grade_cannot_be():
                 {"colours": {"red": {"hue": 400}}}):
         with pytest.raises(ValidationError):
             Grade.model_validate(bad)
+
+
+@pytest.mark.parametrize("change", [{"highlights": -60}, {"contrast": 30}, {"shadows": -40}, {"saturation": 130}, {"highlights": -40, "exposure": 0.8, "saturation": 75}])
+def test_a_wall_in_led_light_keeps_its_texture(change):
+    # a red to orange wall as a normal picture has it: red is full, and only the green tells one part from another
+    green = np.linspace(0.05, 0.3, 26)
+    wall = np.stack([np.ones(26), green, np.full(26, 0.03)], axis=1)
+    light, own = gt.develop(working.from_picture(wall, 8.0), (Grade(**change),))
+    out = gt.finish(light, own)[:, 1]
+    assert (np.diff(out) > 0.002).all(), out.round(3)

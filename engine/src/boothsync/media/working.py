@@ -20,7 +20,7 @@ GREY = 0.18
 
 _FITTED = ("gp_log", "dlog_m")  # fitted to the makers' normal pictures, not to light
 _HDR_WHITE = 3.0  # how far over white the bright parts of HDR footage are taken to reach
-_START, _LIMIT, _POWER = 0.8, 1.25, 1.2  # compress_gamut's own
+_START, LIMIT, _POWER = 0.8, 1.25, 1.2  # compress_gamut's own
 _KNEE = 0.4  # shoulder's own
 
 
@@ -61,7 +61,7 @@ def _undo_shoulder(y: np.ndarray, white: float) -> np.ndarray:
 def _undo_compress(lin: np.ndarray) -> np.ndarray:
     top = lin.max(axis=-1, keepdims=True)
     eased = np.where(top > 1e-9, (top - lin) / np.maximum(top, 1e-9), 0.0)
-    s = (_LIMIT - _START) / (((1 - _START) / (_LIMIT - _START)) ** -_POWER - 1) ** (1 / _POWER)
+    s = (LIMIT - _START) / (((1 - _START) / (LIMIT - _START)) ** -_POWER - 1) ** (1 / _POWER)
     y = np.maximum(eased - _START, 0.0) / s
     away = np.where(eased < _START, eased, _START + s * y / (1 - y ** _POWER) ** (1 / _POWER))
     return top - away * top
