@@ -38,7 +38,8 @@ def standard_fps(fps: Fps) -> Fps | None:
 # How a camera's picture is stored. From "gp_log" on: log curves (boothsync.media.log_curves), "log" one whose
 # maths isn't known. ui/src/api/types.ts mirrors it.
 ColorProfile = Literal["standard", "hdr_hlg", "hdr_pq", "unknown", "gp_log", "gp_log2", "slog3", "slog2",
-                       "apple_log", "vlog", "clog3", "clog2", "dlog", "dlog_m", "log"]
+                       "apple_log", "vlog", "clog3", "clog2", "dlog", "dlog2", "dlog_m", "log",
+                       "sdr_2020", "sdr_p3"]  # the last two: normal brightness, in a wider range of colours
 
 
 class MediaInfo(BaseModel):
@@ -65,6 +66,10 @@ class MediaInfo(BaseModel):
     # The log curve the file names itself ("S-Log3"); never a guess from the picture (that is color_profile).
     log_profile: str | None = None
     color_range: Literal["tv", "pc"] | None = Field(default=None, exclude_if=lambda v: v is None)  # video or full range
+    # The file's own YUV matrix, "untagged" when it doesn't say; None in projects made before it was read.
+    color_space: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Nothing in the file settles how it was filmed: the likely answer, for the user to check. None: settled.
+    color_ask: ColorProfile | None = Field(default=None, exclude_if=lambda v: v is None)
     # its samples are floating point (a 32-bit float recorder); only read for room sound (boothsync.room)
     audio_float: bool = Field(default=False, exclude_if=lambda v: not v)
 
@@ -705,6 +710,13 @@ class ColourMatch(BaseModel):
     reference_id: str | None = None
     # how far each camera moves towards the reference (%); left out at 100, so older exports still read as done
     strength: int = Field(default=100, ge=0, le=100, exclude_if=lambda v: v == 100)
+    # how the match is worked out (colour_match.match_one): a project matched before 2 keeps 1, and its export,
+    # until the match is turned on again
+    version: Literal[1, 2] = Field(default=1, exclude_if=lambda v: v == 1)
+
+    def turned_on(self) -> ColourMatch:
+        """This match, on, worked out the way it is now."""
+        return self.model_copy(update={"on": True, "version": 2})
 
 
 class ColourLook(BaseModel):

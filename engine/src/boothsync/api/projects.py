@@ -180,6 +180,7 @@ def remove_project(project_id: str, svc: Services = Depends(get_services)) -> di
 def get_project(project_id: str, request: Request, svc: Services = Depends(get_services)) -> Project:
     project = svc.load(project_id)
     request.app.state.tighten.look(project)  # synced by an older BoothSync: lined up closer, in the background
+    svc.refresh_previews(project)  # HDR previews from an older BoothSync: their colour was put on twice
     svc.refresh_people(project)  # people found by an older BoothSync: found again with body poses, in the background
     return project_view(project)
 

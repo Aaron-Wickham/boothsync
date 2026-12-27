@@ -21,6 +21,7 @@ from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import NO_ZOOM_STYLES, Shot
 from boothsync.export.crowd_stem import Stem
 from boothsync.export.timeline import ClipItem, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
+from boothsync.media.as_filmed import assumed_matrix, read_as
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.project.models import Fps, MediaInfo, Project, Recording
 from boothsync.sync.service import to_master, to_recording
@@ -36,6 +37,8 @@ _COLOUR = {
     "standard": "no LUT",
     "hdr_hlg": "HDR: tone-map to Rec.709",
     "hdr_pq": "HDR: tone-map to Rec.709",
+    "sdr_2020": "Rec.2020 colour: convert to Rec.709",
+    "sdr_p3": "P3 colour: convert to Rec.709",
 }
 
 
@@ -98,14 +101,17 @@ class Builder:
         m = rec.media[i]
         local = max(0.0, min(t - cum - self.delay.get(rec.id, 0.0), m.duration_s - 0.05))
         late = self.delay.get(rec.id, 0.0)
-        name = f"{rec.id}-{int(round(t * 1000))}" + (f"-{int(round(late * 1000))}" if late else "") + ".png"
+        name = f"{rec.id}-{int(round(t * 1000))}" + (f"-{int(round(late * 1000))}" if late else "")
+        matrix = assumed_matrix(m)  # read as the moving picture is, or the colour jumps as the frame holds
+        name += (f"-{matrix}" if matrix else "") + ".png"
         path = (self.stills / name) if self.stills is not None else Path("stills") / name
         if self.stills is not None and not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             src = m.path if Path(m.path).exists() else (rec.proxy_path or m.path)
+            vf = ["-vf", read_as(matrix)] if matrix and src == m.path else []
             try:
                 subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{local:.3f}",
-                                "-i", src, "-frames:v", "1", str(path)], check=True, capture_output=True, timeout=60)
+                                "-i", src, *vf, "-frames:v", "1", str(path)], check=True, capture_output=True, timeout=60)
             except (OSError, subprocess.SubprocessError) as exc:
                 log.warning("couldn't write the held frame %s: %s", path, exc)
             if not path.exists():
@@ -198,6 +204,7 @@ class MediaTable:
                 id=f"file-{len(self.by_path) + 1}", path=m.path, duration=round(m.duration_s * self.fps),
                 width=m.width, height=m.height, audio_channels=self.count(m.path) if m.has_audio else 0,
                 hdr={"hdr_hlg": "hlg", "hdr_pq": "pq"}.get(profile_of(rec)),
+                matrix=assumed_matrix(m),
             )
         return self.by_path[m.path].id
 

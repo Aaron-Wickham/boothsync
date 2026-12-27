@@ -624,9 +624,10 @@ import type { ColorProfile as Profile, ColourLook, ColourSettings, LogProfileId 
 
 export const colourApi = {
   get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
-  /** How a camera was filmed; null = Auto. It shows at once; only a preview with another colour in it is made again. */
-  setCamera: (id: string, camId: string, profile: Profile | null) =>
-    request<ColourSettings>("PUT", `${base(id)}/colour/cameras/${seg(camId)}`, { profile }, LONG),
+  /** How a camera was filmed; null = Auto. It shows at once; only a preview with another colour in it is made again.
+   *  `match`: match the cameras in the same change. `asked`: only the clips whose files don't say. */
+  setCamera: (id: string, camId: string, profile: Profile | null, also: { match?: true; asked?: true } = {}) =>
+    request<ColourSettings>("PUT", `${base(id)}/colour/cameras/${seg(camId)}`, { profile, ...also }, LONG),
   setLook: (id: string, patch: Partial<ColourLook>) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, patch, LONG),
   /** The maker's own colour file for a log curve, for every project; null = BoothSync's own. */
   setFile: (id: string, profile: LogProfileId, path: string | null) => request<ColourSettings>("POST", `${base(id)}/colour/file`, { profile, path }, LONG),

@@ -34,6 +34,7 @@ class Media(BaseModel):
     height: int | None = None
     audio_channels: int = 0
     hdr: Literal["hlg", "pq"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    matrix: str | None = Field(default=None, exclude_if=lambda v: v is None)  # to read it with, when it names none
 
 
 class Keyframe(BaseModel):

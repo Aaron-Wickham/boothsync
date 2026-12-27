@@ -5,7 +5,8 @@ Read from the file's header boxes only (a few reads, no video decoded, never wri
   "NATURAL", "GOPRO"), `MINF` the camera's name, `CASN` its serial number (only compared, never saved or shown);
 - Sony and others with an XML note in a `meta` box: `CaptureGammaEquation` ("s-log3-cine");
 - iPhone: "com.apple.log.apple-log" in the picture's sample description.
-DJI's Osmo Pocket 3 writes nothing about D-Log M (checked on real files): that one is chosen by hand.
+- DJI: the `djmd` track, whose first packet says how the clip was filmed (`_dji_mode`). The video's own tags say
+  plain Rec.709 whatever the mode was (checked on Pocket 3 files filmed in D-Log M).
 """
 from __future__ import annotations
 
@@ -26,7 +27,8 @@ class CameraNotes:
     gopro_colour: str | None = None  # PTCL, upper case
     gopro_model: str | None = None  # MINF
     serial: str | None = None  # CASN: which camera it is, when two are the same model
-    gamma: str | None = None  # the curve's name as another maker wrote it
+    gamma: str | None = None  # the curve's name as another maker wrote it; "?" for one we don't know
+    dji: str | None = None  # "normal", "D-Log M", "HLG"..., or "?" when a DJI file's mode isn't one we know
 
 
 def _boxes(f: BinaryIO, start: int, end: int) -> Iterator[tuple[bytes, int, int]]:
@@ -95,8 +97,84 @@ def _sample_descriptions(f: BinaryIO, a: int, b: int) -> bytes:
     return _read(f, a, b)
 
 
+def _varint(data: bytes, at: int) -> tuple[int, int]:
+    value = shift = 0
+    while True:
+        b = data[at]
+        value |= (b & 0x7F) << shift
+        at += 1
+        if not b & 0x80:
+            return value, at
+        shift += 7
+        if shift > 63:
+            raise ValueError("not a number")
+
+
+def _fields(data: bytes) -> dict[int, int | bytes]:
+    """The top-level fields of a protobuf message: numbers, or the bytes of text and nested messages. The first of
+    each. ValueError or IndexError when it isn't one."""
+    out: dict[int, int | bytes] = {}
+    at = 0
+    while at < len(data):
+        key, at = _varint(data, at)
+        kind, value = key & 7, None
+        if kind == 0:
+            value, at = _varint(data, at)
+        elif kind == 2:
+            n, at = _varint(data, at)
+            value, at = data[at: at + n], at + n
+        elif kind in (1, 5):
+            at += 8 if kind == 1 else 4
+        else:
+            raise ValueError("not a message")
+        if at > len(data):
+            raise ValueError("cut short")
+        if value is not None:
+            out.setdefault(key >> 3, value)
+    return out
+
+
+# DJI's colour modes by the layout of the note, which differs between its cameras. Only what a real file has shown.
+_DJI_MODES = {b"dvtm_PP-101.proto": {0: "normal", 1: "D-Cinelike", 2: "D-Log", 9: "HLG", 19: "D-Log M"}}
+
+
+def _dji_mode(packet: bytes) -> str:
+    """The colour mode in a `djmd` packet (field 2.4.1; left out = normal), "?" when it can't be told."""
+    try:
+        top = _fields(packet)
+        schema = _fields(_fields(top[1])[1])[1]  # type: ignore[arg-type]
+        modes = _DJI_MODES.get(schema)  # type: ignore[arg-type]
+        if modes is None or not isinstance(top.get(2), bytes):
+            return "?"
+        colour = _fields(top[2]).get(4, b"")  # type: ignore[arg-type]
+        return modes.get(_fields(colour).get(1, 0), "?")  # type: ignore[arg-type]
+    except (KeyError, IndexError, ValueError, TypeError):
+        return "?"
+
+
+def _first_sample(f: BinaryIO, a: int, b: int) -> bytes:
+    """The first packet of a track, by its sample tables."""
+    for want in (b"mdia", b"minf", b"stbl"):
+        found = next(((x, y) for kind, x, y in _boxes(f, a, b) if kind == want), None)
+        if found is None:
+            return b""
+        a, b = found
+    at = size = None
+    for kind, x, y in _boxes(f, a, b):
+        if kind == b"stsz":
+            f.seek(x)
+            _, same, n, first = struct.unpack(">IIII", f.read(16).ljust(16, b"\0"))
+            size = (same or first) if n else 0
+        elif kind in (b"stco", b"co64"):
+            f.seek(x)
+            n, at = struct.unpack(">4xIQ", f.read(16)) if kind == b"co64" else struct.unpack(">4xII", f.read(12))
+            at = at if n else None
+    return _read(f, at, at + size) if at is not None and size else b""
+
+
 def _scan(f: BinaryIO, end: int) -> CameraNotes:
     gopro: dict[str, str] = {}
+    dji: str | None = None
     gamma: str | None = None
     for kind, a, b in _boxes(f, 0, end):
         if kind in (b"meta", b"uuid"):
@@ -107,15 +185,20 @@ def _scan(f: BinaryIO, end: int) -> CameraNotes:
             if k2 in (b"meta", b"uuid"):
                 gamma = gamma or _gamma_in(_read(f, a2, b2))
             elif k2 == b"trak":
-                if re.search(rb"com\.apple\.log\.apple-log(?![-\w])", _sample_descriptions(f, a2, b2)):
+                about = _sample_descriptions(f, a2, b2)
+                if re.search(rb"com\.apple\.log\.apple-log(?![-\w])", about):
                     gamma = gamma or "Apple Log"
+                elif b"com.apple.log" in about:
+                    gamma = gamma or "?"  # a newer one, whose curve we don't have
+                if about[12:16] == b"djmd" and dji is None:
+                    dji = _dji_mode(_first_sample(f, a2, b2))
             elif k2 == b"udta":
                 for k3, a3, b3 in _boxes(f, a2, b2):
                     if k3 == b"GPMF":
                         gopro = gpmf_text(_read(f, a3, b3), {b"PTCL", b"MINF", b"CASN"})
                     elif k3 != b"free":
                         gamma = gamma or _gamma_in(_read(f, a3, b3))
-    return CameraNotes((gopro.get("PTCL") or "").upper() or None, gopro.get("MINF"), gopro.get("CASN"), gamma)
+    return CameraNotes((gopro.get("PTCL") or "").upper() or None, gopro.get("MINF"), gopro.get("CASN"), gamma, dji)
 
 
 @lru_cache(maxsize=512)

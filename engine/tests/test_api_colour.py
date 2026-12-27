@@ -2,6 +2,7 @@
 the colour files saved beside an export, and the MP4's size, quality and sound on its own."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 from boothsync.api import export as export_api
 from boothsync.media.color import write_cube
 
+from conftest import make_video
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
 from test_api_edit import gen
@@ -22,6 +24,16 @@ from test_api_export_features import _wait
 
 def _state(view, cam):
     return next(c for c in view["cameras"] if c["camera_id"] == cam)
+
+
+def _here(svc, pid, folder):
+    """The cameras' files on disk (the test project names some that aren't: a drive that is away)."""
+    def put(p):
+        for r in (r for c in p.cameras for r in c.recordings):
+            f = make_video(folder, f"{r.id}.mp4", seconds=0.5)
+            r.files, r.media = [str(f)], [r.media[0].model_copy(update={"path": str(f)})]
+
+    svc.mutate(pid, put)
 
 
 def test_a_camera_is_normal_until_it_or_the_user_says_log(client, rig):
@@ -38,6 +50,31 @@ def test_a_camera_is_normal_until_it_or_the_user_says_log(client, rig):
     assert client.put(f"{base}/cameras/{loud}", json={"profile": "sepia"}).status_code == 400
     assert client.put(f"{base}/cameras/{loud}", json={}).status_code == 400
     assert client.put(f"{base}/cameras/nope", json={"profile": None}).status_code == 404
+
+
+def test_the_colour_and_the_match_are_one_change(client, rig, tmp_path):
+    pid, loud, _ = rig
+    base = f"/api/projects/{pid}/colour"
+    svc = client.app.state.services
+    client.put(f"{base}/cameras/{loud}", json={"profile": "dlog_m"})
+    # its files are away, so its colour can't be read: the match isn't changed for nothing
+    assert not client.put(f"{base}/cameras/{loud}", json={"profile": None, "match": True}).json()["match"]["on"]
+    _here(svc, pid, tmp_path)
+    assert client.put(f"{base}/cameras/{loud}", json={"profile": None, "match": True}).json()["match"]["on"]
+    assert svc.load(pid).colour_match.version == 2
+    assert client.put(f"{base}/cameras/{loud}", json={"profile": None, "match": 1}).status_code == 400
+
+
+def test_a_match_from_before_changes_only_when_turned_on_again(client, rig):
+    pid, _, _ = rig
+    svc = client.app.state.services
+    svc.mutate(pid, lambda p: setattr(p.colour_match, "on", True))
+    route = f"/api/projects/{pid}/export/colour"
+    client.patch(route, json={"strength": 80})
+    assert svc.load(pid).colour_match.version == 1
+    client.patch(route, json={"on": False})
+    client.patch(route, json={"on": True})
+    assert svc.load(pid).colour_match.version == 2
 
 
 def test_new_colour_keeps_what_was_found_in_the_picture(client, rig, monkeypatch):
@@ -74,7 +111,7 @@ def test_new_colour_keeps_what_was_found_in_the_picture(client, rig, monkeypatch
     assert load_video(folder, rec.id, old).picture == before  # so the edit's hash, and its cuts, stay
 
 
-def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, rig, monkeypatch):
+def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, rig, monkeypatch, tmp_path):
     """The old preview is right again, so the one being made must not take its place."""
     import time
 
@@ -82,6 +119,7 @@ def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, r
 
     pid, loud, _ = rig
     svc = client.app.state.services
+    _here(svc, pid, tmp_path)
     rec = next(c for c in svc.load(pid).cameras if c.id == loud).recordings[0]
     old = svc.store.project_dir(pid) / "proxies" / f"{rec.id}.mp4"
     old.parent.mkdir(parents=True, exist_ok=True)
@@ -91,6 +129,12 @@ def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, r
         next(r for c in p.cameras for r in c.recordings if r.id == rec.id).proxy_path = str(old)
 
     svc.mutate(pid, put)
+    from boothsync.media.color import lut_for
+
+    lut = lut_for("gp_log")  # its colour is in it, as they all once were
+    Path(f"{old}.json").write_text(json.dumps({"lut_path": str(lut), "lut_mtime_ns": lut.stat().st_mtime_ns}))
+    base = f"/api/projects/{pid}/colour/cameras/{loud}"
+    client.put(base, json={"profile": "gp_log"})
 
     def slow(_rec, _dir, progress):
         for _ in range(500):
@@ -100,10 +144,9 @@ def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, r
         return old
 
     monkeypatch.setattr(sv, "make_proxy", slow)
-    base = f"/api/projects/{pid}/colour/cameras/{loud}"
-    client.put(base, json={"profile": "hdr_hlg"})
+    client.put(base, json={"profile": "slog3"})
     (job,) = [j for j in svc.jobs.list(pid) if j.kind == "proxy" and j.status in ("queued", "running")]
-    client.put(base, json={"profile": "standard"})
+    client.put(base, json={"profile": "gp_log"})
     assert _wait(client, pid, job.id)["status"] == "cancelled"
     assert not [j for j in svc.jobs.list(pid) if j.kind == "proxy" and j.status in ("queued", "running")]
     assert old.read_bytes() == b"old"
@@ -111,8 +154,6 @@ def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, r
 
 def _give_preview(svc, pid, cam_id, lut_path=None):
     """The camera's recording with a preview on disk made with `lut_path` (None: as filmed)."""
-    import json
-
     rec = next(c for c in svc.load(pid).cameras if c.id == cam_id).recordings[0]
     proxy = svc.store.project_dir(pid) / "proxies" / f"{rec.id}.mp4"
     proxy.parent.mkdir(parents=True, exist_ok=True)
@@ -140,7 +181,7 @@ def test_another_log_shows_at_once_with_no_new_preview(client, rig):
     assert {j.id for j in svc.jobs.list(pid)} == before
 
 
-def test_a_preview_with_another_log_in_it_is_made_again_once(client, rig, monkeypatch):
+def test_a_preview_with_another_log_in_it_is_made_again_once(client, rig, monkeypatch, tmp_path):
     """Two changes while it is made need no second start: what is being made is as filmed."""
     import time
 
@@ -148,6 +189,7 @@ def test_a_preview_with_another_log_in_it_is_made_again_once(client, rig, monkey
 
     pid, loud, _ = rig
     svc = client.app.state.services
+    _here(svc, pid, tmp_path)
     _give_preview(svc, pid, loud, "/luts/gp_log2-v1.cube")
 
     def slow(_rec, _dir, progress):
@@ -261,3 +303,62 @@ def test_the_sound_on_its_own(client, live, clock, monkeypatch, kind, codec):
                           got["path"]], capture_output=True, text=True, check=True).stdout.split()
     assert out[0] == codec and float(out[1]) == pytest.approx(got["seconds"], abs=0.1)
     assert client.post(url(pid, "/render"), json={"audio": "ogg"}).status_code == 400
+
+
+def test_an_old_hdr_preview_is_made_again_by_itself_once(client, rig, monkeypatch, tmp_path):
+    """Its colour went in and its tags said HDR, so the app showed it converted twice."""
+    from boothsync.api import services as sv
+
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    rid = _give_preview(svc, pid, loud, "/luts/hlg_to_rec709.cube")
+
+    film = tmp_path / "film.mp4"
+
+    def hdr(p):
+        rec = next(r for c in p.cameras for r in c.recordings if r.id == rid)
+        rec.files, m = [str(film)], rec.media[0]
+        m.color_profile, m.color_transfer, m.color_primaries = "hdr_hlg", "arib-std-b67", "bt2020"
+
+    svc.mutate(pid, hdr)
+    made = []
+
+    def fake(rec, _dir, _progress):
+        made.append(rec.id)
+        Path(f"{rec.proxy_path}.json").write_text(json.dumps({"lut_path": None, "says": "bt709"}))
+        return Path(rec.proxy_path)
+
+    monkeypatch.setattr(sv, "make_proxy", fake)
+    svc._previews_checked.clear()  # the engine started again, after an update
+    client.get(f"/api/projects/{pid}")
+    assert not made and not _state(client.get(f"/api/projects/{pid}/colour").json(), loud)["stale"]  # its drive is away
+    film.write_bytes(b"film")
+    client.get(f"/api/projects/{pid}")
+    client.get(f"/api/projects/{pid}")
+    jobs = [j for j in svc.jobs.list(pid) if j.kind == "proxy" and j.target == rid]
+    assert _wait(client, pid, jobs[-1].id)["status"] == "done"
+    assert made == [rid]
+    s = _state(client.get(f"/api/projects/{pid}/colour").json(), loud)
+    assert not s["stale"] and s["live"][rid]["preview"] and s["live"][rid]["original"] is None  # the browser does its files
+    tag = s["live"][rid]["preview"]
+    assert client.get(f"/api/projects/{pid}/colour/cube/{rid}", params={"v": tag}).status_code == 200
+
+
+def test_a_file_that_does_not_say_is_asked_about_until_the_user_answers(client, rig):
+    pid, loud, _ = rig
+    base = f"/api/projects/{pid}/colour"
+    svc = client.app.state.services
+
+    def ask(p, value):
+        for c in p.cameras:
+            for r in c.recordings:
+                r.media[0].color_ask = value
+
+    svc.mutate(pid, lambda p: ask(p, "standard"))
+    assert _state(client.get(base).json(), loud)["ask"] == "standard"
+    assert _state(client.put(f"{base}/cameras/{loud}", json={"profile": "standard"}).json(), loud)["ask"] is None
+    client.put(f"{base}/cameras/{loud}", json={"profile": None})
+    svc.mutate(pid, lambda p: ask(p, None))
+    client.put(f"{base}/cameras/{loud}", json={"profile": "log", "asked": True})  # its file says: not asked, not changed
+    assert _state(client.get(base).json(), loud)["choice"] is None  # a project from before: never asked
+    assert _state(client.get(base).json(), loud)["ask"] is None

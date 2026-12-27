@@ -5,14 +5,13 @@ import subprocess
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 
 from boothsync import paths
 from boothsync.media.camera_notes import camera_notes
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
-from boothsync.media.log_curves import LOG_PROFILES, to_normal
+from boothsync.media.log_curves import LOG_PROFILES, compress_gamut, oetf_709, to_normal
 from boothsync.project.models import ColorProfile
 
 _SAMPLES = 5
@@ -27,6 +26,7 @@ _LOG_NAMES = [
     for pattern, name in (
         (r"gp[-_ ]?log", "GP-Log"),
         (r"d[-_ ]?log[-_ ]?m", "D-Log M"),
+        (r"d[-_ ]?log[-_ ]?2", "D-Log 2"),
         (r"d[-_ ]?log", "D-Log"),
         (r"s[-_ ]?log[-_ ]?3", "S-Log3"),
         (r"s[-_ ]?log[-_ ]?2", "S-Log2"),
@@ -55,7 +55,7 @@ def profile_named(name: str) -> ColorProfile:
 
 def named_log_profile(video: dict, fmt: dict, path: Path | None = None) -> str | None:
     """The log curve the file says it was filmed in: from its tags and colour transfer, then (with `path`)
-    from the camera's own notes (media/camera_notes.py: GoPro, Sony, iPhone). None when it doesn't say."""
+    from the camera's own notes (media/camera_notes.py: GoPro, DJI, Sony, iPhone). None when it doesn't say."""
     for tags in (video.get("tags") or {}, fmt.get("tags") or {}):
         for key, value in tags.items():
             if key.lower() in _FREE_TEXT:
@@ -72,6 +72,8 @@ def named_log_profile(video: dict, fmt: dict, path: Path | None = None) -> str |
         # HERO12 and HERO13 write "LOG" for GP-Log; GP-Log2 came with the cameras after them
         second = notes.gopro_colour.endswith("2") or "MISSION" in (notes.gopro_model or "").upper()
         return "GP-Log2" if second else "GP-Log"
+    if notes.dji in ("D-Log", "D-Log M"):
+        return notes.dji
     if notes.gamma:
         return next((name for pattern, name in _LOG_NAMES if pattern.search(notes.gamma)), None)
     return None
@@ -105,13 +107,36 @@ def _guess_of(video: dict, fmt: dict) -> ColorProfile:
     return "dlog_m" if "dji" in says else "log"
 
 
+# Normal brightness, but the file's colours reach further than Rec.709's.
+_WIDE: dict[str, ColorProfile] = {"bt2020": "sdr_2020", "smpte432": "sdr_p3", "smpte431": "sdr_p3"}
+_NO_LOG = {"mjpeg", "mpeg1video", "mpeg2video", "dvvideo", "h263", "msmpeg4v2", "msmpeg4v3", "wmv2", "wmv3", "vc1"}  # older than log
+
+
+def wide_profile(primaries: str | None) -> ColorProfile | None:
+    """The profile of footage of normal brightness with these primaries; None when they are the usual ones."""
+    return _WIDE.get(primaries or "")
+
+
+def _video_of(streams: dict) -> dict | None:
+    return next((s for s in streams.get("streams", []) if s.get("codec_type") == "video"
+                 and (s.get("disposition") or {}).get("attached_pic") != 1), None)
+
+
+def _settled(video: dict, fmt: dict, path: Path) -> bool:
+    """Whether the file itself says it wasn't filmed in log: its maker's notes, or a kind of file that never is. A
+    plain Rec.709 tag doesn't: many cameras put one on their log footage."""
+    notes = camera_notes(path)
+    if notes.gopro_colour is not None or notes.dji in ("normal", "D-Cinelike"):
+        return True
+    if notes.gamma:
+        return notes.gamma != "?"
+    tags = {k.lower(): str(v) for t in (fmt.get("tags"), video.get("tags")) for k, v in (t or {}).items()}
+    return (tags.get("com.apple.quicktime.make") == "Apple" and "com.apple.quicktime.model" in tags) or video.get("codec_name") in _NO_LOG
+
+
 def detect_color_profile(path: Path, streams: dict) -> tuple[ColorProfile, float]:
-    video = next(
-        (s for s in streams.get("streams", [])
-         if s.get("codec_type") == "video"
-         and (s.get("disposition") or {}).get("attached_pic") != 1),
-        None,
-    )
+    """(profile, how sure 0 to 1); 1.0 only when the file says so."""
+    video = _video_of(streams)
     if video is None:
         return "standard", 0.0
     trc = video.get("color_transfer")
@@ -124,12 +149,15 @@ def detect_color_profile(path: Path, streams: dict) -> tuple[ColorProfile, float
     name = named_log_profile(video, fmt, path)
     if name is not None:
         return profile_named(name), 1.0
-    if camera_notes(path).gopro_colour is not None:  # GoPro says how it filmed, and it isn't log
-        return "standard", 1.0
+    if camera_notes(path).dji == "HLG":
+        return "hdr_hlg", 1.0
+    plain = wide_profile(video.get("color_primaries")) or "standard"
+    if _settled(video, fmt, path):
+        return plain, 1.0
     duration = float(fmt.get("duration") or video.get("duration") or 0.0)
     frames = _sample_frames(Path(path), duration)
     if not frames:
-        return "standard", 0.0
+        return plain, 0.0
     rgb = np.concatenate([f.reshape(-1, 3) for f in frames])
     luma = rgb @ np.array([0.299, 0.587, 0.114])
     lo, hi = np.percentile(luma, [2, 98])
@@ -141,22 +169,34 @@ def detect_color_profile(path: Path, streams: dict) -> tuple[ColorProfile, float
         margin = min((_SPREAD_MAX - spread) / _SPREAD_MAX, (_SAT_MAX - sat) / _SAT_MAX)
         return _guess_of(video, fmt), 0.55 + 0.3 * float(np.clip(margin, 0.0, 1.0))
     margin = max((spread - _SPREAD_MAX) / _SPREAD_MAX, (sat - _SAT_MAX) / _SAT_MAX)
-    return "standard", 0.6 + 0.3 * float(np.clip(margin, 0.0, 1.0))
+    return plain, 0.6 + 0.3 * float(np.clip(margin, 0.0, 1.0))
 
 
-def read_colour(path: Path) -> tuple[ColorProfile, float, str | None, Literal["tv", "pc"] | None] | None:
-    """(profile, confidence, the log curve's name, range) read from the file again; None when it is away."""
+def colour_facts(path: Path, data: dict) -> dict:
+    """What MediaInfo keeps of a file's colour, from its ffprobe answer, its notes and (when those don't settle it)
+    a few of its frames."""
+    video = _video_of(data)
+    if video is None:
+        return {"color_profile": "standard", "color_confidence": 0.0}
+    profile, sure = detect_color_profile(path, data)
+    rng, space = video.get("color_range"), video.get("color_space")
+    return {
+        "color_profile": profile, "color_confidence": sure,
+        "log_profile": named_log_profile(video, data.get("format") or {}, path),
+        "color_range": rng if rng in ("tv", "pc") else None,
+        "color_space": space if space not in (None, "", "unknown", "reserved", "unspecified") else
+        "gbr" if "gbr" in (fmt := video.get("pix_fmt") or "") or "rgb" in fmt or "bgr" in fmt else "untagged",
+        "color_ask": profile if sure < 1.0 else None,
+    }
+
+
+def read_colour(path: Path) -> dict | None:
+    """`colour_facts` read from the file again; None when it is away."""
     try:
         data = run_ffprobe(path)
     except (FFmpegError, OSError, ValueError):
         return None
-    video = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"
-                  and (s.get("disposition") or {}).get("attached_pic") != 1), None)
-    if video is None:
-        return None
-    profile, sure = detect_color_profile(path, data)
-    rng = video.get("color_range")
-    return profile, sure, named_log_profile(video, data.get("format") or {}, path), rng if rng in ("tv", "pc") else None
+    return colour_facts(path, data) if _video_of(data) is not None else None
 
 
 # --- LUT generation -------------------------------------------------------
@@ -199,6 +239,25 @@ def pq_to_rec709(rgb: np.ndarray) -> np.ndarray:
     p = np.power(e, 1.0 / m2)
     nits = 10000.0 * np.power(np.maximum(p - c1, 0.0) / (c2 - c3 * p), 1.0 / m1)
     return _tonemap_to_709(nits / _PQ_REF_WHITE_NITS)
+
+
+_P3_TO_709 = np.array([[1.2249, -0.2249, 0.0], [-0.0420, 1.0420, 0.0], [-0.0196, -0.0786, 1.0982]])
+
+
+def _wide_to_709(rgb: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+    """Picture values of normal brightness in wider colours -> Rec.709's, the ones outside it eased in."""
+    v = np.clip(np.asarray(rgb, dtype=np.float64), 0.0, 1.0)
+    lin = np.where(v < 0.081, v / 4.5, np.power((v + 0.099) / 1.099, 1 / 0.45))
+    return np.clip(oetf_709(compress_gamut(lin @ matrix.T, 0.9, 1.3)), 0.0, 1.0)
+
+
+# Colour that isn't log and isn't normal: the file its table is kept in, and its maths.
+_OTHERS: dict[str, tuple[str, Callable[[np.ndarray], np.ndarray]]] = {
+    "hdr_hlg": ("hlg_to_rec709.cube", hlg_to_rec709),
+    "hdr_pq": ("pq_to_rec709.cube", pq_to_rec709),
+    "sdr_2020": ("sdr2020_to_rec709.cube", lambda v: _wide_to_709(v, _BT2020_TO_709)),
+    "sdr_p3": ("p3_to_rec709.cube", lambda v: _wide_to_709(v, _P3_TO_709)),
+}
 
 
 def write_cube(path: Path, fn: Callable[[np.ndarray], np.ndarray], size: int = 33) -> None:
@@ -284,10 +343,8 @@ def _own_cube(profile: str) -> np.ndarray | None:
 def converter(profile: str, full_range: bool = False) -> Callable[[np.ndarray], np.ndarray] | None:
     """(…, 3) picture values as filmed -> normal colour, for a camera filmed in `profile`; None when its
     picture is already normal. A colour file the user chose for the profile is used over our own maths."""
-    if profile == "hdr_hlg":
-        return hlg_to_rec709
-    if profile == "hdr_pq":
-        return pq_to_rec709
+    if profile in _OTHERS:
+        return _OTHERS[profile][1]
     if profile not in LOG_PROFILES:
         return None
     own = _own_cube(profile)
@@ -300,15 +357,13 @@ def lut_for(profile: ColorProfile, full_range: bool = False) -> Path | None:
     """The .cube that turns footage filmed in `profile` into normal colour, made the first time it is
     needed; None when the picture is already normal."""
     luts = paths.app_dir() / "luts"
-    fns = {"hdr_hlg": ("hlg_to_rec709.cube", hlg_to_rec709),
-           "hdr_pq": ("pq_to_rec709.cube", pq_to_rec709)}
     if profile in LOG_PROFILES:
         if _own_cube(profile) is not None:
             return own_cube_path(profile)
         wide = full_range and LOG_PROFILES[profile].codes  # the others read the same in both
         name, fn = f"{profile}{'-full' if wide else ''}-v{LOG_PROFILES[profile].version}.cube", lambda g: to_normal(profile, g, full_range)
-    elif profile in fns:
-        name, fn = fns[profile]
+    elif profile in _OTHERS:
+        name, fn = _OTHERS[profile]
     else:
         return None
     p = luts / name

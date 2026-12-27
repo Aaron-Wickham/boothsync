@@ -38,6 +38,7 @@ S_GAMUT3_CINE = ((0.766, 0.275), (0.225, 0.800), (0.089, -0.087))
 V_GAMUT = ((0.730, 0.280), (0.165, 0.840), (0.100, -0.030))
 CINEMA_GAMUT = ((0.740, 0.270), (0.170, 1.140), (0.080, -0.100))
 D_GAMUT = ((0.710, 0.310), (0.210, 0.880), (0.090, -0.080))
+D_GAMUT_2 = ((0.7347, 0.2653), (0.16, 0.84), (0.09, -0.08))
 
 Primaries = tuple[tuple[float, float], tuple[float, float], tuple[float, float]]
 Curve = Callable[[np.ndarray], np.ndarray]
@@ -91,6 +92,15 @@ def _dlog(y: np.ndarray) -> np.ndarray:
     return np.where(y <= 0.14, (y - 0.0929) / 6.025, (10 ** (3.89616 * y - 2.27752) - 0.0108) / 0.9892)
 
 
+def _dlog2(y: np.ndarray) -> np.ndarray:
+    """DJI publishes no formula for it: this one was worked out by others from DJI's own files, and not yet checked
+    on a clip here."""
+    top = 16.285770762
+    return np.where(y < 0.148314799, (y - 0.148314799) / 2.960935245 + 0.028961695,
+                    np.where(y < 0.304985337, 0.18 * 2 ** ((np.minimum(y, 0.304985337) - 0.304985337) / 0.059439938),
+                             475 / (2 ** top - 1) * (2 ** (top * y) - 1)))
+
+
 _APPLE_CUT = 47.28711236 * (0.01 + 0.05641088) ** 2
 
 
@@ -138,6 +148,7 @@ LOG_PROFILES: dict[str, LogProfile] = {p.id: p for p in (
     LogProfile("clog3", "C-Log3", _clog3, CINEMA_GAMUT, True),
     LogProfile("clog2", "C-Log2", _clog2, CINEMA_GAMUT, True),
     LogProfile("dlog", "D-Log", _dlog, D_GAMUT, True),
+    LogProfile("dlog2", "D-Log 2", _dlog2, D_GAMUT_2, True, approximate=True),
     LogProfile("dlog_m", "D-Log M", _generic, REC2020, False, approximate=True, gamut=0.6, version=3),
     LogProfile("log", "Another log", _generic, REC2020, False, approximate=True, gamut=0.6),
 )}

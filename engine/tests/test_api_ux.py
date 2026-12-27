@@ -86,7 +86,7 @@ def test_health_default_project_dir(client, tmp_path):
 # -- color override --------------------------------------------------------
 
 
-def test_color_override_requeues_proxy_with_lut(client, media, tmp_path, monkeypatch):
+def test_color_override_requeues_the_proxy_as_filmed(client, media, tmp_path, monkeypatch):
     lut = tmp_path / "home" / "luts" / "hlg_to_rec709.cube"
     write_cube(lut, lambda rgb: rgb, size=2)
     pid, cam, rec_id = _setup(client, media)
@@ -100,11 +100,12 @@ def test_color_override_requeues_proxy_with_lut(client, media, tmp_path, monkeyp
     assert r.status_code == 200, r.text
     assert r.json()["color_override"] == "hdr_hlg"
     wait_for(lambda: cmds, "proxy re-encode")
-    assert "lut3d" in " ".join(cmds[0])
+    # the colour goes on as it plays; what goes in says it is normal video, or the browser converts it again
+    assert "lut3d" not in " ".join(cmds[0]) and "setparams=color_primaries=bt709" in " ".join(cmds[0])
     wait_for(lambda: project(client, pid)["cameras"][0]["recordings"][0]["proxy_path"], "new proxy path")
     assert project(client, pid)["cameras"][0]["recordings"][0]["color_override"] == "hdr_hlg"
 
-    # clearing the override goes back to the detected profile (standard: no lut)
+    # clearing the override goes back to the detected profile
     cmds.clear()
     r = client.put(f"/api/projects/{pid}/recordings/{rec_id}/color", json={"profile": None})
     assert r.status_code == 200 and r.json()["color_override"] is None
@@ -142,7 +143,7 @@ def test_color_override_requeue_chains_sync_when_none(client, media):
 
 
 def test_stale_old_colour_proxy_is_not_reused(tmp_path, monkeypatch):
-    """An old-colour proxy that lands after the override (late write) has a mismatching
+    """A proxy from before HDR was marked as normal video, landing late, has a mismatching
     signature, so make_proxy re-encodes instead of reusing it."""
     import shutil
     from conftest import make_video
@@ -166,14 +167,14 @@ def test_stale_old_colour_proxy_is_not_reused(tmp_path, monkeypatch):
     proxy_mod.make_proxy(rec, proj, lambda f, m_: None)
     assert len(cmds) == 1  # same signature: reused
 
-    rec2 = rec.model_copy(update={"color_override": "hdr_hlg"})
+    rec2 = rec.model_copy(update={"media": [m.model_copy(update={"color_profile": "hdr_hlg", "color_transfer": "arib-std-b67"})]})
     proxy_mod.make_proxy(rec2, proj, lambda f, m_: None)
-    assert len(cmds) == 2 and "lut3d" in " ".join(cmds[1])
+    assert len(cmds) == 2 and "lut3d" not in " ".join(cmds[1])
     # the old encode lands late: its file and sidecar replace the new ones
     shutil.copy(old_bytes, out)
     (proj / "proxies" / "r1.mp4.json").write_text(old_side)
     proxy_mod.make_proxy(rec2, proj, lambda f, m_: None)
-    assert len(cmds) == 3 and "lut3d" in " ".join(cmds[2])
+    assert len(cmds) == 3
     # file without a sidecar is never fresh
     (proj / "proxies" / "r1.mp4.json").unlink()
     proxy_mod.make_proxy(rec2, proj, lambda f, m_: None)

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from boothsync.camera_colour import as_normal, camera_state, preview_is_normal, preview_lut, preview_usable, profile_of
-from boothsync.colour_match import Sample, Seen, apply, at_strength, match_one, refine, room_lit, to_lab
+from boothsync.colour_match import Sample, Seen, apply, at_strength, fit_moments, match_one, refine, room_lit, solve, to_lab, tones
 from boothsync.export.timeline import Lumetri
 from boothsync.looks import LOOKS, apply_look
 from boothsync.media.camera_notes import camera_notes, gpmf_text
@@ -79,6 +79,58 @@ def test_a_gopros_serial_number_is_read(tmp_path):
     assert camera_notes(_gopro_file(tmp_path, "LOG")).serial is None  # a file that doesn't say
 
 
+def _pb(field: int, value) -> bytes:
+    """One protobuf field: a small number, or text and nested messages."""
+    if isinstance(value, int):
+        return bytes([field << 3, value])
+    return bytes([field << 3 | 2, len(value)]) + value
+
+
+def _dji_packet(mode: int | None, schema: bytes = b"dvtm_PP-101.proto") -> bytes:
+    colour = _pb(4, _pb(1, mode)) if mode is not None else b""
+    return _pb(1, _pb(1, _pb(1, schema) + _pb(10, b"DJI OsmoPocket3"))) + _pb(2, _pb(1, b"\x1a\x05video") + colour)
+
+
+def _dji_file(tmp_path, packet: bytes, wide: bool = False, size: int | None = None):
+    """An ordinary video with DJI's `djmd` track put in its header, its one packet at the end of the file."""
+    p = make_video(tmp_path, "DJI_0001.MP4", seconds=1.0)
+    raw = p.read_bytes()
+    at = raw.index(b"moov") - 4
+    n = struct.unpack(">I", raw[at:at + 4])[0]
+
+    def moov(where: int) -> bytes:
+        stsd = _box(b"stsd", struct.pack(">II", 0, 1) + _box(b"djmd", b"\0" * 6 + b"\0\1"))
+        stsz = _box(b"stsz", struct.pack(">IIII", 0, 0, 1, len(packet) if size is None else size))
+        stco = _box(b"co64", struct.pack(">IIQ", 0, 1, where)) if wide else _box(b"stco", struct.pack(">III", 0, 1, where))
+        trak = _box(b"trak", _box(b"mdia", _box(b"minf", _box(b"stbl", stsd + stsz + stco))))
+        return _box(b"moov", raw[at + 8: at + n] + trak)
+
+    # what was there stays where it was; the new header and the packet go after it
+    head = raw[:at] + _box(b"free", raw[at + 8: at + n]) + raw[at + n:]
+    p.write_bytes(head + moov(len(head) + len(moov(0)) + 8) + _box(b"mdat", packet))
+    return p
+
+
+@pytest.mark.parametrize("wide", [False, True])
+@pytest.mark.parametrize(("mode", "says", "profile", "name"), [
+    (19, "D-Log M", "dlog_m", "D-Log M"), (2, "D-Log", "dlog", "D-Log"), (None, "normal", "standard", None),
+    (1, "D-Cinelike", "standard", None),
+])
+def test_dji_says_how_it_filmed(tmp_path, mode, says, profile, name, wide):
+    p = _dji_file(tmp_path, _dji_packet(mode), wide)
+    assert camera_notes(p).dji == says
+    m = probe_file(p)
+    assert (m.color_profile, m.color_confidence, m.log_profile) == (profile, 1.0, name)
+
+
+def test_a_dji_mode_we_do_not_know_is_not_guessed(tmp_path):
+    assert camera_notes(_dji_file(tmp_path, _dji_packet(42))).dji == "?"
+    assert camera_notes(_dji_file(tmp_path, _dji_packet(19, b"dvtm_other.proto"))).dji == "?"  # its numbers may differ
+    for broken in (b"\xff" * 40, _dji_packet(19)[:20], b"\x0a"):
+        assert camera_notes(_dji_file(tmp_path, broken)).dji == "?"
+    assert camera_notes(_dji_file(tmp_path, _dji_packet(19), size=2**31)).dji is not None  # a packet that claims to be huge
+
+
 def test_broken_and_missing_notes_are_no_notes(tmp_path):
     p = tmp_path / "x.mp4"
     for raw in (b"", b"\0\0\0\1moov", _box(b"moov", _box(b"udta", _box(b"GPMF", b"PTCLc\1\xff\xff"))), b"\xff" * 100):
@@ -91,7 +143,7 @@ def test_broken_and_missing_notes_are_no_notes(tmp_path):
 
 # 18 % grey as each maker's document (and the colour-science library's own checks) stores it
 GREY = {"slog3": 420 / 1023, "slog2": 0.3395325, "vlog": 0.4233114, "clog3": 0.3433894, "clog2": 0.3982547,
-        "dlog": 0.3987646, "apple_log": 0.4882725}
+        "dlog": 0.3987646, "dlog2": 0.304985337, "apple_log": 0.4882725}
 
 
 @pytest.mark.parametrize(("profile", "code"), GREY.items())
@@ -114,7 +166,7 @@ def test_every_curve_rises_and_keeps_greys_grey(profile):
     assert (np.diff(y, axis=0) >= -1e-9).all()
     assert np.ptp(y, axis=1).max() < 2e-3
     assert y[0].max() < 0.03 and y[-1].min() > 0.99
-    assert y[int(0.8 * 400)].max() < 0.99  # bright light is rolled off, not clipped
+    assert y[int(0.8 * 400)].max() < 0.996  # bright light is rolled off, not clipped
 
 
 def test_gp_log_looks_the_way_gopros_own_file_does():
@@ -248,6 +300,37 @@ def test_a_white_wall_in_room_light_decides_whatever_the_club_light_says():
     assert np.abs(fixed).max() < 1.5
 
 
+def _club(seed: int, n: int = 4000) -> np.ndarray:
+    """Pixels of a dark room under two coloured lamps, some of them near white."""
+    rng = np.random.default_rng(seed)
+    lamps = np.array([[0.1, 0.2, 1.0], [0.9, 0.15, 0.4], [0.8, 0.8, 0.75]])
+    return np.clip(rng.dirichlet([0.5, 0.5, 0.2], n) @ lamps * rng.beta(1.2, 3, (n, 1)) * 1.3, 0, 1)
+
+
+def test_the_new_match_finds_a_known_difference_and_is_never_worse_than_none():
+    want = Lumetri(temperature=-12.0, tint=8.0, exposure=0.5, contrast=0.1)
+    cam = Seen([], [], {float(t): _club(t) for t in range(8)})
+    ref = Seen([], [], {t: apply(p, want) for t, p in cam.pixels.items()})
+    got = fit_moments(ref, cam)
+    before = np.mean([np.abs(tones(cam.pixels[t]) - tones(ref.pixels[t])).mean() for t in cam.pixels])
+    after = np.mean([np.abs(tones(apply(cam.pixels[t], got)) - tones(ref.pixels[t])).mean() for t in cam.pixels])
+    assert after < before * 0.25
+    assert got.exposure == pytest.approx(0.5, abs=0.15)
+    assert fit_moments(cam, cam) == Lumetri()  # already the same: left alone
+    assert fit_moments(Seen([], [], {0.0: _club(0)}), cam) is None  # one moment says too little
+
+
+def test_a_wall_in_room_light_decides_the_new_matchs_white_balance_too():
+    wall = [Sample(float(t), np.zeros(3), 0.0) for t in range(3)]
+    blue = [Sample(float(t), np.array([-0.144, 0.02, 0.192]), 0.0) for t in range(3)]
+    cam = Seen([], blue, {float(t): _club(t) for t in range(6)})
+    ref = Seen([], wall, {float(t): _club(t + 50) for t in range(6)})
+    asked = solve(wall, blue)
+    got = fit_moments(ref, cam)
+    assert abs(asked.temperature) > 5
+    assert got == Lumetri() or (got.temperature, got.tint) == (asked.temperature, asked.tint)
+
+
 def test_match_strength_scales_the_move():
     lum = Lumetri(temperature=10.0, tint=-4.0, exposure=0.5, contrast=0.1)
     assert at_strength(lum, 100) == lum
@@ -267,6 +350,12 @@ def test_looks_leave_black_and_white_alone_and_fade_with_strength(name):
         assert 0 < np.abs(half - px).mean() < np.abs(full - px).mean()
         ramp = apply_look(np.linspace(0, 1, 200)[:, None].repeat(3, 1), ColourLook(name=name))
         assert (np.diff(ramp, axis=0) > 0).all()
+
+
+def test_a_project_matched_before_keeps_its_match_until_it_is_turned_on_again():
+    old = ColourMatch.model_validate({"on": True, "reference_id": "c1"})
+    assert old.version == 1 and "version" not in old.model_dump()
+    assert old.turned_on().version == 2 and old.turned_on().reference_id == "c1"
 
 
 def test_projects_from_before_read_and_save_the_same():

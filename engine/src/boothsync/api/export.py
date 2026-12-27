@@ -255,9 +255,10 @@ def colour_matches(project: Project, ref: str | None, span: tuple[float, float])
             sync = project.sync.get(r.id)
             recs.append((cam.id, r.id, r.proxy_path, stamp, sync.model_dump(mode="json") if sync else None,
                          profile_of(r), str(rec_lut(r)), _mtime(rec_lut(r))))
-    key = repr((ref, tuple(round(x, 3) for x in span), recs))
+    version = project.colour_match.version if project.colour_match.on else 2  # off: what turning it on would do
+    key = repr((ref, tuple(round(x, 3) for x in span), recs, version))
     if key not in _COLOUR:
-        _COLOUR[key] = match_cameras(project, ref, span, recording_spans(project))
+        _COLOUR[key] = match_cameras(project, ref, span, recording_spans(project), version=version)
     return _COLOUR[key]
 
 
@@ -1441,7 +1442,7 @@ def patch_colour(project_id: str, body: Any = Body(None), es: EditService = Depe
             raise ApiError(400, {"error": "invalid_body", "detail": str(exc.errors()[0].get("msg"))}) from None
         if new.reference_id is not None and new.reference_id not in {c.id for c in p.cameras}:
             raise ApiError(400, {"error": "invalid_body", "detail": "reference_id: unknown camera"})
-        p.colour_match = new
+        p.colour_match = new.turned_on() if new.on and not p.colour_match.on else new
 
     svc.mutate(project_id, apply)
     return _view(es, project_id)

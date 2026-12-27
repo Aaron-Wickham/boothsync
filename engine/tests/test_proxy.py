@@ -59,26 +59,25 @@ def test_proxy_8x7_keeps_aspect(tmp_path):
     assert (v["width"], v["height"]) == (960, 840)
 
 
-def test_proxy_command_scales_before_the_lut(tmp_path):
-    # the LUT works on 960 px frames, not the camera's 4K ones (audit S2): scale, then LUT
+def test_proxy_command_makes_the_picture_as_filmed(tmp_path):
     a = make_video(tmp_path, "a.mp4", seconds=1.0)
     rec = _rec("r", [a])
-    lut = tmp_path / "x.cube"
-    cmd = build_proxy_command(rec, tmp_path / "o.mp4.part", lut, tmp_path / "l.txt")
+    rec.media[0].color_space = "bt709"
+    cmd = build_proxy_command(rec, tmp_path / "o.mp4.part", tmp_path / "l.txt")
+    assert cmd[cmd.index("-vf") + 1] == "scale=960:-2,format=yuv420p" and "h264_videotoolbox" in cmd
+    rec.media[0].color_transfer = "arib-std-b67"  # a player would convert it by its tags
+    cmd = build_proxy_command(rec, tmp_path / "o.mp4.part", tmp_path / "l.txt")
     vf = cmd[cmd.index("-vf") + 1]
-    assert vf.startswith("scale=960:-2,lut3d=") and vf.endswith("format=yuv420p")
-    assert "h264_videotoolbox" in cmd
-    no = build_proxy_command(rec, tmp_path / "o.mp4.part", None, tmp_path / "l.txt")
-    assert "lut3d" not in no[no.index("-vf") + 1]
+    assert "lut3d" not in vf and vf.endswith("setparams=color_primaries=bt709:color_trc=bt709")
 
 
 def test_proxy_command_no_faststart_and_hardware_decode_on_request(tmp_path):
     a = make_video(tmp_path, "a.mp4", seconds=1.0)
     rec = _rec("r", [a])
-    cmd = build_proxy_command(rec, tmp_path / "o.mp4.part", None, tmp_path / "l.txt")
+    cmd = build_proxy_command(rec, tmp_path / "o.mp4.part", tmp_path / "l.txt")
     assert "+faststart" not in cmd and "-movflags" not in cmd  # no second pass over a multi-GB file
     assert "-hwaccel" not in cmd
-    hw = build_proxy_command(rec, tmp_path / "o.mp4.part", None, tmp_path / "l.txt", hw_decode=True)
+    hw = build_proxy_command(rec, tmp_path / "o.mp4.part", tmp_path / "l.txt", hw_decode=True)
     assert hw[:2] == ["-hwaccel", "videotoolbox"] and hw[2:] == cmd  # before the input, nothing else changes
 
 

@@ -40,6 +40,7 @@ import numpy as np
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Lumetri, Media, Param
+from boothsync.media.as_filmed import SAY_709, read_as
 from boothsync.looks import apply_look, is_plain
 from boothsync.project.models import ColourLook
 
@@ -263,7 +264,6 @@ def colour(look: Look | None, folder: Path) -> list[str]:
 # every file says it is normal video colour in the usual range, whatever the first camera's file was: a GoPro's
 # full range went through as it was, and a site that ignores that note shows it too dark or too contrasty
 COLOUR_TAGS = ["-color_range", "tv", "-colorspace", "bt709"]
-SAY_709 = "setparams=color_primaries=bt709:color_trc=bt709"
 
 
 def is_still(media: Media) -> bool:
@@ -296,6 +296,8 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     # would put footage of another frame rate up to a frame ahead of its sound
     pre = [f"fps={rate_str(seq)}:start_time=0", f"tpad=stop_mode=clone:stop={frames}",
            f"trim=end_frame={frames}", "setpts=PTS-STARTPTS"]
+    if media.matrix is not None:
+        pre.insert(0, read_as(media.matrix))
     w, h = scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     if look is not None and look.lut is not None:

@@ -5,11 +5,12 @@ Routes under /api/projects/{project_id}/colour:
                                   (camera_colour.camera_state), the log curves to choose from, the looks'
                                   numbers (boothsync.looks) and, with Match colour on, a curve per channel for
                                   each camera, so the app draws the match and the look over the previews itself
-- PUT  /cameras/{camera_id}    {profile: a ColorProfile | null (Auto)} -> the same view; the camera's files are
+- PUT  /cameras/{camera_id}    {profile: a ColorProfile | null (Auto), match?: true (Match colour on too),
+                                  asked?: true (only the clips whose files don't say)} -> the same view; the camera's files are
                                   read again, and its previews remade only when its colour changed
 - PATCH /look                  {name, strength} -> the same view
 - POST /file                   {profile, path | null}: the maker's own .cube for a log curve (null: BoothSync's)
-- GET  /cube/{rec_id}          -> the recording's log conversion for the app to draw with (`cube_bytes`); ?v= is
+- GET  /cube/{rec_id}          -> the recording's conversion to normal colour for the app to draw with (`cube_bytes`); ?v= is
                                   its tag (camera_state's `live`), so it may be kept
 - GET  /frame                  -> a JPEG of the set's best-known moment, normal and matched, for the look tiles
 """
@@ -27,7 +28,7 @@ from pydantic import ValidationError
 from boothsync.api import export as ex
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services, find_recording, get_services
-from boothsync.camera_colour import as_normal, camera_state, is_log, lut_tag, profile_of, rec_lut
+from boothsync.camera_colour import as_normal, camera_state, lut_tag, profile_of, rec_lut
 from boothsync.colour_files import choose_file, own_names
 from boothsync.colour_match import apply as apply_match, decode_frame
 from boothsync.edit.footage import recording_spans
@@ -89,15 +90,17 @@ def _bad(detail: str) -> ApiError:
 @router.put("/cameras/{camera_id}")
 def set_camera(project_id: str, camera_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service),
                svc: Services = Depends(get_services)) -> dict:
-    """Body {profile}: how the camera was filmed; null for Auto (what its files say)."""
-    if not isinstance(body, dict) or set(body) != {"profile"}:
-        raise _bad("Send {profile}.")
+    """Body {profile}: how the camera was filmed; null for Auto (what its files say). {match: true} matches the
+    cameras as well, in the one change; {asked: true} sets only the clips whose files don't say."""
+    if (not isinstance(body, dict) or set(body) - {"match", "asked"} != {"profile"}
+            or not all(isinstance(body.get(k, False), bool) for k in ("match", "asked"))):
+        raise _bad("Send {profile}, with match or asked if they apply.")
     try:
         profile = Recording.model_validate({"id": "x", "files": [], "media": [], "duration_s": 0,
                                             "color_override": body["profile"]}).color_override
     except ValidationError:
         raise _bad("profile: not one BoothSync knows") from None
-    svc.set_camera_colour(project_id, camera_id, profile)
+    svc.set_camera_colour(project_id, camera_id, profile, body.get("match", False), body.get("asked", False))
     return _view(es, svc, project_id)
 
 
@@ -155,7 +158,7 @@ def cube_bytes(path: str, _mtime_ns: int) -> bytes:
 @router.get("/cube/{rec_id}")
 def cube(project_id: str, rec_id: str, v: str | None = None, svc: Services = Depends(get_services)) -> Response:
     rec = find_recording(svc.load(project_id), rec_id)
-    lut = rec_lut(rec) if is_log(profile_of(rec)) else None
+    lut = rec_lut(rec)
     if lut is None:
         raise ApiError(404, {"error": "not_found", "detail": "this recording's colour is normal already"})
     kept = "private, max-age=31536000, immutable" if v == lut_tag(lut) else "no-store"

@@ -1,0 +1,64 @@
+"""Whether a file's picture is there all the way to its end.
+
+A camera that lost power, or a copy that was stopped, can leave a file whose index is whole and whose picture isn't:
+it opens, says its full length, and is black from where it stops. Found by reading a key frame at a few places."""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
+
+_PLACES = (0.0, 0.25, 0.5, 0.75, 0.93)
+_SHORT_S = 2.0  # one key frame, or little more: only its start is read
+_NARROW = 7  # halvings to find where the picture stops
+
+
+def _reads(path: Path, t: float, quick: bool) -> bool:
+    key = ["-skip_frame", "nokey", "-noaccurate_seek"] if quick else []
+    # passthrough: the key frame before `t` counts as before the start, and would be dropped
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", *key, "-ss", f"{t:.3f}", "-i", str(path),
+           "-map", "0:v:0", "-frames:v", "1", "-fps_mode", "passthrough", "-vf", "scale=32:32,format=gray",
+           "-f", "rawvideo", "pipe:1"]
+    try:
+        return len(subprocess.run(cmd, capture_output=True, timeout=30).stdout) == 32 * 32
+    except (subprocess.TimeoutExpired, OSError):
+        return True  # a slow disk is no broken file
+
+
+def _shows(path: Path, t: float) -> bool:
+    """Whether there is picture at `t`: the key frame before it, and when that can't be read, the frame itself."""
+    return _reads(path, t, True) or _reads(path, t, False)
+
+
+def _length(path: Path) -> float | None:
+    """The picture's own length: the sound can run on after it."""
+    try:
+        streams = run_ffprobe(path).get("streams", [])
+    except (FFmpegError, OSError, ValueError):
+        return None
+    video = next((s for s in streams if s.get("codec_type") == "video" and (s.get("disposition") or {}).get("attached_pic") != 1), None)
+    try:
+        return float((video or {}).get("duration"))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def picture_until(path: Path) -> float | None:
+    """The seconds of picture a cut-off file has (0 for none at all); None when it is whole, or can't be told."""
+    length = _length(path)
+    if length is None or length <= 0:
+        return None
+    if not _shows(path, 0.0):
+        return 0.0
+    good = 0.0
+    for t in (length * x for x in _PLACES[1:]) if length > _SHORT_S else ():
+        if _shows(path, t):
+            good = t
+            continue
+        bad = t
+        for _ in range(_NARROW):
+            mid = (good + bad) / 2
+            good, bad = (mid, bad) if _shows(path, mid) else (good, mid)
+        return good
+    return None

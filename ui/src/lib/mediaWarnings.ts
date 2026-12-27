@@ -7,6 +7,8 @@ export interface Warning {
   recId?: string;
   /** What the row offers next to the warning: say whether it is log. */
   action?: "confirm-color";
+  /** shown on the camera's row too: footage is missing */
+  urgent?: true;
 }
 
 /** 29.97, 59.94, 23.976, 24: up to 3 decimals, no trailing zeros. */
@@ -42,7 +44,7 @@ export function specShort(recs: Recording[]): string {
   return m ? `${resLabel(m)}, ${total}` : total;
 }
 
-const NOT_LOG: ColorProfile[] = ["standard", "hdr_hlg", "hdr_pq", "unknown"];
+const NOT_LOG: ColorProfile[] = ["standard", "hdr_hlg", "hdr_pq", "sdr_2020", "sdr_p3", "unknown"];
 /** The log curves' names, as the engine's (media/log_curves.py). */
 const LOG_NAME: Partial<Record<ColorProfile, string>> = {
   gp_log: "GP-Log",
@@ -54,6 +56,7 @@ const LOG_NAME: Partial<Record<ColorProfile, string>> = {
   clog3: "C-Log3",
   clog2: "C-Log2",
   dlog: "D-Log",
+  dlog2: "D-Log 2",
   dlog_m: "D-Log M",
 };
 
@@ -63,6 +66,7 @@ export function colourText(rec: Recording, m: MediaInfo): string {
   const p = effectiveColor(rec, m);
   if (p === "hdr_hlg") return "HDR (HLG)";
   if (p === "hdr_pq") return "HDR (PQ)";
+  if (p === "sdr_2020" || p === "sdr_p3") return "Wide colour";
   if (p === "unknown") return "Not known";
   if (p === "standard") return "Standard";
   const name = LOG_NAME[p];
@@ -76,6 +80,9 @@ export function soundText(m: MediaInfo): string {
   return n == null ? "Yes" : n === 1 ? "Mono" : n === 2 ? "Stereo" : `${n} channels`;
 }
 
+/** The engine's words for files an import left out, and for one whose picture stops early (api/services.py). */
+const MISSING = /^Not added: | is cut short: /;
+
 const ORDER = { error: 0, warn: 1, info: 2 } as const;
 
 /** Warnings for one recording: errors, then warnings, then info. */
@@ -88,7 +95,7 @@ export function recordingWarnings(rec: Recording, project: Project): Warning[] {
   if (m && (m.width > 0 || m.height > 0)) {
     if (m.fps && pf && !sameFps(m.fps, pf)) out.push({ level: "warn", text: `Filmed at ${fpsLabel(m.fps)} frames a second. It will be matched to the project's ${fpsLabel(pf)}.` });
     if (m.variable_fps) out.push({ level: "warn", text: "The frame rate changes in this file. It will be evened out." });
-    if (!NOT_LOG.includes(m.color_profile) && rec.color_override === null && m.color_confidence < 0.8)
+    if (!NOT_LOG.includes(m.color_profile) && rec.color_override === null && !m.color_ask && m.color_confidence < 0.8) // the camera asks (CameraColour)
       out.push({ level: "warn", text: "Looks flat and grey, like log footage. Is it?", action: "confirm-color" });
     if (m.width < project.settings.width)
       out.push({ level: "warn", text: `${m.width}×${m.height} is below the project's ${project.settings.width}×${project.settings.height}. It will be scaled up.` });
@@ -97,7 +104,7 @@ export function recordingWarnings(rec: Recording, project: Project): Warning[] {
     if (rec.media.some((c) => c.width !== m.width || c.height !== m.height || (c.fps && m.fps && !sameFps(c.fps, m.fps))))
       out.push({ level: "warn", text: "Chapters differ in resolution or frame rate. Showing the first chapter." });
   }
-  for (const w of rec.warnings) out.push({ level: "warn", text: w });
+  for (const w of rec.warnings) out.push({ level: "warn", text: w, ...(MISSING.test(w) && { urgent: true as const }) });
   return out.map((w) => ({ ...w, recId: rec.id })).sort((a, b) => ORDER[a.level] - ORDER[b.level]);
 }
 
@@ -107,4 +114,4 @@ export function warningsFor(camera: Camera, project: Project): Warning[] {
 }
 
 /** A warning the DJ must act on shows on the camera's row; the rest wait in its Details. */
-export const isUrgent = (w: Warning): boolean => w.level === "error" || w.action === "confirm-color";
+export const isUrgent = (w: Warning): boolean => w.level === "error" || w.urgent === true || w.action === "confirm-color";

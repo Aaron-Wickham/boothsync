@@ -43,10 +43,14 @@ export function maker(id: LogProfileId): string | null {
   return id === "vlog" ? "Panasonic" : id === "apple_log" ? "Apple" : null;
 }
 
+/** Normal brightness, in more colours than ordinary video holds. */
+export const isWide = (p: string | null) => p === "sdr_2020" || p === "sdr_p3";
+
 /** What to say about the picture a camera filmed. */
 export function filmedText(c: CameraColour): string {
   if (isLog(c)) return "Filmed flat (log). BoothSync adds the normal colour back.";
   if (c.profile === "hdr_hlg" || c.profile === "hdr_pq") return "Filmed in HDR. BoothSync makes it normal colour.";
+  if (isWide(c.profile)) return "Filmed in wide colour. BoothSync makes it normal colour.";
   return "Filmed in normal colour.";
 }
 

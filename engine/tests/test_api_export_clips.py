@@ -125,7 +125,7 @@ def test_changing_one_clip_leaves_the_others_saved(client, bank, clock):
 
 def test_export_state_is_changed_once_the_automatic_colour_reference_moves(client, bank, clock, monkeypatch):
     pid, ids = bank
-    monkeypatch.setattr(export_api, "match_cameras", lambda p, ref, span, spans: [
+    monkeypatch.setattr(export_api, "match_cameras", lambda p, ref, span, spans, version: [
         CameraMatch(ref, "reference"), *[CameraMatch(c.id, "matched", Lumetri(exposure=0.2 if ref == c.id else -0.2))
                                          for c in p.cameras if c.id != ref]])
     export_api._COLOUR.clear()

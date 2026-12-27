@@ -7,10 +7,10 @@ export interface Fps {
 }
 
 export type LogProfileId =
-  | "gp_log" | "gp_log2" | "slog3" | "slog2" | "apple_log" | "vlog" | "clog3" | "clog2" | "dlog" | "dlog_m"
+  | "gp_log" | "gp_log2" | "slog3" | "slog2" | "apple_log" | "vlog" | "clog3" | "clog2" | "dlog" | "dlog2" | "dlog_m"
   /** flat, nobody knows whose */
   | "log";
-export type ColorProfile = "standard" | "hdr_hlg" | "hdr_pq" | "unknown" | LogProfileId;
+export type ColorProfile = "standard" | "hdr_hlg" | "hdr_pq" | "sdr_2020" | "sdr_p3" | "unknown" | LogProfileId;
 
 export interface MediaInfo {
   path: string;
@@ -37,6 +37,10 @@ export interface MediaInfo {
   color_range?: "tv" | "pc" | null;
   /** The log curve the file names itself ("S-Log3"), never a guess from the picture. */
   log_profile?: string | null;
+  /** the file's own YUV matrix, "untagged" when it names none; absent in projects made before it was read */
+  color_space?: string | null;
+  /** nothing in the file says how it was filmed: the likely answer; absent = settled */
+  color_ask?: ColorProfile | null;
   /** recorded in floating point: it can't distort by being too loud */
   audio_float?: boolean;
 }
@@ -1137,6 +1141,8 @@ export interface FolderPlan {
   /** long sound files beside the music: the room, recorded. One per take, however many files its recorder wrote */
   rooms?: { label: string; files: string[]; duration_s: number }[];
   left_out: { long_audio: number; unreadable: number; over_limit: number };
+  /** files of a kind BoothSync can't read, each a sentence with what to do; counted in left_out.unreadable */
+  refused?: string[];
   /** subfolders with nothing to import, and why in a few words ("empty") */
   skipped?: { folder: string; reason: string }[];
 }
@@ -1679,7 +1685,9 @@ export interface CameraColour {
   approximate: boolean;
   /** converted with the maker's own file */
   own_file: boolean;
-  /** a log curve its file names that this project doesn't use yet (added before BoothSync read it) */
+  /** the likely answer when a clip's file doesn't say how it was filmed, for the user to check; null = settled */
+  ask?: ColorProfile | null;
+  /** a log curve or wide colour its file names that this project doesn't use yet (added before BoothSync read it) */
   found: ColorProfile | null;
   /** its preview was made with other colour */
   stale: boolean;

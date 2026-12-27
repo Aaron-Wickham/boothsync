@@ -42,7 +42,7 @@ def test_colour_is_off_by_default_and_switches_on(client, rig, monkeypatch):
     v = client.get(url(pid)).json()
     assert v["colour"]["on"] is False and v["colour"]["cameras"] == []
     lum = Lumetri(temperature=-8.0, tint=0.0, exposure=0.15)
-    monkeypatch.setattr(export_api, "match_cameras", lambda p, ref, span, spans: [
+    monkeypatch.setattr(export_api, "match_cameras", lambda p, ref, span, spans, version: [
         CameraMatch(ref, "reference"), *[CameraMatch(c.id, "matched", lum) for c in p.cameras if c.id != ref]])
     export_api._COLOUR.clear()
     v = client.patch(url(pid, "/colour"), json={"on": True, "reference_id": quiet}).json()
