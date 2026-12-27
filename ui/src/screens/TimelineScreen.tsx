@@ -327,6 +327,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // ---- followers: one <video> per recording with a proxy, registered by the grid ----
   const videos = useRef(new Map<string, HTMLVideoElement>());
+  /** and those played from their own files, until their preview is made */
+  const originals = useRef(new Map<string, FollowerVideo>());
   const followerInputs = useRef({ lanes, sync: project.sync });
   followerInputs.current = { lanes, sync: project.sync };
   const rebuildFollowers = useCallback(() => {
@@ -335,9 +337,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     for (const l of ls)
       for (const b of l.blocks) {
         const el = videos.current.get(b.recId);
+        const video = el ? mediaAdapter(el) : originals.current.get(b.recId);
         const s = sync[b.recId];
         const rec = l.camera.recordings.find((r) => r.id === b.recId);
-        if (el && s && rec) list.push({ recId: b.recId, sync: s, duration: rec.duration_s, video: mediaAdapter(el) });
+        if (video && s && rec) list.push({ recId: b.recId, sync: s, duration: rec.duration_s, video });
       }
     // only new elements and changed mappings are put on their frame; an unchanged list touches nothing
     controller.setFollowers(list);
@@ -352,6 +355,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           videos.current.delete(recId);
           if (before) release(before);
         }
+        rebuildFollowers();
+      },
+      registerOriginal: (recId, player) => {
+        if (player) originals.current.set(recId, player);
+        else originals.current.delete(recId);
         rebuildFollowers();
       },
       onSeeked: (recId) => controller.onSeeked(recId),

@@ -26,10 +26,10 @@ from typing import NamedTuple
 
 from boothsync.analysis.effective import effective_analysis
 from boothsync.analysis.store import StoredAnalysis, is_current
-from boothsync.camera_colour import lut_tag, preview_lut
+from boothsync.camera_colour import lut_tag, preview_lut, rec_lut
 from boothsync.edit import store as edit_store
 from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffmpeg
-from boothsync.project.models import Project
+from boothsync.project.models import Project, Recording
 from boothsync.sync.service import to_recording
 
 PLACED = {"ok", "manual", "needs_review"}
@@ -115,28 +115,39 @@ def overview(project: Project, project_dir: Path, stored: StoredAnalysis | None)
 # ------------------------------------------------------------------ the picture
 
 class Picture(NamedTuple):
-    """A frame to show: whose it is, from which proxy and when in it, and the .cube it still needs."""
+    """A frame to show: whose it is, from which file and when in it, and the .cube it still needs."""
 
     rec_id: str
-    proxy: Path
+    path: Path
     t: float
     lut: Path | None = None
 
 
+def _picture(rec: Recording, project_dir: Path, t: float) -> Picture | None:
+    """The recording's picture at its own time `t`: from its proxy (only one inside the project's own proxies
+    folder is used), or from the file it was filmed in until there is one. None when neither is here."""
+    if rec.proxy_path:
+        proxy = Path(rec.proxy_path).resolve()
+        if proxy.is_relative_to((project_dir / "proxies").resolve()) and proxy.is_file():
+            return Picture(rec.id, proxy, round(t, 2), preview_lut(rec))
+        return None
+    at = 0.0
+    for path, m in zip(rec.files, rec.media):
+        if t < at + m.duration_s and Path(path).is_file():
+            return Picture(rec.id, Path(path), round(t - at, 2), rec_lut(rec))
+        at += m.duration_s
+    return None
+
+
 def thumb_source(project: Project, a, project_dir: Path) -> Picture | None:
-    """(recording id, proxy, proxy time) of the home's frame, or None without footage to show. Only a
-    proxy inside the project's own proxies folder is used."""
-    proxies = (project_dir / "proxies").resolve()
+    """The home's frame, or None without footage to show."""
     rank = {r: i for i, r in enumerate(ROLE_ORDER)}
     cams = sorted(project.cameras, key=lambda c: rank.get(c.role, len(ROLE_ORDER)))
     first_drop = next((d.t for d in (a.drops if a is not None else []) if d.visible), None)
     for cam in cams:
         for rec in cam.recordings:
             sync = project.sync.get(rec.id)
-            if not rec.proxy_path or sync is None or sync.status not in PLACED:
-                continue
-            proxy = Path(rec.proxy_path).resolve()
-            if not proxy.is_relative_to(proxies) or not proxy.is_file():
+            if sync is None or sync.status not in PLACED:
                 continue
             t = None
             if first_drop is not None:
@@ -145,33 +156,31 @@ def thumb_source(project: Project, a, project_dir: Path) -> Picture | None:
                     t = rt
             if t is None:
                 t = rec.duration_s / 3
-            return Picture(rec.id, proxy, round(t, 2), preview_lut(rec))
+            pic = _picture(rec, project_dir, t)
+            if pic is not None:
+                return pic
     return None
 
 
 def thumb_key(src: Picture) -> str:
     colour = f"|{lut_tag(src.lut)}" if src.lut else ""
-    return hashlib.sha1(f"{src.rec_id}|{src.proxy}|{_mtime(src.proxy)}|{src.t}{colour}".encode()).hexdigest()[:16]
+    return hashlib.sha1(f"{src.rec_id}|{src.path}|{_mtime(src.path)}|{src.t}{colour}".encode()).hexdigest()[:16]
 
 
 def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> Picture | None:
-    """One camera's picture for Import: a third of the way into its first recording with a proxy
+    """One camera's picture for Import: a third of the way into its first recording with a picture
     (synced or not). None without one."""
-    proxies = (project_dir / "proxies").resolve()
     cam = next((c for c in project.cameras if c.id == cam_id), None)
     for rec in cam.recordings if cam else []:
-        if not rec.proxy_path:
-            continue
-        proxy = Path(rec.proxy_path).resolve()
-        if proxy.is_relative_to(proxies) and proxy.is_file():
-            return Picture(rec.id, proxy, round(rec.duration_s / 3, 2), preview_lut(rec))
+        pic = _picture(rec, project_dir, rec.duration_s / 3)
+        if pic is not None:
+            return pic
     return None
 
 
 def frame_source(project: Project, project_dir: Path, t: float, rec_id: str | None = None) -> Picture | None:
     """The frame of the set at master time `t` for a Drops card: the recording the edit shows there
-    (else `rec_id`, else the first placed proxy by role, as the home's picture), at its own time."""
-    proxies = (project_dir / "proxies").resolve()
+    (else `rec_id`, else the first placed one by role, as the home's picture), at its own time."""
     recs = {r.id: r for c in project.cameras for r in c.recordings}
     if rec_id is None:
         edit, _ = edit_store.read_edit(project_dir)
@@ -181,14 +190,12 @@ def frame_source(project: Project, project_dir: Path, t: float, rec_id: str | No
     order = ([rec_id] if rec_id else []) + [r.id for c in sorted(project.cameras, key=lambda c: rank.get(c.role, len(ROLE_ORDER))) for r in c.recordings]
     for rid in order:
         rec, sync = recs.get(rid), project.sync.get(rid)
-        if rec is None or sync is None or sync.status not in PLACED or not rec.proxy_path:
-            continue
-        proxy = Path(rec.proxy_path).resolve()
-        if not proxy.is_relative_to(proxies) or not proxy.is_file():
+        if rec is None or sync is None or sync.status not in PLACED:
             continue
         rt = to_recording(sync, t)
-        if 0 <= rt < rec.duration_s:
-            return Picture(rec.id, proxy, round(rt, 2), preview_lut(rec))
+        pic = _picture(rec, project_dir, rt) if 0 <= rt < rec.duration_s else None
+        if pic is not None:
+            return pic
     return None
 
 
@@ -204,7 +211,7 @@ def render_thumb(project_dir: Path, src: Picture, prefix: str = "home", width: i
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / f".{prefix}-{os.getpid()}-{secrets.token_hex(4)}.tmp.jpg"
     try:
-        run_ffmpeg(["-ss", f"{src.t:.3f}", "-i", str(src.proxy), "-an", "-frames:v", "1",
+        run_ffmpeg(["-ss", f"{src.t:.3f}", "-i", str(src.path), "-an", "-frames:v", "1",
                     "-vf", ",".join([f"scale={width}:-2", *([lut_filter(src.lut)] if src.lut else [])]), "-q:v", "4", "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None

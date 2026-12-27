@@ -323,6 +323,21 @@ def test_sync_nudge_and_manual(client, media):
     assert project(client, pid)["sync"][rec["id"]]["nudge_s"] == 0.5
 
 
+def test_the_original_files_play_until_there_is_a_preview(client, media):
+    pid, cam = new_project(client), None
+    cam = new_camera(client, pid)
+    _m, clip = media
+    client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(clip)]})
+    rec = wait_for(lambda: next(iter(client.get(f"/api/projects/{pid}").json()["cameras"][0]["recordings"]), None), "import")
+    url = f"/api/projects/{pid}/originals/{rec['id']}"
+    r = client.get(f"{url}/0", headers={"Range": "bytes=0-99"})
+    assert r.status_code == 206 and r.headers["content-type"] == "video/mp4"
+    assert r.content == Path(clip).read_bytes()[:100]
+    # only the project's own files, by number
+    assert client.get(f"{url}/1").status_code == 404 and client.get(f"{url}/-1").status_code == 404
+    assert client.get(f"/api/projects/{pid}/originals/nope/0").status_code == 404
+
+
 def test_proxy_range_request_returns_206(client, media):
     pid = new_project(client)
     cam = new_camera(client, pid)

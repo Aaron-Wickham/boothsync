@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { LiveColourContext } from "../lib/liveColour";
+import { playsOriginal } from "../lib/originalPlayer";
 import { api, ApiError } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
@@ -323,7 +324,9 @@ export default function SyncInspector(props: Props) {
   // the playhead moves every frame: written straight to its element, never through state (no render per frame)
   const playheadEl = useRef<HTMLSpanElement>(null);
   const [auditionError, setAuditionError] = useState<string | null>(null);
-  const camClip = hasResult && !!rec.proxy_path;
+  /** no preview yet, but its own files play */
+  const original = !isRoom && !rec.proxy_path && playsOriginal(rec);
+  const camClip = hasResult && (!!rec.proxy_path || original);
   // checking: the music alone in both ears, and the picture plays with it. More tools: music left, camera right.
   // lining up by hand: the music alone, so you hear the moment, not the old fit
   const checking = !wavesShown;
@@ -347,7 +350,7 @@ export default function SyncInspector(props: Props) {
   }, [specKey]);
   // nothing to check a picture against until there is one, and a sync to check
   const canAudition = !!spec.masterUrl && (!checking || camClip);
-  const auditionReason = !project.master_audio ? "No music yet" : project.master_offline ? "The music is offline" : checking && !rec.proxy_path ? "No preview yet" : null;
+  const auditionReason = !project.master_audio ? "No music yet" : project.master_offline ? "The music is offline" : checking && !rec.proxy_path && !original ? "No preview yet" : null;
   const clipLen = ranges.master.end - ranges.master.start;
 
   const specLen = useRef(clipLen);
@@ -678,7 +681,8 @@ export default function SyncInspector(props: Props) {
   const frameView = (
     <ProxyFrame
       src={rec.proxy_path ? api.proxyUrl(project.id, rec.id) : null}
-      cube={colours[rec.id]?.preview}
+      original={original ? { projectId: project.id, recording: rec } : null}
+      cube={original ? colours[rec.id]?.original : colours[rec.id]?.preview}
       recT={frameRecT}
       durationS={rec.duration_s}
       frameS={frame}

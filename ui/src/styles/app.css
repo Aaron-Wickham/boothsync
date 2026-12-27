@@ -275,6 +275,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* a log preview's picture in normal colour, drawn over its video (components/ColourCanvas.tsx) */
 .colour-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
 .colour-canvas[hidden] { display: none; }
+/* a recording's own files, until its preview is made: two players in one place (components/OriginalVideo.tsx) */
+.frame-box video[data-original] { position: absolute; inset: 0; }
+.frame-box video[data-original][hidden] { display: none; }
 .frame-box .slate { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--sp-3); text-align: center; color: var(--text-muted); font-size: var(--fs-sm); }
 .strip { display: grid; grid-template-columns: auto 1fr; grid-template-rows: var(--strip-h) auto; column-gap: var(--sp-2); }
 .strip-y { position: relative; height: var(--strip-h); min-width: 44px; font: var(--type-caption); color: var(--text-muted); }

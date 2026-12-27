@@ -739,9 +739,20 @@ describe("Sync: the preview frame", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync?rec=r1");
   });
 
+  it("before its preview is made, a recording is checked on its own files", async () => {
+    const p = set012();
+    p.cameras[0].recordings[0].proxy_path = null;
+    a.getProject.mockResolvedValue(p);
+    renderScreen("/p/p1/sync?rec=r1");
+    expect(await screen.findByRole("button", { name: PLAY })).toBeEnabled();
+    expect(within(inspector()).queryByText("No preview yet.")).toBeNull();
+    expect([...inspector().querySelectorAll("video")].map((v) => v.getAttribute("src"))).toContain("/api/projects/p1/originals/r1/0");
+  });
+
   it("with no preview made yet, the slate says 'No preview yet.' (no 'proxy')", async () => {
     const p = set012();
     p.cameras[0].recordings[0].proxy_path = null;
+    p.cameras[0].recordings[0].media[0].video_codec = "prores";
     a.getProject.mockResolvedValue(p);
     renderScreen("/p/p1/sync?rec=r1");
     await screen.findByRole("button", { name: PLAY });

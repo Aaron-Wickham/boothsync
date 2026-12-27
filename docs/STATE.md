@@ -3,10 +3,10 @@
 Updated 2026-12-27. Read this first in any new session; update it when something below changes.
 
 ## Now
-- Latest release: **v1.0.2** (2026-12-27), the merge of PR #80: track files found and named, drops judged as choruses, a roomier top bar. 1.0.0 (PR #77) held the whole polish pass. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
-- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.3. Older releases keep 0.1.x.
+- Latest release: **v1.0.3** (2026-12-27), the merge of PR #81: loading, empty and error states, honest progress bars and time left, a crash screen.
+- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.4. Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
-- On branch `fix/loading-empty-error-states`: every loading, empty and error gap found in the 2026-12-27 check, honest progress bars and time left, and a crash screen.
+- On branch `feat/instant-previews`: log colour goes on while playing, and footage plays from its own files until its preview is made. Measured on this Mac with #014's two 5.3K GoPros and 4K Pocket 3 together: no dropped frames, also with two previews being made beside it. Slower Macs are not measured.
 - The website is rebuilt on the Synced Up brand kit (merged, `site/1-0-refresh`): booth/sync lockup, #111 / white / greys, one REC red, new pictures and drop video.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
@@ -33,6 +33,11 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 **Import**
 - Files from two identical cameras stay two cameras: by serial number, else overlapping files, file numbers, then what the camera sees (`engine/src/boothsync/media/view.py`). Move to in a camera's Details fixes a wrong one.
 - Import's undo lasts while the project is open. A song-map undo survives a restart (`edit/before` in the project, last 8).
+
+**Previews**
+- Log previews hold the picture as filmed. Every place that reads a frame of one with ffmpeg must add `preview_lut(rec)` (`engine/src/boothsync/camera_colour.py`), and every player a `ColourCanvas`. HDR is still converted as the preview is made.
+- Previews from 1.0.3 and before have the colour in them, and stay as long as it is the right one.
+- Cuts made before a camera has its preview aren't checked for black or blocked footage. The panel says so, and the cuts read as out of date once the check is in.
 
 **Track files**
 - A track's tempo is searched over the whole range near the set's (`steady_beats` in `engine/src/boothsync/trackfiles.py`), never outside it. Before, two of #014's 12 tracks were read at 171 and 106 BPM and never placed.

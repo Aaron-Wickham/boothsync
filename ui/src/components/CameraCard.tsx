@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Switch } from "../ui/Switch";
 import { oddShape } from "../lib/cameraShape";
 import { api } from "../api/client";
+import { playsOriginal } from "../lib/originalPlayer";
 import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "../api/types";
 import { describeError, plainImportError } from "../lib/errors";
 import { MOTIONS, roleOptions } from "../lib/cameraOptions";
@@ -27,7 +28,7 @@ import RecordingRow from "./RecordingRow";
 
 /** One frame of the camera's footage, once a recording has a proxy. */
 export function CamPicture({ project, camera, colour = "" }: { project: Project; camera: Camera; /** changes when its previews are made again in other colour */ colour?: string }) {
-  const ready = camera.recordings.filter((r) => r.proxy_path);
+  const ready = camera.recordings.filter((r) => r.proxy_path || playsOriginal(r));
   // changes when the footage does, so the browser asks again
   const v = ready.map((r) => r.id).join(".") + (colour && `:${colour}`);
   const [broken, setBroken] = useState<string | null>(null);

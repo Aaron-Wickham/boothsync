@@ -1,8 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { cam, job, project, rec, sync } from "../test/fixtures";
+import { cam, job, media, project, rec as playable, sync } from "../test/fixtures";
 import { nextStep, readiness } from "./readiness";
 
 const done = { r1: sync("ok") };
+/** Footage the app can't play from its own files, so it waits for its preview. */
+const rec: typeof playable = (id, over) => playable(id, { media: [{ ...media(`/x/${id}.MOV`), video_codec: "prores" }], ...over });
+
+describe("footage that plays from its own files", () => {
+  const making = [job("a", { kind: "proxy", target: "r1", status: "running" })];
+  const one = (status: "ok" | "pending") => project({ cameras: [cam("Cam 1", [playable("r1", { proxy_path: null })])], sync: { r1: sync(status) } });
+
+  it("goes on to Sync while its preview is made", () => {
+    expect(readiness(one("ok"), making)).toMatchObject({ ready: true, proxyDone: 0, proxyTotal: 1 });
+    expect(nextStep(one("ok"), making, 16)).toMatchObject({ enabled: true, title: "Ready: continue to Sync.", body: "Previews are still being made. Until then your original files play." });
+  });
+
+  it("still waits for its sync, without the previews' time", () => {
+    expect(nextStep(one("pending"), making, 16)).toMatchObject({ enabled: false, title: "Syncing", reason: "Waiting on 1 sync" });
+  });
+
+  it("with nothing making its preview, says so", () => {
+    expect(nextStep(one("ok"), [], null).action).toBe("restart");
+  });
+});
 
 describe("readiness", () => {
   it("rule 1: no master", () => {

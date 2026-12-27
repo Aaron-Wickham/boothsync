@@ -336,6 +336,8 @@ export const api = {
 
   /** Media URLs are used directly as <video>/<audio> src; the engine serves HTTP Range. */
   proxyUrl: (id: string, recId: string) => `${base(id)}/proxies/${seg(recId)}`,
+  /** File `n` of a recording as it was filmed, to watch until its preview is made. */
+  originalUrl: (id: string, recId: string, n: number) => `${base(id)}/originals/${seg(recId)}/${n}`,
   /** A JPEG of recording time `t` (s): the frame a held_frame cut shows. */
   stillUrl: (id: string, recId: string, t: number) => `${base(id)}/proxies/${seg(recId)}/still?${new URLSearchParams({ t: t.toFixed(3) })}`,
   masterUrl: (id: string) => `${base(id)}/master`,

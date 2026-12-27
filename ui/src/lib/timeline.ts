@@ -1,3 +1,4 @@
+import { playsOriginal } from "./originalPlayer";
 import type { Camera, Fps, Job, JobStatus, Project, Recording, SyncResult } from "../api/types";
 import { jobStatusKey, latestJob } from "./jobs";
 import type { DisplayStatus } from "./status";
@@ -105,6 +106,8 @@ export interface CoverageBlock {
   status: DisplayStatus;
   offline: boolean;
   hasProxy: boolean;
+  /** no preview yet, but its own files can be played until there is one (lib/originalPlayer) */
+  original: boolean;
   /** Latest proxy job for the recording, null when there is none. */
   proxyJob: JobStatus | null;
 }
@@ -173,6 +176,7 @@ function buildLanes(project: Project, jobs: Job[]): LaneInfo[] {
         status,
         offline: r.offline,
         hasProxy: r.proxy_path !== null,
+        original: r.proxy_path === null && playsOriginal(r),
         proxyJob: latestJob(jobs, "proxy", r.id)?.status ?? null,
       });
     }

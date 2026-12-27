@@ -53,6 +53,11 @@ def test_import_and_sync_follow_the_sync_results(client, live):
     for r in recs:
         r.offline, r.proxy_path = False, r.proxy_path or "/x.mp4"
     assert footage_steps(p, []) == {"import": True, "sync": True}
+    recs[0].proxy_path = None  # until there is one, its own files are watched
+    assert footage_steps(p, [])["import"] is True
+    codec, recs[0].media[0].video_codec = recs[0].media[0].video_codec, "prores"
+    assert footage_steps(p, [])["import"] is False
+    recs[0].media[0].video_codec, recs[0].proxy_path = codec, "/x.mp4"
     p.sync[recs[0].id] = p.sync[recs[0].id].model_copy(update={"status": "needs_review"})
     assert footage_steps(p, []) == {"import": True, "sync": False}
     p.sync[recs[0].id] = p.sync[recs[0].id].model_copy(update={"status": "pending"})

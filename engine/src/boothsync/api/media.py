@@ -39,6 +39,21 @@ def stream_proxy(project_id: str, rec_id: str, svc: Services = Depends(get_servi
     return res
 
 
+@router.get("/originals/{rec_id}/{n}")
+def stream_original(project_id: str, rec_id: str, n: int, svc: Services = Depends(get_services)) -> FileResponse:
+    """File `n` of a camera's recording as it was filmed, to watch until its preview is made. Only read."""
+    rec = next((r for c in svc.load(project_id).cameras for r in c.recordings if r.id == rec_id), None)
+    if rec is None or not 0 <= n < len(rec.files):
+        raise ApiError(404, {"error": "not_found", "detail": "no such file in this project"})
+    path = Path(rec.files[n])
+    if not path.is_file():
+        raise ApiError(404, {"error": "not_found", "detail": "the file is offline"})
+    # a .mov is refused by its own type, and is the same kind of file inside
+    res = _file(path, "video/mp4")
+    res.headers["Cache-Control"] = "private, no-cache"
+    return res
+
+
 @router.get("/proxies/{rec_id}/still")
 def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=86400.0),
                 svc: Services = Depends(get_services)) -> FileResponse:

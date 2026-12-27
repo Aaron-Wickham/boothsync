@@ -14,8 +14,8 @@ describe("CamPicture", () => {
     fireEvent.load(box.querySelector("img")!);
     expect(box).not.toHaveClass("pic-loading");
   });
-  it("has no shimmer without a proxy (nothing is coming)", () => {
-    const none = { ...camera, recordings: [{ id: "r1", proxy_path: null }] } as unknown as Camera;
+  it("has no shimmer without a preview or files that play (nothing is coming)", () => {
+    const none = { ...camera, recordings: [{ id: "r1", proxy_path: null, files: [], media: [] }] } as unknown as Camera;
     const { container } = render(<CamPicture project={project} camera={none} />);
     expect(container.querySelector(".cam-pic")).not.toHaveClass("pic-loading");
   });

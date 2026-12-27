@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EngineEvent, ExportView, Project, Shot, SyncResult } from "../api/types";
 import { FX } from "../lib/fxFixture";
 import { formatTimecode } from "../lib/timecode";
-import { MINUS } from "../lib/timeline";
+import { MINUS, type LaneInfo } from "../lib/timeline";
 import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 import { drop, ready } from "../test/analysisFixtures";
 import { openView, toggleView, viewIsOn } from "../test/viewMenu";
@@ -39,6 +39,7 @@ vi.mock("../lib/audition", () => ({ createAuditionPlayer: () => audition }));
 
 import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
+import VideoGrid from "../components/VideoGrid";
 
 const a = vi.mocked(api);
 let emit: (e: EngineEvent) => void = () => {};
@@ -409,9 +410,55 @@ describe("Timeline: video grid", () => {
     expect(within(tile).queryByText("Couldn't load the preview.")).toBeNull();
   });
 
-  it("a proxy still building says it will play when ready", async () => {
+  it("footage without its preview yet plays from its own files, and hands over to the preview", async () => {
     const p = set012();
     p.cameras[0].recordings[0].proxy_path = null;
+    a.getProject.mockResolvedValue(p);
+    a.projectJobs.mockResolvedValue([job("jp", { kind: "proxy", target: "r1", status: "running" })]);
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.keyDown(window, { key: "ArrowDown" }); // 50 s
+    fireEvent.keyDown(window, { key: "ArrowDown" }); // 100 s: Cam 1 starts
+    const tile = within(screen.getByTestId("tile-c1"));
+    expect(tile.queryByText(/still being made/)).toBeNull();
+    const own = () => [...document.querySelectorAll<HTMLVideoElement>('[data-testid="tile-c1"] video[data-original]')];
+    expect(own()).toHaveLength(2);
+    expect(own().filter((v) => v.getAttribute("src") === "/api/projects/p1/originals/r1/0")).toHaveLength(1);
+    // one that can't be played after all waits for its preview
+    fireEvent.error(own().find((v) => v.getAttribute("aria-label"))!);
+    expect(tile.getByText("The preview is still being made. It plays when it's ready.")).toBeInTheDocument();
+    expect(own()).toHaveLength(0);
+  });
+
+  it("its own files stay up until the preview that came in shows the same moment", async () => {
+    const p = set012();
+    p.cameras[0].recordings[0].proxy_path = null;
+    const camera = p.cameras[0];
+    const block = { recId: "r1", start: 0, end: 100, hasProxy: false, original: true } as unknown as LaneInfo["blocks"][number];
+    const lane = (hasProxy: boolean) => ({ camera, blocks: [{ ...block, hasProxy, original: !hasProxy }], unsyncedStatus: {} }) as unknown as LaneInfo;
+    const events = { register: vi.fn(), registerOriginal: vi.fn(), onSeeked: vi.fn() };
+    const grid = (l: LaneInfo) => (
+      <VideoGrid lanes={[l]} projectId="p1" sync={{}} active={{ c1: "r1" }} outputAspect={16 / 9} selectedCam={null} maximised={null} onSelect={() => {}} onToggleMax={() => {}} events={events} />
+    );
+    const { container, rerender } = render(grid(lane(false)));
+    const own = () => container.querySelectorAll("video[data-original]").length;
+    expect(own()).toBe(2);
+    rerender(grid(lane(true)));
+    expect(own()).toBe(2); // the preview is there, with nothing to show yet
+    const preview = container.querySelector<HTMLVideoElement>("video:not([data-original])")!;
+    Object.defineProperty(preview, "readyState", { value: 4, configurable: true });
+    preview.currentTime = 40;
+    fireEvent.seeked(preview);
+    expect(own()).toBe(2); // another moment
+    preview.currentTime = 0;
+    fireEvent.seeked(preview);
+    expect(own()).toBe(0);
+  });
+
+  it("a proxy still building of footage that can't be played says it will play when ready", async () => {
+    const p = set012();
+    p.cameras[0].recordings[0].proxy_path = null;
+    p.cameras[0].recordings[0].media[0].video_codec = "prores";
     a.getProject.mockResolvedValue(p);
     a.projectJobs.mockResolvedValue([job("jp", { kind: "proxy", target: "r1", status: "running" })]);
     renderScreen();

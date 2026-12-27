@@ -599,7 +599,7 @@ describe("Import screen", () => {
   });
 
   describe("next-step strip", () => {
-    it("explains a disabled Continue and counts proxies and syncs", async () => {
+    it("explains a disabled Continue, and counts previews without waiting for one of footage that plays", async () => {
       a.getProject.mockResolvedValue(
         set012({ cameras: [cam("Cam 1", [rec("r1", { proxy_path: null }), rec("r2")], "c1")], sync: { r2: sync("ok") } }),
       );
@@ -607,7 +607,7 @@ describe("Import screen", () => {
       renderScreen();
       const btn = await screen.findByRole("button", { name: "Next: Sync" });
       expect(btn).toBeDisabled();
-      expect(btn).toHaveAccessibleDescription("Waiting on 1 preview and 1 sync");
+      expect(btn).toHaveAccessibleDescription("Waiting on 1 sync");
       expect(screen.getByText("Previews 1 of 2")).toBeInTheDocument();
       expect(screen.getByText("In time 1 of 2")).toBeInTheDocument();
     });
@@ -1554,11 +1554,11 @@ describe("Import screen", () => {
       a.projectJobs.mockResolvedValue([job("jp", { kind: "proxy", target: "r1" }), job("js", { kind: "sync", target: "r1", status: "queued" })]);
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
-      expect(strip().getByText(/^Making previews( · ~\d+ min)?$/)).toBeInTheDocument();
+      expect(strip().getByText("Syncing")).toBeInTheDocument();
       const btn = screen.getByRole("button", { name: "Next: Sync" });
       expect(btn).toBeDisabled();
       expect(btn).not.toHaveClass("primary"); // white only once it can be pressed
-      expect(btn).toHaveAccessibleDescription("Waiting on 1 preview and 1 sync");
+      expect(btn).toHaveAccessibleDescription("Waiting on 1 sync");
       expect(strip().getByRole("link", { name: "Check the 1 that is done" })).toHaveAttribute("href", "/p/p1/sync");
     });
 

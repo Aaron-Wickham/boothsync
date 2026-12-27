@@ -1,4 +1,5 @@
-import type { Job, Project } from "../api/types";
+import type { Job, Project, Recording } from "../api/types";
+import { playsOriginal } from "./originalPlayer";
 import { groupJobs, jobsForProject, latestJob } from "./jobs";
 import { minutesText } from "./timeLeft";
 import { soundRows } from "./roomSound";
@@ -64,7 +65,9 @@ export function readiness(project: Project, allJobs: Job[]): Readiness {
 
   const waitingProxy = usable.filter((r) => !r.proxy_path);
   const waitingSync = usable.filter((r) => status(r.id) === "pending");
-  const ready = project.master_audio !== null && usable.some((r) => filmed.has(r.id)) && waitingProxy.length === 0 && waitingSync.length === 0;
+  // footage that plays from its own files holds nobody up: its preview is made meanwhile
+  const unwatchable = waitingProxy.filter((r) => !filmed.has(r.id) || !playsOriginal(r));
+  const ready = project.master_audio !== null && usable.some((r) => filmed.has(r.id)) && unwatchable.length === 0 && waitingSync.length === 0;
   // A batch queues its syncs only once every proxy in it is done, so a recording waiting on a sync
   // has no job of its own while others still build. Stuck means nothing in the pipeline is live.
   const pipelineLive = jobs.some((j) => PIPELINE.has(j.kind) && (j.status === "queued" || j.status === "running"));
@@ -79,7 +82,7 @@ export function readiness(project: Project, allJobs: Job[]): Readiness {
   else if (!usable.some((r) => filmed.has(r.id))) reason = { ...none, text: "Every recording failed", action: "jobs" };
   else if (!ready) {
     const bits = [];
-    if (waitingProxy.length) bits.push(n(waitingProxy.length, "preview", "previews"));
+    if (unwatchable.length) bits.push(n(unwatchable.length, "preview", "previews"));
     if (waitingSync.length) bits.push(n(waitingSync.length, "sync", "syncs"));
     if (bits.length && stuck.size === 0) reason = { ...none, text: `Waiting on ${bits.join(" and ")}` };
     else if (failedRecs.length > 0) reason = { ...none, text: `${failedRecs.length} failed`, action: "jobs" };
@@ -164,13 +167,16 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
   }
   if (!r.ready) {
     const status = (id: string) => project.sync[id]?.status ?? "pending";
-    const togo = online.filter((x) => !isFailedRecording(x, jobs) && (!x.proxy_path || status(x.id) === "pending")).length;
+    const watchable = (x: Recording) => filmed.includes(x) && playsOriginal(x);
+    // the time left counts the previews being made, which nobody is waiting on once the footage plays
+    const eta = online.some((x) => !x.proxy_path && watchable(x)) ? null : etaMin;
+    const togo = online.filter((x) => !isFailedRecording(x, jobs) && ((!x.proxy_path && !watchable(x)) || status(x.id) === "pending")).length;
     // one short fact that fits the header: what is running now, and the time until all of it is done
-    const doing = online.some((x) => !isFailedRecording(x, jobs) && !x.proxy_path) ? "Making previews" : "Syncing";
+    const doing = online.some((x) => !isFailedRecording(x, jobs) && !x.proxy_path && !watchable(x)) ? "Making previews" : "Syncing";
     return {
       ...base, action: "continue", enabled: false, reason: r.reason.text,
       secondary: r.reviewable > 0 ? { kind: "review", count: r.reviewable } : null,
-      title: etaMin === null ? doing : `${doing} · ${minutesText(etaMin)} left`,
+      title: eta === null ? doing : `${doing} · ${minutesText(eta)} left`,
       body:
         `${n(togo, "recording", "recordings")} to go.` +
         (r.reviewable > 0 ? ` You can start listening to the ${r.reviewable} that are done.` : ""),
@@ -185,5 +191,7 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
         : `${k} failed recordings will be skipped. Try them again or remove them, below.`,
     };
   }
+  if (r.proxyDone < r.proxyTotal)
+    return { ...base, action: "continue", title: "Ready: continue to Sync.", body: "Previews are still being made. Until then your original files play." };
   return { ...base, action: "continue", title: "Ready: continue to Sync.", body: "Every recording has a preview and a sync. Next, listen to anything that needs it." };
 }
