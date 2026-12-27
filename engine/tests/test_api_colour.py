@@ -101,12 +101,85 @@ def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, r
 
     monkeypatch.setattr(sv, "make_proxy", slow)
     base = f"/api/projects/{pid}/colour/cameras/{loud}"
-    client.put(base, json={"profile": "gp_log"})
+    client.put(base, json={"profile": "hdr_hlg"})
     (job,) = [j for j in svc.jobs.list(pid) if j.kind == "proxy" and j.status in ("queued", "running")]
     client.put(base, json={"profile": "standard"})
     assert _wait(client, pid, job.id)["status"] == "cancelled"
     assert not [j for j in svc.jobs.list(pid) if j.kind == "proxy" and j.status in ("queued", "running")]
     assert old.read_bytes() == b"old"
+
+
+def _give_preview(svc, pid, cam_id, lut_path=None):
+    """The camera's recording with a preview on disk made with `lut_path` (None: as filmed)."""
+    import json
+
+    rec = next(c for c in svc.load(pid).cameras if c.id == cam_id).recordings[0]
+    proxy = svc.store.project_dir(pid) / "proxies" / f"{rec.id}.mp4"
+    proxy.parent.mkdir(parents=True, exist_ok=True)
+    proxy.write_bytes(b"preview")
+    Path(f"{proxy}.json").write_text(json.dumps({"lut_path": lut_path, "lut_mtime_ns": 1 if lut_path else None}))
+
+    def put(p):
+        next(r for c in p.cameras for r in c.recordings if r.id == rec.id).proxy_path = str(proxy)
+
+    svc.mutate(pid, put)
+    return rec.id
+
+
+def test_another_log_shows_at_once_with_no_new_preview(client, rig):
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    rid = _give_preview(svc, pid, loud)
+    before = {j.id for j in svc.jobs.list(pid)}
+    tags = []
+    for profile in ("gp_log2", "gp_log", "standard"):
+        s = _state(client.put(f"/api/projects/{pid}/colour/cameras/{loud}", json={"profile": profile}).json(), loud)
+        assert s["stale"] is False
+        tags.append(s["live"][rid]["preview"])
+    assert tags[0] and tags[1] and tags[0] != tags[1] and tags[2] is None
+    assert {j.id for j in svc.jobs.list(pid)} == before
+
+
+def test_a_preview_with_another_log_in_it_is_made_again_once(client, rig, monkeypatch):
+    """Two changes while it is made need no second start: what is being made is as filmed."""
+    import time
+
+    from boothsync.api import services as sv
+
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    _give_preview(svc, pid, loud, "/luts/gp_log2-v1.cube")
+
+    def slow(_rec, _dir, progress):
+        while True:
+            progress(0.1, "Making the preview")
+            time.sleep(0.01)
+
+    monkeypatch.setattr(sv, "make_proxy", slow)
+    seen = set()
+    for profile in ("gp_log", "slog3"):
+        s = _state(client.put(f"/api/projects/{pid}/colour/cameras/{loud}", json={"profile": profile}).json(), loud)
+        assert s["stale"] is True
+        seen |= {j.id for j in svc.jobs.list(pid) if j.kind == "proxy" and j.status in ("queued", "running")}
+    assert len(seen) == 1
+    svc.jobs.cancel(seen.pop())
+
+
+def test_the_colour_the_app_draws_with_is_the_exports(client, rig):
+    from boothsync.media.color import lut_for, read_cube
+
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    rid = _give_preview(svc, pid, loud)
+    url_ = f"/api/projects/{pid}/colour/cube/{rid}"
+    assert client.get(url_).status_code == 404  # normal: nothing to put on
+    s = _state(client.put(f"/api/projects/{pid}/colour/cameras/{loud}", json={"profile": "gp_log"}).json(), loud)
+    r = client.get(url_, params={"v": s["live"][rid]["preview"]})
+    assert "immutable" in r.headers["cache-control"]
+    n = int.from_bytes(r.content[:4], "little")
+    rgba = np.frombuffer(r.content[4:], np.uint8).reshape(n, n, n, 4)
+    want = read_cube(lut_for("gp_log"))
+    assert np.abs(rgba[3, 5, 20, :3] / 255 - want[20, 5, 3]).max() <= 0.5 / 255 + 1e-9  # red varies fastest
 
 
 def test_the_makers_own_file_is_checked_copied_and_let_go(client, rig, tmp_path):

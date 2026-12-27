@@ -38,4 +38,4 @@
 .look-preview.shown { opacity: 1; }
 .look-preview .tile-cap { top: var(--sp-3); bottom: auto; padding-left: var(--sp-3); }
 .clip-preview.whole { overflow: hidden; }
-.clip-preview.whole video { object-fit: contain; }
+.clip-preview.whole :is(video, .colour-canvas) { object-fit: contain; }

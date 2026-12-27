@@ -9,6 +9,8 @@ Routes under /api/projects/{project_id}/colour:
                                   read again, and its previews remade only when its colour changed
 - PATCH /look                  {name, strength} -> the same view
 - POST /file                   {profile, path | null}: the maker's own .cube for a log curve (null: BoothSync's)
+- GET  /cube/{rec_id}          -> the recording's log conversion for the app to draw with (`cube_bytes`); ?v= is
+                                  its tag (camera_state's `live`), so it may be kept
 - GET  /frame                  -> a JPEG of the set's best-known moment, normal and matched, for the look tiles
 """
 from __future__ import annotations
@@ -24,12 +26,13 @@ from pydantic import ValidationError
 
 from boothsync.api import export as ex
 from boothsync.api.edit_service import EditService
-from boothsync.api.services import ApiError, Services, get_services
-from boothsync.camera_colour import as_normal, camera_state, profile_of
+from boothsync.api.services import ApiError, Services, find_recording, get_services
+from boothsync.camera_colour import as_normal, camera_state, is_log, lut_tag, profile_of, rec_lut
 from boothsync.colour_files import choose_file, own_names
 from boothsync.colour_match import apply as apply_match, decode_frame
 from boothsync.edit.footage import recording_spans
 from boothsync.looks import LOOKS
+from boothsync.media.color import read_cube
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.project.models import ColourLook, Project, Recording
 from boothsync.sync.service import to_recording
@@ -133,6 +136,31 @@ def set_file(project_id: str, body: Any = Body(None), es: EditService = Depends(
         if any(profile_of(r) == body["profile"] for r in cam.recordings):
             svc.remake_stale_previews(project_id, cam.id)
     return _view(es, svc, project_id)
+
+
+# -- colour while playing -----------------------------------------------------------------------------
+
+
+@lru_cache(maxsize=8)
+def cube_bytes(path: str, _mtime_ns: int) -> bytes:
+    """A .cube as the app's graphics chip takes it: its size as 4 bytes (little-endian), then size³ RGBA values of
+    a byte each, red varying fastest."""
+    cube = np.clip(read_cube(Path(path)), 0.0, 1.0).transpose(2, 1, 0, 3)
+    n = cube.shape[0]
+    out = np.full((n, n, n, 4), 255, dtype=np.uint8)
+    out[..., :3] = np.round(cube * 255)
+    return n.to_bytes(4, "little") + out.tobytes()
+
+
+@router.get("/cube/{rec_id}")
+def cube(project_id: str, rec_id: str, v: str | None = None, svc: Services = Depends(get_services)) -> Response:
+    rec = find_recording(svc.load(project_id), rec_id)
+    lut = rec_lut(rec) if is_log(profile_of(rec)) else None
+    if lut is None:
+        raise ApiError(404, {"error": "not_found", "detail": "this recording's colour is normal already"})
+    kept = "private, max-age=31536000, immutable" if v == lut_tag(lut) else "no-store"
+    return Response(cube_bytes(str(lut), lut.stat().st_mtime_ns), media_type="application/octet-stream",
+                    headers={"Cache-Control": kept})
 
 
 # -- the look tiles' picture -----------------------------------------------------------------------

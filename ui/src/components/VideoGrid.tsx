@@ -1,21 +1,30 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "../ui/Icon";
 import { api } from "../api/client";
 import type { SyncResult } from "../api/types";
+import type { FollowerVideo } from "../lib/playback";
 import { statusClass, statusLabel } from "../lib/status";
 import { useSlowLoad } from "../lib/useSlowLoad";
 import { cropGuide, gridLayout, parseAspect, syncReadout, type CoverageBlock, type LaneInfo } from "../lib/timeline";
+import { LiveColourContext } from "../lib/liveColour";
 import CamChip from "./CamChip";
+import { ColourCanvas } from "./ColourCanvas";
+import { OriginalVideo } from "./OriginalVideo";
 import { roleLabel, type CamChipInfo } from "./Lane";
 import type { ProgramFx } from "../lib/useProgramEffects";
 import { ProgramOverlay, type ProgramState } from "./ProgramMonitor";
 
 /** A stalled follower shows "Buffering" only after this, so ordinary seeks don't show it. */
+/** How near the preview has to be to the picture it takes over from, and how long that may take. */
+const SAME_MOMENT_S = 0.25;
+const HAND_OVER_MS = 3000;
 export const BUFFERING_DELAY_MS = 300;
 
 export interface VideoEvents {
   /** Element mounted (el) or unmounted (null). The callback per recording is stable across renders. */
   register: (recId: string, el: HTMLVideoElement | null) => void;
+  /** The same for a recording played from its own files. */
+  registerOriginal: (recId: string, player: FollowerVideo | null) => void;
   /** A follower finished a seek. */
   onSeeked: (recId: string) => void;
 }
@@ -67,6 +76,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
   /** recordings with a picture to show */
   const [ready, setReady] = useState<ReadonlySet<string>>(new Set());
   const [tries, setTries] = useState(0);
+  const colours = useContext(LiveColourContext);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const els = useRef(new Map<string, HTMLVideoElement>());
   // effects write straight to these (never through state); the wrapper is always there, so a mode switch never remounts a video
@@ -101,6 +111,12 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
     timer.current = null;
     setStalled(false);
   }, []);
+  const stallSoon = () => {
+    timer.current ??= setTimeout(() => {
+      timer.current = null;
+      setStalled(true);
+    }, BUFFERING_DELAY_MS);
+  };
   useEffect(() => clearStall, [clearStall]);
   useEffect(() => {
     clearStall();
@@ -108,9 +124,25 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
   }, [activeRec, clearStall]);
 
   const markReady = useCallback((recId: string) => setReady((cur) => (cur.has(recId) ? cur : new Set(cur).add(recId))), []);
+  // a preview that comes in while the recording's own files play: they stay up until it has the same moment to show
+  const own = useRef<{ recId: string; player: FollowerVideo } | null>(null);
+  const [held, setHeld] = useState<string | null>(null);
+  const handOver = (recId: string, el: HTMLVideoElement) => {
+    if (own.current?.recId !== recId || el.seeking || el.readyState < 2) return;
+    if (Math.abs(el.currentTime - own.current.player.currentTime) < SAME_MOMENT_S) setHeld(null);
+  };
   const without = (id: string) => (cur: ReadonlySet<string>) => new Set([...cur].filter((x) => x !== id));
   const active = blocks.find((b) => b.recId === activeRec) ?? null;
-  const loading = useSlowLoad(!!active?.hasProxy && !failed.has(active.recId) && !ready.has(active.recId), `${activeRec}:${tries}`);
+  /** the recording under the playhead has a picture to play: its preview, or its own files */
+  const plays = !!active && (active.hasProxy || (active.original && !failed.has(active.recId)));
+  const loading = useSlowLoad(plays && !failed.has(active.recId) && !ready.has(active.recId), `${activeRec}:${tries}`);
+  const showOwn = !!active && !failed.has(active.recId) && (active.original || held === active.recId);
+  const handing = showOwn && !active?.original;
+  useEffect(() => {
+    if (!handing) return;
+    const t = setTimeout(() => setHeld(null), HAND_OVER_MS); // moved or paused meanwhile: the preview has it from here
+    return () => clearTimeout(t);
+  }, [handing]);
   const rec = camera.recordings.find((r) => r.id === (active?.recId ?? blocks[0]?.recId)) ?? camera.recordings[0];
   const aspect = parseAspect(rec?.media[0]?.aspect_label ?? "");
   const guide = aspect ? cropGuide(aspect, outputAspect) : null;
@@ -120,12 +152,12 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
   let retry: (() => void) | null = null;
   if (!blocks.length) slate = Object.values(lane.unsyncedStatus).includes("running") ? "Syncing…" : "Not synced";
   else if (!active) slate = "No footage here";
-  else if (!active.hasProxy) slate = proxySlate(active);
+  else if (!plays && !active.hasProxy) slate = proxySlate(active);
   else if (failed.has(active.recId)) {
     slate = "Couldn't load the preview.";
   } else if (loading) slate = loading === "slow" ? "The preview is taking long to load." : "Loading the preview…";
   else if (stalled) slate = "Buffering";
-  if (active && (failed.has(active.recId) || loading === "slow")) {
+  if (active?.hasProxy && (failed.has(active.recId) || loading === "slow")) {
     const id = active.recId;
     retry = () => {
       setFailed(without(id));
@@ -148,8 +180,8 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
         {blocks
           .filter((b) => b.hasProxy)
           .map((b) => (
+            <Fragment key={b.recId}>
             <video
-              key={b.recId}
               ref={refFor(b.recId)}
               data-camera={camera.id}
               src={api.proxyUrl(projectId, b.recId)}
@@ -159,13 +191,10 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
               aria-label={name}
               hidden={b.recId !== activeRec || failed.has(b.recId)}
               onWaiting={() => {
-                if (b.recId !== activeRec || timer.current) return;
-                timer.current = setTimeout(() => {
-                  timer.current = null;
-                  setStalled(true);
-                }, BUFFERING_DELAY_MS);
+                if (b.recId === activeRec) stallSoon();
               }}
               onLoadedData={() => markReady(b.recId)}
+              onTimeUpdate={(e) => handOver(b.recId, e.currentTarget)}
               onPlaying={() => {
                 markReady(b.recId);
                 clearStall();
@@ -175,7 +204,8 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
                 clearStall();
               }}
               onSeeking={() => b.recId === activeRec && setSeeking(true)}
-              onSeeked={() => {
+              onSeeked={(e) => {
+                handOver(b.recId, e.currentTarget);
                 if (b.recId === activeRec) {
                   setSeeking(false);
                   clearStall();
@@ -187,7 +217,41 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
                 setFailed((cur) => new Set(cur).add(b.recId));
               }}
             />
+            <ColourCanvas cube={colours[b.recId]?.preview ?? null} camera={camera.id} hidden={b.recId !== activeRec || failed.has(b.recId)} />
+            </Fragment>
           ))}
+        {/* only the one under the playhead: these are big files, and a browser opens six at a time */}
+        {active && showOwn && (
+          <OriginalVideo
+            key={`original-${active.recId}`}
+            projectId={projectId}
+            recording={camera.recordings.find((r) => r.id === active.recId)!}
+            cube={colours[active.recId]?.original ?? null}
+            camera={camera.id}
+            label={name}
+            onPlayer={(pl) => {
+              own.current = pl && { recId: active.recId, player: pl };
+              if (pl) setHeld(active.recId);
+              eventsRef.current.registerOriginal(active.recId, pl);
+            }}
+            onReady={() => {
+              markReady(active.recId);
+              clearStall();
+            }}
+            onPlaying={clearStall}
+            onWaiting={() => stallSoon()}
+            onSeeking={() => setSeeking(true)}
+            onSeeked={() => {
+              setSeeking(false);
+              clearStall();
+              eventsRef.current.onSeeked(active.recId);
+            }}
+            onError={() => {
+              setSeeking(false);
+              setFailed((cur) => new Set(cur).add(active.recId));
+            }}
+          />
+        )}
         </div>
         {guide && !slate && <span className="crop-guide" style={{ width: `${guide.w}%`, height: `${guide.h}%` }} aria-hidden="true" />}
         {!program && (

@@ -159,11 +159,13 @@ def test_posters_score_from_the_proxy_and_draw_the_poster_small_from_the_origina
     seq = _clip(path, items, 120)
     lut = tmp_path / "log.cube"
     looks = lambda i: Look(lut=lut)  # noqa: E731
-    cmd = score_command(seq, 15, looks, tmp_path, lambda item, m: ("/p/r1.mp4", 100.0))
+    cmd = score_command(seq, 15, looks, tmp_path, lambda item, m: ("/p/r1.mp4", 100.0, False))
     assert cmd[cmd.index("-i") + 1] == "/p/r1.mp4"
     assert abs(float(cmd[cmd.index("-ss") + 1]) - (100.0 + 45 / FPS)) < 1e-4  # the file's start in the proxy
     assert "lut3d" not in cmd[cmd.index("-filter_complex") + 1]  # the proxy has the LUT in it
     assert cmd[-5:] == ["-f", "rawvideo", "-pix_fmt", "gray", "-"]
+    flat = score_command(seq, 15, looks, tmp_path, lambda item, m: ("/p/r1.mp4", 100.0, True))
+    assert "lut3d" in flat[flat.index("-filter_complex") + 1]  # a proxy made as filmed still needs it
     own = score_command(seq, 15, looks, tmp_path)
     assert own[own.index("-i") + 1] == str(path) and "lut3d" in own[own.index("-filter_complex") + 1]
     graph = frame_command(seq, 15, lambda i: None, tmp_path, tmp_path / "x.jpg", 480)[-8]
@@ -171,7 +173,7 @@ def test_posters_score_from_the_proxy_and_draw_the_poster_small_from_the_origina
     assert f"s=480x{h}" in graph and "scale=480:" not in graph  # composed small, not drawn big and shrunk
 
     jobs = [(seq, 0, tmp_path / f"p{n}.jpg") for n in range(3)] + [(seq, 70, tmp_path / "none.jpg")]
-    made = write_posters(jobs, lambda i: None, tmp_path, lambda item, m: (str(path), -1.0))
+    made = write_posters(jobs, lambda i: None, tmp_path, lambda item, m: (str(path), -1.0, False))
     assert made[:3] == [tmp_path / f"p{n}.jpg" for n in range(3)] and made[3] is None
     img = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
                           str(made[0])], capture_output=True, text=True).stdout.strip()

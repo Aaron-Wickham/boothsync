@@ -30,7 +30,7 @@ from pydantic import BaseModel, PrivateAttr, ValidationError, model_serializer
 
 from boothsync import aside
 from boothsync.edit.dj_track import Pin, Seen, dj_track
-from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
+from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffprobe
 
 log = logging.getLogger(__name__)
 
@@ -300,12 +300,13 @@ def _size(proxy: Path) -> tuple[int, float]:
     return h, duration
 
 
-def analyze_people(proxy: Path, rec_id: str, on_progress: ProgressFn) -> PeopleAnalysis:
+def analyze_people(proxy: Path, rec_id: str, on_progress: ProgressFn, lut: Path | None = None) -> PeopleAnalysis:
+    """`lut`: the .cube the proxy's picture still needs (camera_colour.preview_lut)."""
     proxy = Path(proxy)
     mtime = proxy.stat().st_mtime_ns  # taken first: a proxy replaced mid-run then reads stale
     h, duration = _size(proxy)
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(proxy), "-an",
-           "-vf", f"fps={RATE:g},scale={W}:{h}", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
+           "-vf", f"fps={RATE:g},scale={W}:{h}{f',{lut_filter(lut)}' if lut else ''}", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
     err: deque[str] = deque(maxlen=40)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 

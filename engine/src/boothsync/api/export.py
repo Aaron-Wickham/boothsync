@@ -35,7 +35,7 @@ from boothsync.api.edit_service import Ctx, EditService, GenerateBody, cached_pe
 from boothsync.api import export_saving as saving
 from boothsync.api.export_saving import NAME_BYTES, fit as _fit, safe_name as _safe_name
 from boothsync.api.services import ApiError, Services, get_services
-from boothsync.camera_colour import as_normal, profile_of, rec_lut
+from boothsync.camera_colour import as_normal, preview_lut, profile_of, rec_lut
 from boothsync.defaults import load_defaults, save_defaults
 from boothsync.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
 from boothsync.edit.people import PeopleAnalysis
@@ -1069,18 +1069,18 @@ def chapter_posters(project: Project, seq: ExportSequence, a, start: float, fold
 
 def project_proxies(project: Project):
     """posters.Proxies for a project: an item's file -> (its recording's proxy, where the file starts in
-    it), for recordings whose proxy is on disk (a proxy is the recording's files end to end)."""
-    where: dict[str, tuple[str, float]] = {}
+    it, whether it still needs the camera's colour), for recordings whose proxy is on disk (a proxy is the recording's files end to end)."""
+    where: dict[str, tuple[str, float, bool]] = {}
     for cam in project.cameras:
         for rec in cam.recordings:
             if not rec.proxy_path or not Path(rec.proxy_path).is_file():
                 continue
-            at = 0.0
+            at, as_filmed = 0.0, preview_lut(rec) is not None
             for m in rec.media:
-                where[m.path] = (rec.proxy_path, at)
+                where[m.path] = (rec.proxy_path, at, as_filmed)
                 at += m.duration_s or 0.0
 
-    def find(_item, media) -> tuple[str, float] | None:
+    def find(_item, media) -> tuple[str, float, bool] | None:
         return where.get(media.path)
 
     return find

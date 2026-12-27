@@ -336,6 +336,8 @@ export const api = {
 
   /** Media URLs are used directly as <video>/<audio> src; the engine serves HTTP Range. */
   proxyUrl: (id: string, recId: string) => `${base(id)}/proxies/${seg(recId)}`,
+  /** File `n` of a recording as it was filmed, to watch until its preview is made. */
+  originalUrl: (id: string, recId: string, n: number) => `${base(id)}/originals/${seg(recId)}/${n}`,
   /** A JPEG of recording time `t` (s): the frame a held_frame cut shows. */
   stillUrl: (id: string, recId: string, t: number) => `${base(id)}/proxies/${seg(recId)}/still?${new URLSearchParams({ t: t.toFixed(3) })}`,
   masterUrl: (id: string) => `${base(id)}/master`,
@@ -622,7 +624,7 @@ import type { ColorProfile as Profile, ColourLook, ColourSettings, LogProfileId 
 
 export const colourApi = {
   get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
-  /** How a camera was filmed; null = Auto. Its previews are made again when its colour changed. */
+  /** How a camera was filmed; null = Auto. It shows at once; only a preview with another colour in it is made again. */
   setCamera: (id: string, camId: string, profile: Profile | null) =>
     request<ColourSettings>("PUT", `${base(id)}/colour/cameras/${seg(camId)}`, { profile }, LONG),
   setLook: (id: string, patch: Partial<ColourLook>) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, patch, LONG),

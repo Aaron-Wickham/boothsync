@@ -79,6 +79,7 @@ import { MAIN_MIN_W, SIDE_W, TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoM
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import { ColourFilters } from "../components/ColourFilters";
 import { useColour } from "../lib/colour";
+import { LiveColourContext, liveColours } from "../lib/liveColour";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
 import { MasterClock, type AudioLike } from "../lib/clock";
@@ -326,6 +327,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // ---- followers: one <video> per recording with a proxy, registered by the grid ----
   const videos = useRef(new Map<string, HTMLVideoElement>());
+  /** and those played from their own files, until their preview is made */
+  const originals = useRef(new Map<string, FollowerVideo>());
   const followerInputs = useRef({ lanes, sync: project.sync });
   followerInputs.current = { lanes, sync: project.sync };
   const rebuildFollowers = useCallback(() => {
@@ -334,9 +337,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     for (const l of ls)
       for (const b of l.blocks) {
         const el = videos.current.get(b.recId);
+        const video = el ? mediaAdapter(el) : originals.current.get(b.recId);
         const s = sync[b.recId];
         const rec = l.camera.recordings.find((r) => r.id === b.recId);
-        if (el && s && rec) list.push({ recId: b.recId, sync: s, duration: rec.duration_s, video: mediaAdapter(el) });
+        if (video && s && rec) list.push({ recId: b.recId, sync: s, duration: rec.duration_s, video });
       }
     // only new elements and changed mappings are put on their frame; an unchanged list touches nothing
     controller.setFollowers(list);
@@ -351,6 +355,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           videos.current.delete(recId);
           if (before) release(before);
         }
+        rebuildFollowers();
+      },
+      registerOriginal: (recId, player) => {
+        if (player) originals.current.set(recId, player);
+        else originals.current.delete(recId);
         rebuildFollowers();
       },
       onSeeked: (recId) => controller.onSeeked(recId),
@@ -669,6 +678,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const exportHook = useExport(project.id, step === "export");
   // the match and the look, drawn over every preview on this screen
   const colour = useColour(project.id, exportHook.view);
+  const liveColour = useMemo(() => liveColours(project.id, colour.view), [project.id, colour.view]);
   const exportDone = exportHook.view && (exportHook.view.done || !!exportHook.view.video_done || !!exportHook.view.editor_done);
   useEffect(() => {
     if (exportDone != null) setStatus({ exportDone });
@@ -2338,6 +2348,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const workStyle: React.CSSProperties = { gridTemplateRows: rowsFor(L.videoH) };
 
   return (
+    <LiveColourContext.Provider value={liveColour}>
     <SettingStepsContext.Provider value={settingSteps}>
     <EdgeDragContext.Provider value={onEdgeDrag}>
     <div ref={screenRef} className="tl-screen" data-page={galleryOn ? "clips" : clipOpen ? "clip" : undefined} data-span={exportHandles || clipOpen ? "" : undefined} style={screenStyle} data-side={L.side} data-panels={L.sideCollapsed ? "folded" : "open"} data-video={L.videoCollapsed ? "folded" : "open"}>
@@ -2405,6 +2416,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     </div>
     </EdgeDragContext.Provider>
     </SettingStepsContext.Provider>
+    </LiveColourContext.Provider>
   );
 }
 

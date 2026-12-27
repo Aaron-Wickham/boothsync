@@ -53,6 +53,12 @@ def _probe(path: Path, timeout: float | None) -> subprocess.CompletedProcess:
     )
 
 
+def lut_filter(lut: Path) -> str:
+    """The filter that puts a .cube on a picture. Its path is read by the filtergraph: specials are escaped."""
+    esc = str(lut).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    return f"lut3d=file='{esc}'"
+
+
 def run_ffmpeg(
     args: list[str],
     duration_s: float | None = None,

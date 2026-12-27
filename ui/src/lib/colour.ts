@@ -1,7 +1,7 @@
 /**
  * Colour in the app: the project's colour view (engine api/colour.py) and the look drawn over the previews. The
  * look's maths is boothsync/looks.py's: a colour matrix, then a curve per channel, on the picture's own values.
- * Previews already have normal colour, so only the match and the look are drawn here.
+ * They go over normal colour: the previews have it, or lib/liveColour.ts puts it on.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { colourApi } from "../api/client";

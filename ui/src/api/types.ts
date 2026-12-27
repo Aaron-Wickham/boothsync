@@ -1683,6 +1683,8 @@ export interface CameraColour {
   found: ColorProfile | null;
   /** its preview was made with other colour */
   stale: boolean;
+  /** recording id -> the conversion (its tag) its picture still needs: its preview's, its own files'; null = none */
+  live?: Record<string, { preview: string | null; original: string | null }>;
 }
 
 export interface LogProfileInfo {

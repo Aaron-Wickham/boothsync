@@ -3,6 +3,7 @@
  * and its name under it (a long name wraps to a second line, never cut off).
  */
 import { useState } from "react";
+import { playsOriginal } from "../lib/originalPlayer";
 import type { Camera, RoomSound } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { TileGrid } from "../ui/Tile";
@@ -18,7 +19,7 @@ export interface CameraTileOption {
 
 /** One frame of the camera's footage, once a recording has a proxy (Import's camera picture). */
 export function TilePicture({ projectId, camera }: { projectId: string; camera: Camera }) {
-  const ready = camera.recordings.filter((r) => r.proxy_path);
+  const ready = camera.recordings.filter((r) => r.proxy_path || playsOriginal(r));
   const v = ready.map((r) => r.id).join(".");
   const [broken, setBroken] = useState<string | null>(null);
   const show = ready.length > 0 && broken !== v;

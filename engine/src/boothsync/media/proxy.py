@@ -8,9 +8,9 @@ import uuid
 from pathlib import Path
 
 from boothsync.jobs.queue import ProgressFn
-from boothsync.camera_colour import profile_of, rec_lut
+from boothsync.camera_colour import baked_lut, profile_of, rec_lut
 from boothsync.media.concat import CHAPTER_TIMELINE_AF, write_concat_list as _write_list
-from boothsync.media.ffmpeg import FFmpegError, run_ffmpeg
+from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffmpeg
 from boothsync.project.models import Recording
 
 log = logging.getLogger(__name__)
@@ -44,10 +44,8 @@ def build_proxy_command(
     # on 5.3K HEVC: 29 s -> 12 s for 30 s of footage; with hardware decode, 5 s).
     vf = [f"scale={PROXY_WIDTH}:-2"]
     if lut is not None:
-        # lut3d's filename option is parsed by the filtergraph: escape specials.
-        esc = str(lut).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
         # 10-bit log footage keeps its 10 bits up to here: scale and lut3d both work in them
-        vf.append(f"lut3d=file='{esc}'")
+        vf.append(lut_filter(lut))
     vf.append("format=yuv420p")
     # The concat demuxer takes its streams from the first chapter: audio only when it has some
     # (a first chapter without audio still builds, as a silent proxy).
@@ -114,9 +112,11 @@ def _is_fresh(proxy: Path, rec: Recording, sig: dict) -> bool:
     if not proxy.exists():
         return False
     try:
-        if json.loads(_sidecar(proxy).read_text(encoding="utf-8")) != sig:
+        made = json.loads(_sidecar(proxy).read_text(encoding="utf-8"))
+        # the picture goes by the .cube in it, not by what the colour was called
+        if {**made, "color_profile_used": None} != {**sig, "color_profile_used": None}:
             return False
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):
         return False
     pm = proxy.stat().st_mtime
     for f in rec.files:
@@ -164,9 +164,10 @@ def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Pa
     sweep_parts(proxies)
     final = proxies / f"{rec.id}.mp4"
     profile = profile_of(rec)
-    lut = rec_lut(rec)
+    lut = baked_lut(rec)
     sig = _signature(rec, profile, lut)
-    if _is_fresh(final, rec, sig):
+    # one made with its colour in it, as they all once were, is as good while that is still its colour
+    if _is_fresh(final, rec, sig) or _is_fresh(final, rec, _signature(rec, profile, rec_lut(rec))):
         return final
     # Unique part name per call: concurrent encodes of one recording never share a file.
     part = proxies / f"{rec.id}.{uuid.uuid4().hex[:8]}.mp4.part"

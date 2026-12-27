@@ -1,13 +1,20 @@
-import { useEffect, useRef, useState } from "react";
-import type { SyncResult } from "../api/types";
-import { PictureFollower } from "../lib/pictureFollow";
+import { Fragment, useEffect, useRef, useState } from "react";
+import type { Recording, SyncResult } from "../api/types";
+import { OriginalPlayer } from "../lib/originalPlayer";
+import { PictureFollower, type PictureVideo } from "../lib/pictureFollow";
 import { toRecording } from "../lib/syncMap";
 import { slateText } from "../lib/syncReview";
 import { useSlowLoad } from "../lib/useSlowLoad";
+import { ColourCanvas } from "./ColourCanvas";
+import { OriginalVideo } from "./OriginalVideo";
 
 interface Props {
   /** null when the recording has no proxy yet. */
   src: string | null;
+  /** without a preview: the recording, played from its own files until there is one */
+  original?: { projectId: string; recording: Recording } | null;
+  /** what its picture still needs to show normal colour (lib/liveColour) */
+  cube?: string | null;
   /** Recording time to show. */
   recT: number;
   durationS: number;
@@ -23,8 +30,10 @@ interface Props {
 }
 
 /** The preview at a recording time, paused or following what is played. Dimmed while a seek is in flight; a slate when there is nothing to show. */
-export default function ProxyFrame({ src, recT, durationS, frameS, caption, captionTitle, label, follow }: Props) {
-  const video = useRef<HTMLVideoElement>(null);
+export default function ProxyFrame({ src, original = null, cube = null, recT, durationS, frameS, caption, captionTitle, label, follow }: Props) {
+  const video = useRef<(PictureVideo & { pause(): void }) | null>(null);
+  /** a new player of the original files: put on its frame like a new preview */
+  const [originals, setOriginals] = useState(0);
   const [failed, setFailed] = useState(false);
   const [seeking, setSeeking] = useState(false);
   /** the address whose picture has arrived */
@@ -42,7 +51,8 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
     setFailed(false);
     setAttempt(0);
   }
-  const url = src && attempt ? `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}` : src;
+  const own = !src && original ? `original:${original.recording.id}` : null;
+  const url = own ?? (src && attempt ? `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}` : src);
 
   const loading = useSlowLoad(!!url && !failed && !outside && ready !== url, url);
 
@@ -50,7 +60,7 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
     const v = video.current;
     if (!v || outside || following) return;
     if (Math.abs(v.currentTime - target) > 1e-4) v.currentTime = target;
-  }, [target, outside, url, following]);
+  }, [target, outside, url, following, originals]);
 
   // the live values, so a move (a new sync) is picked up on the next frame without restarting the loop
   const live = useRef({ follow, durationS });
@@ -78,10 +88,10 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
       cancelAnimationFrame(raf);
       if (!v.paused) v.pause();
     };
-  }, [following, url]);
+  }, [following, url, originals]);
 
   let slate: string | null = null;
-  if (!src) slate = "No preview yet.";
+  if (!url || (own && failed)) slate = "No preview yet.";
   else if (failed) slate = "Couldn't load the preview.";
   else if (outside) slate = outside;
   else if (loading) slate = loading === "slow" ? "The preview is taking long to load." : "Loading the preview…";
@@ -90,9 +100,9 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
     <figure className="proxy-frame">
       <div className={`frame-box${seeking && !following ? " seeking" : ""}`}>
         {src && !failed && (
+          <Fragment key={attempt}>
           <video
-            key={attempt}
-            ref={video}
+            ref={(v) => void (video.current = v)}
             src={url ?? undefined}
             muted
             playsInline
@@ -103,6 +113,27 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
               if (!outside) e.currentTarget.currentTime = target;
             }}
             onLoadedData={() => setReady(url)}
+            onSeeking={() => setSeeking(true)}
+            onSeeked={() => setSeeking(false)}
+            onError={() => setFailed(true)}
+          />
+          <ColourCanvas cube={cube} hidden={!!outside} />
+          </Fragment>
+        )}
+        {own && original && !failed && (
+          <OriginalVideo
+            projectId={original.projectId}
+            recording={original.recording}
+            cube={cube}
+            label={label}
+            hidden={!!outside}
+            onPlayer={(p) => {
+              if (p) {
+                video.current = p;
+                setOriginals((n) => n + 1);
+              } else if (video.current instanceof OriginalPlayer) video.current = null; // the new preview may be here already
+            }}
+            onReady={() => setReady(url)}
             onSeeking={() => setSeeking(true)}
             onSeeked={() => setSeeking(false)}
             onError={() => setFailed(true)}

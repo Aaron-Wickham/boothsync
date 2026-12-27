@@ -17,7 +17,7 @@ from boothsync.api.services import ApiError
 from boothsync.clips import export_state_of
 from boothsync.edit.store import read_edit
 from boothsync.jobs.queue import Job
-from boothsync.project.models import Project
+from boothsync.project.models import Project, Recording
 from boothsync.room import sound_rows
 
 router = APIRouter(prefix="/api/projects/{project_id}/steps")
@@ -35,8 +35,14 @@ def _failed(jobs: list[Job]) -> tuple[set[str], set[str]]:
     return {t for _, t in bad}, {t for kind, t in bad if kind == "sync"}
 
 
+def plays_original(rec: Recording) -> bool:
+    """The app can play the recording's own files until it has a preview (ui/src/lib/originalPlayer.ts playsOriginal)."""
+    return (not rec.offline and len(rec.files) == len(rec.media) > 0
+            and all(m.duration_s > 0 and m.video_codec in ("h264", "hevc") for m in rec.media))
+
+
 def footage_steps(project: Project, jobs: list[Job]) -> dict[str, bool]:
-    """Import (every usable recording has a preview and a sync result) and Sync (all placed, none needs a look)."""
+    """Import (every usable recording has a sync result and can be watched: its preview, or its own files) and Sync (all placed, none needs a look)."""
     failed, failed_sync = _failed(jobs)
     recs = [r for row in sound_rows(project) for r in row.recordings]
     filmed = {r.id for c in project.cameras for r in c.recordings}
@@ -44,7 +50,7 @@ def footage_steps(project: Project, jobs: list[Job]) -> dict[str, bool]:
     usable = [r for r in recs if not r.offline and r.id not in failed]
     return {
         "import": (project.master_audio is not None and any(r.id in filmed for r in usable)
-                   and all(r.proxy_path and status[r.id] != "pending" for r in usable)),
+                   and all((r.proxy_path or (r.id in filmed and plays_original(r))) and status[r.id] != "pending" for r in usable)),
         "sync": (bool(usable) and all(status[r.id] in ("ok", "manual") for r in usable)
                  and not any(r.id in failed_sync or status[r.id] in ("needs_review", "manual_required") for r in recs)),
     }

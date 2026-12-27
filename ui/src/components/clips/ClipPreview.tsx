@@ -3,12 +3,14 @@
  * picture with its Motion, for a Look tried on the set. Muted. One <video> per recording, stacked, only the one on
  * air showing; the next cut's is put on its frame early, so a cut is a cut.
  */
-import { useEffect, useMemo, useRef } from "react";
+import { Fragment, useContext, useEffect, useMemo, useRef } from "react";
 import { api } from "../../api/client";
 import type { Framing, PeopleSamples, Project, Shot } from "../../api/types";
 import { effectFrame } from "../../lib/effects";
 import { flashFilter, windowTransform } from "../../lib/useProgramEffects";
+import { LiveColourContext } from "../../lib/liveColour";
 import { cropAt, onAir, previewRecordings, previewShots, proxyTime } from "../../lib/clipPreview";
+import { ColourCanvas } from "../ColourCanvas";
 
 export interface PreviewCuts {
   shots: Shot[];
@@ -39,6 +41,12 @@ const CROP_EVERY_S = 0.1;
 /** how far a playing picture may drift before it is put back (s) */
 const DRIFT_S = 0.25;
 
+/** The video and the canvas its colour is drawn on, which sits just after it. */
+function pictures(v: HTMLVideoElement): HTMLElement[] {
+  const c = v.nextElementSibling;
+  return c instanceof HTMLCanvasElement ? [v, c] : [v];
+}
+
 export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock, footage, onEnd }: Props) {
   const box = useRef<HTMLSpanElement>(null);
   const { start, end } = clip;
@@ -46,6 +54,7 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
   const recs = useMemo(() => previewRecordings(shots), [shots]);
   const live = useRef({ onShown, onFail, clock, onEnd });
   live.current = { onShown, onFail, clock, onEnd };
+  const colours = useContext(LiveColourContext);
   const full = !!whole;
   const motion = !!whole?.motion;
 
@@ -88,7 +97,6 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
         // a held frame stands still
         if (at.shot.hold == null) void el.play()?.catch(() => {});
         else el.pause();
-        for (const v of root.querySelectorAll("video")) v.dataset.on = String(v === el);
         current = at.shot;
         cropped = -Infinity;
         // the next cut's camera waits on its first frame
@@ -96,14 +104,18 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
         const ahead = next && next.recording_id !== at.shot.recording_id ? video(next.recording_id) : null;
         if (ahead) ahead.currentTime = fileTime(next, Math.max(start, next.start));
       } else if (!el.seeking && Math.abs(el.currentTime - want) > DRIFT_S) el.currentTime = want;
+      // each frame: a canvas can come later than its video, once the colour is known
+      for (const v of root.querySelectorAll("video")) for (const p of pictures(v)) if (p.dataset.on !== String(v === el)) p.dataset.on = String(v === el);
       if (full) {
         const f = motion ? effectFrame(at.shot, t) : { scale: 1 };
-        el.style.transform = windowTransform(f.scale, f.x, f.y);
-        el.style.filter = flashFilter(f.flash ?? 0);
+        for (const p of pictures(el)) {
+          p.style.transform = windowTransform(f.scale, f.x, f.y);
+          p.style.filter = flashFilter(f.flash ?? 0);
+        }
       } else if (Math.abs(t - cropped) >= CROP_EVERY_S) {
         cropped = t;
         const x = cropAt({ project, shot: at.shot, clip: { start, end }, fps, t, framing: cuts.framing, people: cuts.people[at.shot.recording_id!] ?? null });
-        el.style.objectPosition = `${x * 100}% 50%`;
+        for (const p of pictures(el)) p.style.objectPosition = `${x * 100}% 50%`;
       }
       if (!shown && el.readyState >= 2 && !el.seeking) {
         shown = true;
@@ -126,10 +138,14 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
     };
   }, [project, shots, start, end, cuts, full, motion, footage]);
 
+  const cameraOf = (r: string) => project.cameras.find((c) => c.recordings.some((x) => x.id === r))?.id;
   return (
     <span ref={box} className={full ? "clip-preview whole" : "clip-preview"} data-testid="clip-preview" aria-hidden="true">
       {recs.map((r) => (
-        <video key={r} data-rec={r} data-camera={project.cameras.find((c) => c.recordings.some((x) => x.id === r))?.id} src={footage?.[r]?.src ?? api.proxyUrl(project.id, r)} muted playsInline preload="auto" tabIndex={-1} onError={() => live.current.onFail()} />
+        <Fragment key={r}>
+          <video data-rec={r} data-camera={cameraOf(r)} src={footage?.[r]?.src ?? api.proxyUrl(project.id, r)} muted playsInline preload="auto" tabIndex={-1} onError={() => live.current.onFail()} />
+          <ColourCanvas cube={colours[r]?.preview ?? null} camera={cameraOf(r)} />
+        </Fragment>
       ))}
     </span>
   );

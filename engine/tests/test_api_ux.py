@@ -87,7 +87,7 @@ def test_health_default_project_dir(client, tmp_path):
 
 
 def test_color_override_requeues_proxy_with_lut(client, media, tmp_path, monkeypatch):
-    lut = tmp_path / "home" / "luts" / "gplog_to_rec709.cube"
+    lut = tmp_path / "home" / "luts" / "hlg_to_rec709.cube"
     write_cube(lut, lambda rgb: rgb, size=2)
     pid, cam, rec_id = _setup(client, media)
     old_proxy = project(client, pid)["cameras"][0]["recordings"][0]["proxy_path"]
@@ -96,13 +96,13 @@ def test_color_override_requeues_proxy_with_lut(client, media, tmp_path, monkeyp
     cmds: list[list[str]] = []
     real = proxy_mod.run_ffmpeg
     monkeypatch.setattr(proxy_mod, "run_ffmpeg", lambda cmd, *a, **k: (cmds.append(cmd), real(cmd, *a, **k))[1])
-    r = client.put(f"/api/projects/{pid}/recordings/{rec_id}/color", json={"profile": "gp_log"})
+    r = client.put(f"/api/projects/{pid}/recordings/{rec_id}/color", json={"profile": "hdr_hlg"})
     assert r.status_code == 200, r.text
-    assert r.json()["color_override"] == "gp_log"
+    assert r.json()["color_override"] == "hdr_hlg"
     wait_for(lambda: cmds, "proxy re-encode")
     assert "lut3d" in " ".join(cmds[0])
     wait_for(lambda: project(client, pid)["cameras"][0]["recordings"][0]["proxy_path"], "new proxy path")
-    assert project(client, pid)["cameras"][0]["recordings"][0]["color_override"] == "gp_log"
+    assert project(client, pid)["cameras"][0]["recordings"][0]["color_override"] == "hdr_hlg"
 
     # clearing the override goes back to the detected profile (standard: no lut)
     cmds.clear()
@@ -166,7 +166,7 @@ def test_stale_old_colour_proxy_is_not_reused(tmp_path, monkeypatch):
     proxy_mod.make_proxy(rec, proj, lambda f, m_: None)
     assert len(cmds) == 1  # same signature: reused
 
-    rec2 = rec.model_copy(update={"color_override": "gp_log"})
+    rec2 = rec.model_copy(update={"color_override": "hdr_hlg"})
     proxy_mod.make_proxy(rec2, proj, lambda f, m_: None)
     assert len(cmds) == 2 and "lut3d" in " ".join(cmds[1])
     # the old encode lands late: its file and sidecar replace the new ones

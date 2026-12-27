@@ -1,17 +1,20 @@
 """Log footage: what cameras write in their files, the makers' curves, and the way back to normal colour."""
 from __future__ import annotations
 
+import json
 import struct
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from boothsync.camera_colour import camera_state, preview_is_normal, profile_of
+from boothsync.camera_colour import as_normal, camera_state, preview_is_normal, preview_lut, preview_usable, profile_of
 from boothsync.colour_match import Sample, Seen, apply, at_strength, match_one, refine, room_lit, to_lab
 from boothsync.export.timeline import Lumetri
 from boothsync.looks import LOOKS, apply_look
 from boothsync.media.camera_notes import camera_notes, gpmf_text
+from boothsync.media.color import lut_for
 from boothsync.media.log_curves import LOG_PROFILES, compress_gamut, to_linear_light, to_normal
 from boothsync.media.probe import probe_file
 from boothsync.media.proxy import make_proxy
@@ -166,7 +169,7 @@ def _log_recording(tmp_path) -> Recording:
     return Recording(id="r1", files=[str(p)], media=[m], duration_s=1.0)
 
 
-def test_a_preview_from_before_its_colour_was_known_is_told_apart(tmp_path, monkeypatch):
+def test_a_log_preview_is_made_as_filmed_and_coloured_when_shown(tmp_path, monkeypatch):
     monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     rec = _log_recording(tmp_path)
     rec.color_override = "standard"
@@ -174,9 +177,32 @@ def test_a_preview_from_before_its_colour_was_known_is_told_apart(tmp_path, monk
     assert preview_is_normal(rec)
     rec.color_override = None
     assert profile_of(rec) == "gp_log" and not preview_is_normal(rec)
-    assert camera_state(Camera(id="c", label="A", recordings=[rec]))["stale"] is True
+    made = Path(rec.proxy_path).stat().st_mtime_ns
     make_proxy(rec, tmp_path, lambda _f, _m: None)
-    assert preview_is_normal(rec)
+    assert Path(rec.proxy_path).stat().st_mtime_ns == made  # the same picture serves
+    assert camera_state(Camera(id="c", label="A", recordings=[rec]))["stale"] is False
+    grey = np.full((2, 2, 3), 0.5)
+    first = as_normal(rec, grey)
+    assert preview_lut(rec) and not np.allclose(first, grey)
+    rec.color_override = "gp_log2"
+    assert preview_usable(rec) and not np.allclose(as_normal(rec, grey), first)
+
+
+def test_a_preview_with_its_colour_in_it_serves_while_that_is_its_colour(tmp_path, monkeypatch):
+    """What every log preview was before: a project from then has nothing made again."""
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+    rec = _log_recording(tmp_path)
+    rec.proxy_path = str(make_proxy(rec, tmp_path, lambda _f, _m: None))
+    side = Path(f"{rec.proxy_path}.json")
+    lut = lut_for("gp_log")
+    side.write_text(json.dumps({**json.loads(side.read_text()), "lut_path": str(lut), "lut_mtime_ns": lut.stat().st_mtime_ns}))
+    made = Path(rec.proxy_path).stat().st_mtime_ns
+    make_proxy(rec, tmp_path, lambda _f, _m: None)
+    assert Path(rec.proxy_path).stat().st_mtime_ns == made and preview_is_normal(rec) and preview_lut(rec) is None
+    rec.color_override = "gp_log2"
+    assert preview_lut(rec) is None and not preview_usable(rec)  # another colour can't be taken out
+    make_proxy(rec, tmp_path, lambda _f, _m: None)
+    assert Path(rec.proxy_path).stat().st_mtime_ns != made and preview_usable(rec)
 
 
 # -- match and looks -----------------------------------------------------------------------------------------

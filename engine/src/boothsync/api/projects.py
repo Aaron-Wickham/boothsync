@@ -348,7 +348,7 @@ def set_frame(project_id: str, t: float, svc: Services = Depends(get_services)):
     path = home_mod.render_thumb(pdir, src, prefix="frame", width=320, keep_others=True) if src else None
     if path is None:
         raise ApiError(404, {"error": "no_picture", "detail": "No footage there."})
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
 
 class FolderBody(BaseModel):
