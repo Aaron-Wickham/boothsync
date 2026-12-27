@@ -13,7 +13,7 @@ export interface Sample {
 }
 
 /** Seconds of work for one second of footage, on the Mac this was measured on: only their proportions matter. */
-const PACE: Partial<Record<JobKind, number>> = { proxy: 0.45, video: 0.05, people: 0.2, sync: 0.02, analyze: 0.12, tracks: 0.06, render: 0.5 };
+const PACE: Partial<Record<JobKind, number>> = { proxy: 0.23, video: 0.015, people: 0.06, sync: 0.02, analyze: 0.12, tracks: 0.06, render: 0.5 };
 /** jobs that take seconds whatever they work on */
 const SHORT: Partial<Record<JobKind, number>> = { import: 5, place: 5, probe: 2 };
 /** The engine's lanes (jobs/queue.py): how many jobs run side by side in each. */
@@ -48,6 +48,9 @@ export function jobLeft(job: Job, samples: Sample[], now: number): number | null
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
+/** A job's own work: its footage's length, each second as heavy as its picture is big. */
+const load = (j: Job) => (j.work_s ? j.work_s * (j.weight ?? 1) : null);
+
 /** Seconds of work per second of footage for a kind here and now: this kind's own when some ran, else what the others say about this Mac. */
 function paces(jobs: Job[], left: Map<string, number | null>, now: number): (k: JobKind) => number | null {
   const own = new Map<JobKind, number[]>();
@@ -55,7 +58,7 @@ function paces(jobs: Job[], left: Map<string, number | null>, now: number): (k: 
     if (!j.work_s || j.started_at == null) continue;
     const l = left.get(j.id);
     const took = j.status === "done" && j.ended_at != null ? j.ended_at - j.started_at : j.status === "running" && l != null ? now - j.started_at + l : null;
-    if (took !== null) own.set(j.kind, [...(own.get(j.kind) ?? []), took / j.work_s]);
+    if (took !== null) own.set(j.kind, [...(own.get(j.kind) ?? []), took / (load(j) as number)]);
   }
   const speeds = [...own].flatMap(([k, xs]) => (PACE[k] ? [median(xs) / PACE[k]] : []));
   const speed = speeds.length ? median(speeds) : null;
@@ -80,6 +83,12 @@ export function batchOf(jobs: Job[]): Job[] {
     from = Math.min(from, j.created_at ?? Infinity);
   }
   return jobs.filter((j) => batch.has(j));
+}
+
+/** Takes out the one that is ready first. */
+function next<T extends { at: number }>(list: T[]): T | undefined {
+  const i = list.reduce((min, f, k) => (f.at < list[min].at ? k : min), 0);
+  return list.splice(i, 1)[0];
 }
 
 export interface BatchTime {
@@ -107,11 +116,10 @@ export function batchTime(all: Job[], left: Map<string, number | null>, now: num
     if (!lanes.has(name)) lanes.set(name, []);
     return lanes.get(name) as number[];
   };
-  // a preview's footage check follows it in the same lane (services.py), before the engine lists it
-  const follows: { at: number; work: number }[] = [];
-  const checked = new Set(all.filter((j) => j.kind === "video").map((j) => j.target));
+  // what a job starts when it is done (a preview: its footage check, then finding people) is work to come too
+  const follows: { at: number; work: number; kinds: JobKind[] }[] = [];
   const follow = (j: Job, at: number) => {
-    if (j.kind === "proxy" && j.work_s && !kinds && !checked.has(j.target)) follows.push({ at, work: j.work_s });
+    if (j.then?.length && j.work_s && !kinds) follows.push({ at, work: j.work_s, kinds: j.then });
   };
   for (const j of jobs) {
     if (j.status === "done") {
@@ -121,7 +129,7 @@ export function batchTime(all: Job[], left: Map<string, number | null>, now: num
     } else if (j.status === "running") {
       const ran = Math.max(0, now - (j.started_at ?? now));
       // too new to go by itself: as a waiting one, less what it has run
-      const usual = length(j.kind, j.work_s);
+      const usual = length(j.kind, load(j));
       const l = left.get(j.id) ?? (usual === null ? null : Math.max(usual - ran, usual / 10));
       if (l === null) known = false;
       else {
@@ -147,13 +155,17 @@ export function batchTime(all: Job[], left: Map<string, number | null>, now: num
   };
   for (const j of jobs) {
     if (j.status !== "queued") continue;
-    const takes = length(j.kind, j.work_s);
+    const takes = length(j.kind, load(j));
     if (takes === null) known = false;
     else follow(j, put(j.kind, takes));
   }
-  for (const f of follows.sort((a, b) => a.at - b.at)) {
-    const takes = length("video", f.work);
-    if (takes !== null) put("video", takes, f.at);
+  // first ready, first served
+  for (let f = next(follows); f; f = next(follows)) {
+    const [kind, ...rest] = f.kinds;
+    const takes = length(kind, f.work);
+    if (takes === null) continue;
+    const at = put(kind, takes, f.at);
+    if (rest.length) follows.push({ at, work: f.work, kinds: rest });
   }
   if (!known || !jobs.some(isActive)) return { left: null, done: null };
   return { left: Math.max(0, ...[...lanes.values()].flat()), done: total > 0 ? worked / total : null };

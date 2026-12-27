@@ -7,7 +7,7 @@ Updated 2026-12-27. Read this first in any new session; update it when something
 - **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.3. Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
 - On branch `fix/loading-empty-error-states`: every loading, empty and error gap found in the 2026-12-27 check, honest progress bars and time left, and a crash screen.
-- On branch `site/1-0-refresh` (pull request open, not merged): the website rebuilt on the Synced Up brand kit (booth/sync lockup, #111 / white / greys, one REC red, Geist Mono camera labels), new pictures and drop video, the update feed's short summary kept to whole sentences, and these docs. Merging it releases 1.0.1.
+- The website is rebuilt on the Synced Up brand kit (merged, `site/1-0-refresh`): booth/sync lockup, #111 / white / greys, one REC red, new pictures and drop video.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
 ## How 1.0.0 works, and what was decided

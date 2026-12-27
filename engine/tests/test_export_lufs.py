@@ -11,7 +11,7 @@ from scipy.signal import butter, sosfilt
 
 from boothsync.export.lufs import Loudness, measure, plan_trim, target_lufs, true_peaks
 from boothsync.export.mixdown import apply_trim, db, file_peaks, level_at, limited, measure_sequence, mix_blocks, write_mix
-from boothsync.export.render import fit_peaks, render_mp4, save_sound
+from boothsync.export.render import Goes, fit_peaks, render_mp4, save_sound
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Media, Param, Rate
 
 SR = 48000
@@ -188,3 +188,15 @@ def test_a_sound_that_never_settles_comes_down_as_a_whole(tmp_path):
 
     fit_peaks(wav, tmp_path, encode)
     assert db(file_peaks(tmp_path / "made.wav").max()) <= -1.0
+
+
+def test_the_bar_moves_through_each_go_and_never_reaches_the_end_early():
+    said: list[float] = []
+    goes = Goes(100.0, said.append)
+    for _ in range(8):  # as many as there can be
+        for part in (goes.written, goes.heard):
+            for t in (0.0, 50.0, 100.0, 120.0):  # an encoder can say a little more than there is
+                part(t)
+        goes.went()
+    assert said == sorted(said) and said[-1] < 1.0
+    assert said[1] == pytest.approx(0.05)  # half of the first go's half

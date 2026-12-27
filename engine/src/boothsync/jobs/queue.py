@@ -20,7 +20,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, AsyncIterator, Callable, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from boothsync.jobs.failure import ErrorCode, classify
 
@@ -54,6 +54,8 @@ class Job(BaseModel):
     started_at: float | None = None
     ended_at: float | None = None
     work_s: float | None = None
+    weight: float = 1.0  # how heavy each of those seconds is: a preview of 5.3K takes about twice one of 4K
+    then: list[str] = Field(default_factory=list)  # the kinds of job this one starts for the same recording when it is done
     retryable: bool = False  # POST /api/jobs/{id}/retry can run it again
 
 
@@ -120,10 +122,10 @@ class JobQueue:
     # -- public API -------------------------------------------------------
     def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any],
                lane: str = "default", retryable: bool = False, label: str | None = None,
-               work_s: float | None = None) -> Job:
+               work_s: float | None = None, then: list[str] | None = None, weight: float = 1.0) -> Job:
         executor = self._lanes[lane]
         job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target, label=label, retryable=retryable,
-                  created_at=time.time(), work_s=work_s)  # type: ignore[arg-type]
+                  created_at=time.time(), work_s=work_s, weight=weight, then=then or [])  # type: ignore[arg-type]
         with self._lock:
             self._jobs[job.id] = job
             self._order.append(job.id)

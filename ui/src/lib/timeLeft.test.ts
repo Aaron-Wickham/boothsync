@@ -29,14 +29,23 @@ describe("one job's time left", () => {
 describe("the whole batch", () => {
   it("counts the waiting ones: four previews, two at a time, take two turns", () => {
     const jobs = [run("a", "proxy", 0, 0.5), run("b", "proxy", 0, 0.5), wait("c", "proxy"), wait("d", "proxy")];
-    const checked = ["a", "b", "c", "d"].map((t) => job(`v${t}`, { kind: "video", target: t, status: "done" }));
-    const t = batchTime([...checked, ...jobs], lefts(jobs, 600), 600);
+    const t = batchTime(jobs, lefts(jobs, 600), 600);
     expect(t.left).toBeCloseTo(600 + 1200);
     expect(t.done).toBeCloseTo(0.25);
   });
-  it("adds the footage check each preview starts when it is done", () => {
-    const jobs = [run("a", "proxy", 0, 0.5)];
-    expect(batchTime(jobs, lefts(jobs, 600), 600).left as number).toBeGreaterThan(600);
+  it("counts a bigger picture as more work", () => {
+    const big: Job = { ...run("a", "proxy", 0, 0.5), weight: 2 };
+    const wait = (weight: number) => job("b", { kind: "proxy", status: "queued", work_s: big.work_s, weight });
+    const left = (weight: number) => batchTime([big, { ...big, id: "c" }, wait(weight)], new Map([["a", 600], ["c", 600]]), 600).left as number;
+    expect(left(2) - 600).toBeCloseTo(2 * (left(1) - 600));
+  });
+
+  it("adds what each preview starts when it is done", () => {
+    const jobs: Job[] = [{ ...run("a", "proxy", 0, 0.5), then: ["video", "people"] }];
+    const all = batchTime(jobs, lefts(jobs, 600), 600).left as number;
+    const checks = batchTime([{ ...jobs[0], then: ["video"] }], lefts(jobs, 600), 600).left as number;
+    expect(checks).toBeGreaterThan(600);
+    expect(all).toBeGreaterThan(checks);
     expect(batchTime(jobs, lefts(jobs, 600), 600, ["proxy"]).left).toBeCloseTo(600);
   });
   it("jobs in different lanes run side by side", () => {

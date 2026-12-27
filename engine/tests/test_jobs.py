@@ -419,3 +419,13 @@ def test_a_job_says_when_it_was_asked_for_began_and_ended_and_how_much_it_goes_t
     done, after = _wait(queue, first.id), _wait(queue, waiting.id)
     assert done.work_s == 2700.0 and after.work_s is None
     assert done.created_at <= done.started_at <= done.ended_at <= after.started_at <= after.ended_at
+
+
+def test_a_job_says_what_it_starts_next(queue):
+    assert queue.submit("proxy", "p1", "a", lambda progress: None, then=["video", "people"]).then == ["video", "people"]
+    assert queue.submit("sync", "p1", "a", lambda progress: None).then == []
+
+
+def test_a_job_says_how_heavy_its_footage_is(queue):
+    assert queue.submit("proxy", "p1", "a", lambda progress: None, weight=1.9).weight == 1.9
+    assert queue.submit("sync", "p1", "a", lambda progress: None).weight == 1.0
