@@ -3,9 +3,10 @@
 Updated 2026-12-27. Read this first in any new session; update it when something below changes.
 
 ## Now
-- Latest release: **v1.0.0** (2026-12-25), the merge of PR #77. It holds the whole polish pass: new layout, Looks, the Clips page, room sound, Follow the DJ, tighter sync. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
-- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.1. Older releases keep 0.1.x.
+- Latest release: **v1.0.2** (2026-12-27), the merge of PR #80: track files found and named, drops judged as choruses, a roomier top bar. 1.0.0 (PR #77) held the whole polish pass. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
+- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.3. Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
+- On branch `fix/loading-empty-error-states`: every loading, empty and error gap found in the 2026-12-27 check, honest progress bars and time left, and a crash screen.
 - On branch `site/1-0-refresh` (pull request open, not merged): the website rebuilt on the Synced Up brand kit (booth/sync lockup, #111 / white / greys, one REC red, Geist Mono camera labels), new pictures and drop video, the update feed's short summary kept to whole sentences, and these docs. Merging it releases 1.0.1.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
@@ -59,6 +60,13 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 **Errors**
 - A failed job says why from its `error_code`. `engine/src/boothsync/jobs/failure.py` and `ui/src/lib/errors.ts` change together.
+
+- Raw engine text never reaches the screen: `plainDetail` in `ui/src/lib/errors.ts` passes only the engine's own sentences, which end like one. Write a new refusal as a sentence.
+
+**Progress and time left**
+- `ui/src/lib/timeLeft.ts` is the one rule. The engine gives each job `created_at`, `started_at`, `ended_at` and `work_s` (seconds of footage).
+- The shares in `STAGES` (`engine/src/boothsync/analysis/pipeline.py`) and the steps in `engine/src/boothsync/sync/service.py` are measured times. Change them when a step gets faster or slower.
+- Finding track files has the analysis's own worker, so it doesn't wait behind the previews.
 
 **Tools for working on it**
 - The `see-the-app` skill (`.claude/skills/see-the-app/`) runs a scratch engine on a copy of a project and takes pictures of every screen.

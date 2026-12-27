@@ -13,6 +13,9 @@ vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
   return {
     ...actual,
+    // the cards' own reads: nothing to say here unless a test does
+    colourApi: { ...actual.colourApi, get: vi.fn(async () => null) },
+    music: { ...actual.music, settings: vi.fn(async () => null), tracks: vi.fn(async () => null) },
     api: {
       // the Sync route renders the real screen
       proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(),
@@ -25,7 +28,7 @@ vi.mock("../api/client", async (orig) => {
   };
 });
 
-import { api, subscribe } from "../api/client";
+import { api, colourApi, subscribe } from "../api/client";
 import App from "../App";
 
 const a = vi.mocked(api);
@@ -402,12 +405,20 @@ describe("Import screen", () => {
     expect(within(screen.getByRole("region", { name: "Cam 1" })).queryByRole("switch", { name: "Use in the full set" })).toBeNull();
   });
 
+  it("how the cameras were filmed: a failed read says so, with Try again", async () => {
+    vi.mocked(colourApi.get).mockRejectedValueOnce(new ApiError(500, "boom", ""));
+    renderScreen();
+    const said = await screen.findByText("Couldn't load how the cameras were filmed.");
+    await userEvent.click(within(said.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText("Couldn't load how the cameras were filmed.")).toBeNull());
+  });
+
   it("reverts the role and says why when saving fails", async () => {
-    a.patchCamera.mockRejectedValue(new ApiError(500, "boom", "disk full"));
+    a.patchCamera.mockRejectedValue(new ApiError(500, "boom", "The disk is full."));
     renderScreen();
     const c = within(await screen.findByRole("region", { name: "Cam 1" }));
     await userEvent.click((await rolePalette(c)).getByRole("radio", { name: "Crowd" }));
-    expect(await c.findByText("Couldn't save the role. disk full")).toBeInTheDocument();
+    expect(await c.findByText("Couldn't save the role. The disk is full.")).toBeInTheDocument();
     expect(roleTag(c)).toHaveAccessibleName("Wide");
   });
 
@@ -538,13 +549,13 @@ describe("Import screen", () => {
     });
 
     it("a failed custom-role save says so and reverts", async () => {
-      a.patchCamera.mockRejectedValue(new ApiError(422, "bad", "Too long"));
+      a.patchCamera.mockRejectedValue(new ApiError(422, "bad", "That name is too long."));
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
       await user.click((await rolePalette(c, user)).getByRole("button", { name: "New role" }));
       await user.type(c.getByLabelText("Role name"), "Balcony{Enter}");
-      expect(await c.findByText("Couldn't save the role. Too long")).toBeInTheDocument();
+      expect(await c.findByText("Couldn't save the role. That name is too long.")).toBeInTheDocument();
       expect(roleTag(c)).toHaveAccessibleName("Wide");
     });
 
@@ -1026,7 +1037,7 @@ describe("Import screen", () => {
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
       expect(c.getByText("Preview failed").querySelector(".status-dot")).toHaveClass("failed");
       expect(c.getByText("Couldn't make Cam 1's preview.")).toBeInTheDocument();
-      expect(c.getByText("Something went wrong. Try again.")).toBeInTheDocument(); // under its own Details
+      expect(c.getByText("BoothSync couldn't finish this. Try again.")).toBeInTheDocument(); // under its own Details
       await openDetails("Cam 1");
       expect(c.getByRole("progressbar", { name: "Preview for r1" })).toHaveAttribute("aria-valuenow", "62");
       expect(["Part 1", "Part 2", "Part 3"].map((n) => !!c.getByRole("heading", { name: n }))).toEqual([true, true, true]);
@@ -1304,14 +1315,14 @@ describe("Import screen", () => {
     it("replace: a failed resync still refetches, closes the dialog and offers Try again", async () => {
       a.pick.mockResolvedValue({ paths: ["/new/Master 2.wav"] });
       a.setMaster.mockResolvedValue(needsSync());
-      a.resync.mockRejectedValueOnce(new ApiError(500, "boom", "queue full")).mockResolvedValue([]);
+      a.resync.mockRejectedValueOnce(new ApiError(500, "boom", "The queue is full.")).mockResolvedValue([]);
       renderScreen();
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 1" });
       const before = a.getProject.mock.calls.length;
       await masterMenu("Replace…", user);
       await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Replace and re-sync" }));
-      expect(await screen.findByText("Music added, but sync didn't start. queue full")).toBeInTheDocument();
+      expect(await screen.findByText("Music added, but sync didn't start. The queue is full.")).toBeInTheDocument();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(a.getProject.mock.calls.length).toBeGreaterThan(before);
       await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Try again" }));

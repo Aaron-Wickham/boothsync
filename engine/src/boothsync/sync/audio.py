@@ -35,7 +35,8 @@ def cancel_with(check: Callable[[], None]) -> Iterator[None]:
         _local.check = prev
 
 
-def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True, pan: str | None = None) -> np.ndarray:
+def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True, pan: str | None = None,
+               on_seconds: Callable[[float], None] | None = None) -> np.ndarray:
     """Decode the first audio stream of `paths` (concatenated in order) to mono float32.
 
     With `timeline` (a recording: one file or several chapters) the audio is laid on the
@@ -46,7 +47,7 @@ def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True, pan: s
     the file is decoded as it is.
 
     `pan`: an ffmpeg pan filter picking the channels to hear (room sound's chosen pair, boothsync.room);
-    None mixes every channel.
+    None mixes every channel. `on_seconds`: told how many seconds have been read so far.
 
     ffmpeg resamples to `sr` and writes raw f32le to a pipe. Chunks are read into
     one growing buffer so peak memory stays near one copy of the result. Inside `cancel_with`
@@ -79,6 +80,8 @@ def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True, pan: s
                     buf += chunk
                     if check is not None:
                         check()
+                    if on_seconds is not None:
+                        on_seconds(len(buf) / 4 / sr)
             except BaseException:
                 proc.kill()
                 proc.wait()

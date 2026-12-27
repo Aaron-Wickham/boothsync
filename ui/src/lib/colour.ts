@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { colourApi } from "../api/client";
 import type { CameraColour, ColourSettings, ExportView, LogProfileId, LookInfo } from "../api/types";
-import { useEngineEvents } from "./engine";
+import { useEngineEvents, useEngineLost } from "./engine";
 
 const LUMA = [0.2126, 0.7152, 0.0722];
 const PIVOT = 0.42;
@@ -55,6 +55,7 @@ export interface ColourHook {
   view: ColourSettings | null;
   /** a change is on its way */
   busy: boolean;
+  /** it could not be read, and there is nothing from before to show */
   failed: boolean;
   /** Run a change that answers the view. Resolves whether the engine took it. */
   run: (change: (id: string) => Promise<ColourSettings>) => Promise<boolean>;
@@ -66,14 +67,19 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
   const [view, setView] = useState<ColourSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const lost = useEngineLost(); // the app says so in one place; read again once it is back
   const seq = useRef(0);
   const refetch = useCallback(() => {
     const mine = ++seq.current;
     Promise.resolve()
       .then(() => colourApi.get(projectId))
       .then(
-        (v) => mine === seq.current && setView(v ?? null),
-        () => {}, // what is shown stays
+        (v) => {
+          if (mine !== seq.current) return;
+          setView(v ?? null);
+          setFailed(false);
+        },
+        () => mine === seq.current && setFailed(true), // what is shown stays
       );
   }, [projectId]);
   const matched = exportView ? `${exportView.colour.on}:${exportView.colour.reference_id}:${exportView.colour.strength}` : "";
@@ -85,13 +91,14 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
     async (change) => {
       const mine = ++seq.current;
       setBusy(true);
-      setFailed(false);
       try {
         const v = await change(projectId);
-        if (mine === seq.current) setView(v);
+        if (mine === seq.current) {
+          setView(v);
+          setFailed(false);
+        }
         return true;
       } catch {
-        setFailed(true);
         return false;
       } finally {
         setBusy(false);
@@ -99,5 +106,5 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
     },
     [projectId],
   );
-  return { view, busy, failed, run, refetch };
+  return { view, busy, failed: failed && !view && !lost, run, refetch };
 }

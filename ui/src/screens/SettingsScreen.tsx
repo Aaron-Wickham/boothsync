@@ -24,6 +24,7 @@ import { Notice } from "../ui/Notice";
 import { Disclosure } from "../ui/Panel";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
+import { Skeleton } from "../ui/Skeleton";
 import { Segmented } from "../ui/Segmented";
 import { StatusDot } from "../ui/StatusDot";
 import { TileGrid } from "../ui/Tile";
@@ -31,11 +32,22 @@ import { TileGrid } from "../ui/Tile";
 /** /Users/me/… → ~/… */
 export const shortPath = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
 
+/** The Motion tiles' place while the presets load. */
+function MotionTilesLoading() {
+  return (
+    <div className="grow settings-motion-wait" role="group" aria-busy="true" aria-label="Loading the Motion presets">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <Skeleton key={i} height="100%" />
+      ))}
+    </div>
+  );
+}
+
 /** The Motion new projects start on: the same presets as the Motion step, the user's own after the app's. */
 function MotionDefault({ effects, onPick }: { effects: EffectSettings; onPick: (motion: EffectSetting) => Promise<unknown> }) {
   const cat = useMotionCatalogue(true);
   const presets = cat.data?.presets;
-  if (!presets) return cat.failed ? <CheckFailed what="the Motion presets" onRetry={cat.retry} /> : <span className="grow muted">Loading…</span>;
+  if (!presets) return cat.failed ? <CheckFailed what="the Motion presets" onRetry={cat.retry} /> : <MotionTilesLoading />;
   const now = presetOf({ own: effects.motion, below: [], kind: null }, effects, presets);
   return (
     <div className="grow">
@@ -129,6 +141,20 @@ export default function SettingsScreen() {
           </span>
         }
       >
+        {!d &&
+          (["Energy", "Shot plan", "Motion"] as const).map((label) => (
+            <Row key={label} label={label} aligned className={label === "Motion" && !loadFailed ? "settings-motion" : undefined}>
+              {loadFailed ? (
+                <span className="grow muted">Not known yet</span>
+              ) : label === "Motion" ? (
+                <MotionTilesLoading />
+              ) : (
+                <span className="grow settings-choice-wait" aria-busy="true">
+                  <Skeleton height="100%" />
+                </span>
+              )}
+            </Row>
+          ))}
         {d && (
           <>
             <Row label="Energy" aligned>
@@ -155,7 +181,15 @@ export default function SettingsScreen() {
         </Row>
       </Section>
 
-      {d && d.export_folder !== undefined && <ExportsCard folder={d.export_folder} onChange={(export_folder) => change({ export_folder })} />}
+      {d ? (
+        d.export_folder !== undefined && <ExportsCard folder={d.export_folder} onChange={(export_folder) => change({ export_folder })} />
+      ) : (
+        <Section title="Exports">
+          <Row label="Saves to" aligned className="settings-row">
+            <span className="grow muted">{loadFailed ? "Not known yet" : "Checking…"}</span>
+          </Row>
+        </Section>
+      )}
 
       <MusicCard />
 
@@ -285,8 +319,12 @@ export function MusicCard() {
   const patch = (p: MusicSettingsPatch, fallback = "Couldn't save that. Try again.") => run(() => music.patchSettings(p), fallback);
 
   async function chooseFolder() {
-    const picked = await app?.pick("folder").catch(() => null);
-    const path = picked?.paths[0];
+    let path: string | undefined;
+    try {
+      path = (await app?.pick("folder"))?.paths[0];
+    } catch {
+      return setError("Couldn't open the picker. Try again.");
+    }
     if (path) await patch({ library_folder: path }, "Couldn't use that folder. Try again.");
   }
   async function typedFolder(e: FormEvent) {

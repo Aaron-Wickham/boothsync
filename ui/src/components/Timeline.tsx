@@ -86,7 +86,7 @@ interface Props {
    * The EDIT lane (Phase 2b): its head cell and its track row, between the master lane and the camera lanes;
    * `motion` is the Motion row under it.
    */
-  edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; chips?: Record<string, CamChipInfo> } | null;
+  edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; /** a Motion change wasn't saved: its row says so, with this */ onRetryMotion?: () => void; chips?: Record<string, CamChipInfo> } | null;
   /** which rows the step lights (lib/stepRows); absent: every row lit */
   rows?: StepRows;
   /** the master time the ruler reads 0:00 at (an open clip's start); 0: the set's own time */
@@ -372,7 +372,7 @@ function Timeline(props: Props) {
         )}
         {edit?.motion && (
           <div className="tl-row" {...rowAttrs("motion", rows)}>
-            <MotionLaneHead />
+            <MotionLaneHead onRetry={edit.onRetryMotion} />
           </div>
         )}
         {lanes.length > 0 && (
@@ -461,7 +461,19 @@ function Timeline(props: Props) {
             {room.spans.map((s) => (
               <MasterWave key={s.start} span={s} view={view} widthPx={widthPx} dim={false} grid={null} gridDim={false} />
             ))}
-            {room.note && <span className="lane-note">{room.note}</span>}
+            {room.note && (
+              <span className="lane-note">
+                {room.note}
+                {room.retry && (
+                  <>
+                    {" "}
+                    <button type="button" className="btn ghost inline-btn" onClick={room.retry}>
+                      Try again
+                    </button>
+                  </>
+                )}
+              </span>
+            )}
           </div>
         )}
         {edit && (

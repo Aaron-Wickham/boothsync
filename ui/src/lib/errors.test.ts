@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import { describeError, jobErrorReason, plainImportError, plainJobError } from "./errors";
+import { describeError, jobErrorReason, plainDetail, plainImportError, plainJobError } from "./errors";
 
 describe("describeError", () => {
   it("names the engine when it cannot be reached", () => {
@@ -18,7 +18,8 @@ describe("describeError", () => {
     );
   });
   it("uses the engine detail, else the fallback; never a raw code or exception", () => {
-    expect(describeError(new ApiError(500, "boom", "disk full"), "x")).toBe("disk full");
+    expect(describeError(new ApiError(500, "boom", "disk full"), "x")).toBe("x");
+    expect(describeError(new ApiError(409, "boom", "Pick a camera first."), "x")).toBe("Pick a camera first.");
     expect(describeError(new ApiError(500, "http_500", ""), "Couldn't create the project.")).toBe("Couldn't create the project.");
     expect(describeError(new TypeError("Failed to fetch"), "Couldn't do it.")).toBe("Couldn't do it.");
   });
@@ -31,6 +32,14 @@ describe("describeError", () => {
     expect(describeError(new ApiError(0, "network", "Failed to fetch"), "x", plain)).toBe(
       "BoothSync isn't responding. Quit and reopen it, then try again.",
     );
+  });
+});
+
+describe("plainDetail", () => {
+  it("is the engine's sentence for people, never raw text", () => {
+    expect(plainDetail(new ApiError(409, "x", "Wait for the music analysis to finish, then add the track files."))).toBe("Wait for the music analysis to finish, then add the track files.");
+    expect(plainDetail(new ApiError(500, "x", "[Errno 28] No space left on device"))).toBeFalsy();
+    expect(plainDetail(new TypeError("undefined is not a function"))).toBeFalsy();
   });
 });
 
@@ -54,14 +63,14 @@ describe("jobErrorReason", () => {
     ["no_music", "There's no music yet. Add it on Import, then Try again."],
     ["closing", "BoothSync closed before this was done. Try again."],
     ["restarted", "BoothSync restarted before this was done. Try again."],
-    [null, "Something went wrong. Try again."],
-    [undefined, "Something went wrong. Try again."],
+    [null, "BoothSync couldn't finish this. Try again."],
+    [undefined, "BoothSync couldn't finish this. Try again."],
   ] as const)("%s", (error_code, line) => {
     expect(jobErrorReason({ error: raw, error_code, retryable: true })).toBe(line);
   });
   it("never says Try again where there is no such button", () => {
     expect(jobErrorReason({ error: raw, error_code: "disk_full" })).toBe("The disk is full. Free some space, then start it again.");
-    expect(jobErrorReason({ error: raw, error_code: null })).toBe("Something went wrong. Start it again.");
+    expect(jobErrorReason({ error: raw, error_code: null })).toBe("BoothSync couldn't finish this. Start it again.");
   });
   it("shows words the engine wrote for the user, without the error's name", () => {
     expect(jobErrorReason({ error: "HistoryError: That CSV has no tracks.", error_code: "said" })).toBe("That CSV has no tracks.");

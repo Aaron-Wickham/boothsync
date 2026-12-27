@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
 import type { AnalysisData, AnalysisView, OverrideOp } from "../api/types";
+import { plainDetail } from "./errors";
 import { hasData, type Selection } from "./songMap";
 import { applyOptimistic, PAUSED, pushStep, rejectionText, snapshot, type Edit, type Step, type UndoStack } from "./songMapEdit";
 import { nextStamp } from "./stamp";
@@ -156,7 +157,7 @@ export function useSongMapEdits(o: Options): SongMapEdits {
           return;
         }
         if (err.status >= 400 && err.status < 500) {
-          let text = head.edit && cc.data ? rejectionText(err.detail, head.edit, cc.data.grid) : `Couldn't make that change: ${err.detail}`;
+          let text = head.edit && cc.data ? rejectionText(err.detail, head.edit, cc.data.grid) : `Couldn't make that change. ${plainDetail(err) ?? "Try again."}`;
           if (step) {
             // the engine won't take this step back (or forward) any more, and never will: leave it out, so the
             // next Undo reaches the step under it instead of sending the same refused one for good (audit U13)

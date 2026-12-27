@@ -64,7 +64,7 @@ export function EachCamera({ project, cameras, sharp, disabled, describedBy, say
       await steps.save(`${label} motion ${v}%`, send(v), send(before));
       say(`${label}: ${v}% of the Motion.`);
     } catch (e) {
-      const why = `Not saved. ${describeError(e, "")}`.trim();
+      const why = `Not saved. ${describeError(e, "Try again.")}`.trim();
       setFail(why);
       say(why);
     } finally {

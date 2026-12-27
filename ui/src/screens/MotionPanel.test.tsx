@@ -624,6 +624,7 @@ describe("Motion panel: review follow-ups", () => {
     pick(p, "Low");
     fireEvent.click(await p.findByRole("button", { name: /^Keep/ })); // the cuts still have their own Motion: keep them
     await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Not saved"));
+    expect(screen.getByTestId("fx-save")).toHaveAttribute("role", "alert"); // at the top of the panel, by what was clicked
     fireEvent.click(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" }));
     await new Promise((r) => setTimeout(r, 50));
     expect(a.patchShots).toHaveBeenCalledTimes(1);

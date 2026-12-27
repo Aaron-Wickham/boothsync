@@ -48,6 +48,7 @@
 .note > .icon { flex: none; }
 .note.warn > .icon { color: var(--st-review); }
 .save-state { font: var(--type-caption); }
+.fx-fail { position: sticky; top: 0; z-index: var(--z-3); margin: 0; padding: var(--sp-2) 0; background: var(--surface); }
 
 /* ---- Cuts and Motion ---- */
 .mix-bar { position: relative; flex: 1; min-width: 0; display: flex; height: var(--ctl-h-sm); border-radius: var(--r-sm); overflow: hidden; background: var(--surface-2); }

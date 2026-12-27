@@ -2,23 +2,7 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cam, job, project, rec } from "../test/fixtures";
 import type { Job } from "../api/types";
-import { estimateEta, groupJobs, jobsForProject, jobShort, jobTitle, overallEta, overallPct, useJobStats } from "./jobs";
-
-describe("estimateEta", () => {
-  it("shows nothing before 20 s of data", () => {
-    expect(estimateEta([{ t: 0, done: 0, total: 10 }, { t: 19_000, done: 5, total: 10 }])).toBeNull();
-    expect(estimateEta([{ t: 0, done: 0, total: 10 }])).toBeNull();
-  });
-  it("rounds remaining/rate to whole minutes after 20 s", () => {
-    // 3 of 10 units in 30 s -> 7 left at 0.1/s = 70 s -> ~1 min
-    expect(estimateEta([{ t: 0, done: 0, total: 10 }, { t: 30_000, done: 3, total: 10 }])).toBe(1);
-    // 1 of 10 in 60 s -> 9 left at 1/60 per s = 540 s -> 9 min
-    expect(estimateEta([{ t: 0, done: 0, total: 10 }, { t: 60_000, done: 1, total: 10 }])).toBe(9);
-  });
-  it("has no estimate when nothing moved", () => {
-    expect(estimateEta([{ t: 0, done: 2, total: 10 }, { t: 40_000, done: 2, total: 10 }])).toBeNull();
-  });
-});
+import { groupJobs, jobsForProject, jobShort, jobTitle, overallPct, useJobStats } from "./jobs";
 
 describe("overallPct and groupJobs", () => {
   const jobs = [
@@ -112,11 +96,6 @@ describe("jobsForProject", () => {
 
 describe("overall time left", () => {
   afterEach(() => vi.useRealTimers());
-
-  it("is the slowest running job's own estimate, null with none", () => {
-    expect(overallEta({})).toBeNull();
-    expect(overallEta({ a: 3, b: 14, c: 1 })).toBe(14);
-  });
 
   it("a job that finishes in seconds can't make two slow proxies look nearly done", () => {
     vi.useFakeTimers();

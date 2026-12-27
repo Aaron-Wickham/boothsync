@@ -250,6 +250,9 @@ Geist (`--font-ui`) for words, Geist Mono (`--font-mono`) for numbers; three wei
 | Stale or loading | `--disabled-opacity` too: a frame still seeking, an old trace while new peaks load, a visited check point. Never blanked. |
 | Not loaded yet | The panel keeps its title over `Skeleton` rows and a screen-reader "Loading…"; a list or project shows its own shape in skeletons. Never an empty panel, and never another panel in its place. |
 | Load failed | A `Notice` in the place of what is missing, with Try again. A row whose cuts failed to load never says "No cuts yet". Something whose drive or folder is away keeps its menu, so it can be found again or removed. |
+| Loading for long | After 6 s the grey rows say "Still loading. Your Mac is busy." (`ui/SlowNote.tsx`), on every screen that waits. A preview picture says "Loading the preview…" and, after 20 s, "The preview is taking long to load." with Try again (`lib/useSlowLoad.ts`). |
+| Something small didn't load | Said once, near what is missing, with Try again: never a part that quietly isn't there. While the engine is lost only the app's own notice shows. |
+| Words of an error | Never raw text: the engine's own sentence when it wrote one for people (`plainDetail` in `lib/errors.ts`), else what failed and Try again. The raw text only under Details. A failure is shown by the control that was used. |
 | Turned off while it works | A `Button` that had the keyboard's focus gets it back when it is on again. A menu opens with its first item focused. |
 | Narrow window, jobs running | At 1240px and under the Jobs button drops its bar (the percent says it); beside a failure it shows only the counts ("5 jobs", "2 failed"). The rest is in its list. The top bar never runs past the window. |
 | In the Mac app | The window's own buttons sit in the top bar: it starts 92px in, 16px in full screen. About's button is the same outline-free pill. |
@@ -400,6 +403,9 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Purpose**: a job's progress (`JobProgress`).
 - **Look**: `.progress-bar`, 4px; `.progress-msg` muted `--fs-sm`. Failed: the bar and message turn `--danger`. No value: an indeterminate slide.
 - **ARIA**: `role="progressbar"`, named, `aria-valuenow` 0–100 (absent when indeterminate).
+- **An honest bar**: a job's steps take the share of the bar that they take of the time, measured on a real set. A step of more than a few seconds moves the bar while it runs.
+- **Time left** comes from `lib/timeLeft.ts` and nowhere else. A running job goes by its pace so far and lately; a waiting one by its footage's length and this Mac's pace; a batch counts the waiting jobs and what runs side by side. It counts down steadily and changes only when the estimate is well off. Nothing is shown until it is known.
+- **Its words**: "About 12 min left" on a line of its own, "40% · 12 min left" beside a number, "less than a minute left" at the end. Never "~" and never "1 min" for the last seconds.
 
 ### Skeleton
 - **Purpose**: the shape of content that is loading. `.skeleton`, a `--surface-2` block, `aria-hidden`. No shimmer.
@@ -704,7 +710,7 @@ Each size with its reason. They are tokens unless marked as a literal.
 
 ### App bar
 - App bar `--appbar-h` 48px, so the 28px Next pill has 10px above and below it (the jobs and Help are 28px too, 12px and 8px after it): brand, project menu, the step bar (StepTrail), the jobs button and the round "?" Help button. Sticky.
-- **Jobs** popover: one row per job ("Preview · GOPRO 1", a thin bar, "40% · 3 min" or "waiting"); a failed job says in one plain line what went wrong and what to do, with **Try again** where the engine can run it again and a **Details** fold with the raw text and Copy (`ErrorDetails`). The line comes from the job's `error_code`, never from matching the raw text; idle, only "Nothing running". A clip's job is named by the clip ("Song 1 · Drop 2 · save as MP4"); a long name wraps beside its bar.
+- **Jobs** popover: one row per job ("Preview · GOPRO 1", a thin bar, "40% · 3 min left" or "waiting"; with more than one, the time until all are done on top); a failed job says in one plain line what went wrong and what to do, with **Try again** where the engine can run it again and a **Details** fold with the raw text and Copy (`ErrorDetails`). The line comes from the job's `error_code`, never from matching the raw text; idle, only "Nothing running". A clip's job is named by the clip ("Song 1 · Drop 2 · save as MP4"); a long name wraps beside its bar.
 - **Project menu** (`shell/ProjectMenu.tsx`): inside a project the brand is the mark alone, then the project's name as a ghost menu button with a chevron (`.project-switch`, cut with … past 280px). Its menu: All projects · the open project (a check icon) and up to 5 others, newest first (one whose own folder is away disabled, "offline"; footage on an unplugged drive still opens) · New project… (opens the dialog on Projects home via `/?new=1`). The list loads each time the menu opens. No accent: the step underline stays the bar's one accent.
 - **Next pill**: first in the right group, on every step but Clips (see Next pill). In a narrow window the project's name gives way first (down to 88px); the steps, Next, the jobs and help always show whole.
 

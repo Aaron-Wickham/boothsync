@@ -6,6 +6,7 @@ import { Panel } from "../ui/Panel";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { StatusDot } from "../ui/StatusDot";
+import { minutesText } from "../lib/timeLeft";
 import { Note } from "./Note";
 import type { AnalysisData, EffectiveDrop, EffectivePart, Job } from "../api/types";
 import {
@@ -156,7 +157,7 @@ function Progress({ job, etaMin }: { job: Job; etaMin: number | null }) {
       <div className="grow">
         <JobProgress job={job} label="Music analysis" />
       </div>
-      {etaMin != null && <span className="job-eta">{`~${etaMin} min`}</span>}
+      {etaMin != null && <span className="job-eta">{`${minutesText(etaMin)} left`}</span>}
     </div>
   );
 }

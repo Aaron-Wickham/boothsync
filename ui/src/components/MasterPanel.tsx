@@ -133,7 +133,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
       if (needs) await api.resync(project.id);
       setSyncError(null);
     } catch (e) {
-      setSyncError(`Music added, but sync didn't start. ${describeError(e, "")}`.trim());
+      setSyncError(`Music added, but sync didn't start. ${describeError(e, "Try again.")}`.trim());
     } finally {
       await onChanged();
     }
@@ -146,7 +146,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
       setSyncError(null);
       await onChanged();
     } catch (e) {
-      setSyncError(`Sync still didn't start. ${describeError(e, "")}`.trim());
+      setSyncError(`Sync still didn't start. ${describeError(e, "Try again.")}`.trim());
     } finally {
       setApplying(false);
     }
@@ -239,7 +239,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
       await api.patchSettings(project.id, patch);
       await onChanged();
     } catch (e) {
-      setFmtError(`Couldn't save the project format. ${describeError(e, "")}`.trim());
+      setFmtError(`Couldn't save the project format. ${describeError(e, "Try again.")}`.trim());
     } finally {
       setFmt({});
     }

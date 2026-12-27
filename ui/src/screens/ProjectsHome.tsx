@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
 import { Icon, type IconName } from "../ui/Icon";
+import { SlowNote } from "../ui/SlowNote";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, openProjectFolder, removeProject } from "../api/client";
 import type { Project, ProjectHome, ProjectSummary } from "../api/types";
@@ -306,6 +307,7 @@ export default function ProjectsHome() {
                 <span key={i} className="skeleton card-sk" />
               ))}
             </div>
+            <SlowNote />
           </div>
         )}
 

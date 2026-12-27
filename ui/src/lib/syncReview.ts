@@ -4,6 +4,7 @@ import { placedByClock } from "./reasons";
 import { attentionOrder, type DisplayStatus } from "./status";
 import { formatOffset } from "./timecode";
 import { toRecording } from "./syncMap";
+import { leftText } from "./timeLeft";
 import { soundRows } from "./roomSound";
 
 /** Length of the audition / overlay window, seconds of master time. */
@@ -435,7 +436,7 @@ export interface StripState {
  */
 export function syncStrip(c: StripInput): StripState {
   const cams = (n: number) => c.rooms ? plural(n, "recording", "recordings") : plural(n, "camera", "cameras");
-  const eta = c.etaMin == null ? "" : `About ${Math.max(1, Math.round(c.etaMin))} min left.`;
+  const eta = c.etaMin == null ? "" : `${leftText(c.etaMin)}.`;
   if (c.noMaster) return { title: "Add the music first", body: c.rooms ? "Everything syncs to it." : "Every camera syncs to it.", action: "master", enabled: true, reason: "" };
   const reason = c.running > 0 ? "Waiting for sync" : c.notSynced > 0 ? `${cams(c.notSynced)} not synced yet.` : "";
   if (c.attention > 0) {

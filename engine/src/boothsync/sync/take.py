@@ -98,13 +98,14 @@ def sync_take(project: Project, rec: Recording, master_path: Path, on_progress: 
                     results[i] = res.model_copy(deep=True)
                 continue
             alone = rec.model_copy(update={"files": track.files, "media": track.media, "tracks": []})
-            x = service.load_recording(alone, service.SYNC_SR, room=True)
+            x = service.load_recording(alone, service.SYNC_SR, room=True,
+                                       on_progress=lambda f, i=i: on_progress((i + 0.5 * f) / steps, "loading recording audio"))
             track.silent = _dead(x)
             if track.silent:
                 track.music = False
                 _remember(key, None, False)
                 continue
-            res = service.sync_arrays(master, x, service.SYNC_SR, fps, lambda f, m="", i=i: on_progress((i + f) / steps, m))
+            res = service.sync_arrays(master, x, service.SYNC_SR, fps, lambda f, m="", i=i: on_progress((i + 0.5 + 0.5 * f) / steps, m))
             track.music = res.status != "manual_required" and likeness(master, x, res, service.SYNC_SR) >= MUSIC_LIKE
             _remember(key, res, track.music)
             results[i] = res.model_copy(deep=True)

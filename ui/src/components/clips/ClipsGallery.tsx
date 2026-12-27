@@ -16,6 +16,7 @@ import { usePreviewCuts } from "../../lib/usePreviewCuts";
 import { useRecut } from "../../lib/useRecut";
 import { useRefetchWhenSaved, useRenders } from "../../lib/useRenders";
 import { Button } from "../../ui/Button";
+import { SlowNote } from "../../ui/SlowNote";
 import { Dialog } from "../../ui/Dialog";
 import { EmptyState } from "../../ui/EmptyState";
 import { Icon } from "../../ui/Icon";
@@ -325,11 +326,14 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
     );
   else if (!ready)
     body = (
-      <div className="clip-grid" aria-busy="true" aria-label="Loading your clips" role="group" data-testid="clips-loading">
-        {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
-          <span key={i} className="skeleton clip-skeleton" />
-        ))}
-      </div>
+      <>
+        <div className="clip-grid" aria-busy="true" aria-label="Loading your clips" role="group" data-testid="clips-loading">
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
+            <span key={i} className="skeleton clip-skeleton" />
+          ))}
+        </div>
+        <SlowNote />
+      </>
     );
   else if (!clips.length) {
     const reading = !data && READING.includes(phase);

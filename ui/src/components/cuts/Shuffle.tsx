@@ -5,9 +5,10 @@
  * again from that choice's seed, one undo step. Locked cuts stay, as with Re-cut.
  */
 import { useEffect, useId, useRef, useState } from "react";
-import { api, ApiError, shuffleEdit } from "../../api/client";
+import { api, shuffleEdit } from "../../api/client";
 import type { EditRange, Project, Shot, ShuffleResult } from "../../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../../lib/edit";
+import { describeError } from "../../lib/errors";
 import { plural } from "../../lib/editPanel";
 import { toRecording } from "../../lib/syncMap";
 import type { EditActions } from "../../lib/useEditActions";
@@ -65,7 +66,7 @@ export function ShuffleDialog({ project, clipId, range, actions, onClose }: { pr
     setState({ kind: "loading" });
     shuffleEdit(project.id, range.start, range.end, clipId).then(
       (result) => live.current && setState({ kind: "ready", result }),
-      (e: unknown) => live.current && setState({ kind: "failed", reason: e instanceof ApiError && e.detail ? e.detail : "BoothSync isn't responding." }),
+      (e: unknown) => live.current && setState({ kind: "failed", reason: describeError(e, "") }),
     );
     return () => {
       live.current = false;
@@ -103,7 +104,7 @@ export function ShuffleDialog({ project, clipId, range, actions, onClose }: { pr
         </ul>
       )}
       {state.kind === "failed" && (
-        <Notice tone="error" action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }}>{`Couldn't shuffle. ${state.reason}`}</Notice>
+        <Notice tone="error" action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }}>{`Couldn't shuffle. ${state.reason}`.trim()}</Notice>
       )}
       {choices.length > 0 && (
         <ul className="shuffle-choices" style={{ ["--choices" as string]: choices.length }} aria-label="Choices">
@@ -145,7 +146,7 @@ function Choice({ n, shots, project, start, end, onUse }: { n: number; shots: Sh
           const name = cam?.label ?? "No camera";
           return (
             <div key={s.start} className="shuffle-frame" style={{ ["--shot-color" as string]: cameraColor(project.cameras, s.camera_id) }} title={name}>
-              {src && <img src={src} alt={name} loading="lazy" />}
+              {src && <img src={src} alt={name} loading="lazy" onError={(e) => (e.currentTarget.hidden = true)} />}
               {cam && <CamChip n={cameraNumber(project.cameras, cam.id)} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />}
             </div>
           );

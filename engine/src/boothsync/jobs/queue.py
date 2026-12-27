@@ -48,6 +48,12 @@ class Job(BaseModel):
     message: str = ""
     error: str | None = None  # the raw text of a failure, for a Details line
     error_code: ErrorCode | None = None  # why it failed, when that is known (boothsync.jobs.failure)
+    # what the app works out the time left from: when it was asked for, began and ended (epoch seconds), and how
+    # many seconds of footage or music it goes through (None: not known)
+    created_at: float | None = None
+    started_at: float | None = None
+    ended_at: float | None = None
+    work_s: float | None = None
     retryable: bool = False  # POST /api/jobs/{id}/retry can run it again
 
 
@@ -113,9 +119,11 @@ class JobQueue:
 
     # -- public API -------------------------------------------------------
     def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any],
-               lane: str = "default", retryable: bool = False, label: str | None = None) -> Job:
+               lane: str = "default", retryable: bool = False, label: str | None = None,
+               work_s: float | None = None) -> Job:
         executor = self._lanes[lane]
-        job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target, label=label, retryable=retryable)  # type: ignore[arg-type]
+        job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target, label=label, retryable=retryable,
+                  created_at=time.time(), work_s=work_s)  # type: ignore[arg-type]
         with self._lock:
             self._jobs[job.id] = job
             self._order.append(job.id)
@@ -276,6 +284,7 @@ class JobQueue:
 
     def _finish(self, job: Job) -> None:
         """Emit the terminal state (lock held by caller) and release waiters."""
+        job.ended_at = time.time()
         self._publish_job(job)
         if self._done_callbacks.get(job.id):  # settling from now (still under the lock) until they've run
             self._settling[job.id] = self._settling.get(job.id, 0) + 1
@@ -288,6 +297,7 @@ class JobQueue:
             if job.status != "queued":  # cancelled while waiting
                 return
             job.status = "running"
+            job.started_at = time.time()
             self._publish_job(job)
 
         last_emit = 0.0

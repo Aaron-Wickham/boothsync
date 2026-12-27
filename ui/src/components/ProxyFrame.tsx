@@ -3,6 +3,7 @@ import type { SyncResult } from "../api/types";
 import { PictureFollower } from "../lib/pictureFollow";
 import { toRecording } from "../lib/syncMap";
 import { slateText } from "../lib/syncReview";
+import { useSlowLoad } from "../lib/useSlowLoad";
 
 interface Props {
   /** null when the recording has no proxy yet. */
@@ -26,6 +27,8 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const [seeking, setSeeking] = useState(false);
+  /** the address whose picture has arrived */
+  const [ready, setReady] = useState<string | null>(null);
   /** Bumped by Try again: a fresh element and a cache-busting query, so the browser really fetches again. */
   const [attempt, setAttempt] = useState(0);
   const outside = slateText(recT, durationS);
@@ -40,6 +43,8 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
     setAttempt(0);
   }
   const url = src && attempt ? `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}` : src;
+
+  const loading = useSlowLoad(!!url && !failed && !outside && ready !== url, url);
 
   useEffect(() => {
     const v = video.current;
@@ -79,6 +84,7 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
   if (!src) slate = "No preview yet.";
   else if (failed) slate = "Couldn't load the preview.";
   else if (outside) slate = outside;
+  else if (loading) slate = loading === "slow" ? "The preview is taking long to load." : "Loading the preview…";
 
   return (
     <figure className="proxy-frame">
@@ -96,6 +102,7 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
             onLoadedMetadata={(e) => {
               if (!outside) e.currentTarget.currentTime = target;
             }}
+            onLoadedData={() => setReady(url)}
             onSeeking={() => setSeeking(true)}
             onSeeked={() => setSeeking(false)}
             onError={() => setFailed(true)}
@@ -105,7 +112,7 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
           <div className="slate">
             <div className="slate-body">
               <span>{slate}</span>
-              {failed && src && (
+              {(failed || loading === "slow") && src && (
                 <button
                   type="button"
                   className="btn"

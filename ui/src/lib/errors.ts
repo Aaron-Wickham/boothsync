@@ -20,9 +20,19 @@ export function timeoutText(e: unknown): string | null {
 }
 
 /**
- * Plain-language message for an error: never a raw code. `fallback` names the failed action.
- * An unknown code shows the engine's detail, unless `plainOnly` (the screen has no Details
- * disclosure to put raw engine text in), when it shows the fallback.
+ * The engine's own sentence for a refusal ("Add the music first."), or null when what it sent is raw: a status text,
+ * a missing key, a path, ffmpeg's output. Its sentences for people are one line and end like one; the raw ones don't.
+ */
+export function plainDetail(e: unknown): string | null {
+  if (!(e instanceof ApiError) || !e.detail) return null;
+  const d = e.detail.trim();
+  return /^[^\n]{1,240}[.!?]$/.test(d) && !/^\w*(Error|Exception)\b/.test(d) ? d : null;
+}
+
+/**
+ * Plain-language message for an error: never a raw code or raw engine text. `fallback` names the failed action.
+ * An unknown code shows the engine's sentence when it wrote one for people (`plainDetail`), else the fallback;
+ * `plainOnly` always shows the fallback.
  */
 export function describeError(e: unknown, fallback: string, opts: { plainOnly?: boolean } = {}): string {
   if (!(e instanceof ApiError)) return fallback;
@@ -31,7 +41,7 @@ export function describeError(e: unknown, fallback: string, opts: { plainOnly?: 
   if (slow) return slow;
   if (e.status === 0) return ENGINE_LOST_COPY;
   if (KNOWN[e.code]) return KNOWN[e.code];
-  return (!opts.plainOnly && e.detail) || fallback;
+  return (!opts.plainOnly && plainDetail(e)) || fallback;
 }
 
 /** Why a job failed and the way out of it, by the engine's code (engine/src/boothsync/jobs/failure.py). */
@@ -52,7 +62,7 @@ const JOB_ERRORS: Record<Exclude<JobErrorCode, "said">, [why: string, fix: strin
   closing: ["BoothSync closed before this was done.", "Try again."],
   restarted: ["BoothSync restarted before this was done.", "Try again."],
 };
-const UNKNOWN: [string, string] = ["Something went wrong.", "Try again."];
+const UNKNOWN: [string, string] = ["BoothSync couldn't finish this.", "Try again."];
 
 /**
  * A failed proxy or sync job, short: "Couldn't sync GOPRO 2." / "Couldn't make GOPRO 2's proxy." (camera-less

@@ -3,6 +3,7 @@ import { ApiError } from "../api/client";
 import type { AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSetting, EffectSettings, EffectSettingsPatch, MotionPreset, PartKind, PartRate, Project, Shot, ShotOp, ShotPlan } from "../api/types";
 import { energyPatch, kindPatch, rangePatch, setMixPatch, songPatch, type KindChange, type SectionChange, type SongChange } from "./cutsEdit";
 import { settingsLabel } from "./edit";
+import { plainDetail } from "./errors";
 import { cutLabel, kindName, sectionName } from "./ladder";
 import { cutMotionOp, kindMotionChange, partsMotionChange, setMotionChange, songMotionChange, type MotionChange } from "./motionEdit";
 import { presetName } from "./motionPresets";
@@ -128,7 +129,7 @@ interface Args {
 
 /** "Change them too" half saved: the settings took, the cuts' clears failed */
 export const motionPartialText = (n: number) => `Motion changed, but ${n === 1 ? "1 cut kept its own" : `${n} cuts kept their own`}. Try again.`;
-const reasonOf = (e: ApiError | null) => (!e || e.status === 0 ? "Retry" : e.detail || "Try again.");
+const reasonOf = (e: ApiError | null) => (!e || e.status === 0 ? "Retry" : (plainDetail(e) ?? "Retry"));
 
 /** The edit verbs: each runs one request on useEdit, then (once the new view has been drawn) announces the result. */
 export function useEditActions({ edit, project, shots, engineLost, analysis, speak, data }: Args): EditActions {

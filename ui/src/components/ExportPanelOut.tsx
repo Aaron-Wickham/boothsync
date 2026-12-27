@@ -9,6 +9,7 @@ import { api } from "../api/client";
 import { peakLowerDb, warningLine, type SavedFile } from "../lib/exportExtras";
 import { jobErrorReason } from "../lib/errors";
 import { fileName } from "../lib/exportPanel";
+import { useJobMinutes } from "../lib/jobs";
 import type { RenderState } from "../lib/useRenders";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -101,6 +102,7 @@ export function ExportWarnings({ warnings, onLower, lowered, lowering }: { warni
 export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }: { projectId: string; path: string; what?: "MP4" | "sound"; primary?: boolean; onReveal: (path: string) => void }) {
   const [playing, setPlaying] = useState<string | null>(null); // the path whose player is open
   const open = playing === path;
+  const [lost, setLost] = useState(false); // it wouldn't play
   return (
     <>
       <p className="done-line render-file" role="status">
@@ -113,7 +115,10 @@ export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }:
       </p>
       <div className="btn-row">
         {what === "MP4" && (
-          <Button aria-pressed={open} onClick={() => setPlaying(open ? null : path)}>
+          <Button aria-pressed={open} onClick={() => {
+              setLost(false);
+              setPlaying(open ? null : path);
+            }}>
             <Icon name="play" />
             Play
           </Button>
@@ -122,7 +127,12 @@ export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }:
           Show in Finder
         </Button>
       </div>
-      {open && <video className="render-player" src={api.renderUrl(projectId, path)} controls autoPlay playsInline aria-label={`Saved ${fileName(path)}`} />}
+      {open && !lost && <video className="render-player" src={api.renderUrl(projectId, path)} controls autoPlay playsInline aria-label={`Saved ${fileName(path)}`} onError={() => setLost(true)} />}
+      {open && lost && (
+        <Notice tone="error" role="alert" action={{ label: "Try again", onClick: () => setLost(false) }}>
+          Couldn't play it here.
+        </Notice>
+      )}
     </>
   );
 }
@@ -131,6 +141,7 @@ export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }:
  * Show in Finder; or what went wrong. */
 export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving MP4", what = "MP4", primary }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "MP4" | "sound"; /** the file is the panel's answer: Show in Finder is its white button */ primary?: boolean }) {
   const { job, result, error } = state;
+  const minutes = useJobMinutes(job);
   let body: ReactNode = null;
   if (error) {
     body = (
@@ -145,7 +156,7 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
   else if (job.status === "queued" || job.status === "running") {
     body = (
       <div className="row">
-        <JobProgress job={job} label={label} />
+        <JobProgress job={job} label={label} minutes={minutes} />
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>

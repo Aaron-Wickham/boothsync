@@ -11,6 +11,7 @@ import { describeError } from "../lib/errors";
 import { JobsContext, ProjectContext, useProject, type ProjectCoreValue } from "../lib/useProject";
 import { Button } from "../ui/Button";
 import { Notice } from "../ui/Notice";
+import { SlowNote } from "../ui/SlowNote";
 import AppFrame from "./AppFrame";
 
 /**
@@ -80,6 +81,7 @@ export default function ProjectShell() {
         {onImport && <ImportSkeleton />}
         {onSync && <SyncSkeleton />}
         {onTimeline && <TimelineSkeleton />}
+        <SlowNote />
       </main>
     );
   }, [core, offline, offlineFolder, notFound, error, refetch, onImport, onSync, onTimeline]);

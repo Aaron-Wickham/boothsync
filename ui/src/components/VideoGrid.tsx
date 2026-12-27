@@ -3,6 +3,7 @@ import { Icon } from "../ui/Icon";
 import { api } from "../api/client";
 import type { SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
+import { useSlowLoad } from "../lib/useSlowLoad";
 import { cropGuide, gridLayout, parseAspect, syncReadout, type CoverageBlock, type LaneInfo } from "../lib/timeline";
 import CamChip from "./CamChip";
 import { roleLabel, type CamChipInfo } from "./Lane";
@@ -63,6 +64,9 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
   const [stalled, setStalled] = useState(false);
   const [seeking, setSeeking] = useState(false);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  /** recordings with a picture to show */
+  const [ready, setReady] = useState<ReadonlySet<string>>(new Set());
+  const [tries, setTries] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const els = useRef(new Map<string, HTMLVideoElement>());
   // effects write straight to these (never through state); the wrapper is always there, so a mode switch never remounts a video
@@ -103,7 +107,10 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
     setSeeking(false);
   }, [activeRec, clearStall]);
 
+  const markReady = useCallback((recId: string) => setReady((cur) => (cur.has(recId) ? cur : new Set(cur).add(recId))), []);
+  const without = (id: string) => (cur: ReadonlySet<string>) => new Set([...cur].filter((x) => x !== id));
   const active = blocks.find((b) => b.recId === activeRec) ?? null;
+  const loading = useSlowLoad(!!active?.hasProxy && !failed.has(active.recId) && !ready.has(active.recId), `${activeRec}:${tries}`);
   const rec = camera.recordings.find((r) => r.id === (active?.recId ?? blocks[0]?.recId)) ?? camera.recordings[0];
   const aspect = parseAspect(rec?.media[0]?.aspect_label ?? "");
   const guide = aspect ? cropGuide(aspect, outputAspect) : null;
@@ -116,16 +123,17 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
   else if (!active.hasProxy) slate = proxySlate(active);
   else if (failed.has(active.recId)) {
     slate = "Couldn't load the preview.";
+  } else if (loading) slate = loading === "slow" ? "The preview is taking long to load." : "Loading the preview…";
+  else if (stalled) slate = "Buffering";
+  if (active && (failed.has(active.recId) || loading === "slow")) {
     const id = active.recId;
     retry = () => {
-      setFailed((cur) => {
-        const next = new Set(cur);
-        next.delete(id);
-        return next;
-      });
+      setFailed(without(id));
+      setReady(without(id));
+      setTries((n) => n + 1);
       els.current.get(id)?.load();
     };
-  } else if (stalled) slate = "Buffering";
+  }
 
   return (
     <div
@@ -157,8 +165,15 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
                   setStalled(true);
                 }, BUFFERING_DELAY_MS);
               }}
-              onPlaying={clearStall}
-              onCanPlay={clearStall}
+              onLoadedData={() => markReady(b.recId)}
+              onPlaying={() => {
+                markReady(b.recId);
+                clearStall();
+              }}
+              onCanPlay={() => {
+                markReady(b.recId);
+                clearStall();
+              }}
               onSeeking={() => b.recId === activeRec && setSeeking(true)}
               onSeeked={() => {
                 if (b.recId === activeRec) {

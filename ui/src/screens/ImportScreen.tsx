@@ -63,7 +63,7 @@ export default function ImportScreen() {
   const navigate = useNavigate();
   const stats = useSteadyStats(useJobStats(jobs, project));
   const r = readiness(project, jobs);
-  const step = nextStep(project, jobs, stats.etaMin);
+  const step = nextStep(project, jobs, stats.importMin);
   const master = useRef<{ choose(): void } | null>(null);
   const tour = useTour("import");
   useHelpTour("Show the Import tour", tour.start);
@@ -350,6 +350,11 @@ export default function ImportScreen() {
             </div>
           ) : (
             <section className="stack" aria-label={rooms.length ? "Cameras and room sound" : "Cameras"}>
+              {colour.failed && (
+                <Notice tone="error" role="alert" action={{ label: "Try again", onClick: colour.refetch }}>
+                  Couldn't load how the cameras were filmed.
+                </Notice>
+              )}
               <div className="cam-grid">
                 {project.cameras.map((c) => (
                   <CameraCard

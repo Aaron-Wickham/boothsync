@@ -132,6 +132,9 @@ def find_camera(project: Project, cam_id: str) -> Camera:
     raise NotFound(f"unknown camera: {cam_id}")
 
 
+TRACK_S = 240.0  # a track file's usual length, for the time finding it takes
+
+
 def find_recording(project: Project, rec_id: str) -> Recording:
     """A camera's recording or a room sound's."""
     for cam in sound_rows(project):
@@ -280,6 +283,13 @@ class Services:
             self._specs[job.id] = spec
         return job
 
+    def _length(self, project_id: str, rec_id: str) -> float | None:
+        """How many seconds a recording is, for the time a job on it takes; None when it can't be read."""
+        try:
+            return find_recording(self.store.load(project_id), rec_id).duration_s
+        except (KeyError, OSError, ValueError):
+            return None
+
     def submit_proxy(self, project_id: str, rec_id: str, same_picture: bool = False) -> Job:
         """The recording's preview: a small picture file, or for room sound its sound ready to play.
         `same_picture`: only its colour changes, so what was found in the old one (people, the footage check)
@@ -336,7 +346,8 @@ class Services:
             except (KeyError, OSError, ValueError):
                 room = False
             # room sound is a few seconds of work: it never waits behind the cameras' long previews
-            job = self.jobs.submit("proxy", project_id, rec_id, run, lane="sync" if room else "default", retryable=True)
+            job = self.jobs.submit("proxy", project_id, rec_id, run, work_s=self._length(project_id, rec_id),
+                                   lane="sync" if room else "default", retryable=True)
         self.jobs.on_done(job.id, self._video_after_proxy(project_id, rec_id))
         return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id, "same_picture": same_picture})
 
@@ -444,7 +455,7 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "video" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("video", project_id, rec_id, run, retryable=True)
+            job = self.jobs.submit("video", project_id, rec_id, run, work_s=self._length(project_id, rec_id), retryable=True)
         return self._register(job, {"kind": "video", "project_id": project_id, "rec_id": rec_id})
 
     def _video_if_needed_rec(self, project_id: str, rec_id: str) -> Job | None:
@@ -510,7 +521,7 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "people" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("people", project_id, rec_id, run, retryable=True)
+            job = self.jobs.submit("people", project_id, rec_id, run, work_s=self._length(project_id, rec_id), retryable=True)
         return self._register(job, {"kind": "people", "project_id": project_id, "rec_id": rec_id})
 
     # -- the set's own track files (boothsync.trackfiles) ------------------------------------------
@@ -575,11 +586,8 @@ class Services:
             self.mutate(project_id, put_sung)
 
         with self._analyze_submit:  # decided atomically with any analyze submit
-            lane = "default"
-            if beats_of(project) is None:
-                if not self.analysis_running(project_id):
-                    raise ApiError(409, {"error": "analysis_not_ready", "detail": "Wait for the music analysis to finish, then add the track files."})
-                lane = "analysis"  # one worker, in order: it runs once the analysis is done
+            if beats_of(project) is None and not self.analysis_running(project_id):
+                raise ApiError(409, {"error": "analysis_not_ready", "detail": "Wait for the music analysis to finish, then add the track files."})
             for old in self.jobs.list(project_id):
                 if old.kind == "tracks" and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
@@ -587,7 +595,8 @@ class Services:
                     with self._specs_guard:
                         before = self._specs.get(old.id, {}).get("paths", [])
                     todo[:] = list(dict.fromkeys([*before, *todo]))
-            job = self.jobs.submit("tracks", project_id, None, run, lane=lane, retryable=True)
+            # the analysis's own worker: after an analysis that is still running, and never behind the cameras' long previews
+            job = self.jobs.submit("tracks", project_id, None, run, work_s=TRACK_S * len(todo), lane="analysis", retryable=True)
             return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(todo)})  # seen by the next submit
 
     def rekordbox_again(self) -> None:
@@ -819,7 +828,7 @@ class Services:
                         places = not self._specs.get(old.id, {}).get("listen_only", False)
                     if not (listen_only and places):  # one that only listens never replaces one that finds the place
                         self.jobs.cancel(old.id)
-            job = self.jobs.submit("sync", project_id, rec_id, run, lane="sync", retryable=True)
+            job = self.jobs.submit("sync", project_id, rec_id, run, work_s=self._length(project_id, rec_id), lane="sync", retryable=True)
             return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id, "listen_only": listen_only})
 
     def _release_master_when_idle(self, jobs: list[Job]) -> None:
@@ -1384,7 +1393,8 @@ class Services:
                     self.jobs.cancel(old.id)
             if master is not None:
                 self._analysed[project_id] = _stamp_key(stamp_for(master))
-            job = self.jobs.submit("analyze", project_id, "master", run, lane="analysis", retryable=True)
+            job = self.jobs.submit("analyze", project_id, "master", run,
+                                   work_s=master.duration_s if master is not None else None, lane="analysis", retryable=True)
         return self._register(job, {"kind": "analyze", "project_id": project_id})
 
     def analyze_if_needed(self, project_id: str) -> Job | None:

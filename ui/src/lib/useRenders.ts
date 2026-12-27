@@ -8,6 +8,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, ApiError, renderResult, startRender } from "../api/client";
 import { exportErrorText, type ErrorWords } from "./exportPanel";
 import type { Exists, Job, RenderResult, SoundFile } from "../api/types";
+import { useToast } from "../ui/Toast";
 import { JobsContext } from "./useProject";
 
 export const FULL_SET = "full_set";
@@ -45,6 +46,7 @@ export function useRenders(projectId: string): Renders {
   const [results, setResults] = useState<Record<string, RenderResult>>({});
   const [starting, setStarting] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, ErrorWords>>({});
+  const toast = useToast();
   const asked = useRef(new Set<string>());
 
   const jobFor = useCallback(
@@ -93,9 +95,12 @@ export function useRenders(projectId: string): Renders {
   const cancel = useCallback(
     (key: string) => {
       const job = jobFor(key);
-      if (job && isActive(job)) void api.cancelJob(job.id).catch(() => {});
+      if (!job || !isActive(job)) return;
+      const stop = () =>
+        void api.cancelJob(job.id).catch(() => toast("Couldn't stop it. It's still saving.", { action: { label: "Try again", onClick: stop } }));
+      stop();
     },
-    [jobFor],
+    [jobFor, toast],
   );
 
   const state = useCallback(

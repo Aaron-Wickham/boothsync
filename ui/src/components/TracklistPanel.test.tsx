@@ -47,6 +47,25 @@ beforeEach(() => {
 });
 
 const rows = () => screen.getAllByRole("listitem").map((li) => li.textContent);
+describe("what couldn't be read is said, with a way back", () => {
+  it("the music settings", async () => {
+    mu.settings.mockRejectedValueOnce(new ApiError(500, "boom", ""));
+    show(project());
+    const said = await screen.findByRole("alert");
+    expect(said).toHaveTextContent("Couldn't load your music settings.");
+    fireEvent.click(within(said).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+  it("where each track plays", async () => {
+    mu.tracks.mockRejectedValueOnce(new ApiError(500, "boom", ""));
+    show(project({ tracklist: list({ tracks: [{ artist: "A", title: "One", t: null, file: "/a.mp3", found_t: 5, found_by: "file" }] }) }));
+    const said = await screen.findByRole("alert");
+    expect(said).toHaveTextContent("Couldn't load where each track plays.");
+    fireEvent.click(within(said).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+});
+
 const menuItem = async (name: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Tracklist actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name }));

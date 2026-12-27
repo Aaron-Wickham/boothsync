@@ -13,7 +13,7 @@ const engine = vi.hoisted(() => ({ lost: false }));
 vi.mock("../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => engine.lost }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), savePoster: vi.fn(), saveDescription: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, pick: vi.fn(), cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
+  return { ...real, colourApi: { ...real.colourApi, get: async () => null }, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), savePoster: vi.fn(), saveDescription: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, pick: vi.fn(), cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
 });
 
 import { api, ApiError, exportFcpxml, getExportProgress, getLoudness, getMicDelay, patchCameraMic, renderResult, saveDescription, savePoster, startRender } from "../api/client";
@@ -771,8 +771,17 @@ describe("Export panel: matched camera colour", () => {
     fireEvent.keyDown(moments[9], { key: "ArrowLeft" });
     expect(within(dlg).getByRole("img", { name: "GOPRO 1, as filmed" }).getAttribute("src")).toContain("moment=8");
     fireEvent.click(moments[9]);
+    let status = 404;
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status })));
     fireEvent.error(within(dlg).getByRole("img", { name: "Phone, as filmed" }));
-    expect(within(dlg).getByText("No picture from this camera here.")).toBeInTheDocument();
+    expect(await within(dlg).findByText("No picture from this camera here.")).toBeInTheDocument();
+    // a picture that couldn't be read says so, with a way to ask again
+    status = 500;
+    fireEvent.error(within(dlg).getByRole("img", { name: "GOPRO 2, as filmed" }));
+    expect(await within(dlg).findByText("Couldn't load this picture.")).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Try again" }));
+    expect(within(dlg).getByRole("img", { name: "GOPRO 2, as filmed" })).toBeInTheDocument();
+    vi.unstubAllGlobals();
     fireEvent.click(within(dlg).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -1271,6 +1280,25 @@ describe("Export panel: Save as MP4", () => {
       {tree()}
     </JobsContext.Provider>
   );
+
+  it("a save that couldn't be stopped says it is still going, with Try again", async () => {
+    jobs = [job({ status: "running", progress: 0.4 })];
+    a.cancelJob.mockRejectedValueOnce(new ApiError(500, "boom", "")).mockResolvedValue(job({ status: "cancelled" }));
+    state = { ...DEFAULTS };
+    render(jobsTree());
+    fireEvent.click(await within(panel()).findByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Couldn't stop it. It's still saving.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(a.cancelJob).toHaveBeenCalledTimes(2));
+  });
+
+  it("a save under way shows how far it is and the time left", async () => {
+    const now = Date.now() / 1000;
+    jobs = [job({ status: "running", progress: 0.4, message: "Rendering the picture", started_at: now - 240 })];
+    state = { ...DEFAULTS };
+    render(jobsTree());
+    expect(await within(panel()).findByText("40%, about 6 min left")).toBeInTheDocument();
+  });
 
   it("starts a render job, shows its progress with Cancel, then the file with Show in Finder", async () => {
     jobs = [];

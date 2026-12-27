@@ -516,8 +516,8 @@ describe("New project dialog", () => {
     expect(create).toBeDisabled();
     await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
     expect(within(dialog).getByRole("button", { name: "Creating…" })).toBeDisabled();
-    await act(async () => reject(new ApiError(500, "boom", "disk full")));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("disk full");
+    await act(async () => reject(new ApiError(500, "boom", "The disk is full.")));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The disk is full.");
     expect(createProject).toHaveBeenCalledWith("X", undefined);
     expect(within(dialog).getByRole("button", { name: "Create" })).toBeEnabled();
   });

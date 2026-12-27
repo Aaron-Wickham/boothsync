@@ -407,3 +407,15 @@ def test_a_job_says_whether_it_can_be_retried_and_a_closing_app_says_so(queue):
     queue.shutdown()
     late = queue.submit("proxy", "p1", None, lambda p: None)
     assert (late.status, late.error_code) == ("cancelled", "closing")
+
+
+def test_a_job_says_when_it_was_asked_for_began_and_ended_and_how_much_it_goes_through(queue):
+    """What the app works out the time left from."""
+    gate = threading.Event()
+    first = queue.submit("proxy", "p1", "a", lambda progress: gate.wait(5), work_s=2700.0)
+    waiting = queue.submit("proxy", "p1", "b", lambda progress: None)
+    assert waiting.created_at is not None and queue.get(waiting.id).started_at is None  # one worker: it waits
+    gate.set()
+    done, after = _wait(queue, first.id), _wait(queue, waiting.id)
+    assert done.work_s == 2700.0 and after.work_s is None
+    assert done.created_at <= done.started_at <= done.ended_at <= after.started_at <= after.ended_at

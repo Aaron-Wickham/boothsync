@@ -19,16 +19,19 @@ const live = (j: Job | undefined): j is Job => !!j && (j.status === "queued" || 
 export const latestOf = (jobs: Job[], kind: Job["kind"]): Job | undefined => jobs.filter((j) => j.kind === kind).at(-1);
 
 /** The app-wide music settings (folder, lookup), read on mount and again when the window comes back (Settings is its own window). */
-export function useMusicSettings(): MusicSettingsView | null {
+export function useMusicSettings(): { settings: MusicSettingsView | null; failed: boolean; retry: () => void } {
   const [ms, setMs] = useState<MusicSettingsView | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let on = true;
     const read = async () => {
       try {
         const v = await music.settings();
         if (on && v) setMs(v);
+        if (on) setFailed(false);
       } catch {
-        /* engine away: the card offers what needs no settings */
+        if (on) setFailed(true);
       }
     };
     void read();
@@ -38,14 +41,18 @@ export function useMusicSettings(): MusicSettingsView | null {
       on = false;
       window.removeEventListener("focus", onFocus);
     };
-  }, []);
-  return ms;
+  }, [tries]);
+  // what was read before still stands: only a card with nothing to go by says so
+  return { settings: ms, failed: failed && !ms, retry: useCallback(() => setTries((n) => n + 1), []) };
 }
 
 /** Each track's match (GET …/music/tracks), by its index in the list; asked again whenever `key` changes. */
-export function useTrackMatches(projectId: string, key: string): Map<number, MusicTrack> {
+export function useTrackMatches(projectId: string, key: string): { matches: Map<number, MusicTrack>; failed: boolean; retry: () => void } {
   const [byIndex, setByIndex] = useState<Map<number, MusicTrack>>(new Map());
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
+    setFailed(false);
     if (!key) return setByIndex(new Map());
     let on = true;
     void (async () => {
@@ -53,14 +60,14 @@ export function useTrackMatches(projectId: string, key: string): Map<number, Mus
         const r = await music.tracks(projectId);
         if (on && r) setByIndex(new Map(r.tracks.map((t) => [t.index, t])));
       } catch {
-        /* no answer: rows show no marker */
+        if (on) setFailed(true);
       }
     })();
     return () => {
       on = false;
     };
-  }, [projectId, key]);
-  return byIndex;
+  }, [projectId, key, tries]);
+  return { matches: byIndex, failed, retry: useCallback(() => setTries((n) => n + 1), []) };
 }
 
 /** A row's marker: a green dot when BoothSync is sure where the track plays, an amber one when not; the words are its name. */
@@ -122,6 +129,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
   const [busy, setBusy] = useState<null | "history" | "library" | "lookup">(null);
   const [error, setError] = useState<string | null>(null);
   const [lookupNote, setLookupNote] = useState<string | null>(null);
+  const [lookupLost, setLookupLost] = useState(false);
   const [suggested, setSuggested] = useState<LookupSuggestion[]>([]);
   const [named, setNamed] = useState<Set<string>>(new Set()); // suggestions used, by song id
   const [naming, setNaming] = useState<string | null>(null);
@@ -132,6 +140,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
 
   const projectId = project.id;
   const readLookup = useCallback(async () => {
+    setLookupLost(false);
     try {
       const r = await music.lookupState(projectId);
       const results = (r?.results ?? []) as { found?: unknown }[];
@@ -140,7 +149,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
       setSuggested(suggestionsOf(results));
       setNamed(new Set());
     } catch {
-      /* the job's own line stands */
+      setLookupLost(true);
     }
   }, [projectId]);
 
@@ -218,7 +227,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
       await music.lookup(project.id);
     } catch (e) {
       // 409 lookup_unavailable: no key, or no fpcalc; the engine's words say which
-      setError(e instanceof ApiError && e.code === "lookup_unavailable" && e.detail ? e.detail : describeError(e, "Couldn't start the lookup. Try again."));
+      setError(describeError(e, "Couldn't start the lookup. Try again."));
     } finally {
       setBusy(null);
     }
@@ -251,7 +260,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
       : []),
   ];
   const lookedUp = !running && last?.kind === "lookup" && lookupNote;
-  if (!historyOpen && !error && !running && !failed && !done && !lookedUp && suggested.length === 0) return { items, panel: null };
+  if (!historyOpen && !error && !running && !failed && !done && !lookedUp && !lookupLost && suggested.length === 0) return { items, panel: null };
   const panel = (
     <div className="stack-tight tracklist-sources">
       {historyOpen && (
@@ -313,6 +322,14 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
       {done && (
         <p className="muted" role="status">
           {done}
+        </p>
+      )}
+      {lookupLost && !running && (
+        <p className="field-error" role="alert">
+          Couldn't load the names found online.{" "}
+          <button type="button" className="btn ghost inline-btn" onClick={() => void readLookup()}>
+            Try again
+          </button>
         </p>
       )}
       {lookedUp && (

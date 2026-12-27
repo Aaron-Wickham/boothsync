@@ -1,5 +1,6 @@
 import type { Job, Project } from "../api/types";
 import { groupJobs, jobsForProject, latestJob } from "./jobs";
+import { minutesText } from "./timeLeft";
 import { soundRows } from "./roomSound";
 
 export interface ReadinessReason {
@@ -164,13 +165,12 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
   if (!r.ready) {
     const status = (id: string) => project.sync[id]?.status ?? "pending";
     const togo = online.filter((x) => !isFailedRecording(x, jobs) && (!x.proxy_path || status(x.id) === "pending")).length;
-    const mins = etaMin === null ? null : Math.max(1, Math.round(etaMin));
-    // one short fact that fits the header: what is running now, and the slowest job's time left
+    // one short fact that fits the header: what is running now, and the time until all of it is done
     const doing = online.some((x) => !isFailedRecording(x, jobs) && !x.proxy_path) ? "Making previews" : "Syncing";
     return {
       ...base, action: "continue", enabled: false, reason: r.reason.text,
       secondary: r.reviewable > 0 ? { kind: "review", count: r.reviewable } : null,
-      title: mins === null ? doing : `${doing} · ~${mins} min`,
+      title: etaMin === null ? doing : `${doing} · ${minutesText(etaMin)} left`,
       body:
         `${n(togo, "recording", "recordings")} to go.` +
         (r.reviewable > 0 ? ` You can start listening to the ${r.reviewable} that are done.` : ""),
