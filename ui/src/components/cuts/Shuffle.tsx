@@ -4,12 +4,13 @@
  * filmstrips (a few frames of each, the cameras as a thin bar), and "Use this" keeps one: the range is cut
  * again from that choice's seed, one undo step. Locked cuts stay, as with Re-cut.
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { api, shuffleEdit } from "../../api/client";
 import type { EditRange, Project, Shot, ShuffleResult } from "../../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../../lib/edit";
 import { describeError } from "../../lib/errors";
 import { plural } from "../../lib/editPanel";
+import { colourName, LiveColourContext } from "../../lib/liveColour";
 import { toRecording } from "../../lib/syncMap";
 import type { EditActions } from "../../lib/useEditActions";
 import { Button } from "../../ui/Button";
@@ -30,13 +31,13 @@ export function pickFrames<T>(shots: T[], n = FRAMES): T[] {
   return out;
 }
 
-/** The picture of a shot at its middle: the recording's still there (a held frame: its held time). */
-export function shotStill(project: Pick<Project, "id" | "sync">, s: Shot): string | null {
+/** The picture of a shot at its middle: the recording's still there (a held frame: its held time), in the colour of that name. */
+export function shotStill(project: Pick<Project, "id" | "sync">, s: Shot, colour?: string | null): string | null {
   if (!s.recording_id) return null;
   const sync = project.sync[s.recording_id];
-  if (s.hold != null) return api.stillUrl(project.id, s.recording_id, s.hold);
+  if (s.hold != null) return api.stillUrl(project.id, s.recording_id, s.hold, colour);
   if (!sync) return null;
-  return api.stillUrl(project.id, s.recording_id, Math.max(0, toRecording(sync, (s.start + s.end) / 2)));
+  return api.stillUrl(project.id, s.recording_id, Math.max(0, toRecording(sync, (s.start + s.end) / 2)), colour);
 }
 
 type State = { kind: "loading" } | { kind: "ready"; result: ShuffleResult } | { kind: "failed"; reason: string };
@@ -119,6 +120,7 @@ export function ShuffleDialog({ project, clipId, range, actions, onClose }: { pr
 
 function Choice({ n, shots, project, start, end, onUse }: { n: number; shots: Shot[]; project: Project; start: number; end: number; onUse: () => void }) {
   const id = useId();
+  const colours = useContext(LiveColourContext);
   const cams = new Set(shots.map((s) => s.camera_id).filter(Boolean));
   const len = Math.max(1e-6, end - start);
   // a "continue" piece is the camera before carrying on into its next file, not a cut: one shot with it
@@ -142,7 +144,7 @@ function Choice({ n, shots, project, start, end, onUse }: { n: number; shots: Sh
       <div className="shuffle-strip">
         {pickFrames(shots.filter((s) => s.cut !== "continue")).map((s) => {
           const cam = project.cameras.find((c) => c.id === s.camera_id);
-          const src = shotStill(project, s);
+          const src = shotStill(project, s, s.recording_id ? colourName(colours[s.recording_id]?.preview) : null);
           const name = cam?.label ?? "No camera";
           return (
             <div key={s.start} className="shuffle-frame" style={{ ["--shot-color" as string]: cameraColor(project.cameras, s.camera_id) }} title={name}>

@@ -226,6 +226,7 @@ def crowd_db(project: Project, master: Path, cam: str | None, level: str, span: 
 
 
 _COLOUR: dict[str, list[CameraMatch]] = {}
+_COLOUR_LOCK = threading.Lock()
 
 
 def _mtime(path: Path | None) -> int:
@@ -257,9 +258,10 @@ def colour_matches(project: Project, ref: str | None, span: tuple[float, float])
                          profile_of(r), str(rec_lut(r)), _mtime(rec_lut(r))))
     version = project.colour_match.version if project.colour_match.on else 2  # off: what turning it on would do
     key = repr((ref, tuple(round(x, 3) for x in span), recs, version))
-    if key not in _COLOUR:
-        _COLOUR[key] = match_cameras(project, ref, span, recording_spans(project), version=version)
-    return _COLOUR[key]
+    with _COLOUR_LOCK:  # two askers at once: worked out once
+        if key not in _COLOUR:
+            _COLOUR[key] = match_cameras(project, ref, span, recording_spans(project), version=version)
+        return _COLOUR[key]
 
 
 def colour_lumetri(project: Project, shots, span: tuple[float, float]) -> dict[str, Lumetri]:

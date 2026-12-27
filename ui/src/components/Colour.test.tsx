@@ -6,7 +6,6 @@ import { lookCurve, lookMatrix, useColour } from "../lib/colour";
 import { fileSize, saveTime, sizeOptions } from "../lib/exportVideo";
 import { ToastProvider } from "../ui/Toast";
 import { CameraColourSetting } from "./CameraColour";
-import { ColourFilters, filterRules } from "./ColourFilters";
 import { ColourLooks } from "./ColourLooks";
 
 const state = (over: Partial<CameraColour> = {}): CameraColour => ({ camera_id: "c1", choice: null, profile: "gp_log", auto: "gp_log", name: "GP-Log", approximate: true, own_file: false, found: null, stale: false, ...over });
@@ -148,15 +147,6 @@ describe("the look", () => {
     expect([curve[0], curve[32]]).toEqual([0, 1]);
     expect(curve[24]).toBeCloseTo(0.75 + 0.22 * 4 * 0.75 * 0.25 * (0.75 - 0.42), 6); // boothsync/looks.py s_curve
     expect(lookCurve(mono, 0, 0)[24]).toBe(0.75);
-  });
-
-  it("filters only when there is something to draw", () => {
-    const { container, rerender } = render(<ColourFilters view={settings()} />);
-    expect(container.querySelector("filter")).toBeNull();
-    rerender(<ColourFilters view={settings({ look: { name: "mono", strength: 50 } })} />);
-    expect(container.querySelectorAll("filter")).toHaveLength(1);
-    expect(container.querySelectorAll("feColorMatrix")).toHaveLength(1);
-    expect(filterRules("x", ["c1"])).toBe('[data-camera="c1"] { filter: url("#x-c1"); }');
   });
 });
 

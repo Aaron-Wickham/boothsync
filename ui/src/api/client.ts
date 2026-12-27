@@ -339,7 +339,8 @@ export const api = {
   /** File `n` of a recording as it was filmed, to watch until its preview is made. */
   originalUrl: (id: string, recId: string, n: number) => `${base(id)}/originals/${seg(recId)}/${n}`,
   /** A JPEG of recording time `t` (s): the frame a held_frame cut shows. */
-  stillUrl: (id: string, recId: string, t: number) => `${base(id)}/proxies/${seg(recId)}/still?${new URLSearchParams({ t: t.toFixed(3) })}`,
+  /** `colour`: names the colour it is in, so another one is asked for again */
+  stillUrl: (id: string, recId: string, t: number, colour?: string | null) => `${base(id)}/proxies/${seg(recId)}/still?${new URLSearchParams({ t: t.toFixed(3), ...(colour ? { v: colour } : {}) })}`,
   masterUrl: (id: string) => `${base(id)}/master`,
   /** A finished MP4 render, by its file name in the project's exports/ folder (the engine serves only those). */
   renderUrl: (id: string, path: string) => `${base(id)}/export/renders/${seg(path.split("/").pop() ?? path)}`,

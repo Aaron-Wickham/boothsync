@@ -113,19 +113,6 @@ def as_normal(rec: Recording, frame: np.ndarray) -> np.ndarray:
     return fn(frame) if fn is not None else frame
 
 
-def live_colour(rec: Recording) -> dict[str, str | None]:
-    """The .cube (its tag) the app puts on the recording's picture as it plays: `preview` on its proxy,
-    `original` on its own files. HDR files get none: the browser shows those in normal colour itself."""
-    def tag(lut: Path | None) -> str | None:
-        try:
-            return lut_tag(lut) if lut is not None else None
-        except OSError:
-            return None
-
-    return {"preview": tag(preview_lut(rec)) if rec.proxy_path else None,
-            "original": tag(rec_lut(rec)) if is_log(profile_of(rec)) else None}
-
-
 def found_log(rec: Recording) -> ColorProfile | None:
     """A log curve or wide colour the file names that the project doesn't know of: it was added before BoothSync read
     the cameras' own notes, and nothing was chosen by hand."""
@@ -147,7 +134,7 @@ def asked(rec: Recording) -> ColorProfile | None:
 def camera_state(cam: Camera) -> dict:
     """The camera's colour for the screens: `choice` what was picked (null: Auto), `profile` what it is
     treated as, `auto` what its file says, `found` a log curve its file names that isn't used yet,
-    `ask` the likely answer when nothing says how a clip was filmed, `stale` when its preview was made with other colour, `live` what each recording's picture still needs, `approximate` / `own_file` how it is converted."""
+    `ask` the likely answer when nothing says how a clip was filmed, `stale` when its preview was made with other colour, `approximate` / `own_file` how it is converted."""
     recs = [r for r in cam.recordings if r.media]
     first = recs[0] if recs else None
     profile = profile_of(first) if first else "standard"
@@ -166,7 +153,6 @@ def camera_state(cam: Camera) -> dict:
         "ask": next((a for a in (asked(r) for r in recs) if a), None),
         # its files away: nothing to make another from
         "stale": any(r.proxy_path and Path(r.proxy_path).is_file() and not preview_usable(r) and files_here(r) for r in recs),
-        "live": {r.id: live_colour(r) for r in recs},
     }
 
 

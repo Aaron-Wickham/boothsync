@@ -2,13 +2,28 @@
 import { useId, useState } from "react";
 import { colourApi, lookFrameUrl } from "../api/client";
 import type { LookInfo, LookName } from "../api/types";
-import { isPlain, type ColourHook } from "../lib/colour";
+import { isPlain, lookCurve, lookMatrix, type ColourHook } from "../lib/colour";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { Slider } from "../ui/Slider";
 import { TileGrid } from "../ui/Tile";
 import { useToast } from "../ui/Toast";
-import { LookSteps } from "./ColourFilters";
+
+const table = (v: number[]) => v.map((x) => x.toFixed(4)).join(" ");
+
+/** A look as an SVG filter, for its tile. */
+function LookSteps({ look, strength }: { look: LookInfo; strength: number }) {
+  return (
+    <>
+      <feColorMatrix type="matrix" values={lookMatrix(look, strength).map((x) => x.toFixed(5)).join(" ")} />
+      <feComponentTransfer>
+        <feFuncR type="table" tableValues={table(lookCurve(look, strength, 0))} />
+        <feFuncG type="table" tableValues={table(lookCurve(look, strength, 1))} />
+        <feFuncB type="table" tableValues={table(lookCurve(look, strength, 2))} />
+      </feComponentTransfer>
+    </>
+  );
+}
 
 /** The set's frame with a look drawn on it; the word stays when there is no frame yet. */
 function LookPicture({ projectId, look, strength, version }: { projectId: string; look: LookInfo; strength: number; version: string }) {

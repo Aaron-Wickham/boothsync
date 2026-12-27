@@ -10,8 +10,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from boothsync import grade
 from boothsync.api import export as export_api
 from boothsync.media.color import write_cube
+from boothsync.project.models import RoomSound
 
 from conftest import make_video
 from test_api import client, media  # noqa: F401
@@ -208,7 +210,7 @@ def test_a_preview_with_another_log_in_it_is_made_again_once(client, rig, monkey
 
 
 def test_the_colour_the_app_draws_with_is_the_exports(client, rig):
-    from boothsync.media.color import lut_for, read_cube
+    from boothsync.media.color import converter
 
     pid, loud, _ = rig
     svc = client.app.state.services
@@ -219,9 +221,61 @@ def test_the_colour_the_app_draws_with_is_the_exports(client, rig):
     r = client.get(url_, params={"v": s["live"][rid]["preview"]})
     assert "immutable" in r.headers["cache-control"]
     n = int.from_bytes(r.content[:4], "little")
-    rgba = np.frombuffer(r.content[4:], np.uint8).reshape(n, n, n, 4)
-    want = read_cube(lut_for("gp_log"))
-    assert np.abs(rgba[3, 5, 20, :3] / 255 - want[20, 5, 3]).max() <= 0.5 / 255 + 1e-9  # red varies fastest
+    rgba = np.frombuffer(r.content[4:], "<f2").reshape(n, n, n, 4)
+    want = converter("gp_log")(np.array([20, 5, 3]) / (n - 1))
+    assert n == 65 and np.abs(rgba[3, 5, 20, :3] - want).max() < 1e-3  # red varies fastest
+
+
+def test_a_look_is_drawn_on_every_camera_by_the_table(client, rig):
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    rid = _give_preview(svc, pid, loud)
+    view = client.patch(f"/api/projects/{pid}/colour/look", json={"name": "mono", "strength": 100}).json()
+    live = _state(view, loud)["live"][rid]
+    assert live["preview"] and live["preview"] == live["original"]
+    r = client.get(f"/api/projects/{pid}/colour/cube/{rid}", params={"v": live["original"], "of": "original"})
+    last = np.frombuffer(r.content[4:], "<f2").reshape(-1, 4)[64]  # full red
+    assert "immutable" in r.headers["cache-control"] and np.ptp(last[:3]) < 1e-3
+    assert client.get(f"/api/projects/{pid}/colour/cube/{rid}", params={"v": "old"}).headers["cache-control"] == "no-store"
+
+
+def test_a_table_is_the_one_its_name_says_whatever_the_look_is_now(client, rig):
+    pid, loud, _ = rig
+    rid = _give_preview(client.app.state.services, pid, loud)
+    at = lambda v: client.get(f"/api/projects/{pid}/colour/cube/{rid}", params={"v": v})  # noqa: E731
+    tag = lambda s: _state(client.patch(f"/api/projects/{pid}/colour/look", json={"name": "mono", "strength": s}).json(), loud)["live"][rid]["preview"]  # noqa: E731
+    half = tag(50)
+    was = at(half).content
+    full = tag(100)
+    assert half != full and at(half).content == was != at(full).content  # asked for late: still its own
+    grade._named.clear()  # the engine started again
+    late = at(half)
+    assert late.headers["cache-control"] == "no-store" and late.content == at(full).content
+
+
+def test_a_rooms_sound_has_no_colour(client, rig):
+    pid, loud, _ = rig
+    svc = client.app.state.services
+
+    def move(p):
+        cam = next(c for c in p.cameras if c.id == loud)
+        p.room_sounds.append(RoomSound(id="room", label="Room", recordings=[cam.recordings[0].model_copy(update={"id": "roomrec"})]))
+
+    svc.mutate(pid, move)
+    assert client.get(f"/api/projects/{pid}/colour/cube/roomrec").status_code == 404
+
+
+def test_without_room_for_the_colour_file_the_picture_shows_as_filmed(client, rig, monkeypatch):
+    pid, loud, _ = rig
+    base = f"/api/projects/{pid}/colour"
+    client.put(f"{base}/cameras/{loud}", json={"profile": "gp_log"})
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(grade, "rec_lut", full)
+    live = _state(client.get(base).json(), loud)["live"]
+    assert live and all(v["original"] is None for v in live.values())
 
 
 def test_the_makers_own_file_is_checked_copied_and_let_go(client, rig, tmp_path):

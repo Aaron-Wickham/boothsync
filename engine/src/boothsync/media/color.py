@@ -331,16 +331,20 @@ def read_cube(path: Path) -> np.ndarray:
 
 
 def apply_cube(cube: np.ndarray, rgb: np.ndarray) -> np.ndarray:
-    """(…, 3) values through a cube from `read_cube`, straight lines between its points."""
+    """(…, 3) values through a cube from `read_cube`, by tetrahedra: as ffmpeg's lut3d and the app's graphics chip do."""
     n = cube.shape[0]
-    x = np.clip(np.asarray(rgb, dtype=np.float64), 0.0, 1.0) * (n - 1)
-    i = np.minimum(x.astype(int), n - 2)
+    x = np.clip(np.asarray(rgb, dtype=np.float64), 0.0, 1.0).reshape(-1, 3) * (n - 1)
+    i = np.minimum(x.astype(np.int64), n - 2)
     f = x - i
-    out = np.zeros(x.shape)
-    for corner in np.ndindex(2, 2, 2):
-        w = np.prod([f[..., c] if corner[c] else 1 - f[..., c] for c in range(3)], axis=0)
-        out += w[..., None] * cube[i[..., 0] + corner[0], i[..., 1] + corner[1], i[..., 2] + corner[2]]
-    return out
+    order = np.argsort(-f, axis=1, kind="stable")  # from the near corner to the far one, the largest part first
+    parts = np.take_along_axis(f, order, axis=1)
+    flat, step = cube.reshape(-1, 3), np.array([n * n, n, 1])
+    at = i @ step
+    out = flat[at] * (1 - parts[:, :1])
+    for k in range(3):
+        at = at + step[order[:, k]]
+        out += flat[at] * (parts[:, k: k + 1] - (parts[:, k + 1: k + 2] if k < 2 else 0.0))
+    return out.reshape(np.shape(rgb))
 
 
 def own_cube_path(profile: str) -> Path:

@@ -8,9 +8,9 @@ import re
 from pathlib import Path
 
 from boothsync import paths
-from boothsync.camera_colour import log_cameras, profile_of, rec_lut
-from boothsync.export.render import Look, grade_values
+from boothsync.camera_colour import log_cameras, profile_of
 from boothsync.export.timeline import Lumetri
+from boothsync.grade import Look, look_of, values
 from boothsync.looks import LOOKS, is_plain
 from boothsync.media.color import own_cube_path, write_cube
 from boothsync.media.colour_file import keep
@@ -69,7 +69,7 @@ def save_beside(project: Project, folder: Path, match: dict[str, Lumetri], every
     for cam in project.cameras:
         lum = match.get(cam.id)
         if cam.id in flat:
-            jobs.append((f"{cam.label} colour", Look(lut=rec_lut(flat[cam.id]), lumetri=lum)))
+            jobs.append((f"{cam.label} colour", look_of(flat[cam.id], lum)))
         elif every_camera and lum is not None and all(profile_of(r) == "standard" for r in cam.recordings):
             jobs.append((f"{cam.label} colour match", Look(lumetri=lum)))
     if not is_plain(project.colour_look):
@@ -81,7 +81,7 @@ def save_beside(project: Project, folder: Path, match: dict[str, Lumetri], every
         while path in out:  # two cameras with one name
             n += 1
             path = folder / f"{base} ({n}).cube"
-        write_cube(path, lambda g, x=look: grade_values(x, g))
+        write_cube(path, lambda g, x=look: values(x, g))
         out.append(path)
     return out
 

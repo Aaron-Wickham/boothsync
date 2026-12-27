@@ -1,6 +1,8 @@
+import { useContext } from "react";
 import { api } from "../api/client";
 import type { Project, Shot } from "../api/types";
 import { shotAt } from "../lib/edit";
+import { colourName, LiveColourContext } from "../lib/liveColour";
 import { shotLabel } from "../lib/shotLabel";
 import CamChip from "./CamChip";
 import { roleLabel } from "./Lane";
@@ -59,10 +61,11 @@ export function programState(shots: Shot[], project: Pick<Project, "cameras"> & 
 /** Caption and program slates over the stacked tiles. The tiles themselves are in VideoGrid (they never unmount). */
 export function ProgramOverlay({ state, effectsOff = false, projectId }: { state: ProgramState; effectsOff?: boolean; projectId?: string }) {
   const c = state.caption;
-  const still = state.still && projectId ? api.stillUrl(projectId, state.still.recId, state.still.t) : null;
+  const colours = useContext(LiveColourContext);
+  const still = state.still && projectId ? api.stillUrl(projectId, state.still.recId, state.still.t, colourName(colours[state.still.recId]?.preview)) : null;
   return (
     <div className="program-overlay">
-      {still && <img className="program-still" data-camera={state.shot?.camera_id ?? undefined} src={still} alt="Held frame" draggable={false} />}
+      {still && <img className="program-still" src={still} alt="Held frame" draggable={false} />}
       {state.slate && (
         <div className="slate">
           <span>{state.slate}</span>

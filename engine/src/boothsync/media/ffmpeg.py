@@ -76,6 +76,11 @@ def lut_filter(lut: Path) -> str:
     return f"lut3d=file='{esc}'"
 
 
+# a JPEG is always read as Rec.601, full range; left to itself ffmpeg writes an HD picture's own Rec.709 into it, and its
+# colours shift
+AS_JPEG = "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p"
+
+
 def run_ffmpeg(
     args: list[str],
     duration_s: float | None = None,

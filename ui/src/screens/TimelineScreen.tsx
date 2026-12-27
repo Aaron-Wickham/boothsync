@@ -77,7 +77,6 @@ import { EdgeDragContext } from "../lib/edgeDrag";
 import { cameraGroup, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleToSlider, sliderToScale, useLaneSizes } from "../lib/laneSizes";
 import { MAIN_MIN_W, SIDE_W, TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
-import { ColourFilters } from "../components/ColourFilters";
 import { useColour } from "../lib/colour";
 import { LiveColourContext, liveColours } from "../lib/liveColour";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
@@ -2242,7 +2241,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the main column: the picture, the transport and the timeline; keyed, so a panel coming, going or moving never remounts it
   const videoEl = (
     <div ref={videoBox} className={L.videoCollapsed ? "ws-video ws-hidden" : "ws-video"} key="video">
-      <ColourFilters view={colour.view} />
       <ProgramPicture
         playhead={playhead}
         lanes={lanes}
