@@ -264,7 +264,7 @@ def after_master(project_id: str, before: MediaInfo | None, svc: Services) -> Pr
 
 # a track's place in the set, cleared when the set (the master) is another one
 _UNPLACED = {"found_t": None, "found_end": None, "found_score": None, "found_by": None, "found_margin": None,
-             "heard": None, "heard_spans": [], "drops": [], "sung": [], "vocals_checked": False}
+             "heard": None, "heard_spans": [], "drops": [], "drop_hints": [], "sung": [], "vocals_checked": False}
 
 
 def _located(tl: Tracklist, project: Project) -> Tracklist:

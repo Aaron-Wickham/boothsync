@@ -218,6 +218,41 @@ def test_a_track_files_drop_is_where_its_kick_and_bass_come_back():
     assert len(drops) == 1 and abs(beats[drops[0]] - 50.0) < 1.0
 
 
+def test_a_shorter_breakdown_is_a_return_but_not_a_drop_on_its_own():
+    y = bassless(30, 4)  # nine beats: too short for a drop of the file's own
+    beats, bpm = T.steady_beats(y, BPM)
+    prof = T.Profile(beats, np.zeros((len(beats), 2)), bpm, y)
+    got = T.file_returns(prof)
+    assert T.file_drops(prof) == [] and len(got) == 1 and abs(beats[got[0]] - 34.0) < 1.0
+
+
+def test_a_chorus_that_comes_back_in_stages_is_where_its_low_end_is_full():
+    x = np.concatenate([np.ones(64), np.full(32, 0.05), np.full(24, 0.45), np.ones(64)])
+    prof = T.Profile(np.arange(len(x)) * 0.5, np.zeros((len(x), 2)), 120.0)
+    assert T.file_drops(prof, x) == [] and T.file_returns(prof, x) == [64 + 32 + 24]
+
+
+def test_a_possible_full_drop_is_one_where_the_file_has_a_return_too():
+    st = make_stored(song_bounds=())  # a possible drop at bar 81
+    maybe = next(d for d in effective_analysis(st, AnalysisOverrides()).drops if not d.visible)
+    def shown(kind, at):
+        for d in st.drops:
+            if abs(d.t - maybe.t) < 0.01:
+                d.kind = kind
+        tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file", drops=[bar_t(33)], drop_hints=[at])])
+        return any(d.visible and abs(d.t - maybe.t) < 0.01 for d in effective_analysis(st, AnalysisOverrides(), tl).drops)
+    assert shown("full", bar_t(82)) and not shown("full", bar_t(86)) and not shown("bass_only", bar_t(82))
+
+
+def test_a_drop_only_the_file_has_needs_the_set_to_lift_unless_the_user_said_yes():
+    st, tl = _file_set()
+    assert st.features
+    for f in st.features:
+        f.low = 0.8 if f.start < bar_t(100) - 0.01 else 0.1  # mixed out right there
+    at = lambda ov: any(d.source == "file" and d.visible for d in effective_analysis(st, ov, tl).drops)
+    assert not at(AnalysisOverrides()) and at(AnalysisOverrides(drops_confirmed=[{"t": bar_t(100)}]))
+
+
 def test_a_tracks_drops_and_vocals_map_to_the_set_through_the_beat_alignment():
     s = T.Profile(np.arange(0, 600, 0.5), np.zeros((1200, 2)), 120.0)
     t = T.Profile(np.arange(0, 200, 0.5), np.zeros((400, 2)), 120.0, np.zeros(10))
@@ -230,7 +265,7 @@ def test_a_tracks_drops_and_vocals_map_to_the_set_through_the_beat_alignment():
 
 
 def test_file_drops_confirm_the_sets_own_drops_add_missing_ones_and_settle_the_maybes():
-    st = make_stored(song_bounds=())  # a shown drop at bar 33, a possible one at bar 81
+    st = lifted(make_stored(song_bounds=()), 100)  # a shown drop at bar 33, a possible one at bar 81
     tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
                                  drops=[bar_t(34), bar_t(100)])])  # one bar from the shown drop; one new
     eff = effective_analysis(st, AnalysisOverrides(), tl)
@@ -245,8 +280,16 @@ def test_file_drops_confirm_the_sets_own_drops_add_missing_ones_and_settle_the_m
     assert [round(d.t, 3) for d in effective_analysis(st, ov, tl).drops if d.visible] == [round(bar_t(100), 3)]
 
 
+def lifted(st, *bars):
+    """The set with its low end down for the four bars before each of `bars`: something drops there."""
+    for f in st.features:
+        if any(b - 4 <= f.bar < b for b in bars):
+            f.low = 0.5
+    return st
+
+
 def _file_set():
-    st = make_stored(song_bounds=())  # a shown drop at bar 33
+    st = lifted(make_stored(song_bounds=()), 100)  # a shown drop at bar 33
     tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
                                  drops=[bar_t(34), bar_t(100)])])  # bar 100: only the file has it
     return st, tl
@@ -322,6 +365,7 @@ def test_adding_a_drop_near_a_file_drop_keeps_both():
         Drop(id="d1", t=bar_t(33), bar=33, confidence="high", kind="full", absence_bars=8),
         Drop(id="d2", t=bar_t(110), bar=110, confidence="medium", kind="full"),  # a possible drop, 10 bars on
     ])
+    lifted(st, 100)
     tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
                                  drops=[bar_t(34), bar_t(100)])])
     before = [round(d.t, 3) for d in effective_analysis(st, AnalysisOverrides(), tl).drops if d.visible]
@@ -367,6 +411,7 @@ def _two_tracks():
         Track(title="A", found_t=0.0, found_end=bar_t(60), found_by="file", drops=[bar_t(34), bar_t(63)]),
         Track(title="B", found_t=bar_t(66), found_end=bar_t(128), found_by="file", drops=[bar_t(68), bar_t(100)]),
     ])
+    lifted(st, 63, 68)
     return st, tl
 
 

@@ -738,6 +738,9 @@ class Track(BaseModel):
     # from its own file: where it is heard at all (master s), its drops and its sung stretches there
     heard: tuple[float, float] | None = None
     drops: list[float] = Field(default_factory=list)
+    # where its full low end comes back after a shorter or staged breakdown (boothsync.trackfiles.file_returns):
+    # a drop only where the set's own analysis heard one too
+    drop_hints: list[float] = Field(default_factory=list)
     sung: list[tuple[float, float]] = Field(default_factory=list)
     vocals_checked: bool = False  # its own vocals were separated and `sung` read from them
     # how sure its place is: found_score less the best fit anywhere else (0-1; None: found before this was kept)

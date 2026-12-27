@@ -562,11 +562,26 @@ FILE_SAME_BARS = 1  # a file drop this close to any drop already there (the user
 FILE_DROP_BARS = 8  # a drop found in a track's file stands for the set's own drop this close to it (drops of one track are 16+ bars apart)
 
 
+FILE_HINT_BARS = 2  # a track file's looser return (Track.drop_hints) and the set's own full drop this close are one
+FILE_LIFT = 0.1  # a drop only the file has: the set's low end (0-1) rises at least this much over it ...
+FILE_LIFT_BARS = (4, 8)  # ... from the bars before to the bars after, else the DJ mixed it away
+
+
+def _lifts(features: list, t: float) -> bool:
+    """Whether the set's low end comes up at `t` (master s). True without features to tell by."""
+    if not features:
+        return True
+    i = min(range(len(features)), key=lambda k: abs(features[k].start - t))
+    before, after = features[max(0, i - FILE_LIFT_BARS[0]):i], features[i:i + FILE_LIFT_BARS[1]]
+    return not before or float(np.mean([f.low for f in after]) - np.mean([f.low for f in before])) >= FILE_LIFT
+
+
 def _with_file_drops(drops: list[EffectiveDrop], songs: list[EffectiveSong], tl: Tracklist | None,
-                     ov: AnalysisOverrides, g: Grid, flags: dict) -> list[EffectiveDrop]:
+                     ov: AnalysisOverrides, g: Grid, flags: dict, features: list) -> list[EffectiveDrop]:
     """The drops with what the track files say (boothsync.trackfiles), in each song a track placed by
     its own file names: a drop found in its clean file is a drop (a possible drop there is made one;
-    none there, one is added, `source` "file"), and a possible drop in such a song with no file drop
+    none there, one is added where the set's low end lifts too, `source` "file"), a full drop the analysis
+    only thought possible is one where the file has a looser return (Track.drop_hints), and a possible drop in such a song with no file drop
     near is marked not a drop. Like every drop, it waits for the user's yes (drops_confirmed). The
     user's own word wins: a drop they removed stays removed, a possible drop they said isn't one
     stays so."""
@@ -631,10 +646,22 @@ def _with_file_drops(drops: list[EffectiveDrop], songs: list[EffectiveSong], tl:
             if not same.dismissed:  # a possible drop the user said isn't one stays so
                 same.visible, same.from_file = True, True
             continue
+        answered = any(abs(db.t - e) <= dedupe for e in [*(e.t for e in ov.drops_confirmed), *(e.from_t for e in ov.drops_moved)])
+        if not answered and not _lifts(features, db.t):
+            continue
         d = EffectiveDrop(id="", t=db.t, bar=db.bar, confidence="high", kind="full", visible=True, source="file",
                           score=1.0, from_file=True)
         _place(d, g, db)
         out.append(d)
+    close = FILE_HINT_BARS * BEATS_PER_BAR * _period(g)
+    for i, lo, hi in windows:
+        for x in tl.tracks[i].drop_hints:
+            if not (lo - _EPS <= x < hi - _EPS and x < handed_over(i) - _EPS):
+                continue
+            m = min((d for d in out if d.source == "auto" and d.kind == "full" and not d.visible and not d.dismissed
+                     and abs((d.anchor_t if d.anchor_t is not None else d.t) - x) <= close), key=lambda d: abs(d.t - x), default=None)
+            if m is not None:
+                m.visible, m.from_file = True, True
     tol = MATCH_BEATS * _period(g)
     for i, e in enumerate(ov.drops_confirmed):  # the user's yes on a drop only the file found
         if not flags["drops_confirmed"][i]:
@@ -1172,7 +1199,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
                                                                       if k not in ("song_splits", "song_merges")}},
                             drops, tracklist)
            if ov.song_splits or ov.song_merges else songs)
-    drops = _with_file_drops(drops, own, tracklist, ov, g, flags)
+    drops = _with_file_drops(drops, own, tracklist, ov, g, flags, stored.features)
     _annotate_drops(stored, drops, learned)
     _keys(stored, songs)
     span = music_span_of(stored, ov)

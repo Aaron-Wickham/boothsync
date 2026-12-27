@@ -37,6 +37,13 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - A track's tempo is searched over the whole range near the set's (`steady_beats` in `engine/src/boothsync/trackfiles.py`), never outside it. Before, two of #014's 12 tracks were read at 171 and 106 BPM and never placed.
 - Files that play nowhere in the set are kept in `Tracklist.not_found` and named on the Tracklist card. They stay out of `tracks`, because the song map counts those.
 
+**What a drop is**
+- Aaron's definition: the chorus of the song, usually 2 to 3 in each. In a set, only the ones that are played count.
+- A track file's own drop needs four bars without kick and bass (`file_drops`). A shorter or staged breakdown is only a hint (`Track.drop_hints`): it makes a drop where the set's analysis heard a full one within two bars. Hints alone added 4 to 12 false drops on #013.
+- A drop only the file has needs the set's low end to lift there, or the DJ was mixing it out.
+- With track files: #013 finds 23 of 23 confirmed drops with 2 extra, as before. #014 shows 20: two missed ones in, two false ones out. #014's have not been checked by ear.
+- Tracks placed before this have no hints: add their files again.
+
 **Top bar and Details**
 - The bar is 48px. The Mac window buttons were moved down 4px to match (`desktop/src/main.js`), not yet seen in the Mac app.
 - A camera's Details show each label above its value in five columns (`RecordingRow`).

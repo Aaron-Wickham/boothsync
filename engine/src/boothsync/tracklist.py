@@ -387,7 +387,7 @@ def make_tracklist(text: str | None, url: str | None) -> Tracklist:
 _BLANK = Track(title="")
 # what a track brought from SoundCloud or its own file (boothsync.trackfiles), and where it was found
 KEPT_FIELDS = ("duration_s", "waveform", "found_t", "found_end", "found_score", "found_by", "file", "heard",
-               "drops", "sung", "vocals_checked", "found_margin", "heard_spans", "file_hint", "rekordbox")
+               "drops", "drop_hints", "sung", "vocals_checked", "found_margin", "heard_spans", "file_hint", "rekordbox")
 
 
 def _key(t: Track) -> str:
