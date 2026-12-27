@@ -19,7 +19,7 @@ from test_auto_grade import NONE, camera
 @pytest.fixture
 def on(client, rig, monkeypatch):
     """Two cameras that saw the same club, the second darker."""
-    monkeypatch.setenv("BOOTHSYNC_AUTO_GRADE", "1")
+    monkeypatch.delenv("BOOTHSYNC_AUTO_GRADE", raising=False)
     pid, a, b = rig
     svc = client.app.state.services
     svc.mutate(pid, lambda p: [r.media[0].__setattr__("width", 1920) for c in p.cameras for r in c.recordings])
@@ -33,9 +33,11 @@ def _light(view, cam):
     return view["grade"]["cameras"].get(cam, {})
 
 
-def test_it_is_off_until_switched_on(client, rig, monkeypatch):
+def test_it_is_there_unless_switched_off(client, rig, monkeypatch):
     monkeypatch.delenv("BOOTHSYNC_AUTO_GRADE", raising=False)
     base = f"/api/projects/{rig[0]}/colour"
+    assert client.get(base).json()["auto"] == {"available": True, "done": None}
+    monkeypatch.setenv("BOOTHSYNC_AUTO_GRADE", "0")
     assert client.get(base).json()["auto"] == {"available": False, "done": None}
     assert client.post(f"{base}/auto", json={}).status_code == 404
 

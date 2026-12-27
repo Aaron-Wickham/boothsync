@@ -43,7 +43,7 @@ jobs:
     name: Engine (pytest)
     # the engine is Apple-silicon macOS only (engine/pyproject.toml: tool.uv.environments)
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: engine
@@ -58,7 +58,8 @@ jobs:
       - run: uv sync --locked
       # the real-model tests stay off (BOOTHSYNC_SLOW_TESTS): they need the 170 MB of models
       - name: Tests
-        run: uv run pytest -q
+        # side by side, a file at a time: one after another they take longer than the job may
+        run: uv run pytest -q -n auto --dist loadfile
         env:
           BOOTHSYNC_HOME: ${{ runner.temp }}/boothsync-home
 

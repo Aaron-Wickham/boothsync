@@ -10,7 +10,7 @@
 What it writes is ordinary Light settings on each camera. A control changed by hand since is kept, unless `replace`. It
 takes Match colour's place, so that is turned off with it. Where the room's light changes for good
 (boothsync.light_changes) each stretch is graded by itself: a camera's settings are those of the longest one, and the others
-add to them (`ProjectGrade.lights`). Until its look is signed off it is off: BOOTHSYNC_AUTO_GRADE=1.
+add to them (`ProjectGrade.lights`). BOOTHSYNC_AUTO_GRADE=0 takes it away.
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ class State(BaseModel):
 
 
 def available() -> bool:
-    return env("AUTO_GRADE", "0") == "1"
+    return env("AUTO_GRADE", "1") != "0"
 
 
 def _unused(project: Project, camera_id: str) -> bool:

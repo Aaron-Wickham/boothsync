@@ -4,11 +4,11 @@ Updated 2026-12-27. Read this first in any new session; update it when something
 
 ## Now
 - Latest release: **v1.0.14** (2026-12-27), one release of PRs #82 to #92, sent with `auto-release.sh --force`: the Color step, instant previews, camera rows, many more cameras and formats, ProRes and graded clips, and a much faster app. Before it, v1.0.3 (PR #81). What users were told is in [CHANGELOG.md](../CHANGELOG.md).
-- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.15. Older releases keep 0.1.x.
+- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). #93 (package updates) is 1.0.15 and Auto grade is 1.0.16. Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
 - Nothing in progress. Next is the real #014 video: its 20 drops haven't been checked by ear (look at 16:12, 21:14, 30:27 and 35:28 first).
 - **The repo is public** (2026-12-27), so GitHub's checks run for free. Main changes only through a pull request: no direct pushes, force-pushes or deleting, for Aaron too (ruleset "Protect main"). Outsiders' pull requests run no checks until approved. Secret scanning, push protection, dependency alerts and private security reports are on. Never commit real people's pictures, footage or private details (the website's demo set is the one exception). There is no license file, so nobody may reuse the code.
-- **Auto grade is built but off for everyone** unless `BOOTHSYNC_AUTO_GRADE=1`, until Aaron ranks it blind. The ranking page is `.scratch/blind-test/index.html` on Aaron's Mac (never committed: it shows real people). Premiere's Auto still has to be added to it.
+- **Auto grade is on for everyone** from 1.0.16 (`BOOTHSYNC_AUTO_GRADE=0` takes it away). Aaron left the blind ranking to Claude: 18 of 20 for Auto grade, 1 for the original, 1 the same (it needed 15). It never turned club light white, but colors came out 10 to 25% less strong: if people call it washed out, look there first. It was never compared with Premiere's Auto.
 - Everything people read says **"color"**; code names, routes and saved keys keep `colour`. `ui/src/styles/language.test.ts` and `engine/tests/test_language.py` check it.
 - The website (`site/`) is on the Synced Up brand kit: booth/sync lockup, #111 / white / grays, one REC red, Geist Mono camera labels, the hero headline in Anton. It lists eight steps, Color included.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
@@ -159,15 +159,11 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 ## Waiting on Aaron
 - [ ] Check #014's drops by ear, then make its video.
-- [ ] Rank Auto grade blind (`.scratch/blind-test/index.html`), so it can be turned on.
 - [ ] Short log clips from any other camera (Canon, Nikon, Panasonic, Sony, Insta360, newer DJI), to check their color by eye.
-- [ ] Turn on two-factor sign-in on GitHub, if it isn't: the repo is public now.
 - [ ] Listen to #013's section labels.
 - [ ] A short D-Log M clip from the Pocket 3.
 - [ ] Open a Resolve / Final Cut export in one of those apps, if you can get one.
 - [ ] Bluetooth clap test, so audio-delay compensation can be turned on.
-- [ ] An AcoustID key, only if you want online track lookup (Chromaprint is already installed on this Mac).
-- [ ] Apple Developer ID, only if you want a signed app (in-place updates, audit item #35).
 - [ ] Repository settings the GitHub token can't change (see the end of `docs/audit-2026-11-22.md`).
 
 ## Not verified yet

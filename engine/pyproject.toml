@@ -25,7 +25,7 @@ bundle = [
     "pyinstaller==6.22.3",
     "pyinstaller-hooks-contrib==2026.9",
 ]
-dev = ["pytest", "httpx", "pytest-timeout>=2.4.0"]
+dev = ["pytest", "httpx", "pytest-timeout>=2.4.0", "pytest-xdist"]
 
 [build-system]
 requires = ["hatchling"]
@@ -37,7 +37,7 @@ packages = ["src/boothsync"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # a test that hangs (an ffmpeg that never ends, a pipe nobody reads) fails within 5 minutes, named, with
-# every thread's stack, instead of running into CI's 30-minute job limit. "thread": it ends the run even
+# every thread's stack, instead of running into CI's 45-minute job limit. "thread": it ends the run even
 # when the hang is inside C code a signal can't reach. The slowest test takes well under a minute.
 timeout = 300
 timeout_method = "thread"
