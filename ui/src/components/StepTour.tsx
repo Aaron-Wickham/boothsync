@@ -1,9 +1,9 @@
-/** The Cuts, Motion, Export and Clips tours: each opens once on a first visit to its step and sits in the Help menu. */
+/** The Cuts, Motion, Colour, Export and Clips tours: each opens once on a first visit to its step and sits in the Help menu. */
 import { useHelpTour } from "../lib/help";
 import { CLIPS_TOUR } from "../screens/clipsTour";
 import { Tour, useTour, type TourStep } from "../ui/Tour";
 
-export type TourStepName = "cuts" | "motion" | "export" | "clips";
+export type TourStepName = "cuts" | "motion" | "colour" | "export" | "clips";
 
 export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] }> = {
   cuts: {
@@ -19,6 +19,14 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
     steps: [
       { target: '.tl-heads [data-row="motion"], .tl-tracks [data-row="motion"]', title: "The Motion row", body: "Each cut zooms in or out: the taller the shape, the bigger the zoom." },
       { target: '[data-testid="fx-motion"]', title: "Pick a style", body: "It moves whatever is selected: the whole set, a section or one cut." },
+    ],
+  },
+  colour: {
+    name: "Colour",
+    steps: [
+      { target: ".colour-level", title: "What to grade", body: "The whole set, or one camera on top of it." },
+      { target: ".stage-cams", title: "Every camera", body: "The same moment on each one. Click one to grade it." },
+      { target: ".scopes", title: "Scopes", body: "Brightness and colour, read from the picture as you change it." },
     ],
   },
   export: {

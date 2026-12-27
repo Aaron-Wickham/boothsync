@@ -11,7 +11,7 @@ import { Icon } from "../ui/Icon";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, exportFcpxml, exportPreviewUrl, getExportProgress, getLoudness, saveDescription, savePoster } from "../api/client";
-import type { Exists, ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, LoudnessInfo, PremiereInfo, Project, SoundFile } from "../api/types";
+import type { ColourSettings, Exists, ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, LoudnessInfo, PremiereInfo, Project, SoundFile } from "../api/types";
 import { loweredTarget, savedFiles, soundSettings } from "../lib/exportExtras";
 import { Progress } from "../ui/Progress";
 import { FULL_SET, SOUND, useRenders } from "../lib/useRenders";
@@ -40,8 +40,7 @@ import type { ExportHook } from "../lib/useExport";
 import { useColour } from "../lib/colour";
 import { SlowNote } from "../ui/SlowNote";
 import { useExportSteps } from "../lib/exportSteps";
-import { CameraColourSetting } from "./CameraColour";
-import { ColourLooks } from "./ColourLooks";
+import { colourSummary } from "../lib/grading";
 import { ExportVideoFile } from "./ExportVideoFile";
 import { useEngineLost } from "../lib/engine";
 import { ENGINE_WAIT } from "../lib/useEditActions";
@@ -61,7 +60,6 @@ import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import { ExportChapters, useChaptersCopy } from "./ExportChapters";
 import { EditorHandoff, ExportHandoff } from "./ExportHandoff";
-import { ColourMatchSection } from "./ColourMatch";
 import { CrowdLevelControl, crowdNote } from "./CrowdLevel";
 import type { FadePreview } from "../lib/exportFades";
 
@@ -508,10 +506,10 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const [measure, setMeasure] = useState<{ info: LoudnessInfo | null; busy: boolean; failed: boolean; key: string }>({ info: null, busy: false, failed: false, key: "" });
   const { view, status, patch } = exp;
   const colour = useColour(project.id, view);
-  const { matchColour, saveColour, channelsPicked } = useExportSteps(project, exp, colour);
+  const { channelsPicked } = useExportSteps(project, exp, colour);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
   const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
-  const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look]) : "";
+  const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look, colour.view?.grade, colour.view?.files]) : "";
   const measured = measure.key === mixKey ? measure.info : null;
   const measureNow = () => {
     const key = mixKey;
@@ -695,20 +693,11 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           measuring={measure.busy}
           measureFailed={measure.failed && measure.key === mixKey}
         />
-        <ColourMatchSection project={project} view={view} onChange={matchColour} />
-        <ColourLooks projectId={project.id} colour={saveColour} />
+        <ColourLine project={project} colour={colour.view} matched={view.colour.on} />
         {colour.failed && (
           <Notice tone="error" role="alert" action={{ label: "Try again", onClick: colour.refetch }}>
-            Couldn't load how it was filmed.
+            Couldn't load the colour.
           </Notice>
-        )}
-        {colour.view && colour.view.cameras.length > 0 && (
-          <Section title="How it was filmed" tip="Flat (log) footage gets its normal colour back in the app, the MP4 and the clips. Your editor gets it as colour files beside the export." collapsible defaultOpen={false} hold={colour.view.cameras.some((c) => c.found || c.stale || c.ask)}>
-            {colour.view.cameras.map((c) => {
-              const cam = project.cameras.find((x) => x.id === c.camera_id);
-              return cam?.recordings.length ? <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={saveColour} recIds={cam.recordings.map((r) => r.id)} /> : null;
-            })}
-          </Section>
         )}
         {view.chapters && <ExportChapters videoTitle={project.name} chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
         {view.description && <ExportDescription description={view.description} onNote={(description_note) => void patch({ description_note })} onSave={() => void saveSide("description")} saving={side === "description"} disabled={lost} />}
@@ -823,5 +812,14 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     >
       {body}
     </Panel>
+  );
+}
+
+/** Where the colour stands, in one line, and the way to change it. */
+function ColourLine({ project, colour, matched }: { project: Project; colour: ColourSettings | null; matched: boolean }) {
+  return (
+    <Section title="Colour" action={<Link className="next-step-link" to={`/p/${project.id}/colour`}>Go to Colour</Link>}>
+      <p className="t-label">{colourSummary(colour, matched, project)}</p>
+    </Section>
   );
 }

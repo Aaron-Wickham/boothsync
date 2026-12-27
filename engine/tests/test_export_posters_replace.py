@@ -20,7 +20,7 @@ def titles(monkeypatch):
     """The songs whose posters an export writes; each picture's content is its own."""
     now = {"names": ["01 Song 1", "02 Song 2", "03 Song 3"], "take": 0}
 
-    def posters(_project, _seq, _a, _start, folder: Path, *_a2):
+    def posters(_project, _dir, _seq, _a, _start, folder: Path, *_a2):
         now["take"] += 1
         folder.mkdir(parents=True, exist_ok=True)
         out = []

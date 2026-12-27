@@ -14,6 +14,7 @@ import "./styles/panels.css";
 import "./styles/clips.css";
 import "./styles/markers.css";
 import "./styles/pickers.css";
+import "./styles/colour.css";
 import "./styles/music.css";
 
 // the desktop app: BoothSync's top bar is the window's title bar (styles: html.is-app)

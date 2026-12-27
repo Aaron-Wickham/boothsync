@@ -7,9 +7,9 @@ const { Menu, app } = require("electron");
 
 const STEPS = [
   ["import", "Import", "Alt+1"], ["sync", "Sync", "Alt+2"], ["drops", "Drops", "Alt+3"], ["cuts", "Cuts", "Alt+4"],
-  ["motion", "Motion", "Alt+5"], ["export", "Export", "Alt+6"], ["clips", "Clips", "Alt+7"],
+  ["motion", "Motion", "Alt+5"], ["colour", "Colour", "Alt+6"], ["export", "Export", "Alt+7"], ["clips", "Clips", "Alt+8"],
 ];
-const TIMELINE = new Set(["drops", "cuts", "motion", "export", "clips"]);
+const TIMELINE = new Set(["drops", "cuts", "motion", "colour", "export", "clips"]);
 // the steps whose tour opens as soon as you are there: the Clips tour is an open clip's, not the list's
 const TOURS = STEPS.filter(([id]) => id !== "clips");
 

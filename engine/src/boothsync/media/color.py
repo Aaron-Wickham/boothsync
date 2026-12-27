@@ -285,17 +285,23 @@ _OTHERS: dict[str, tuple[str, Callable[[np.ndarray], np.ndarray]]] = {
 }
 
 
-def write_cube(path: Path, fn: Callable[[np.ndarray], np.ndarray], size: int = 33) -> None:
-    """Write a .cube 3D LUT (red varies fastest) by evaluating fn on an (N, 3) grid."""
+def cube_text(fn: Callable[[np.ndarray], np.ndarray], size: int = 33) -> str:
+    """A .cube 3D LUT (red varies fastest), made by evaluating fn on an (N, 3) grid."""
     axis = np.linspace(0.0, 1.0, size)
     b, g, r = np.meshgrid(axis, axis, axis, indexing="ij")
     grid = np.stack([r.ravel(), g.ravel(), b.ravel()], axis=1)
     out = np.clip(np.asarray(fn(grid), dtype=np.float64), 0.0, 1.0)
+    body = "\n".join(f"{x:.6f} {y:.6f} {z:.6f}" for x, y, z in out)
+    return f"LUT_3D_SIZE {size}\n{body}\n"
+
+
+def write_cube(path: Path, fn: Callable[[np.ndarray], np.ndarray], size: int = 33) -> None:
+    """Write `cube_text` as a file."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = "\n".join(f"{x:.6f} {y:.6f} {z:.6f}" for x, y, z in out)
+    text = cube_text(fn, size)
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")  # proxies and renders make it at once
-    tmp.write_text(f"LUT_3D_SIZE {size}\n{body}\n")
+    tmp.write_text(text)
     tmp.replace(path)
 
 

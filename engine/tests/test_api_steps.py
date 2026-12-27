@@ -27,7 +27,7 @@ def test_the_marks_follow_the_edit_and_the_export_and_the_home_says_the_same(cli
     assert "cuts" not in before["done"] and "export" not in before["done"]
     gen(client, pid)
     made = steps(client, pid)
-    assert {"cuts", "motion"} <= set(made["done"]) and "export" not in made["done"]
+    assert {"cuts", "motion", "colour"} <= set(made["done"]) and "export" not in made["done"]
     assert client.post(url(pid, "/premiere")).status_code == 200
     out = steps(client, pid)
     assert "export" in out["done"] and client.get(url(pid)).json()["done"] is True

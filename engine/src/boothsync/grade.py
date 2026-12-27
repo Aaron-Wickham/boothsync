@@ -4,42 +4,68 @@ table: 65 points a side, read as tetrahedra everywhere (ffmpeg's lut3d, `media.c
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
+from boothsync import grade_tools
 from boothsync.camera_colour import full_range, is_log, preview_lut, profile_of, rec_lut
 from boothsync.colour_match import apply as apply_match
 from boothsync.export.timeline import Lumetri
-from boothsync.looks import apply_look, is_plain
-from boothsync.media.color import apply_cube, converter, read_cube, write_cube
-from boothsync.project.models import ColourLook, Recording
+from boothsync.looks import apply_look, is_file, is_plain
+from boothsync.look_files import missing, table_path
+from boothsync.media.color import apply_cube, converter, own_cube_path, read_cube, write_cube
+from boothsync.media.log_write import written_in
+from boothsync.media.working import Light, from_picture, into, white_of
+from boothsync.project.grading import Grade, OneColour
+from boothsync.project.models import Camera, ColourLook, Project, Recording
+
+log = logging.getLogger(__name__)
 
 POINTS = 65
 _UNUSED_S = 14 * 86400  # a table file no export has used for this long is thrown away
 _guard = threading.Lock()
-VERSION = 3  # raised when the maths here changes: files made from it are kept between exports
+VERSION = 7  # raised when the maths here changes: files made from it are kept between exports
+
+
+@dataclass(frozen=True)
+class LookFile:
+    """One of the user's colour files: its table, and the log it expects to be given (None: normal colour)."""
+
+    path: Path
+    made_for: str | None = None
 
 
 @dataclass(frozen=True)
 class Look:
-    """The camera's log / HDR conversion (`lut`, worked out exactly when `profile` says which), its colour match, and
-    the look over the whole set."""
+    """The camera's log / HDR conversion (`lut`, worked out exactly when `profile` says which), its colour match, the
+    grades on it (the whole set's first), and the look over them: `mood`, drawn by `file` when it is a colour file."""
 
     lut: Path | None = None
     lumetri: Lumetri | None = None
     mood: ColourLook | None = None
     profile: str | None = None
     full_range: bool = False
+    grades: tuple[Grade, ...] = ()
+    file: LookFile | None = None
+    was: str | None = None  # how a picture that has its normal colour already was filmed: how bright its white was
+    only: OneColour | None = None  # everything but this colour in grey, while it is being picked
 
     @property
     def plain(self) -> bool:
-        return self.lut is None and self.lumetri is None and is_plain(self.mood)
+        return (self.lut is None and self.lumetri is None and not self.graded
+                and (self.file is None if is_file(self.mood) else is_plain(self.mood)))
+
+    @property
+    def graded(self) -> bool:
+        return self.only is not None or any(not g.plain for g in self.grades)
 
 
 def key(look: Look) -> str:
@@ -47,7 +73,12 @@ def key(look: Look) -> str:
     lut = (str(look.lut), look.lut.stat().st_mtime_ns) if look.lut is not None else None
     lum = tuple(look.lumetri.model_dump().values()) if look.lumetri is not None else None
     mood = (look.mood.name, look.mood.strength) if not is_plain(look.mood) else None
-    return hashlib.sha256(repr((VERSION, lut, lum, mood)).encode()).hexdigest()[:12]
+    more: tuple = ()
+    if look.graded or look.file is not None:
+        file = (str(look.file.path), look.file.path.stat().st_mtime_ns, look.file.made_for) if look.file is not None else None
+        more = (tuple(g.model_dump_json() for g in look.grades if not g.plain), file, look.was, look.profile, look.full_range,
+                look.only.model_dump_json() if look.only is not None else None)
+    return hashlib.sha256(repr((VERSION, lut, lum, mood, *more)).encode()).hexdigest()[:12]
 
 
 _named: OrderedDict[str, Look] = OrderedDict()
@@ -59,7 +90,7 @@ def named(look: Look) -> str:
     with _guard:
         _named[k] = look
         _named.move_to_end(k)
-        while len(_named) > 256:
+        while len(_named) > 512:
             _named.popitem(last=False)
     return k
 
@@ -84,15 +115,55 @@ def _input(look: Look) -> Callable[[np.ndarray], np.ndarray] | None:
     return lambda v: apply_cube(cube, v)
 
 
+@lru_cache(maxsize=8)
+def _file_cube(path: str, _mtime_ns: int) -> np.ndarray:
+    return read_cube(Path(path))
+
+
+def _light(look: Look, v: np.ndarray, normal: np.ndarray) -> Light:
+    """The light the tools work on. A picture already matched, or converted, is taken back to light from what it is now."""
+    if look.lumetri is None and look.profile is not None and look.lut is not None:
+        return into(v, look.profile, look.full_range, lambda _: normal, own_file=look.lut == own_cube_path(look.profile))
+    return from_picture(normal, white_of(look.profile or look.was, look.full_range))
+
+
+def _through_file(look: Look, v: np.ndarray, picture: np.ndarray, light: Light | None, before: Light | None) -> np.ndarray:
+    """The picture as the user's colour file has it. One made for log is given log: the light, written as that log would."""
+    assert look.file is not None and look.mood is not None
+    log = look.file.made_for
+    if log is None:
+        given = picture
+    else:
+        # the curves are drawn on the picture, so the light is read back from it when there are any
+        drawn = any(g.curves for g in look.grades)
+        given = written_in(from_picture(picture, light.white) if drawn else light, log)
+        if log == look.profile and look.lut is not None:  # filmed in it: the file's own values, moved by what was changed
+            given = np.asarray(v, dtype=np.float64) + given - written_in(before, log)
+    out = np.clip(apply_cube(_file_cube(str(look.file.path), look.file.path.stat().st_mtime_ns), np.clip(given, 0.0, 1.0)), 0.0, 1.0)
+    return picture + (out - picture) * look.mood.strength / 100
+
+
 def values(look: Look, rgb: np.ndarray) -> np.ndarray:
     """(..., 3) picture values as filmed -> as the look draws them."""
-    out = np.asarray(rgb, dtype=np.float64)
+    v = out = np.asarray(rgb, dtype=np.float64)
     fn = _input(look)
     if fn is not None:
         out = np.clip(fn(out), 0.0, 1.0)
+    normal = out
     if look.lumetri is not None:
         out = apply_match(out, look.lumetri)
-    return np.clip(apply_look(out, look.mood), 0.0, 1.0)
+    filed = look.file is not None and not is_plain(look.mood)
+    light = before = None
+    if look.graded or (filed and look.file.made_for is not None):
+        before = _light(look, v, out)
+        light, own = grade_tools.develop(before, look.grades, look.only)
+        if look.graded:
+            out = grade_tools.finish(light, own)
+    if filed:
+        if before is not None and look.lumetri is not None:  # the match is one of the changes the file is given
+            before = _light(replace(look, lumetri=None), v, normal)
+        return np.clip(_through_file(look, v, out, light, before), 0.0, 1.0)
+    return np.clip(out if is_file(look.mood) else apply_look(out, look.mood), 0.0, 1.0)
 
 
 def grid(size: int) -> np.ndarray:
@@ -121,10 +192,16 @@ def table(look: Look, size: int = POINTS) -> np.ndarray:
     return made
 
 
-def packed(look: Look, size: int = POINTS) -> bytes:
-    """The table as the app's graphics chip takes it: its size as 4 bytes (little-endian), then RGBA as 16-bit floats."""
+def cube_of(look: Look, size: int = POINTS) -> np.ndarray:
+    """The table as `apply_cube` reads one."""
+    return table(look, size).reshape(size, size, size, 3).transpose(2, 1, 0, 3)
+
+
+def packed(look: Look, size: int = POINTS, keep: bool = True) -> bytes:
+    """The table as the app's graphics chip takes it: its size as 4 bytes (little-endian), then RGBA as 16-bit floats.
+    `keep`: False for one that is asked for once, while a control is dragged."""
     out = np.ones((size ** 3, 4), dtype="<f2")
-    out[:, :3] = table(look, size)
+    out[:, :3] = table(look, size) if keep else values(look, grid(size))
     return size.to_bytes(4, "little") + out.tobytes()
 
 
@@ -151,9 +228,117 @@ def look_of(rec: Recording, lumetri: Lumetri | None = None, mood: ColourLook | N
                 profile=profile_of(rec) if has else None, full_range=full_range(rec))
 
 
+def mood_of(project: Project, camera_id: str) -> ColourLook:
+    """The look on a camera: its own, else the whole set's."""
+    return project.grade.looks.get(camera_id, project.colour_look)
+
+
+def _same_look(a: ColourLook, b: ColourLook) -> bool:
+    return a == b or (is_plain(a) and is_plain(b))
+
+
+def graded_cameras(project: Project) -> set[str]:
+    """The cameras whose colour is more than a conversion, a match and the set's look: an editor gets all of it in one
+    file. One left Natural under the set's look has nothing of its own to put in it."""
+    def own_file(cam: Camera) -> bool:
+        g, mood = project.grade.cameras.get(cam.id), mood_of(project, cam.id)
+        return (not project.grade.all.live.plain or (g is not None and not g.live.plain)
+                or (not is_plain(mood) and (is_file(mood) or not follows_look(project, cam.id))))
+
+    return {c.id for c in project.cameras if own_file(c)}
+
+
+def follows_look(project: Project, camera_id: str) -> bool:
+    """The camera has the whole set's look, not one of its own."""
+    return _same_look(mood_of(project, camera_id), project.colour_look)
+
+
+def as_drawn(project: Project, project_dir: Path) -> Project:
+    """The project with every look whose colour file is gone taken off, as the pictures and the exports draw it."""
+    gone = {f.id for f in project.colour_files if missing(project_dir, f.id)}
+    known = {f.id for f in project.colour_files} - gone
+
+    def lost(m: ColourLook) -> bool:
+        return is_file(m) and m.file not in known
+
+    if not any(lost(m) for m in (project.colour_look, *project.grade.looks.values())):
+        return project
+    looks = {k: ColourLook() if lost(m) else m for k, m in project.grade.looks.items()}
+    return project.model_copy(update={"colour_look": ColourLook() if lost(project.colour_look) else project.colour_look,
+                                      "grade": project.grade.model_copy(update={"looks": looks})})
+
+
+def saved_state(project: Project) -> dict:
+    """What the look, the grades and the colour files in use add to an export's fingerprint; {} with none. Only what is
+    drawn counts (give it `as_drawn`): not a tool that is off, nor a camera's own look when it is the set's."""
+    out: dict = {} if is_plain(project.colour_look) else {"look": project.colour_look.model_dump(mode="json")}
+    g, here = project.grade, [c.id for c in project.cameras]
+    grade = {"all": None if g.all.live.plain else g.all.live.model_dump(mode="json"),
+             "cameras": {i: g.cameras[i].live.model_dump(mode="json") for i in here if i in g.cameras and not g.cameras[i].live.plain},
+             "looks": {i: g.looks[i].model_dump(mode="json") for i in here if i in g.looks and not follows_look(project, i)}}
+    if any(grade.values()):
+        out["grade"] = grade
+    used = {m.file for m in (project.colour_look, *(g.looks[i] for i in here if i in g.looks)) if is_file(m) and not is_plain(m)}
+    files = [[f.id, f.made_for] for f in project.colour_files if f.id in used]
+    return out | ({"colour_files": files} if files else {})
+
+
+def file_of(project: Project, project_dir: Path, mood: ColourLook | None) -> LookFile | None:
+    """The colour file a look is, None when it isn't one or its copy is gone (the picture is then drawn without it)."""
+    if not is_file(mood) or is_plain(mood):
+        return None
+    entry = next((f for f in project.colour_files if f.id == mood.file), None)
+    if entry is None or missing(project_dir, entry.id):
+        return None
+    return LookFile(table_path(project_dir, entry.id), entry.made_for)
+
+
+def camera_look(project: Project, project_dir: Path, camera_id: str, rec: Recording, lumetri: Lumetri | None = None) -> Look:
+    """Everything done to a camera's recording: its colour, match, grade and look."""
+    mood = mood_of(project, camera_id)
+    grades = tuple(g.live for g in (project.grade.all, project.grade.cameras.get(camera_id)) if g is not None and not g.live.plain)
+    try:
+        look = look_of(rec, lumetri, mood)
+    except OSError as exc:  # no room for the camera's colour file: the picture as filmed
+        log.warning("no colour file for %s: %s", rec.id, exc)
+        look = Look(lumetri=lumetri, mood=None if is_plain(mood) else mood)
+    return replace(look, grades=grades, file=file_of(project, project_dir, mood))
+
+
+def converted(look: Look) -> Look:
+    """Only the camera's own colour: what Before shows."""
+    return Look(lut=look.lut, profile=look.profile, full_range=look.full_range, was=look.was)
+
+
+def grade_alone(project: Project, project_dir: Path, camera_id: str | None) -> Look:
+    """The grade and look by themselves, for a picture that has normal colour: the whole set's, or a camera's with it."""
+    mood = mood_of(project, camera_id) if camera_id is not None else project.colour_look
+    own = project.grade.cameras.get(camera_id) if camera_id is not None else None
+    return Look(mood=None if is_plain(mood) else mood, grades=tuple(g.live for g in (project.grade.all, own) if g is not None),
+                file=file_of(project, project_dir, mood))
+
+
+def picked(look: Look, rgb: np.ndarray, level: Grade) -> dict:
+    """What a spot of the picture says (api/colour.py `pick`). `rgb`: the spot before the look; `level`: the grade the
+    white balance is for, one of the look's."""
+    v = np.asarray(rgb, dtype=np.float64)[None]
+    fn = _input(look)
+    normal = np.clip(fn(v), 0.0, 1.0) if fn is not None else v
+    if look.lumetri is not None:
+        normal = apply_match(normal, look.lumetri)
+    light = _light(look, v, normal)
+    white = None
+    if 0.04 < normal.max() < 0.985:  # neither black nor cut off, where the colour is gone
+        t, tint = grade_tools.white_for(light.rgb[0])
+        others = [sum(getattr(g, k) for g in look.grades) - getattr(level.live, k) for k in ("temperature", "tint")]
+        white = {k: round(float(np.clip(x - o, -100, 100)), 1) for k, x, o in zip(("temperature", "tint"), (t, tint), others, strict=True)}
+    seen, _ = grade_tools.develop(light, tuple(g.model_copy(update={"colours": {}}) for g in look.grades))
+    return {"white": white, "hue": grade_tools.hue_at(seen.rgb[0])}
+
+
 def shown_look(rec: Recording, look: Look, original: bool = False) -> Look | None:
     """What the app still has to draw over the recording's preview, or over its own files as the browser plays them
     (which turns HDR and wide colour into normal colour itself). None for nothing."""
     done = look.lut is None or not is_log(profile_of(rec)) if original else preview_lut(rec) is None
-    rest = replace(look, lut=None, profile=None) if done else look
+    rest = replace(look, lut=None, profile=None, was=look.profile) if done else look
     return None if rest.plain else rest

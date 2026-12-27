@@ -38,7 +38,7 @@ import numpy as np
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
-from boothsync.grade import Look, cube_file, look_of
+from boothsync.grade import Look, camera_look, cube_file, file_of
 from boothsync.jobs.failure import JobError, classify
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 from boothsync.media.ffmpeg import AS_JPEG, lut_filter
@@ -646,22 +646,18 @@ def fraction(rate: str) -> Fraction:
     return Fraction(rate)
 
 
-def project_looks(project) -> Looks:
-    """Each item's look in a project: its recording's log / HDR conversion, the item's own colour match and the
-    set's look."""
-    recs = {r.id: r for c in project.cameras for r in c.recordings}
+def project_looks(project, project_dir: Path) -> Looks:
+    """Each item's look in a project: its recording's log / HDR conversion, the item's own colour match, its camera's
+    grade and the look over it."""
+    recs = {r.id: (c.id, r) for c in project.cameras for r in c.recordings}
     made: dict[str, Look] = {}
 
     def look(item: ClipItem) -> Look | None:
-        rec = recs.get(item.rec_id or "")
         if item.rec_id is None:
             return None
         if item.rec_id not in made:
-            try:
-                made[item.rec_id] = look_of(rec, None, project.colour_look) if rec is not None else Look(mood=project.colour_look)
-            except OSError as exc:  # no room for the camera's colour file: the picture as filmed
-                log.warning("no colour file for %s: %s", rec.id, exc)
-                made[item.rec_id] = Look(mood=project.colour_look)
+            made[item.rec_id] = (camera_look(project, project_dir, *recs[item.rec_id]) if item.rec_id in recs
+                                 else Look(mood=project.colour_look, file=file_of(project, project_dir, project.colour_look)))
         got = replace(made[item.rec_id], lumetri=item.lumetri)
         return None if got.plain else got
 

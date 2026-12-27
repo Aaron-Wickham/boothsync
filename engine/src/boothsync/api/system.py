@@ -69,7 +69,7 @@ def health(request: Request) -> dict:
 
 
 class PickBody(BaseModel):
-    kind: Literal["files", "folder", "audio", "sounds", "tracks", "history", "colour"]
+    kind: Literal["files", "folder", "audio", "sounds", "tracks", "history", "colour", "looks"]
 
 
 _PICK_TIMEOUT_S = 600
@@ -85,6 +85,16 @@ _SCRIPTS = {
         "return out as text"
     ),
     "colour": 'return POSIX path of (choose file with prompt "Choose the colour file" of type {"cube", "3dl", "csp", "clf", "look", "png"})',
+    "looks": (
+        'set picked to choose file with prompt "Add colour files" of type {"cube", "3dl", "csp", "clf", "look", "png"} '
+        "with multiple selections allowed\n"
+        "set out to {}\n"
+        "repeat with f in picked\n"
+        "set end of out to POSIX path of f\n"
+        "end repeat\n"
+        "set AppleScript's text item delimiters to linefeed\n"
+        "return out as text"
+    ),
     "folder": 'return POSIX path of (choose folder with prompt "Choose a folder")',
     "audio": 'return POSIX path of (choose file with prompt "Choose the music" of type {"public.audio"})',
     "sounds": (

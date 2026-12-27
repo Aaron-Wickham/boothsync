@@ -21,6 +21,7 @@ from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import NO_ZOOM_STYLES, Shot
 from boothsync.export.crowd_stem import Stem
 from boothsync.export.timeline import ClipItem, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
+from boothsync.grade import graded_cameras
 from boothsync.media.as_filmed import as_whole, assumed_matrix, read_as, unsqueezed
 from boothsync.media.ffmpeg import read_args
 from boothsync.media.log_curves import LOG_PROFILES
@@ -465,8 +466,10 @@ def apply_colour(project: Project, video: list[ClipItem], colour: dict[str, Lume
     of a camera filmed in log says so (its editor gets a note instead: the match only fits normal colour)."""
     owner = {r.id: c.id for c in project.cameras for r in c.recordings}
     flat = {r.id: LOG_PROFILES[profile_of(r)].name for c in project.cameras for r in c.recordings if is_log(profile_of(r))}
+    graded = graded_cameras(project)
     for item in video:
         item.log = flat.get(item.rec_id or "")
+        item.graded = owner.get(item.rec_id or "", "") in graded
         lum = colour.get(owner.get(item.rec_id or "", ""))
         if lum is not None:
             item.lumetri = lum
@@ -477,13 +480,15 @@ def apply_colour(project: Project, video: list[ClipItem], colour: dict[str, Lume
 
 def colour_marker(project: Project) -> Marker:
     """At frame 0: each camera's colour handling."""
-    lines = []
+    lines, graded = [], graded_cameras(project)
     for cam in project.cameras:
         if not cam.recordings or not cam.recordings[0].media:
             continue
         rec = cam.recordings[0]
         profile = profile_of(rec)
-        if is_log(profile):
+        if cam.id in graded:
+            lines.append(f"{cam.label}: graded in BoothSync, add its colour file (saved beside this export)")
+        elif is_log(profile):
             curve = LOG_PROFILES[profile].name if profile != "log" else "log"
             lines.append(f"{cam.label}: filmed in {curve}, add its colour file (saved beside this export)")
         else:

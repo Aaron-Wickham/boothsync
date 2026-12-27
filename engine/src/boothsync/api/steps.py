@@ -16,13 +16,14 @@ from boothsync.api.export import clip_fingerprints, export_fingerprint, get_edit
 from boothsync.api.services import ApiError
 from boothsync.clips import export_state_of
 from boothsync.edit.store import read_edit
+from boothsync.grade import as_drawn
 from boothsync.jobs.queue import Job
 from boothsync.project.models import Project, Recording
 from boothsync.room import sound_rows
 
 router = APIRouter(prefix="/api/projects/{project_id}/steps")
 
-STEPS = ("import", "sync", "drops", "cuts", "motion", "export", "clips")
+STEPS = ("import", "sync", "drops", "cuts", "motion", "colour", "export", "clips")
 
 
 def _failed(jobs: list[Job]) -> tuple[set[str], set[str]]:
@@ -69,13 +70,13 @@ def _edit_steps(es: EditService, pid: str) -> dict:
     video = project.export_settings.last_video
     export = False
     if fresh and (files or video is not None):  # the finished video, or a file for an editor
-        now = export_fingerprint(project, edit.shots, c.a)
+        now = export_fingerprint(as_drawn(project, c.project_dir), edit.shots, c.a)
         export = any(x.fingerprint == now for x in files) or (video is not None and video.fingerprint == video_fingerprint(project, now))
     clips = False
     if fresh and project.clips and all(cl.last_export is not None for cl in project.clips):
         prints = clip_fingerprints(es, pid, project)
         clips = all(export_state_of(cl, prints.get(cl.id)) == "current" for cl in project.clips)
-    return {"drops_todo": todo, "drops": todo == 0, "cuts": has_edit, "motion": has_edit, "export": export, "clips": clips}
+    return {"drops_todo": todo, "drops": todo == 0, "cuts": has_edit, "motion": has_edit, "colour": has_edit, "export": export, "clips": clips}
 
 
 def _stamp(pdir: Path) -> tuple:

@@ -72,7 +72,7 @@ test("the full set's steps keep them all", () => {
 
 test("Show Tour lists the steps with a tour of their own: Export too, not the clips' list", () => {
   const tours = buildMenu({ ...base, ...clipsState }).find((m) => m.role === "help").submenu.find((i) => i.label === "Show Tour").submenu;
-  assert.deepEqual(tours.map((i) => i.label), ["Import", "Sync", "Drops", "Cuts", "Motion", "Export"]);
+  assert.deepEqual(tours.map((i) => i.label), ["Import", "Sync", "Drops", "Cuts", "Motion", "Colour", "Export"]);
 });
 
 test("a dialog open on the page greys what the page would do; Undo and the app's own items stay", () => {

@@ -10,7 +10,8 @@ Updated 2026-12-27. Read this first in any new session; update it when something
 - On branch `feat/camera-rows` (on top of `feat/instant-previews`): camera rows show where the video uses each camera and switch a cut. The colour plan is approved: `docs/superpowers/specs/2026-12-27-colour-design.md`; step 1 is on `feat/right-colour`.
 - On branch `feat/right-colour` (on top of `feat/camera-rows`), step 1 of 8: what plays in the app is what the export writes, for log, HDR, wide-colour and untagged files; DJI's own note of its colour is read; matching fits 32 moments of the music; files that can't be used are named; a cut-off file is found at import. Clips from Canon, Nikon, Panasonic, Sony, Insta360 and newer DJI cameras are still needed to check those by eye.
 - On branch `feat/every-camera` (on top of `feat/right-colour`), step 2 of 8: log curves for Nikon, Fujifilm, Blackmagic, Leica, ARRI, RED, Samsung, newer iPhones and older Canon; MXF; AV1; squeezed and interlaced video; DJI's split files joined; more kinds of colour file. Only GP-Log and D-Log M are checked on real clips: the app says so for the rest.
-- On branch `feat/one-colour-engine` (on top of `feat/every-camera`), step 3 of 8: one 65-point table per clip holds its conversion, match and look, and the app and the MP4 both draw with it. Pictures the app saves as JPEG have their right colours. Not measured yet: three cameras playing at once through it.
+- On branch `feat/one-colour-engine` (on top of `feat/every-camera`), step 3 of 8: one 65-point table per clip holds its conversion, match and look, and the app and the MP4 both draw with it. Pictures the app saves as JPEG have their right colours. 
+- On branch `feat/colour-step` (on top of `feat/one-colour-engine`), step 4 of 8: the Colour step, between Motion and Export. Measured on #014's copy on this Mac: a drag is drawn in about 50 ms, and three cameras play with a grade and a scope with no dropped frames. Not done: the website still shows seven steps (it needs a new picture from the demo set).
 - The website is rebuilt on the Synced Up brand kit (merged, `site/1-0-refresh`): booth/sync lockup, #111 / white / greys, one REC red, new pictures and drop video.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
@@ -56,7 +57,14 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - `engine/src/boothsync/grade.py` makes the table. Anything that changes a picture's colour goes in `values` there and in `key`, never in a filter beside it. Raise `VERSION` when its maths changes.
 - The app asks for a table or a still by its name (`named`, `by_name`), so a late answer is never another look's.
 - A JPEG made by ffmpeg needs `AS_JPEG` (`engine/src/boothsync/media/ffmpeg.py`): readers take a JPEG as Rec.601, whatever the video was.
-- `engine/src/boothsync/media/working.py` is the wide space the Colour step will grade in. Nothing uses it yet.
+- `engine/src/boothsync/media/working.py` is the wide space grades are made in (`grade_tools.py`).
+
+**The Colour step**
+- Saved in the project as `grade` (`all`, `cameras`, `looks`) and `colour_files` (`project/grading.py`, `project/models.py`, `ui/src/api/types.ts`; change them together). Added LUTs are copied into the project's `colour` folder.
+- While a control is dragged the app asks for a 33-point table (`POST /colour/draft`); what is saved is always 65.
+- A graded camera goes to an editor with a `.cube` and no Lumetri numbers, so nothing is applied twice.
+- Exports and "changed since export" use `grade.as_drawn(project, folder)`: the project with looks whose LUT file is gone taken off.
+- The first Colour answer after the app starts takes about 7 s on #014: the match is measured again each time. Step 5 keeps it on disk.
 
 **Track files**
 - A track's tempo is searched over the whole range near the set's (`steady_beats` in `engine/src/boothsync/trackfiles.py`), never outside it. Before, two of #014's 12 tracks were read at 171 and 106 BPM and never placed.

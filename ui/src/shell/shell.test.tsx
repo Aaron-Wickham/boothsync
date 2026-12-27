@@ -92,17 +92,18 @@ describe("step nav", () => {
     expect(screen.getByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
   });
 
-  it("has seven steps in order, linking to Import, Sync and the Timeline steps", async () => {
+  it("has eight steps in order, linking to Import, Sync and the Timeline steps", async () => {
     renderAt();
     const nav = await screen.findByRole("navigation", { name: "Project steps" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((l) => l.textContent?.replace(/[✓\d]/g, ""))).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Export", "Clips"]);
+    expect(links.map((l) => l.textContent?.replace(/[✓\d]/g, ""))).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Colour", "Export", "Clips"]);
     expect(links.map((l) => l.getAttribute("href"))).toEqual([
       "/p/p1/import",
       "/p/p1/sync",
       "/p/p1/drops",
       "/p/p1/cuts",
       "/p/p1/motion",
+      "/p/p1/colour",
       "/p/p1/export",
       "/p/p1/clips",
     ]);
@@ -115,7 +116,7 @@ describe("step nav", () => {
     expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("⌥3–7 go to Drops, Cuts, Motion, Export and Clips", async () => {
+  it("⌥3–8 go to Drops, Cuts, Motion, Colour, Export and Clips", async () => {
     renderAt();
     await screen.findByText("#012 Warehouse");
     await userEvent.keyboard("{Alt>}4{/Alt}");
@@ -127,9 +128,11 @@ describe("step nav", () => {
     expect(where()).toBe("/p/p1/motion");
     expect(screen.getByRole("link", { name: "Motion" })).toHaveAttribute("aria-current", "page");
     await userEvent.keyboard("{Alt>}6{/Alt}");
+    expect(where()).toBe("/p/p1/colour");
+    await userEvent.keyboard("{Alt>}7{/Alt}");
     expect(where()).toBe("/p/p1/export");
     expect(screen.getByRole("link", { name: "Export" })).toHaveAttribute("aria-current", "page");
-    await userEvent.keyboard("{Alt>}7{/Alt}");
+    await userEvent.keyboard("{Alt>}8{/Alt}");
     expect(where()).toBe("/p/p1/clips");
     await userEvent.keyboard("{Alt>}1{/Alt}");
     expect(where()).toBe("/p/p1/import");
@@ -583,8 +586,8 @@ describe("help menu", () => {
     expect(within(sheet).getByText("Go to Clips")).toBeInTheDocument();
     expect(within(sheet).getByText("Go to Export")).toBeInTheDocument();
     const rows = within(sheet).getAllByRole("row").map((r) => r.textContent);
-    expect(rows).toContain("⌥6Go to Export");
-    expect(rows).toContain("⌥7Go to Clips");
+    expect(rows).toContain("⌥7Go to Export");
+    expect(rows).toContain("⌥8Go to Clips");
     expect(within(sheet).getByText("⇧J")).toBeInTheDocument();
   });
 
@@ -635,7 +638,7 @@ describe("help menu", () => {
     const more = within(sheet).getByRole("button", { name: /Other steps · Everywhere/ });
     expect(more).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(more);
-    expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Cuts", "Timeline", "Drops", "Motion", "Clips", "Everywhere"]);
+    expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Cuts", "Timeline", "Drops", "Motion", "Colour", "Clips", "Everywhere"]);
     expect(group(sheet, "Motion").getByText("Effects in preview on or off")).toBeInTheDocument();
     // only keys the Motion step handles: no camera keys, no edge moves
     const motionKeys = group(sheet, "Motion").getAllByRole("row").map((r) => r.textContent);
@@ -838,7 +841,7 @@ describe("keyboard, title and announcements", () => {
   it("uses the screen name when idle: each Timeline step by its own name", async () => {
     renderAt("/p/p1/drops");
     await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · BoothSync"));
-    for (const [n, name] of [["4", "Cuts"], ["5", "Motion"], ["6", "Export"], ["7", "Clips"]]) {
+    for (const [n, name] of [["4", "Cuts"], ["5", "Motion"], ["6", "Colour"], ["7", "Export"], ["8", "Clips"]]) {
       await userEvent.keyboard(`{Alt>}${n}{/Alt}`);
       await waitFor(() => expect(document.title).toBe(`${name} · #012 Warehouse · BoothSync`));
     }

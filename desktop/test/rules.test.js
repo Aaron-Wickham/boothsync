@@ -117,7 +117,7 @@ test("the shipped update feed is in the releases repo", () => {
 
 test("the picker has a kind for a DJ history: one file of the formats the import reads", () => {
   const { PICK } = require("../src/rules.js");
-  assert.deepEqual(Object.keys(PICK).sort(), ["audio", "colour", "files", "folder", "history", "sounds", "tracks"]);
+  assert.deepEqual(Object.keys(PICK).sort(), ["audio", "colour", "files", "folder", "history", "looks", "sounds", "tracks"]);
   assert.equal(PICK.history.title, "Choose your DJ history");
   assert.deepEqual(PICK.history.properties, ["openFile"]);
   assert.deepEqual(PICK.history.filters[0].extensions, ["xml", "txt", "csv", "nml", "cue"]);

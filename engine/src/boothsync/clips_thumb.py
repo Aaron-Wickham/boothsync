@@ -22,11 +22,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from boothsync.camera_colour import lut_tag, preview_lut
+from boothsync.camera_colour import lut_tag, rec_lut
 from boothsync.clips_framing import clamp_x, dj_of, follow_x
 from boothsync.edit import store as edit_store
 from boothsync.edit.models import Edit, Shot
 from boothsync.edit.people import PeopleAnalysis
+from boothsync.grade import Look, cube_file
 from boothsync.media.ffmpeg import AS_JPEG, lut_filter, run_ffmpeg
 from boothsync.project.models import Clip, Project, Recording, framing_for
 from boothsync.sync.service import to_recording
@@ -46,11 +47,16 @@ class ThumbSource:
     proxy_t: float  # proxy (= recording) time of the frame, s
     cx: float  # the window's centre across the picture, 0..1 (clamped)
     key: str
-    lut: Path | None = None  # the .cube the proxy's picture still needs
 
 
 def thumbs_dir(project_dir: Path) -> Path:
     return project_dir / "analysis" / "thumbs"
+
+
+def looks_dir(project_dir: Path) -> Path:
+    folder = project_dir / "exports" / "looks"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def first_cut(project_dir: Path, clip: Clip, set_edit: Edit | None = None, *, set_read: bool = False) -> Shot | None:
@@ -85,8 +91,9 @@ def _proxy(project_dir: Path, rec: Recording) -> Path | None:
 
 
 def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | None,
-                 people: People | None = None) -> ThumbSource | None:
-    """What the clip's thumbnail is made of (and its key), or None when it has no picture. No ffmpeg."""
+                 people: People | None = None, colour: str = "") -> ThumbSource | None:
+    """What the clip's thumbnail is made of (and its key), or None when it has no picture. No ffmpeg. `colour`: what the
+    project's match, grades and looks are now, as text (api/export.py `colour_state`)."""
     if shot is None or "no_footage" in shot.flags or shot.recording_id is None or shot.camera_id is None:
         return None
     rec = _recording(project, shot.recording_id)
@@ -115,20 +122,20 @@ def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | N
     cx = round(cx, 4)
     mtime = proxy.stat().st_mtime_ns
     raw = f"{rec.id}|{mtime}|{proxy_t:.2f}|{cx:.4f}|{THUMB_W}x{THUMB_H}"
-    lut = preview_lut(rec)
+    lut = rec_lut(rec)
     if lut is not None:
         raw += f"|{lut_tag(lut)}"
-    key = hashlib.sha256(f"{raw}|601".encode()).hexdigest()[:12]
-    return ThumbSource(rec_id=rec.id, proxy=proxy, proxy_t=proxy_t, cx=cx, key=key, lut=lut)
+    key = hashlib.sha256(f"{raw}|{colour}|601".encode()).hexdigest()[:12]
+    return ThumbSource(rec_id=rec.id, proxy=proxy, proxy_t=proxy_t, cx=cx, key=key)
 
 
-def thumb_keys(project: Project, project_dir: Path, people: People | None = None) -> dict[str, str]:
+def thumb_keys(project: Project, project_dir: Path, people: People | None = None, colour: str = "") -> dict[str, str]:
     """{clip id: thumb key} for every clip with a picture (the full set's edit read once)."""
     set_edit, _ = edit_store.read_edit(project_dir)
     out: dict[str, str] = {}
     for clip in project.clips:
         try:
-            src = thumb_source(project, project_dir, clip, first_cut(project_dir, clip, set_edit, set_read=True), people)
+            src = thumb_source(project, project_dir, clip, first_cut(project_dir, clip, set_edit, set_read=True), people, colour)
         except (OSError, ValueError):  # an unreadable file or a bad stored id: that clip has no picture
             src = None
         if src is not None:
@@ -143,10 +150,10 @@ def thumb_path(project_dir: Path, clip_id: str, key: str) -> Path | None:
     return thumbs_dir(project_dir) / f"{clip_id}-{key}.jpg"
 
 
-def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource) -> Path | None:
+def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource, look: Look | None = None) -> Path | None:
     """The cached thumbnail, made first when missing (written atomically; the clip's older thumbnails
     are removed). None when ffmpeg gave no frame (e.g. the time is past the proxy's end) or the clip id
-    is not a valid one. Safe to call concurrently: each call writes its own temporary file."""
+    is not a valid one. `look`: what the proxy's picture still needs (grade.shown_look). Safe to call concurrently: each call writes its own temporary file."""
     path = thumb_path(project_dir, clip_id, src.key)
     if path is None:
         return None
@@ -159,7 +166,7 @@ def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource) -> Path | No
             f":x='max(0,min(iw-ow,iw*{src.cx:.4f}-ow/2))':y='(ih-oh)/2'")
     try:
         run_ffmpeg(["-ss", f"{src.proxy_t:.3f}", "-i", str(src.proxy), "-an", "-frames:v", "1",
-                    "-vf", ",".join([crop, f"scale={THUMB_W}:{THUMB_H}", *([lut_filter(src.lut)] if src.lut else []), AS_JPEG]), "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
+                    "-vf", ",".join([crop, f"scale={THUMB_W}:{THUMB_H}", *([lut_filter(cube_file(look, looks_dir(project_dir)))] if look is not None else []), AS_JPEG]), "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None  # another request may have written it meanwhile
         os.replace(tmp, path)

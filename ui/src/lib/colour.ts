@@ -1,36 +1,10 @@
 /**
- * Colour in the app: the project's colour view (engine api/colour.py) and a look drawn on its tile. The
- * look's maths is boothsync/looks.py's: a colour matrix, then a curve per channel, on the picture's own values.
- * The pictures themselves are coloured by lib/liveColour.ts.
+ * Colour in the app: the project's colour view (engine api/colour.py), and what to say about it. The pictures themselves are coloured by lib/liveColour.ts.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { colourApi } from "../api/client";
-import type { CameraColour, ColourSettings, ExportView, LookInfo } from "../api/types";
+import type { CameraColour, ColourSettings, ExportView } from "../api/types";
 import { useEngineEvents, useEngineLost } from "./engine";
-
-const LUMA = [0.2126, 0.7152, 0.0722];
-const PIVOT = 0.42;
-/** points in a look's curve */
-const POINTS = 33;
-
-/** feColorMatrix's 20 numbers for a look at `strength` (0 to 100). */
-export function lookMatrix(look: LookInfo, strength: number): number[] {
-  const k = strength / 100;
-  const s = 1 + (look.saturation - 1) * k;
-  return [0, 1, 2].flatMap((row) => [...LUMA.map((w, col) => (row === col ? s : 0) + (1 - s) * w), 0, 0]).concat([0, 0, 0, 1, 0]);
-}
-
-/** Where evenly spaced values of one channel (0 red, 1 green, 2 blue) go. */
-export function lookCurve(look: LookInfo, strength: number, channel: number): number[] {
-  const k = strength / 100;
-  return Array.from({ length: POINTS }, (_, i) => {
-    const x = i / (POINTS - 1);
-    const y = x + look.bend[channel] * k * x * (1 - x);
-    return Math.min(1, Math.max(0, y + look.contrast * k * 4 * y * (1 - y) * (y - PIVOT)));
-  });
-}
-
-export const isPlain = (name: string, strength: number) => name === "natural" || strength === 0;
 
 export const isLog = (c: CameraColour) => c.name !== null;
 
@@ -57,6 +31,21 @@ export interface ColourHook {
   refetch: () => void;
 }
 
+/** `run` for an undo step: a change to something that was removed (404) is thrown, so the history lets the step go. */
+export const runOrGone = (run: ColourHook["run"]): ColourHook["run"] => async (change) => {
+  let gone: unknown = null;
+  const ok = await run(async (id) => {
+    try {
+      return await change(id);
+    } catch (e) {
+      if ((e as { status?: number } | null)?.status === 404) gone = e;
+      throw e;
+    }
+  });
+  if (gone) throw gone;
+  return ok;
+};
+
 /** The project's colour; read again when the project changes (another screen, the previews being made). */
 export function useColour(projectId: string, exportView?: ExportView | null): ColourHook {
   const [view, setView] = useState<ColourSettings | null>(null);
@@ -64,13 +53,21 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
   const [failed, setFailed] = useState(false);
   const lost = useEngineLost(); // the app says so in one place; read again once it is back
   const seq = useRef(0);
+  /** the last request whose answer is on screen, and the last change that answered */
+  const shown = useRef(0);
+  const answered = useRef(0);
+  const now = useRef({ projectId, has: false });
+  if (now.current.projectId !== projectId) now.current = { projectId, has: false };
   const refetch = useCallback(() => {
     const mine = ++seq.current;
     Promise.resolve()
       .then(() => colourApi.get(projectId))
       .then(
         (v) => {
-          if (mine !== seq.current) return;
+          // asked again meanwhile: the newer answer is the one, unless there is nothing on screen yet
+          if (mine !== seq.current && (now.current.has || now.current.projectId !== projectId)) return;
+          now.current.has = !!v;
+          shown.current = mine;
           setView(v ?? null);
           setFailed(false);
         },
@@ -88,9 +85,13 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
       setBusy(true);
       try {
         const v = await change(projectId);
-        if (mine === seq.current) {
+        // its own answer always shows: the refetch the change itself set off may still be on its way
+        if (mine > answered.current) {
+          answered.current = mine;
+          now.current.has = !!v;
           setView(v);
           setFailed(false);
+          if (shown.current > mine) refetch(); // a later read was here first, and may hold more than this
         }
         return true;
       } catch {
@@ -99,7 +100,7 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
         setBusy(false);
       }
     },
-    [projectId],
+    [projectId, refetch],
   );
   return { view, busy, failed: failed && !view && !lost, run, refetch };
 }

@@ -59,6 +59,7 @@ from boothsync.export.extras import song_sequences, stacked_sequence
 from boothsync.export.render import project_looks, video_mbps
 from boothsync.export.text_outputs import text_outputs
 from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
+from boothsync.grade import as_drawn, saved_state
 from boothsync.looks import is_plain
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, soft_limit, to_wav
 from boothsync.media.ffmpeg import FFmpegError
@@ -287,12 +288,21 @@ def settings_fingerprint(project: Project, set_shots) -> str:
     clips exported before these settings existed still read as exported. With colour matching on, the
     reference camera is the one in use (the automatic one follows the full set's cuts, `set_shots`)."""
     look = "" if is_plain(project.colour_look) else ":" + project.colour_look.model_dump_json()
+    more = {k: v for k, v in saved_state(project).items() if k != "look"}
+    look += ":" + json.dumps(more, sort_keys=True) if more else ""
     if project.clip_crowd.level == "off" and not project.colour_match.on:
         return look
     colour = project.colour_match
     if colour.on:
         colour = colour.model_copy(update={"reference_id": colour_reference(project, set_shots)})
     return ":" + project.clip_crowd.model_dump_json() + colour.model_dump_json() + look
+
+
+def colour_state(project: Project, set_shots) -> str:
+    """The match, the grades and the looks as they are set now: a clip's picture is named after it."""
+    match = project.colour_match
+    now = saved_state(project) | ({"match": match.model_dump(mode="json") | {"reference_id": colour_reference(project, set_shots)}} if match.on else {})
+    return json.dumps(now, sort_keys=True) if now else ""
 
 
 def _too_short(exc: ValueError) -> ApiError:
@@ -452,7 +462,8 @@ def _sequence(es: EditService, pid: str, render: bool = False,
     span = c.a.music_span
     cam = room_camera_for(c.project, settings, span)
     room = find_room(c.project, cam)
-    project = with_room_audio(c.project, c.project_dir, cam) if render else c.project
+    drawn = as_drawn(c.project, c.project_dir)
+    project = with_room_audio(drawn, c.project_dir, cam) if render else drawn
     cdb = crowd_db(project, master, cam, settings.crowd_level, span, unread, settings.crowd_custom_db)
     stem: Stem | None = None
     clean = pa_clean(settings.crowd_remove_pa, settings.crowd_pa_method) if cdb is not None else None
@@ -504,7 +515,7 @@ def _sequence(es: EditService, pid: str, render: bool = False,
         step("Loudness", 0.0)
         loud, said = land_loudness(seq, settings.loudness, settings.loudness_custom_lufs)
         notes += said
-    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(c.project, edit.shots, c.a), loud)
+    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(drawn, edit.shots, c.a), loud)
 
 
 def _at_most(tracks: list[list[ClipItem]]) -> bool:
@@ -541,8 +552,7 @@ def export_fingerprint(project: Project, shots, a) -> str:
         "music": [list(a.music_span), [[d.t, d.visible] for d in a.drops],
                   [[x.start, x.end, x.name] for x in a.songs], [[x.start, x.kind, x.name] for x in a.parts]],
     }
-    if not is_plain(project.colour_look):
-        what["look"] = project.colour_look.model_dump(mode="json")
+    what |= saved_state(project)
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -654,7 +664,7 @@ def render_cost(project: Project, w: int, h: int) -> float:
     """Seconds of rendering per second of video (measured on one long cut from 5.3K, M5): reading the
     footage, then so much per megapixel, and more than that again where colour changes (a log or HDR camera,
     a match, a look)."""
-    colour = (project.colour_match.on or not is_plain(project.colour_look)
+    colour = (project.colour_match.on or bool(saved_state(project))
               or any(rec_lut(r) for c in project.cameras for r in c.recordings if r.media))
     return 0.18 + w * h / 1e6 * (0.032 + (0.08 if colour else 0.0))
 
@@ -746,12 +756,13 @@ def _view(es: EditService, pid: str) -> dict:
             view["description"] = describe_set(project, chapters.text)
         except ValueError:
             pass
+        drawn = as_drawn(project, c.project_dir)
         if settings.last_export is not None:
-            view["done"] = settings.last_export.fingerprint == export_fingerprint(project, edit.shots, c.a)
+            view["done"] = settings.last_export.fingerprint == export_fingerprint(drawn, edit.shots, c.a)
         if settings.last_editor is not None:
-            view["editor_done"] = settings.last_editor.fingerprint == export_fingerprint(project, edit.shots, c.a)
+            view["editor_done"] = settings.last_editor.fingerprint == export_fingerprint(drawn, edit.shots, c.a)
         if settings.last_video is not None:
-            view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(project, edit.shots, c.a))
+            view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(drawn, edit.shots, c.a))
     return view
 
 
@@ -957,7 +968,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     warnings = _warnings(c, seq, eff, c.project.export_settings, unread, capped, notes)
     lost = lights_lost([seq])
     warnings += not_carried_notes(lost)
-    colour_files, said = colour_beside(c.project, path, colour_lumetri(c.project, es.current(project_id)[0].shots, c.a.music_span), over=over)
+    colour_files, said = colour_beside(c.project, c.project_dir, path, colour_lumetri(c.project, es.current(project_id)[0].shots, c.a.music_span), over=over)
     warnings += said
     found = es.issues(*es.current(project_id))
     if found:
@@ -982,7 +993,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     files["posters"] = []
     if settings.posters:
         steps("Posters", 0.0)
-        made = chapter_posters(c.project, seq, c.a, start, saving.side_folder(path.with_name(f"{path.stem} posters"), over),
+        made = chapter_posters(c.project, c.project_dir, seq, c.a, start, saving.side_folder(path.with_name(f"{path.stem} posters"), over),
                                c.project_dir / "exports" / "looks", lambda f: steps("Posters", f))
         files["posters"] = [str(p) for p in made]
         for p in {m.parent for m in made}:
@@ -1000,14 +1011,14 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
             "files": files, "loudness": loud, "not_carried": lost}
 
 
-def colour_beside(project: Project, path: Path, match: dict[str, Lumetri], every_camera: bool = False,
+def colour_beside(project: Project, project_dir: Path, path: Path, match: dict[str, Lumetri], every_camera: bool = False,
                   over: bool = False) -> tuple[list[str], list[str]]:
     """The colour files an editor needs, saved in a folder beside the export at `path`, and what to say
     about them: (paths, notes)."""
     try:
         first = path.with_name(f"{path.stem} colour")
         folder = saving.side_folder(first, over)
-        made = save_beside(project, folder, match, every_camera)
+        made = save_beside(project, project_dir, folder, match, every_camera)
         if folder != first and saving.same_files(folder, first):
             # the same colour for another editor (Premiere, then Resolve): one folder is enough
             shutil.rmtree(folder)
@@ -1015,7 +1026,7 @@ def colour_beside(project: Project, path: Path, match: dict[str, Lumetri], every
     except OSError as exc:
         log.warning("could not save the colour files: %s", exc)
         return [], ["Couldn't save the colour files for your editor."]
-    return [str(p) for p in made], editor_notes(project)
+    return [str(p) for p in made], editor_notes(project, project_dir)
 
 
 _FILE_KEYS = {" tracklist.txt": "tracklist", " songs.srt": "srt", " songs.vtt": "vtt", " markers.csv": "markers"}
@@ -1031,7 +1042,7 @@ def poster_beside(project: Project, seq: ExportSequence, t: float, start: float,
     from boothsync.export.posters import picked_frame
 
     try:
-        img = picked_frame(seq, round((t - start) * fps_of(project)), project_looks(project), looks_folder(project_dir))
+        img = picked_frame(seq, round((t - start) * fps_of(project)), project_looks(project, project_dir), looks_folder(project_dir))
         if img is None:
             return None, [POSTER_GONE]
         made = saving.write_side(path.with_name(f"{path.stem} poster.jpg"), img, over)
@@ -1048,7 +1059,7 @@ def looks_folder(project_dir: Path) -> Path:
     return folder
 
 
-def chapter_posters(project: Project, seq: ExportSequence, a, start: float, folder: Path, looks_dir: Path,
+def chapter_posters(project: Project, project_dir: Path, seq: ExportSequence, a, start: float, folder: Path, looks_dir: Path,
                     progress: Callable[[float], None] | None = None) -> list[Path]:
     """A JPEG per chapter (song) in `folder`: the best frame just after its drop (export/posters.py).
     `progress`: told the fraction written as each one is."""
@@ -1066,7 +1077,7 @@ def chapter_posters(project: Project, seq: ExportSequence, a, start: float, fold
             with lock:
                 progress(next(done) / max(1, len(jobs)))
 
-    made = write_posters(jobs, project_looks(project), looks_dir, project_proxies(project), one)
+    made = write_posters(jobs, project_looks(project, project_dir), looks_dir, project_proxies(project), one)
     return [p for p in made if p is not None]
 
 
@@ -1133,14 +1144,15 @@ def clip_fingerprints(es: EditService, pid: str, project: Project, ids: list[str
             edit, c = es.current(pid, cl.id)
         except ApiError:
             continue
-        clip = next(x for x in c.project.clips if x.id == cl.id)
+        drawn = as_drawn(c.project, c.project_dir)
+        clip = next(x for x in drawn.clips if x.id == cl.id)
         if set_shots is None:  # as write_clips reads them (the automatic colour reference)
             try:
                 set_shots = es.current(pid)[0].shots
             except ApiError:
                 set_shots = []
         # channels are not in it; the crowd and colour are, by their settings
-        out[cl.id] = clip_fingerprint(c.project, clip, edit, c.a, people) + settings_fingerprint(c.project, set_shots)
+        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people) + settings_fingerprint(drawn, set_shots)
     return out
 
 
@@ -1220,7 +1232,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
         if reason is not None:
             skipped.append({"id": cid, "name": names[cid], "reason": reason})
             continue
-        project = with_room_audio(cc.project, c.project_dir, extras.crowd_camera_id)
+        project = with_room_audio(as_drawn(cc.project, c.project_dir), c.project_dir, extras.crowd_camera_id)
         clip = next(x for x in project.clips if x.id == cid)
         mine = extras
         # as the recorder has it, unless an editor's Level doesn't reach what it needs (a 32-bit float file)
@@ -1267,13 +1279,13 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     warnings += list(dict.fromkeys(notes))
     lost = lights_lost(seqs)
     warnings += not_carried_notes(lost)
-    colour_files, said = colour_beside(project, path, extras.colour)
+    colour_files, said = colour_beside(project, c.project_dir, path, extras.colour)
     warnings += said
     warnings += [f"No people found for {label} yet: framed fixed." for label in unframed]
     warnings += [f"{name}'s saved cuts couldn't be read, so they were made again." for name in remade]
     posters: list[str] = []
     if project.export_settings.posters:
-        posters = clip_posters(project, seqs, [next(x for x in project.clips if x.id == i) for i in exported],
+        posters = clip_posters(project, c.project_dir, seqs, [next(x for x in project.clips if x.id == i) for i in exported],
                                fps_of(project), path.with_name(f"{path.stem} posters"),
                                c.project_dir / "exports" / "looks")
     return {"path": str(path), "exported": exported, "skipped": skipped, "warnings": warnings,
@@ -1284,7 +1296,7 @@ def fps_of(project: Project) -> float:
     return export_fps(project).value
 
 
-def clip_posters(project: Project, seqs: list[ExportSequence], clips, fps: float, folder: Path,
+def clip_posters(project: Project, project_dir: Path, seqs: list[ExportSequence], clips, fps: float, folder: Path,
                  looks_dir: Path) -> list[str]:
     """A JPEG per clip: the frame picked for it, else the best just after its drop (its middle when it has none)."""
     from boothsync.export.posters import write_posters
@@ -1299,7 +1311,7 @@ def clip_posters(project: Project, seqs: list[ExportSequence], clips, fps: float
             continue
         t = clip.drop_t if clip.drop_t is not None and clip.start <= clip.drop_t < clip.end else (clip.start + clip.end) / 2
         jobs.append((seq, round((t - start) * fps), folder / f"{_fit(_safe_name(seq.name), 120)}.jpg"))
-    made = write_posters(jobs, project_looks(project), looks_dir, project_proxies(project), exact=set(exact))
+    made = write_posters(jobs, project_looks(project, project_dir), looks_dir, project_proxies(project), exact=set(exact))
     if any(p is not None for p in made):
         saving.remember(project.id, folder)
     return [str(p) for p in made if p is not None]

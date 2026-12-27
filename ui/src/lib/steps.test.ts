@@ -6,16 +6,17 @@ import { clipOfPath, stepOfPath, stepOfSearch } from "./timelineStep";
 const byId = (steps: ReturnType<typeof projectSteps>) => Object.fromEntries(steps.map((s) => [s.id, s]));
 
 describe("projectSteps", () => {
-  it("lists the seven steps with their links", () => {
+  it("lists the eight steps with their links", () => {
     const steps = projectSteps("x", project(), [], "/p/x/import");
-    expect(steps.map((s) => s.id)).toEqual(["import", "sync", "drops", "cuts", "motion", "export", "clips"]);
-    expect(steps.map((s) => s.label)).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Export", "Clips"]);
+    expect(steps.map((s) => s.id)).toEqual(["import", "sync", "drops", "cuts", "motion", "colour", "export", "clips"]);
+    expect(steps.map((s) => s.label)).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Colour", "Export", "Clips"]);
     expect(steps.map((s) => s.href)).toEqual([
       "/p/x/import",
       "/p/x/sync",
       "/p/x/drops",
       "/p/x/cuts",
       "/p/x/motion",
+      "/p/x/colour",
       "/p/x/export",
       "/p/x/clips",
     ]);
@@ -68,7 +69,7 @@ describe("projectSteps", () => {
   });
 
   it("the step route is current", () => {
-    for (const id of ["drops", "cuts", "motion", "export", "clips"]) {
+    for (const id of ["drops", "cuts", "motion", "colour", "export", "clips"]) {
       const steps = projectSteps("x", project(), [], `/p/x/${id}`);
       expect(byId(steps)[id].state).toBe("current");
       expect(steps.filter((s) => s.state === "current")).toHaveLength(1);
@@ -110,9 +111,8 @@ describe("the Export step", () => {
     expect(byId(projectSteps("x", project(), [], "/p/x/export", { exportDone: true })).export.state).toBe("current");
     expect(byId(projectSteps("x", project(), [], "/p/x/import")).export.href).toBe("/p/x/export");
   });
-  it("is the sixth key, Clips the seventh", () => {
-    expect(STEP_PATHS[5]).toBe("export");
-    expect(STEP_PATHS[6]).toBe("clips");
+  it("is the seventh key, after Colour; Clips the eighth", () => {
+    expect(STEP_PATHS.slice(5)).toEqual(["colour", "export", "clips"]);
   });
 });
 
@@ -125,6 +125,7 @@ describe("timeline steps", () => {
     expect(clipOfPath("/p/x/clips")).toBeNull();
     expect(stepOfPath("/p/x/cuts/c1")).toBeNull();
     expect(stepOfPath("/p/x/export")).toBe("export");
+    expect(stepOfPath("/p/x/colour")).toBe("colour");
     expect(stepOfPath("/p/x/cuts/")).toBe("cuts");
     expect(stepOfPath("/p/x/timeline")).toBeNull();
     expect(stepOfPath("/p/x/sync")).toBeNull();
@@ -143,6 +144,6 @@ describe("the marks are the same on every screen", () => {
     const status = { dropsProgress: { done: true, todo: 0 }, hasEdit: true, exportDone: false, clipsDone: false };
     const marks = STEP_PATHS.map((path) => projectSteps("x", project(), [], `/p/x/${path}`, status).map((s) => s.state === "done" || !!s.done));
     for (const m of marks) expect(m).toEqual(marks[0]);
-    expect(marks[0].slice(2)).toEqual([true, true, true, false, false]);
+    expect(marks[0].slice(2)).toEqual([true, true, true, true, false, false]);
   });
 });

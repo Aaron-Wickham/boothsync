@@ -157,7 +157,7 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 /* names wrap to two lines, then clamp (the title has the rest): DESIGN.md "Labels fit" */
 .project-name { max-width: 280px; line-height: 1.15; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow: hidden; text-overflow: clip; overflow-wrap: anywhere; min-width: 0; }
 .menu-sep { height: 1px; margin: var(--sp-1) var(--sp-1); background: var(--border); }
-/* the seven-step bar: StepTrail, full bar height so the current step's underline sits on the bar's edge */
+/* the eight-step bar: StepTrail, full bar height so the current step's underline sits on the bar's edge */
 .app-bar .step-trail { align-self: stretch; align-items: stretch; flex-wrap: nowrap; gap: var(--sp-1); margin-left: var(--sp-3); }
 .app-bar .trail-step { padding: 0 var(--sp-2); }
 /* drops still to check are the one red count in the bar */

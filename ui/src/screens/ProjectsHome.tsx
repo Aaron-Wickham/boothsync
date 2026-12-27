@@ -72,7 +72,7 @@ function SetStrip({ home }: { home: ProjectHome }) {
   );
 }
 
-/** How far the project has got: the seven steps, a check on each done one, as the app bar marks them. */
+/** How far the project has got: the eight steps, a check on each done one, as the app bar marks them. */
 function StepsDone({ home }: { home: ProjectHome }) {
   const at = STEP_PATHS.indexOf(home.stage.step);
   if (at < 0) return null;

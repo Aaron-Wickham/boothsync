@@ -321,7 +321,7 @@ export interface Job {
   retryable?: boolean;
 }
 
-export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour";
+export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour" | "looks";
 
 export interface PickResult {
   /** Empty when the user cancelled the picker. */
@@ -1678,6 +1678,12 @@ export interface ClipsExportResult {
 
 // ---- Colour: how each camera was filmed and the look over the set (engine api/colour.py, camera_colour.py, looks.py) ----
 
+/** the names of the tables a recording is drawn with, over its preview and over its own files; null = none */
+export interface LiveTags {
+  preview: string | null;
+  original: string | null;
+}
+
 export interface CameraColour {
   camera_id: string;
   /** what was picked; null = Auto */
@@ -1698,8 +1704,9 @@ export interface CameraColour {
   found: ColorProfile | null;
   /** its preview was made with other colour */
   stale: boolean;
-  /** recording id -> the name of the colour (conversion, match and look together) still to draw over its preview, and over its own files; null = none */
-  live?: Record<string, { preview: string | null; original: string | null }>;
+  /** recording id -> the name of the colour (conversion, match, grade and look together) still to draw over its preview, and over its own files; null = none.
+   *  `before`: the same with the conversion alone, as filmed */
+  live?: Record<string, LiveTags & { before?: LiveTags }>;
 }
 
 export interface LogProfileInfo {
@@ -1726,9 +1733,88 @@ export interface LookInfo {
 }
 
 export interface ColourLook {
-  name: LookName;
+  /** "file": the user's own colour file */
+  name: LookName | "file";
   /** 0 to 100 */
   strength: number;
+  /** the colour file's id, with the name "file" */
+  file?: string | null;
+}
+
+// ---- the grade (engine project/grading.py): moves from "as it is", so a new one changes nothing ----
+
+export interface GradeWheel {
+  /** how far the dot is from the middle, 1 at the edge; right is red, and hue goes round against the clock */
+  x: number;
+  y: number;
+  level: number;
+}
+/** A colour picked out of the picture and moved. */
+export interface OneColour {
+  /** degrees */
+  hue: number;
+  shade: number;
+  saturation: number;
+  brightness: number;
+  range: number;
+}
+export type GradeTool = "light" | "wheels" | "curves" | "colours";
+export type WheelName = "shadows" | "midtones" | "highlights" | "everything";
+export type CurveName = "light" | "red" | "green" | "blue";
+export type ColourName = "red" | "skin" | "yellow" | "green" | "blue" | "purple" | "picked";
+export interface GradeLight {
+  /** stops, -3 to 3 */
+  exposure: number;
+  contrast: number;
+  highlights: number;
+  shadows: number;
+  whites: number;
+  blacks: number;
+  temperature: number;
+  tint: number;
+  /** 0 to 200, 100 as it is */
+  saturation: number;
+  vibrance: number;
+}
+export interface Grade extends GradeLight {
+  wheels: Partial<Record<WheelName, GradeWheel>>;
+  /** points [from, to] in the picture's own values; none = a straight line */
+  curves: Partial<Record<CurveName, [number, number][]>>;
+  colours: Partial<Record<ColourName, OneColour>>;
+  /** tools switched off to compare: kept, and drawn nowhere */
+  off: GradeTool[];
+}
+export interface ColourFile {
+  id: string;
+  name: string;
+  /** what it expects to be given: a log curve, or null for normal colour */
+  made_for: LogProfileId | null;
+  /** that was certain, or the user said so */
+  sure: boolean;
+  /** the project's copy is gone */
+  missing: boolean;
+}
+export interface ProjectGrade {
+  all: Grade;
+  cameras: Record<string, Grade>;
+  /** a camera's own look, over the set's */
+  looks: Record<string, ColourLook>;
+}
+/** POST /colour/files: the view, what was added, and what couldn't be. */
+export interface AddedColourFiles extends ColourSettings {
+  added: string[];
+  failed: { name: string; why: string }[];
+}
+/** POST /colour/draft: a level's grade that isn't saved, on the recording on screen. */
+export interface GradeDraft {
+  rec_id: string;
+  of: "preview" | "original";
+  camera_id: string | null;
+  grade: Grade;
+  /** show nothing but this colour */
+  only?: OneColour | null;
+  /** the level's look, while its strength is moved */
+  look?: ColourLook | null;
 }
 
 export interface ColourSettings {
@@ -1738,6 +1824,9 @@ export interface ColourSettings {
   look: ColourLook;
   /** with Match colour on: per camera, where evenly spaced red, green and blue values go */
   match: { on: boolean; curves: Record<string, [number[], number[], number[]]> };
+  /** absent from an engine from before the Colour step */
+  grade?: ProjectGrade;
+  files?: ColourFile[];
 }
 
 export type RenderSize = "project" | "1080" | "2160";

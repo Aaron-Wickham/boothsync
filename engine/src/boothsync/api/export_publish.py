@@ -62,7 +62,7 @@ def _picture(es: EditService, pid: str, t: float, clip_id: str | None, small: bo
     if not 0 <= frame < seq.duration:
         raise ApiError(400, {"error": "outside_video", "detail": "That moment isn't in the video."})
     width = round(PREVIEW_W * min(1.0, seq.width / seq.height)) if small else None
-    img = picked_frame(seq, frame, project_looks(project), ex.looks_folder(c.project_dir), width)
+    img = picked_frame(seq, frame, project_looks(project, c.project_dir), ex.looks_folder(c.project_dir), width)
     if img is None:
         raise ApiError(409, {"error": "no_picture", "detail": "There's no picture at that moment. Is the camera's drive connected?"})
     return img, c, name

@@ -2,11 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, colourApi } from "../api/client";
 import type { CameraColour, ColourSettings } from "../api/types";
-import { lookCurve, lookMatrix, useColour } from "../lib/colour";
+import { useColour } from "../lib/colour";
 import { fileSize, saveTime, sizeOptions } from "../lib/exportVideo";
 import { ToastProvider } from "../ui/Toast";
 import { CameraColourSetting } from "./CameraColour";
-import { ColourLooks } from "./ColourLooks";
 
 const state = (over: Partial<CameraColour> = {}): CameraColour => ({ camera_id: "c1", choice: null, profile: "gp_log", auto: "gp_log", name: "GP-Log", approximate: true, own_file: false, found: null, stale: false, ...over });
 const settings = (over: Partial<ColourSettings> = {}): ColourSettings => ({
@@ -20,7 +19,6 @@ const settings = (over: Partial<ColourSettings> = {}): ColourSettings => ({
   ],
   looks: [
     { name: "natural", label: "Natural", saturation: 1, bend: [0, 0, 0], contrast: 0 },
-    { name: "mono", label: "Black and white", saturation: 0, bend: [0, 0, 0], contrast: 0.22 },
   ],
   look: { name: "natural", strength: 100 },
   match: { on: false, curves: {} },
@@ -38,10 +36,6 @@ function Setting() {
   const colour = useColour("p1");
   const s = colour.view?.cameras[0];
   return s ? <CameraColourSetting projectId="p1" state={s} label="GOPRO 1" colour={colour} /> : null;
-}
-function Looks() {
-  const colour = useColour("p1");
-  return <ColourLooks projectId="p1" colour={colour} />;
 }
 const show = (el: React.ReactElement) => render(<ToastProvider>{el}</ToastProvider>);
 
@@ -124,29 +118,6 @@ describe("how a camera was filmed", () => {
     fireEvent.click(choose);
     await waitFor(() => expect(file).toHaveBeenLastCalledWith("p1", "gp_log", "/x/gopro.cube"));
     expect(await screen.findByText("Your colour file")).toBeInTheDocument();
-  });
-});
-
-describe("the look", () => {
-  it("is a tile per look; strength only once one is chosen", async () => {
-    const set = vi.spyOn(colourApi, "setLook").mockImplementation(async () => (view = settings({ look: { name: "mono", strength: 100 } })));
-    show(<Looks />);
-    const tiles = await screen.findByRole("radiogroup", { name: "Look" });
-    expect(within(tiles).getByRole("radio", { name: "Natural" })).toBeChecked();
-    expect(screen.queryByRole("slider")).toBeNull();
-    fireEvent.click(within(tiles).getByRole("radio", { name: "Black and white" }));
-    await waitFor(() => expect(set).toHaveBeenCalledWith("p1", { name: "mono", strength: 100 }));
-    expect(await screen.findByRole("slider", { name: "Look strength" })).toHaveValue("100");
-  });
-
-  it("draws the engine's own maths", () => {
-    const [natural, mono] = settings().looks;
-    expect(lookMatrix(natural, 100)).toEqual([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
-    expect(lookMatrix(mono, 100).slice(0, 3)).toEqual([0.2126, 0.7152, 0.0722]);
-    const curve = lookCurve(mono, 100, 0);
-    expect([curve[0], curve[32]]).toEqual([0, 1]);
-    expect(curve[24]).toBeCloseTo(0.75 + 0.22 * 4 * 0.75 * 0.25 * (0.75 - 0.42), 6); // boothsync/looks.py s_curve
-    expect(lookCurve(mono, 0, 0)[24]).toBe(0.75);
   });
 });
 

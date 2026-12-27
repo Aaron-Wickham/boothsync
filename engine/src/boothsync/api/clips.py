@@ -17,12 +17,14 @@ from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.analysis.store import is_current
 from boothsync.api.edit import get_edit_service
 from boothsync.api.edit_service import EditService, cached_people
-from boothsync.api.export import clip_fingerprints
-from boothsync.api.services import ApiError, Services, get_services
+from boothsync.api.colour import looks_now, set_shots
+from boothsync.api.export import clip_fingerprints, colour_state
+from boothsync.api.services import ApiError, Services, find_recording, get_services
 from boothsync.clips import InvalidOp, OpsBody, apply_ops, clean_edges, clip_views, needs_analysis
 from boothsync.clips_thumb import first_cut, render_thumb, thumb_keys, thumb_source
 from boothsync.api.clip_edit_ops import find_clip
 from boothsync.edit import store as edit_store
+from boothsync.grade import as_drawn, shown_look
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.export.common import has_sound
 from boothsync.project.models import ClipCrowd, Project
@@ -49,6 +51,11 @@ def _people(project: Project, project_dir: Path):
     return lambda rec_id: cached_people(project_dir, rec_id, Path(proxies[rec_id])) if rec_id in proxies else None
 
 
+def _colour(es: EditService, project_id: str, project: Project) -> str:
+    project = as_drawn(project, es.svc.store.project_dir(project_id))
+    return colour_state(project, set_shots(es, project_id) if project.colour_match.on else [])
+
+
 @router.get("")
 def get_clips(project_id: str, svc: Services = Depends(get_services),
               es: EditService = Depends(get_edit_service)) -> dict:
@@ -58,7 +65,7 @@ def get_clips(project_id: str, svc: Services = Depends(get_services),
     # no edit is generated here; a sequence is built only for a clip exported before
     views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
                        fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None,
-                       thumb_keys=thumb_keys(project, pdir, _people(project, pdir)))
+                       thumb_keys=thumb_keys(project, pdir, _people(project, pdir), _colour(es, project_id, project)))
     return {"clips": [v.model_dump(mode="json") for v in views], "crowd": project.clip_crowd.model_dump(mode="json")}
 
 
@@ -101,7 +108,7 @@ _NO_PICTURE = {"error": "no_picture", "detail": "This clip has no picture to sho
 
 @router.get("/{clip_id}/thumb")
 def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
-                   svc: Services = Depends(get_services)) -> FileResponse:
+                   svc: Services = Depends(get_services), es: EditService = Depends(get_edit_service)) -> FileResponse:
     """A 360 x 640 JPEG of the clip's first cut (its proxy frame in the cut's vertical window). With
     ?k= (the list's `thumb_key`, which changes whenever the picture does) it may be cached for long, and a
     `k` that is no longer the current key is 404 stale_thumb; without `k` it is sent no-cache.
@@ -110,13 +117,14 @@ def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
     project = svc.load(project_id)
     clip = find_clip(project, clip_id)
     pdir = svc.store.project_dir(project_id)
-    src = thumb_source(project, pdir, clip, first_cut(pdir, clip), _people(project, pdir))
+    src = thumb_source(project, pdir, clip, first_cut(pdir, clip), _people(project, pdir), _colour(es, project_id, project))
     if src is None:
         raise ApiError(404, _NO_PICTURE)
     if k is not None and k != src.key:
         raise ApiError(404, {"error": "stale_thumb", "detail": "This picture has changed; reload the clip list."})
     try:
-        path = render_thumb(pdir, clip.id, src)
+        rec, look = find_recording(project, src.rec_id), looks_now(es, project_id, project).get(src.rec_id)
+        path = render_thumb(pdir, clip.id, src, shown_look(rec, look) if look is not None else None)
     except FFmpegError as exc:
         raise ApiError(422, {"error": "thumb_failed", "detail": exc.stderr_tail}) from None
     except OSError as exc:  # e.g. no ffmpeg binary
@@ -186,5 +194,5 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
     # the same facts as the list's own GET: without the fingerprints every saved clip read "Changed since saved"
     views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
                        fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None,
-                       thumb_keys=thumb_keys(project, pdir, _people(project, pdir)))
+                       thumb_keys=thumb_keys(project, pdir, _people(project, pdir), _colour(es, project_id, project)))
     return {"clips": [v.model_dump(mode="json") for v in views], **result}

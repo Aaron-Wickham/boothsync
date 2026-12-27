@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { Badge, type BadgeTone } from "./Badge";
 import { Icon, type IconName } from "./Icon";
 
-const STEP_ICONS: Record<string, IconName> = { import: "import", sync: "sync", drops: "drops", cuts: "cuts", motion: "motion", export: "export", clips: "clips" };
+const STEP_ICONS: Record<string, IconName> = { import: "import", sync: "sync", drops: "drops", cuts: "cuts", motion: "motion", colour: "colour", export: "export", clips: "clips" };
 
 export interface TrailStep {
   id: string;

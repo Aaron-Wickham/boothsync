@@ -33,6 +33,8 @@ interface Props {
   canZoom: boolean;
   /** Program / Cameras: null (nothing rendered) until an edit exists. */
   viewMode?: { value: VideoView; onChange: (v: VideoView) => void } | null;
+  /** stands in the Program / Cameras place (Colour's Before and After) */
+  stage?: ReactNode;
   /** the rows' heights: where they sit between the smallest (0) and the tallest (100); null hides the pair */
   rowZoom?: { pos: number; onPos: (pos: number) => void; onFit: () => void } | null;
   /** ↶ Undo / ↷ Redo over the one history (song map, edit, clips) */
@@ -72,7 +74,7 @@ export default function Transport(p: Props) {
         </span>
         <span className="sr-only">{`of ${formatTimecode(p.duration, p.fps)} · ${fpsLabel(p.fps)}`}</span>
       </div>
-      {p.viewMode && <ViewToggle {...p.viewMode} />}
+      {p.stage ?? (p.viewMode && <ViewToggle {...p.viewMode} />)}
       <div className="transport-group transport-zoom" data-visible-s={p.visibleS.toFixed(1)}>
         <IconButton label="Fit width" title={`${p.whole ?? "Fit the whole set"} (\\)`} disabled={!p.canZoom} onClick={p.onFit}>
           <Icon name="fitWidth" />
