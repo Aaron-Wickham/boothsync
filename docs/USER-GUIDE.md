@@ -69,6 +69,8 @@ Rest the pointer on a Look to preview it on your own footage.
 
 **Fine-tune** holds the detail: energy, shot plan, camera mix and how often it cuts in each type of section. If you like what you made, **Save as my Look** keeps it for every project.
 
+Under the cuts, each camera has a row: its colour shows where the video uses it. Zoom in, rest the pointer on another cut in that row and press **Use** with the camera's name to switch that cut to it. Stripes mean the camera wasn't filming.
+
 To change one cut, click it on the timeline:
 
 - Pick another camera or another length.

@@ -47,6 +47,7 @@ export function FoldButton({ what, folded, onToggle }: { what: string; folded: b
 export function TrackHead({ row, icon, name, title, extra, children, className, testId }: Props) {
   const tools = useContext(RowToolsContext);
   const folded = !!row && !!tools && isFolded(tools.sizes, row);
+  const lent = row === "music" ? (tools?.lent ?? 0) : 0;
   return (
     <div className={`tl-head${className ? ` ${className}` : ""}`} data-testid={testId} data-folded={folded || undefined}>
       {row && tools && <FoldButton what={`the ${name} row`} folded={folded} onToggle={() => tools.toggleFold(row)} />}
@@ -56,7 +57,7 @@ export function TrackHead({ row, icon, name, title, extra, children, className, 
         {extra && <span className="tl-head-extra">{` ${extra}`}</span>}
       </span>
       {children && <span className="tl-head-end">{children}</span>}
-      {row && tools && !folded && <LaneGrip name={name} px={rowPx(tools.sizes, row)} cssVar={rowVar(row, tools.cameraIds)} onChange={(px) => tools.setRow(row, px)} />}
+      {row && tools && !folded && <LaneGrip name={name} px={rowPx(tools.sizes, row) + lent} cssVar={rowVar(row, tools.cameraIds)} onChange={(px) => tools.setRow(row, px === null ? null : px - lent)} />}
     </div>
   );
 }

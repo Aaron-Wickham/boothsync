@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { Icon } from "../ui/Icon";
 import { cameraCountKey, gridLayout } from "../lib/timeline";
 
@@ -17,10 +17,11 @@ function lastCameraCount(id: string): number {
   }
 }
 
-/** Loading layout for the Timeline in its final shape: tiles, a disabled transport, ruler, master lane and one lane per camera. */
+/** Loading layout for the Timeline in its final shape: tiles, a disabled transport, ruler, master lane and on Cuts one lane per camera. */
 export default function TimelineSkeleton() {
   const { id = "" } = useParams();
   const n = lastCameraCount(id);
+  const lanes = useLocation().pathname.endsWith("/cuts") ? n : 0;
   const layout = gridLayout(Math.max(1, n));
   return (
     <div className="tl-skeleton" aria-hidden="true">
@@ -43,7 +44,7 @@ export default function TimelineSkeleton() {
           <div className="tl-head master-head">
             <span className="skeleton sk-head-label" />
           </div>
-          {Array.from({ length: n }, (_, i) => (
+          {Array.from({ length: lanes }, (_, i) => (
             <div key={i} className="tl-head">
               <span className="skeleton sk-head-label" />
             </div>
@@ -54,7 +55,7 @@ export default function TimelineSkeleton() {
           <div className="tl-master">
             <span className="skeleton sk-fill" />
           </div>
-          {Array.from({ length: n }, (_, i) => (
+          {Array.from({ length: lanes }, (_, i) => (
             <div key={i} className="tl-lane">
               <span className="skeleton sk-fill" />
             </div>
