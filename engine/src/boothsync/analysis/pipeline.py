@@ -67,12 +67,12 @@ DEFAULT_STEPS = Steps()
 # (stage, share of the progress bar). The app works out the time left from the bar, so the shares are the
 # time each stage takes: measured on a 44-min set, alone and beside two previews being made (`timings`)
 STAGES: tuple[tuple[str, float], ...] = (
-    ("beats", 0.075),
-    ("grid", 0.02),
-    ("stems", 0.82),
-    ("envelopes", 0.035),
+    ("beats", 0.065),
+    ("grid", 0.015),
+    ("stems", 0.855),
+    ("envelopes", 0.025),
     ("refine", 0.005),
-    ("features", 0.04),
+    ("features", 0.03),
     ("structure", 0.005),
 )
 STAGE_LABEL = {

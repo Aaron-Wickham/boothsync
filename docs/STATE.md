@@ -64,8 +64,9 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Raw engine text never reaches the screen: `plainDetail` in `ui/src/lib/errors.ts` passes only the engine's own sentences, which end like one. Write a new refusal as a sentence.
 
 **Progress and time left**
-- `ui/src/lib/timeLeft.ts` is the one rule. The engine gives each job `created_at`, `started_at`, `ended_at` and `work_s` (seconds of footage).
-- The shares in `STAGES` (`engine/src/boothsync/analysis/pipeline.py`) and the steps in `engine/src/boothsync/sync/service.py` are measured times. Change them when a step gets faster or slower.
+- `ui/src/lib/timeLeft.ts` is the one rule. The engine gives each job `created_at`, `started_at`, `ended_at`, `work_s` (seconds of footage), `weight` (a 5.3K picture takes about twice a 4K one) and `then` (the jobs it starts when it is done).
+- The shares in `STAGES` (`engine/src/boothsync/analysis/pipeline.py`) and the steps in `engine/src/boothsync/sync/service.py` are measured times. So are `MIX_S`, `GOES_S` and `JOIN_S` in `engine/src/boothsync/export/render.py` (a save's sound). Change them when a step gets faster or slower.
+- Measured on #014 (43 min, M5), said against really left: analysis alone and Save M4A within about 40 s at any point, a clip saved as MP4 within a few seconds. A whole import reads half too long in the first half minute and about a quarter too long while the music analysis runs beside the previews, then about 10% off. A full-set MP4 wasn't timed end to end.
 - Finding track files has the analysis's own worker, so it doesn't wait behind the previews.
 
 **Tools for working on it**
