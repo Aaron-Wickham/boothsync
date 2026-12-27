@@ -35,7 +35,7 @@ from pathlib import Path
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.camera_notes import camera_notes
 from boothsync.media.gopro import _VIDEO_EXTS, elsewhere, left_out, natural_key, parse_gopro_name
-from boothsync.media.probe import probe_file
+from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.view import STEADY_MIN_S, Views, same_place, views
 from boothsync.project.models import MediaInfo
 from boothsync.room import RoomFile, group_takes, is_recorder_name, join_parts, read_room_file, take_name
@@ -72,6 +72,7 @@ def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict], list[str
     audio: list[Path] = []
     video: list[Path] = []
     refused: list[str] = []
+    frames: set[Path] = set()  # folders of a clip kept as one file per frame, already named
     over = 0
     dirs: list[Path] = []
     not_read: list[Path] = []
@@ -88,8 +89,10 @@ def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict], list[str
             with_files.update([here, *here.parents])
             ext = Path(name).suffix.lower()
             if ext not in _VIDEO_EXTS and ext not in _AUDIO_EXT:
-                if why := elsewhere(here / name):
+                if (why := elsewhere(here / name)) and not (ext == ".dng" and here in frames):
                     refused.append(why)
+                    if ext == ".dng":
+                        frames.add(here)
                 continue
             with_media.update([here, *here.parents])
             kind = video if ext in _VIDEO_EXTS else audio
@@ -115,10 +118,14 @@ def _pick(files: list[Path]) -> tuple[list[Path], list[Path], int, list[dict], l
         f"{f.name} {why}." for f, why in left_out(files) if f.suffix.lower() not in _AUDIO_EXT]
 
 
-def _probe_all(files: list[Path]) -> dict[Path, MediaInfo]:
+def _probe_all(files: list[Path], refused: list[str]) -> dict[Path, MediaInfo]:
+    """What each file is; one that can't be used as it is goes in `refused`, with what to do."""
     def one(f: Path) -> tuple[Path, MediaInfo | None]:
         try:
             return f, probe_file(f)
+        except CantUse as exc:
+            refused.append(f"{f.name} {exc.why}.")
+            return f, None
         except (FFmpegError, OSError):
             return f, None
 
@@ -321,8 +328,10 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
     if not root.is_dir():
         raise FolderError("That isn't a folder.")
     audio, video, over, skipped, refused = _walk(root) if files is None else _pick(files)
-    infos = _probe_all(audio + video)
-    unreadable = [f for f in audio + video if f not in infos]
+    known = len(refused)
+    infos = _probe_all(audio + video, refused)
+    refused[known:] = sorted(refused[known:], key=natural_key)
+    unreadable = max(0, len(audio) + len(video) - len(infos) - (len(refused) - known))
 
     # cameras: by subfolder, then device and picture
     groups: dict[tuple[str, str, str], list[Path]] = {}
@@ -399,7 +408,7 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
         "tracks": [str(f) for f in tracks],
         # a long recording beside the music is the room's: a recorder left running (boothsync.room)
         "rooms": _room_takes(long_left, infos) if master else [],
-        "left_out": {"long_audio": 0 if master else len(long_left), "unreadable": len(unreadable) + len(refused), "over_limit": over},
+        "left_out": {"long_audio": 0 if master else len(long_left), "unreadable": unreadable + len(refused), "over_limit": over},
         "refused": refused,
         "skipped": skipped,
     }

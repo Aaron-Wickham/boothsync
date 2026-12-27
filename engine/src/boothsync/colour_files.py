@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import shutil
-import uuid
 from pathlib import Path
 
 from boothsync import paths
@@ -14,7 +12,8 @@ from boothsync.camera_colour import log_cameras, profile_of, rec_lut
 from boothsync.export.render import Look, grade_values
 from boothsync.export.timeline import Lumetri
 from boothsync.looks import LOOKS, is_plain
-from boothsync.media.color import own_cube_path, read_cube, write_cube
+from boothsync.media.color import own_cube_path, write_cube
+from boothsync.media.colour_file import keep
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.project.models import Project
 
@@ -42,7 +41,7 @@ def _save_names(names: dict[str, str]) -> None:
 
 
 def choose_file(profile: str, source: Path | None) -> None:
-    """Use the .cube at `source` for every camera filmed in `profile`, from now on and in every project (a copy
+    """Use the colour file at `source` (media/colour_file.py) for every camera filmed in `profile`, from now on and in every project (a copy
     is kept in BoothSync's folder); None goes back to BoothSync's own maths. ValueError when it can't be used."""
     if profile not in LOG_PROFILES:
         raise ValueError("that isn't a log curve")
@@ -52,14 +51,7 @@ def choose_file(profile: str, source: Path | None) -> None:
         dest.unlink(missing_ok=True)
         names.pop(profile, None)
     else:
-        try:
-            read_cube(source)
-        except (IndexError, OverflowError) as exc:
-            raise ValueError("it isn't a complete 3D colour file (.cube)") from exc
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(f"{dest.name}.{uuid.uuid4().hex[:8]}.tmp")
-        shutil.copyfile(source, tmp)
-        tmp.replace(dest)
+        keep(source, dest)
         names[profile] = source.name
     _save_names(names)
 

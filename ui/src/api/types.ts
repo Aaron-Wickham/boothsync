@@ -8,6 +8,7 @@ export interface Fps {
 
 export type LogProfileId =
   | "gp_log" | "gp_log2" | "slog3" | "slog2" | "apple_log" | "vlog" | "clog3" | "clog2" | "dlog" | "dlog2" | "dlog_m"
+  | "slog3_sg3" | "clog" | "nlog" | "flog" | "flog2" | "flog2c" | "apple_log2" | "samsung_log" | "ilog" | "bmd5" | "llog" | "omlog" | "logc3" | "logc4" | "log3g10"
   /** flat, nobody knows whose */
   | "log";
 export type ColorProfile = "standard" | "hdr_hlg" | "hdr_pq" | "sdr_2020" | "sdr_p3" | "unknown" | LogProfileId;
@@ -21,6 +22,12 @@ export interface MediaInfo {
   video_codec: string | null;
   bit_depth: number | null;
   aspect_label: string;
+  /** squeezed pixels ("4:3"): width is as shown; absent when square */
+  pixel_aspect?: string;
+  /** squeezed pixels: the width and height it is stored at */
+  stored_size?: [number, number];
+  /** filmed as half pictures: the one shown first; absent for whole frames */
+  interlaced?: "top" | "bottom";
   color_profile: ColorProfile;
   color_confidence: number;
   has_audio: boolean;
@@ -1701,6 +1708,10 @@ export interface LogProfileInfo {
   approximate: boolean;
   /** the name of the user's own colour file for it */
   own_file: string | null;
+  /** whose cameras film in it; null: nobody knows whose */
+  maker: string | null;
+  /** looked at on a real clip, not only on paper */
+  tested: boolean;
 }
 
 export type LookName = "natural" | "warm" | "cool" | "punchy" | "mono";

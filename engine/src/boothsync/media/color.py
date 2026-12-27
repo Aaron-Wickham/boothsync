@@ -10,7 +10,7 @@ import numpy as np
 
 from boothsync import paths
 from boothsync.media.camera_notes import camera_notes
-from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
+from boothsync.media.ffmpeg import FFmpegError, read_args, run_ffprobe
 from boothsync.media.log_curves import LOG_PROFILES, compress_gamut, oetf_709, to_normal
 from boothsync.project.models import ColorProfile
 
@@ -28,17 +28,27 @@ _LOG_NAMES = [
         (r"d[-_ ]?log[-_ ]?m", "D-Log M"),
         (r"d[-_ ]?log[-_ ]?2", "D-Log 2"),
         (r"d[-_ ]?log", "D-Log"),
+        (r"s[-_ ]?log[-_ ]?3\b(?=.*s[-_ ]?gamut[-_ ]?3(?![-_. ]?cine))", "S-Log3, S-Gamut3"),
         (r"s[-_ ]?log[-_ ]?3", "S-Log3"),
         (r"s[-_ ]?log[-_ ]?2", "S-Log2"),
         (r"c(?:anon)?[-_ ]?log[-_ ]?3", "C-Log3"),
         (r"c(?:anon)?[-_ ]?log[-_ ]?2", "C-Log2"),
         (r"c(?:anon)?[-_ ]?log", "C-Log"),
         (r"v[-_ ]?log", "V-Log"),
+        (r"f[-_ ]?log[-_ ]?2[-_ ]?c", "F-Log2 C"),
         (r"f[-_ ]?log[-_ ]?2", "F-Log2"),
         (r"f[-_ ]?log", "F-Log"),
         (r"n[-_ ]?log", "N-Log"),
         (r"i[-_ ]?log", "I-Log"),
+        (r"apple[-_ ]?log[-_ ]?2", "Apple Log 2"),
         (r"apple[-_ ]?log", "Apple Log"),
+        (r"samsung[-_ ]?log", "Samsung Log"),
+        (r"blackmagic(?: design)? film[-_ ]?(?:gen(?:eration)?[-_ ]?5)", "Film Gen 5"),
+        (r"l[-_ ]?log", "L-Log"),
+        (r"om[-_ ]?log(?:[-_ ]?400)?", "OM-Log"),
+        (r"log[-_ ]?c[-_ ]?4", "LogC4"),
+        (r"log[-_ ]?c(?:[-_ ]?3)?", "LogC3"),
+        (r"log[-_ ]?3g10", "Log3G10"),
     )
 ]
 # Tags that hold a name someone typed or a path, not what the camera recorded.
@@ -79,6 +89,14 @@ def named_log_profile(video: dict, fmt: dict, path: Path | None = None) -> str |
     return None
 
 
+def dolby_vision(video: dict) -> tuple[int, int] | None:
+    """(profile, which ordinary video its picture is as well: 0 none, 1 HDR10, 2 normal, 4 HLG); None without it."""
+    for side in video.get("side_data_list") or []:
+        if "dv_profile" in side:
+            return int(side["dv_profile"]), int(side.get("dv_bl_signal_compatibility_id") or 0)
+    return None
+
+
 def _sample_frames(path: Path, duration: float) -> list[np.ndarray]:
     """Decode evenly spaced frames, scaled to 160 px wide, as (h, w, 3) float RGB in [0,1]."""
     frames: list[np.ndarray] = []
@@ -86,7 +104,7 @@ def _sample_frames(path: Path, duration: float) -> list[np.ndarray]:
         t = max(0.0, duration * (i + 0.5) / _SAMPLES) if duration > 0 else 0.0
         proc = subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-             "-ss", f"{t:.3f}", "-i", str(path), "-frames:v", "1",
+             *read_args(path), "-ss", f"{t:.3f}", "-i", str(path), "-frames:v", "1",
              "-vf", f"scale={_WIDTH}:-2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
             capture_output=True,
         )
@@ -104,7 +122,13 @@ def _guess_of(video: dict, fmt: dict) -> ColorProfile:
     says = " ".join(str(v) for t in (video.get("tags"), fmt.get("tags")) for v in (t or {}).values()).lower()
     if "gopro" in says:
         return "gp_log"
-    return "dlog_m" if "dji" in says else "log"
+    return next((p for word, p in _GUESS if word in says), "log")
+
+
+# a word a maker leaves in its files, and the log most people film with on its cameras
+_GUESS: tuple[tuple[str, ColorProfile], ...] = (
+    ("dji", "dlog_m"), ("sony", "slog3"), ("xavc", "slog3"), ("fujifilm", "flog2"), ("nikon", "nlog"), ("panasonic", "vlog"),
+    ("canon", "clog3"), ("insta360", "ilog"), ("blackmagic", "bmd5"), ("samsung", "samsung_log"), ("leica", "llog"))
 
 
 # Normal brightness, but the file's colours reach further than Rec.709's.
@@ -140,9 +164,10 @@ def detect_color_profile(path: Path, streams: dict) -> tuple[ColorProfile, float
     if video is None:
         return "standard", 0.0
     trc = video.get("color_transfer")
-    if trc == "arib-std-b67":
+    inside = (dolby_vision(video) or (0, 0))[1]
+    if trc == "arib-std-b67" or inside == 4:
         return "hdr_hlg", 1.0
-    if trc == "smpte2084":
+    if trc == "smpte2084" or inside == 1:
         return "hdr_pq", 1.0
 
     fmt = streams.get("format") or {}
@@ -254,7 +279,7 @@ def _wide_to_709(rgb: np.ndarray, matrix: np.ndarray) -> np.ndarray:
 # Colour that isn't log and isn't normal: the file its table is kept in, and its maths.
 _OTHERS: dict[str, tuple[str, Callable[[np.ndarray], np.ndarray]]] = {
     "hdr_hlg": ("hlg_to_rec709.cube", hlg_to_rec709),
-    "hdr_pq": ("pq_to_rec709.cube", pq_to_rec709),
+    "hdr_pq": ("pq_to_rec709-v2.cube", pq_to_rec709),
     "sdr_2020": ("sdr2020_to_rec709.cube", lambda v: _wide_to_709(v, _BT2020_TO_709)),
     "sdr_p3": ("p3_to_rec709.cube", lambda v: _wide_to_709(v, _P3_TO_709)),
 }
@@ -367,6 +392,6 @@ def lut_for(profile: ColorProfile, full_range: bool = False) -> Path | None:
     else:
         return None
     p = luts / name
-    if not p.exists():
-        write_cube(p, fn)
+    if not p.exists():  # PQ's curve is the steepest: at 33 points its dark tones are off
+        write_cube(p, fn, 65 if profile == "hdr_pq" else 33)
     return p

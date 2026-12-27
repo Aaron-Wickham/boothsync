@@ -4,7 +4,8 @@ Read from the file's header boxes only (a few reads, no video decoded, never wri
 - GoPro: `moov/udta/GPMF`, GoPro's own key-value notes. `PTCL` is the colour setting ("LOG", "FLAT",
   "NATURAL", "GOPRO"), `MINF` the camera's name, `CASN` its serial number (only compared, never saved or shown);
 - Sony and others with an XML note in a `meta` box: `CaptureGammaEquation` ("s-log3-cine");
-- iPhone: "com.apple.log.apple-log" in the picture's sample description.
+- the small XML Sony and Canon leave beside a clip holds the same;
+- iPhone: "com.apple.log.apple-log" (or "-2") in the picture's sample description.
 - DJI: the `djmd` track, whose first packet says how the clip was filmed (`_dji_mode`). The video's own tags say
   plain Rec.709 whatever the mode was (checked on Pocket 3 files filmed in D-Log M).
 """
@@ -13,7 +14,7 @@ from __future__ import annotations
 import re
 import struct
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO
@@ -82,9 +83,29 @@ _GAMMA = re.compile(rb'(?:CaptureGammaEquation|GammaEquation|CaptureGamma)"?[^>]
 _GAMMA_TAG = re.compile(rb"<(?:\w+:)?(?:CaptureGamma|Gamma)>([^<]{1,60})<", re.IGNORECASE)
 
 
+_GAMUT = re.compile(rb'CaptureColorPrimaries"?[^>]{0,40}?value="([^"]{1,60})"', re.IGNORECASE)
+
+
 def _gamma_in(data: bytes) -> str | None:
+    """The curve's name, with the name of its colours after it when the note has that too."""
     m = _GAMMA.search(data) or _GAMMA_TAG.search(data)
-    return m.group(1).decode("latin-1").strip() if m else None
+    if m is None:
+        return None
+    wide = _GAMUT.search(data)
+    return " / ".join(x.group(1).decode("latin-1").strip() for x in (m, wide) if x)
+
+
+def _beside(path: Path) -> str | None:
+    """The curve named by the small XML a camera leaves beside its clip (C0001.MXF and C0001M01.XML, A001.MXF and A001.XML)."""
+    for name in (f"{path.stem}M01.XML", f"{path.stem}.XML", f"{path.stem}M01.xml", f"{path.stem}.xml"):
+        try:
+            with open(path.with_name(name), "rb") as f:
+                gamma = _gamma_in(f.read(_NOTE_MAX))
+        except OSError:
+            continue
+        if gamma:
+            return gamma
+    return None
 
 
 def _sample_descriptions(f: BinaryIO, a: int, b: int) -> bytes:
@@ -186,7 +207,9 @@ def _scan(f: BinaryIO, end: int) -> CameraNotes:
                 gamma = gamma or _gamma_in(_read(f, a2, b2))
             elif k2 == b"trak":
                 about = _sample_descriptions(f, a2, b2)
-                if re.search(rb"com\.apple\.log\.apple-log(?![-\w])", about):
+                if re.search(rb"com\.apple\.log\.apple-log-?2(?![-\w])", about):
+                    gamma = gamma or "Apple Log 2"
+                elif re.search(rb"com\.apple\.log\.apple-log(?![-\w])", about):
                     gamma = gamma or "Apple Log"
                 elif b"com.apple.log" in about:
                     gamma = gamma or "?"  # a newer one, whose curve we don't have
@@ -205,7 +228,10 @@ def _scan(f: BinaryIO, end: int) -> CameraNotes:
 def _notes(path: str, _mtime_ns: int, size: int) -> CameraNotes:
     try:
         with open(path, "rb") as f:
-            return _scan(f, size)
+            if path.lower().endswith(".mxf"):  # no boxes: its notes, if any, are text near the start
+                return CameraNotes(gamma=_gamma_in(_read(f, 0, size)) or _beside(Path(path)))
+            notes = _scan(f, size)
+        return notes if notes.gamma or notes.gopro_colour or notes.dji else replace(notes, gamma=_beside(Path(path)))
     except (OSError, struct.error, ValueError):
         return CameraNotes()
 

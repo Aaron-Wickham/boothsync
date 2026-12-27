@@ -15,6 +15,11 @@ Where each comes from:
 - D-Log M (DJI's small cameras): DJI publishes a LUT, not a formula. `_dlog_m` is a small model of our own,
   fitted to how DJI's file for the Osmo Pocket 3 behaves (2026-12). Greys match it, ordinary colours are about
   half a delta E away, the strongest ones up to 10; not yet seen on a real D-Log M recording: approximate.
+- C-Log (Canon, v1.2), N-Log / N-Gamut (Nikon), F-Log, F-Log2 / F-Gamut and F-Gamut C (Fujifilm), L-Log (Leica),
+  LogC3 at EI 800 and LogC4 (ARRI), Log3G10 (RED), Film Generation 5 (Blackmagic), Apple Log 2 / Apple Wide Gamut
+  (Apple): the published formulas, checked against the colour-science library or the maker's own table.
+- Samsung Log: a curve through the five points of its white paper's table: approximate.
+- I-Log (Insta360) and OM-Log (OM System): no formula in the open; the gentle generic curve: approximate.
 - Any log curve without a formula here: a gentle generic curve: approximate. The maker's own colour file
   (media/color.py) is better.
 
@@ -38,6 +43,13 @@ S_GAMUT3_CINE = ((0.766, 0.275), (0.225, 0.800), (0.089, -0.087))
 V_GAMUT = ((0.730, 0.280), (0.165, 0.840), (0.100, -0.030))
 CINEMA_GAMUT = ((0.740, 0.270), (0.170, 1.140), (0.080, -0.100))
 D_GAMUT = ((0.710, 0.310), (0.210, 0.880), (0.090, -0.080))
+S_GAMUT3 = S_GAMUT
+F_GAMUT_C = ((0.7347, 0.2653), (0.0263, 0.9737), (0.1173, -0.0224))
+BLACKMAGIC_WIDE = ((0.7177215, 0.3171181), (0.2280410, 0.8615690), (0.1005841, -0.0820452))
+APPLE_WIDE = ((0.725, 0.301), (0.221, 0.814), (0.068, -0.076))
+ARRI_WIDE_3 = ((0.6840, 0.3130), (0.2210, 0.8480), (0.0861, -0.1020))
+ARRI_WIDE_4 = ((0.7347, 0.2653), (0.1424, 0.8576), (0.0991, -0.0308))
+RED_WIDE = ((0.780308, 0.304253), (0.121595, 1.493994), (0.095612, -0.084589))
 D_GAMUT_2 = ((0.7347, 0.2653), (0.16, 0.84), (0.09, -0.08))
 
 Primaries = tuple[tuple[float, float], tuple[float, float], tuple[float, float]]
@@ -109,6 +121,52 @@ def _apple(p: np.ndarray) -> np.ndarray:
                     np.sqrt(np.maximum(p, 0.0) / 47.28711236) - 0.05641088)
 
 
+def _clog(y: np.ndarray) -> np.ndarray:
+    d = y - 0.12512248
+    return np.sign(d) * (10 ** (np.abs(d) / 0.45310179) - 1) / 10.1596 * 0.9
+
+
+def _nlog(y: np.ndarray) -> np.ndarray:
+    return np.where(y < 452 / 1023, np.maximum(y, 0.0) ** 3 / (650 / 1023) ** 3 - 0.0075, np.exp((y - 619 / 1023) / (150 / 1023)))
+
+
+def _flog(cut: float, a: float, b: float, c: float, d: float, e: float, f: float) -> Curve:
+    return lambda y: np.where(y < cut, (y - f) / e, 10 ** ((y - d) / c) / a - b / a)
+
+
+def _llog(y: np.ndarray) -> np.ndarray:
+    return np.where(y <= 0.1380, (y - 0.09) / 8, (10 ** ((y - 0.6) / 0.27) - 0.0115) / 1.3)
+
+
+def _logc3(t: np.ndarray) -> np.ndarray:  # EI 800, from firmware SUP 3
+    return np.where(t > 5.367655 * 0.010591 + 0.092809, (10 ** ((t - 0.385537) / 0.247190) - 0.052272) / 5.555556,
+                    (t - 0.092809) / 5.367655)
+
+
+def _logc4(e: np.ndarray) -> np.ndarray:
+    a, b, c = (2 ** 18 - 16) / 117.45, (1023 - 95) / 1023, 95 / 1023
+    s = 7 * np.log(2) * 2 ** (7 - 14 * c / b) / (a * b)
+    return np.where(e >= 0, (2 ** (14 * (e - c) / b + 6) - 64) / a, e * s + (2 ** (14 * (-c / b) + 6) - 64) / a)
+
+
+def _log3g10(y: np.ndarray) -> np.ndarray:
+    return np.where(y < 0, y / 15.1927 - 0.01, (10 ** (np.abs(y) / 0.224282) - 1) / 155.975327 - 0.01)
+
+
+def _bmd5(y: np.ndarray) -> np.ndarray:
+    d, e = 8.283605932402494, 0.09246575342465753
+    return np.where(y < d * 0.005 + e, (y - e) / d, np.exp((y - 0.5300133392291939) / 0.08692876065491224) - 0.005494072432257808)
+
+
+# the white paper's table: file value, light. Smooth between them, in stops over a little light of its own.
+_SAMSUNG_AT = PchipInterpolator([0.0, 0.125124, 0.206562, 0.527859, 0.708700, 1.0],
+                                np.log2(np.array([-0.012, 0.0, 0.01, 0.18, 0.90, 12.0]) + 0.02))
+
+
+def _samsung(y: np.ndarray) -> np.ndarray:
+    return 2 ** _SAMSUNG_AT(np.clip(y, 0.0, 1.0)) - 0.02
+
+
 def _gopro(base: float) -> Curve:
     return lambda v: (base ** v - 1) / (base - 1) * 2 ** 1.8
 
@@ -136,20 +194,41 @@ class LogProfile:
     # raised when this profile's maths changes: made files carry it in their names, so previews made with
     # the old maths are told apart (and the other cameras' previews stay good)
     version: int = 1
+    maker: str | None = None
+    tested: bool = False  # looked at on a real clip from the camera, not only on paper
 
 
+_FLOG2 = _flog(0.100686685370811, 5.555556, 0.064829, 0.245281, 0.384316, 8.799461, 0.092864)
+
+# In the order the screens offer them: the makers whose cameras film most sets first.
 LOG_PROFILES: dict[str, LogProfile] = {p.id: p for p in (
-    LogProfile("gp_log", "GP-Log", _gopro(400.0), REC2020, False, approximate=True, version=3),
-    LogProfile("gp_log2", "GP-Log2", _gopro(600.0), REC2020, False),
-    LogProfile("slog3", "S-Log3", _slog3, S_GAMUT3_CINE, True),
-    LogProfile("slog2", "S-Log2", _slog2, S_GAMUT, True),
-    LogProfile("apple_log", "Apple Log", _apple, REC2020, False),
-    LogProfile("vlog", "V-Log", _vlog, V_GAMUT, True),
-    LogProfile("clog3", "C-Log3", _clog3, CINEMA_GAMUT, True),
-    LogProfile("clog2", "C-Log2", _clog2, CINEMA_GAMUT, True),
-    LogProfile("dlog", "D-Log", _dlog, D_GAMUT, True),
-    LogProfile("dlog2", "D-Log 2", _dlog2, D_GAMUT_2, True, approximate=True),
-    LogProfile("dlog_m", "D-Log M", _generic, REC2020, False, approximate=True, gamut=0.6, version=3),
+    LogProfile("gp_log", "GP-Log", _gopro(400.0), REC2020, False, approximate=True, version=3, maker="GoPro", tested=True),
+    LogProfile("gp_log2", "GP-Log2", _gopro(600.0), REC2020, False, maker="GoPro"),
+    LogProfile("dlog_m", "D-Log M", _generic, REC2020, False, approximate=True, gamut=0.6, version=3, maker="DJI", tested=True),
+    LogProfile("dlog", "D-Log", _dlog, D_GAMUT, True, maker="DJI"),
+    LogProfile("dlog2", "D-Log 2", _dlog2, D_GAMUT_2, True, approximate=True, maker="DJI"),
+    LogProfile("slog3", "S-Log3", _slog3, S_GAMUT3_CINE, True, maker="Sony"),
+    LogProfile("slog3_sg3", "S-Log3, S-Gamut3", _slog3, S_GAMUT3, True, maker="Sony"),
+    LogProfile("slog2", "S-Log2", _slog2, S_GAMUT, True, maker="Sony"),
+    LogProfile("clog", "C-Log", _clog, CINEMA_GAMUT, True, maker="Canon"),
+    LogProfile("clog2", "C-Log2", _clog2, CINEMA_GAMUT, True, maker="Canon"),
+    LogProfile("clog3", "C-Log3", _clog3, CINEMA_GAMUT, True, maker="Canon"),
+    LogProfile("nlog", "N-Log", _nlog, REC2020, True, maker="Nikon"),
+    LogProfile("vlog", "V-Log", _vlog, V_GAMUT, True, maker="Panasonic"),
+    LogProfile("flog", "F-Log", _flog(0.100537775223865, 0.555556, 0.009468, 0.344676, 0.790453, 8.735631, 0.092864),
+               REC2020, True, maker="Fujifilm"),
+    LogProfile("flog2", "F-Log2", _FLOG2, REC2020, True, maker="Fujifilm"),
+    LogProfile("flog2c", "F-Log2 C", _FLOG2, F_GAMUT_C, True, maker="Fujifilm"),
+    LogProfile("apple_log", "Apple Log", _apple, REC2020, False, maker="Apple"),
+    LogProfile("apple_log2", "Apple Log 2", _apple, APPLE_WIDE, False, maker="Apple"),
+    LogProfile("samsung_log", "Samsung Log", _samsung, REC2020, True, approximate=True, maker="Samsung"),
+    LogProfile("ilog", "I-Log", _generic, REC2020, False, approximate=True, gamut=0.6, maker="Insta360"),
+    LogProfile("bmd5", "Film Gen 5", _bmd5, BLACKMAGIC_WIDE, False, maker="Blackmagic"),
+    LogProfile("llog", "L-Log", _llog, REC2020, True, maker="Leica"),
+    LogProfile("omlog", "OM-Log", _generic, REC2020, False, approximate=True, gamut=0.6, maker="OM System"),
+    LogProfile("logc3", "LogC3", _logc3, ARRI_WIDE_3, False, maker="ARRI"),
+    LogProfile("logc4", "LogC4", _logc4, ARRI_WIDE_4, False, maker="ARRI"),
+    LogProfile("log3g10", "Log3G10", _log3g10, RED_WIDE, False, maker="RED"),
     LogProfile("log", "Another log", _generic, REC2020, False, approximate=True, gamut=0.6),
 )}
 

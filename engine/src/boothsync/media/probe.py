@@ -7,7 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from boothsync.media.camera_notes import camera_notes
-from boothsync.media.color import colour_facts
+from boothsync.media.color import colour_facts, dolby_vision
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
 from boothsync.media.gopro import parse_gopro_name
 from boothsync.project.models import Fps, MediaInfo
@@ -88,6 +88,41 @@ def _duration(*values: object) -> float:
     return 0.0
 
 
+class CantUse(FFmpegError):
+    """A video BoothSync can't use as it is. `why`: what to say after the file's name, with what to do."""
+
+    def __init__(self, why: str):
+        super().__init__(why)
+        self.why = why
+
+
+def _refuse(video: dict) -> None:
+    """Raise CantUse for a picture that would come out wrong or not at all."""
+    codec = video.get("codec_name")
+    if codec == "prores_raw":
+        raise CantUse("is ProRes RAW. Export it as ProRes 422 HQ from Final Cut Pro, then add that")
+    if codec in (None, "unknown", "none"):  # ffprobe has no reader for it
+        raise CantUse("is in a format BoothSync can't read. Convert it to MP4, then add that")
+    dovi = dolby_vision(video)
+    # its picture is in Dolby's own colours, with no ordinary video inside
+    if dovi is not None and dovi[0] == 5:
+        raise CantUse("is Dolby Vision only. Export it as HDR10, HLG or normal video, then add that")
+
+
+def _pixel_aspect(video: dict) -> Fraction:
+    """How much wider than tall a stored pixel is shown; 1 when the file doesn't say."""
+    try:
+        num, den = (int(x) for x in str(video.get("sample_aspect_ratio") or "").split(":"))
+        shape = Fraction(num, den)
+    except (ValueError, ZeroDivisionError):
+        return Fraction(1)
+    # beyond these it is a broken note, not a lens; within a hair of square is square
+    return shape if Fraction(1, 4) <= shape <= 4 and abs(shape - 1) > Fraction(1, 200) else Fraction(1)
+
+
+_FIRST_HALF = {"tt": "top", "bt": "top", "bb": "bottom", "tb": "bottom"}  # ffprobe: stored first, then shown first
+
+
 def _rotation(video: dict) -> int:
     """Degrees the picture is turned for display (0, 90, 180 or 270), from the stream's display
     matrix (phones) or the older `rotate` tag."""
@@ -127,19 +162,33 @@ def probe_file(path: Path) -> MediaInfo:
     duration = _duration(fmt.get("duration"), (video or {}).get("duration"), (audio or {}).get("duration"))
     width = int(video["width"]) if video else 0
     height = int(video["height"]) if video else 0
+    shape = Fraction(1)
+    stored = None
+    if video:
+        _refuse(video)
+        shape = _pixel_aspect(video)
+        if shape != 1:
+            stored = (width, height)
+            width = max(2, 2 * round(width * shape / 2))
     if video and _rotation(video) in (90, 270):
         # Portrait phone footage is stored lying down with a turn in its metadata: report the size
         # it is shown at (ffmpeg and Premiere both apply the turn), so every user sizes it upright.
         width, height = height, width
+        shape = 1 / shape
+        stored = stored and (stored[1], stored[0])
     pix_fmt = (video or {}).get("pix_fmt") or ""
     bit_depth = _bit_depth(pix_fmt) if video else (_audio_bit_depth(audio) if audio else None)
 
     fps = None
     variable = False
+    halves = None
     if video:
         fps = _parse_rate(video.get("r_frame_rate"))
         r = _fraction(video.get("r_frame_rate"))
         a = _fraction(video.get("avg_frame_rate"))
+        halves = _FIRST_HALF.get(video.get("field_order") or "")
+        if halves and r is not None and a is not None and a > 0 and r == 2 * a:
+            fps, r = _parse_rate(video.get("avg_frame_rate")), a  # it counts the halves
         variable = r is not None and a is not None and r > 0 and a > 0 and r != a
 
     handler = vtags.get("handler_name", "")
@@ -172,13 +221,16 @@ def probe_file(path: Path) -> MediaInfo:
         **colour_facts(path, data),
         has_audio=audio is not None,
         audio_sample_rate=int(audio["sample_rate"]) if audio and audio.get("sample_rate") else None,
-        creation_time=_parse_time(tags.get("creation_time") or vtags.get("creation_time")),
+        creation_time=_parse_time(tags.get("creation_time") or vtags.get("creation_time") or tags.get("modification_date")),
         camera_model=camera_model,
         is_gopro=is_gopro,
         variable_fps=variable,
         audio_channels=channels if isinstance(channels, int) and channels > 0 else None,
         color_transfer=_color_tag(video, "color_transfer"),
         color_primaries=_color_tag(video, "color_primaries"),
+        pixel_aspect=None if shape == 1 else f"{shape.numerator}:{shape.denominator}",
+        stored_size=stored,
+        interlaced=halves,
     )
 
 

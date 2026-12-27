@@ -16,9 +16,12 @@ export interface Chapter {
 /** what Chromium can decode; anything else waits for its preview */
 const PLAYABLE = new Set(["h264", "hevc"]);
 
+/** a container Chromium opens (MXF isn't one), holding whole frames */
+const opens = (path: string, m: Recording["media"][number]) => !path.toLowerCase().endsWith(".mxf") && !m.interlaced;
+
 /** The recording can be watched from its own files. */
 export const playsOriginal = (r: Pick<Recording, "files" | "media" | "offline">): boolean =>
-  !r.offline && r.files.length > 0 && r.files.length === r.media.length && r.media.every((m) => m.duration_s > 0 && PLAYABLE.has(m.video_codec ?? ""));
+  !r.offline && r.files.length > 0 && r.files.length === r.media.length && r.media.every((m, i) => m.duration_s > 0 && opens(r.files[i], m) && PLAYABLE.has(m.video_codec ?? ""));
 
 export function chaptersOf(rec: Pick<Recording, "media">, url: (n: number) => string): Chapter[] {
   let start = 0;

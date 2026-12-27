@@ -7,7 +7,7 @@ import "../styles/export-extras.css";
 import { useContext, useId } from "react";
 import { api, colourApi } from "../api/client";
 import type { CameraColour, ColorProfile, Job, LogProfileId } from "../api/types";
-import { filmedText, isLog, isWide, maker, type ColourHook } from "../lib/colour";
+import { filmedText, isLog, isWide, type ColourHook } from "../lib/colour";
 import { describeError } from "../lib/errors";
 import { JobsContext } from "../lib/useProject";
 import { Button } from "../ui/Button";
@@ -68,12 +68,16 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
     }
     if (!paths.length) return;
     const ok = await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, paths[0]));
-    toast(ok ? "Using your colour file" : "That file can't be used. Choose a .cube file.");
+    toast(ok ? "Using your colour file" : "That isn't a colour file BoothSync can use. Try the .cube version.");
   };
   const dropFile = async () => {
     if (!(await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, null)))) toast("Couldn't change the colour file. Try again.");
   };
-  const who = profile ? maker(profile.id) : null;
+  const who = profile?.maker ?? null;
+  // a maker, then its own logs; "Other" for a log nobody knows the maker of
+  const logs = view?.profiles ?? [];
+  const makers = [...new Set(logs.map((p) => p.maker))];
+  const theirs = logs.filter((p) => p.maker === who);
   const making = jobs.some((j) => j.kind === "proxy" && (j.status === "running" || j.status === "queued") && j.target !== null && recIds.includes(j.target));
   const ask = making && state.stale ? closed === undefined && (
     <p className="t-caption" role="status">
@@ -131,10 +135,20 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       )}
       {byHand && view && (
         <TileGrid<LogProfileId>
-          label={`${label}, which log`}
+          label={`${label}, whose camera`}
           min={96}
           disabled={off}
-          options={view.profiles.map((p) => ({ value: p.id, name: p.name }))}
+          options={makers.map((m) => ({ value: m === who ? (state.profile as LogProfileId) : logs.find((p) => p.maker === m)!.id, name: m ?? "Other" }))}
+          value={state.profile as LogProfileId}
+          onChange={(p) => void set(p)}
+        />
+      )}
+      {byHand && view && theirs.length > 1 && (
+        <TileGrid<LogProfileId>
+          label={`${label}, which log`}
+          min={148}
+          disabled={off}
+          options={theirs.map((p) => ({ value: p.id, name: p.name }))}
           value={state.profile as LogProfileId}
           onChange={(p) => void set(p)}
         />
@@ -146,6 +160,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
           </span>
         </Row>
       )}
+      {log && profile && !profile.tested && !state.own_file && <p className="t-caption">Not tested with this camera yet</p>}
       {log && profile && (
         <Button variant="ghost" size="sm" className="cam-colour-file" disabled={off} title="Used for this kind of log in every project" onClick={() => void (state.own_file ? dropFile() : pickFile())}>
           {!state.own_file && <Icon name="folder" />}

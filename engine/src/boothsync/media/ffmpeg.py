@@ -41,6 +41,23 @@ def run_ffprobe(path: Path, timeout: float | None = 60) -> dict:
     return json.loads(proc.stdout)
 
 
+_READS: dict[tuple[str, int], list[str]] = {}
+
+
+def read_args(path: str | Path) -> list[str]:
+    """What goes before `-i` for a file a camera made. AV1 is only read by the Mac's own decoder (the app's ffmpeg
+    has no other); for anything else, nothing. Asked of the file once while it is unchanged."""
+    p = Path(path)
+    try:
+        key = (str(p), p.stat().st_mtime_ns)
+        if key not in _READS:
+            av1 = any(s.get("codec_name") == "av1" for s in run_ffprobe(p).get("streams", []))
+            _READS[key] = ["-hwaccel", "videotoolbox"] if av1 else []
+        return _READS[key]
+    except (FFmpegError, OSError, ValueError):
+        return []
+
+
 def _probe(path: Path, timeout: float | None) -> subprocess.CompletedProcess:
     return subprocess.run(
         [

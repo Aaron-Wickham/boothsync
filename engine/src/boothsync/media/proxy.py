@@ -30,7 +30,7 @@ def _key_interval_frames(rec: Recording) -> int:
     return max(1, round(fps * _KEY_INTERVAL_S))
 
 
-_HW_CODECS = ("hevc", "h264")  # what VideoToolbox decodes on every Apple-silicon Mac
+_HW_CODECS = ("hevc", "h264", "av1")  # what VideoToolbox decodes on an Apple-silicon Mac (AV1: M3 and later)
 
 
 def hw_decodable(rec: Recording) -> bool:
@@ -43,8 +43,15 @@ def build_proxy_command(rec: Recording, out: Path, concat_list: Path, hw_decode:
     would convert by its tags, or guess at, is marked as normal video."""
     plain = not rec.media or as_filmed.is_plain(rec.media[0])
     matrix = as_filmed.assumed_matrix(rec.media[0]) if rec.media else None
-    vf = [as_filmed.read_as(matrix)] if matrix else []
-    vf.append(f"scale={PROXY_WIDTH}:-2" + ("" if plain else ":out_color_matrix=bt709"))
+    first = rec.media[0] if rec.media else None
+    vf = as_filmed.as_whole(first) if first else []
+    if matrix:
+        vf.append(as_filmed.read_as(matrix))
+    squeezed = first is not None and first.pixel_aspect
+    high = 2 * round(PROXY_WIDTH * first.height / first.width / 2) if squeezed else -2
+    vf.append(f"scale={PROXY_WIDTH}:{high}" + ("" if plain else ":out_color_matrix=bt709"))
+    if squeezed:
+        vf.append("setsar=1")
     vf.append("format=yuv420p")
     if not plain:
         vf.append(as_filmed.SAY_709)

@@ -23,6 +23,8 @@
 .colour-amount { flex: none; min-width: 4ch; text-align: right; }
 .cam-recs:empty { display: none; }
 .cam-colour + .cam-colour { margin-top: var(--sp-3); }
+/* a maker's own logs, under the makers */
+.cam-colour .ui-tiles + .ui-tiles { margin-top: var(--sp-3); }
 .cam-colour-file { align-self: flex-start; margin-left: calc(-1 * var(--sp-3)); color: var(--text-muted); }
 /* what was done to a camera ("Cooler, more green, darker") goes under its name */
 .colour-cams { display: grid; gap: var(--sp-2); }

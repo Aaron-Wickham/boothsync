@@ -50,6 +50,24 @@ def _rate(parent: ET.Element, rate: Rate) -> None:
     _text(el, "ntsc", _bool(rate.ntsc))
 
 
+# FCP7's names for the squeezed HD shapes cameras write; Premiere reads any other shape from the file
+_PIXELS = {(1440, 1080): "HD-(1440x1080)", (1280, 1080): "HD-(1280x1080)", (960, 720): "HD-(960x720)"}
+
+
+def _file_size(parent: ET.Element, media: Media) -> None:
+    """A file's stored size, the shape of its pixels and which half picture comes first."""
+    if media.stored_size is None and media.interlaced is None:
+        return _frame_size(parent, media.width, media.height)
+    size = media.stored_size or (media.width, media.height)
+    _text(parent, "width", size[0])
+    _text(parent, "height", size[1])
+    _text(parent, "anamorphic", "FALSE")
+    pixels = "square" if media.stored_size is None else _PIXELS.get(size)
+    if pixels:
+        _text(parent, "pixelaspectratio", pixels)
+    _text(parent, "fielddominance", {"top": "upper", "bottom": "lower", None: "none"}[media.interlaced])
+
+
 def _frame_size(parent: ET.Element, width: int, height: int) -> None:
     """Width and height, and that the pixels are square and progressive. Left out, Premiere guesses the
     shape from the frame rate: at 25 fps it takes PAL's 768:702 and stretches the picture 9% wide."""
@@ -185,7 +203,7 @@ def _file(parent: ET.Element, media: Media, rate: Rate, written: set[str]) -> No
     if media.width and media.height:
         video = ET.SubElement(media_el, "video")
         sc = ET.SubElement(video, "samplecharacteristics")
-        _frame_size(sc, media.width, media.height)
+        _file_size(sc, media)
     if media.audio_channels > 0:
         _file_audio_format(media_el, media.audio_channels)
 

@@ -58,6 +58,21 @@ const LOG_NAME: Partial<Record<ColorProfile, string>> = {
   dlog: "D-Log",
   dlog2: "D-Log 2",
   dlog_m: "D-Log M",
+  slog3_sg3: "S-Log3, S-Gamut3",
+  clog: "C-Log",
+  nlog: "N-Log",
+  flog: "F-Log",
+  flog2: "F-Log2",
+  flog2c: "F-Log2 C",
+  apple_log2: "Apple Log 2",
+  samsung_log: "Samsung Log",
+  ilog: "I-Log",
+  bmd5: "Film Gen 5",
+  llog: "L-Log",
+  omlog: "OM-Log",
+  logc3: "LogC3",
+  logc4: "LogC4",
+  log3g10: "Log3G10",
 };
 
 /** Import's Details: was it shot in log, and which one. The file's own word first, then what BoothSync worked out. */

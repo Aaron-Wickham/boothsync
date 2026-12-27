@@ -35,6 +35,8 @@ class Media(BaseModel):
     audio_channels: int = 0
     hdr: Literal["hlg", "pq"] | None = Field(default=None, exclude_if=lambda v: v is None)
     matrix: str | None = Field(default=None, exclude_if=lambda v: v is None)  # to read it with, when it names none
+    stored_size: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)  # squeezed pixels: MediaInfo's
+    interlaced: Literal["top", "bottom"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Keyframe(BaseModel):

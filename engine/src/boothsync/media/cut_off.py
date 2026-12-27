@@ -7,7 +7,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
+from boothsync.media.ffmpeg import FFmpegError, read_args, run_ffprobe
 
 _PLACES = (0.0, 0.25, 0.5, 0.75, 0.93)
 _SHORT_S = 2.0  # one key frame, or little more: only its start is read
@@ -17,7 +17,7 @@ _NARROW = 7  # halvings to find where the picture stops
 def _reads(path: Path, t: float, quick: bool) -> bool:
     key = ["-skip_frame", "nokey", "-noaccurate_seek"] if quick else []
     # passthrough: the key frame before `t` counts as before the start, and would be dropped
-    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", *key, "-ss", f"{t:.3f}", "-i", str(path),
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", *key, *read_args(path), "-ss", f"{t:.3f}", "-i", str(path),
            "-map", "0:v:0", "-frames:v", "1", "-fps_mode", "passthrough", "-vf", "scale=32:32,format=gray",
            "-f", "rawvideo", "pipe:1"]
     try:
@@ -29,6 +29,11 @@ def _reads(path: Path, t: float, quick: bool) -> bool:
 def _shows(path: Path, t: float) -> bool:
     """Whether there is picture at `t`: the key frame before it, and when that can't be read, the frame itself."""
     return _reads(path, t, True) or _reads(path, t, False)
+
+
+def can_decode(path: Path) -> bool:
+    """Whether this Mac can read the file's first picture."""
+    return _reads(path, 0.0, False)
 
 
 def _length(path: Path) -> float | None:

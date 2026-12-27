@@ -21,7 +21,8 @@ from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import NO_ZOOM_STYLES, Shot
 from boothsync.export.crowd_stem import Stem
 from boothsync.export.timeline import ClipItem, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
-from boothsync.media.as_filmed import assumed_matrix, read_as
+from boothsync.media.as_filmed import as_whole, assumed_matrix, read_as, unsqueezed
+from boothsync.media.ffmpeg import read_args
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.project.models import Fps, MediaInfo, Project, Recording
 from boothsync.sync.service import to_master, to_recording
@@ -108,9 +109,10 @@ class Builder:
         if self.stills is not None and not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             src = m.path if Path(m.path).exists() else (rec.proxy_path or m.path)
-            vf = ["-vf", read_as(matrix)] if matrix and src == m.path else []
+            fix = [*as_whole(m), *([read_as(matrix)] if matrix else []), *unsqueezed(m)] if src == m.path else []
+            vf = ["-vf", ",".join(fix)] if fix else []
             try:
-                subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{local:.3f}",
+                subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *read_args(src), "-ss", f"{local:.3f}",
                                 "-i", src, *vf, "-frames:v", "1", str(path)], check=True, capture_output=True, timeout=60)
             except (OSError, subprocess.SubprocessError) as exc:
                 log.warning("couldn't write the held frame %s: %s", path, exc)
@@ -204,7 +206,7 @@ class MediaTable:
                 id=f"file-{len(self.by_path) + 1}", path=m.path, duration=round(m.duration_s * self.fps),
                 width=m.width, height=m.height, audio_channels=self.count(m.path) if m.has_audio else 0,
                 hdr={"hdr_hlg": "hlg", "hdr_pq": "pq"}.get(profile_of(rec)),
-                matrix=assumed_matrix(m),
+                matrix=assumed_matrix(m), stored_size=m.stored_size, interlaced=m.interlaced,
             )
         return self.by_path[m.path].id
 

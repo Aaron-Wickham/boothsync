@@ -38,7 +38,8 @@ def _failed(jobs: list[Job]) -> tuple[set[str], set[str]]:
 def plays_original(rec: Recording) -> bool:
     """The app can play the recording's own files until it has a preview (ui/src/lib/originalPlayer.ts playsOriginal)."""
     return (not rec.offline and len(rec.files) == len(rec.media) > 0
-            and all(m.duration_s > 0 and m.video_codec in ("h264", "hevc") for m in rec.media))
+            and all(m.duration_s > 0 and m.video_codec in ("h264", "hevc") and not m.interlaced for m in rec.media)
+            and not any(f.lower().endswith(".mxf") for f in rec.files))
 
 
 def footage_steps(project: Project, jobs: list[Job]) -> dict[str, bool]:

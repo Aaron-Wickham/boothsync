@@ -176,7 +176,7 @@ def test_unknown_duration_does_not_make_the_file_unreadable(monkeypatch, tmp_pat
 
     def fake(fmt_dur, v_dur):
         return lambda path: {
-            "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "r_frame_rate": "30/1",
+            "streams": [{"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080, "r_frame_rate": "30/1",
                          "avg_frame_rate": "30/1", "pix_fmt": "yuv420p", "duration": v_dur}],
             "format": {"duration": fmt_dur},
         }
@@ -211,7 +211,7 @@ def test_rotation_from_the_older_rotate_tag(monkeypatch, tmp_path):
 
     monkeypatch.setattr(probe, "colour_facts", lambda path, data: {"color_profile": "standard", "color_confidence": 1.0})
     monkeypatch.setattr(probe, "run_ffprobe", lambda path: {
-        "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "r_frame_rate": "30/1",
+        "streams": [{"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080, "r_frame_rate": "30/1",
                      "avg_frame_rate": "30/1", "pix_fmt": "yuv420p", "tags": {"rotate": "90"}}],
         "format": {"duration": "3"}})
     info = probe_file(tmp_path / "a.mov")
