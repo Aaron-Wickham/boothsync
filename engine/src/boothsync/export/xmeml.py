@@ -237,7 +237,9 @@ def _clipitem(
     if pan is not None:
         _pan_filter(el, pan)
     _filters(el, item, source)
-    if kind == "video" and item.log is not None:
+    if kind == "video" and item.graded:
+        _text(ET.SubElement(el, "logginginfo"), "lognote", "Graded in BoothSync: add this camera's colour file, saved beside this export.")
+    elif kind == "video" and item.log is not None:
         note = "Filmed flat (log)" if item.log == LOG_PROFILES["log"].name else f"Filmed in {item.log} (log)"
         _text(ET.SubElement(el, "logginginfo"), "lognote", f"{note}: add this camera's colour file, saved beside this export.")
     elif kind == "video" and item.lumetri is not None:

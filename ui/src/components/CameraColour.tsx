@@ -15,8 +15,8 @@ import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
 import { Row } from "../ui/Row";
 import { Segmented } from "../ui/Segmented";
-import { TileGrid } from "../ui/Tile";
 import { useToast } from "../ui/Toast";
+import { LogChoice } from "./LogChoice";
 
 const NO_JOBS: Job[] = [];
 type Way = "auto" | "standard" | "log";
@@ -74,10 +74,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
     if (!(await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, null)))) toast("Couldn't change the colour file. Try again.");
   };
   const who = profile?.maker ?? null;
-  // a maker, then its own logs; "Other" for a log nobody knows the maker of
   const logs = view?.profiles ?? [];
-  const makers = [...new Set(logs.map((p) => p.maker))];
-  const theirs = logs.filter((p) => p.maker === who);
   const making = jobs.some((j) => j.kind === "proxy" && (j.status === "running" || j.status === "queued") && j.target !== null && recIds.includes(j.target));
   const ask = making && state.stale ? closed === undefined && (
     <p className="t-caption" role="status">
@@ -133,26 +130,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
           {filmedText(state)}
         </p>
       )}
-      {byHand && view && (
-        <TileGrid<LogProfileId>
-          label={`${label}, whose camera`}
-          min={96}
-          disabled={off}
-          options={makers.map((m) => ({ value: m === who ? (state.profile as LogProfileId) : logs.find((p) => p.maker === m)!.id, name: m ?? "Other" }))}
-          value={state.profile as LogProfileId}
-          onChange={(p) => void set(p)}
-        />
-      )}
-      {byHand && view && theirs.length > 1 && (
-        <TileGrid<LogProfileId>
-          label={`${label}, which log`}
-          min={148}
-          disabled={off}
-          options={theirs.map((p) => ({ value: p.id, name: p.name }))}
-          value={state.profile as LogProfileId}
-          onChange={(p) => void set(p)}
-        />
-      )}
+      {byHand && view && <LogChoice name={label} profiles={logs} value={state.profile as LogProfileId} disabled={off} onChange={(p) => void set(p)} />}
       {log && profile && (
         <Row label={state.name ?? "Log"} aligned>
           <span className="t-label muted" title={profile.own_file ?? (state.approximate ? (who ? `Close to ${who}'s own colours, not exact` : "A general conversion, not matched to one camera") : undefined)}>

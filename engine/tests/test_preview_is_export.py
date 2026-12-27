@@ -95,7 +95,7 @@ def _saved(rec: Recording, folder: Path) -> np.ndarray:
     seq = ExportSequence(name="s", width=m.width, height=m.height, rate=Rate(timebase=30, ntsc=False), duration=5,
                          video=[[item]], audio=[], media=[media])
     out = folder / "frame.mkv"
-    cmd = frame_command(seq, 0, project_looks(p), folder, out)
+    cmd = frame_command(seq, 0, project_looks(p, folder), folder, out)
     subprocess.run(["ffmpeg", "-v", "error", "-y", *cmd[:-3], "-c:v", "libx264", "-qp", "0", *COLOUR_TAGS, str(out)], check=True)
     return _patches(_decoded(out, "bt709"))
 

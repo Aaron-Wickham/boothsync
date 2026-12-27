@@ -1,76 +1,101 @@
-/** The look over the whole set: tiles showing it on the set's own picture, and how strong it is. */
-import { useId, useState } from "react";
-import { colourApi, lookFrameUrl } from "../api/client";
-import type { LookInfo, LookName } from "../api/types";
-import { isPlain, lookCurve, lookMatrix, type ColourHook } from "../lib/colour";
-import { Row } from "../ui/Row";
+/** The look: the built-in ones and the user's own colour files as tiles on the picture, and how strong it is. */
+import { useMemo, useState } from "react";
+import { lookFrameUrl } from "../api/client";
+import type { ColourLook } from "../api/types";
+import { isLog, type ColourHook } from "../lib/colour";
+import { useColourFiles } from "../lib/colourFiles";
+import { shortHash } from "../lib/hash";
+import type { Grading } from "../lib/useGrading";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { Notice } from "../ui/Notice";
 import { Section } from "../ui/Section";
-import { Slider } from "../ui/Slider";
+import { Segmented } from "../ui/Segmented";
 import { TileGrid } from "../ui/Tile";
-import { useToast } from "../ui/Toast";
+import { LogChoice } from "./LogChoice";
+import { AmountRow } from "./motion/Numbers";
 
-const table = (v: number[]) => v.map((x) => x.toFixed(4)).join(" ");
+const STRENGTH = { min: 0, max: 100, step: 1 };
+const FILE = "file:";
 
-/** A look as an SVG filter, for its tile. */
-function LookSteps({ look, strength }: { look: LookInfo; strength: number }) {
-  return (
-    <>
-      <feColorMatrix type="matrix" values={lookMatrix(look, strength).map((x) => x.toFixed(5)).join(" ")} />
-      <feComponentTransfer>
-        <feFuncR type="table" tableValues={table(lookCurve(look, strength, 0))} />
-        <feFuncG type="table" tableValues={table(lookCurve(look, strength, 1))} />
-        <feFuncB type="table" tableValues={table(lookCurve(look, strength, 2))} />
-      </feComponentTransfer>
-    </>
-  );
-}
-
-/** The set's frame with a look drawn on it; the word stays when there is no frame yet. */
-function LookPicture({ projectId, look, strength, version }: { projectId: string; look: LookInfo; strength: number; version: string }) {
-  const id = `look-${useId().replace(/[^\w-]/g, "")}`;
+function LookPicture({ src }: { src: string }) {
   const [broken, setBroken] = useState<string | null>(null);
-  if (broken === version) return <span className="look-none" />;
+  return broken === src ? <span className="look-none" /> : <img src={src} alt="" decoding="async" onError={() => setBroken(src)} />;
+}
+
+export function ColourLooks({ projectId, colour, grading, disabled }: { projectId: string; colour: ColourHook; grading: Grading; disabled: boolean }) {
+  const { view } = colour;
+  const files = useColourFiles(colour);
+  const { look, camera, ownLook } = grading;
+  // the tiles' picture changes with everything but the look
+  const version = useMemo(
+    () => view && shortHash([view.cameras.map((c) => [c.profile, c.own_file, c.stale]), view.match, view.grade?.all, camera && view.grade?.cameras[camera], view.files]),
+    [view, camera],
+  );
+  if (!view || version === null) return null;
+  const value = look.name === "file" ? `${FILE}${look.file}` : look.name;
+  const file = look.name === "file" ? (view.files?.find((f) => f.id === look.file) ?? null) : null;
+  const pic = (l: Pick<ColourLook, "name" | "file">) => <LookPicture src={lookFrameUrl(projectId, version, l, camera)} />;
+  const choose = (v: string) => grading.saveLook("Look", v.startsWith(FILE) ? { name: "file", file: v.slice(FILE.length), strength: 100 } : { name: v as ColourLook["name"], strength: 100, file: null });
+  // what the cameras filmed in is the likeliest log a file is made for
+  const log = view.cameras.find(isLog)?.profile;
+  const known = view.profiles.find((p) => p.id === log)?.id ?? "log";
+  const own = camera === null ? view.look : (view.grade?.looks[camera] ?? null);
   return (
     <>
-      <svg className="colour-filters" width="0" height="0" aria-hidden="true">
-        <filter id={id} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
-          <LookSteps look={look} strength={strength} />
-        </filter>
-      </svg>
-      <img src={lookFrameUrl(projectId, version)} alt="" decoding="async" style={isPlain(look.name, strength) ? undefined : { filter: `url("#${id}")` }} onError={() => setBroken(version)} />
+      <Section
+        title="Look"
+        action={camera !== null && ownLook && (
+          <Button variant="ghost" size="sm" disabled={disabled} onClick={() => grading.saveLook("Same look as the set", null)}>
+            Same as the set
+          </Button>
+        )}
+      >
+        <TileGrid<string>
+          label="Look"
+          min={84}
+          disabled={disabled}
+          options={[
+            ...view.looks.map((l) => ({ value: l.name as string, name: l.label, picture: pic({ name: l.name }) })),
+            ...(view.files ?? []).map((f) => ({ value: `${FILE}${f.id}`, name: <span className="look-file">{f.name}</span>, title: f.name, caption: f.missing ? "File gone" : undefined, picture: pic({ name: "file", file: f.id }) })),
+          ]}
+          value={value}
+          onChange={choose}
+        />
+        <Button size="sm" className="look-add" disabled={disabled} title="A .cube, .3dl, .csp, .clf, .look or .png file, or a folder of them" onClick={() => void files.add(camera, own)}>
+          <Icon name="add" />
+          Add a LUT
+        </Button>
+        {look.name !== "natural" && (
+          <AmountRow label="Strength" name="Look strength" field={STRENGTH} unit="%" value={look.strength} disabled={disabled} onDrag={(strength) => grading.dragLook({ ...look, strength })} onCommit={(strength) => grading.saveLook("Look strength", { ...look, strength })} />
+        )}
+      </Section>
+      {file && (
+        <Section
+          title={file.name}
+          action={
+            <Button variant="ghost" size="sm" aria-label={`Remove ${file.name}`} disabled={disabled} onClick={() => void files.remove(file)}>
+              Remove
+            </Button>
+          }
+        >
+          {file.missing && <Notice tone="warning">Its copy is gone from the project. Add it again.</Notice>}
+          <p className="t-label">Made for</p>
+          <Segmented<"normal" | "log">
+            label="Made for"
+            value={file.made_for ? "log" : "normal"}
+            disabled={disabled}
+            options={[
+              { value: "normal", label: "Normal colour", title: "It goes on after the normal colour is back" },
+              { value: "log", label: "Log footage", title: "It brings the normal colour back itself" },
+            ]}
+            onChange={(v) => void files.madeFor(file, v === "log" ? known : null)}
+          />
+          {!file.sure && <p className="t-caption">The file doesn't say, so this is a guess</p>}
+          {file.made_for && <LogChoice name={file.name} profiles={view.profiles} value={file.made_for} disabled={disabled} onChange={(p) => void files.madeFor(file, p)} />}
+        </Section>
+      )}
     </>
   );
 }
 
-export function ColourLooks({ projectId, colour }: { projectId: string; colour: ColourHook }) {
-  const toast = useToast();
-  const { view, run } = colour;
-  if (!view) return null;
-  const { look } = view;
-  const save = async (p: { name?: LookName; strength?: number }) => {
-    if (!(await run((pid) => colourApi.setLook(pid, p)))) toast("Couldn't change the look. Try again.");
-  };
-  // the picture changes with how the cameras are filmed and matched, not with the look
-  const version = JSON.stringify([view.cameras.map((c) => [c.profile, c.own_file, c.stale]), Object.values(view.match.curves).map((c) => c.map((x) => x[32]))]);
-  return (
-    <Section title="Look" tip="One colour look over the whole set. It is in the MP4 and the clips; for your editor it is saved as a colour file beside the export.">
-      <TileGrid<LookName>
-        label="Look"
-        min={104}
-        options={view.looks.map((l) => ({
-          value: l.name,
-          name: l.label,
-          picture: <LookPicture projectId={projectId} look={l} strength={l.name === look.name ? look.strength : 100} version={version} />,
-        }))}
-        value={look.name}
-        onChange={(name) => void save({ name, strength: 100 })}
-      />
-      {look.name !== "natural" && (
-        <Row label="Strength" aligned>
-          <Slider label="Look strength" value={look.strength} max={100} step={5} text={`${look.strength}%`} fill onCommit={(v) => void save({ strength: v })} />
-          <span className="t-data colour-amount">{`${look.strength}%`}</span>
-        </Row>
-      )}
-    </Section>
-  );
-}

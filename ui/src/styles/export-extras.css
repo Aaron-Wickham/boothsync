@@ -15,10 +15,9 @@
 /* Play: the render itself, under its buttons (a 9:16 clip stays short) */
 .render-player { display: block; width: 100%; max-height: 360px; background: var(--bg); border-radius: var(--r-sm); }
 
-/* ---- Colour (components/CameraColour.tsx, ColourLooks.tsx) ---- */
+/* ---- Colour (components/CameraColour.tsx) ---- */
 
 /* holds the filters; a hidden one (display: none) would switch them off */
-.colour-filters { position: absolute; width: 0; height: 0; }
 .look-none { display: block; width: 100%; height: 100%; background: var(--surface-2); }
 .colour-amount { flex: none; min-width: 4ch; text-align: right; }
 .cam-recs:empty { display: none; }

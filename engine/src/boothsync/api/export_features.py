@@ -28,6 +28,7 @@ from fastapi import APIRouter, Body, Depends
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
+from boothsync.colour_files import files_gone
 from boothsync.api import export as ex, export_saving as saving
 from boothsync.api.edit_service import EditService, GenerateBody
 from boothsync.api.services import ApiError, Services, find_camera, get_services
@@ -243,7 +244,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     except ApiError:
         set_shots = []
     # FCPXML has no place for the match: it goes in the cameras' colour files too
-    colour_files, said = ex.colour_beside(c.project, path, ex.colour_lumetri(c.project, set_shots, c.a.music_span), True,
+    colour_files, said = ex.colour_beside(c.project, c.project_dir, path, ex.colour_lumetri(c.project, set_shots, c.a.music_span), True,
                                          over=exists == "replace")
     return {"path": str(path), "sequences": [s.name for s in seqs],
             "warnings": warnings + ex.not_carried_notes(lost) + said, "not_carried": lost, "colour_files": colour_files}
@@ -343,7 +344,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         size = ex.render_scale(s, seq.width, seq.height) if clip_id is None else 1.0
         picture_s = ex.RENDER_PACE["times"] * ex.render_cost(ctx.project, *scaled_size(seq, size))
         try:
-            res = render_mp4(seq, dest, project_looks(ctx.project), codec=s.render_codec,
+            res = render_mp4(seq, dest, project_looks(ctx.project, ctx.project_dir), codec=s.render_codec,
                              cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks",
                              size=size, quality=s.render_quality, picture_s=picture_s)
             length = res.frames / seq_fps(seq.rate)
@@ -353,14 +354,15 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         except (RenderCancelled, MixCancelled):
             raise JobCancelled() from None
         saving.remember(project_id, dest)
-        poster, said = None, []
+        poster, said = None, files_gone(ctx.project, ctx.project_dir)
         if clip_id is None:
             t, start = s.poster_t, ex.sequence_window(ctx.project, s, ctx.a.music_span)[0]
         else:
             clip = next(x for x in ctx.project.clips if x.id == clip_id)
             t, start = clip.poster_t, clip_window(ctx.project, clip)[0]
         if t is not None:
-            poster, said = ex.poster_beside(ctx.project, seq, t, start, dest, ctx.project_dir, exists == "replace")
+            poster, more = ex.poster_beside(ctx.project, seq, t, start, dest, ctx.project_dir, exists == "replace")
+            said += more
         ready.wait(5)
         _RENDERS[job_id[0]] = {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder,
                                "frames": res.frames, "notes": [*res.notes, *said], "poster": poster}

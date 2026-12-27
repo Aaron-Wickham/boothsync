@@ -71,20 +71,30 @@ def _by_formula(profile: str | None) -> bool:
     return profile in LOG_PROFILES and profile not in _FITTED
 
 
+def white_of(profile: str | None, full_range: bool = False) -> float:
+    """The brightest light footage filmed in `profile` can hold, once it is a normal picture."""
+    if profile in LOG_PROFILES:
+        return max(1.0, float(to_linear_light(profile, np.ones(1), full_range)[0]))
+    return _HDR_WHITE if profile in ("hdr_hlg", "hdr_pq") else 1.0
+
+
+def from_picture(picture: np.ndarray, white: float) -> Light:
+    """The light behind a normal picture whose bright parts were rolled off from `white`: `out_of` undone."""
+    picture = np.clip(np.asarray(picture, dtype=np.float64), 0.0, 1.0)
+    return Light(_undo_compress(_undo_shoulder(_undo_oetf(picture), white)) @ FROM_709.T, white)
+
+
 def into(v: np.ndarray, profile: str | None = None, full_range: bool = False,
          convert: Callable[[np.ndarray], np.ndarray] | None = None, own_file: bool = False) -> Light:
     """(..., 3) picture values as filmed in `profile` (None: normal colour). `convert`: the footage's own conversion to
     a normal picture, used where no formula says what light its values are (`own_file`: the user's file, over the formula)."""
     v = np.asarray(v, dtype=np.float64)
-    log = profile in LOG_PROFILES
-    top = float(to_linear_light(profile, np.ones(1), full_range)[0]) if log else 1.0
     if _by_formula(profile) and not own_file:
         p = LOG_PROFILES[profile]
         m = np.eye(3) + p.gamut * (to_709(p.primaries) - np.eye(3))
+        top = float(to_linear_light(profile, np.ones(1), full_range)[0])
         return Light(to_linear_light(profile, v, full_range) @ m.T @ FROM_709.T, top)
-    picture = np.clip(convert(v) if convert is not None else v, 0.0, 1.0)
-    white = max(1.0, top) if log else _HDR_WHITE if profile in ("hdr_hlg", "hdr_pq") else 1.0
-    return Light(_undo_compress(_undo_shoulder(_undo_oetf(picture), white)) @ FROM_709.T, white)
+    return from_picture(convert(v) if convert is not None else v, white_of(profile, full_range))
 
 
 def out_of(light: Light) -> np.ndarray:

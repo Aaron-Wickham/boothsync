@@ -203,6 +203,21 @@
   --pick-set-h: 40px;
   --pick-wave-h: 128px;
   --pick-w: 920px;
+  /* Colour: the scopes and the cameras either side of the picture; a wheel's widest; red, green and blue as themselves
+     (scopes and curves); the hues round a wheel, red at the right and round against the clock; the colours to pick */
+  --scope-w: 232px;
+  --stage-cam-w: 196px;
+  --wheel-w: 116px;
+  --ch-red: #E0483E;
+  --ch-green: #3DBE5B;
+  --ch-blue: #4C7DFF;
+  --hues: conic-gradient(from 90deg, #DD3333, #DD33DD, #3333DD, #33DDDD, #33DD33, #DDDD33, #DD3333);
+  --pick-red: #d8342e;
+  --pick-skin: #e08a4e;
+  --pick-yellow: #d9c945;
+  --pick-green: #37b765;
+  --pick-blue: #2b46e0;
+  --pick-purple: #a53fd0;
   /* the .switch track */
   --switch-w: 28px;
   --switch-h: 16px;

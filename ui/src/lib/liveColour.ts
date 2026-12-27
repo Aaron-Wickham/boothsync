@@ -11,15 +11,25 @@ export interface LiveColour {
   preview: string | null;
   /** and for its own files */
   original: string | null;
+  /** the Colour step's: as filmed, with the conversion alone */
+  before?: { preview: string | null; original: string | null };
 }
+
+/** The address of "nothing changes it": the Colour step draws every picture itself, so a first move shows at once. */
+export const AS_IS = "as-is";
 
 /** recording id -> what its picture still needs; empty until the project's colour is read */
 export const LiveColourContext = createContext<Record<string, LiveColour>>({});
 
-export function liveColours(projectId: string, view: ColourSettings | null): Record<string, LiveColour> {
-  const url = (rec: string, of: "preview" | "original", tag: string | null) => tag && `/api/projects/${encodeURIComponent(projectId)}/colour/cube/${encodeURIComponent(rec)}?${new URLSearchParams({ of, v: tag })}`;
+/** `stage`: for the Colour step, every picture has an address (`AS_IS` where nothing changes it), and `before` its own. */
+export function liveColours(projectId: string, view: ColourSettings | null, stage = false): Record<string, LiveColour> {
+  const none = stage ? AS_IS : null;
+  const url = (rec: string, of: "preview" | "original", tag: string | null, before = false) =>
+    tag ? `/api/projects/${encodeURIComponent(projectId)}/colour/cube/${encodeURIComponent(rec)}?${new URLSearchParams({ of, v: tag, ...(before && { before: "true" }) })}` : none;
+  const both = (rec: string, t: { preview: string | null; original: string | null }, before = false) => ({ preview: url(rec, "preview", t.preview, before), original: url(rec, "original", t.original, before) });
   const out: Record<string, LiveColour> = {};
-  for (const c of view?.cameras ?? []) for (const [rec, t] of Object.entries(c.live ?? {})) out[rec] = { preview: url(rec, "preview", t.preview), original: url(rec, "original", t.original) };
+  for (const c of view?.cameras ?? [])
+    for (const [rec, t] of Object.entries(c.live ?? {})) out[rec] = { ...both(rec, t), ...(stage && { before: both(rec, t.before ?? { preview: null, original: null }, true) }) };
   return out;
 }
 
@@ -49,7 +59,11 @@ const cubes = new Map<string, Promise<Cube>>();
 /** as many tables as are kept, the last used ones; more than the cameras that play at once */
 const KEPT = 24;
 
+/** Every colour where it is. */
+const asIs: Cube = { size: 2, rgba: Uint16Array.from({ length: 32 }, (_, i) => (i % 4 === 3 || (i >> 2) & (1 << (i % 4)) ? 0x3c00 : 0)) };
+
 export function loadCube(url: string): Promise<Cube> {
+  if (url === AS_IS) return Promise.resolve(asIs);
   const tag = colourName(url) ?? url; // the clips of one camera share a table
   const had = cubes.get(tag);
   if (had) {
@@ -83,6 +97,7 @@ precision highp sampler3D;
 uniform sampler2D picture;
 uniform sampler3D cube;
 uniform float size;
+uniform bool warn;
 in vec2 at;
 out vec4 colour;
 vec3 cell(ivec3 p) { return texelFetch(cube, p, 0).rgb; }
@@ -96,12 +111,17 @@ void main() {
   float c = min(f.r, min(f.g, f.b));
   float b = f.r + f.g + f.b - a - c;
   colour = vec4(cell(near) * (1.0 - a) + cell(near + first) * (a - b) + cell(near + 1 - last) * (b - c) + cell(near + 1) * c, 1.0);
+  if (warn && mod(gl_FragCoord.x + gl_FragCoord.y, 12.0) < 6.0) {
+    if (min(colour.r, min(colour.g, colour.b)) > 0.995) colour.rgb = vec3(0.0);
+    else if (max(colour.r, max(colour.g, colour.b)) < 0.005) colour.rgb = vec3(1.0);
+  }
 }`;
 
 class Painter {
   private readonly canvas = new OffscreenCanvas(1, 1);
   private readonly gl: WebGL2RenderingContext;
   private readonly size: WebGLUniformLocation | null;
+  private readonly warn: WebGLUniformLocation | null;
   private readonly textures = new Map<Cube, WebGLTexture>();
 
   constructor() {
@@ -122,6 +142,7 @@ class Painter {
     gl.uniform1i(gl.getUniformLocation(program, "picture"), 0);
     gl.uniform1i(gl.getUniformLocation(program, "cube"), 1);
     this.size = gl.getUniformLocation(program, "size");
+    this.warn = gl.getUniformLocation(program, "warn");
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     this.reads(gl.TEXTURE_2D, gl.LINEAR);
@@ -160,17 +181,33 @@ class Painter {
     gl.uniform1f(this.size, cube.size);
   }
 
-  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D) {
+  /** a table that is not coming back (one made while a control was dragged) */
+  forget(cube: Cube) {
+    const t = this.textures.get(cube);
+    if (t) this.gl.deleteTexture(t);
+    this.textures.delete(cube);
+  }
+
+  /** `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. */
+  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false }: { left?: Cube | null; warn?: boolean } = {}) {
     const { gl } = this;
     const { width: w, height: h } = onto.canvas;
     // only ever grown: another size each time would remake its memory for every picture in turn
     if (this.canvas.width < w) this.canvas.width = w;
     if (this.canvas.height < h) this.canvas.height = h;
     this.use(cube);
+    gl.uniform1i(this.warn, warn ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
     gl.viewport(0, this.canvas.height - h, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (left) {
+      this.use(left);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, this.canvas.height - h, Math.round(w / 2), h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.SCISSOR_TEST);
+    }
     onto.drawImage(this.canvas, 0, 0, w, h, 0, 0, w, h);
   }
 }
@@ -187,21 +224,83 @@ function getPainter(): Painter | null {
   return painter;
 }
 
+// ---- the Colour step: how the pictures show, and a grade that isn't saved yet. Kept out of React: a drag changes them 60 times a second ----
+
+export type Compare = "after" | "before" | "split";
+const stage: { compare: Compare; warn: boolean } = { compare: "after", warn: false };
+/** `rec:of` -> the table being tried on it */
+const drafts = new Map<string, Cube>();
+const redraw = new Set<() => void>();
+const changed = () => redraw.forEach((draw) => draw());
+
+export function setStage(to: Partial<typeof stage>): void {
+  Object.assign(stage, to);
+  changed();
+}
+
+/** Show a table on a recording in place of its own; null: its own again. */
+export function setDraft(rec: string, of: "preview" | "original", cube: Cube | null): void {
+  const key = `${rec}:${of}`;
+  const had = drafts.get(key);
+  if (cube) drafts.set(key, cube);
+  else drafts.delete(key);
+  changed();
+  if (had) painter?.forget(had);
+}
+
+export function clearDrafts(): void {
+  if (!drafts.size) return;
+  const had = [...drafts.values()];
+  drafts.clear();
+  changed();
+  for (const c of had) painter?.forget(c);
+}
+
+const tables = new WeakMap<HTMLCanvasElement, () => Cube | null>();
+/** The canvas's picture as graded, without the stripes or the split: a copy no larger than `onto`. False when there is none. */
+export function readGraded(canvas: HTMLCanvasElement, onto: CanvasRenderingContext2D): boolean {
+  const video = canvas.previousElementSibling;
+  const cube = tables.get(canvas)?.();
+  if (!stage.warn && stage.compare !== "split") return canvas.width > 1 && canvas.style.visibility !== "hidden" && (onto.drawImage(canvas, 0, 0, onto.canvas.width, onto.canvas.height), true);
+  if (!cube || !(video instanceof HTMLVideoElement) || video.readyState < 2) return false;
+  getPainter()?.paint(video, cube, onto);
+  return true;
+}
+
+/** The colour (0 to 1) the recording has at a spot of its picture (`x`, `y` 0 to 1), before any table: the middle of a small patch. */
+export function filmedAt(video: HTMLVideoElement, x: number, y: number): [number, number, number] | null {
+  const p = getPainter();
+  const small = document.createElement("canvas");
+  const { w, h } = canvasSize({ w: video.videoWidth, h: video.videoHeight }, { w: 480, h: 270 }, 1);
+  Object.assign(small, { width: w, height: h });
+  const onto = small.getContext("2d", { willReadFrequently: true });
+  if (!p || !onto || video.readyState < 2) return null;
+  p.paint(video, asIs, onto);
+  const px = onto.getImageData(Math.min(w - 3, Math.max(0, Math.round(x * w) - 1)), Math.min(h - 3, Math.max(0, Math.round(y * h) - 1)), 3, 3).data;
+  const mean = (c: number) => Array.from({ length: 9 }, (_, i) => px[i * 4 + c]).reduce((a, b) => a + b, 0) / 9 / 255;
+  return [mean(0), mean(1), mean(2)];
+}
+
 /**
  * Keep `canvas` showing `video`'s picture in its colour until the returned function is called. The video goes
  * see-through only once the canvas has its picture, so nothing blinks.
  */
-export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, url: string): () => void {
+export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, url: string, more: { before?: string | null; draft?: string } = {}): () => void {
   let on = true;
   let cube: Cube | null = null;
+  let before: Cube | null = null;
   let frame = 0;
   const follows = typeof video.requestVideoFrameCallback === "function";
   const hide = () => {
     canvas.style.visibility = "hidden";
     video.style.opacity = "";
   };
+  /** the table in force now */
+  const table = () => (stage.compare === "before" && before) || (more.draft && drafts.get(more.draft)) || cube;
   const draw = () => {
-    if (!on || !cube || video.hidden || video.readyState < 2 || !video.videoWidth) return;
+    const now = table();
+    const split = stage.compare === "split" && !!canvas.closest(".on-air"); // the small pictures stay whole
+    if (!on || !now || video.hidden || video.readyState < 2 || !video.videoWidth) return;
     const p = getPainter();
     const onto = p && canvas.getContext("2d", { alpha: false });
     if (!p || !onto) return hide();
@@ -211,7 +310,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
       canvas.height = h;
     }
     try {
-      p.paint(video, cube, onto);
+      p.paint(video, now, onto, { left: split ? before : null, warn: stage.warn });
     } catch {
       return hide();
     }
@@ -230,6 +329,10 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
   video.addEventListener("emptied", hide);
   const resized = typeof ResizeObserver === "function" ? new ResizeObserver(() => video.paused && draw()) : null;
   resized?.observe(canvas);
+  if (more.draft) {
+    redraw.add(draw);
+    tables.set(canvas, table);
+  }
   next();
   loadCube(url).then(
     (c) => {
@@ -238,8 +341,17 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     },
     () => on && hide(),
   );
+  if (more.before)
+    loadCube(more.before).then(
+      (c) => {
+        before = c;
+        if (stage.compare !== "after") draw();
+      },
+      () => undefined, // Before then shows the grade: better than no picture
+    );
   return () => {
     on = false;
+    redraw.delete(draw);
     if (follows) video.cancelVideoFrameCallback(frame);
     for (const e of seen) video.removeEventListener(e, draw);
     video.removeEventListener("emptied", hide);

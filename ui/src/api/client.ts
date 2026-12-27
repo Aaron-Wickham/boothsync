@@ -381,7 +381,7 @@ export const api = {
   patchOverrides: (id: string, ops: OverrideOp[]) => request<AnalysisView>("PATCH", `${base(id)}/analysis/overrides`, { ops }),
   deleteStems: (id: string) => request<{ deleted: boolean; freed_bytes: number }>("DELETE", `${base(id)}/analysis/stems`),
 
-  /** Which of the seven steps are done, for the step bar before the Timeline has loaded. */
+  /** Which of the eight steps are done, for the step bar before the Timeline has loaded. */
   getSteps: (id: string) => request<StepsView>("GET", `${base(id)}/steps`),
 
   /** The generated edit with its status (GET also queues the footage checks). 409s: none. */
@@ -621,7 +621,7 @@ export const music = {
 };
 
 // ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
-import type { ColorProfile as Profile, ColourLook, ColourSettings, LogProfileId } from "./types";
+import type { AddedColourFiles, ColorProfile as Profile, ColourFile, ColourLook, ColourSettings, Grade, GradeDraft, LogProfileId } from "./types";
 
 export const colourApi = {
   get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
@@ -629,12 +629,29 @@ export const colourApi = {
    *  `match`: match the cameras in the same change. `asked`: only the clips whose files don't say. */
   setCamera: (id: string, camId: string, profile: Profile | null, also: { match?: true; asked?: true } = {}) =>
     request<ColourSettings>("PUT", `${base(id)}/colour/cameras/${seg(camId)}`, { profile, ...also }, LONG),
-  setLook: (id: string, patch: Partial<ColourLook>) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, patch, LONG),
+  /** `camera_id`: one camera's own look; with `name: null` it follows the set again. */
+  setLook: (id: string, patch: Partial<ColourLook> & { camera_id?: string }) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, patch, LONG),
+  followLook: (id: string, camId: string) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, { camera_id: camId, name: null }, LONG),
+  /** A level's whole grade: the set's (null) or a camera's. */
+  setGrade: (id: string, camId: string | null, grade: Grade) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { camera_id: camId, grade }, LONG),
+  /** The table for a grade that isn't saved. Not a change, so it isn't counted as one of ours (`noteChange`). */
+  draft: async (id: string, d: GradeDraft): Promise<ArrayBuffer> => (await send("POST", `${base(id)}/colour/draft`, d)).res.arrayBuffer(),
+  /** What a spot in the picture says; `rgb` (0 to 1) is as the recording has it, before any table. */
+  pick: async (id: string, d: GradeDraft & { rgb: [number, number, number] }) =>
+    (await (await send("POST", `${base(id)}/colour/pick`, d)).res.json()) as { white: { temperature: number; tint: number } | null; hue: number | null },
+  /** Colour files or folders of them, copied into the project. 400 bad_colour_file says which and why. */
+  addFiles: (id: string, paths: string[]) => request<AddedColourFiles>("POST", `${base(id)}/colour/files`, { paths }, LONG),
+  putFileBack: (id: string, file: ColourFile) => request<AddedColourFiles>("POST", `${base(id)}/colour/files`, { file: { id: file.id, name: file.name, made_for: file.made_for, sure: file.sure } }, LONG),
+  madeFor: (id: string, fileId: string, made_for: LogProfileId | null) => request<ColourSettings>("PATCH", `${base(id)}/colour/files/${seg(fileId)}`, { made_for }, LONG),
+  removeFile: (id: string, fileId: string) => request<ColourSettings>("DELETE", `${base(id)}/colour/files/${seg(fileId)}`, undefined, LONG),
   /** The maker's own colour file for a log curve, for every project; null = BoothSync's own. */
   setFile: (id: string, profile: LogProfileId, path: string | null) => request<ColourSettings>("POST", `${base(id)}/colour/file`, { profile, path }, LONG),
 };
-/** One moment of the set in normal, matched colour, for the look tiles (`v` changes when the picture does). */
-export const lookFrameUrl = (id: string, v: string) => `${base(id)}/colour/frame?${new URLSearchParams({ v })}`;
+/** One moment of the set (or of a camera) with a look on it, for its tile (`v` changes when the picture does). */
+export const lookFrameUrl = (id: string, v: string, look: Pick<ColourLook, "name" | "file"> = { name: "natural" }, camId?: string | null) =>
+  `${base(id)}/colour/frame?${new URLSearchParams({ v, name: look.name, ...(look.file && { file: look.file }), ...(camId && { camera_id: camId }) })}`;
+/** What was done on the Colour step as a colour file: the set's, or a camera's with it. */
+export const gradeFileUrl = (id: string, camId: string | null) => `${base(id)}/colour/export.cube${camId ? `?${new URLSearchParams({ camera_id: camId })}` : ""}`;
 
 // ---- Cuts' Looks (engine api/looks.py) ----
 // (appended; its own import so the block above stays as it was)

@@ -1212,6 +1212,8 @@ class Services:
                 self._drop_room(p, room)
             else:
                 p.cameras.remove(cam)
+                p.grade.cameras.pop(cam.id, None)
+                p.grade.looks.pop(cam.id, None)
             return rec_ids
 
         targets = self.mutate(project_id, apply) | {cam_id}

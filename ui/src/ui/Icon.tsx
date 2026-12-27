@@ -3,6 +3,7 @@
  * bar and on picture-less tiles. A symbol is always one of these, never a typed character. Icons are decoration next to a label; an icon-only button carries its own aria-label.
  */
 import {
+  Palette,
   ArrowLeft,
   ArrowRight,
   AudioWaveform,
@@ -75,6 +76,7 @@ import {
 
 const ICONS = {
   // the steps
+  colour: Palette,
   import: Download,
   sync: AudioWaveform,
   drops: Zap,

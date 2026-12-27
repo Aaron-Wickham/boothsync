@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, field_validator, model_serializer, model_validator
 
+from boothsync.project.grading import ColourFile, Grade
+
 
 class Fps(BaseModel):
     num: int
@@ -728,10 +730,31 @@ class ColourMatch(BaseModel):
 
 
 class ColourLook(BaseModel):
-    """One look over the whole set (boothsync.looks), after the cameras are normal and matched."""
+    """One look over the whole set or a camera (boothsync.looks), after the cameras are normal and matched; or one of
+    the project's own colour files (`file`: its id)."""
 
-    name: Literal["natural", "warm", "cool", "punchy", "mono"] = "natural"
+    name: Literal["natural", "warm", "cool", "punchy", "mono", "file"] = "natural"
     strength: int = Field(default=100, ge=0, le=100)
+    file: str | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def _file(self) -> ColourLook:
+        if (self.name == "file") != (self.file is not None):
+            raise ValueError("file: goes with the name \"file\"")
+        return self
+
+
+class ProjectGrade(BaseModel):
+    """The Colour step's work. The whole set's grade and a camera's add up; a look is one choice, a camera's own over the set's."""
+
+    version: Literal[1] = 1
+    all: Grade = Field(default_factory=Grade)
+    cameras: dict[str, Grade] = Field(default_factory=dict)
+    looks: dict[str, ColourLook] = Field(default_factory=dict)
+
+    @property
+    def plain(self) -> bool:
+        return self.all.plain and not self.cameras and not self.looks
 
 
 class TrackPhrases(BaseModel):
@@ -850,6 +873,8 @@ class Project(BaseModel):
     clip_crowd: ClipCrowd = Field(default_factory=ClipCrowd)
     colour_match: ColourMatch = Field(default_factory=ColourMatch)
     colour_look: ColourLook = Field(default_factory=ColourLook, exclude_if=lambda v: v.name == "natural")
+    grade: ProjectGrade = Field(default_factory=ProjectGrade, exclude_if=lambda v: v.plain)
+    colour_files: list[ColourFile] = Field(default_factory=list, exclude_if=lambda v: not v)
     tracklist: Tracklist | None = None
     # sound recorded in the room with its own recorder (none in projects from before it could be added)
     room_sounds: list[RoomSound] = Field(default_factory=list, exclude_if=lambda v: not v)

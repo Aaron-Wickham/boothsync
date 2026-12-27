@@ -1,0 +1,110 @@
+"""What the Colour step saves: a grade is a set of moves from "as it is", so an empty one changes nothing. The whole
+set's and a camera's add up (boothsync.grade_tools.stack)."""
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+Amount = Annotated[float, Field(ge=-100, le=100, allow_inf_nan=False)]
+Share = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
+Unit = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+
+WHEELS = ("shadows", "midtones", "highlights", "everything")
+CURVES = ("light", "red", "green", "blue")
+
+
+Tool = Literal["light", "wheels", "curves", "colours"]
+_LIGHT = ("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "temperature", "tint", "saturation", "vibrance")
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _keys(tool: Tool) -> tuple[str, ...]:
+    return _LIGHT if tool == "light" else (tool,)
+
+
+class Wheel(Strict):
+    """How far the dot is from the middle (1: the edge; right is red, and hue goes round against the clock), and the level."""
+
+    x: float = Field(default=0.0, ge=-1, le=1, allow_inf_nan=False)
+    y: float = Field(default=0.0, ge=-1, le=1, allow_inf_nan=False)
+    level: Amount = 0.0
+
+
+class OneColour(Strict):
+    """A colour picked out of the picture and moved. `hue`: degrees round Oklab."""
+
+    hue: float = Field(ge=0, lt=360, allow_inf_nan=False)
+    shade: Amount = 0.0
+    saturation: Amount = 0.0
+    brightness: Amount = 0.0
+    range: Share = 40.0
+
+
+class Grade(Strict):
+    exposure: float = Field(default=0.0, ge=-3, le=3, allow_inf_nan=False)  # stops
+    contrast: Amount = 0.0
+    highlights: Amount = 0.0
+    shadows: Amount = 0.0
+    whites: Amount = 0.0
+    blacks: Amount = 0.0
+    temperature: Amount = 0.0
+    tint: Amount = 0.0
+    saturation: float = Field(default=100.0, ge=0, le=200, allow_inf_nan=False)
+    vibrance: Amount = 0.0
+    wheels: dict[Literal["shadows", "midtones", "highlights", "everything"], Wheel] = Field(default_factory=dict)
+    # points (from, to) in the picture's own values; none: a straight line
+    curves: dict[Literal["light", "red", "green", "blue"], list[tuple[Unit, Unit]]] = Field(default_factory=dict)
+    colours: dict[Literal["red", "skin", "yellow", "green", "blue", "purple", "picked"], OneColour] = Field(default_factory=dict)
+    off: list[Tool] = Field(default_factory=list)  # tools switched off to compare: kept, and drawn nowhere
+
+    @field_validator("curves")
+    @classmethod
+    def _curves(cls, curves):
+        for points in curves.values():
+            if not 2 <= len(points) <= 16:
+                raise ValueError("a curve has 2 to 16 points")
+            if any(b[0] - a[0] < 0.004 for a, b in zip(points, points[1:], strict=False)):
+                raise ValueError("a curve's points go left to right")
+        return {k: v for k, v in curves.items() if list(v) != [(0.0, 0.0), (1.0, 1.0)]}
+
+    @field_validator("wheels")
+    @classmethod
+    def _wheels(cls, wheels):
+        return {k: v for k, v in wheels.items() if v != Wheel()}
+
+    @field_validator("colours")
+    @classmethod
+    def _colours(cls, colours):
+        return {k: v for k, v in colours.items() if v.shade or v.saturation or v.brightness}
+
+    @model_validator(mode="after")
+    def _off(self) -> Grade:
+        """Only a tool that does something can be off."""
+        new = Grade.model_construct()
+        used = [t for t in dict.fromkeys(self.off) if any(getattr(self, k) != getattr(new, k) for k in _keys(t))]
+        if used != self.off:
+            self.off = used
+        return self
+
+    @property
+    def plain(self) -> bool:
+        return self == Grade()
+
+    @property
+    def live(self) -> Grade:
+        """Without the tools that are off."""
+        return Grade.model_validate(self.model_dump(exclude={"off", *(k for t in self.off for k in _keys(t))})) if self.off else self
+
+
+class ColourFile(Strict):
+    """A colour file of the user's, kept in the project's `colour` folder (boothsync.look_files)."""
+
+    id: str = Field(pattern="^[0-9a-f]{12}$")
+    name: str
+    # what the file expects to be given: a log curve, or null for normal colour; and whether that was certain
+    made_for: str | None = None
+    sure: bool = True

@@ -87,11 +87,9 @@ describe("what takes an Export change back", () => {
     expect(matchBefore(was, { strength: 20 })).toEqual({ strength: 80 });
     expect(matchBefore(was, { on: false })).toEqual({ on: true });
   });
-  it("the look and how a camera was filmed are steps; a colour file kept for every project is not", () => {
+  it("how a camera was filmed is a step; a colour file kept for every project is not", () => {
     const was = { look: { name: "natural", strength: 100 }, cameras: [{ camera_id: "c1", choice: null, own_file: false }] } as unknown as ColourSettings;
     const run = vi.fn();
-    expect(colourStep(was, { ...was, look: { name: "warm", strength: 100 } }, run)?.label).toBe("Look");
-    expect(colourStep(was, { ...was, look: { name: "natural", strength: 40 } }, run)?.label).toBe("Look strength");
     expect(colourStep(was, { ...was, cameras: [{ ...was.cameras[0], choice: "log" }] }, run)?.label).toBe("How it was filmed");
     expect(colourStep(was, { ...was, cameras: [{ ...was.cameras[0], own_file: true }] }, run)).toBeNull();
   });

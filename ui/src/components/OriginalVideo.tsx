@@ -17,11 +17,13 @@ export interface OriginalEvents {
 
 const SIDES = [0, 1] as const;
 
-export function OriginalVideo({ projectId, recording, cube, camera, label, hidden = false, ...on }: OriginalEvents & {
+export function OriginalVideo({ projectId, recording, cube, before, camera, label, hidden = false, ...on }: OriginalEvents & {
   projectId: string;
   recording: Recording;
   /** what the files need to show normal colour (lib/liveColour) */
   cube: string | null;
+  /** on the Colour step: as filmed */
+  before?: string | null;
   camera?: string;
   label: string;
   hidden?: boolean;
@@ -82,7 +84,7 @@ export function OriginalVideo({ projectId, recording, cube, camera, label, hidde
         onSeeked={mine(() => live.current.onSeeked?.())}
         onError={mine(() => live.current.onError?.())}
       />,
-      <ColourCanvas key={`c${i}`} cube={cube} camera={camera} hidden={hidden || i !== shown} />,
+      <ColourCanvas key={`c${i}`} cube={cube} before={before} draft={before ? `${recording.id}:original` : undefined} camera={camera} hidden={hidden || i !== shown} />,
     ];
   });
 }

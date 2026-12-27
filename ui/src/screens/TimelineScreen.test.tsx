@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EngineEvent, ExportView, Project, Shot, SyncResult } from "../api/types";
 import { FX } from "../lib/fxFixture";
+import { NEW_GRADE } from "../lib/grading";
 import { formatTimecode } from "../lib/timecode";
 import { MINUS, type LaneInfo } from "../lib/timeline";
 import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
@@ -37,7 +38,7 @@ const audition = vi.hoisted(() => {
 });
 vi.mock("../lib/audition", () => ({ createAuditionPlayer: () => audition }));
 
-import { api, ApiError, subscribe } from "../api/client";
+import { api, ApiError, colourApi, subscribe } from "../api/client";
 import App from "../App";
 import VideoGrid from "../components/VideoGrid";
 
@@ -1109,14 +1110,14 @@ describe("Timeline: step from the step bar", () => {
     expect(audio.currentTime).toBeCloseTo(2000);
   });
 
-  it("⇧C from Clips goes back to the last other step (Drops by default); ⌥7 then shows Clips again", async () => {
+  it("⇧C from Clips goes back to the last other step (Drops by default); ⌥8 then shows Clips again", async () => {
     renderAt("/p/p1/clips");
     expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
     fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
     expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops"));
     expect(screen.getByRole("link", { name: "Drops" })).toHaveAttribute("aria-current", "page");
-    fireEvent.keyDown(window, { code: "Digit7", key: "7", altKey: true });
+    fireEvent.keyDown(window, { code: "Digit8", key: "8", altKey: true });
     expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips");
   });
@@ -1448,6 +1449,33 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   /** the way forward, at the app bar's right */
   const next = () => screen.getByRole("button", { name: /^Next: / });
   const primaries = () => document.querySelectorAll(".btn.primary");
+
+  it("Colour: the scopes, every camera and Before / After round the picture; a tile, or its number, is the camera graded; Next: Export", async () => {
+    withEdit();
+    vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {} } as never);
+    renderScreen("/p/p1/colour");
+    const panel = await screen.findByRole("region", { name: "Colour" });
+    expect(screen.getByRole("radiogroup", { name: "Scope" })).toBeInTheDocument();
+    const cams = within(screen.getByRole("group", { name: "Cameras" })).getAllByRole("button");
+    expect(cams.length).toBeGreaterThan(1);
+    fireEvent.click(cams[1]);
+    expect(cams[1]).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(within(panel).getByRole("radio", { name: "Camera" })).toBeChecked());
+    fireEvent.keyDown(window, { code: "Digit1", key: "1" });
+    expect(cams[0]).toHaveAttribute("aria-pressed", "true");
+    // Before, while B is held
+    const compare = within(screen.getByRole("radiogroup", { name: "Compare" }));
+    fireEvent.keyDown(window, { code: "KeyB", key: "b" });
+    expect(compare.getByRole("radio", { name: "Before" })).toBeChecked();
+    fireEvent.keyUp(window, { code: "KeyB", key: "b" });
+    expect(compare.getByRole("radio", { name: "After" })).toBeChecked();
+    expect(next()).toHaveTextContent("Next: Export");
+    expect(primaries()).toHaveLength(1);
+    // the cuts are not changed from here
+    expect(screen.queryByRole("radiogroup", { name: "Video view" })).toBeNull();
+    fireEvent.click(next());
+    await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "Scope" })).toBeNull());
+  });
 
   it("Export: the panel beside the video with Save as MP4 as the one accent; the strip says what to do", async () => {
     withEdit();
@@ -1848,7 +1876,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(within(strip()).queryByRole("link", { name: /drops? to check/ })).toBeNull();
   });
 
-  it("Motion: the Motion section and no cut controls; the panel says what Motion does, Next: Export is the one accent", async () => {
+  it("Motion: the Motion section and no cut controls; the panel says what Motion does, Next: Colour is the one accent", async () => {
     withEdit();
     renderScreen("/p/p1/motion");
     const panel = await screen.findByRole("region", { name: "Motion controls" });
@@ -1860,8 +1888,8 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(within(strip()).getByRole("link", { name: "3 drops to check" })).toHaveAttribute("href", "/p/p1/drops");
     expect(next()).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Next: Export" }));
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/export"));
+    fireEvent.click(screen.getByRole("button", { name: "Next: Colour" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/colour"));
   });
 
   it("Motion with a stale edit: a plain Go to Cuts to update the cut", async () => {

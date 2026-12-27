@@ -49,7 +49,7 @@ export interface RowState {
 }
 
 /** An amount: name, slider, the number to type, its unit. */
-export function AmountRow({ label, name = label, title, lead, field, unit, value, mixed, off, onCommit, onReset, disabled, describedBy }: RowState & {
+export function AmountRow({ label, name = label, title, lead, field, unit, value, mixed, off, rest, onDrag, onCommit, onReset, disabled, describedBy }: RowState & {
   label: string;
   /** its name for a screen reader, when the label alone doesn't say what it is ("Drop zoom") */
   name?: string;
@@ -63,13 +63,23 @@ export function AmountRow({ label, name = label, title, lead, field, unit, value
   mixed?: boolean;
   /** it does nothing yet (the reason is in `describedBy`) */
   off?: boolean;
+  /** a grade's move, either way from this value: no fill, and a double-click on its name goes back to it */
+  rest?: number;
+  /** every step of a drag; the number follows it */
+  onDrag?: (v: number) => void;
   onCommit: (v: number) => void;
   /** back to the level below; absent when this level has none of its own */
   onReset?: () => void;
 }) {
   const [typed, setTyped] = useState<string | null>(null);
+  const [moving, setMoving] = useState<{ from: number; v: number } | null>(null);
   const no = disabled || off;
-  const send = (v: number) => (v !== value || mixed) && onCommit(v);
+  const send = (v: number) => {
+    setMoving(null);
+    if (v !== value || mixed) onCommit(v);
+  };
+  // the value changed under it (saved, undone): the number shows that
+  if (moving && (disabled || moving.from !== value)) setMoving(null);
   const done = () => {
     if (typed === null) return;
     const digits = typed.replace(/[^\d.,-]/g, "").replace(",", ".");
@@ -87,10 +97,10 @@ export function AmountRow({ label, name = label, title, lead, field, unit, value
   return (
     <div className={["amount", lead != null && "lead", off && "off"].filter(Boolean).join(" ")}>
       {lead}
-      <span className="t-label" title={title}>
+      <span className="t-label" title={title ?? (rest !== undefined ? "Double-click for no change" : undefined)} onDoubleClick={rest !== undefined && !no ? () => send(rest) : undefined}>
         {label}
       </span>
-      <Slider label={name} fill value={value} min={field.min} max={field.max ?? 100} step={field.step} text={mixed ? "Mixed" : withUnit(value, unit)} disabled={no} describedBy={describedBy} onCommit={send} />
+      <Slider label={name} fill={rest === undefined} value={value} min={field.min} max={field.max ?? 100} step={field.step} text={mixed ? "Mixed" : withUnit(value, unit)} disabled={no} describedBy={describedBy} onChange={onDrag && ((v) => (setMoving({ from: value, v }), onDrag(v)))} onCommit={send} />
       <span className="amount-value">
         <input
           className="input"
@@ -98,14 +108,14 @@ export function AmountRow({ label, name = label, title, lead, field, unit, value
           autoComplete="off"
           aria-label={`${name}, number`}
           aria-describedby={describedBy}
-          value={typed ?? (mixed ? "" : String(value))}
+          value={typed ?? (mixed ? "" : String(moving?.v ?? value))}
           disabled={no}
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => setTyped(e.target.value)}
           onKeyDown={onKeyDown}
           onBlur={done}
         />
-        <span className={unit === "%" && !mixed ? "amount-unit" : "amount-unit word"}>{mixed ? "mixed" : unit}</span>
+        {rest === undefined && <span className={unit === "%" && !mixed ? "amount-unit" : "amount-unit word"}>{mixed ? "mixed" : unit}</span>}
         {onReset && <ResetButton name={name} onClick={onReset} disabled={disabled} describedBy={describedBy} />}
       </span>
     </div>

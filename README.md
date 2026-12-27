@@ -35,7 +35,7 @@ Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later. Premiere Pro,
 
 ## How it works
 
-A project walks through seven steps, each a tab in the app:
+A project walks through eight steps, each a tab in the app:
 
 | Step | What happens |
 |---|---|
@@ -44,6 +44,7 @@ A project walks through seven steps, each a tab in the app:
 | **Drops** | The music is analysed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
 | **Cuts** | The edit is generated: cuts on beats and kicks, never on a beat it isn't sure of. Pick a Look, or open **Fine-tune** for the energy, shot plan and camera mix. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |
 | **Motion** | Zooms that build into each drop and release on it. Eight presets from Still to Strobe, and every number under **Fine-tune**, for the whole set or one song, section, cut or camera. |
+| **Colour** | Cameras are matched to each other, then graded: exposure, contrast, white balance, colour wheels, curves and one colour at a time, for the whole set or one camera, with scopes beside the picture. Five looks to start from, or your own LUT. |
 | **Export** | **Save as MP4** writes the finished video; WAV, M4A and MP3 save the sound alone. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. **Resolve / Final Cut** writes an FCPXML. |
 | **Clips** | Vertical 9:16 clips for socials, one made for every drop, best first, framed to follow the DJ. **Save clip** writes the video; Premiere is there too. |
 

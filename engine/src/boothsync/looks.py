@@ -56,6 +56,11 @@ def is_plain(look: ColourLook | None) -> bool:
     return look is None or look.name == "natural" or look.strength == 0
 
 
+def is_file(look: ColourLook | None) -> bool:
+    """Whether the look is one of the user's own colour files (boothsync.grade draws those)."""
+    return look is not None and look.name == "file"
+
+
 def apply_look(rgb: np.ndarray, look: ColourLook | None) -> np.ndarray:
     if is_plain(look):
         return rgb

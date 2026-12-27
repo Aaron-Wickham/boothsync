@@ -717,73 +717,13 @@ describe("Export panel: crowd under the music", () => {
   });
 });
 
-describe("Export panel: matched camera colour", () => {
-  const matched: ColourView = {
-    on: true,
-    reference_id: "c2",
-    cameras: [
-      { camera_id: "c1", status: "matched", line: "Cooler, a little brighter", lumetri: { temperature: -12, tint: 0, exposure: 0.15 } },
-      { camera_id: "c2", status: "reference", line: "The reference: unchanged", lumetri: null },
-      { camera_id: "c3", status: "too_little", line: "Not matched: too little to compare", lumetri: null },
-    ],
-  };
-
-  it("is off by default; switching it on asks the engine and lists each camera in words", async () => {
-    a.patchColour.mockImplementation(async () => {
-      colour = matched;
-      return viewOf(state);
-    });
+describe("Export panel: colour", () => {
+  it("is one line and the way to the Colour step", async () => {
+    colour = { on: true, reference_id: "c2", cameras: [] };
     await mount();
-    const sw = within(panel()).getByRole("switch", { name: "Match camera colour" });
-    expect(sw).toHaveAttribute("aria-checked", "false");
-    expect(within(panel()).queryByRole("list", { name: "Each camera" })).toBeNull();
-    fireEvent.click(sw);
-    await waitFor(() => expect(a.patchColour).toHaveBeenCalledWith("p1", { on: true }));
-    const list = await within(panel()).findByRole("list", { name: "Each camera" });
-    expect(within(list).getByText("Cooler, a little brighter")).toBeInTheDocument();
-    expect(within(list).getByText("Not matched: too little to compare")).toBeInTheDocument();
-    expect(within(within(panel()).getByRole("radiogroup", { name: "Reference camera" })).getByRole("radio", { name: "GOPRO 2" })).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("Match to sends the reference; Compare cameras shows each camera at one moment, Before or Matched", async () => {
-    colour = matched;
-    a.patchColour.mockImplementation(async () => viewOf(state));
-    await mount();
-    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Reference camera" })).getByRole("radio", { name: "GOPRO 1" }));
-    await waitFor(() => expect(a.patchColour).toHaveBeenCalledWith("p1", { reference_id: "c1" }));
-    fireEvent.click(within(panel()).getByRole("button", { name: "Compare cameras" }));
-    const dlg = screen.getByRole("dialog", { name: "Compare cameras" });
-    const img = within(dlg).getByRole("img", { name: "GOPRO 1, matched" });
-    expect(img.getAttribute("src")).toBe("/api/projects/p1/export/colour/frame?camera_id=c1&moment=8&matched=true");
-    fireEvent.click(within(dlg).getByRole("radio", { name: "Before" }));
-    expect(within(dlg).getByRole("img", { name: "GOPRO 1, as filmed" }).getAttribute("src")).toContain("moment=8&matched=false");
-    // the 16 measured moments are a strip of pictures to click, not an Earlier / Later stepper
-    expect(within(dlg).queryByRole("button", { name: /moment/i })).toBeNull();
-    const moments = within(within(dlg).getByRole("radiogroup", { name: "Moment" })).getAllByRole("radio");
-    expect(moments).toHaveLength(16);
-    expect(moments[8]).toBeChecked();
-    expect(moments[8].querySelector("img")?.getAttribute("src")).toContain("moment=8");
-    fireEvent.click(moments[9]);
-    expect(within(dlg).getByRole("img", { name: "GOPRO 1, as filmed" }).getAttribute("src")).toContain("moment=9");
-    expect(moments[9]).toBeChecked();
-    expect(dlg).toHaveTextContent("Moment 10 of 16");
-    // ← → move along the strip
-    fireEvent.keyDown(moments[9], { key: "ArrowLeft" });
-    expect(within(dlg).getByRole("img", { name: "GOPRO 1, as filmed" }).getAttribute("src")).toContain("moment=8");
-    fireEvent.click(moments[9]);
-    let status = 404;
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status })));
-    fireEvent.error(within(dlg).getByRole("img", { name: "Phone, as filmed" }));
-    expect(await within(dlg).findByText("No picture from this camera here.")).toBeInTheDocument();
-    // a picture that couldn't be read says so, with a way to ask again
-    status = 500;
-    fireEvent.error(within(dlg).getByRole("img", { name: "GOPRO 2, as filmed" }));
-    expect(await within(dlg).findByText("Couldn't load this picture.")).toBeInTheDocument();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Try again" }));
-    expect(within(dlg).getByRole("img", { name: "GOPRO 2, as filmed" })).toBeInTheDocument();
-    vi.unstubAllGlobals();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(panel()).getByText("Cameras matched")).toBeInTheDocument();
+    expect(within(panel()).getByRole("link", { name: "Go to Colour" })).toHaveAttribute("href", "/p/p1/colour");
+    expect(within(panel()).queryByRole("switch", { name: "Match camera colour" })).toBeNull();
   });
 });
 

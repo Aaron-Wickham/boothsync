@@ -26,15 +26,20 @@ interface Props {
   project: Project;
   view: ExportView;
   onChange: (p: { on?: boolean; reference_id?: string | null; strength?: number }) => Promise<boolean>;
+  disabled?: boolean;
 }
 
-export function ColourMatchSection({ project: full, view, onChange }: Props) {
+export function ColourMatchSection({ project: full, view, onChange, disabled }: Props) {
   const id = useId();
   // only cameras with footage can be matched (one whose only import failed has nothing to measure)
   const project = useMemo(() => ({ ...full, cameras: camerasWithFootage(full) }), [full]);
-  const [busy, setBusy] = useState(false);
+  const [sending, setBusy] = useState(false);
+  const busy = sending || !!disabled;
+  // the tools are what this step is for: how it is matched is one press away
+  const [open, setOpen] = useState(false);
   const [comparing, setComparing] = useState(false);
   const c = view.colour;
+  const measuring = sending && c.cameras.length === 0;
   const chip = (cid: string) => <CamChip n={cameraNumber(full.cameras, cid)} color={cameraColor(full.cameras, cid)} reuse={cameraReuses(full.cameras, cid)} />;
   const change = async (p: { on?: boolean; reference_id?: string | null; strength?: number }) => {
     setBusy(true);
@@ -48,10 +53,15 @@ export function ColourMatchSection({ project: full, view, onChange }: Props) {
       title="Match colour"
       tip={HELP}
       action={
-        c.on && !(busy && c.cameras.length === 0) ? (
-          <Button variant="ghost" size="sm" aria-label="Compare cameras" onClick={() => setComparing(true)}>
-            Compare
-          </Button>
+        c.on && !measuring ? (
+          <span className="tool-actions">
+            <Button variant="ghost" size="sm" aria-label="Match details" aria-expanded={open} onClick={() => setOpen(!open)}>
+              {open ? "Hide details" : "Details"}
+            </Button>
+            <Button variant="ghost" size="sm" aria-label="Compare cameras" onClick={() => setComparing(true)}>
+              Compare
+            </Button>
+          </span>
         ) : undefined
       }
     >
@@ -67,13 +77,13 @@ export function ColourMatchSection({ project: full, view, onChange }: Props) {
       <p className={project.cameras.length < 2 ? "t-caption disabled-reason" : "sr-only"} id={`${id}-h`}>
         {project.cameras.length < 2 ? "Needs two cameras or more." : HELP}
       </p>
-      {!c.on && !busy && c.suggest && project.cameras.length >= 2 && <Note>Your cameras look different.</Note>}
-      {busy && c.cameras.length === 0 && (
+      {!c.on && !sending && c.suggest && project.cameras.length >= 2 && <Note>Your cameras look different.</Note>}
+      {measuring && (
         <p className="t-caption" role="status">
           Measuring each camera…
         </p>
       )}
-      {(c.on || busy) && !(busy && c.cameras.length === 0) && (
+      {c.on && open && !measuring && (
         <>
           <p className="t-label">Match to</p>
           <CameraTiles

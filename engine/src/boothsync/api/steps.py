@@ -22,7 +22,7 @@ from boothsync.room import sound_rows
 
 router = APIRouter(prefix="/api/projects/{project_id}/steps")
 
-STEPS = ("import", "sync", "drops", "cuts", "motion", "export", "clips")
+STEPS = ("import", "sync", "drops", "cuts", "motion", "colour", "export", "clips")
 
 
 def _failed(jobs: list[Job]) -> tuple[set[str], set[str]]:
@@ -75,7 +75,7 @@ def _edit_steps(es: EditService, pid: str) -> dict:
     if fresh and project.clips and all(cl.last_export is not None for cl in project.clips):
         prints = clip_fingerprints(es, pid, project)
         clips = all(export_state_of(cl, prints.get(cl.id)) == "current" for cl in project.clips)
-    return {"drops_todo": todo, "drops": todo == 0, "cuts": has_edit, "motion": has_edit, "export": export, "clips": clips}
+    return {"drops_todo": todo, "drops": todo == 0, "cuts": has_edit, "motion": has_edit, "colour": has_edit, "export": export, "clips": clips}
 
 
 def _stamp(pdir: Path) -> tuple:

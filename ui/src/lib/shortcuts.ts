@@ -21,8 +21,9 @@ export const PROJECT_SHORTCUTS: Shortcut[] = [
   { keys: "⌥3", action: "Go to Drops" },
   { keys: "⌥4", action: "Go to Cuts" },
   { keys: "⌥5", action: "Go to Motion" },
-  { keys: "⌥6", action: "Go to Export" },
-  { keys: "⌥7", action: "Go to Clips" },
+  { keys: "⌥6", action: "Go to Colour" },
+  { keys: "⌥7", action: "Go to Export" },
+  { keys: "⌥8", action: "Go to Clips" },
   { keys: "⇧J", action: "Show or hide jobs" },
 ];
 
@@ -120,6 +121,12 @@ export const MOTION_SHORTCUTS: Shortcut[] = [
   { keys: "P", action: "Program or Cameras (once there are cuts)" },
 ];
 
+export const COLOUR_SHORTCUTS: Shortcut[] = [
+  { keys: "B", action: "Hold: see it as filmed" },
+  { keys: "1–6", action: "Grade that camera" },
+  { keys: ", .", action: "Go to the previous or next cut" },
+];
+
 /** The Clips page: it has no timeline, so none of the timeline's keys act there. */
 export const CLIPS_SHORTCUTS: Shortcut[] = [
   { keys: "C", action: "Add a clip", hint: "Pick a drop or a part. On other steps: a clip from what is selected" },
@@ -155,11 +162,12 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   ...DROPS_SHORTCUTS,
   ...CUTS_SHORTCUTS,
   ...MOTION_SHORTCUTS,
+  ...COLOUR_SHORTCUTS,
   ...CLIPS_SHORTCUTS,
   ...CLIP_SHORTCUTS,
 ];
 
-const STEP_SHORTCUTS: Record<TimelineStep, Shortcut[]> = { drops: DROPS_SHORTCUTS, cuts: CUTS_SHORTCUTS, motion: MOTION_SHORTCUTS, export: [], clips: CLIPS_SHORTCUTS };
+const STEP_SHORTCUTS: Record<TimelineStep, Shortcut[]> = { drops: DROPS_SHORTCUTS, cuts: CUTS_SHORTCUTS, motion: MOTION_SHORTCUTS, colour: COLOUR_SHORTCUTS, export: [], clips: CLIPS_SHORTCUTS };
 
 export interface ShortcutGroup {
   /** "This screen", a Timeline step's name ("Drops"), "Timeline" or "Everywhere". */

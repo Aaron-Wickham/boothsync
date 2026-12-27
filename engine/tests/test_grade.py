@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -138,3 +139,102 @@ def test_table_files_long_unused_go_and_the_ones_in_use_stay(tmp_path):
     assert grade.cube_file(grade.Look(mood=ColourLook(name="mono")), tmp_path) == one  # used again: it is young again
     grade.cube_file(grade.Look(mood=ColourLook(name="punchy")), tmp_path)
     assert one.is_file() and theirs.is_file() and not old.exists()
+
+
+# -- grades and colour files (the Colour step)
+
+
+LOGS = ("gp_log", "dlog_m", "slog3", "clog3")
+
+
+def _filmed(profile: str, **more) -> grade.Look:
+    from boothsync.media.color import lut_for
+
+    return grade.Look(lut=lut_for(profile), profile=profile, **more)
+
+
+def _spread(n=4000, seed=3):
+    return np.random.default_rng(seed).uniform(0.05, 0.92, (n, 3))
+
+
+@pytest.mark.parametrize("profile", LOGS)
+@pytest.mark.parametrize("matched", [False, True])
+def test_the_first_touch_of_a_control_does_not_jump(profile, matched):
+    from boothsync.export.timeline import Lumetri
+    from boothsync.project.grading import Grade
+
+    look = _filmed(profile, lumetri=Lumetri(temperature=12, tint=-6, exposure=0.2) if matched else None)
+    touched = replace(look, grades=(Grade(exposure=0.001),))
+    v = _spread()
+    assert np.abs(grade.values(touched, v) - grade.values(look, v)).max() < 0.006
+
+
+@pytest.mark.parametrize("profile", LOGS)
+def test_a_preview_with_its_colour_in_it_is_graded_like_the_file(profile):
+    from boothsync.project.grading import Grade
+
+    v, g = _spread(), (Grade(exposure=-1, highlights=-40, saturation=130),)
+    normal = grade.values(_filmed(profile), v)
+    a, b = grade.values(_filmed(profile, grades=g), v), grade.values(grade.Look(grades=g, was=profile), normal)
+    assert np.abs(a - b).mean() < 0.004 and np.quantile(np.abs(a - b), 0.99) < 0.03
+
+
+def test_a_colour_file_made_for_log_takes_the_place_of_the_conversion(tmp_path):
+    from boothsync.media.color import apply_cube, read_cube, write_cube
+    from boothsync.media.log_curves import to_normal
+    from boothsync.project.grading import Grade
+
+    path = tmp_path / "maker.cube"
+    write_cube(path, lambda x: to_normal("slog3", x) ** 1.1, 65)
+    mood = ColourLook(name="file", file="0" * 12)
+    file = grade.LookFile(path, "slog3")
+    v = _spread()
+    want = apply_cube(read_cube(path), v)
+    assert np.abs(grade.values(_filmed("slog3", mood=mood, file=file), v) - want).max() < 1e-6  # filmed in it: the file, and nothing else
+    # another camera at the same light ends up the same
+    from boothsync.media.log_write import written_in
+    from boothsync.media.working import into
+
+    other = written_in(into(v, "slog3"), "clog3")
+    inside = ((other > 0.02) & (other < 0.98)).all(axis=1)
+    got = grade.values(_filmed("clog3", mood=mood, file=file), other)
+    assert np.abs(got - want)[inside].max() < 0.02
+    half = grade.values(_filmed("slog3", mood=mood.model_copy(update={"strength": 50}), file=file), v)
+    assert np.allclose(half, (want + grade.values(_filmed("slog3"), v)) / 2)
+    brighter = grade.values(_filmed("slog3", mood=mood, file=file, grades=(Grade(exposure=0.5),)), v)
+    assert (brighter >= want - 1e-3).mean() > 0.99 and brighter.mean() > want.mean() + 0.02
+
+
+def test_a_colour_file_for_normal_colour_goes_last(tmp_path):
+    from boothsync.media.color import write_cube
+    from boothsync.project.grading import Grade
+
+    path = tmp_path / "night.cube"
+    write_cube(path, lambda x: x[:, ::-1], 17)  # red and blue change places
+    look = grade.Look(mood=ColourLook(name="file", file="0" * 12), file=grade.LookFile(path), grades=(Grade(saturation=40),))
+    v = _spread()
+    assert np.allclose(grade.values(look, v), grade.values(grade.Look(grades=look.grades), v)[:, ::-1], atol=1e-6)
+    assert grade.Look(mood=look.mood).plain  # its copy is gone: drawn without it
+
+
+def test_white_and_hue_picked_from_the_picture():
+    from boothsync.project.grading import Grade
+
+    cast = np.array([0.56, 0.5, 0.45])
+    got = grade.picked(grade.Look(), cast, Grade())
+    white = Grade(**got["white"])
+    out = grade.values(grade.Look(grades=(white,)), cast[None])[0]
+    assert out.max() - out.min() < 0.004
+    both = grade.picked(grade.Look(grades=(Grade(temperature=-10),)), cast, Grade())["white"]  # another level has some of it already
+    assert abs(both["temperature"] - (got["white"]["temperature"] + 10)) < 0.2
+    assert grade.picked(grade.Look(), np.zeros(3), Grade()) == {"white": None, "hue": None}
+    assert grade.picked(grade.Look(), np.array([0.5, 0.5, 0.5]), Grade())["hue"] is None
+    assert 20 < grade.picked(grade.Look(), np.array([0.8, 0.1, 0.1]), Grade())["hue"] < 35
+
+
+def test_a_tool_switched_off_does_nothing_and_is_kept():
+    from boothsync.project.grading import Grade, Wheel
+
+    g = Grade(exposure=1, wheels={"shadows": Wheel(x=0.5)}, off=["light", "curves"])
+    assert g.off == ["light"] and g.live == Grade(wheels={"shadows": Wheel(x=0.5)})
+    assert Grade.model_validate(g.model_dump()) == g and Grade(off=["wheels"]).plain

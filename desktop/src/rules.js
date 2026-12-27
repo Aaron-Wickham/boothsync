@@ -167,6 +167,9 @@ function releasesUrl(url) {
     && RELEASES_PATHS.some((p) => u.pathname.toLowerCase().startsWith(p.toLowerCase()));
 }
 
+/** the kinds of colour file the engine reads (boothsync/media/colour_file.py EXTENSIONS) */
+const LOOK_FILES = ["cube", "3dl", "csp", "clf", "look", "png"];
+
 /** Finder's picker for each kind a page may ask for (app:pick): what it says and what it lets you choose. */
 const PICK = {
   files: { properties: ["openFile", "multiSelections"], title: "Add camera footage" },
@@ -179,7 +182,8 @@ const PICK = {
     title: "Choose your DJ history",
     filters: [{ name: "DJ history (rekordbox, Serato, Traktor, CUE)", extensions: ["xml", "txt", "csv", "nml", "cue"] }],
   },
-  colour: { properties: ["openFile"], title: "Choose the colour file", filters: [{ name: "Colour file (.cube)", extensions: ["cube"] }] },
+  colour: { properties: ["openFile"], title: "Choose the colour file", filters: [{ name: "Colour file", extensions: LOOK_FILES }] },
+  looks: { properties: ["openFile", "openDirectory", "multiSelections"], title: "Add colour files, or a folder of them", filters: [{ name: "Colour file", extensions: LOOK_FILES }] },
 };
 
 /**

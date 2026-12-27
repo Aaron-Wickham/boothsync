@@ -21,6 +21,7 @@ const ROWS: Record<TimelineStep, StepRows> = {
   drops: lit("sections", "music"),
   cuts: lit("sections", "music", "cuts", "cameras"),
   motion: lit("sections", "music", "motion"),
+  colour: lit("cuts", "cameras"),
   export: lit("music", "room"),
   clips: lit("sections", "music", "room"),
 };
