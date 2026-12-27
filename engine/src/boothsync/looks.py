@@ -1,8 +1,8 @@
 """Colour looks: one restrained mood over the whole set, after each camera is normal and matched.
 
 A look is a colour matrix, then a curve per channel, both on the picture's own values (0 to 1). Kept that
-simple on purpose: the same numbers make the MP4's table, the .cube saved for an editor and the live
-preview's filter in the app, so all three show one picture. The curves leave black and white where they are.
+simple on purpose: the same numbers make the MP4's table, the .cube saved for an editor and the look's
+tile in the app, so all three show one picture. The curves leave black and white where they are.
 """
 from __future__ import annotations
 

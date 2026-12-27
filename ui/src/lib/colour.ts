@@ -1,7 +1,7 @@
 /**
- * Colour in the app: the project's colour view (engine api/colour.py) and the look drawn over the previews. The
+ * Colour in the app: the project's colour view (engine api/colour.py) and a look drawn on its tile. The
  * look's maths is boothsync/looks.py's: a colour matrix, then a curve per channel, on the picture's own values.
- * They go over normal colour: the previews have it, or lib/liveColour.ts puts it on.
+ * The pictures themselves are coloured by lib/liveColour.ts.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { colourApi } from "../api/client";

@@ -10,6 +10,7 @@ Updated 2026-12-27. Read this first in any new session; update it when something
 - On branch `feat/camera-rows` (on top of `feat/instant-previews`): camera rows show where the video uses each camera and switch a cut. The colour plan is approved: `docs/superpowers/specs/2026-12-27-colour-design.md`; step 1 is on `feat/right-colour`.
 - On branch `feat/right-colour` (on top of `feat/camera-rows`), step 1 of 8: what plays in the app is what the export writes, for log, HDR, wide-colour and untagged files; DJI's own note of its colour is read; matching fits 32 moments of the music; files that can't be used are named; a cut-off file is found at import. Clips from Canon, Nikon, Panasonic, Sony, Insta360 and newer DJI cameras are still needed to check those by eye.
 - On branch `feat/every-camera` (on top of `feat/right-colour`), step 2 of 8: log curves for Nikon, Fujifilm, Blackmagic, Leica, ARRI, RED, Samsung, newer iPhones and older Canon; MXF; AV1; squeezed and interlaced video; DJI's split files joined; more kinds of colour file. Only GP-Log and D-Log M are checked on real clips: the app says so for the rest.
+- On branch `feat/one-colour-engine` (on top of `feat/every-camera`), step 3 of 8: one 65-point table per clip holds its conversion, match and look, and the app and the MP4 both draw with it. Pictures the app saves as JPEG have their right colours. Not measured yet: three cameras playing at once through it.
 - The website is rebuilt on the Synced Up brand kit (merged, `site/1-0-refresh`): booth/sync lockup, #111 / white / greys, one REC red, new pictures and drop video.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
@@ -48,8 +49,14 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - D-Log 2's curve isn't published by DJI and hasn't been checked on a real clip.
 - Samsung Log goes through the five points in Samsung's paper. I-Log and OM-Log have no open formula, so they use the general conversion. All three say "Approximate".
 - AV1 is read by the Mac's own decoder only (M3 and later): `read_args` in `engine/src/boothsync/media/ffmpeg.py` goes before `-i` for any original. A Mac without it is told to convert the file. Adding dav1d to `desktop/scripts/build-ffmpeg.sh` would cover the others.
-- `MediaInfo.width` is the width a file is shown at; `Media.stored_width` is what it holds. For an editor, squeezed shapes other than 1440, 1280 and 960 wide HD leave the shape out, and that hasn't been opened in Premiere.
+- `MediaInfo.width` is the width a file is shown at; `Media.stored_size` is what it holds. For an editor, squeezed shapes other than 1440, 1280 and 960 wide HD leave the shape out, and that hasn't been opened in Premiere.
 - DJI's parts are joined when they are numbered in a row, filmed the same way, the first is 3.5 GB or more and the next begins within 2 s of its end. Projects made before keep theirs apart.
+
+**One colour engine**
+- `engine/src/boothsync/grade.py` makes the table. Anything that changes a picture's colour goes in `values` there and in `key`, never in a filter beside it. Raise `VERSION` when its maths changes.
+- The app asks for a table or a still by its name (`named`, `by_name`), so a late answer is never another look's.
+- A JPEG made by ffmpeg needs `AS_JPEG` (`engine/src/boothsync/media/ffmpeg.py`): readers take a JPEG as Rec.601, whatever the video was.
+- `engine/src/boothsync/media/working.py` is the wide space the Colour step will grade in. Nothing uses it yet.
 
 **Track files**
 - A track's tempo is searched over the whole range near the set's (`steady_beats` in `engine/src/boothsync/trackfiles.py`), never outside it. Before, two of #014's 12 tracks were read at 171 and 106 BPM and never placed.

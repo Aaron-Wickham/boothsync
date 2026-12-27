@@ -10,9 +10,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from boothsync.camera_colour import as_normal, live_colour, preview_usable, rec_converter
+from boothsync.camera_colour import preview_usable, rec_converter
 from boothsync.colour_match import to_lab
 from boothsync.export.common import Builder, Fps, MediaTable
+from boothsync import grade
 from boothsync.export.render import COLOUR_TAGS, frame_command, project_looks
 from boothsync.export.timeline import ClipItem, ExportSequence, Param, Rate
 from boothsync.media.color import apply_cube, lut_for, read_cube
@@ -70,7 +71,16 @@ def _shown(rec: Recording) -> np.ndarray:
     assert s.get("color_transfer", "unknown") in ("bt709", "unknown"), "the browser would convert it a second time"
     assert s.get("color_primaries", "unknown") in ("bt709", "unknown")
     img = _patches(_decoded(proxy, "bt709" if s.get("color_space") == "bt709" else "bt601"))
-    return as_normal(rec, img) if live_colour(rec)["preview"] else img
+    look = grade.shown_look(rec, grade.look_of(rec))
+    return _drawn(look, img) if look else img
+
+
+def _drawn(look, img: np.ndarray) -> np.ndarray:
+    """As the app's graphics chip draws it: from the bytes it is sent."""
+    raw = grade.packed(look)
+    n = int.from_bytes(raw[:4], "little")
+    cube = np.frombuffer(raw, "<f2", offset=4).reshape(n, n, n, 4)[..., :3].transpose(2, 1, 0, 3).astype(float)
+    return apply_cube(cube, img)
 
 
 def _saved(rec: Recording, folder: Path) -> np.ndarray:

@@ -1,4 +1,4 @@
-/** The picture of the <video> just before it, in normal colour (lib/liveColour). Nothing when the video has that already. */
+/** The picture of the <video> just before it, in its colour (lib/liveColour). Nothing when the video has that already. */
 import { useLayoutEffect, useRef } from "react";
 import { colourVideo } from "../lib/liveColour";
 

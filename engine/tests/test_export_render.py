@@ -151,6 +151,7 @@ def test_a_poster_is_the_sharp_frame_not_the_black_one(src, tmp_path):
 def test_posters_score_from_the_proxy_and_draw_the_poster_small_from_the_original(src, tmp_path):
     from boothsync.export.posters import score_command, write_posters
     from boothsync.export.render import Look, frame_command
+    from boothsync.media.color import write_cube
 
     d, path, _ = src
     s = fit(1920, 1080) * 100
@@ -158,6 +159,7 @@ def test_posters_score_from_the_proxy_and_draw_the_poster_small_from_the_origina
                       params=[Param(name="scale", value=s)], rec_id="r1")]
     seq = _clip(path, items, 120)
     lut = tmp_path / "log.cube"
+    write_cube(lut, lambda v: v ** 0.5, 2)
     looks = lambda i: Look(lut=lut)  # noqa: E731
     cmd = score_command(seq, 15, looks, tmp_path, lambda item, m: ("/p/r1.mp4", 100.0, False))
     assert cmd[cmd.index("-i") + 1] == "/p/r1.mp4"

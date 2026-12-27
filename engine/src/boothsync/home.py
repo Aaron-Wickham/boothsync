@@ -29,7 +29,7 @@ from boothsync.analysis.store import StoredAnalysis, is_current
 from boothsync.camera_colour import lut_tag, preview_lut, rec_lut
 from boothsync.edit import store as edit_store
 from boothsync.media.as_filmed import as_whole, unsqueezed
-from boothsync.media.ffmpeg import FFmpegError, lut_filter, read_args, run_ffmpeg
+from boothsync.media.ffmpeg import AS_JPEG, FFmpegError, lut_filter, read_args, run_ffmpeg
 from boothsync.project.models import MediaInfo, Project, Recording
 from boothsync.sync.service import to_recording
 
@@ -166,7 +166,7 @@ def thumb_source(project: Project, a, project_dir: Path) -> Picture | None:
 
 def thumb_key(src: Picture) -> str:
     colour = f"|{lut_tag(src.lut)}" if src.lut else ""
-    return hashlib.sha1(f"{src.rec_id}|{src.path}|{_mtime(src.path)}|{src.t}{colour}".encode()).hexdigest()[:16]
+    return hashlib.sha1(f"{src.rec_id}|{src.path}|{_mtime(src.path)}|{src.t}{colour}|601".encode()).hexdigest()[:16]
 
 
 def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> Picture | None:
@@ -215,7 +215,7 @@ def render_thumb(project_dir: Path, src: Picture, prefix: str = "home", width: i
     own = [*as_whole(src.filmed), *unsqueezed(src.filmed)] if src.filmed else []
     try:
         run_ffmpeg([*read_args(src.path), "-ss", f"{src.t:.3f}", "-i", str(src.path), "-an", "-frames:v", "1",
-                    "-vf", ",".join([*own, f"scale={width}:-2", *([lut_filter(src.lut)] if src.lut else [])]), "-q:v", "4", "-f", "image2", str(tmp)])
+                    "-vf", ",".join([*own, f"scale={width}:-2", *([lut_filter(src.lut)] if src.lut else []), AS_JPEG]), "-q:v", "4", "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None
         os.replace(tmp, path)

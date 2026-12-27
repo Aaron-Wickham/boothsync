@@ -1,13 +1,13 @@
 /**
- * Normal colour for log footage while it plays. Its previews are made as filmed, so choosing another log shows at
- * once; each frame shown goes through the camera's conversion (the same .cube the export uses) on the graphics chip,
- * onto a canvas over the video. One WebGL context does every picture on the page (browsers allow about 16).
+ * A camera's colour while it plays: its log or HDR made normal, its match and the look over the set. Its preview is as
+ * filmed; each frame shown goes through one table (engine: boothsync/grade.py, the very one the export draws with) on
+ * the graphics chip, onto a canvas over the video. One WebGL context does every picture on the page (browsers allow about 16).
  */
 import { createContext } from "react";
 import type { ColourSettings } from "../api/types";
 
 export interface LiveColour {
-  /** the address of the conversion for the recording's preview; null when that has normal colour already */
+  /** the address of the table for the recording's preview; null when nothing changes it */
   preview: string | null;
   /** and for its own files */
   original: string | null;
@@ -17,22 +17,26 @@ export interface LiveColour {
 export const LiveColourContext = createContext<Record<string, LiveColour>>({});
 
 export function liveColours(projectId: string, view: ColourSettings | null): Record<string, LiveColour> {
-  const url = (rec: string, tag: string | null) => tag && `/api/projects/${encodeURIComponent(projectId)}/colour/cube/${encodeURIComponent(rec)}?${new URLSearchParams({ v: tag })}`;
+  const url = (rec: string, of: "preview" | "original", tag: string | null) => tag && `/api/projects/${encodeURIComponent(projectId)}/colour/cube/${encodeURIComponent(rec)}?${new URLSearchParams({ of, v: tag })}`;
   const out: Record<string, LiveColour> = {};
-  for (const c of view?.cameras ?? []) for (const [rec, t] of Object.entries(c.live ?? {})) out[rec] = { preview: url(rec, t.preview), original: url(rec, t.original) };
+  for (const c of view?.cameras ?? []) for (const [rec, t] of Object.entries(c.live ?? {})) out[rec] = { preview: url(rec, "preview", t.preview), original: url(rec, "original", t.original) };
   return out;
 }
 
+/** The name of the colour at such an address, for a picture the engine colours itself (a held frame). */
+export const colourName = (url: string | null | undefined) => (url ? new URLSearchParams(url.split("?")[1]).get("v") : null);
+
 export interface Cube {
   size: number;
-  rgba: Uint8Array;
+  /** 16-bit floats, as the chip takes them */
+  rgba: Uint16Array;
 }
 
-/** What GET /colour/cube answers: the size as 4 bytes, then size³ RGBA values, red varying fastest. */
+/** What GET /colour/cube answers: the size as 4 bytes, then size³ RGBA values of 16 bits, red varying fastest. */
 export function parseCube(buf: ArrayBuffer): Cube {
   const size = buf.byteLength >= 4 ? new DataView(buf).getUint32(0, true) : 0;
-  if (size < 2 || buf.byteLength !== 4 + size ** 3 * 4) throw new Error("not a colour conversion");
-  return { size, rgba: new Uint8Array(buf, 4) };
+  if (size < 2 || buf.byteLength !== 4 + size ** 3 * 8) throw new Error("not a colour conversion");
+  return { size, rgba: new Uint16Array(buf, 4) };
 }
 
 /** The canvas's size for a picture shown in a box: no finer than the screen or the picture, in the picture's own shape. */
@@ -42,18 +46,24 @@ export function canvasSize(video: { w: number; h: number }, box: { w: number; h:
 }
 
 const cubes = new Map<string, Promise<Cube>>();
-/** as many conversions as are kept; choosing through every log leaves the last ones */
-const KEPT = 12;
+/** as many tables as are kept, the last used ones; more than the cameras that play at once */
+const KEPT = 24;
 
-function loadCube(url: string): Promise<Cube> {
-  const had = cubes.get(url);
-  if (had) return had;
+export function loadCube(url: string): Promise<Cube> {
+  const tag = colourName(url) ?? url; // the clips of one camera share a table
+  const had = cubes.get(tag);
+  if (had) {
+    cubes.delete(tag);
+    cubes.set(tag, had); // the last used is the last to go
+    return had;
+  }
   const p = fetch(url).then(async (r) => {
     if (!r.ok) throw new Error(`colour ${r.status}`);
+    if (r.headers.get("cache-control") === "no-store") cubes.delete(tag); // not the colour of that name: shown, not kept
     return parseCube(await r.arrayBuffer());
   });
-  cubes.set(url, p);
-  p.catch(() => cubes.delete(url)); // asked for again next time
+  cubes.set(tag, p);
+  p.catch(() => cubes.delete(tag)); // asked for again next time
   while (cubes.size > KEPT) cubes.delete(cubes.keys().next().value!);
   return p;
 }
@@ -65,7 +75,8 @@ void main() {
   at = vec2(p.x, 1.0 - p.y);
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
-// half a step in from each end: a texture's first and last values sit at the middle of their cells
+// by tetrahedra, as ffmpeg's lut3d reads the same table: from the near corner of the cell to the far one, the channel
+// that is furthest along first
 const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -74,9 +85,17 @@ uniform sampler3D cube;
 uniform float size;
 in vec2 at;
 out vec4 colour;
+vec3 cell(ivec3 p) { return texelFetch(cube, p, 0).rgb; }
 void main() {
-  vec3 filmed = clamp(texture(picture, at).rgb, 0.0, 1.0);
-  colour = vec4(texture(cube, (filmed * (size - 1.0) + 0.5) / size).rgb, 1.0);
+  vec3 x = clamp(texture(picture, at).rgb, 0.0, 1.0) * (size - 1.0);
+  ivec3 near = min(ivec3(x), ivec3(int(size) - 2));
+  vec3 f = x - vec3(near);
+  ivec3 first = f.r >= f.g ? (f.r >= f.b ? ivec3(1, 0, 0) : ivec3(0, 0, 1)) : (f.g >= f.b ? ivec3(0, 1, 0) : ivec3(0, 0, 1));
+  ivec3 last = f.r < f.g ? (f.r < f.b ? ivec3(1, 0, 0) : ivec3(0, 0, 1)) : (f.g < f.b ? ivec3(0, 1, 0) : ivec3(0, 0, 1));
+  float a = max(f.r, max(f.g, f.b));
+  float c = min(f.r, min(f.g, f.b));
+  float b = f.r + f.g + f.b - a - c;
+  colour = vec4(cell(near) * (1.0 - a) + cell(near + first) * (a - b) + cell(near + 1 - last) * (b - c) + cell(near + 1) * c, 1.0);
 }`;
 
 class Painter {
@@ -105,17 +124,17 @@ class Painter {
     this.size = gl.getUniformLocation(program, "size");
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    this.smooth(gl.TEXTURE_2D);
+    this.reads(gl.TEXTURE_2D, gl.LINEAR);
   }
 
   get lost(): boolean {
     return this.gl.isContextLost();
   }
 
-  private smooth(target: number) {
+  private reads(target: number, how: number) {
     const { gl } = this;
-    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(target, p, gl.LINEAR);
-    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, ...(target === gl.TEXTURE_3D ? [gl.TEXTURE_WRAP_R] : [])]) gl.texParameteri(target, p, gl.CLAMP_TO_EDGE);
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(target, p, how);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) if (target === gl.TEXTURE_3D || p !== gl.TEXTURE_WRAP_R) gl.texParameteri(target, p, gl.CLAMP_TO_EDGE);
   }
 
   private use(cube: Cube) {
@@ -125,15 +144,19 @@ class Painter {
     if (!t) {
       t = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_3D, t);
-      this.smooth(gl.TEXTURE_3D);
-      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, cube.size, cube.size, cube.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, cube.rgba);
+      this.reads(gl.TEXTURE_3D, gl.NEAREST);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, cube.size, cube.size, cube.size, 0, gl.RGBA, gl.HALF_FLOAT, cube.rgba);
       this.textures.set(cube, t);
       while (this.textures.size > KEPT) {
         const [old, tex] = this.textures.entries().next().value!;
         gl.deleteTexture(tex);
         this.textures.delete(old);
       }
-    } else gl.bindTexture(gl.TEXTURE_3D, t);
+    } else {
+      gl.bindTexture(gl.TEXTURE_3D, t);
+      this.textures.delete(cube);
+      this.textures.set(cube, t);
+    }
     gl.uniform1f(this.size, cube.size);
   }
 
@@ -165,7 +188,7 @@ function getPainter(): Painter | null {
 }
 
 /**
- * Keep `canvas` showing `video`'s picture in normal colour until the returned function is called. The video goes
+ * Keep `canvas` showing `video`'s picture in its colour until the returned function is called. The video goes
  * see-through only once the canvas has its picture, so nothing blinks.
  */
 export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, url: string): () => void {

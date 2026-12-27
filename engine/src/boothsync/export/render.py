@@ -5,9 +5,8 @@ What the XML tells Premiere is what is drawn here, item by item from the same `E
 - its Scale (% of the source's own pixels) and Position (offset of its centre, in sequence px), keyed
   per frame the way Premiere draws them (straight between keys): `scale` with per-frame sizes, then a
   `crop` of the frame size whose corner follows the position (clips_framing's window);
-- the camera's colour: its log / HDR LUT (media/color.lut_for, as the proxies have it), then its colour
-  match (colour_match.apply, the same sum the Compare view draws), then the set's look (boothsync.looks):
-  one LUT file for all of them together, over a 10-bit picture where log footage is stretched out;
+- the camera's colour: its log / HDR conversion, its match and the set's look, as the one table the app's
+  preview draws with too (boothsync.grade), over a 10-bit picture where log footage is stretched out;
 - picture fades (Opacity keys) as fades from black;
 - Motion's lights (the flash into a drop, a flash or strobe on it, the colour split), over the finished picture;
 - the sound: the sequence's own mix (export/mixdown.py), with the loudness trim when one is set.
@@ -19,7 +18,6 @@ render can be stopped between and inside chunks; nothing half-made is left behin
 """
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import re
@@ -30,7 +28,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
 from pathlib import Path
@@ -39,17 +37,15 @@ import numpy as np
 
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
-from boothsync.export.timeline import ClipItem, ExportSequence, Light, Lumetri, Media, Param
+from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
+from boothsync.grade import Look, cube_file, look_of
 from boothsync.jobs.failure import JobError, classify
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
-from boothsync.looks import apply_look, is_plain
-from boothsync.project.models import ColourLook
+from boothsync.media.ffmpeg import AS_JPEG, lut_filter
 
 log = logging.getLogger(__name__)
 
 CHUNK_ITEMS = 6
-LUT_SIZE = 1024
-MATCH_VERSION = 2  # raised when the match or look maths changes: the files made from it are kept between exports
 
 
 class RenderCancelled(Exception):
@@ -58,16 +54,6 @@ class RenderCancelled(Exception):
 
 class RenderFailed(Exception):
     pass
-
-
-@dataclass(frozen=True)
-class Look:
-    """How an item's picture is coloured: the camera's log / HDR LUT (3D), its colour match, and the look
-    over the whole set."""
-
-    lut: Path | None = None
-    lumetri: Lumetri | None = None
-    mood: ColourLook | None = None
 
 
 @dataclass
@@ -202,64 +188,9 @@ def light_filters(lights: list[Light], fps: float, width: int, frames: int) -> l
     return out
 
 
-def lumetri_cube(lum: Lumetri, folder: Path) -> Path:
-    """The colour match as a 1D .cube (each channel on its own: the Lumetri model is a gain per channel
-    in linear light), written once per look."""
-    from boothsync.colour_match import apply
-
-    name = hashlib.sha256(repr((MATCH_VERSION, lum.temperature, lum.tint, lum.exposure, lum.contrast, LUT_SIZE)).encode()).hexdigest()[:12]
-    path = folder / f"match-{name}.cube"
-    if not path.is_file():
-        x = np.linspace(0.0, 1.0, LUT_SIZE)
-        rgb = apply(np.stack([x, x, x], axis=1)[None], lum)[0]
-        folder.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + f".{os.getpid()}.{threading.get_ident()}.tmp")  # posters run in threads
-        tmp.write_text(f"LUT_1D_SIZE {LUT_SIZE}\n" + "\n".join(f"{r:.6f} {g:.6f} {b:.6f}" for r, g, b in rgb) + "\n")
-        os.replace(tmp, path)
-    return path
-
-
-def _esc(path: Path) -> str:
-    return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-
-
-def grade_values(look: Look, rgb: np.ndarray) -> np.ndarray:
-    """(…, 3) picture values as filmed -> as the look draws them: normal colour, matched, the set's look."""
-    from boothsync.colour_match import apply
-    from boothsync.media.color import apply_cube, read_cube
-
-    out = np.asarray(rgb, dtype=np.float64)
-    if look.lut is not None:
-        out = np.clip(apply_cube(read_cube(look.lut), out), 0.0, 1.0)
-    if look.lumetri is not None:
-        out = apply(out, look.lumetri)
-    return apply_look(out, look.mood)
-
-
-def grade_cube(look: Look, folder: Path) -> Path:
-    """The whole look as one 3D .cube, written once per look."""
-    from boothsync.media.color import write_cube
-
-    lut = (str(look.lut), look.lut.stat().st_mtime_ns) if look.lut is not None else None
-    lum = tuple(look.lumetri.model_dump().values()) if look.lumetri is not None else None
-    mood = (look.mood.name, look.mood.strength) if look.mood is not None and not is_plain(look.mood) else None
-    name = hashlib.sha256(repr((MATCH_VERSION, lut, lum, mood)).encode()).hexdigest()[:12]
-    path = folder / f"grade-{name}.cube"
-    if not path.is_file():
-        write_cube(path, lambda g: grade_values(look, g))
-    return path
-
-
 def colour(look: Look | None, folder: Path) -> list[str]:
-    """The look as ffmpeg filters: a lone LUT or a lone match on its own, anything more as one 3D LUT."""
-    if look is not None and (not is_plain(look.mood) or (look.lut is not None and look.lumetri is not None)):
-        return [f"lut3d=file='{_esc(grade_cube(look, folder))}'"]
-    out = []
-    if look is not None and look.lut is not None:
-        out.append(f"lut3d=file='{_esc(look.lut)}'")
-    if look is not None and look.lumetri is not None:
-        out.append(f"lut1d=file='{_esc(lumetri_cube(look.lumetri, folder))}'")
-    return out
+    """The look as an ffmpeg filter: one table with all of it (boothsync.grade)."""
+    return [lut_filter(cube_file(look, folder))] if look is not None and not look.plain else []
 
 
 # every file says it is normal video colour in the usual range, whatever the first camera's file was: a GoPro's
@@ -302,8 +233,8 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     pre = as_whole(media) + pre
     w, h = scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
-    if look is not None and look.lut is not None:
-        ov += ":format=yuv420p10"  # stretching log footage out of 8 bits leaves bands in a dark wall
+    if look is not None and not look.plain:
+        ov += ":format=yuv420p10"  # stretching a picture out of 8 bits leaves bands in a dark wall
     post = colour(look, folder)
     if off == 0:
         post += fades(item, fps)
@@ -705,6 +636,8 @@ def frame_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path, o
     off = frame - item.start
     k = width / seq.width if width and width < seq.width else 1.0
     graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]", off, k)
+    if out.suffix == ".jpg":
+        graph = f"{graph[:-len('[out]')]},{AS_JPEG}[out]"
     args = item_input(item, m, seq, 1, 0 if is_still(m) else off)
     return [*args, "-filter_complex", graph, "-map", "[out]", "-frames:v", "1", "-q:v", "2", str(out)]
 
@@ -714,28 +647,22 @@ def fraction(rate: str) -> Fraction:
 
 
 def project_looks(project) -> Looks:
-    """Each item's look in a project: its recording's log / HDR LUT (as its proxy has it), the item's own
-    colour match and the set's look."""
-    from boothsync.camera_colour import rec_lut
-
+    """Each item's look in a project: its recording's log / HDR conversion, the item's own colour match and the
+    set's look."""
     recs = {r.id: r for c in project.cameras for r in c.recordings}
-    cache: dict[str, Path | None] = {}
-    mood = None if is_plain(project.colour_look) else project.colour_look
+    made: dict[str, Look] = {}
 
     def look(item: ClipItem) -> Look | None:
         rec = recs.get(item.rec_id or "")
-        if rec is None or not rec.media:
-            lut = None
-        elif rec.id in cache:
-            lut = cache[rec.id]
-        else:
-            try:
-                lut = cache[rec.id] = rec_lut(rec)
-            except OSError as exc:  # no room for the LUT: the picture as filmed
-                log.warning("no colour file for %s: %s", rec.id, exc)
-                lut = cache[rec.id] = None
-        if (lut is None and item.lumetri is None and mood is None) or item.rec_id is None:
+        if item.rec_id is None:
             return None
-        return Look(lut=lut, lumetri=item.lumetri, mood=mood)
+        if item.rec_id not in made:
+            try:
+                made[item.rec_id] = look_of(rec, None, project.colour_look) if rec is not None else Look(mood=project.colour_look)
+            except OSError as exc:  # no room for the camera's colour file: the picture as filmed
+                log.warning("no colour file for %s: %s", rec.id, exc)
+                made[item.rec_id] = Look(mood=project.colour_look)
+        got = replace(made[item.rec_id], lumetri=item.lumetri)
+        return None if got.plain else got
 
     return look

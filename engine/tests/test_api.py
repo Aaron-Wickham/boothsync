@@ -359,9 +359,16 @@ def test_a_held_frame_still_is_a_jpeg_written_once(client, media):
     r = client.get(f"/api/projects/{pid}/proxies/{rec['id']}/still", params={"t": 1.0})
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:2] == b"\xff\xd8"
     stills = client.app.state.store.project_dir(pid) / "analysis" / "stills"
-    assert [f.name for f in stills.iterdir()] == [f"{rec['id']}-1000.jpg"]
+    assert [f.name for f in stills.iterdir()] == [f"{rec['id']}-1000-601.jpg"]
     assert client.get(f"/api/projects/{pid}/proxies/{rec['id']}/still", params={"t": 1.0}).content == r.content
     assert client.get(f"/api/projects/{pid}/proxies/nope/still", params={"t": 1.0}).status_code == 404
+    # with a look: another picture, in the colour asked for by name, and no table left beside it
+    view = client.patch(f"/api/projects/{pid}/colour/look", json={"name": "mono", "strength": 100}).json()
+    name = view["cameras"][0]["live"][rec["id"]]["preview"]
+    grey = client.get(f"/api/projects/{pid}/proxies/{rec['id']}/still", params={"t": 1.0, "v": name})
+    assert grey.status_code == 200 and grey.content != r.content
+    assert sorted(f.name for f in stills.iterdir()) == sorted([f"{rec['id']}-1000-601.jpg", f"{rec['id']}-1000-{name}-601.jpg"])
+    assert client.get(f"/api/projects/{pid}/proxies/{rec['id']}/still", params={"t": 1.0}).content == grey.content  # what it has now
     assert client.get(f"/api/projects/{pid}/proxies/{rec['id']}/still", params={"t": -1}).status_code == 422
 
 

@@ -7,9 +7,12 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 
+from boothsync.api.colour import looks_now
+from boothsync.api.edit import get_edit_service
+from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services, find_recording, get_services
-from boothsync.camera_colour import lut_tag, preview_lut
-from boothsync.media.ffmpeg import FFmpegError, lut_filter
+from boothsync.grade import by_name, cube_file, key, shown_look
+from boothsync.media.ffmpeg import AS_JPEG, FFmpegError, lut_filter
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from boothsync.media.envelope import MAX_ENV_S, window_envelope
 from boothsync.media.waveform import peaks, peaks_with_bands
@@ -55,10 +58,11 @@ def stream_original(project_id: str, rec_id: str, n: int, svc: Services = Depend
 
 
 @router.get("/proxies/{rec_id}/still")
-def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=86400.0),
-                svc: Services = Depends(get_services)) -> FileResponse:
-    """The JPEG of recording time `t` (s) from the proxy: a held frame, where no camera has picture
-    (boothsync.edit.picture). Written once under analysis/stills; made again when the proxy is."""
+def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=86400.0), v: str | None = None,
+                svc: Services = Depends(get_services), es: EditService = Depends(get_edit_service)) -> FileResponse:
+    """The JPEG of recording time `t` (s) from the proxy, in the colour the export gives it: a held frame, where no
+    camera has picture (boothsync.edit.picture). Written once under analysis/stills; made again when the proxy is.
+    `v`: the name of that colour (a camera's `live`), so nothing has to be worked out for it."""
     project = svc.load(project_id)
     rec = find_recording(project, rec_id)
     pdir = svc.store.project_dir(project_id)
@@ -67,15 +71,20 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
     if src is None or not src.is_relative_to(proxies) or not src.is_file():
         raise ApiError(404, {"error": "not_found", "detail": "proxy not ready"})
     t = min(t, max(0.0, rec.duration_s - 0.05))
-    lut = preview_lut(rec)
-    out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}{f'-{lut_tag(lut)}' if lut else ''}.jpg"
+    look = by_name(v)
+    if look is None:
+        now = looks_now(es, project_id, project).get(rec.id)
+        look = shown_look(rec, now) if now is not None else None
+    out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}{f'-{key(look)}' if look else ''}-601.jpg"
     # a preview made again (its camera's colour changed) has other frames
     if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".part.jpg")
         try:
-            subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),
-                            "-frames:v", "1", *(["-vf", lut_filter(lut)] if lut else []), "-q:v", "3", str(tmp)], check=True, capture_output=True, timeout=30)
+            with tempfile.TemporaryDirectory(prefix="boothsync-still-") as made:
+                colour = [lut_filter(cube_file(look, Path(made)))] if look else []
+                subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),
+                                "-frames:v", "1", "-vf", ",".join([*colour, AS_JPEG]), "-q:v", "3", str(tmp)], check=True, capture_output=True, timeout=30)
             tmp.replace(out)
         except (OSError, subprocess.SubprocessError) as exc:
             tmp.unlink(missing_ok=True)

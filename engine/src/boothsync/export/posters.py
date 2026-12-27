@@ -17,12 +17,13 @@ import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
 from boothsync.export.mixdown import seq_fps
-from boothsync.export.render import Look, Looks, frame_command, is_still, item_at, item_graph, item_input, scaled_size
+from boothsync.export.render import Looks, frame_command, is_still, item_at, item_graph, item_input, scaled_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
 
 log = logging.getLogger(__name__)
@@ -70,7 +71,7 @@ def score_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path,
         fps = seq_fps(seq.rate)
         args = ["-ss", f"{at + (item.src_in + off) / fps:.6f}", "-t", f"{1 / fps + 1.0:.6f}", "-i", path]
         if look is not None and not as_filmed:  # the proxy has the camera's LUT in it already
-            look = Look(lut=None, lumetri=look.lumetri, mood=look.mood)
+            look = replace(look, lut=None, profile=None)
     else:
         args = item_input(item, m, seq, 1, 0 if is_still(m) else off)
     graph = item_graph(item, m, seq, look, 1, folder, "[0:v]", "[c]", off, SCORE_W / seq.width)
