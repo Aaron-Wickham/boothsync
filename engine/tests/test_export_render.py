@@ -231,3 +231,44 @@ def test_sound_is_saved_with_apples_encoder_where_ffmpeg_has_it(monkeypatch, lis
         assert aac_args() == ["-c:a", used, "-b:a", "320k"]
     finally:
         aac_args.cache_clear()
+
+
+def _streams(path):
+    got = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)], capture_output=True, text=True).stdout)["streams"]
+    return next(x for x in got if x["codec_type"] == "video"), next(x for x in got if x["codec_type"] == "audio")
+
+
+@pytest.mark.parametrize(("codec", "suffix", "pix", "sound"), [("h264", ".mp4", "yuv420p", "aac"), ("hevc", ".mp4", "yuv420p10le", "aac"), ("prores", ".mov", "yuv422p10le", "pcm_s24le")])
+def test_each_format_holds_its_own_picture_and_sound_and_the_same_colour(src, codec, suffix, pix, sound):
+    d, _, gray = src
+    lum = Lumetri(temperature=40.0, tint=0.0, exposure=0.5)
+    m = Media(id="file-1", path=str(gray), duration=60, width=1920, height=1080, audio_channels=0)
+    items = [ClipItem(name="g", media_id="file-1", start=a, end=a + 10, src_in=0, src_out=10, params=[Param(name="scale", value=200.0)], lumetri=lum) for a in range(0, 100, 10)]
+    seq = ExportSequence(name="C", width=WINDOW_W, height=WINDOW_H, rate=RATE, duration=100, video=[items], audio=[[]], media=[m])
+    res = render_mp4(seq, d / f"{codec}{suffix}", lambda i: Look(lumetri=i.lumetri), codec=codec)  # ten items: two parts joined
+    v, a = _streams(res.path)
+    assert (v["codec_name"], v["pix_fmt"], int(v["nb_frames"]), a["codec_name"]) == (codec, pix, 100, sound)
+    assert [v.get(k) for k in ("color_range", "color_space", "color_primaries", "color_transfer")] == ["tv", "bt709", "bt709", "bt709"]
+    if codec == "prores":
+        assert v["profile"] == "HQ" and v["codec_tag_string"] == "apch"
+    plain = render_mp4(seq, d / f"plain-{codec}{suffix}", lambda _: None, codec=codec)
+    want = apply(_frame(plain.path, 5)[400:500, 200:300].reshape(-1, 3).mean(0)[None] / 255, lum)[0] * 255
+    for n in (5, 95):
+        assert np.abs(_frame(res.path, n)[400:500, 200:300].mean((0, 1)) - want).max() < 2.6  # two 8-bit reads
+    assert not list(d.glob("*.part*"))
+
+
+def test_ten_bit_formats_keep_the_steps_a_dark_wall_needs(tmp_path):
+    """A slow dark ramp in 10 bits, lifted by a look: 8 bits would leave under a quarter of the steps."""
+    ramp = tmp_path / "ramp.mov"
+    _ffmpeg("-f", "lavfi", "-i", "color=c=black:s=1080x1920:r=30000/1001:d=1,format=gray10le,geq=lum='64+X*200/1080'", "-c:v", "prores_ks", "-profile:v", "hq", "-pix_fmt", "yuv422p10le", str(ramp))
+    m = Media(id="file-1", path=str(ramp), duration=30, width=1080, height=1920, audio_channels=0)
+    item = ClipItem(name="g", media_id="file-1", start=0, end=6, src_in=0, src_out=6)
+    seq = ExportSequence(name="C", width=WINDOW_W, height=WINDOW_H, rate=RATE, duration=6, video=[[item]], audio=[[]], media=[m])
+    steps = {}
+    for codec, suffix in (("h264", ".mp4"), ("hevc", ".mp4"), ("prores", ".mov")):
+        res = render_mp4(seq, tmp_path / f"{codec}{suffix}", lambda _: Look(lumetri=Lumetri(exposure=0.4)), codec=codec, quality="best")
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(res.path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"], capture_output=True, check=True).stdout
+        luma = np.frombuffer(raw, "<u2")[: WINDOW_W * WINDOW_H].reshape(WINDOW_H, WINDOW_W)
+        steps[codec] = len(np.unique(luma[900]))
+    assert steps["hevc"] > 2 * steps["h264"] and steps["prores"] > 2 * steps["h264"], steps

@@ -5,7 +5,7 @@ import { recordingLabel, stemText } from "./recordingLabel";
 import { soundRows } from "./roomSound";
 import { batchTime, jobLeft, RECENT_S, steadyEnd, wholeMinutes, type Sample } from "./timeLeft";
 
-export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Preview", sync: "Sync", probe: "File check", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Save as MP4", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
+export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Preview", sync: "Sync", probe: "File check", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Save the video", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
 
 /**
  * The jobs after a fresh read of the list. The engine keeps its jobs only while it runs, so one that was under way
@@ -119,7 +119,7 @@ export function jobTitle(job: Job, project: Project | null): string {
   return parts.join(" · ");
 }
 
-/** One row of the Jobs list: what it works on first, then the job ("GOPRO 1 · preview", "Song 1 · Drop 1 · save as MP4"). */
+/** One row of the Jobs list: what it works on first, then the job ("GOPRO 1 · preview", "Song 1 · Drop 1 · save the video"). */
 export function jobShort(job: Job, project: Project | null): string {
   const title = jobTitle(job, project);
   const kind = KIND_LABEL[job.kind];

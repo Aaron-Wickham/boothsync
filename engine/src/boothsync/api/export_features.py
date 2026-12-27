@@ -272,7 +272,7 @@ def sound_tags(project: Project, a) -> Tags:
 @router.post("/render")
 def start_render(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit),
                  svc: Services = Depends(get_services)) -> dict:
-    """Body {clip_id} (a vertical clip: `<name> · <clip> <stamp>.mp4`) or {full_set: true} (`<its name>.mp4`): an
+    """Body {clip_id} (a vertical clip: `<name> · <clip> <stamp>.mp4`) or {full_set: true} (`<its name>.mp4`, a .mov for ProRes): an
     MP4 rendered from the original files, saved where exports are (export_saving), with the picked poster beside
     it; {audio: "wav" | "m4a" | "mp3"}: the full set's sound on its own (target "audio"), tagged. The full set's
     two take {exists} as the Premiere export does (409 file_exists before anything is queued). Answers the job (kind "render": progress, cancel through
@@ -296,7 +296,10 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         es.current(project_id)  # 409 no_edit / edit_stale before a job is queued
     folder = saving.save_folder(c.project, pdir)
     if clip_id is None:
-        saving.check_name(c.project, folder, f"{saving.stem_of(c.project)}.{audio or 'mp4'}", exists)
+        saving.check_name(c.project, folder, f"{saving.stem_of(c.project)}{f'.{audio}' if audio else ex.SUFFIX[c.project.export_settings.render_codec]}", exists)
+        if audio is None:
+            s = c.project.export_settings
+            ex.room_for(c.project, ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span), folder)
 
     def run(progress) -> None:
         check = cancel_check(progress)
@@ -338,14 +341,14 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
                                    "frames": seq.duration, "notes": []}
             return
         if clip_id is None:
-            dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}.mp4", exists)
+            dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}{ex.SUFFIX[s.render_codec]}", exists)
         else:
             what = ex._fit(f"· {ex._safe_name(seq.name)}")
             dest = saving.free(into / f"{ex._fit(ex._safe_name(ctx.project.name))} {what} {stamp:%Y-%m-%d %H%M}.mp4")
         size = ex.render_scale(s, seq.width, seq.height) if clip_id is None else 1.0
         picture_s = ex.RENDER_PACE["times"] * ex.render_cost(ctx.project, *scaled_size(seq, size))
         try:
-            res = render_mp4(seq, dest, project_looks(ctx.project, ctx.project_dir), codec=s.render_codec,
+            res = render_mp4(seq, dest, project_looks(ctx.project, ctx.project_dir), codec="h264" if clip_id is not None and s.render_codec == "prores" else s.render_codec,
                              cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks",
                              size=size, quality=s.render_quality, picture_s=picture_s)
             length = res.frames / seq_fps(seq.rate)

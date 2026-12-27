@@ -56,7 +56,7 @@ from boothsync.export.loudness import MAX_DB, master_peak_db, measured_room_gain
 from boothsync.export.rate import export_fps, rate_view
 from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
-from boothsync.export.render import project_looks, video_mbps
+from boothsync.export.render import SUFFIX, project_looks, video_mbps
 from boothsync.export.text_outputs import text_outputs
 from boothsync.paths import app_dir
 from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
@@ -583,6 +583,21 @@ def export_fingerprint(project: Project, shots, a) -> str:
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def room_for(project: Project, eff, folder: Path) -> None:
+    """409 no_room when the full set's video can't fit in `folder`: its parts and the whole are both there at the end."""
+    need = 2 * mp4_view(project, eff)["bytes"]
+    try:
+        free = shutil.disk_usage(folder).free
+    except OSError:  # said when it is written
+        return
+    if free < need:
+        raise ApiError(409, {"error": "no_room", "detail": f"This needs about {_size(need)} free while it saves, and that disk has {_size(free)}."})
+
+
+def _size(n: float) -> str:
+    return f"{n / 1e9:.0f} GB" if n >= 1e10 else f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{max(1, n / 1e6):.0f} MB"
+
+
 def video_fingerprint(project: Project, fingerprint: str) -> str:
     """What `last_video.fingerprint` holds: the full set's export fingerprint and what only the MP4 follows."""
     s = project.export_settings
@@ -704,7 +719,7 @@ def mp4_view(project: Project, eff) -> dict:
     k = render_scale(s, p.width, p.height)
     w, h = 2 * round(p.width * k / 2), 2 * round(p.height * k / 2)
     seconds = max(0.0, eff.end - eff.start)
-    mbps = video_mbps(s.render_codec, w, h, fps.num / fps.den, s.render_quality) + 0.32
+    mbps = video_mbps(s.render_codec, w, h, fps.num / fps.den, s.render_quality) + (2.3 if s.render_codec == "prores" else 0.32)
     return {"width": w, "height": h, "project_height": min(p.width, p.height), "seconds": seconds,
             "bytes": round(mbps * 1e6 / 8 * seconds), "render_s": round(RENDER_PACE["times"] * render_cost(project, w, h) * seconds)}
 

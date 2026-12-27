@@ -407,13 +407,13 @@ describe("Clips: MP4 renders and written files", () => {
     fireEvent.click(go);
     expect(startRender).toHaveBeenCalledWith("p1", { clip_id: "c" });
     act(() => emit({ type: "job", job: job({ status: "running", progress: 0.5 }) }));
-    expect(await p.findByRole("progressbar", { name: "Saving MP4" })).toHaveAttribute("aria-valuenow", "50");
+    expect(await p.findByRole("progressbar", { name: "Saving the video" })).toHaveAttribute("aria-valuenow", "50");
     expect(p.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     act(() => emit({ type: "job", job: job({ status: "done", progress: 1 }) }));
     expect(await p.findByText("SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4")).toBeInTheDocument();
-    fireEvent.click(within(p.getByRole("group", { name: "MP4" })).getByRole("button", { name: "Show in Finder" }));
+    fireEvent.click(within(p.getByRole("group", { name: "Video" })).getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", "/x/exports/SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4");
-    fireEvent.click(within(p.getByRole("group", { name: "MP4" })).getByRole("button", { name: "Play" }));
+    fireEvent.click(within(p.getByRole("group", { name: "Video" })).getByRole("button", { name: "Play" }));
     expect(p.getByLabelText("Saved SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4").getAttribute("src"))
       .toBe(`/api/projects/p1/export/renders/${encodeURIComponent("SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4")}`);
   });

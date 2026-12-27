@@ -1342,7 +1342,7 @@ export type PaMethod = "subtract" | "high_pass";
 /** A loudness target: none, YouTube's −14 LUFS, or the custom value. */
 export type LoudnessMode = "off" | "youtube" | "custom";
 /** The direct MP4 render's picture codec. */
-export type RenderCodec = "h264" | "hevc";
+export type RenderCodec = "h264" | "hevc" | "prores";
 
 export interface ExportSettings {
   crowd_remove_pa?: boolean;

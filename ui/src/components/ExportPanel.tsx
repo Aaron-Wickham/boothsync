@@ -753,7 +753,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} primary={videoShown} />
           {/* saved before the app was last opened: its job is gone, the file isn't */}
           {videoShown && !render.job && (
-            <div className="render-status group" role="group" aria-label="MP4">
+            <div className="render-status group" role="group" aria-label="Video">
               <RenderDone projectId={project.id} path={video!.path} primary onReveal={reveal} />
             </div>
           )}
@@ -779,7 +779,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           title="The whole set as one finished video, from your original files"
           onClick={() => void startRender(FULL_SET)}
         >
-          {video ? "Save MP4 again" : "Save as MP4"}
+          {`${video ? "Save" : "Save as"} ${sound.codec === "prores" ? "ProRes" : "MP4"}${video ? " again" : ""}`}
         </Button>
         <Button
           busy={exporting}

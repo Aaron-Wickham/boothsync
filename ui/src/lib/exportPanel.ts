@@ -187,4 +187,4 @@ export function latestExport(view: ExportView | null, kinds: ExportKind[] = ["vi
 }
 
 /** The line at the top of the Export step once a file is written. */
-export const EXPORTED_AS: Record<ExportKind, string> = { video: "Saved as MP4", premiere: "Exported to Premiere", editor: "Exported for Resolve / Final Cut" };
+export const EXPORTED_AS: Record<ExportKind, string> = { video: "Video saved", premiere: "Exported to Premiere", editor: "Exported for Resolve / Final Cut" };

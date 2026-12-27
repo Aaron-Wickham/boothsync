@@ -17,7 +17,7 @@ TITLES = {
     "video": "Checking footage",
     "people": "Finding people",
     "tracks": "Finding tracks",
-    "render": "Rendering MP4",
+    "render": "Saving the video",
     "library": "Indexing your music folder",
     "history": "Importing DJ history",
     "lookup": "Looking up songs online",

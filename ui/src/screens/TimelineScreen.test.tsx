@@ -1513,7 +1513,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     getExport.mockResolvedValue(exportView({ last_video: { path: "/e/SET 012.mp4", at: "x", fingerprint: "f" }, video_done: true }));
     withEdit();
     renderScreen("/p/p1/export");
-    await waitFor(() => expect(strip()).toHaveTextContent("Saved as MP4"));
+    await waitFor(() => expect(strip()).toHaveTextContent("Video saved"));
     await waitFor(() => expect(primaries()).toHaveLength(1));
     expect(primaries()[0]).toHaveTextContent("Show in Finder");
   });

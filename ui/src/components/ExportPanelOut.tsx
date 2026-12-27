@@ -99,9 +99,10 @@ export function ExportWarnings({ warnings, onLower, lowered, lowering }: { warni
 }
 
 /** A finished file: "Saved {file}", with Play for a video (it plays here, from the engine) and Show in Finder. */
-export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }: { projectId: string; path: string; what?: "MP4" | "sound"; primary?: boolean; onReveal: (path: string) => void }) {
+export function RenderDone({ projectId, path, what = "video", primary, onReveal }: { projectId: string; path: string; what?: "video" | "sound"; primary?: boolean; onReveal: (path: string) => void }) {
   const [playing, setPlaying] = useState<string | null>(null); // the path whose player is open
   const open = playing === path;
+  const playable = what === "video" && !path.toLowerCase().endsWith(".mov"); // the app's player can't read ProRes
   const [lost, setLost] = useState(false); // it wouldn't play
   return (
     <>
@@ -114,7 +115,7 @@ export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }:
         </span>
       </p>
       <div className="btn-row">
-        {what === "MP4" && (
+        {playable && (
           <Button aria-pressed={open} onClick={() => {
               setLost(false);
               setPlaying(open ? null : path);
@@ -137,9 +138,9 @@ export function RenderDone({ projectId, path, what = "MP4", primary, onReveal }:
   );
 }
 
-/** A render (`what`: an MP4, or the sound on its own): its bar and Cancel while it runs; then "Saved {file}" with Play (it plays here, from the engine) and
+/** A render (`what`: a video, or the sound on its own): its bar and Cancel while it runs; then "Saved {file}" with Play (it plays here, from the engine) and
  * Show in Finder; or what went wrong. */
-export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving MP4", what = "MP4", primary }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "MP4" | "sound"; /** the file is the panel's answer: Show in Finder is its white button */ primary?: boolean }) {
+export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving the video", what = "video", primary }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "video" | "sound"; /** the file is the panel's answer: Show in Finder is its white button */ primary?: boolean }) {
   const { job, result, error } = state;
   const minutes = useJobMinutes(job);
   let body: ReactNode = null;
@@ -185,12 +186,12 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
   } else {
     body = (
       <p className="t-caption render-file" role="status">
-        {what === "MP4" ? "MP4 stopped" : "Stopped"}
+        {what === "video" ? "Video stopped" : "Stopped"}
       </p>
     );
   }
   return (
-    <div className="render-status group" role="group" aria-label={what === "MP4" ? "MP4" : "Sound file"}>
+    <div className="render-status group" role="group" aria-label={what === "video" ? "Video" : "Sound file"}>
       {body}
     </div>
   );
