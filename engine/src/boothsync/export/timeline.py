@@ -77,6 +77,9 @@ class CutColour(BaseModel):
 
     grades: list[Grade] = []
     look: ColourLook | None = None
+    # what `grades` have become at the cut's end, and the cut's first frame and the one after its last on the timeline
+    to: list[Grade] | None = Field(default=None, exclude_if=lambda v: v is None)
+    over: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class ClipItem(BaseModel):

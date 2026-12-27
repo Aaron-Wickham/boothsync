@@ -775,10 +775,11 @@ def render_scale(settings: ExportSettings, w: int, h: int) -> float:
 def render_cost(project: Project, w: int, h: int) -> float:
     """Seconds of rendering per second of video (measured on one long cut from 5.3K, M5): reading the
     footage, then so much per megapixel, and more than that again where colour changes (a log or HDR camera,
-    a match, a look)."""
+    a match, a look), and again for each area on the whole set or a camera."""
     colour = (project.colour_match.on or bool(saved_state(project))
               or any(rec_lut(r) for c in project.cameras for r in c.recordings if r.media))
-    return 0.18 + w * h / 1e6 * (0.032 + (0.08 if colour else 0.0))
+    areas = len(project.grade.all.live.areas) + sum(len(g.live.areas) for g in project.grade.cameras.values()) / max(1, len(project.cameras))
+    return 0.18 + w * h / 1e6 * (0.032 + (0.08 if colour else 0.0) + 0.075 * areas)
 
 
 def mp4_view(project: Project, eff) -> dict:

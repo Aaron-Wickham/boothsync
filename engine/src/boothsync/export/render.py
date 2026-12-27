@@ -35,6 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
+from boothsync.areas import in_all
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
@@ -229,11 +230,24 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     pre = as_whole(media) + pre
     w, h = scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
+    laid = ov
+    moves = any(len(_points(item, _param(item, name), None)) > 1 for name in ("scale", "position"))
+    n = frames if moves else 1  # a picture that stands still needs its areas drawn once
+
+    def place(t: str) -> str:
+        """An area's mask, where the picture is in the frame on every frame."""
+        # made brightness (16 to 235) before it is sized: a change of format after that would hold it at its first size
+        return (f"format=gray,scale=out_range=tv,format=yuv420p,loop=loop=-1:size=1,settb=AVTB,setpts=N/({rate_str(seq)})/TB,trim=end_frame={n},{sc}[{t}s];"
+                f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={n}[{t}b];[{t}b][{t}s]{laid}:format=yuv420,"
+                f"extractplanes=y,lut=c0='clip((val-16)*255/219,0,255)',{in_all()}")
+
     if pix != "yuv420p":
         ov += f":format={pix}"
     elif look is not None and not look.plain:
         ov += ":format=yuv420p10"  # stretching a picture out of 8 bits leaves bands in a dark wall
-    post = look_filters(look, folder, w, h, rate_str(seq), tag)
+    # how far it is into its cut, for a colour that changes over it
+    ease = (f"(N+{item.start + off - look.over[0]})/{look.over[1] - look.over[0]}", frames) if look is not None and look.over is not None else None
+    post = look_filters(look, folder, w, h, rate_str(seq), tag, ease=ease, picture=(media.width or w, media.height or h), place=place)
     if off == 0:
         post += fades(item, fps)
     post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix)]
@@ -673,7 +687,8 @@ def project_looks(project, project_dir: Path) -> Looks:
         if k not in made:
             made[k] = (camera_look(project, project_dir, *recs[item.rec_id], more=item.colour) if item.rec_id in recs
                        else Look(mood=project.colour_look, file=file_of(project, project_dir, project.colour_look)))
-        got = replace(made[k], lumetri=item.lumetri)
+        got = made[k]
+        got = replace(got, lumetri=item.lumetri, end=got.end and replace(got.end, lumetri=item.lumetri))
         return None if got.plain else got
 
     return look

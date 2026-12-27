@@ -13,6 +13,7 @@ from boothsync.colour_files import editor_notes, files_gone, name_files, save_be
 from boothsync.export.common import apply_cuts
 from boothsync.export.fcpxml import write_fcpxml
 from boothsync.export.full_set import full_set_sequence
+from boothsync.export.graded_clips import plan
 from boothsync.export.render import project_looks
 from boothsync.export.timeline import Lumetri
 from boothsync.export.xmeml import write_xmeml
@@ -496,3 +497,109 @@ def test_a_natural_section_under_a_look_is_told_apart_in_an_editor(cut, tmp_path
     assert any("the clip's name says which file" in n for n in editor_notes(p, folder, files, shots))
     marker = next(m for m in seq.markers if m.kind == "colour")
     assert "add its colour file" in marker.comment
+
+
+def _eased(client, pid):
+    """[(where the item starts, what each end draws)] of the full set's items that change on the way."""
+    p, folder, edit, a = _sequence(client, pid)
+    seq = full_set_sequence(p, edit.shots, a, p.export_settings)
+    look = project_looks(p, folder)
+    got = [(i, look(i)) for i in seq.video[0]]
+    return [(i, x) for i, x in got if x is not None and x.end is not None]
+
+
+def test_a_cuts_colour_can_change_on_the_way(cut):
+    client, pid, loud, _, s = cut
+    _put(client, pid, section_t=20, grade={"contrast": 10})
+    _put(client, pid, cut_t=5, grade={"exposure": 1, "detail": {"grain": 20}})
+    v = _put(client, pid, cut_t=5, end=True, grade={"exposure": -1, "detail": {"grain": 90}})
+    c = v["grade"]["cuts"][0]
+    assert (c["grade"]["exposure"], c["grade_to"]["exposure"], c["locked"]) == (1, -1, True)
+    rec = c["recs"]["r-loud"]
+    assert rec["to"]["original"] not in (None, rec["original"])
+    items = _eased(client, pid)
+    assert items and all([g.exposure for g in x.grades if g.exposure] == [1] and [g.exposure for g in x.end.grades if g.exposure] == [-1] for _, x in items)
+    assert all(i.end <= x.over[1] for i, x in items) and any(i.start <= x.over[0] for i, x in items), [(i.start, i.end, x.over) for i, x in items]  # the picture held before the cut is as it starts
+    assert all(x.end.detail == x.detail for _, x in items)  # Detail doesn't change on the way
+    # one end changed leaves the other
+    v = _put(client, pid, cut_t=5, grade={"exposure": 0.5})
+    assert v["grade"]["cuts"][0]["grade_to"]["exposure"] == -1
+    # a cut that is only graded at its end is graded too
+    v = _put(client, pid, cut_t=5, grade={})
+    assert v["grade"]["cuts"][0]["recs"]["r-loud"]["to"] and _eased(client, pid)
+    v = _put(client, pid, cut_t=5, end=True, grade=None, locked=False)
+    assert v["grade"]["cuts"] == [] and not _eased(client, pid)
+
+
+def test_only_a_cut_has_an_end(cut):
+    client, pid, loud, *_ = cut
+    for body in ({"section_t": 20, "end": True, "grade": {}}, {"camera_id": loud, "end": True, "grade": {}}, {"cut_t": 5, "grade": None}):
+        assert client.put(f"{_base(pid)}/grade", json=body).status_code == 400
+
+
+def test_the_end_is_what_a_draft_and_a_colour_file_of_it_show(cut):
+    client, pid, *_ = cut
+    _put(client, pid, cut_t=5, grade={"exposure": 1})
+    _put(client, pid, cut_t=5, end=True, grade={"exposure": -1})
+    get = lambda **q: client.get(f"{_base(pid)}/export.cube", params=q).content  # noqa: E731
+    assert get(cut_t=5) != get(cut_t=5, end=True)
+
+
+def test_an_editor_is_told_and_graded_clips_have_it(cut, tmp_path):
+    client, pid, *_ = cut
+    _put(client, pid, cut_t=5, grade={"exposure": 1})
+    _put(client, pid, cut_t=5, end=True, grade={"areas": [{"shape": "oval", "exposure": 1}]})
+    p, folder, edit, a = _sequence(client, pid)
+    seq = full_set_sequence(p, edit.shots, a, p.export_settings)
+    files = name_files(p, folder, [seq], {})
+    notes = " ".join(editor_notes(p, folder, files, edit.shots))
+    assert "changes over its cut" in notes and "Areas are only" in notes
+    drawn = " ".join(editor_notes(p, folder, files, edit.shots, drawn=True))
+    assert "changes over its cut" not in drawn and "Areas are only" not in drawn
+    clips, _ = plan(seq, project_looks(p, folder), tmp_path, lambda _: "cam")
+    eased = [c for c in clips if c.ease]
+    assert eased and all(c.ease[1] > 0 and c.look.end is not None for c in eased)
+
+
+def test_a_clip_from_the_middle_of_a_changing_cut_is_as_far_on_as_the_set_is(cut):
+    client, pid, _, _, s = cut
+    clips = f"/api/projects/{pid}/clips"
+    assert client.patch(clips, json={"ops": [{"op": "add_span", "start": 8, "end": 25}]}).status_code == 200
+    cid = client.get(clips).json()["clips"][0]["id"]
+    assert client.post(f"{clips}/{cid}/edit/generate", json={"copy": True}).status_code == 200
+    _put(client, pid, cut_t=5, grade={"exposure": 1})
+    _put(client, pid, cut_t=5, end=True, grade={"exposure": -1})
+    es = EditService(client.app.state.services)
+    edit, c = es.current(pid, cid)
+    clip = next(x for x in c.project.clips if x.id == cid)
+    seq = export_api.clip_sequence(c.project, clip, edit, c.a, lambda _r: None, set_shots=es.current(pid)[0].shots)
+    first = seq.video[0][0]
+    fps = seq.rate.timebase / (1.001 if seq.rate.ntsc else 1)
+    a, b = first.colour.over
+    assert a < 0 and (0 - a) / (b - a) == pytest.approx((edit.shots[0].start - s[0]["start"]) / (s[0]["end"] - s[0]["start"]), abs=0.01)
+    assert (b - a) / fps == pytest.approx(s[0]["end"] - s[0]["start"], abs=0.1)
+
+
+def test_detail_stays_as_it_starts_though_the_end_had_it_off(cut, tmp_path):
+    client, pid, *_ = cut
+    _put(client, pid, cut_t=5, grade={"detail": {"fade": 60}})
+    _put(client, pid, cut_t=5, end=True, grade={"off": ["detail"], "detail": {"fade": 10}})
+    assert not _eased(client, pid)  # the same at both ends
+    p, folder, edit, a = _sequence(client, pid)
+    files = name_files(p, folder, [full_set_sequence(p, edit.shots, a, p.export_settings)], {})
+    assert not any("changes over its cut" in n for n in editor_notes(p, folder, files, edit.shots))
+    got = client.post(f"{_base(pid)}/presets", json={"name": "End", "cut_t": 5, "end": True}).json()
+    assert got["grade"]["detail"]["fade"] == 60
+
+
+def test_a_songs_own_sequence_keeps_where_a_colour_changes(cut):
+    from boothsync.export.extras import slice_sequence
+    client, pid, *_ = cut
+    _put(client, pid, cut_t=5, grade={"exposure": 1})
+    _put(client, pid, cut_t=5, end=True, grade={"exposure": -1})
+    p, folder, edit, a = _sequence(client, pid)
+    seq = full_set_sequence(p, edit.shots, a, p.export_settings)
+    first = next(i for i in seq.video[0] if i.colour is not None and i.colour.to)
+    f0 = first.start + (first.end - first.start) // 2
+    part = slice_sequence(seq, f0, seq.duration, "song").video[0][0]
+    assert part.start == 0 and part.colour.over == (first.colour.over[0] - f0, first.colour.over[1] - f0)

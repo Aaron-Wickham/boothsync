@@ -88,7 +88,29 @@ Motion is the zooms and hits. Pick a preset: Still, Subtle, Cinematic, Club, Bou
 
 **Keep the picture sharp** is on by default. It stops a camera zooming past its own detail, so a camera with no spare detail stays still.
 
-## 6. Export
+## 6. Colour
+
+Colour is where every camera gets its look. Nothing here changes your original files.
+
+Pick what you are grading at the top of the panel: the whole set, one camera, a section or one cut. Then pick a tool:
+
+| Tool | What it does |
+|---|---|
+| Look | A ready-made style, your own LUTs, and grades you saved as presets |
+| Light | Brightness, contrast, warmth and how strong the colour is. **Pick white** fixes a colour cast from one click |
+| Wheels | Tints the dark, middle and bright parts |
+| Curves | Light and colour drawn by hand, and curves for one colour at a time |
+| Colours | Changes one colour and leaves the rest |
+| Areas | Gives one part of the picture its own light |
+| Detail | Sharpen, noise, grain, fade and vignette |
+
+**Areas:** add an oval, a rectangle or a gradient, then drag it on the picture. Its knobs size and turn it. Where two overlap, the later one is on top.
+
+**Change over the cut:** choose **This cut**, turn it on, and give the start and the end their own grade. The colour goes smoothly from one to the other.
+
+**Before** and **Split** compare with what you filmed.
+
+## 7. Export
 
 Press **Save as MP4** for the finished video. That is all most sets need.
 
@@ -101,8 +123,6 @@ Settings worth knowing, in the panel above the button:
 | Crowd under the music | Keeps a little of the room under the whole set. Off by default |
 | Fades | How the start and end fade. Play each one to check |
 | Loudness | Off keeps your music's own level. YouTube sets it for YouTube |
-| Match colour | Makes your cameras look alike |
-| Look | A colour over the whole set |
 | YouTube chapters, YouTube description | Text ready to copy |
 | Poster | Saves the picture at the playhead as a thumbnail |
 | Video | Size, quality and format. ProRes is for more editing, and takes a lot of space |
@@ -112,9 +132,11 @@ To keep editing somewhere else, use **Export to Premiere** or **Resolve / Final 
 
 Your colour goes along as colour files beside the export, one for each colour your clips have. To skip adding them, turn on **Graded clips** in Extras: BoothSync makes ProRes copies with the colour done, and the project opens on those. They take a lot of space, so the panel says how much first.
 
+Areas, and colour that changes over a cut, can't go in a colour file. Your editor gets them only with **Graded clips** on.
+
 The Resolve / Final Cut file has not been tested inside those apps yet.
 
-## 7. Clips
+## 8. Clips
 
 Clips are upright videos for Reels, TikTok and Shorts. The first time you open this step, BoothSync makes one for every drop and puts the best first.
 

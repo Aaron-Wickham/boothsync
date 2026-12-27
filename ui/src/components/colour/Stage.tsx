@@ -4,12 +4,13 @@ import type { CameraColour, Camera } from "../../api/types";
 import { pictureOf, shownNow } from "../../lib/grading";
 import { filmedAt, readGraded, type Compare } from "../../lib/liveColour";
 import { usePlayheadSelect, type PlayheadStore } from "../../lib/playhead";
-import type { ColourStage, Picking } from "../../lib/useColourStage";
+import type { ColourStage, Picking, Shaping } from "../../lib/useColourStage";
 import { useLayer } from "../../ui/layers";
 import { useToast } from "../../ui/Toast";
 import { Button } from "../../ui/Button";
 import { Segmented } from "../../ui/Segmented";
 import CamChip from "../CamChip";
+import { AreaShape } from "./AreaShape";
 import { Scopes } from "./Scopes";
 
 /** width of the copy the scopes read */
@@ -102,13 +103,14 @@ export function spotIn(box: { left: number; top: number; width: number; height: 
 }
 
 /** Over the picture: whose it is, the split's line, and the layer that takes a pick. */
-export function StageOver({ playhead, airAt, cameras, showing, picking, onPickEnd }: {
+export function StageOver({ playhead, airAt, cameras, showing, picking, onPickEnd, shaping }: {
   playhead: PlayheadStore;
   airAt: (t: number) => string | null;
   cameras: StageCamera[];
   showing: Compare;
   picking: Picking | null;
   onPickEnd: () => void;
+  shaping: Shaping | null;
 }) {
   const on = usePlayheadSelect(playhead, airAt);
   const cam = cameras.find((c) => c.camera.id === on);
@@ -123,6 +125,7 @@ export function StageOver({ playhead, airAt, cameras, showing, picking, onPickEn
       ) : (
         cam && <span className="stage-cap">{showing === "before" ? `Before, ${cam.camera.label}` : cam.camera.label}</span>
       )}
+      {shaping && !picking && showing !== "before" && <AreaShape {...shaping} />}
       {picking && <PickLayer picking={picking} onEnd={onPickEnd} />}
     </div>
   );

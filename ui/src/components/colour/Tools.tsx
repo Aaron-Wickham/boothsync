@@ -1,6 +1,6 @@
 /** The grading tools. Each control draws its change on the picture as it moves and saves it when it is let go. */
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import type { ColourName, CurveName, Grade, GradeDetail, GradeLight, GradeTool, OneColour, WheelName } from "../../api/types";
+import type { ColourName, CurveName, Grade, GradeDetail, GradeLight, GradeTool, HueCurveName, OneColour, WheelName } from "../../api/types";
 import { colourApi } from "../../api/client";
 import { HUES, NEW_WHEEL, oneColour, resetTool, switchTool, used, withColour, withWheel } from "../../lib/grading";
 import type { ColourStage } from "../../lib/useColourStage";
@@ -14,13 +14,13 @@ import { AmountRow } from "../motion/Numbers";
 import { CurveBox } from "./CurveBox";
 import { Wheel } from "./Wheel";
 
-interface ToolProps {
+export interface ToolProps {
   grading: Grading;
   disabled: boolean;
 }
 
 /** Turn it off to compare, or start it again; there once it does something. */
-function ToolActions({ tool, name, grading, disabled }: ToolProps & { tool: GradeTool; name: string }) {
+export function ToolActions({ tool, name, grading, disabled }: ToolProps & { tool: GradeTool; name: string }) {
   const { grade, save } = grading;
   if (!used(grade, tool)) return null;
   const off = grade.off.includes(tool);
@@ -52,17 +52,21 @@ const COLOUR: typeof LIGHT = [
   ["vibrance", "Vibrance", AMOUNT],
 ];
 
+/** The controls of a light: a grade's, or an area's. */
+export function LightRows<T extends GradeLight>({ of, value, disabled, onDrag, onCommit }: { of: "light" | "colour"; value: T; disabled: boolean; onDrag: (v: T) => void; onCommit: (label: string, v: T) => void }) {
+  return (
+    <div className="grade-rows">
+      {(of === "light" ? LIGHT : COLOUR).map(([key, label, field]) => (
+        <AmountRow key={key} label={label} field={field} unit={key === "exposure" ? "stops" : ""} rest={key === "saturation" ? 100 : 0} value={value[key]} disabled={disabled} onDrag={(v) => onDrag({ ...value, [key]: v })} onCommit={(v) => onCommit(label, { ...value, [key]: v })} />
+      ))}
+    </div>
+  );
+}
+
 export function LightTool({ grading, disabled: locked, stage, projectId }: ToolProps & { stage: ColourStage; projectId: string }) {
   const { grade, drag, save } = grading;
   const toast = useToast();
   const disabled = locked || grade.off.includes("light");
-  const rows = (list: typeof LIGHT) => (
-    <div className="grade-rows">
-      {list.map(([key, label, field]) => (
-        <AmountRow key={key} label={label} field={field} unit={key === "exposure" ? "stops" : ""} rest={key === "saturation" ? 100 : 0} value={grade[key]} disabled={disabled} onDrag={(v) => drag({ ...grade, [key]: v })} onCommit={(v) => save(label, { ...grade, [key]: v })} />
-      ))}
-    </div>
-  );
   const picking = stage.picking?.what === "white";
   const pickWhite = () =>
     stage.setPicking(
@@ -83,7 +87,7 @@ export function LightTool({ grading, disabled: locked, stage, projectId }: ToolP
   return (
     <>
       <Section title="Light" action={<ToolActions tool="light" name="Light" grading={grading} disabled={locked} />}>
-        {rows(LIGHT)}
+        <LightRows of="light" value={grade} disabled={disabled} onDrag={drag} onCommit={save} />
       </Section>
       <Section
         title="Colour"
@@ -93,7 +97,7 @@ export function LightTool({ grading, disabled: locked, stage, projectId }: ToolP
           </Button>
         }
       >
-        {rows(COLOUR)}
+        <LightRows of="colour" value={grade} disabled={disabled} onDrag={drag} onCommit={save} />
       </Section>
     </>
   );
@@ -149,23 +153,46 @@ const CURVES: { value: CurveName; label: string }[] = [
   { value: "blue", label: "Blue" },
 ];
 
+const HUE_CURVES: { value: HueCurveName; label: string; title: string }[] = [
+  { value: "shade", label: "Shade", title: "Turn a colour toward its neighbours" },
+  { value: "saturation", label: "Saturation", title: "Give a colour more or less strength" },
+  { value: "brightness", label: "Brightness", title: "Make a colour brighter or darker" },
+];
+
 export function CurvesTool({ grading, disabled }: ToolProps) {
   const [which, setWhich] = useState<CurveName>("light");
+  const [hue, setHue] = useState<HueCurveName>("shade");
+  const hueLabel = HUE_CURVES.find((c) => c.value === hue)!.label;
   const { grade, drag, save } = grading;
   const label = CURVES.find((c) => c.value === which)!.label;
   return (
-    <Section title="Curves" action={<ToolActions tool="curves" name="Curves" grading={grading} disabled={disabled} />}>
-      <Segmented<CurveName> label="Curve" options={CURVES} value={which} onChange={setWhich} />
-      <CurveBox
-        key={which}
-        name={which}
-        label={label}
-        value={grade.curves[which]}
-        disabled={disabled || grade.off.includes("curves")}
-        onDrag={(v) => drag({ ...grade, curves: { ...grade.curves, [which]: v } })}
-        onCommit={(v) => save(`${label} curve`, { ...grade, curves: { ...grade.curves, [which]: v } })}
-      />
-    </Section>
+    <>
+      <Section title="Curves" action={<ToolActions tool="curves" name="Curves" grading={grading} disabled={disabled} />}>
+        <Segmented<CurveName> label="Curve" options={CURVES} value={which} onChange={setWhich} />
+        <CurveBox
+          key={which}
+          name={which}
+          label={label}
+          value={grade.curves[which]}
+          disabled={disabled || grade.off.includes("curves")}
+          onDrag={(v) => drag({ ...grade, curves: { ...grade.curves, [which]: v } })}
+          onCommit={(v) => save(`${label} curve`, { ...grade, curves: { ...grade.curves, [which]: v } })}
+        />
+      </Section>
+      <Section title="Curves by colour">
+        <Segmented<HueCurveName> label="Curve by colour" options={HUE_CURVES} value={hue} onChange={setHue} />
+        <CurveBox
+          key={hue}
+          round
+          name={hue}
+          label={`${hueLabel} by colour`}
+          value={grade.hues[hue]}
+          disabled={disabled || grade.off.includes("curves")}
+          onDrag={(v) => drag({ ...grade, hues: { ...grade.hues, [hue]: v } })}
+          onCommit={(v) => save(`${hueLabel} by colour`, { ...grade, hues: { ...grade.hues, [hue]: v } })}
+        />
+      </Section>
+    </>
   );
 }
 

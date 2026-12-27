@@ -8,6 +8,7 @@ import type { ColourLevel, ColourLook, ColourSettings, Grade, OneColour, Shot } 
 import { useToast } from "../ui/Toast";
 import { runOrGone, type ColourHook } from "./colour";
 import { levelOf, lookAround, savedOf, SET, targetKey, type Target } from "./colourLevel";
+import { movedArea, placeOf, plainArea } from "./areas";
 import { Drafts, NEW_GRADE, sameGrade, shownNow } from "./grading";
 import { colourAt, liveColours, loadCube, placeColours } from "./liveColour";
 import { useSettingSteps } from "./settingSteps";
@@ -32,6 +33,8 @@ export interface Grading {
   /** a control is being moved: draw it, save nothing */
   drag: (next: Grade) => void;
   save: (label: string, next: Grade) => void;
+  /** a cut's colour changes on the way to its end, or (null) no longer */
+  setEnd: (label: string, next: Grade | null, was: Grade | null) => Promise<void>;
   /** what is being graded at this moment, for an answer that comes later than the render that asked */
   now: () => { key: string; level: ColourLevel & { t?: number }; grade: Grade };
   dragLook: (look: ColourLook) => void;
@@ -100,8 +103,9 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
       const on = shownNow();
       const g = live.current.ground;
       const all = liveColours(projectId, is, true);
-      const url = on && colourAt((g ? placeColours(all, g.shots) : all)[on.rec], g?.now() ?? 0)?.[on.of];
-      if (url) await loadCube(url).catch(() => undefined);
+      const at = on && colourAt((g ? placeColours(all, g.shots) : all)[on.rec], g?.now() ?? 0);
+      const urls = on && at ? [at[on.of], at.to?.[on.of]].filter((u): u is string => !!u) : [];
+      await Promise.all(urls.map((u) => loadCube(u).catch(() => undefined)));
       await drawn();
       return true;
     },
@@ -133,6 +137,16 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
     },
     [ask, letGo, settle, record, send],
   );
+  const setEnd = useCallback(
+    async (label: string, next: Grade | null, was: Grade | null) => {
+      const { nothing: none, target: at, back } = live.current;
+      if (none || at.kind !== "cut") return;
+      const level = { ...levelOf(at), end: true as const };
+      letGo();
+      await record(label, send((id) => colourApi.setGrade(id, level, next)), send((id) => colourApi.setGrade(id, level, was, back)));
+    },
+    [letGo, record, send],
+  );
   const saveLook = useCallback(
     (label: string, next: ColourLook | null) => {
       if (live.current.nothing) return;
@@ -151,7 +165,19 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
     },
     [ask, letGo, settle, record, send],
   );
-  const drag = useCallback((next: Grade) => void (live.current.nothing || (hold(), ask({ grade: next }))), [hold, ask]);
+  /** the grade the picture has now, while one is being moved */
+  const tried = useRef<Grade | null>(null);
+  const drag = useCallback((next: Grade) => {
+    if (live.current.nothing) return;
+    const { grade: now, finer: where, ground: g, moving } = live.current;
+    const from = (moving && tried.current) || now;
+    hold();
+    tried.current = next;
+    // an area going somewhere else needs no new table; one with no light yet isn't in the picture's
+    const area = movedArea(from, next);
+    if (area && !plainArea(area[0]) && drafts.move(placeOf(area[0]), placeOf(area[1]), where && g ? g.bounds(g.now()) : null)) asked.current = { grade: next };
+    else ask({ grade: next });
+  }, [hold, ask, drafts]);
   const dragLook = useCallback((next: ColourLook) => void (live.current.nothing || (hold(), ask({ look: next }))), [hold, ask]);
 
   // a drag that ends where it began saves nothing: the hold still has to go
@@ -197,5 +223,5 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
     return { key: targetKey(at), level: { ...levelOf(at), ...(where && place && { t: place.now() }) }, grade: g };
   }, []);
 
-  return { now, target, held: held !== null, grade, look, ownLook: target.kind === "set" || !!own, drag, save, dragLook, saveLook };
+  return { now, target, held: held !== null, grade, look, ownLook: target.kind === "set" || !!own, drag, save, setEnd, dragLook, saveLook };
 }

@@ -55,8 +55,8 @@ def _people(project: Project, project_dir: Path):
 def _colour(es: EditService, project_id: str, project: Project) -> str:
     project = as_drawn(project, es.svc.store.project_dir(project_id))
     shots = set_shots(es, project_id)
-    cuts = [(x.start, x.end, x.grade and x.grade.model_dump(mode="json"), x.look and x.look.model_dump(mode="json"))
-            for x in shots if x.grade is not None or x.look is not None]
+    cuts = [(x.start, x.end, x.grade and x.grade.model_dump(mode="json"), *([x.grade_to.model_dump(mode="json")] if x.grade_to else []), x.look and x.look.model_dump(mode="json"))
+            for x in shots if x.coloured]
     where = [(x.start, x.end) for x in _parts(es, project_id)] if project.grade.sections else []
     files = [[f.id, f.made_for] for f in project.colour_files if any(x.look is not None and x.look.file == f.id for x in shots)]
     return colour_state(project, shots if project.colour_match.on else []) + (f"{cuts}{where}{files or ''}" if cuts or where else "")
@@ -140,7 +140,7 @@ def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
             mid = (shot.start + shot.end) / 2
             shots = set_shots(es, project_id)
             a, b, cut = next(((a, b, s) for a, b in whole_shots(shots) if a - 1e-6 <= mid < b - 1e-6
-                              for s in shots if s.start == a and s.camera_id == shot.camera_id and (s.grade is not None or s.look is not None)), (shot.start, shot.end, None))
+                              for s in shots if s.start == a and s.camera_id == shot.camera_id and s.coloured), (shot.start, shot.end, None))
             more = cut_colour(project, _parts(es, project_id), a, b, cut and cut.grade, cut and cut.look, shot.camera_id)
             look = camera_look(project, pdir, shot.camera_id, rec, look.lumetri, more)
         path = render_thumb(pdir, clip.id, src, shown_look(rec, look) if look is not None else None)

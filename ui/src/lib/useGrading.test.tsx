@@ -46,7 +46,7 @@ it("keeps the first change while a slow read is on its way, and builds the secon
     return v;
   });
   vi.spyOn(colourApi, "setGrade").mockImplementation(async (_id, _at, next) => {
-    grade = next;
+    grade = next!;
     changed(); // the engine tells every window before it answers
     return view();
   });
@@ -78,7 +78,7 @@ it("saves the set's look again when it goes straight back", async () => {
 });
 
 it("puts the picked white on the grade as it is when the spot is clicked", async () => {
-  vi.spyOn(colourApi, "setGrade").mockImplementation(async (_id, _at, next) => ((grade = next), view()));
+  vi.spyOn(colourApi, "setGrade").mockImplementation(async (_id, _at, next) => ((grade = next!), view()));
   const pick = vi.spyOn(colourApi, "pick").mockResolvedValue({ white: { temperature: -10, tint: 2 }, hue: null } as never);
   let picking: Picking | null = null;
   function Tool() {

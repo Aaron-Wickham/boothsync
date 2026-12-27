@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from boothsync import grade_tools
+from boothsync import areas, grade_tools
 from boothsync.camera_colour import full_range, is_log, preview_lut, profile_of, rec_lut
 from boothsync.colour_match import apply as apply_match
 from boothsync.detail import NONE, Detail, detail_of, faded, filters as detail_filters
@@ -26,7 +26,7 @@ from boothsync.media.color import apply_cube, converter, own_cube_path, read_cub
 from boothsync.media.ffmpeg import lut_filter
 from boothsync.media.log_write import written_in
 from boothsync.media.working import Light, from_picture, into, white_of
-from boothsync.project.grading import Grade, OneColour
+from boothsync.project.grading import Area, Grade, OneColour
 from boothsync.project.models import Camera, ColourLook, LightStretch, Project, Recording, SectionGrade
 
 log = logging.getLogger(__name__)
@@ -57,12 +57,29 @@ class Look:
     full_range: bool = False
     grades: tuple[Grade, ...] = ()
     file: LookFile | None = None
+    end: Look | None = None  # what it has become when `over` (the timeline's frames) is over: mixed in evenly
+    over: tuple[int, int] | None = None
     was: str | None = None  # how a picture that has its normal colour already was filmed: how bright its white was
     only: OneColour | None = None  # everything but this colour in grey, while it is being picked
 
     @property
     def plain(self) -> bool:
-        return self.table_plain and not any(self.detail.drawn)
+        return self.table_plain and not any(self.detail.drawn) and not self.areas and self.end is None
+
+    @property
+    def areas(self) -> tuple[Area, ...]:
+        """Every level's areas; none while one colour is being picked."""
+        return () if self.only is not None else tuple(a for g in self.grades for a in g.areas)
+
+    @property
+    def around(self) -> Look:
+        """The look outside every area."""
+        return replace(self, grades=tuple(g.model_copy(update={"areas": []}) for g in self.grades)) if any(g.areas for g in self.grades) else self
+
+    def inside(self, a: Area) -> Look:
+        """The look where the area is."""
+        around = self.around
+        return replace(around, grades=(*around.grades, a.grade))
 
     @property
     def detail(self) -> Detail:
@@ -70,7 +87,7 @@ class Look:
 
     @property
     def table_plain(self) -> bool:
-        """Nothing changes a colour: only Detail's filters, if anything, are left to draw."""
+        """Nothing changes the whole picture's colour: only areas and Detail's filters, if anything, are left to draw."""
         return (self.lut is None and self.lumetri is None and not self.graded and not self.detail.fade
                 and (self.file is None if is_file(self.mood) else is_plain(self.mood)))
 
@@ -85,7 +102,7 @@ def key(look: Look) -> str:
     lum = tuple(look.lumetri.model_dump().values()) if look.lumetri is not None else None
     mood = (look.mood.name, look.mood.strength) if not is_plain(look.mood) else None
     more: tuple = ()
-    if look.graded or look.file is not None or look.detail != NONE:
+    if look.graded or look.file is not None or look.detail != NONE or look.areas:
         file = (str(look.file.path), look.file.path.stat().st_mtime_ns, look.file.made_for) if look.file is not None else None
         more = (tuple(g.model_dump_json() for g in look.grades if not g.plain), file, look.was, look.profile, look.full_range,
                 look.only.model_dump_json() if look.only is not None else None)
@@ -190,14 +207,17 @@ _tables: OrderedDict[tuple[str, int], np.ndarray] = OrderedDict()
 _KEPT = 24
 
 
-def table(look: Look, size: int = POINTS) -> np.ndarray:
-    """The look at `grid(size)`. Shared: not to be written to."""
+def table(look: Look, size: int = POINTS, keep: bool = True) -> np.ndarray:
+    """The look at `grid(size)`, without its areas. Shared: not to be written to. `keep`: False for one that is asked for once."""
+    look = look.around
     k = (key(look), size)
     with _guard:
         if k in _tables:
             _tables.move_to_end(k)
             return _tables[k]
     made = values(look, grid(size)).astype(np.float32)
+    if not keep:
+        return made
     with _guard:
         _tables[k] = made
         while len(_tables) > _KEPT:
@@ -212,18 +232,43 @@ def cube_of(look: Look, size: int = POINTS) -> np.ndarray:
 
 def packed(look: Look, size: int = POINTS, keep: bool = True) -> bytes:
     """The table as the app's graphics chip takes it: its size as 4 bytes (little-endian), what is left for
-    its Detail as four 32-bit floats (boothsync.detail: noise, sharpen, vignette, grain), then RGBA as 16-bit floats.
+    its Detail as four 32-bit floats (boothsync.detail: noise, sharpen, vignette, grain), then RGBA as 16-bit floats. Each
+    area follows: where it is as eight 32-bit floats, and a table as the first.
     `keep`: False for one that is asked for once, while a control is dragged."""
-    out = np.ones((size ** 3, 4), dtype="<f2")
-    out[:, :3] = table(look, size) if keep else values(look, grid(size))
-    return size.to_bytes(4, "little") + np.array(look.detail.drawn, dtype="<f4").tobytes() + out.tobytes()
+    def rgba(of: Look) -> bytes:
+        out = np.ones((size ** 3, 4), dtype="<f2")
+        out[:, :3] = table(of, size, keep)
+        return out.tobytes()
+
+    own = [np.array([areas.SHAPES.index(a.shape), a.x, a.y, a.w, a.h, a.angle, a.soft, a.outside], dtype="<f4").tobytes() + rgba(look.inside(a)) for a in look.areas]
+    return b"".join([size.to_bytes(4, "little"), np.array(look.detail.drawn, dtype="<f4").tobytes(), rgba(look), *own])
 
 
-def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "30", tag: str = "d", grain: bool = True) -> list[str]:
-    """All of a look as ffmpeg filters for a w x h picture. `tag`: the graph's name for its own parts. `grain`: False on a still."""
+def draw(look: Look, img: np.ndarray, size: int = POINTS) -> np.ndarray:
+    """A whole picture of the camera's (h, w, 3) with the look's colour and areas, for one that is not worth ffmpeg."""
+    base = apply_cube(cube_of(look, size), img)
+    return areas.mixed(base, [(a, apply_cube(cube_of(look.inside(a), size), img)) for a in look.areas]) if look.areas else base
+
+
+def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "30", tag: str = "d", grain: bool = True, ease: tuple[str, int] | None = None,
+                 picture: tuple[int, int] | None = None, place: Callable[[str], str] | None = None) -> list[str]:
+    """All of a look as ffmpeg filters for a w x h frame. `tag`: the graph's name for its own parts. `grain`: False on a
+    still. `picture`, `place`: where the camera's picture is not the whole frame (boothsync.areas.filters). `ease`: how far
+    the picture is on its way to `look.end`, as an ffmpeg expression of the frame `N`, and how many frames there are;
+    without it the look is as it starts."""
     if look is None or look.plain:
         return []
-    table = [] if look.table_plain else [lut_filter(cube_file(look, folder))]
+
+    def colour(of: Look, tag: str) -> list[str]:
+        table = [] if of.table_plain else [lut_filter(cube_file(of.around, folder))]
+        if not of.areas:
+            return table
+        own = [(a, lut_filter(cube_file(of.inside(a), folder))) for a in of.areas]
+        return [areas.filters(table[0] if table else None, own, picture or (w, h), folder, f"{tag}a", place or (lambda _: f"scale={w}:{h}:flags=bicubic,{areas.in_all()}"))]
+
+    table = colour(look, tag)
+    if look.end is not None and ease is not None:
+        table = [areas.eased(table, colour(look.end, f"{tag}z"), *ease, w, h, rate, f"{tag}e")]
     return table + detail_filters(look.detail, w, h, rate, folder, tag, grain)
 
 
@@ -353,31 +398,48 @@ def light_at(project: Project, t: float) -> LightStretch | None:
     return next((x for x in reversed(lights) if x.start - 1e-6 <= t), lights[0] if lights else None)
 
 
+def at_end(grade: Grade | None, to: Grade) -> Grade:
+    """A cut's grade at its end: Detail stays as it is at the start (`grade`)."""
+    return to.model_copy(update={"detail": (grade or Grade()).live.detail, "off": [t for t in to.off if t != "detail"]})
+
+
 def cut_colour(project: Project, parts: Sequence, start: float, end: float, grade: Grade | None, look: ColourLook | None,
-               camera_id: str | None = None) -> CutColour | None:
+               camera_id: str | None = None, to: Grade | None = None) -> CutColour | None:
     """What a cut's stretch of light (on its camera), its section and the cut itself add to its camera's colour; None for
-    nothing. A cut has one colour from end to end: it is in the light and the section its middle is in."""
+    nothing. A cut is in the light and the section its middle is in, from end to end. `to`: what its own grade has become at
+    its end. Detail doesn't change on the way."""
     light = light_at(project, (start + end) / 2) if camera_id is not None else None
     section = section_grade(project, parts, (start + end) / 2)
     added = light.cameras.get(camera_id) if light is not None and lit(project, camera_id) else None
-    levels = [g for g in (added, section.grade if section is not None else None, grade) if g is not None]
-    grades = [g.live for g in levels if not g.live.plain]
+    around = [g for g in (added, section.grade if section is not None else None) if g is not None]
+
+    def with_own(g: Grade | None) -> list[Grade]:
+        return [x.live for x in (*around, *([g] if g is not None else [])) if not x.live.plain]
+
+    grades = with_own(grade)
+    end = with_own(at_end(grade, to)) if to is not None else None
+    if end == grades:
+        end = None
     look = look if look is not None else section.look if section is not None else None
-    return CutColour(grades=grades, look=look) if grades or look is not None else None
+    return CutColour(grades=grades, look=look, to=end) if grades or end or look is not None else None
 
 
 def camera_look(project: Project, project_dir: Path, camera_id: str, rec: Recording, lumetri: Lumetri | None = None,
                 more: CutColour | None = None) -> Look:
     """Everything done to a camera's recording: its colour, match, grade and look. `more`: in one cut (`cut_colour`)."""
     mood = more.look if more is not None and more.look is not None else mood_of(project, camera_id)
-    levels = (project.grade.all, project.grade.cameras.get(camera_id), *(more.grades if more is not None else ()))
-    grades = tuple(g.live for g in levels if g is not None and not g.live.plain)
+    levels = (project.grade.all, project.grade.cameras.get(camera_id))
+
+    def with_cut(own: Sequence[Grade]) -> tuple[Grade, ...]:
+        return tuple(g.live for g in (*levels, *own) if g is not None and not g.live.plain)
+
     try:
         look = look_of(rec, lumetri, mood)
     except OSError as exc:  # no room for the camera's colour file: the picture as filmed
         log.warning("no colour file for %s: %s", rec.id, exc)
         look = Look(lumetri=lumetri, mood=None if is_plain(mood) else mood)
-    return replace(look, grades=grades, file=file_of(project, project_dir, mood))
+    look = replace(look, grades=with_cut(more.grades if more is not None else ()), file=file_of(project, project_dir, mood))
+    return look if more is None or more.to is None else replace(look, end=replace(look, grades=with_cut(more.to)), over=more.over)
 
 
 def converted(look: Look) -> Look:
@@ -419,5 +481,5 @@ def shown_look(rec: Recording, look: Look, original: bool = False) -> Look | Non
     """What the app still has to draw over the recording's preview, or over its own files as the browser plays them
     (which turns HDR and wide colour into normal colour itself). None for nothing."""
     done = look.lut is None or not is_log(profile_of(rec)) if original else preview_lut(rec) is None
-    rest = replace(look, lut=None, profile=None, was=look.profile) if done else look
+    rest = replace(look, lut=None, profile=None, was=look.profile, end=look.end and shown_look(rec, look.end, original)) if done else look
     return None if rest.plain else rest

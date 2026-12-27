@@ -13,12 +13,12 @@ from boothsync import paths
 from boothsync.camera_colour import is_log, profile_of
 from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri
 from boothsync.detail import detail_of
-from boothsync.grade import Look, as_drawn, camera_look, detailed, file_of, follows_look, graded_cameras, key, mood_of, values
+from boothsync.grade import Look, as_drawn, at_end, camera_look, detailed, file_of, follows_look, graded_cameras, key, mood_of, values
 from boothsync.looks import LOOKS, is_file, is_plain
 from boothsync.media.color import own_cube_path, write_cube
 from boothsync.media.colour_file import keep
 from boothsync.media.log_curves import LOG_PROFILES
-from boothsync.project.grading import Detail
+from boothsync.project.grading import Detail, Grade
 from boothsync.project.models import Camera, Project
 
 log = logging.getLogger(__name__)
@@ -81,9 +81,9 @@ class ColourFiles:
 
 
 def _drawable(look: Look) -> Look:
-    """What a table can hold: a fade, and no other Detail. So two clips that differ in sharpness share a file."""
-    grades = (g.model_copy(update={"detail": Detail(fade=g.detail.fade)}) for g in look.grades)
-    return replace(look, grades=tuple(g for g in grades if not g.plain))
+    """What a table can hold: how the look starts, no areas, and of Detail only a fade. So two clips that differ in sharpness share a file."""
+    grades = (g.model_copy(update={"areas": [], "detail": Detail(fade=g.detail.fade)}) for g in look.grades)
+    return replace(look, grades=tuple(g for g in grades if not g.plain), end=None, over=None)
 
 
 def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequence], match: dict[str, Lumetri],
@@ -217,11 +217,15 @@ def editor_notes(project: Project, project_dir: Path, files: ColourFiles, shots:
     """What to say after an export for an editor about colour that is left to do there. `drawn`: its clips are graded files."""
     notes = files_gone(project, project_dir, shots)
     project = as_drawn(project, project_dir)
-    levels = [project.grade.all, *project.grade.cameras.values(), *(s.grade for s in (*project.grade.sections, *shots) if s.grade is not None)]
+    levels = [project.grade.all, *project.grade.cameras.values(), *(s.grade for s in (*project.grade.sections, *shots) if s.grade is not None), *(s.grade_to for s in shots if getattr(s, "grade_to", None) is not None)]
     if drawn and any(g.live.detail.vignette for g in levels):
         notes.append("The vignette is only in the saved video, not in your editor.")
     if not drawn and (detailed(project) or any(s.grade is not None and any(detail_of([s.grade.live]).drawn) for s in (*project.grade.sections, *shots))):
         notes.append("Sharpen, less noise, grain and vignette are only in the saved video, not in your editor.")
+    if not drawn and any(getattr(s, "grade_to", None) is not None and at_end(s.grade, s.grade_to).live != (s.grade or Grade()).live for s in shots):
+        notes.append("A colour that changes over its cut stays as it starts in your editor. To take it with you, turn on Graded clips.")
+    if not drawn and any(g.live.areas for g in levels):
+        notes.append("Areas are only in the saved video, not in your editor. To take them with you, turn on Graded clips.")
     for names, was, how in ((files.graded, ("is", "are"), "graded"), (files.flat, ("was", "were"), "filmed flat (log)")):
         if names:
             one = len(names) == 1

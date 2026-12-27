@@ -774,6 +774,8 @@ export interface Shot {
   motion?: EffectSetting | null;
   /** this cut's own colour (the Colour step); absent = none */
   grade?: Grade;
+  /** what `grade` has become at its end; absent = the same all through */
+  grade_to?: Grade;
   look?: ColourLook;
   /** this cut's own vertical framing (set_framing, a clip's edit); null = the camera's. Absent on older edits. */
   framing?: Framing | null;
@@ -1764,9 +1766,11 @@ export interface OneColour {
   brightness: number;
   range: number;
 }
-export type GradeTool = "light" | "wheels" | "curves" | "colours" | "detail";
+export type GradeTool = "light" | "wheels" | "curves" | "colours" | "areas" | "detail";
 export type WheelName = "shadows" | "midtones" | "highlights" | "everything";
 export type CurveName = "light" | "red" | "green" | "blue";
+/** Drawn over every hue: how each is moved. */
+export type HueCurveName = "shade" | "saturation" | "brightness";
 export type ColourName = "red" | "skin" | "yellow" | "green" | "blue" | "purple" | "picked";
 export interface GradeLight {
   /** stops, -3 to 3 */
@@ -1782,6 +1786,22 @@ export interface GradeLight {
   saturation: number;
   vibrance: number;
 }
+export type AreaShape = "oval" | "rectangle" | "gradient";
+/** A part of the camera's picture with light of its own (engine: boothsync.areas). Places and sizes are shares of the picture. */
+export interface Area extends GradeLight {
+  shape: AreaShape;
+  /** its middle */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** degrees, with the clock */
+  angle: number;
+  /** 0 to 100 */
+  soft: number;
+  /** everything but the shape */
+  outside: boolean;
+}
 /** Drawn on the finished picture (engine: boothsync.detail). Sharpen -100 to 100, the rest 0 to 100. */
 export interface GradeDetail {
   sharpen: number;
@@ -1794,7 +1814,10 @@ export interface Grade extends GradeLight {
   wheels: Partial<Record<WheelName, GradeWheel>>;
   /** points [from, to] in the picture's own values; none = a straight line */
   curves: Partial<Record<CurveName, [number, number][]>>;
+  /** points [hue, move], both 0 to 1: round the hues and back to the first, 0.5 leaves a colour as it is */
+  hues: Partial<Record<HueCurveName, [number, number][]>>;
   colours: Partial<Record<ColourName, OneColour>>;
+  areas: Area[];
   detail: GradeDetail;
   /** tools switched off to compare: kept, and drawn nowhere */
   off: GradeTool[];
@@ -1819,6 +1842,8 @@ export interface ColourLevel {
   camera_id?: string | null;
   section_t?: number;
   cut_t?: number;
+  /** what the cut's grade has become at its end */
+  end?: true;
 }
 /** A section's own colour. `recs`: every recording's table inside it. */
 export interface GradedSection {
@@ -1829,14 +1854,16 @@ export interface GradedSection {
   look: ColourLook | null;
   recs: Record<string, ColourTables>;
 }
-/** A cut's own colour. `recs`: the tables of what it shows, its section's colour in them. */
+/** A cut's own colour. `recs`: the tables of what it shows, its section's colour in them; `to`: those at its end, when it changes on the way. */
 export interface GradedCut {
   start: number;
   end: number;
   locked: boolean;
   grade: Grade;
+  /** absent: one colour all through */
+  grade_to?: Grade;
   look: ColourLook | null;
-  recs: Record<string, ColourTables>;
+  recs: Record<string, ColourTables & { to?: ColourTables }>;
 }
 /** The room's light from `start` on, until `end` (null: the last one). */
 export interface LightSpan {

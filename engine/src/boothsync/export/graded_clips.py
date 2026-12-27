@@ -42,6 +42,7 @@ class GradedClip:
     frames: int
     w: int
     h: int
+    ease: tuple[int, int] | None = None  # how many frames its first is into its cut, and the cut's length, for a colour that changes over it
 
     @property
     def made(self) -> bool:
@@ -57,7 +58,9 @@ def _colour(look: Look | None) -> Look | None:
     if look is None:
         return None
     grades = (g.model_copy(update={"detail": g.detail.model_copy(update={"vignette": 0.0})}) for g in look.grades)
-    look = replace(look, grades=tuple(g for g in grades if not g.plain))
+    look = replace(look, grades=tuple(g for g in grades if not g.plain), end=_colour(look.end) if look.end is not None else None)
+    if look.over is not None and look.end is None:  # it ends as it was filmed
+        look = replace(look, end=Look(lut=look.lut, lumetri=look.lumetri, profile=look.profile, full_range=look.full_range, was=look.was))
     return None if look.plain else look
 
 
@@ -105,9 +108,10 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
             last = 1 if still else max(item.src_out, min(m.duration, item.src_out + handle))
             share = 1.0 if still else _share(item)
             w, h = (2 * round(x * share / 2) for x in (m.width, m.height))
-            k = _key(m, look, known, first, last, w, h, rate_str(seq))
+            ease = (item.start - (item.src_in - first) - look.over[0], look.over[1] - look.over[0]) if look.over is not None and look.end is not None else None
+            k = _key(m, look, known, first, last, w, h, rate_str(seq), *((ease, key(look.end)) if ease else ()))
             path = folder / f"{name_of(item.rec_id or '')} {k}{'.png' if still else '.mov'}"
-            clips.setdefault(path, GradedClip(path, m, look, first, last - first, w, h))
+            clips.setdefault(path, GradedClip(path, m, look, first, last - first, w, h, ease))
             mine = new.setdefault(path, Media(id=f"graded-{len(new) + 1}", path=str(path), duration=m.duration if still else last - first, width=w, height=h))
             grow = m.width / w
             params = [p if p.name != "scale" or grow == 1 else p.model_copy(update={
@@ -133,7 +137,7 @@ def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out
     if not still:
         pre += [f"fps={rate_str(seq)}:start_time=0", f"tpad=stop_mode=clone:stop={c.frames}", f"trim=end_frame={c.frames}", "setpts=PTS-STARTPTS"]
     size = f"scale=w={c.w}:h={c.h}:flags=bicubic:out_range=tv"  # a full-range camera's too
-    look = look_filters(c.look, luts, c.w, c.h, rate_str(seq), "g", grain=not still)
+    look = look_filters(c.look, luts, c.w, c.h, rate_str(seq), "g", grain=not still, ease=(f"(N+{c.ease[0]})/{c.ease[1]}", c.frames) if c.ease else None)
     end = ["format=rgb24"] if still else ["format=yuv422p10", SAY_709]
     graph = ",".join([*pre, size, "format=gbrp10", *look, *end, "setsar=1"])
     if still:

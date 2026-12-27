@@ -1,12 +1,13 @@
 /** A grade in the app: what a new one is, what the tools hold, and one not saved yet drawn on the picture while a control is moved. */
 import { colourApi } from "../api/client";
 import type { ColourName, ColourSettings, Grade, GradeDetail, GradeDraft, GradeLight, GradeTool, OneColour, Project, WheelName } from "../api/types";
-import { clearDrafts, parseCube, setDraft } from "./liveColour";
+import { clearDrafts, moveDrawn, parseCube, setDraft } from "./liveColour";
+import { NEW_LIGHT, type Place } from "./areas";
 import { readStored, writeNow } from "./storage";
 
-export const NEW_LIGHT: GradeLight = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, temperature: 0, tint: 0, saturation: 100, vibrance: 0 };
+export { NEW_LIGHT };
 export const NEW_DETAIL: GradeDetail = { sharpen: 0, noise: 0, grain: 0, fade: 0, vignette: 0 };
-export const NEW_GRADE: Grade = { ...NEW_LIGHT, wheels: {}, curves: {}, colours: {}, detail: NEW_DETAIL, off: [] };
+export const NEW_GRADE: Grade = { ...NEW_LIGHT, wheels: {}, curves: {}, hues: {}, colours: {}, areas: [], detail: NEW_DETAIL, off: [] };
 export const NEW_WHEEL = { x: 0, y: 0, level: 0 };
 
 /** The colours worth a swatch, and where each is round the wheel (degrees in Oklab, as boothsync.grade_tools.hue_at reads the swatch). */
@@ -17,7 +18,7 @@ const sorted = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v;
 export const sameGrade = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
-const keysOf = (tool: GradeTool): (keyof Grade)[] => (tool === "light" ? (Object.keys(NEW_LIGHT) as (keyof GradeLight)[]) : [tool]);
+const keysOf = (tool: GradeTool): (keyof Grade)[] => (tool === "light" ? (Object.keys(NEW_LIGHT) as (keyof GradeLight)[]) : tool === "curves" ? ["curves", "hues"] : [tool]);
 /** The tool does something here. */
 export const used = (g: Grade, tool: GradeTool) => keysOf(tool).some((k) => !sameGrade(g[k], NEW_GRADE[k]));
 export const plainGrade = (g: Grade) => sameGrade(g, NEW_GRADE);
@@ -90,6 +91,15 @@ export class Drafts {
     this.next = { rec_id: on.rec, of: on.of, ...d };
     this.within = within;
     if (!this.busy) void this.send();
+  }
+
+  /** An area of the picture on screen goes somewhere else, with the tables there are. False when it isn't drawn there. */
+  move(from: Place, to: Place, within: [number, number] | null = null): boolean {
+    const on = shownNow();
+    if (!on || !moveDrawn(on.canvas, on.rec, on.of, from, to, within)) return false;
+    this.next = null;
+    this.run++; // one on its way has it where it was
+    return true;
   }
 
   /** The pictures have their own colour again. */
