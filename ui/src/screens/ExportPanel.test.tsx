@@ -1319,6 +1319,67 @@ describe("Export panel: Save as MP4", () => {
   });
 });
 
+describe("Export panel: graded clips", () => {
+  const job = (over: Partial<Job>): Job => ({ id: "g1", kind: "render", project_id: "p1", target: "graded", status: "queued", progress: 0, message: "", error: null, ...over });
+  let jobs: Job[];
+  const jobsTree = () => <JobsContext.Provider value={jobs}>{tree()}</JobsContext.Provider>;
+  const open = async (graded: { clips: number; seconds: number; bytes: number; render_s: number }) => {
+    jobs = [];
+    state = { ...DEFAULTS, graded_clips: true };
+    a.getExport.mockImplementation(async () => ({ ...viewOf(state), graded }));
+    vi.mocked(startRender).mockResolvedValue(job({}));
+    const r = render(jobsTree());
+    await screen.findByRole("heading", { name: "Export" });
+    return r;
+  };
+
+  it("says what they take, makes them, then exports by itself", async () => {
+    const r = await open({ clips: 320, seconds: 2900, bytes: 78e9, render_s: 840 });
+    const extras = within(panel()).getByRole("button", { name: "Extras" }); // open or closed is remembered
+    if (extras.getAttribute("aria-expanded") !== "true") fireEvent.click(extras);
+    expect(within(panel()).getByRole("switch", { name: "Graded clips" })).toHaveAttribute("aria-checked", "true");
+    expect(within(panel()).getByText("About 78 GB, 14 min to make")).toBeInTheDocument();
+    a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { graded: true }));
+    jobs = [job({ status: "running", progress: 0.4 })];
+    r.rerender(jobsTree());
+    expect(await within(panel()).findByRole("progressbar", { name: "Making graded clips" })).toHaveAttribute("aria-valuenow", "40");
+    expect(a.exportPremiere).toHaveBeenCalledTimes(1);
+    jobs = [job({ status: "done", progress: 1 })];
+    r.rerender(jobsTree());
+    await waitFor(() => expect(a.exportPremiere).toHaveBeenCalledTimes(2));
+    expect(within(panel()).queryByRole("progressbar", { name: "Making graded clips" })).toBeNull();
+  });
+
+  it("asked for a second time it says so instead of going round", async () => {
+    const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
+    a.exportPremiere.mockRejectedValue(new ApiError(409, "graded_first", ""));
+    vi.mocked(startRender).mockClear();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalledTimes(1));
+    jobs = [job({ status: "done", progress: 1 })];
+    r.rerender(jobsTree());
+    expect(await within(panel()).findByText("Couldn't export. Try again.")).toBeInTheDocument();
+    expect(startRender).toHaveBeenCalledTimes(1);
+  });
+
+  it("stopped, nothing is exported; no room says so in the engine's words", async () => {
+    const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
+    a.exportPremiere.mockReset();
+    a.exportPremiere.mockRejectedValue(new ApiError(409, "graded_first", ""));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalled());
+    jobs = [job({ status: "cancelled" })];
+    r.rerender(jobsTree());
+    expect(await within(panel()).findByText("Stopped")).toBeInTheDocument();
+    expect(a.exportPremiere).toHaveBeenCalledTimes(1);
+    vi.mocked(startRender).mockRejectedValueOnce(new ApiError(409, "no_room", "This needs about 78 GB free while it saves, and that disk has 9.0 GB."));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    expect(await within(panel()).findByText(/that disk has 9.0 GB/)).toBeInTheDocument();
+  });
+});
+
 describe("Export panel: things to look at", () => {
   it("says which Motion the editors' files can't have", async () => {
     a.getExport.mockImplementation(async () => ({ ...viewOf(state), not_carried: [{ effect: "split" as const, name: "Colour split", count: 9 }] }));

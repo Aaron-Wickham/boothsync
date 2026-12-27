@@ -1,0 +1,209 @@
+"""Graded clips: each cut of the full set saved as a ProRes file that already has its colour, for the editors' files
+to point at in place of the camera's own. A file covers its cut and a second each side, so an edge can still be moved.
+Where the picture sits (Scale, Position, Motion, fades) stays in the editor's timeline and is never drawn in.
+
+A file is named after its camera and a key of all that made it, so exporting again makes only what changed."""
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+from boothsync.export.mixdown import seq_fps
+from boothsync.export.render import (
+    Looks, RenderCancelled, RenderFailed, _encoders, _param, encoder_args, is_still, item_input, rate_str, run, video_mbps,
+)
+from boothsync.export.timeline import ClipItem, ExportSequence, Media
+from boothsync.grade import Look, key, look_filters
+from boothsync.jobs.failure import classify
+from boothsync.media.as_filmed import SAY_709, as_whole, read_as
+
+log = logging.getLogger(__name__)
+
+HANDLE_S = 1.0
+VERSION = 1  # raise it when a file would come out differently
+AT_ONCE = 2
+
+
+@dataclass(frozen=True)
+class GradedClip:
+    """One file to make: `frames` of `media` from its frame `first`, at `w` x `h`, as `look` draws it."""
+
+    path: Path
+    media: Media
+    look: Look
+    first: int
+    frames: int
+    w: int
+    h: int
+
+    @property
+    def made(self) -> bool:
+        return self.path.is_file()
+
+
+def _halved(item: ClipItem, media: Media) -> bool:
+    """4K shown at half its size or less in a 1080p set: half the size holds all the detail it shows, in a quarter of the space."""
+    p = _param(item, "scale")
+    return p is not None and max([k.value for k in p.keys] or [p.value]) <= 50.0
+
+
+def _key(m: Media, look: Look, *more) -> str | None:
+    file: tuple = (Path(m.path).name,)
+    if not is_still(m):  # a held frame is written just before it is needed, under a name of its own
+        try:
+            st = os.stat(m.path)
+        except OSError:  # its drive is away
+            return None
+        file = (m.path, st.st_size, st.st_mtime_ns)
+    what = (VERSION, *file, m.matrix, m.stored_size, m.interlaced, key(look), *more)
+    return hashlib.sha256(repr(what).encode()).hexdigest()[:10]
+
+
+def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str], str]) -> tuple[list[GradedClip], ExportSequence]:
+    """The files `seq`'s picture needs in `folder` (`name_of(recording id)`: its camera), and the sequence with them in
+    place of the camera's own. A clip with no colour to add keeps its own file, and so does one whose file is away."""
+    media = {m.id: m for m in seq.media}
+    hz = seq_fps(seq.rate)
+    handle = round(HANDLE_S * hz)
+    clips: dict[Path, GradedClip] = {}
+    new: dict[Path, Media] = {}
+    tracks: list[list[ClipItem]] = []
+    for track in seq.video:
+        out = []
+        for item in track:
+            m, look = media.get(item.media_id), looks(item)
+            if m is None or look is None or not m.width or not m.height:
+                out.append(item)
+                continue
+            still = is_still(m)
+            first = 0 if still else max(0, item.src_in - handle)
+            last = 1 if still else max(item.src_out, min(m.duration, item.src_out + handle))
+            half = not still and _halved(item, m)
+            w, h = (2 * round(x / (4 if half else 2)) for x in (m.width, m.height))
+            k = _key(m, look, first, last, w, h, rate_str(seq))
+            if k is None:
+                out.append(item)
+                continue
+            path = folder / f"{name_of(item.rec_id or '')} {k}{'.png' if still else '.mov'}"
+            clips.setdefault(path, GradedClip(path, m, look, first, last - first, w, h))
+            mine = new.setdefault(path, Media(id=f"graded-{len(new) + 1}", path=str(path), duration=m.duration if still else last - first, width=w, height=h))
+            grow = m.width / w
+            params = [p if p.name != "scale" or grow == 1 else p.model_copy(update={
+                "value": p.value * grow, "keys": [x.model_copy(update={"value": x.value * grow}) for x in p.keys]}) for p in item.params]
+            out.append(item.model_copy(update={
+                "media_id": mine.id, "src_in": item.src_in - first, "src_out": item.src_out - first, "params": params,
+                "rec_id": None, "lumetri": None, "log": None, "colour": None, "colour_file": None, "graded": False}))
+        tracks.append(out)
+    # nothing is left to add where every clip has its colour
+    markers = seq.markers if any(looks(i) is not None for t in tracks for i in t) else [x for x in seq.markers if x.kind != "colour"]
+    return list(clips.values()), seq.model_copy(update={"video": tracks, "media": [*seq.media, *new.values()], "markers": markers})
+
+
+def size_of(clips: Sequence[GradedClip], fps: float) -> int:
+    """About how many bytes they take."""
+    return round(sum(video_mbps("prores", c.w, c.h, fps) * 1e6 / 8 * c.frames / fps for c in clips if c.path.suffix == ".mov"))
+
+
+def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out: Path) -> list[str]:
+    """ffmpeg's arguments for one file: its frames on the sequence's rate as the finished video reads them, then its colour."""
+    item = ClipItem(name="", media_id=c.media.id, start=0, end=c.frames, src_in=c.first, src_out=c.first + c.frames)
+    still = c.path.suffix == ".png"
+    pre = as_whole(c.media) + ([read_as(c.media.matrix)] if c.media.matrix is not None else [])
+    if not still:
+        pre += [f"fps={rate_str(seq)}:start_time=0", f"tpad=stop_mode=clone:stop={c.frames}", f"trim=end_frame={c.frames}", "setpts=PTS-STARTPTS"]
+    size = f"scale=w={c.w}:h={c.h}:flags=bicubic:out_range=tv"  # a full-range camera's too
+    look = look_filters(c.look, luts, c.w, c.h, rate_str(seq), "g", grain=not still)
+    end = ["format=rgb24"] if still else ["format=yuv422p10", SAY_709]
+    graph = ",".join([*pre, size, "format=yuv422p10", *look, *end, "setsar=1"])
+    if still:
+        return ["-i", c.media.path, "-filter_complex", f"[0:v]{graph}[out]", "-map", "[out]", "-frames:v", "1", str(out)]
+    num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
+    return [*item_input(item, c.media, seq, c.frames), "-filter_complex", f"[0:v]{graph}[out]", "-map", "[out]", "-frames:v", str(c.frames), "-an",
+            "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, "-color_range", "tv", "-colorspace", "bt709", str(out)]
+
+
+def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: Callable[[], bool] | None = None,
+         progress: Callable[[float, str], None] | None = None) -> list[str]:
+    """Make the ones that aren't there. Each is written whole or not at all; stopped or failed, those made now go again (they
+    are big). Answers what to say about how it went."""
+    todo = [c for c in clips if not c.made]
+    total = max(1, sum(c.frames for c in todo))
+    done: dict[Path, int] = {}
+    made: list[Path] = []
+    notes: list[str] = []
+    failed: list[BaseException] = []
+    soft = False
+    say = progress or (lambda f, m: None)
+
+    def stop() -> bool:
+        return bool(failed) or (cancel is not None and cancel())
+
+    def one(c: GradedClip) -> None:
+        nonlocal soft
+        if stop():
+            raise RenderCancelled()
+        part = c.path.with_name(f".{c.path.stem}.part{c.path.suffix}")
+
+        def tick(n: int) -> None:
+            done[c.path] = min(n, c.frames)
+            say(sum(done.values()) / total, "Making graded clips")
+
+        try:
+            try:
+                run(_command(c, seq, luts, encoder_args("prores", soft, seq)[1], part), stop, tick)
+            except RenderFailed as exc:
+                if soft or classify(exc) not in ("ffmpeg_failed", None) or " prores_ks " not in _encoders():
+                    raise
+                log.warning("ProRes in hardware failed, using software: %s", exc)
+                soft = True
+                run(_command(c, seq, luts, encoder_args("prores", True, seq)[1], part), stop, tick)
+            os.replace(part, c.path)
+            made.append(c.path)
+            tick(c.frames)
+        except BaseException as exc:
+            if not isinstance(exc, RenderCancelled):
+                failed.append(exc)
+            raise
+        finally:
+            part.unlink(missing_ok=True)
+
+    if not todo:
+        return notes
+    folder = todo[0].path.parent
+    fresh = not folder.exists()
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        with ThreadPoolExecutor(AT_ONCE) as pool:
+            jobs = [pool.submit(one, c) for c in todo]
+        if failed:
+            raise failed[0]
+        for j in jobs:
+            j.result()
+    except BaseException:
+        for p in made:
+            p.unlink(missing_ok=True)
+        if fresh:
+            try:
+                folder.rmdir()
+            except OSError:  # something else is in it by now
+                pass
+        raise
+    if soft:
+        notes.append("This Mac's video encoder couldn't make the graded clips, so they were made in software (slower).")
+    say(1.0, "Done")
+    return notes
+
+
+def older(clips: Sequence[GradedClip], folder: Path) -> tuple[int, int]:
+    """(how many files, their bytes) in `folder` that this export doesn't use: an earlier one may, so they are left."""
+    used = {c.path.name for c in clips}
+    try:
+        rest = [p for p in folder.iterdir() if p.suffix in (".mov", ".png") and not p.name.startswith(".") and p.name not in used]
+        return len(rest), sum(p.stat().st_size for p in rest)
+    except OSError:
+        return 0, 0

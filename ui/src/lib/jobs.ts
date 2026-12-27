@@ -104,7 +104,7 @@ export function groupJobs(jobs: Job[], dismissed: ReadonlySet<string> = NO_DISMI
 /** "{Kind} · {camera label} · {recording label}". Proxy and sync jobs target a recording; import and place target a camera. */
 export function jobTitle(job: Job, project: Project | null): string {
   const parts: string[] = [KIND_LABEL[job.kind]];
-  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : job.target === "audio" ? "Sound" : job.label || "Clip");
+  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : job.target === "audio" ? "Sound" : job.target === "graded" ? "Graded clips" : job.label || "Clip");
   else if (project && job.target) {
     for (const cam of soundRows(project)) {
       const byCamera = job.kind === "import" || job.kind === "place";

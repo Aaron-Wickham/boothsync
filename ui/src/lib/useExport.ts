@@ -66,6 +66,7 @@ export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
   crowd_ride: "Change Ride the music",
   loudness: "Change the loudness",
   loudness_custom_lufs: "Change the loudness",
+  graded_clips: "Change Graded clips",
   song_sequences: "Change Sequence per song",
   multicam_sequence: "Change Multicam sequence",
   posters: "Change Poster frames",

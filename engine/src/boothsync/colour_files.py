@@ -87,10 +87,11 @@ def _drawable(look: Look) -> Look:
 
 
 def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequence], match: dict[str, Lumetri],
-               every_camera: bool = False) -> ColourFiles:
+               every_camera: bool = False, spare: bool = True) -> ColourFiles:
     """Give each clip of `seqs` the colour file it takes (`ClipItem.colour_file`), one for each colour there is. A camera's
     most used one has its plain name; a clip with another has that file's name in its own. A clip that is only matched
-    keeps its Lumetri numbers, unless `every_camera` (an editor the match can't be written for).
+    keeps its Lumetri numbers, unless `every_camera` (an editor the match can't be written for). `spare`: a camera that
+    is never on gets its file too.
 
     With nothing graded a file is the camera's normal colour and match, and the set's look is one file for all of them.
     Once something is, every file is the whole of its clip's colour."""
@@ -115,7 +116,7 @@ def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequenc
     shown = {cam.id for cam, *_ in uses}
     for cam in project.cameras:  # one that is never on: its file is there to switch to
         rec = next((r for r in cam.recordings if r.media and is_log(profile_of(r))), next((r for r in cam.recordings if r.media), None))
-        if cam.id not in shown and rec is not None:
+        if spare and cam.id not in shown and rec is not None:
             uses.append((cam, _drawable(camera_look(project, project_dir, cam.id, rec, match.get(cam.id))), None))
     whole = bool(basic) or any(graded(x) for _, x, _ in uses)
 
@@ -162,7 +163,7 @@ def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequenc
             if cam.label not in labels:
                 labels.append(cam.label)
     out.flat = [x for x in out.flat if x not in out.graded]
-    if not whole and not is_plain(shared) and not is_file(shared) and any(follows_look(project, c.id) for c in project.cameras):
+    if uses and not whole and not is_plain(shared) and not is_file(shared) and any(follows_look(project, c.id) for c in project.cameras):
         out.look = Look(mood=shared)
     return out
 
@@ -201,11 +202,11 @@ def files_gone(project: Project, project_dir: Path, shots: Sequence = ()) -> lis
     return [f"The colour file {names.get(i, 'you chose')} is missing, so that look was left off. Add the file again." for i in sorted(gone, key=str)]
 
 
-def editor_notes(project: Project, project_dir: Path, files: ColourFiles, shots: Sequence = ()) -> list[str]:
-    """What to say after an export for an editor about colour that is left to do there."""
+def editor_notes(project: Project, project_dir: Path, files: ColourFiles, shots: Sequence = (), drawn: bool = False) -> list[str]:
+    """What to say after an export for an editor about colour that is left to do there. `drawn`: its clips are graded files."""
     notes = files_gone(project, project_dir, shots)
     project = as_drawn(project, project_dir)
-    if detailed(project) or any(s.grade is not None and any(detail_of([s.grade.live]).drawn) for s in (*project.grade.sections, *shots)):
+    if not drawn and (detailed(project) or any(s.grade is not None and any(detail_of([s.grade.live]).drawn) for s in (*project.grade.sections, *shots))):
         notes.append("Sharpen, less noise, grain and vignette are only in the saved video, not in your editor.")
     for names, was, how in ((files.graded, ("is", "are"), "graded"), (files.flat, ("was", "were"), "filmed flat (log)")):
         if names:

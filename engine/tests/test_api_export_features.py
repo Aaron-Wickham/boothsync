@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from boothsync.api import export as export_api
+from boothsync.api.edit_service import EditService
 
 from test_api import client, media, new_camera  # noqa: F401
 from test_api_analysis import fake, wait_status, with_master  # noqa: F401
@@ -239,3 +240,138 @@ def test_a_finished_render_plays_from_the_exports_folder_and_nothing_else_does(c
     assert client.get(url(pid, "/renders/away.mp4")).status_code == 403  # nothing a link leads out to
     assert client.get(url(pid, "/renders/gone.mp4")).status_code == 404
     assert client.get("/api/projects/nope/export/renders/x.mp4").status_code == 404
+
+
+# ------------------------------------------------------------------ graded clips
+
+
+@pytest.fixture
+def filmed(client, live, monkeypatch, tmp_path):
+    """The live rig, its camera a grey ramp that brightens as it goes, 640x360 at 25 fps, in a set of the same size, graded warmer."""
+    pid, cam, _ = live
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 0.0)
+    video = tmp_path / "cam.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "color=c=black:s=640x360:r=25:d=80,format=gray,geq=lum='40+N/20+X/8'", "-c:v", "libx264", "-preset", "ultrafast", "-qp", "4",
+                    "-pix_fmt", "yuv420p", "-color_range", "tv", str(video)], check=True)
+
+    def give_picture(p):
+        rec = p.cameras[0].recordings[0]
+        rec.files = [str(video)]
+        rec.media = [rec.media[0].model_copy(update={"path": str(video), "width": 640, "height": 360, "has_audio": False})]
+
+    client.app.state.services.mutate(pid, give_picture)
+    gen(client, pid)
+    client.put(f"/api/projects/{pid}/colour/grade", json={"camera_id": cam, "grade": {"exposure": 0.5, "temperature": 30, "detail": {"fade": 10}}})
+    client.patch(url(pid, "/settings"), json={"graded_clips": True, "posters": False})
+    return pid, cam, video
+
+
+def _make(client, pid):
+    job = client.post(url(pid, "/render"), json={"graded": True})
+    assert job.status_code == 200, job.text
+    assert _wait(client, pid, job.json()["id"], 240)["status"] == "done"
+
+
+def test_an_export_on_graded_clips_asks_for_them_first_then_points_at_them(client, filmed, tmp_path):
+    from boothsync import grade
+    from boothsync.export.render import project_looks
+
+    pid, cam, video = filmed
+    view = client.get(url(pid)).json()["graded"]
+    assert view["clips"] > 0 and view["bytes"] > 0 and view["render_s"] >= 0
+    for end in ("/premiere", "/fcpxml"):
+        r = client.post(url(pid, end), json={})
+        assert r.status_code == 409 and r.json()["error"] == "graded_first"
+    was = (video.stat().st_mtime_ns, video.stat().st_size)
+    _make(client, pid)
+    assert client.get(url(pid)).json()["graded"]["clips"] == 0
+    body = client.post(url(pid, "/premiere"), json={}).json()
+    folder = next(p for p in Path(body["path"]).parent.iterdir() if p.name.endswith(" graded clips"))
+    files = {p.name for p in folder.iterdir()}
+    assert files and all(n.endswith((".mov", ".png")) and not n.startswith(".") for n in files)
+    assert (video.stat().st_mtime_ns, video.stat().st_size) == was
+    xml = Path(body["path"]).read_text("utf-8")
+    assert body["files"]["colour"] == [] and "lognote" not in xml and "Lumetri" not in xml and "colour file" not in xml + " ".join(body["warnings"])
+    assert "Keep the graded clips folder" in " ".join(body["warnings"])
+    fcp = client.post(url(pid, "/fcpxml"), json={}).json()  # the same files, not made again
+    assert fcp["colour_files"] == [] and {p.name for p in folder.iterdir()} == files
+
+    # each file is its cut with a second each side, in the app's own colour
+    svc = client.app.state.services
+    built = export_api._sequence(EditService(svc), pid)
+    cut = export_api.graded_set(svc.load(pid), svc.store.project_dir(pid), built.seq)
+    looks = project_looks(built.ctx.project, built.ctx.project_dir)
+    media = {m.id: m for m in cut.seq.media}
+    seen = 0
+    for a, b in zip(built.seq.video[0], cut.seq.video[0], strict=True):
+        m = media[b.media_id]
+        if not m.path.endswith(".mov"):
+            continue
+        assert (b.start, b.end, b.src_out - b.src_in) == (a.start, a.end, a.src_out - a.src_in)
+        assert b.src_in == min(25, a.src_in) or m.duration >= b.src_out
+        probe = subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-show_entries", "stream=codec_name,pix_fmt,width,height,nb_read_packets,color_space,color_range",
+                                "-of", "default=nk=0:nw=1", m.path], capture_output=True, text=True).stdout
+        assert "codec_name=prores" in probe and "pix_fmt=yuv422p10le" in probe and "color_space=bt709" in probe
+        assert f"nb_read_packets={m.duration}" in probe and f"width={m.width}\n" in probe
+        n = b.src_in + (b.src_out - b.src_in) // 2
+        got = _rgb(m.path, n, m.width, m.height)
+        want = grade.values(looks(a), _rgb(str(video), a.src_in + n - b.src_in, 640, 360) / 255) * 255
+        assert np.abs(got.mean((0, 1)) - want.mean((0, 1))).max() < 2.5, a
+        seen += 1
+        if seen == 3:
+            break
+    assert seen
+
+
+def _rgb(path, n, w, h):
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, "-vf", f"select=eq(n\\,{n})", "-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(h, w, 3).astype(float)
+
+
+def test_only_the_clips_that_changed_are_made_again(client, filmed):
+    pid, cam, _ = filmed
+    _make(client, pid)
+    first = EditService(client.app.state.services).current(pid)[0].shots[0]
+    folder = next(client.app.state.store.project_dir(pid).glob("exports/* graded clips"))
+    before = {p.name: p.stat().st_mtime_ns for p in folder.iterdir()}
+    client.put(f"/api/projects/{pid}/colour/grade", json={"cut_t": (first.start + first.end) / 2, "grade": {"exposure": 0.2}})
+    assert client.get(url(pid)).json()["graded"]["clips"] == 1
+    _make(client, pid)
+    after = {p.name: p.stat().st_mtime_ns for p in folder.iterdir()}
+    assert len(after) == len(before) + 1 and all(after[n] == t for n, t in before.items())
+    said = " ".join(client.post(url(pid, "/premiere"), json={}).json()["warnings"])
+    assert "1 older graded clip is still in that folder" in said
+
+
+def test_a_full_disk_or_a_stop_leaves_no_graded_clips(client, filmed, monkeypatch):
+    from boothsync.export import graded_clips
+
+    pid, *_ = filmed
+    real = export_api.shutil.disk_usage
+    monkeypatch.setattr(export_api.shutil, "disk_usage", lambda p: real(p)._replace(free=10))
+    r = client.post(url(pid, "/render"), json={"graded": True})
+    assert r.status_code == 409 and r.json()["error"] == "no_room"
+    monkeypatch.setattr(export_api.shutil, "disk_usage", real)
+    exports = client.app.state.store.project_dir(pid) / "exports"
+    run, n = graded_clips.run, []
+
+    def full(cmd, *a, **k):
+        n.append(1)
+        if len(n) > 1:
+            raise graded_clips.RenderFailed("av_interleaved_write_frame(): No space left on device")
+        run(cmd, *a, **k)
+
+    monkeypatch.setattr(graded_clips, "run", full)
+    job = client.post(url(pid, "/render"), json={"graded": True}).json()
+    end = _wait(client, pid, job["id"], 60)
+    assert end["status"] == "failed" and end["error_code"] == "disk_full" and not list(exports.glob("* graded clips"))
+
+    def stopped(cmd, cancel, tick):
+        client.post(f"/api/jobs/{job['id']}/cancel")
+        raise graded_clips.RenderCancelled()
+
+    monkeypatch.setattr(graded_clips, "run", stopped)
+    job = client.post(url(pid, "/render"), json={"graded": True}).json()
+    assert _wait(client, pid, job["id"], 60)["status"] == "cancelled" and not list(exports.glob("* graded clips"))

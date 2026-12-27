@@ -72,7 +72,7 @@ def test_view_without_an_edit_is_blocked(client, rig):
     assert v["settings"] == {"lead_s": 15, "tail_s": 15, "room_camera_id": None, "crowd_level": "off", "crowd_custom_db": -15, "picture_fade_s": 1.0,
                              "room_fade_s": 1.0, "crossfade_s": 2.0,
                              "crowd_remove_pa": True, "crowd_pa_method": "subtract", "crowd_ride": True,
-                             "loudness": "off", "loudness_custom_lufs": -14.0, "song_sequences": False,
+                             "loudness": "off", "loudness_custom_lufs": -14.0, "song_sequences": False, "graded_clips": False,
                              "multicam_sequence": False, "posters": True, "render_codec": "h264",
                              "render_size": "project", "render_quality": "standard", "folder": None, "file_name": None,
                              "poster_t": None, "description_note": None, "fps": "source", "mp3_quality": "high", "artist": None}

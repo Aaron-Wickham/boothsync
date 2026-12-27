@@ -14,6 +14,8 @@ import { JobsContext } from "./useProject";
 export const FULL_SET = "full_set";
 /** the full set's sound on its own */
 export const SOUND = "audio";
+/** the clips an editors' file points at when they are to be graded already */
+export const GRADED = "graded";
 
 export interface RenderState {
   /** the newest render job for this key, live */
@@ -61,7 +63,7 @@ export function useRenders(projectId: string): Renders {
 
   // a finished render: ask once where its file is
   useEffect(() => {
-    const done = [...live.filter((j) => j.kind === "render"), ...Object.values(started)].filter((j) => (live.find((x) => x.id === j.id) ?? j).status === "done");
+    const done = [...live.filter((j) => j.kind === "render"), ...Object.values(started)].filter((j) => j.target !== GRADED && (live.find((x) => x.id === j.id) ?? j).status === "done");
     for (const j of done) {
       if (asked.current.has(j.id)) continue;
       asked.current.add(j.id);
@@ -79,7 +81,7 @@ export function useRenders(projectId: string): Renders {
       setStarting((s) => ({ ...s, [key]: true }));
       setErrors(({ [key]: _gone, ...rest }) => rest);
       try {
-        const job = await startRender(projectId, key === FULL_SET ? { full_set: true, exists } : key === SOUND ? { audio: sound, exists } : { clip_id: key });
+        const job = await startRender(projectId, key === FULL_SET ? { full_set: true, exists } : key === SOUND ? { audio: sound, exists } : key === GRADED ? { graded: true } : { clip_id: key });
         setStarted((s) => ({ ...s, [key]: job }));
       } catch (e) {
         if (e instanceof ApiError && e.code === "file_exists") return e;

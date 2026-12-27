@@ -680,6 +680,7 @@ class ExportSettings(BaseModel):
     loudness_custom_lufs: float = Field(default=-14.0, ge=-30.0, le=-6.0)
     song_sequences: bool = False  # one more sequence per song in the same XML
     multicam_sequence: bool = False  # one more sequence: every camera on its own track over the master
+    graded_clips: bool = False  # the editors' files point at ProRes files that have their colour already
     posters: bool = True  # a JPEG per chapter (and per clip) beside the export
     render_codec: Literal["h264", "hevc", "prores"] = "h264"  # the saved video's picture; "prores" is a .mov, and a clip is H.264 then
     render_size: Literal["project", "1080", "2160"] = "project"  # the full set MP4's short side; "project": as cut
