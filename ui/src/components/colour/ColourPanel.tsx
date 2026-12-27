@@ -27,6 +27,7 @@ import { ColourMatchSection } from "../ColourMatch";
 import { PanelMenu, type MenuItem } from "../SongMapActions";
 import { AutoGrade } from "./AutoGrade";
 import type { StageCamera } from "./Stage";
+import { AreasTool } from "./AreasTool";
 import { ColoursTool, currentColour, CurvesTool, DetailTool, FIRST_COLOUR, LightTool, WheelsTool, type ColourPickState } from "./Tools";
 
 type Tab = "look" | GradeTool;
@@ -36,6 +37,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "wheels", label: "Wheels" },
   { value: "curves", label: "Curves" },
   { value: "colours", label: "Colours" },
+  { value: "areas", label: "Areas" },
   { value: "detail", label: "Detail" },
 ];
 /** Something is set there. */
@@ -154,6 +156,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, sh
             {tab === "wheels" && <WheelsTool {...props} />}
             {tab === "curves" && <CurvesTool {...props} />}
             {tab === "colours" && <ColoursTool projectId={project.id} stage={stage} state={pick} setState={setPick} {...props} />}
+            {tab === "areas" && <AreasTool stage={stage} {...props} />}
             {tab === "detail" && <DetailTool {...props} />}
           </div>
           <Filmed project={project} colour={saveColour} readOnly={!!blocked || busy} />

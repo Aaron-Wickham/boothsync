@@ -7,7 +7,7 @@ turns a brighter value into a darker one."""
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -139,21 +139,34 @@ def hue_at(rgb: np.ndarray) -> float | None:
     return round(hue_of(seen), 1) if math.hypot(lab[1], lab[2]) > 0.04 * max(lab[0], 1e-4) and lab[0] > 0.02 else None
 
 
+def _coloured(lab: np.ndarray) -> np.ndarray:
+    """0 for a grey, which has no hue, to 1."""
+    return _ease(np.hypot(lab[..., 1], lab[..., 2]) / np.maximum(lab[..., 0], 1e-4), 0.04, 0.12)
+
+
 def _weight(lab: np.ndarray, c: OneColour) -> np.ndarray:
     """How much of each colour is the picked one, 0 to 1: all of it over half the range, easing out; greys are none."""
-    chroma = np.hypot(lab[..., 1], lab[..., 2])
     far = np.abs((np.degrees(np.arctan2(lab[..., 2], lab[..., 1])) - c.hue + 180) % 360 - 180)
     reach = 12 + 0.6 * c.range
-    grey = _ease(chroma / np.maximum(lab[..., 0], 1e-4), 0.04, 0.12)
-    return (1 - _ease(far, reach * 0.5, reach * 1.2)) * grey
+    return (1 - _ease(far, reach * 0.5, reach * 1.2)) * _coloured(lab)
 
 
-def move_colours(rgb: np.ndarray, moves: Sequence[OneColour]) -> np.ndarray:
-    """Linear Rec.709 with single colours moved. Every colour is found in the picture as it came, not in each other's result."""
-    if not moves:
+def hue_curve(points: Sequence[tuple[float, float]], hue: np.ndarray) -> np.ndarray:
+    """A curve over the hues (0 to 1), which has no ends: it goes round (ui/src/lib/gradeCurve.ts hueCurveAt)."""
+    return curve_at([(x + k, y) for k in (-1, 0, 1) for x, y in points], hue)
+
+
+def move_colours(rgb: np.ndarray, moves: Sequence[OneColour], hues: Mapping[str, Sequence[tuple[float, float]]] | None = None) -> np.ndarray:
+    """Linear Rec.709 with single colours moved, and `hues`: curves over all of them, as far as a single one goes. Every colour is found in the picture as it came, not in each other's result."""
+    if not moves and not hues:
         return rgb
     lab = to_oklab(rgb)
     turn, sat, lift = (np.zeros(lab.shape[:-1]) for _ in range(3))
+    if hues:
+        hue = np.arctan2(lab[..., 2], lab[..., 1]) / (2 * np.pi) % 1
+        coloured = _coloured(lab)
+        by = {name: (2 * hue_curve(points, hue) - 1) * coloured for name, points in hues.items()}
+        turn, sat, lift = by.get("shade", turn) * 45, by.get("saturation", sat), by.get("brightness", lift)
     for c in moves:
         w = _weight(lab, c)
         turn, sat, lift = turn + w * c.shade / 100 * 45, sat + w * c.saturation / 100, lift + w * c.brightness / 100
@@ -231,7 +244,7 @@ def stack(grades: Sequence[Grade]) -> tuple[Grade, tuple[Grade, ...]]:
             had = moved.get(name, Wheel())
             moved[name] = Wheel.model_construct(x=had.x + w.x, y=had.y + w.y, level=float(np.clip(had.level + w.level, -100, 100)))
     saturation = float(np.clip(100 * np.prod([g.saturation / 100 for g in grades]), 0, 300))
-    return Grade.model_construct(**total, saturation=saturation, wheels=moved, curves={}, colours={}), tuple(g for g in grades if g.curves or g.colours)
+    return Grade.model_construct(**total, saturation=saturation, wheels=moved, curves={}, colours={}), tuple(g for g in grades if g.curves or g.hues or g.colours)
 
 
 def _strength(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -280,10 +293,10 @@ def develop(light: Light, grades: Sequence[Grade], only: OneColour | None = None
     if g.wheels:
         rgb = from_log(wheels(to_log(rgb), g.wheels, top))
     rgb = saturate(rgb, g.saturation, g.vibrance, white)
-    if only is not None or any(x.colours for x in own):
+    if only is not None or any(x.colours or x.hues for x in own):
         seen = rgb @ TO_709.T
         for x in own:
-            seen = move_colours(seen, tuple(x.colours.values()))
+            seen = move_colours(seen, tuple(x.colours.values()), x.hues)
         rgb = (show_only(seen, only) if only is not None else seen) @ FROM_709.T
     return Light(rgb if only is not None else _keep_texture(lit, rgb), white), own
 

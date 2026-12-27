@@ -5,6 +5,7 @@
  */
 import { createContext } from "react";
 import type { ColourSettings, ColourTables, Shot } from "../api/types";
+import { DRAWN_MOST, howOf, MASK, whereOf, type Place } from "./areas";
 import { compile, DetailPasses, viewOf, WHOLE, type DetailAmounts, type View } from "./detail";
 import { runOf } from "./editSelection";
 import type { PlayheadStore } from "./playhead";
@@ -104,19 +105,29 @@ export const colourName = (url: string | null | undefined) => (url === AS_IS ? A
 
 export interface Cube {
   size: number;
-  /** 16-bit floats, as the chip takes them */
+  /** 16-bit floats, as the chip takes them; then each area's table */
   rgba: Uint16Array;
+  /** where the areas are; absent when there are none */
+  areas?: Place[];
   /** what a table can't hold, drawn after it; absent when there is none */
   detail?: DetailAmounts;
 }
 
 const HEADER = 20;
-/** What GET /colour/cube answers: the size as 4 bytes, the Detail as four 32-bit floats, then size³ RGBA values of 16 bits, red varying fastest. */
+const PLACE = 32;
+/** What GET /colour/cube answers: the size as 4 bytes, the Detail as four 32-bit floats, then size³ RGBA values of 16 bits, red varying fastest. Each area follows: where it is as eight 32-bit floats, and its table. */
 export function parseCube(buf: ArrayBuffer): Cube {
   const size = buf.byteLength >= 4 ? new DataView(buf).getUint32(0, true) : 0;
-  if (size < 2 || buf.byteLength !== HEADER + size ** 3 * 8) throw new Error("not a colour conversion");
-  const detail = [4, 8, 12, 16].map((at) => new DataView(buf).getFloat32(at, true)) as DetailAmounts;
-  return { size, rgba: new Uint16Array(buf, HEADER), ...(detail.some(Boolean) && { detail }) };
+  const table = size ** 3 * 8;
+  const n = (buf.byteLength - HEADER - table) / (PLACE + table);
+  if (size < 2 || n < 0 || !Number.isInteger(n)) throw new Error("not a colour conversion");
+  const floats = (at: number, many: number) => Array.from({ length: many }, (_, i) => new DataView(buf).getFloat32(at + 4 * i, true));
+  const detail = floats(4, 4) as DetailAmounts;
+  const more = detail.some(Boolean) && { detail };
+  if (!n) return { size, rgba: new Uint16Array(buf, HEADER), ...more };
+  const rgba = new Uint16Array(((n + 1) * table) / 2);
+  for (let i = 0; i <= n; i++) rgba.set(new Uint16Array(buf, HEADER + i * (PLACE + table), table / 2), (i * table) / 2);
+  return { size, rgba, ...more, areas: Array.from({ length: n }, (_, i) => floats(HEADER + table + i * (PLACE + table), 8) as Place) };
 }
 
 /** The canvas's size for a picture shown in a box: no finer than the screen or the picture, in the picture's own shape. */
@@ -168,8 +179,10 @@ uniform sampler2D picture;
 uniform sampler3D cube;
 uniform float size;
 uniform bool warn;
+uniform int areas;
 in vec2 at;
 out vec4 colour;
+${MASK}
 vec3 cell(ivec3 p) { return texelFetch(cube, p, 0).rgb; }
 void main() {
   vec3 x = clamp(texture(picture, at).rgb, 0.0, 1.0) * (size - 1.0);
@@ -180,7 +193,16 @@ void main() {
   float a = max(f.r, max(f.g, f.b));
   float c = min(f.r, min(f.g, f.b));
   float b = f.r + f.g + f.b - a - c;
-  colour = vec4(cell(near) * (1.0 - a) + cell(near + first) * (a - b) + cell(near + 1 - last) * (b - c) + cell(near + 1) * c, 1.0);
+  vec3 base = vec3(0.0), sum = vec3(0.0);
+  for (int i = 0; i <= areas; i++) { // the tables stand on each other: the picture's, then each area's
+    float m = i == 0 ? 1.0 : mask(i - 1, at);
+    if (m <= 0.0) continue;
+    ivec3 here = near + ivec3(0, 0, i * int(size));
+    vec3 v = cell(here) * (1.0 - a) + cell(here + first) * (a - b) + cell(here + 1 - last) * (b - c) + cell(here + 1) * c;
+    if (i == 0) base = sum = v;
+    else sum += m * (v - base);
+  }
+  colour = vec4(areas > 0 ? clamp(sum, 0.0, 1.0) : sum, 1.0);
   if (warn && mod(gl_FragCoord.x + gl_FragCoord.y, 12.0) < 6.0) {
     if (min(colour.r, min(colour.g, colour.b)) > 0.995) colour.rgb = vec3(0.0);
     else if (max(colour.r, max(colour.g, colour.b)) < 0.005) colour.rgb = vec3(1.0);
@@ -192,7 +214,9 @@ class Painter {
   private readonly gl: WebGL2RenderingContext;
   private readonly size: WebGLUniformLocation | null;
   private readonly warn: WebGLUniformLocation | null;
-  private readonly textures = new Map<Cube, WebGLTexture>();
+  private readonly areas: Record<"n" | "where" | "how" | "aspect", WebGLUniformLocation | null>;
+  /** by its values: an area being moved keeps them */
+  private readonly textures = new Map<Uint16Array, WebGLTexture>();
   private readonly program: WebGLProgram;
   /** null until a picture has Detail; false where the chip can't */
   private passes: DetailPasses | null | false = null;
@@ -209,6 +233,7 @@ class Painter {
     gl.uniform1i(gl.getUniformLocation(program, "cube"), 1);
     this.size = gl.getUniformLocation(program, "size");
     this.warn = gl.getUniformLocation(program, "warn");
+    this.areas = { n: gl.getUniformLocation(program, "areas"), where: gl.getUniformLocation(program, "where"), how: gl.getUniformLocation(program, "how"), aspect: gl.getUniformLocation(program, "aspect") };
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     this.reads(gl.TEXTURE_2D, gl.LINEAR);
@@ -224,16 +249,17 @@ class Painter {
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) if (target === gl.TEXTURE_3D || p !== gl.TEXTURE_WRAP_R) gl.texParameteri(target, p, gl.CLAMP_TO_EDGE);
   }
 
-  private use(cube: Cube) {
+  private use(cube: Cube, w: number, h: number) {
     const { gl } = this;
     gl.activeTexture(gl.TEXTURE1);
-    let t = this.textures.get(cube);
+    const areas = cube.areas ?? [];
+    let t = this.textures.get(cube.rgba);
     if (!t) {
       t = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_3D, t);
       this.reads(gl.TEXTURE_3D, gl.NEAREST);
-      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, cube.size, cube.size, cube.size, 0, gl.RGBA, gl.HALF_FLOAT, cube.rgba);
-      this.textures.set(cube, t);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, cube.size, cube.size, cube.size * (areas.length + 1), 0, gl.RGBA, gl.HALF_FLOAT, cube.rgba);
+      this.textures.set(cube.rgba, t);
       while (this.textures.size > KEPT) {
         const [old, tex] = this.textures.entries().next().value!;
         gl.deleteTexture(tex);
@@ -241,17 +267,23 @@ class Painter {
       }
     } else {
       gl.bindTexture(gl.TEXTURE_3D, t);
-      this.textures.delete(cube);
-      this.textures.set(cube, t);
+      this.textures.delete(cube.rgba);
+      this.textures.set(cube.rgba, t);
     }
     gl.uniform1f(this.size, cube.size);
+    gl.uniform1i(this.areas.n, Math.min(DRAWN_MOST, areas.length));
+    if (areas.length) {
+      gl.uniform4fv(this.areas.where, whereOf(areas.slice(0, DRAWN_MOST)));
+      gl.uniform4fv(this.areas.how, howOf(areas.slice(0, DRAWN_MOST)));
+      gl.uniform1f(this.areas.aspect, w / h);
+    }
   }
 
   /** a table that is not coming back (one made while a control was dragged) */
   forget(cube: Cube) {
-    const t = this.textures.get(cube);
+    const t = this.textures.get(cube.rgba);
     if (t) this.gl.deleteTexture(t);
-    this.textures.delete(cube);
+    this.textures.delete(cube.rgba);
   }
 
   private detail(): DetailPasses | false {
@@ -274,7 +306,7 @@ class Painter {
       gl.viewport(0, y, w, h);
     }
     gl.useProgram(this.program);
-    this.use(cube);
+    this.use(cube, w, h);
     gl.uniform1i(this.warn, warn && !passes ? 1 : 0);
     if (!passes && part < 1) {
       gl.enable(gl.SCISSOR_TEST);
@@ -337,7 +369,7 @@ export function setDraft(rec: string, of: "preview" | "original", cube: Cube | n
   if (cube) drafts.set(key, { cube, within });
   else drafts.delete(key);
   changed();
-  if (had) painter?.forget(had.cube);
+  if (had && had.cube.rgba !== cube?.rgba) painter?.forget(had.cube);
 }
 
 export function clearDrafts(): void {
@@ -349,6 +381,16 @@ export function clearDrafts(): void {
 }
 
 const tables = new WeakMap<HTMLCanvasElement, () => Cube | null>();
+/** Put an area of the picture there is on `canvas` somewhere else, until the draft goes. False when it isn't one of them. */
+export function moveDrawn(canvas: HTMLCanvasElement, rec: string, of: "preview" | "original", from: Place, to: Place, within: [number, number] | null): boolean {
+  const cube = tables.get(canvas)?.();
+  // the narrowest level's areas come last
+  const i = cube?.areas?.findLastIndex((a) => a.every((v, k) => Math.abs(v - from[k]) < 1e-4)) ?? -1;
+  if (!cube?.areas || i < 0) return false;
+  setDraft(rec, of, { ...cube, areas: cube.areas.map((a, k) => (k === i ? to : a)) }, within);
+  return true;
+}
+
 /** The canvas's picture as graded, without the stripes or the split: a copy no larger than `onto`. False when there is none. */
 export function readGraded(canvas: HTMLCanvasElement, onto: CanvasRenderingContext2D): boolean {
   const video = canvas.previousElementSibling;

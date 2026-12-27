@@ -8,6 +8,7 @@ import type { ColourLevel, ColourLook, ColourSettings, Grade, OneColour, Shot } 
 import { useToast } from "../ui/Toast";
 import { runOrGone, type ColourHook } from "./colour";
 import { levelOf, lookAround, savedOf, SET, targetKey, type Target } from "./colourLevel";
+import { movedArea, placeOf } from "./areas";
 import { Drafts, NEW_GRADE, sameGrade, shownNow } from "./grading";
 import { colourAt, liveColours, loadCube, placeColours } from "./liveColour";
 import { useSettingSteps } from "./settingSteps";
@@ -151,7 +152,19 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
     },
     [ask, letGo, settle, record, send],
   );
-  const drag = useCallback((next: Grade) => void (live.current.nothing || (hold(), ask({ grade: next }))), [hold, ask]);
+  /** the grade the picture has now, while one is being moved */
+  const tried = useRef<Grade | null>(null);
+  const drag = useCallback((next: Grade) => {
+    if (live.current.nothing) return;
+    const { grade: now, finer: where, ground: g, moving } = live.current;
+    const from = (moving && tried.current) || now;
+    hold();
+    tried.current = next;
+    // an area going somewhere else needs no new table
+    const area = movedArea(from, next);
+    if (area && drafts.move(placeOf(area[0]), placeOf(area[1]), where && g ? g.bounds(g.now()) : null)) asked.current = { grade: next };
+    else ask({ grade: next });
+  }, [hold, ask, drafts]);
   const dragLook = useCallback((next: ColourLook) => void (live.current.nothing || (hold(), ask({ look: next }))), [hold, ask]);
 
   // a drag that ends where it began saves nothing: the hold still has to go

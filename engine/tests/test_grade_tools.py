@@ -146,3 +146,34 @@ def test_lifted_noise_near_black_is_not_a_colour():
     light, own = gt.develop(working.from_picture(px, 8.0), (Grade(blacks=100),))
     out = gt.finish(light, own) * 255
     assert np.all(out.max(axis=1) - out.min(axis=1) < 5), out
+
+
+def _hue(deg, chroma=0.12, light=0.6):
+    return gt.from_oklab(np.array([light, chroma * np.cos(np.radians(deg)), chroma * np.sin(np.radians(deg))]))
+
+
+FLAT = [(i / 6, 0.5) for i in range(6)]
+
+
+def test_a_hue_curve_moves_the_hues_under_it_and_goes_round():
+    lift = [(x, 1.0 if x == 0 else y) for x, y in FLAT]  # at red, which is at both ends
+    ask = lambda name, deg: gt.to_oklab(gt.move_colours(_hue(deg)[None], (), {name: lift}))[0]  # noqa: E731
+    was = gt.to_oklab(_hue(0))
+    assert np.hypot(*ask("saturation", 0)[1:]) == pytest.approx(2 * np.hypot(*was[1:]), rel=0.01)  # as far as one colour's 100
+    assert ask("brightness", 0)[0] == pytest.approx(1.4 * 0.6, rel=0.01)
+    assert np.degrees(np.arctan2(*ask("shade", 0)[:0:-1])) == pytest.approx(45, abs=0.5)
+    near = [np.hypot(*ask("saturation", d)[1:]) for d in (350, 10)]
+    assert near[0] == pytest.approx(near[1], rel=1e-3) and near[0] > 0.2  # no seam where the circle closes
+    assert ask("saturation", 180) == pytest.approx(gt.to_oklab(_hue(180)), abs=1e-6)
+
+
+def test_a_hue_curve_leaves_greys_alone_and_is_kept_only_when_it_does_something():
+    lift = [(x, 1.0) for x, _ in FLAT]
+    grey = np.full((1, 3), 0.3)
+    assert gt.move_colours(grey, (), {"brightness": lift}) == pytest.approx(grey, abs=1e-6)
+    assert Grade(hues={"shade": FLAT}).plain
+    g = Grade(hues={"shade": lift}, off=["curves"])
+    assert g.moves_colour and g.off == ["curves"] and g.live.plain
+    for bad in ([(0, 0.5)], [(0, 0.6), (1, 0.5)], [(0.5, 0.6), (0.4, 0.5)]):
+        with pytest.raises(ValidationError):
+            Grade(hues={"shade": bad})

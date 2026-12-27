@@ -2076,7 +2076,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const pictureOverlay = useMemo(
     () =>
       onColour ? (
-        <StageOver playhead={playhead} airAt={stageAir} cameras={stageCameras} showing={colourStage.showing} picking={colourStage.picking} onPickEnd={() => colourStage.setPicking(null)} />
+        <StageOver playhead={playhead} airAt={stageAir} cameras={stageCameras} showing={colourStage.showing} picking={colourStage.picking} onPickEnd={() => colourStage.setPicking(null)} shaping={colourStage.shaping} />
       ) : onDrops && mapData && playing && !masterBuffering ? ( // the transport's "Loading the music…" stands in this spot
         <DropCountdown playhead={playhead} data={mapData} />
       ) : clipOpen ? (

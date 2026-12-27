@@ -1,5 +1,6 @@
 /** The Colour step's stage: which level is graded, which camera is large, Before / After / Split, and a spot being picked in the picture. */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Area } from "../api/types";
 import type { Level } from "./colourLevel";
 import { setStage, type Compare } from "./liveColour";
 import { topLayerOpen } from "../ui/layers";
@@ -9,6 +10,13 @@ import { controlKeeps } from "./shortcuts";
 export interface Picking {
   what: "white" | "colour";
   done: (at: { rec: string; of: "preview" | "original"; rgb: [number, number, number] }) => void;
+}
+
+/** The area whose shape is on the picture, to be moved by hand. */
+export interface Shaping {
+  area: Area;
+  onDrag: (a: Area) => void;
+  onCommit: (a: Area) => void;
 }
 
 export interface ColourStage {
@@ -25,6 +33,8 @@ export interface ColourStage {
   setWarn: (on: boolean) => void;
   picking: Picking | null;
   setPicking: (p: Picking | null) => void;
+  shaping: Shaping | null;
+  setShaping: (s: Shaping | null) => void;
 }
 
 /** `on`: the step is showing. `airNow`: the camera to start on when Camera is chosen before any camera was. */
@@ -35,6 +45,7 @@ export function useColourStage(on: boolean, projectId: string, airNow: () => str
   const [held, setHeld] = useState(false);
   const [warn, setWarn] = useState(false);
   const [picking, setPicking] = useState<Picking | null>(null);
+  const [shaping, setShaping] = useState<Shaping | null>(null);
   const [at, setAt] = useState(projectId);
   if (at !== projectId) {
     setAt(projectId);
@@ -85,7 +96,7 @@ export function useColourStage(on: boolean, projectId: string, airNow: () => str
     };
   }, [on]);
   return useMemo(
-    () => ({ level, setLevel, camera, pickCamera, compare, setCompare, showing, warn, setWarn, picking, setPicking }),
-    [level, setLevel, camera, pickCamera, compare, showing, warn, picking],
+    () => ({ level, setLevel, camera, pickCamera, compare, setCompare, showing, warn, setWarn, picking, setPicking, shaping, setShaping }),
+    [level, setLevel, camera, pickCamera, compare, showing, warn, picking, shaping],
   );
 }

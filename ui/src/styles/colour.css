@@ -29,6 +29,17 @@
 .stage-line { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--text); }
 .stage-pick { position: absolute; inset: 0; cursor: crosshair; pointer-events: auto; }
 .stage-pick-say { position: absolute; top: var(--sp-3); left: 50%; transform: translateX(-50%); padding: var(--sp-1) var(--sp-3); font: var(--type-control); white-space: nowrap; background: var(--tile-cap-bg); border-radius: var(--r-lg); }
+/* an area's shape on the picture: white with a dark edge, so it shows on any light */
+.area-layer { position: absolute; inset: 0; overflow: hidden; }
+.area-shape { position: absolute; overflow: visible; touch-action: none; }
+.area-shape :is(ellipse, rect, path) { fill: none; vector-effect: non-scaling-stroke; }
+.area-under { stroke: var(--bg); stroke-width: 4; opacity: 0.6; }
+.area-line { stroke: var(--text); stroke-width: 1.5; }
+.area-soft { stroke: var(--text); stroke-width: 1; stroke-dasharray: 4 5; opacity: 0.8; }
+.area-shape .area-body { fill: transparent; pointer-events: all; cursor: move; }
+.area-shape .area-knob { fill: var(--text); stroke: var(--bg); stroke-width: 2; pointer-events: all; cursor: grab; }
+.area-shape .area-knob:active { cursor: grabbing; }
+.area-shape :is(.area-body, .area-knob):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .stage-bar { display: flex; align-items: center; gap: var(--sp-2); }
 .stage-warn { white-space: nowrap; }
 .btn.stage-warn[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
@@ -64,6 +75,8 @@
 .curve-box[data-curve="red"] { --curve: var(--ch-red); }
 .curve-box[data-curve="green"] { --curve: var(--ch-green); }
 .curve-box[data-curve="blue"] { --curve: var(--ch-blue); }
+/* every hue, under the curve that moves it (as the swatches: hue 0 at the left) */
+.curve-box[data-round] { background: linear-gradient(to right in oklch longer hue, oklch(0.65 0.17 0), oklch(0.65 0.17 360)) bottom / 100% 6px no-repeat, var(--bg); }
 .curve-box[aria-disabled] { opacity: var(--disabled-opacity); cursor: default; }
 .curve-box path { fill: none; vector-effect: non-scaling-stroke; }
 .curve-grid { stroke: var(--border); }
@@ -83,5 +96,8 @@
 .colour-panel .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 .swatch:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .swatch-dot { width: var(--dot); height: var(--dot); background: var(--text); border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
-/* six tools: two rows of three, so none is cut short when they all have a dot */
-.edit-panel .tool-tabs .segmented { display: grid; grid-template-columns: repeat(3, 1fr); }
+/* seven tools in two rows, so none is cut short when they all have a dot */
+.edit-panel .tool-tabs .segmented { display: grid; grid-template-columns: repeat(4, 1fr); }
+.edit-panel .tool-tabs .segmented .btn { padding-inline: var(--sp-1); }
+.area-add { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
+.edit-panel .area-list .segmented { display: grid; grid-template-columns: 1fr 1fr; }

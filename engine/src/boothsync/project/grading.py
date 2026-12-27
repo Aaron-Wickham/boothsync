@@ -24,7 +24,7 @@ class Strict(BaseModel):
 
 
 def _keys(tool: Tool) -> tuple[str, ...]:
-    return _LIGHT if tool == "light" else (tool,)
+    return _LIGHT if tool == "light" else ("curves", "hues") if tool == "curves" else (tool,)
 
 
 class Wheel(Strict):
@@ -97,6 +97,8 @@ class Grade(LightMoves):
     wheels: dict[Literal["shadows", "midtones", "highlights", "everything"], Wheel] = Field(default_factory=dict)
     # points (from, to) in the picture's own values; none: a straight line
     curves: dict[Literal["light", "red", "green", "blue"], list[tuple[Unit, Unit]]] = Field(default_factory=dict)
+    # the same over the hues, which go round: (hue, move), 0.5 leaves a colour as it is
+    hues: dict[Literal["shade", "saturation", "brightness"], list[tuple[Unit, Unit]]] = Field(default_factory=dict)
     colours: dict[Literal["red", "skin", "yellow", "green", "blue", "purple", "picked"], OneColour] = Field(default_factory=dict)
     areas: list[Area] = Field(default_factory=list, max_length=AREAS_MOST)
     detail: Detail = Field(default_factory=Detail)
@@ -111,6 +113,16 @@ class Grade(LightMoves):
             if any(b[0] - a[0] < 0.004 for a, b in zip(points, points[1:], strict=False)):
                 raise ValueError("a curve's points go left to right")
         return {k: v for k, v in curves.items() if list(v) != [(0.0, 0.0), (1.0, 1.0)]}
+
+    @field_validator("hues")
+    @classmethod
+    def _hues(cls, hues):
+        for points in hues.values():
+            if not 2 <= len(points) <= 16:
+                raise ValueError("a curve has 2 to 16 points")
+            if any(b[0] - a[0] < 0.004 for a, b in zip(points, [*points[1:], (points[0][0] + 1, 0)], strict=True)):
+                raise ValueError("a curve's points go left to right")
+        return {k: v for k, v in hues.items() if any(y != 0.5 for _, y in v)}
 
     @field_validator("wheels")
     @classmethod
