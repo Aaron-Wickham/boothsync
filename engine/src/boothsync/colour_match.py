@@ -1,7 +1,7 @@
 """Matched camera colour: each camera's white balance and brightness against a reference camera, as a
 Lumetri Color (Temperature, Tint, Exposure) Premiere imports (spec 2026-11-18-multicut-crowd-and-colour).
 
-Measured on the previews, after a log or HDR camera is back to normal colour (camera_colour.as_normal), at
+Measured on the previews (or the camera's own files when it has none), after a log or HDR camera is back to normal colour (camera_colour.as_normal), at
 moments spread over the music and just before and after it. The room in ordinary light is the best reading:
 the same white wall is the same white on every camera, and most sets start or end that way. With enough of
 those moments (`room_lit`) they alone decide. In club light each camera sees other coloured lights, and
@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 
-from boothsync.camera_colour import as_normal, profile_of
+from boothsync.camera_colour import as_normal, picture_at, profile_of
 from boothsync.edit.models import Shot
 from boothsync.export.timeline import Lumetri
 from boothsync.looks import s_curve
@@ -36,6 +37,7 @@ FIT_MOMENTS = 32  # what version 2 reads: from the music alone, as nothing else 
 PIXEL_STEP = 7
 MIN_SHARED = 3
 FRAME_W = 320
+READERS = 6  # frames read at once
 # log2 gain per unit, rows R, G, B; columns Temperature, Tint, Exposure
 MODEL = np.array([[0.0072, 0.009, 1.0], [-0.001, -0.0037, 1.0], [-0.0096, 0.009, 1.0]])
 LIMITS = (60.0, 40.0, 1.5)
@@ -66,6 +68,7 @@ class Seen:
     samples: list[Sample]
     lit: list[Sample]  # the same, from the bright greys of the moments in ordinary room light
     pixels: dict[float, np.ndarray]  # master time -> (n, 3) picture values
+    missed: bool = False  # a frame that should be there couldn't be read
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,7 @@ class CameraMatch:
     camera_id: str
     status: Status
     lumetri: Lumetri | None = None
+    sure: bool = True  # False: some frames couldn't be read, so it may come out another way next time
 
 
 def to_linear(x: np.ndarray) -> np.ndarray:
@@ -151,7 +155,7 @@ def room_lit(frame: np.ndarray) -> tuple[np.ndarray, float] | None:
 def _recording_at(project: Project, cam: Camera, t: float, spans: dict[str, tuple[float, float]]) -> Recording | None:
     for rec in cam.recordings:
         lo, hi = spans.get(rec.id, (1.0, 0.0))
-        if lo <= t <= hi - 0.5 and rec.proxy_path and rec.id in project.sync:
+        if lo <= t <= hi - 0.5 and (rec.proxy_path or rec.files) and rec.id in project.sync:
             return rec
     return None
 
@@ -161,15 +165,22 @@ Frames = Callable[[Path, float], np.ndarray | None]
 
 def look_at(project: Project, cam: Camera, times: list[float], spans: dict[str, tuple[float, float]],
             frames: Frames = decode_frame) -> Seen:
-    seen = Seen([], [], {})
-    for t in times:
+    def read(t: float) -> tuple[float, np.ndarray | None] | None:
         rec = _recording_at(project, cam, t, spans)
         if rec is None:
-            continue
-        f = frames(Path(rec.proxy_path or ""), to_recording(project.sync[rec.id], t))
+            return None
+        at = to_recording(project.sync[rec.id], t)
+        path, at, preview = picture_at(rec, at) or (Path(rec.proxy_path or rec.files[0]), at, bool(rec.proxy_path))
+        f = frames(path, at)
+        return t, None if f is None else as_normal(rec, f, preview)
+
+    seen = Seen([], [], {})
+    with ThreadPoolExecutor(READERS) as pool:
+        got = [x for x in pool.map(read, times) if x is not None]
+    for t, f in got:
         if f is None:
+            seen.missed = True
             continue
-        f = as_normal(rec, f)
         seen.pixels[t] = f.reshape(-1, 3)[::PIXEL_STEP]
         st = frame_stats(f)
         if st is not None:
@@ -352,7 +363,7 @@ def match_cameras(project: Project, reference_id: str, span: tuple[float, float]
     def look(cam: Camera) -> Seen:
         seen = look_at(project, cam, times, spans, frames)
         if version >= 2:  # room light before and after the music says what white is, and nothing else
-            seen = Seen(seen.samples, seen.lit, {t: px for t, px in seen.pixels.items() if t not in edges})
+            seen = Seen(seen.samples, seen.lit, {t: px for t, px in seen.pixels.items() if t not in edges}, seen.missed)
         return seen
 
     ref_cam = next((c for c in project.cameras if c.id == reference_id), None)
@@ -364,12 +375,13 @@ def match_cameras(project: Project, reference_id: str, span: tuple[float, float]
             continue
         seen = look(cam)
         lum = match_one(ref, seen, version)
+        sure = not (ref.missed or seen.missed)
         if lum is None:
-            out.append(CameraMatch(cam.id, "too_little"))
+            out.append(CameraMatch(cam.id, "too_little", sure=sure))
         elif is_small(lum):
-            out.append(CameraMatch(cam.id, "unchanged"))
+            out.append(CameraMatch(cam.id, "unchanged", sure=sure))
         else:
-            out.append(CameraMatch(cam.id, "matched", lum))
+            out.append(CameraMatch(cam.id, "matched", lum, sure))
     return out
 
 

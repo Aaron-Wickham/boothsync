@@ -103,3 +103,37 @@ def test_crowd_level_ignores_stretches_that_cant_be_measured(monkeypatch):
 
     got = export_api.crowd_db(project, _Path("master.wav"), "cam", "medium", (0.0, 600.0))
     assert got == pytest.approx(-8.0 + export_api.crowd_offset("medium", -15))
+
+
+def test_a_colour_match_is_kept_for_the_next_start(client, rig, monkeypatch):
+    pid, loud, quiet = rig
+    gen(client, pid)
+    asked = []
+
+    def match(p, ref, span, spans, version):
+        asked.append(ref)
+        return [CameraMatch(ref, "reference"), *[CameraMatch(c.id, "matched", Lumetri(exposure=0.2)) for c in p.cameras if c.id != ref]]
+
+    monkeypatch.setattr(export_api, "match_cameras", match)
+    export_api._COLOUR.clear()
+    first = client.patch(url(pid, "/colour"), json={"on": True, "reference_id": quiet}).json()["colour"]
+    n = len(asked)
+    assert n
+    export_api._COLOUR.clear()  # the app started again
+    assert client.get(url(pid)).json()["colour"] == first and len(asked) == n
+    client.patch(url(pid, "/colour"), json={"on": True, "reference_id": loud})
+    assert len(asked) == n + 1
+
+
+def test_a_match_with_frames_missing_is_not_kept(client, rig, monkeypatch):
+    pid, loud, quiet = rig
+    gen(client, pid)
+    asked = []
+    monkeypatch.setattr(export_api, "match_cameras", lambda p, ref, span, spans, version: asked.append(ref) or [
+        CameraMatch(ref, "reference"), *[CameraMatch(c.id, "too_little", sure=False) for c in p.cameras if c.id != ref]])
+    export_api._COLOUR.clear()
+    client.patch(url(pid, "/colour"), json={"on": True, "reference_id": quiet})
+    n = len(asked)
+    export_api._COLOUR.clear()
+    client.get(url(pid))
+    assert len(asked) == n + 1

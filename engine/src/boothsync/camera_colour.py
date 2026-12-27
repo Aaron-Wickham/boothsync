@@ -104,10 +104,22 @@ def preview_is_normal(rec: Recording) -> bool:
         return False
 
 
-def as_normal(rec: Recording, frame: np.ndarray) -> np.ndarray:
+def picture_at(rec: Recording, t: float) -> tuple[Path, float, bool] | None:
+    """Where the recording's picture at `t` can be read now: (file, time in it, whether that is its preview). The preview
+    when there is one, else the camera's own file: a camera the app plays straight from its files has none."""
+    if rec.proxy_path and Path(rec.proxy_path).is_file():
+        return Path(rec.proxy_path), t, True
+    for path, m in zip(rec.files, rec.media):
+        if t < m.duration_s:
+            return (Path(path), t, False) if Path(path).is_file() else None
+        t -= m.duration_s
+    return None
+
+
+def as_normal(rec: Recording, frame: np.ndarray, preview: bool = True) -> np.ndarray:
     """A frame read from the recording's proxy, in normal colour: converted here when the proxy was made
-    before its colour was known."""
-    if preview_lut(rec) is None:
+    before its colour was known. `preview`: False for one from the camera's own file."""
+    if preview and preview_lut(rec) is None:
         return frame
     fn = rec_converter(rec)
     return fn(frame) if fn is not None else frame

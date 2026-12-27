@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, field_validator, model_serializer, model_validator
 
-from boothsync.project.grading import ColourFile, Grade
+from boothsync.project.grading import AutoGrade, ColourFile, Grade
 
 
 class Fps(BaseModel):
@@ -751,10 +751,11 @@ class ProjectGrade(BaseModel):
     all: Grade = Field(default_factory=Grade)
     cameras: dict[str, Grade] = Field(default_factory=dict)
     looks: dict[str, ColourLook] = Field(default_factory=dict)
+    auto: AutoGrade | None = Field(default=None, exclude_if=lambda v: v is None)  # what Auto grade did; its settings are in `cameras`
 
     @property
     def plain(self) -> bool:
-        return self.all.plain and not self.cameras and not self.looks
+        return self.all.plain and not self.cameras and not self.looks and self.auto is None
 
 
 class TrackPhrases(BaseModel):

@@ -1,5 +1,5 @@
 /** The Colour step's panel: matching, what is graded (the whole set or a camera), and each tool, with what is sent to the engine. */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraColour, ColourSettings, ColourView, ExportView, Grade } from "../../api/types";
@@ -149,6 +149,31 @@ describe("the Colour panel: matching", () => {
     expect(await screen.findByRole("switch", { name: "Match camera colour" })).toBeDisabled();
     expect(screen.queryByText("Measuring each camera…")).toBeNull();
   });
+});
+
+describe("the Colour panel: Auto grade in Match colour's place", () => {
+  const has = async (auto: ColourSettings["auto"], on = false) => {
+    view = settings({ auto, match: { on, curves: {} } });
+    colour = { on, reference_id: "c1", cameras: [] };
+    show();
+    await screen.findByRole("radio", { name: "Light" });
+    return [!!screen.queryByRole("region", { name: "Auto grade" }), !!screen.queryByRole("switch", { name: "Match camera colour" })];
+  };
+  it("is Match colour alone until this version has Auto grade", async () => expect(await has({ available: false, done: null })).toEqual([false, true]));
+  it("is Auto grade alone once it has", async () => expect(await has({ available: true, done: null })).toEqual([true, false]));
+  it("holds the tools while it works, also after leaving the step and coming back", async () => {
+    await has({ available: true, done: null });
+    let answer = (_: unknown) => {};
+    vi.spyOn(colourApi, "autoGrade").mockImplementation(() => new Promise((r) => (answer = r as typeof answer)));
+    await tool("Light");
+    const box = () => screen.getByRole("textbox", { name: "Contrast, number" });
+    expect(box()).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Auto grade" }));
+    await waitFor(() => expect(box()).toBeDisabled());
+    await act(async () => answer({ ...view, before: {}, after: {} }));
+    await waitFor(() => expect(box()).toBeEnabled());
+  });
+  it("is both for a set matched before", async () => expect(await has({ available: true, done: null }, true)).toEqual([true, true]));
 });
 
 describe("the Colour panel: grading", () => {
