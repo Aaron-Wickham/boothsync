@@ -24,7 +24,7 @@ Updated 2026-12-27. Read this first in any new session; update it when something
 The screen rules are in `DESIGN.md`. What was measured is in [verification.md](verification.md#version-100). These are the parts that are easy to break or forget.
 
 **Speed** (measured 2026-12-27 on #014's copy, 45 minutes, three cameras, this Mac)
-- The first open after the app starts: the music row is drawn 1.0 s in (it was 7.5 s); opening again, 0.18 s (1.7 s). Zooming and sliding: the row's answer takes 2 to 10 ms, whatever the zoom (it was up to 1.2 s). The engine loads in 0.42 s (0.95 s).
+- The first open after the app starts: the music row is drawn 1.0 s in (it was 7.5 s); opening again, 0.2 s (1.7 s). Zooming and sliding: the row's answer takes 2 to 10 ms, whatever the zoom (it was up to 1.2 s). The engine loads in 0.42 s (0.95 s).
 - What takes long to work out is kept in `<app folder>/cache` (`engine/src/boothsync/kept.py`): the music row's summary, the room mic's score, its delay, the crowd at each drop, the path of the DJ. It can be deleted at any time. **Change the math of one and raise its `*_VERSION`**: `tests/test_kept.py` fails until you do.
 - scipy is loaded when first called (`late.py`), never at the top of a module. PyInstaller sees only the imports in `late._bundled`.
 - The app itself had no slow frames: step changes, zoom, sliding and playing all stayed under 34 ms a frame, so its one script file is not split up.
