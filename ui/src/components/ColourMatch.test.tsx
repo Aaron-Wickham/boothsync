@@ -38,13 +38,13 @@ describe("Compare cameras: the 16 measured moments as a strip", () => {
   });
 });
 
-describe("the colour suggestion", () => {
+describe("the color suggestion", () => {
   const view = (colour: ExportView["colour"]) => ({ colour }) as ExportView;
   it("cameras that look clearly different while matching is off: one line, and the switch turns it on", () => {
     const onChange = vi.fn().mockResolvedValue(true);
     render(<ColourMatchSection project={p} view={view({ on: false, reference_id: null, cameras: [], suggest: true })} onChange={onChange} />);
     expect(screen.getByText("Your cameras look different.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Match camera colour" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Match camera color" }));
     expect(onChange).toHaveBeenCalledWith({ on: true });
   });
   it("nothing when they match, or when matching is on (never turned on by itself)", () => {

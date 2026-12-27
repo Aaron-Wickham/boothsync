@@ -31,7 +31,7 @@ def test_a_makers_file_is_for_its_log(profile):
 def test_looks_for_normal_colour():
     assert lf.made_for(lambda v: v, "Night film") == (None, True)
     assert lf.made_for(lambda v: np.clip(v + 0.3 * v * (1 - v) * (2 * v - 1), 0, 1), "Punchy") == (None, True)
-    assert lf.made_for(lambda v: v, "S-Log3 colours") == (None, False)  # its name says log, its greys don't: asked
+    assert lf.made_for(lambda v: v, "S-Log3 colors") == (None, False)  # its name says log, its greys don't: asked
 
 
 @pytest.mark.parametrize("profile", LOG_PROFILES)

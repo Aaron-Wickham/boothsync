@@ -19,7 +19,7 @@ export function matchBefore(was: ColourView, patch: MatchPatch): MatchPatch {
   };
 }
 
-const matchLabel = (p: MatchPatch) => (p.on !== undefined ? `Match colour ${p.on ? "on" : "off"}` : p.strength !== undefined ? "Match strength" : "Match colour to");
+const matchLabel = (p: MatchPatch) => (p.on !== undefined ? `Match color ${p.on ? "on" : "off"}` : p.strength !== undefined ? "Match strength" : "Match color to");
 
 /** What changed between two colour views, as a step; null when it is nothing of this project's (a colour file is every project's). */
 export function colourStep(was: ColourSettings, is: ColourSettings, run: ColourHook["run"]): Landed | null {
@@ -44,7 +44,7 @@ export function useExportSteps(project: Project, exp: ExportHook, colour: Colour
     run: async (change) => {
       const was = colour.view;
       let ok = false;
-      await steps.change("Colour", async () => {
+      await steps.change("Color", async () => {
         let is: ColourSettings | null = null;
         ok = await colour.run(async (id) => (is = await change(id)));
         return ok && was && is ? colourStep(was, is, colour.run) : null;

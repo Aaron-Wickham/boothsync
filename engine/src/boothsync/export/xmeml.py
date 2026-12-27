@@ -237,7 +237,7 @@ def _clipitem(
     if pan is not None:
         _pan_filter(el, pan)
     _filters(el, item, source)
-    add = f'add "{item.colour_file}.cube"' if item.colour_file else "add this camera's colour file"
+    add = f'add "{item.colour_file}.cube"' if item.colour_file else "add this camera's color file"
     if kind == "video" and item.graded:
         _text(ET.SubElement(el, "logginginfo"), "lognote", f"Graded in BoothSync: {add}, saved beside this export.")
     elif kind == "video" and item.log is not None:

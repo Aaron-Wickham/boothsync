@@ -13,11 +13,11 @@ export const isWide = (p: string | null) => p === "sdr_2020" || p === "sdr_p3";
 
 /** What to say about the picture a camera filmed. */
 export function filmedText(c: CameraColour): string {
-  if (isLog(c)) return "Filmed flat (log). BoothSync adds the normal colour back.";
-  if (c.profile === "hdr_hlg" || c.profile === "hdr_pq") return "Filmed in HDR. BoothSync makes it normal colour.";
-  if (isWide(c.profile)) return "Filmed in wide colour. BoothSync makes it normal colour.";
+  if (isLog(c)) return "Filmed flat (log). BoothSync adds the normal color back.";
+  if (c.profile === "hdr_hlg" || c.profile === "hdr_pq") return "Filmed in HDR. BoothSync makes it normal color.";
+  if (isWide(c.profile)) return "Filmed in wide color. BoothSync makes it normal color.";
   if (c.profile === "graded") return "It has its look already. Only its brightness is matched.";
-  return "Filmed in normal colour.";
+  return "Filmed in normal color.";
 }
 
 export interface ColourHook {

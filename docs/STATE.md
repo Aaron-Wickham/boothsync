@@ -16,11 +16,19 @@ Updated 2026-12-27. Read this first in any new session; update it when something
 - On branch `feat/finer-colour` (on top of `feat/auto-grade`), step 6 of 8: a section or a single cut graded by itself; Detail (sharpen, noise, grain, fade, vignette); saved presets; footage that is graded already; and lasting changes of the room's light, each graded by itself, with a Light row to move or join them. On #014's copy the light changes once, at 4:52; GOPRO 1 is .038 from the camera it matches before it (one grade for the whole set: .085) and .063 after, POCKET 3 .051 and .068. #013 has no change. A saved MP4 is within about 1 of 255 of the app on both sides. Detail, and the second light's grade, are only in the MP4, not in an editor's project yet (step 7).
 - On branch `feat/colour-out` (on top of `feat/finer-colour`), step 7 of 8: the video in ProRes and 10-bit HEVC; a colour file for each colour an editor's clips have; **Graded clips**, ProRes files with the colour in, for an editor's project that needs none added. On #014 at 4K: ProRes is about 283 GB, graded clips about 314 GB in 1 h 47 min (estimates). Five graded clips measured against the app: at most 0.7 of 255 off on average. **HDR export is left out**: see "Colour out".
 - On branch `feat/colour-areas` (on top of `feat/colour-out`), step 8 of 8: **Areas** (oval, rectangle, gradient, with their own light), **Curves by colour**, and a cut whose colour changes from its start to its end. On #014's copy the app's picture is within 0.3 of 255 of the engine's for all three. Not done, for later: areas that follow a moving subject, and Blackmagic RAW read directly (needs its SDK downloaded; until then the app says how to export it first).
+- On branch `feat/color-and-speed` (on top of `feat/colour-areas`): **"color" in everything people read** (code names, routes and saved keys keep `colour`; `language.test.ts` checks the app's words), and the app opens and moves faster. On #014's copy: see "Speed".
 - The website is rebuilt on the Synced Up brand kit (merged, `site/1-0-refresh`): booth/sync lockup, #111 / white / greys, one REC red, new pictures and drop video.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
 ## How 1.0.0 works, and what was decided
 The screen rules are in `DESIGN.md`. What was measured is in [verification.md](verification.md#version-100). These are the parts that are easy to break or forget.
+
+**Speed** (measured 2026-12-27 on #014's copy, 45 minutes, three cameras, this Mac)
+- The first open after the app starts: the music row is drawn 1.0 s in (it was 7.5 s); opening again, 0.18 s (1.7 s). Zooming and sliding: the row's answer takes 2 to 10 ms, whatever the zoom (it was up to 1.2 s). The engine loads in 0.42 s (0.95 s).
+- What takes long to work out is kept in `<app folder>/cache` (`engine/src/boothsync/kept.py`): the music row's summary, the room mic's score, its delay, the crowd at each drop, the path of the DJ. It can be deleted at any time. **Change the math of one and raise its `*_VERSION`**: `tests/test_kept.py` fails until you do.
+- scipy is loaded when first called (`late.py`), never at the top of a module. PyInstaller sees only the imports in `late._bundled`.
+- The app itself had no slow frames: step changes, zoom, sliding and playing all stayed under 34 ms a frame, so its one script file is not split up.
+- The first answers still wait for each other in one Python process. Left as they are: the Export step's first mic-delay measurement (1.4 s, once per camera), and the first read of a new recording's sound.
 
 **Screens**
 - The edit screens fill the window and never scroll the page. One side panel, left or right. No bottom dock: it shrinks everything.

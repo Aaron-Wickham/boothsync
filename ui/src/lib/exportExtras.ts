@@ -96,7 +96,7 @@ export function savedFiles(files: ExportFiles | undefined, posters: string[] | u
     if (typeof path === "string") out.push({ key, label, name: fileName(path), path });
   }
   const colour = files?.colour ?? [];
-  if (colour.length) out.push({ key: "colour", label: colour.length === 1 ? "Colour file" : `${colour.length} colour files`, name: fileName(colour[0]), path: colour[0] });
+  if (colour.length) out.push({ key: "colour", label: colour.length === 1 ? "Color file" : `${colour.length} color files`, name: fileName(colour[0]), path: colour[0] });
   if (posters && posters.length)
     out.push({ key: "posters", label: posters.length === 1 ? "1 poster" : `${posters.length} posters`, name: fileName(posters[0]), path: posters[0] });
   return out;

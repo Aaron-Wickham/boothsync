@@ -37,7 +37,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "light", label: "Light" },
   { value: "wheels", label: "Wheels" },
   { value: "curves", label: "Curves" },
-  { value: "colours", label: "Colours" },
+  { value: "colours", label: "Colors" },
   { value: "areas", label: "Areas" },
   { value: "detail", label: "Detail" },
 ];
@@ -124,7 +124,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
     { value: "set" as const, label: "Whole set", title: "Every camera", icon: g && (!plainGrade(g.all) || view.look.name !== "natural") ? <Dot /> : undefined },
     { value: "camera" as const, label: "Camera", title: "One camera, on top of the whole set", icon: g && (Object.values(g.cameras).some((x) => !plainGrade(x)) || Object.keys(g.looks).length > 0) ? <Dot /> : undefined },
     { value: "section" as const, label: "Section", title: data?.parts.length ? "The section under the playhead, on every camera" : "There are no sections yet", disabled: !data?.parts.length, icon: g?.sections?.length ? <Dot /> : undefined },
-    { value: "cut" as const, label: "This cut", title: shots.length ? "The cut under the playhead. Its colour locks it." : "There are no cuts yet", disabled: !shots.length, icon: g?.cuts?.length ? <Dot /> : undefined },
+    { value: "cut" as const, label: "This cut", title: shots.length ? "The cut under the playhead. Its color locks it." : "There are no cuts yet", disabled: !shots.length, icon: g?.cuts?.length ? <Dot /> : undefined },
   ];
   const ending = on?.kind === "cut" && !!on.atEnd;
   const tab = ending && (picked === "look" || picked === "detail") ? "light" : picked; // those two are the start's
@@ -140,7 +140,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   const changes = () => {
     if (on?.kind !== "cut") return;
     if (!end) setTurning(on.start);
-    void grading.setEnd(end ? "One colour through the cut" : "Change over the cut", end ? null : grade, end).then(() => setTurning(null));
+    void grading.setEnd(end ? "One color through the cut" : "Change over the cut", end ? null : grade, end).then(() => setTurning(null));
     if (end) setAtEnd(false);
     else goTo(true);
   };
@@ -148,15 +148,15 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   const oldMatch = view && (view.match.on || !(view.auto?.available || view.auto?.done));
 
   return (
-    <Panel title="Colour" icon="colour" className="edit-panel colour-panel" actions={view && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Grade actions" />}>
+    <Panel title="Color" icon="colour" className="edit-panel colour-panel" actions={view && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Grade actions" />}>
       {blocked && <p className="t-caption disabled-reason">{blocked}</p>}
       {colour.failed && (
         <Notice tone="error" role="alert" action={{ label: "Try again", onClick: colour.refetch }}>
-          Couldn't load the colour.
+          Couldn't load the color.
         </Notice>
       )}
       {!view && !colour.failed && <Skeleton height={240} />}
-      {view && !drawable && <Notice tone="warning">This Mac can't show the colour here. The video you save still has it.</Notice>}
+      {view && !drawable && <Notice tone="warning">This Mac can't show the color here. The video you save still has it.</Notice>}
       {view && (
         <>
           {(view.auto?.available || view.auto?.done) && <AutoGrade project={project} colour={colour} cameras={cameras} blocked={blocked} />}
@@ -171,7 +171,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
               </p>
             )}
             {!on && level !== "camera" && <p className="t-caption" role="status">{level === "section" ? "No section here. Move the playhead into one." : "No cut here. Move the playhead onto one."}</p>}
-            {on?.kind === "cut" && <Switch label="Change over the cut" title="Its colour goes from one grade to another, from its start to its end" checked={!!end} disabled={off} onChange={changes} />}
+            {on?.kind === "cut" && <Switch label="Change over the cut" title="Its color goes from one grade to another, from its start to its end" checked={!!end} disabled={off} onChange={changes} />}
             {on?.kind === "cut" && end && <Segmented<boolean> label="Which end to grade" options={[{ value: false, label: "Start" }, { value: true, label: "End" }]} value={!!on.atEnd} onChange={goTo} />}
             <div className="tool-tabs">
               <Segmented<Tab> label="Tool" options={tabs} value={tab} onChange={(t) => (stage.setPicking(null), setTab(t))} />
@@ -199,7 +199,7 @@ function Filmed({ project, colour, readOnly }: { project: Project; colour: Colou
   const cams = colour.view?.cameras.filter((c) => project.cameras.find((x) => x.id === c.camera_id)?.recordings.length) ?? [];
   if (!cams.length) return null;
   return (
-    <Section title="How it was filmed" tip="Flat (log) footage gets its normal colour back in the app, the MP4 and the clips. Your editor gets it as colour files beside the export." collapsible defaultOpen={false} hold={cams.some((c) => c.found || c.stale || c.ask)}>
+    <Section title="How it was filmed" tip="Flat (log) footage gets its normal color back in the app, the MP4 and the clips. Your editor gets it as color files beside the export." collapsible defaultOpen={false} hold={cams.some((c) => c.found || c.stale || c.ask)}>
       {cams.map((c) => {
         const cam = project.cameras.find((x) => x.id === c.camera_id)!;
         return <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={colour} readOnly={readOnly} recIds={cam.recordings.map((r) => r.id)} />;

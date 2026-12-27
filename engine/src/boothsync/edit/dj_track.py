@@ -105,6 +105,9 @@ class BoxLike(Protocol):
     conf: float
 
 
+TRACK_VERSION = 1  # raise it when the same boxes would be followed differently (tests/test_kept.py)
+
+
 class Seen(NamedTuple):
     """The DJ in one sample (picture fractions): their head, and the box around them."""
 

@@ -24,7 +24,7 @@ describe("status labels and classes", () => {
       expect(statusLabel(st)).toBe(statusLabel(st));
     }
   });
-  it("maps to badge colour classes", () => {
+  it("maps to badge color classes", () => {
     expect(statusClass("ok")).toBe("ok");
     expect(statusClass("manual")).toBe("ok");
     expect(statusClass("needs_review")).toBe("review");

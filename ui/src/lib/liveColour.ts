@@ -124,7 +124,7 @@ export function parseCube(buf: ArrayBuffer): Cube {
   const size = buf.byteLength >= 4 ? new DataView(buf).getUint32(0, true) : 0;
   const table = size ** 3 * 8;
   const n = (buf.byteLength - HEADER - table) / (PLACE + table);
-  if (size < 2 || n < 0 || !Number.isInteger(n)) throw new Error("not a colour conversion");
+  if (size < 2 || n < 0 || !Number.isInteger(n)) throw new Error("not a color conversion");
   const floats = (at: number, many: number) => Array.from({ length: many }, (_, i) => new DataView(buf).getFloat32(at + 4 * i, true));
   const detail = floats(4, 4) as DetailAmounts;
   const more = detail.some(Boolean) && { detail };
@@ -185,7 +185,7 @@ uniform float size;
 uniform bool warn;
 uniform int areas;
 in vec2 at;
-out vec4 colour;
+out vec4 color;
 ${MASK}
 vec3 cell(ivec3 p) { return texelFetch(cube, p, 0).rgb; }
 void main() {
@@ -206,7 +206,7 @@ void main() {
     if (i == 0) sum = v;
     else sum += m * (v - sum); // over the ones before it
   }
-  colour = vec4(sum, 1.0);
+  color = vec4(sum, 1.0);
   if (warn && mod(gl_FragCoord.x + gl_FragCoord.y, 12.0) < 6.0) {
     if (min(colour.r, min(colour.g, colour.b)) > 0.995) colour.rgb = vec3(0.0);
     else if (max(colour.r, max(colour.g, colour.b)) < 0.005) colour.rgb = vec3(1.0);

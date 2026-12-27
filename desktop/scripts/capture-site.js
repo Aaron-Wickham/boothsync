@@ -39,7 +39,7 @@ const SHOTS = [
   { name: "drops", path: `/p/${pid}/drops`, keys: ["]"], alt: "The Drops step: each drop the music analysis found, with a picture of the moment, to hear and answer yes or no." },
   { name: "sync", path: `/p/${pid}/sync`, alt: "The Sync step: every camera recording lined up with the mixer recording, each marked In time." },
   { name: "motion", path: `/p/${pid}/motion`, keys: ["]", "]"], alt: "The Motion step: slow zooms that build into each drop, per camera." },
-  { name: "export", path: `/p/${pid}/export`, alt: "The Export step: the set's start and end, sound, colour and YouTube chapters, with the export buttons under them." },
+  { name: "export", path: `/p/${pid}/export`, alt: "The Export step: the set's start and end, sound, color and YouTube chapters, with the export buttons under them." },
   { name: "clips", path: `/p/${pid}/clips`, alt: "The Clips step: vertical clips for socials around the drops." },
   { name: "import", path: `/p/${pid}/import`, alt: "The Import step: the mixer recording and each camera's files from the set folder." },
   { name: "clip", path: `/p/${pid}/clips/{clip}`, keys: ["]"], alt: "A vertical 9:16 clip around a drop, framed on the DJ, as it goes to Instagram or TikTok." },
@@ -225,9 +225,9 @@ async function addColour() {
   const flat = needColour(await call("GET", `${api}/colour`));
   if (!flat.length) return;
   if (previewsLinked(await call("GET", api))) {
-    throw new Error("this demo copy's previews are links into the project it was made from, and adding colour would remake them there. Make the copy again (setup-auto-release.sh --demo)");
+    throw new Error("this demo copy's previews are links into the project it was made from, and adding color would remake them there. Make the copy again (setup-auto-release.sh --demo)");
   }
-  console.log(`adding the normal colour to ${flat.length} camera${flat.length === 1 ? "" : "s"} filmed flat`);
+  console.log(`adding the normal color to ${flat.length} camera${flat.length === 1 ? "" : "s"} filmed flat`);
   for (const c of flat) await call("PUT", `${api}/colour/cameras/${c.camera_id}`, { profile: c.choice });
   await waitForJobs(() => fetchJson(`${api}/jobs`), { timeoutMs: 60 * 60_000 });
   const left = needColour(await call("GET", `${api}/colour`)).length;
@@ -303,7 +303,7 @@ app.whenReady().then(async () => {
     try {
       await addColour();
     } catch (e) {
-      console.error("colour not added:", e.message);
+      console.error("color not added:", e.message);
     }
     const prepared = await retryOn409(() => win.webContents.executeJavaScript(PREPARE(pid)), ready);
     console.log("prepared:", JSON.stringify(prepared));

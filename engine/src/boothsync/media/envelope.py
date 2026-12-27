@@ -16,9 +16,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import butter, sosfiltfilt
 
+from boothsync.late import late
 from boothsync.media.audio_clip import clip_samples
+
+butter = late("scipy.signal", "butter")
+sosfiltfilt = late("scipy.signal", "sosfiltfilt")
 
 ENV_SR = 16000  # decode rate (same as sync)
 ENV_RATE = 1000  # envelope rate: 1 ms resolution, enough to see a one-frame offset

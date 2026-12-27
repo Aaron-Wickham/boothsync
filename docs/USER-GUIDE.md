@@ -70,7 +70,7 @@ Rest the pointer on a Look to preview it on your own footage.
 
 **Fine-tune** holds the detail: energy, shot plan, camera mix and how often it cuts in each type of section. If you like what you made, **Save as my Look** keeps it for every project.
 
-Under the cuts, each camera has a row: its colour shows where the video uses it. Zoom in, rest the pointer on another cut in that row and press **Use** with the camera's name to switch that cut to it. Stripes mean the camera wasn't filming.
+Under the cuts, each camera has a row: its color shows where the video uses it. Zoom in, rest the pointer on another cut in that row and press **Use** with the camera's name to switch that cut to it. Stripes mean the camera wasn't filming.
 
 To change one cut, click it on the timeline:
 
@@ -88,25 +88,25 @@ Motion is the zooms and hits. Pick a preset: Still, Subtle, Cinematic, Club, Bou
 
 **Keep the picture sharp** is on by default. It stops a camera zooming past its own detail, so a camera with no spare detail stays still.
 
-## 6. Colour
+## 6. Color
 
-Colour is where every camera gets its look. Nothing here changes your original files.
+Color is where every camera gets its look. Nothing here changes your original files.
 
 Pick what you are grading at the top of the panel: the whole set, one camera, a section or one cut. Then pick a tool:
 
 | Tool | What it does |
 |---|---|
 | Look | A ready-made style, your own LUTs, and grades you saved as presets |
-| Light | Brightness, contrast, warmth and how strong the colour is. **Pick white** fixes a colour cast from one click |
+| Light | Brightness, contrast, warmth and how strong the color is. **Pick white** fixes a color cast from one click |
 | Wheels | Tints the dark, middle and bright parts |
-| Curves | Light and colour drawn by hand, and curves for one colour at a time |
-| Colours | Changes one colour and leaves the rest |
+| Curves | Light and color drawn by hand, and curves for one color at a time |
+| Colors | Changes one color and leaves the rest |
 | Areas | Gives one part of the picture its own light |
 | Detail | Sharpen, noise, grain, fade and vignette |
 
 **Areas:** add an oval, a rectangle or a gradient, then drag it on the picture. Its knobs size and turn it. Where two overlap, the later one is on top.
 
-**Change over the cut:** choose **This cut**, turn it on, and give the start and the end their own grade. The colour goes smoothly from one to the other.
+**Change over the cut:** choose **This cut**, turn it on, and give the start and the end their own grade. The color goes smoothly from one to the other.
 
 **Before** and **Split** compare with what you filmed.
 
@@ -130,9 +130,9 @@ Settings worth knowing, in the panel above the button:
 
 To keep editing somewhere else, use **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them.
 
-Your colour goes along as colour files beside the export, one for each colour your clips have. To skip adding them, turn on **Graded clips** in Extras: BoothSync makes ProRes copies with the colour done, and the project opens on those. They take a lot of space, so the panel says how much first.
+Your color goes along as color files beside the export, one for each color your clips have. To skip adding them, turn on **Graded clips** in Extras: BoothSync makes ProRes copies with the color done, and the project opens on those. They take a lot of space, so the panel says how much first.
 
-Areas, and colour that changes over a cut, can't go in a colour file. Your editor gets them only with **Graded clips** on.
+Areas, and color that changes over a cut, can't go in a color file. Your editor gets them only with **Graded clips** on.
 
 The Resolve / Final Cut file has not been tested inside those apps yet.
 

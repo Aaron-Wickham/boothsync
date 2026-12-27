@@ -98,11 +98,11 @@ const show = (blocked: string | null = null) =>
       </ToastProvider>
     </MemoryRouter>,
   );
-const panel = () => screen.getAllByRole("region", { name: "Colour" })[0]; // the Light tool has a section called Colour too
+const panel = () => screen.getAllByRole("region", { name: "Color" })[0]; // the Light tool has a section called Colour too
 const tool = async (name: string) => fireEvent.click(await screen.findByRole("radio", { name }));
-const match = async () => (show(), await screen.findByRole("switch", { name: "Match camera colour" }));
+const match = async () => (show(), await screen.findByRole("switch", { name: "Match camera color" }));
 
-describe("the Colour panel: matching", () => {
+describe("the Color panel: matching", () => {
   const matched: ColourView = {
     on: true,
     reference_id: "c2",
@@ -119,7 +119,7 @@ describe("the Colour panel: matching", () => {
       return exportView();
     });
     await match();
-    const sw = within(panel()).getByRole("switch", { name: "Match camera colour" });
+    const sw = within(panel()).getByRole("switch", { name: "Match camera color" });
     expect(sw).toHaveAttribute("aria-checked", "false");
     expect(within(panel()).queryByRole("list", { name: "Each camera" })).toBeNull();
     fireEvent.click(sw);
@@ -175,20 +175,20 @@ describe("the Colour panel: matching", () => {
 
   it("with the engine gone the switch is off, and nothing says it is measuring", async () => {
     show("BoothSync isn't responding");
-    expect(await screen.findByRole("switch", { name: "Match camera colour" })).toBeDisabled();
+    expect(await screen.findByRole("switch", { name: "Match camera color" })).toBeDisabled();
     expect(screen.queryByText("Measuring each camera…")).toBeNull();
   });
 });
 
-describe("the Colour panel: Auto grade in Match colour's place", () => {
+describe("the Color panel: Auto grade in Match color's place", () => {
   const has = async (auto: ColourSettings["auto"], on = false) => {
     view = settings({ auto, match: { on, curves: {} } });
     colour = { on, reference_id: "c1", cameras: [] };
     show();
     await screen.findByRole("radio", { name: "Light" });
-    return [!!screen.queryByRole("region", { name: "Auto grade" }), !!screen.queryByRole("switch", { name: "Match camera colour" })];
+    return [!!screen.queryByRole("region", { name: "Auto grade" }), !!screen.queryByRole("switch", { name: "Match camera color" })];
   };
-  it("is Match colour alone until this version has Auto grade", async () => expect(await has({ available: false, done: null })).toEqual([false, true]));
+  it("is Match color alone until this version has Auto grade", async () => expect(await has({ available: false, done: null })).toEqual([false, true]));
   it("is Auto grade alone once it has", async () => expect(await has({ available: true, done: null })).toEqual([true, false]));
   it("holds the tools while it works, also after leaving the step and coming back", async () => {
     await has({ available: true, done: null });
@@ -205,7 +205,7 @@ describe("the Colour panel: Auto grade in Match colour's place", () => {
   it("is both for a set matched before", async () => expect(await has({ available: true, done: null }, true)).toEqual([true, true]));
 });
 
-describe("the Colour panel: grading", () => {
+describe("the Color panel: grading", () => {
   const light = async (name: string, value: string) => {
     const box = await screen.findByRole("textbox", { name: `${name}, number` });
     fireEvent.focus(box);
@@ -288,9 +288,9 @@ describe("the Colour panel: grading", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Reset Light" })).toBeNull());
   });
 
-  it("a colour is picked, then moved", async () => {
+  it("a color is picked, then moved", async () => {
     show();
-    await tool("Colours");
+    await tool("Colors");
     fireEvent.click(await screen.findByRole("button", { name: "Blue" }));
     await light("Saturation", "-30");
     await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, expect.objectContaining({ colours: { blue: { hue: 267.8, shade: 0, saturation: -30, brightness: 0, range: 40 } } })));
@@ -321,7 +321,7 @@ describe("the Colour panel: grading", () => {
     expect(screen.getAllByRole("radio", { name: /Gradient/ })).toHaveLength(4);
   });
 
-  it("a cut's colour can change on its way: each end is graded with the playhead there", async () => {
+  it("a cut's color can change on its way: each end is graded with the playhead there", async () => {
     show();
     await tool("This cut");
     fireEvent.click(await screen.findByRole("switch", { name: "Change over the cut" }));
@@ -383,11 +383,11 @@ describe("the Colour panel: grading", () => {
     show();
     await tool("Light");
     await light("Contrast", "20");
-    expect(await screen.findByText("Couldn't save the colour. Try again.")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't save the color. Try again.")).toBeInTheDocument();
   });
 });
 
-describe("the Colour panel: Detail and presets", () => {
+describe("the Color panel: Detail and presets", () => {
   const night: GradePreset = { id: "g1", name: "Night", grade: { ...NEW_GRADE, exposure: 0.4 }, look: { name: "mono", strength: 100 }, file: null };
 
   it("Detail is five rows, saved on what is being graded", async () => {
@@ -448,7 +448,7 @@ describe("the Colour panel: Detail and presets", () => {
   });
 });
 
-describe("the Colour panel: looks", () => {
+describe("the Color panel: looks", () => {
   const file = { id: "f1", name: "Night film.cube", made_for: null, sure: true, missing: false };
 
   it("is a tile per look; strength only once one is chosen", async () => {
@@ -508,7 +508,7 @@ describe("the Colour panel: looks", () => {
   it("couldn't be loaded: says so, with a way to ask again", async () => {
     const get = vi.spyOn(colourApi, "get").mockRejectedValue(new Error("no"));
     show();
-    expect(await screen.findByText("Couldn't load the colour.")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load the color.")).toBeInTheDocument();
     const n = get.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(n));

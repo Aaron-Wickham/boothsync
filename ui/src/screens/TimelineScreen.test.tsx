@@ -1214,7 +1214,7 @@ describe("Timeline: the same rows on every step", () => {
     expect(screen.getByRole("region", { name: "Timeline" }).style.getPropertyValue("--master-lane-h")).toBe("132px"); // 56 + 20 + 2 x 28
   });
 
-  it("on Cuts a camera's row is coloured where the video uses it, and pointing at another cut offers that camera", async () => {
+  it("on Cuts a camera's row is colored where the video uses it, and pointing at another cut offers that camera", async () => {
     const patch = vi.spyOn(api, "patchShots").mockReturnValue(new Promise(() => {}));
     renderCuts();
     const row = await screen.findByRole("group", { name: "Cam 1 lane" });
@@ -1450,11 +1450,11 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   const next = () => screen.getByRole("button", { name: /^Next: / });
   const primaries = () => document.querySelectorAll(".btn.primary");
 
-  it("Colour: the scopes, every camera and Before / After round the picture; a tile, or its number, is the camera graded; Next: Export", async () => {
+  it("Color: the scopes, every camera and Before / After round the picture; a tile, or its number, is the camera graded; Next: Export", async () => {
     withEdit();
     vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {} } as never);
     renderScreen("/p/p1/colour");
-    const panel = await screen.findByRole("region", { name: "Colour" });
+    const panel = await screen.findByRole("region", { name: "Color" });
     expect(screen.getByRole("radiogroup", { name: "Scope" })).toBeInTheDocument();
     const cams = within(screen.getByRole("group", { name: "Cameras" })).getAllByRole("button");
     expect(cams.length).toBeGreaterThan(1);
@@ -1883,7 +1883,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(within(strip()).queryByRole("link", { name: /drops? to check/ })).toBeNull();
   });
 
-  it("Motion: the Motion section and no cut controls; the panel says what Motion does, Next: Colour is the one accent", async () => {
+  it("Motion: the Motion section and no cut controls; the panel says what Motion does, Next: Color is the one accent", async () => {
     withEdit();
     renderScreen("/p/p1/motion");
     const panel = await screen.findByRole("region", { name: "Motion controls" });
@@ -1895,7 +1895,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(within(strip()).getByRole("link", { name: "3 drops to check" })).toHaveAttribute("href", "/p/p1/drops");
     expect(next()).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Next: Colour" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next: Color" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/colour"));
   });
 

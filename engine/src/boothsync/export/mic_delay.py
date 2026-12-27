@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel
 
+from boothsync import kept
 from boothsync.edit.footage import recording_spans
 from boothsync.media.audio_clip import clip_samples
 from boothsync.project.models import Project
@@ -34,6 +35,7 @@ MIN_PROMINENCE = 1.6
 AGREE_S = 0.012
 SPEED_OF_SOUND = 343.0
 ENV_SR = 1000
+DELAY_VERSION = 1  # raise it when the same files would measure differently (tests/test_kept.py)
 
 
 class DelayEstimate(BaseModel):
@@ -128,6 +130,21 @@ def estimate_delay(project: Project, camera_id: str, span: tuple[float, float]) 
         return DelayEstimate(camera_id=camera_id, delay_ms=None, distance_m=None, windows=[],
                              reason="No preview picture during the music to measure.")
     rec, a, b = max(recs, key=lambda x: x[2] - x[1])
+    sync = project.sync[rec.id]
+    key = (DELAY_VERSION, kept.file_mark(master), kept.file_mark(rec.proxy_path), a, b, sync.offset_s, sync.drift_ppm, sync.nudge_s)
+    try:
+        was = kept.load_json("mic-delay", key)
+        if was is not None:
+            return DelayEstimate.model_validate(was | {"camera_id": camera_id})
+    except (TypeError, ValueError):
+        pass  # damaged: measured again
+    out = _measured(project, camera_id, rec, master, a, b)
+    if len(out.windows) == WINDOWS:  # each stretch could be read
+        kept.save_json("mic-delay", key, out.model_dump(mode="json"))
+    return out
+
+
+def _measured(project: Project, camera_id: str, rec, master: Path, a: float, b: float) -> DelayEstimate:
     found = []
     for i in range(WINDOWS):
         at = a + (b - a - WINDOW_S) * (i + 1) / (WINDOWS + 1)

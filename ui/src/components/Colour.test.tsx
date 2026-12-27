@@ -42,7 +42,7 @@ const show = (el: React.ReactElement) => render(<ToastProvider>{el}</ToastProvid
 describe("how a camera was filmed", () => {
   it("says in plain words that it is log, and that the conversion is approximate", async () => {
     show(<Setting />);
-    expect(await screen.findByText("Filmed flat (log). BoothSync adds the normal colour back.")).toBeInTheDocument();
+    expect(await screen.findByText("Filmed flat (log). BoothSync adds the normal color back.")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Auto" })).toBeChecked();
     expect(screen.getByText("Approximate")).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: "GOPRO 1, which log" })).toBeNull();
@@ -53,7 +53,7 @@ describe("how a camera was filmed", () => {
     show(<Setting />);
     fireEvent.click(await screen.findByRole("radio", { name: "Normal" }));
     await waitFor(() => expect(set).toHaveBeenLastCalledWith("p1", "c1", "standard"));
-    expect(await screen.findByText("Filmed in normal colour.")).toBeInTheDocument();
+    expect(await screen.findByText("Filmed in normal color.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: "Log" }));
     await waitFor(() => expect(set).toHaveBeenLastCalledWith("p1", "c1", "gp_log")); // what its file says
     const kinds = await screen.findByRole("radiogroup", { name: "GOPRO 1, which log" }); // the maker's own, not all of them
@@ -76,16 +76,16 @@ describe("how a camera was filmed", () => {
     view = settings({ cameras: [state({ profile: "standard", name: null, found: "gp_log" })] });
     const set = vi.spyOn(colourApi, "setCamera").mockResolvedValue(settings());
     show(<Setting />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add its colour" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add its color" }));
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", null));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Add its colour" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Add its color" })).toBeNull());
   });
 
   it("with two cameras or more, the one button matches them too", async () => {
     view = settings({ cameras: [state({ profile: "standard", name: null, found: "dlog_m" }), state({ camera_id: "c2" })] });
     const set = vi.spyOn(colourApi, "setCamera").mockImplementation(() => new Promise((done) => setTimeout(() => done(settings()), 100)));
     show(<Setting />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add colour and match" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add color and match" }));
     expect(await screen.findByRole("button", { name: "Matching…" })).toBeDisabled();
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", null, { match: true }));
   });
@@ -94,7 +94,7 @@ describe("how a camera was filmed", () => {
     view = settings({ cameras: [state({ profile: "standard", auto: "standard", name: null, ask: "standard" })] });
     const set = vi.spyOn(colourApi, "setCamera").mockImplementation(async () => (view = settings({ cameras: [state({ choice: "standard", profile: "standard", name: null, ask: null })] })));
     show(<Setting />);
-    expect(await screen.findByText("Check: its files don't say how it was filmed. Is the colour right?")).toBeInTheDocument();
+    expect(await screen.findByText("Check: its files don't say how it was filmed. Is the color right?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Yes, it's right" }));
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", "standard", { asked: true }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Yes, it's right" })).toBeNull());
@@ -108,16 +108,16 @@ describe("how a camera was filmed", () => {
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", "standard", { asked: true }));
   });
 
-  it("takes the maker's own colour file, and says so when it can't be used", async () => {
+  it("takes the maker's own color file, and says so when it can't be used", async () => {
     vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
     const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new Error("bad")).mockResolvedValue(settings({ cameras: [state({ own_file: true, approximate: false })] }));
     show(<Setting />);
-    const choose = await screen.findByRole("button", { name: "Choose GoPro's colour file…" });
+    const choose = await screen.findByRole("button", { name: "Choose GoPro's color file…" });
     fireEvent.click(choose);
-    expect(await screen.findByText("That isn't a colour file BoothSync can use. Try the .cube version.")).toBeInTheDocument();
+    expect(await screen.findByText("That isn't a color file BoothSync can use. Try the .cube version.")).toBeInTheDocument();
     fireEvent.click(choose);
     await waitFor(() => expect(file).toHaveBeenLastCalledWith("p1", "gp_log", "/x/gopro.cube"));
-    expect(await screen.findByText("Your colour file")).toBeInTheDocument();
+    expect(await screen.findByText("Your color file")).toBeInTheDocument();
   });
 });
 

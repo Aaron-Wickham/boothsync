@@ -102,14 +102,14 @@ def _volume(clip: ET.Element, item: ClipItem, rate: Rate, base: Fraction) -> Non
 
 def _colour_note(item: ClipItem) -> str | None:
     lum = item.lumetri
-    file = f'"{item.colour_file}.cube"' if item.colour_file else "this camera's colour file"
+    file = f'"{item.colour_file}.cube"' if item.colour_file else "this camera's color file"
     if item.graded:
         return f"Graded in BoothSync: add {file}, saved beside this export"
     if item.log is not None:
         return f"Filmed flat ({item.log}): add {file}, saved beside this export"
     if lum is None:
         return None
-    return (f"Colour match (Lumetri): Temperature {lum.temperature:+.1f}, Tint {lum.tint:+.1f}, "
+    return (f"Color match (Lumetri): Temperature {lum.temperature:+.1f}, Tint {lum.tint:+.1f}, "
             f"Exposure {lum.exposure:+.2f}. Or add {file}, saved beside this export")
 
 

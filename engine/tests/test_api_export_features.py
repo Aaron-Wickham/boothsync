@@ -292,7 +292,7 @@ def test_an_export_on_graded_clips_asks_for_them_first_then_points_at_them(clien
     assert files and all(n.endswith((".mov", ".png")) and not n.startswith(".") for n in files)
     assert (video.stat().st_mtime_ns, video.stat().st_size) == was
     xml = Path(body["path"]).read_text("utf-8")
-    assert body["files"]["colour"] == [] and "lognote" not in xml and "Lumetri" not in xml and "colour file" not in xml + " ".join(body["warnings"])
+    assert body["files"]["colour"] == [] and "lognote" not in xml and "Lumetri" not in xml and "color file" not in xml + " ".join(body["warnings"])
     assert "Keep the graded clips folder" in " ".join(body["warnings"])
     fcp = client.post(url(pid, "/fcpxml"), json={}).json()  # the same files, not made again
     assert fcp["colour_files"] == [] and {p.name for p in folder.iterdir()} == files

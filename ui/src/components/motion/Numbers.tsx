@@ -20,7 +20,7 @@ import { Why } from "../EditControls";
 const SHORT: Partial<Record<NumberKey, string>> = {
   punch_pct: "Punch", punch_beats: "Punch length", drop_in: "Way in", drop_in_s: "Way in lasts", light: "Lights", light_pct: "Brightness", light_beats: "Lights last",
   pulse_pct: "Pulse", pulse_every: "Pulse on", pulse_kinds: "Pulse in", shake: "Handheld", shake_speed: "Sway speed", pan_pct: "Slow pan", aim: "Aim",
-  direction: "Direction", ease: "Feel", split_pct: "Colour split",
+  direction: "Direction", ease: "Feel", split_pct: "Color split",
 };
 const nameOf = (f: MotionField) => SHORT[f.key as NumberKey] ?? f.label;
 const UNIT: Record<string, string> = { Hz: "a sec", s: "sec", "% a second": "% a sec" };
@@ -31,7 +31,7 @@ const GROUPS: { title: string; keys: NumberKey[] }[] = [
   { title: "On the drop", keys: ["punch_pct", "punch_beats", "drop_in", "drop_in_s", "light", "light_pct", "light_beats"] },
   { title: "On the beat", keys: ["pulse_pct", "pulse_every", "pulse_kinds"] },
   { title: "Camera feel", keys: ["shake", "shake_speed", "pan_pct", "aim"] },
-  { title: "Colour split", keys: ["split_pct"] },
+  { title: "Color split", keys: ["split_pct"] },
 ];
 
 /** What to do for the rows that need another one on. */
@@ -232,7 +232,7 @@ export function NumberGroups(p: NumbersProps) {
   return (
     <>
       {GROUPS.map((g) => {
-        const atDrop = g.title === "On the drop" || g.title === "Colour split";
+        const atDrop = g.title === "On the drop" || g.title === "Color split";
         const keys = g.keys.filter((k) => p.fields.some((f) => f.key === k) && !(p.single && k === "pulse_kinds"));
         if (!keys.length || (atDrop && !p.drop)) return null;
         return (

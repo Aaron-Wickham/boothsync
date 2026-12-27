@@ -63,6 +63,7 @@ from boothsync.media.cut_off import can_decode, picture_until
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
+from boothsync.media import waveform
 from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, RoomSound, SyncResult
 from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.project.sync_state import current_result, current_sync, master_stamp
@@ -1491,6 +1492,10 @@ class Services:
                 if now is None or now.path != stamp.master_path or not is_current(result, now):
                     return  # master replaced or edited meanwhile: this result is stale on arrival
                 save_analysis(project_dir, result)
+            try:
+                waveform.summary(Path(stamp.master_path))  # the timeline's music row, there when it opens
+            except Exception:  # noqa: BLE001 - only a head start: the row reads it itself
+                log.info("could not read the music for its waveform", exc_info=True)
             self.jobs.publish_project_changed(project_id)
 
         with self._analyze_submit:

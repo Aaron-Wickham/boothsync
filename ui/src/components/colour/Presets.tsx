@@ -107,7 +107,7 @@ export function GradePresets({ projectId, colour, grading, disabled, version }: 
       {chosen && open?.what === "rename" && <NameForm key={chosen.id} label="Preset name" initial={chosen.name} onSave={async (name) => void (await lib.rename(chosen.id, name))} onClose={() => setOpen(null)} />}
       {chosen && open?.what === "remove" && (
         <div className="ask group" role="group" aria-label="Before this is removed">
-          <p aria-live="polite">{`Remove ${chosen.name}? Your videos keep their colour.`}</p>
+          <p aria-live="polite">{`Remove ${chosen.name}? Your videos keep their color.`}</p>
           <div className="btn-row">
             <Button variant="danger" onClick={() => void drop(chosen)}>
               Remove

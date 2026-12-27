@@ -167,7 +167,7 @@ describe("EDIT lane", () => {
     expect(shots[1].querySelector(".rec-suffix")).toBeNull();
   });
 
-  it("marks locked and no-footage shots in words and shape, not colour alone", async () => {
+  it("marks locked and no-footage shots in words and shape, not color alone", async () => {
     renderScreen();
     const shots = await shotButtons();
     expect(shots[1]).toHaveClass("locked");

@@ -737,7 +737,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
         <ColourLine project={project} colour={colour.view} matched={view.colour.on} />
         {colour.failed && (
           <Notice tone="error" role="alert" action={{ label: "Try again", onClick: colour.refetch }}>
-            Couldn't load the colour.
+            Couldn't load the color.
           </Notice>
         )}
         {view.chapters && <ExportChapters videoTitle={project.name} chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
@@ -860,7 +860,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
 /** Where the colour stands, in one line, and the way to change it. */
 function ColourLine({ project, colour, matched }: { project: Project; colour: ColourSettings | null; matched: boolean }) {
   return (
-    <Section title="Colour" action={<Link className="next-step-link" to={`/p/${project.id}/colour`}>Go to Colour</Link>}>
+    <Section title="Color" action={<Link className="next-step-link" to={`/p/${project.id}/colour`}>Go to Color</Link>}>
       <p className="t-label">{colourSummary(colour, matched, project)}</p>
     </Section>
   );

@@ -24,7 +24,7 @@ describe("a grade's tools", () => {
     expect(off.off).toEqual(["light"]);
     expect(sameGrade(switchTool(off, "light", true), graded)).toBe(true);
   });
-  it("a wheel or colour that does nothing isn't kept", () => {
+  it("a wheel or color that does nothing isn't kept", () => {
     expect(withWheel(graded, "shadows", { x: 0, y: 0, level: 0 }).wheels).toEqual({});
     expect(withColour(graded, "red", oneColour(27.7)).colours).toEqual({});
     expect(withColour(graded, "red", { ...oneColour(27.7), shade: 5 }).colours.red?.shade).toBe(5);
@@ -40,7 +40,7 @@ describe("a grade's tools", () => {
   });
 });
 
-describe("Export's line about the colour", () => {
+describe("Export's line about the color", () => {
   const project = { cameras: [cam("GOPRO 1", [rec("r1")], "c1")] };
   const view = (over: Partial<ColourSettings> = {}) =>
     ({ cameras: [], looks: [{ name: "warm", label: "Warm" }], look: { name: "natural", strength: 100 }, files: [], grade: { all: NEW_GRADE, cameras: {}, looks: {} }, ...over }) as unknown as ColourSettings;

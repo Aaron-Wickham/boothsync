@@ -129,7 +129,7 @@ it("lets an undo go when its camera was removed", async () => {
   expect(steps.undoLabel).toBeNull();
 });
 
-it("draws the one colour alone again after an undo, and with the range being dragged", async () => {
+it("draws the one color alone again after an undo, and with the range being dragged", async () => {
   const ask = vi.spyOn(Drafts.prototype, "ask").mockImplementation(() => undefined);
   grade = { ...NEW_GRADE, exposure: 1, colours: { red: oneColour(27) } };
   const only = (g: Grade) => g.colours.red ?? null;

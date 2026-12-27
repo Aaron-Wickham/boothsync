@@ -172,16 +172,16 @@ test("the brand's logos are its own files, white on black, with their size and a
   }
 });
 
-test("only the brand's colours: black, white, two greys, REC red, and see-through black or white", () => {
+test("only the brand's colors: black, white, two greys, REC red, and see-through black or white", () => {
   const allowed = ["#111111", "#5e5e5e", "#e2e2e2", "#ffffff", "#ff3b30"];
   const rules = css.replace(/\/\*.*?\*\//gs, "");
-  for (const hex of rules.match(/#[0-9a-f]{3,8}\b/gi) || []) assert.ok(allowed.includes(hex.toLowerCase()), `${hex} is not a brand colour`);
+  for (const hex of rules.match(/#[0-9a-f]{3,8}\b/gi) || []) assert.ok(allowed.includes(hex.toLowerCase()), `${hex} is not a brand color`);
   for (const fn of rules.match(/\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color|color-mix)\([^)]*\)/g) || []) {
     assert.match(fn, /^rgb\((?:255 255 255|17 17 17) \/ [\d.]+\)$/, `${fn} is not black or white`);
   }
   assert.ok(!/gradient\(/.test(rules), "no gradients");
-  assert.ok(!/(?:color|background|fill):\s*(?:red|white|black|gr[ae]y)\b/.test(rules), "no named colours");
-  assert.ok(!/\s(?:fill|stroke)="(?!none|currentColor)/.test(html), "the page's drawings take their colours from site.css");
+  assert.ok(!/(?:color|background|fill):\s*(?:red|white|black|gr[ae]y)\b/.test(rules), "no named colors");
+  assert.ok(!/\s(?:fill|stroke)="(?!none|currentColor)/.test(html), "the page's drawings take their colors from site.css");
 });
 
 test("what the page says of the demo set in words matches shots/set.json", () => {

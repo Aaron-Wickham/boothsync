@@ -41,8 +41,8 @@ _COLOUR = {
     "graded": "already graded: no LUT",
     "hdr_hlg": "HDR: tone-map to Rec.709",
     "hdr_pq": "HDR: tone-map to Rec.709",
-    "sdr_2020": "Rec.2020 colour: convert to Rec.709",
-    "sdr_p3": "P3 colour: convert to Rec.709",
+    "sdr_2020": "Rec.2020 color: convert to Rec.709",
+    "sdr_p3": "P3 color: convert to Rec.709",
 }
 
 
@@ -456,7 +456,7 @@ def flash_items(lights: list[Light], media: "MediaTable", stills: Path | None, w
 def not_carried(shots: list[Shot]) -> list[dict]:
     """What Motion draws that Premiere, Resolve and Final Cut can't be handed (only the MP4 has it)."""
     n = sum(1 for s in shots for e in s.effects if e.kind == "motion" and e.style == "split")
-    return [{"effect": "split", "name": "Colour split", "count": n}] if n else []
+    return [{"effect": "split", "name": "Color split", "count": n}] if n else []
 
 
 def not_carried_notes(items: list[dict]) -> list[str]:
@@ -519,13 +519,13 @@ def colour_marker(project: Project, coloured: set[str] | None = None) -> Marker:
         rec = cam.recordings[0]
         profile = profile_of(rec)
         if cam.id in graded:
-            lines.append(f"{cam.label}: graded in BoothSync, add its colour file (saved beside this export)")
+            lines.append(f"{cam.label}: graded in BoothSync, add its color file (saved beside this export)")
         elif is_log(profile):
             curve = LOG_PROFILES[profile].name if profile != "log" else "log"
-            lines.append(f"{cam.label}: filmed in {curve}, add its colour file (saved beside this export)")
+            lines.append(f"{cam.label}: filmed in {curve}, add its color file (saved beside this export)")
         else:
-            lines.append(f"{cam.label}: {_COLOUR.get(profile, 'colour not known, check by eye')}")
-    return Marker(frame=0, name="Colour", comment="\n".join(lines), kind="colour")
+            lines.append(f"{cam.label}: {_COLOUR.get(profile, 'color not known, check by eye')}")
+    return Marker(frame=0, name="Color", comment="\n".join(lines), kind="colour")
 
 
 def drop_names(songs: list, drops: list) -> list[tuple]:

@@ -28,8 +28,8 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, PrivateAttr, ValidationError, model_serializer
 
-from boothsync import aside
-from boothsync.edit.dj_track import Pin, Seen, dj_track
+from boothsync import aside, kept
+from boothsync.edit.dj_track import TRACK_VERSION, Pin, Seen, dj_track
 from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffprobe
 
 log = logging.getLogger(__name__)
@@ -125,6 +125,7 @@ class PeopleAnalysis(BaseModel):
     poses: list[list[Box]] | None = None  # the people each sample's body poses found (None: found before they were kept)
     _tracks: dict = PrivateAttr(default_factory=dict)
     _file: tuple[Path, Path] | None = PrivateAttr(default=None)  # (the check's file, its proxy) it was read from
+    _mark: tuple | None = PrivateAttr(default=None)  # the check's file as it was read (kept.file_mark)
     _memo: dict = PrivateAttr(default_factory=dict)  # what others work out from the samples once (footage._dj_there)
 
     def __eq__(self, other: object) -> bool:
@@ -143,6 +144,13 @@ class PeopleAnalysis(BaseModel):
             if hit is not None:
                 return hit
             got = None
+            # only this very check's file: its boxes are what the path is worked out from
+            disk = (TRACK_VERSION, LAG_S, self.rate, len(self.samples), self._mark, key) if self._mark is not None else None
+            if disk is not None:
+                got = _kept_track(disk, len(self.samples))
+                if got is not None:
+                    self._tracks[key] = got
+                    return got
             if self._file is not None and len(self.samples) >= ASIDE_FROM:
                 got = aside.run(_track_of, *self._file, self.rec_id, len(self.samples), role, key[1])
             if got is None:
@@ -150,7 +158,17 @@ class PeopleAnalysis(BaseModel):
             if len(self._tracks) >= 4:  # pins being placed one after the other
                 self._tracks.clear()
             self._tracks[key] = got
+            if disk is not None:
+                kept.save_json("dj-track", disk, got)
             return got
+
+
+def _kept_track(disk: tuple, n: int) -> list[Seen | None] | None:
+    was = kept.load_json("dj-track", disk)
+    try:
+        return [None if s is None else Seen(*s) for s in was] if was is not None and len(was) == n else None
+    except TypeError:
+        return None
 
 
 def _track_of(path: Path, proxy: Path, rec_id: str, n: int, role: str, pins: Sequence[Pin]) -> list[Seen | None] | None:
@@ -185,9 +203,11 @@ def load_people(project_dir: Path, rec_id: str, proxy: Path) -> PeopleAnalysis |
     """The stored boxes, or None when missing, unreadable, of another recording, or not of this
     proxy file (the proxy was replaced: its mtime differs)."""
     path = people_path(project_dir, rec_id)
+    mark = kept.file_mark(path)
     pa = _read_people(path, Path(proxy), rec_id)
     if pa is not None:
         pa._file = (path, Path(proxy))
+        pa._mark = mark if mark == kept.file_mark(path) else None  # not one written while it was read
     return pa
 
 

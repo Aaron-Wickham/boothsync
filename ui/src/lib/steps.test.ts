@@ -9,7 +9,7 @@ describe("projectSteps", () => {
   it("lists the eight steps with their links", () => {
     const steps = projectSteps("x", project(), [], "/p/x/import");
     expect(steps.map((s) => s.id)).toEqual(["import", "sync", "drops", "cuts", "motion", "colour", "export", "clips"]);
-    expect(steps.map((s) => s.label)).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Colour", "Export", "Clips"]);
+    expect(steps.map((s) => s.label)).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Color", "Export", "Clips"]);
     expect(steps.map((s) => s.href)).toEqual([
       "/p/x/import",
       "/p/x/sync",
@@ -111,7 +111,7 @@ describe("the Export step", () => {
     expect(byId(projectSteps("x", project(), [], "/p/x/export", { exportDone: true })).export.state).toBe("current");
     expect(byId(projectSteps("x", project(), [], "/p/x/import")).export.href).toBe("/p/x/export");
   });
-  it("is the seventh key, after Colour; Clips the eighth", () => {
+  it("is the seventh key, after Color; Clips the eighth", () => {
     expect(STEP_PATHS.slice(5)).toEqual(["colour", "export", "clips"]);
   });
 });

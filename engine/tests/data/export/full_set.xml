@@ -1302,8 +1302,8 @@
       <displayformat>NDF</displayformat>
     </timecode>
     <marker>
-      <name>Colour</name>
-      <comment>GOPRO 1: no LUT · GOPRO 2: filmed in GP-Log, add its colour file (saved beside this export) · PHONE: no LUT</comment>
+      <name>Color</name>
+      <comment>GOPRO 1: no LUT · GOPRO 2: filmed in GP-Log, add its color file (saved beside this export) · PHONE: no LUT</comment>
       <in>0</in>
       <out>-1</out>
     </marker>

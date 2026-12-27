@@ -291,7 +291,7 @@ def _keep_matches(path: Path, project_id: str, found: list[CameraMatch]) -> None
         for old in sorted(path.parent.glob(f"{project_id}-*.json"), key=_mtime)[:-6]:
             old.unlink(missing_ok=True)
     except OSError as exc:
-        log.warning("colour match not kept: %s", exc)
+        log.warning("color match not kept: %s", exc)
 
 
 def colour_lumetri(project: Project, shots, span: tuple[float, float]) -> dict[str, Lumetri]:
@@ -714,7 +714,7 @@ def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
 def lights_lost(seqs: list[ExportSequence]) -> list[dict]:
     """`common.not_carried` for the sequences written (only what is inside them)."""
     n = sum(1 for s in seqs for x in s.lights if x.kind == "split")
-    return [{"effect": "split", "name": "Colour split", "count": n}] if n else []
+    return [{"effect": "split", "name": "Color split", "count": n}] if n else []
 
 
 def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], capped: list[str],
@@ -1146,7 +1146,7 @@ def colour_beside(project: Project, project_dir: Path, path: Path, files: Colour
     """The colour files an editor needs, saved in a folder beside the export at `path`, and what to say
     about them: (paths, notes)."""
     try:
-        first = path.with_name(f"{path.stem} colour")
+        first = path.with_name(f"{path.stem} color")
         folder = saving.side_folder(first, over)
         made = save_beside(files, folder)
         if folder != first and saving.same_files(folder, first):
@@ -1155,8 +1155,8 @@ def colour_beside(project: Project, project_dir: Path, path: Path, files: Colour
             made = [first / p.relative_to(folder) for p in made]
         saving.settle_posters(project_dir, path, made, over, wanted=False, book_name=saving.COLOURS)  # none may be right now
     except OSError as exc:
-        log.warning("could not save the colour files: %s", exc)
-        return [], ["Couldn't save the colour files for your editor."]
+        log.warning("could not save the color files: %s", exc)
+        return [], ["Couldn't save the color files for your editor."]
     said = _graded_notes(graded) if graded is not None else []
     return [str(p) for p in made], said + editor_notes(project, project_dir, files, shots, drawn=graded is not None)
 

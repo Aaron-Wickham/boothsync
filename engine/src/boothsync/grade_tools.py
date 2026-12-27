@@ -10,10 +10,12 @@ import math
 from collections.abc import Mapping, Sequence
 
 import numpy as np
-from scipy.interpolate import PchipInterpolator
 
+from boothsync.late import late
 from boothsync.media.working import FROM_709, GREY, LIMIT, LUMA, TO_709, Light, behind_seen, from_log, out_of, seen_light, to_log
 from boothsync.project.grading import Grade, OneColour, Wheel
+
+PchipInterpolator = late("scipy.interpolate", "PchipInterpolator")
 
 MID = float(to_log(np.array(GREY)))
 STOP = 0.07329248  # one stop, in the log

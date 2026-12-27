@@ -20,7 +20,7 @@ describe("a zoom given in %", () => {
   });
 });
 
-it("a light flashes the picture; a light and a colour split never zoom it", () => {
+it("a light flashes the picture; a light and a color split never zoom it", () => {
   const base = { kind: "motion" as const, start: 0, end: 1, scale_from: null, scale_to: null };
   const s = { effects: [{ ...base, amount: 0.6, style: "light" }, { ...base, amount: 1, style: "split" }] } as unknown as Shot;
   expect(flashAt(s, 0.5)).toBeCloseTo(0.3);

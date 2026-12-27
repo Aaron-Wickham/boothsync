@@ -22,7 +22,7 @@ const SAYS: Record<AutoCameraState, string> = {
   alone: "Graded on its own",
   needs_look: "Needs a look",
 };
-const HELP = "Sets the light and colour of every camera so they look good and match.";
+const HELP = "Sets the light and color of every camera so they look good and match.";
 const FAILED = "Couldn't grade the cameras. Try again.";
 
 export function AutoGrade({ project, colour, cameras, blocked }: { project: Project; colour: ColourHook; cameras: StageCamera[]; blocked: string | null }) {

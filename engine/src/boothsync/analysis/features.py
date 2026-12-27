@@ -40,11 +40,15 @@ from __future__ import annotations
 
 import numpy as np
 from pydantic import BaseModel, Field
-from scipy.signal import butter, resample_poly, sosfiltfilt
 
+from boothsync.late import late
 from boothsync.analysis.beats import decode_mono
 from boothsync.analysis.grid import Grid
 from boothsync.analysis.stems import Stems
+
+butter = late("scipy.signal", "butter")
+resample_poly = late("scipy.signal", "resample_poly")
+sosfiltfilt = late("scipy.signal", "sosfiltfilt")
 
 FEAT_SR = 11025
 LOW_HZ = 150.0

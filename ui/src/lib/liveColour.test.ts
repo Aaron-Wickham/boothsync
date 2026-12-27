@@ -4,8 +4,8 @@ import { AS_IS, canvasSize, colourAt, colourName, liveColours, loadCube, parseCu
 
 afterEach(() => void vi.unstubAllGlobals());
 
-describe("live colour", () => {
-  it("keeps a table under its name, and never one the engine says isn't that colour", async () => {
+describe("live color", () => {
+  it("keeps a table under its name, and never one the engine says isn't that color", async () => {
     const answer = (kept: string) => vi.fn(async () => new Response(new Uint8Array([2, ...new Array(83).fill(0)]), { headers: { "Cache-Control": kept } }));
     for (const [kept, asked] of [["private, max-age=31536000, immutable", 1], ["no-store", 2]] as const) {
       const fetch = answer(kept);
@@ -25,7 +25,7 @@ describe("live colour", () => {
     expect(liveColours("p", null)).toEqual({});
   });
 
-  describe("a section's and a cut's own colour", () => {
+  describe("a section's and a cut's own color", () => {
     const tables = (v: string) => ({ preview: v, original: null });
     const view = {
       cameras: [{ camera_id: "c", live: { r1: tables("base"), r2: { preview: null, original: null } } }],
@@ -66,7 +66,7 @@ describe("live colour", () => {
       expect([5, 20, 40, 60].map(url)).toEqual(["l1", "l1s1", "cut", "base"]);
     });
 
-    it("an export holds the first cut's colour before it and the last one's after it, on any file of its camera", () => {
+    it("an export holds the first cut's color before it and the last one's after it, on any file of its camera", () => {
       const two = { ...view, grade: { ...view.grade, sections: [{ start: 0, end: 40, recs: { r1: tables("s1"), r2: tables("s2") } }], cuts: [{ start: 40, end: 50, recs: { r1: tables("cut"), r2: tables("cut2") } }] } } as unknown as ColourSettings;
       const set = [shot(5, 40, "r1"), shot(40, 50, "r1")];
       const url = (beyond: boolean, rec: string, t: number) => {
@@ -83,7 +83,7 @@ describe("live colour", () => {
     });
   });
 
-  it("a picture that nothing changes has a name too, so a held frame there is not given the camera's colour", () => {
+  it("a picture that nothing changes has a name too, so a held frame there is not given the camera's color", () => {
     expect([colourName(AS_IS), colourName("/cube/r?v=a1"), colourName(null)]).toEqual([AS_IS, "a1", null]);
   });
 
@@ -116,7 +116,7 @@ describe("live colour", () => {
     expect(() => parseCube(buf.slice(0, -2))).toThrow();
   });
 
-  it("a cut whose colour changes has its end's table, and changes over the cut on screen", () => {
+  it("a cut whose color changes has its end's table, and changes over the cut on screen", () => {
     const recs = { r1: { preview: "a", original: "a", to: { preview: "b", original: null } } };
     const own = { start: 10, end: 20, locked: true, grade: {}, look: null, recs };
     const v = { cameras: [{ camera_id: "c", live: { r1: { preview: null, original: null } } }], grade: { all: {}, cameras: {}, looks: {}, cuts: [own] } } as unknown as ColourSettings;

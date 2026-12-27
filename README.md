@@ -25,7 +25,7 @@ General video editors treat a DJ set like any long recording. BoothSync is built
 - **The mixer is the clock.** Every camera is synced to the mixer recording, drift included, even GoPros that overheated, restarted or split their files. On the test sets every check point landed within one frame.
 - **The drops are the moments.** The music is analysed (beats, bars, songs, stems) and the drops are found where the bass and kick come back. You hear each one and keep it or not.
 - **Cuts land on the beat.** The edit cuts on beats and kicks, never on a beat it isn't sure of. The first cut makes itself; pick a Look (Smooth, Club, Hype or DJ focus) to change how it feels. Zooms build into each drop and release on it.
-- **The finish is a video, ready to upload.** Save as MP4 writes the whole set. To keep editing, export one Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched colour, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
+- **The finish is a video, ready to upload.** Save as MP4 writes the whole set. To keep editing, export one Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched color, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
 
 ## Download
 
@@ -39,13 +39,13 @@ A project walks through eight steps, each a tab in the app:
 
 | Step | What happens |
 |---|---|
-| **Import** | Pick the set folder: the mixer recording (**Music**) and each camera's files. Split camera chapters are chained, media is read (size, frame rate, colour profile) and light proxies are made for playback. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
+| **Import** | Pick the set folder: the mixer recording (**Music**) and each camera's files. Split camera chapters are chained, media is read (size, frame rate, color profile) and light proxies are made for playback. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
 | **Sync** | Every recording is lined up with the master audio, drift included, and checked against the camera clocks. Each one reads "In time" or asks for a look. |
 | **Drops** | The music is analysed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
 | **Cuts** | The edit is generated: cuts on beats and kicks, never on a beat it isn't sure of. Pick a Look, or open **Fine-tune** for the energy, shot plan and camera mix. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |
 | **Motion** | Zooms that build into each drop and release on it. Eight presets from Still to Strobe, and every number under **Fine-tune**, for the whole set or one song, section, cut or camera. |
-| **Colour** | Cameras are matched to each other, then graded: exposure, contrast, white balance, colour wheels, curves and one colour at a time, for the whole set or one camera, with scopes beside the picture. Five looks to start from, or your own LUT. |
-| **Export** | **Save as MP4** writes the finished video; WAV, M4A and MP3 save the sound alone. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. **Resolve / Final Cut** writes an FCPXML. |
+| **Color** | Cameras are matched to each other, then graded: exposure, contrast, white balance, color wheels, curves and one color at a time, for the whole set or one camera, with scopes beside the picture. Five looks to start from, or your own LUT. |
+| **Export** | **Save as MP4** writes the finished video; WAV, M4A and MP3 save the sound alone. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, color matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. **Resolve / Final Cut** writes an FCPXML. |
 | **Clips** | Vertical 9:16 clips for socials, one made for every drop, best first, framed to follow the DJ. **Save clip** writes the video; Premiere is there too. |
 
 Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. Only BoothSync's own windows can talk to the engine (a per-launch key).
@@ -104,7 +104,7 @@ BoothSync was called SetCut. The older `SETCUT_*` names of these variables still
 
 - **App data** (`~/.boothsync/`): `projects.json` (the registry: each project's folder), the analysis models, logs and LUTs.
 - **Each project** has its own folder, named after it, wherever you chose (an external drive is fine; default `~/.boothsync/projects/`): `project.json` (cameras, recordings, sync, settings), `analysis/`, `proxies/`, the edit, and `exports/`. Your original recordings are never changed.
-- **Log, HDR and wide-colour footage** (GP-Log, D-Log M, S-Log3, Apple Log, HLG and others): the engine makes its own conversion to normal colour, as `.cube` files under `~/.boothsync/luts/`. To use the camera maker's file instead, choose it in a camera's Details on Import (`.cube`, `.3dl`, `.csp`, `.clf`, `.look` or a Hald picture).
+- **Log, HDR and wide-color footage** (GP-Log, D-Log M, S-Log3, Apple Log, HLG and others): the engine makes its own conversion to normal color, as `.cube` files under `~/.boothsync/luts/`. To use the camera maker's file instead, choose it in a camera's Details on Import (`.cube`, `.3dl`, `.csp`, `.clf`, `.look` or a Hald picture).
 
 ## Releases
 

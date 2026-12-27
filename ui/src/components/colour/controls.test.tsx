@@ -6,13 +6,13 @@ import { onWheel, Wheel, wheelWords } from "./Wheel";
 
 afterEach(() => vi.useRealTimers());
 
-describe("a colour wheel", () => {
+describe("a color wheel", () => {
   const plain = { x: 0, y: 0, level: 0 };
   it("a drag draws as it goes and saves once, when let go", () => {
     const onDrag = vi.fn();
     const onCommit = vi.fn();
     render(<Wheel label="Shadows" value={plain} onDrag={onDrag} onCommit={onCommit} />);
-    const disc = screen.getByRole("slider", { name: "Shadows, colour" });
+    const disc = screen.getByRole("slider", { name: "Shadows, color" });
     Object.defineProperty(disc, "clientWidth", { value: 100 });
     fireEvent.pointerDown(disc, { button: 0, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(disc, { clientX: 20, clientY: 10 });
@@ -22,10 +22,10 @@ describe("a colour wheel", () => {
     fireEvent.pointerUp(disc);
     expect(onCommit.mock.calls).toEqual([[{ x: 0.5, y: 0, level: 0 }]]);
   });
-  it("a press alone changes nothing; double-click takes the colour off", () => {
+  it("a press alone changes nothing; double-click takes the color off", () => {
     const onCommit = vi.fn();
     render(<Wheel label="Shadows" value={{ x: 0.4, y: 0, level: 7 }} onCommit={onCommit} />);
-    const disc = screen.getByRole("slider", { name: "Shadows, colour" });
+    const disc = screen.getByRole("slider", { name: "Shadows, color" });
     fireEvent.pointerDown(disc, { button: 0, clientX: 40, clientY: 40 });
     fireEvent.pointerUp(disc);
     expect(onCommit).not.toHaveBeenCalled();
@@ -36,7 +36,7 @@ describe("a colour wheel", () => {
     vi.useFakeTimers();
     const onCommit = vi.fn();
     render(<Wheel label="Shadows" value={plain} onCommit={onCommit} />);
-    const disc = screen.getByRole("slider", { name: "Shadows, colour" });
+    const disc = screen.getByRole("slider", { name: "Shadows, color" });
     for (let i = 0; i < 3; i++) fireEvent.keyDown(disc, { key: "ArrowUp" });
     act(() => void vi.advanceTimersByTime(500));
     expect(onCommit).toHaveBeenCalledTimes(1);
@@ -44,14 +44,14 @@ describe("a colour wheel", () => {
   });
   it("stays on the wheel and says where it is", () => {
     expect(onWheel(3, 4)).toEqual({ x: 0.6, y: 0.8 });
-    expect(wheelWords(0, 0)).toBe("No colour");
+    expect(wheelWords(0, 0)).toBe("No color");
     expect(wheelWords(0.5, 0)).toBe("Towards red, 50%");
     expect(wheelWords(-0.12, -0.21)).toBe("Towards blue, 24%");
   });
   it("does nothing when it is off", () => {
     const onDrag = vi.fn();
     render(<Wheel label="Shadows" value={plain} disabled onDrag={onDrag} onCommit={vi.fn()} />);
-    const disc = screen.getByRole("slider", { name: "Shadows, colour" });
+    const disc = screen.getByRole("slider", { name: "Shadows, color" });
     fireEvent.pointerDown(disc, { button: 0 });
     fireEvent.pointerMove(disc, { clientX: 50 });
     fireEvent.keyDown(disc, { key: "ArrowUp" });

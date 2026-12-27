@@ -179,7 +179,7 @@ describe("the Clips page", () => {
     expect(within(row("Clip c")).getByRole("button", { name: /^Open .*, Best pick, Ready$/ })).toHaveClass("clip-main");
   });
 
-  it("a clip with a picture shows its first cut, keyed so a new picture is fetched again; a failed one falls back to the colour", async () => {
+  it("a clip with a picture shows its first cut, keyed so a new picture is fetched again; a failed one falls back to the color", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("a", 150, { thumb_key: "k1a2b3c4d5e6" })] });
     renderAt("/p/p1/clips");
     const p = await panel();

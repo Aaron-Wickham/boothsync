@@ -15,13 +15,18 @@ from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
-from scipy.fft import irfft, next_fast_len, rfft
-from scipy.signal import butter, sosfiltfilt
 
+from boothsync.late import late
 from boothsync.jobs.queue import ProgressFn, cancel_check
 from boothsync.project.models import Project, Recording, RoomTrack, SyncResult
 from boothsync.room import DEAD_DB, choose_tracks
 from boothsync.sync.audio import cancel_with
+
+butter = late("scipy.signal", "butter")
+sosfiltfilt = late("scipy.signal", "sosfiltfilt")
+irfft = late("scipy.fft", "irfft")
+next_fast_len = late("scipy.fft", "next_fast_len")
+rfft = late("scipy.fft", "rfft")
 
 MUSIC_LIKE = 0.75
 LIKE_BAND_HZ = (200.0, 3000.0)

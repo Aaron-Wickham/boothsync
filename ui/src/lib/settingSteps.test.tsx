@@ -80,14 +80,14 @@ describe("settings saved outside the edit", () => {
 });
 
 describe("what takes an Export change back", () => {
-  it("Match colour: the same keys; an automatic reference goes back to automatic", () => {
+  it("Match color: the same keys; an automatic reference goes back to automatic", () => {
     const was = { on: true, reference_id: "c1", reference_auto: true, strength: 80, cameras: [] } as ColourView;
     expect(matchBefore(was, { reference_id: "c2" })).toEqual({ reference_id: null });
     expect(matchBefore({ ...was, reference_auto: false }, { reference_id: "c2" })).toEqual({ reference_id: "c1" });
     expect(matchBefore(was, { strength: 20 })).toEqual({ strength: 80 });
     expect(matchBefore(was, { on: false })).toEqual({ on: true });
   });
-  it("how a camera was filmed is a step; a colour file kept for every project is not", () => {
+  it("how a camera was filmed is a step; a color file kept for every project is not", () => {
     const was = { look: { name: "natural", strength: 100 }, cameras: [{ camera_id: "c1", choice: null, own_file: false }] } as unknown as ColourSettings;
     const run = vi.fn();
     expect(colourStep(was, { ...was, cameras: [{ ...was.cameras[0], choice: "log" }] }, run)?.label).toBe("How it was filmed");

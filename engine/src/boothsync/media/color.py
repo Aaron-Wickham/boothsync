@@ -310,7 +310,7 @@ def read_cube(path: Path) -> np.ndarray:
     not a 3D cube, an odd size, a row missing or unreadable, or an input range other than 0 to 1."""
     size, rows = 0, []
     if Path(path).stat().st_size > 32 * 1024 * 1024:
-        raise ValueError("the file is too big for a colour file")
+        raise ValueError("the file is too big for a color file")
     for raw in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or line.upper().startswith("TITLE"):
@@ -320,7 +320,7 @@ def read_cube(path: Path) -> np.ndarray:
         if key == "LUT_3D_SIZE":
             size = int(rest[0])
         elif key == "LUT_1D_SIZE":
-            raise ValueError("it holds brightness curves only, not colour")
+            raise ValueError("it holds brightness curves only, not color")
         elif key in ("DOMAIN_MIN", "DOMAIN_MAX", "LUT_3D_INPUT_RANGE"):
             vals = [float(x) for x in rest]
             want = {"DOMAIN_MIN": [0.0] * 3, "DOMAIN_MAX": [1.0] * 3, "LUT_3D_INPUT_RANGE": [0.0, 1.0]}[key]
@@ -329,10 +329,10 @@ def read_cube(path: Path) -> np.ndarray:
         elif re.match(r"[-+.\d]", word):
             rows.append([float(x) for x in line.split()[:3]])
     if not 2 <= size <= 129 or len(rows) != size ** 3:
-        raise ValueError("it isn't a complete 3D colour file (.cube)")
+        raise ValueError("it isn't a complete 3D color file (.cube)")
     out = np.array(rows, dtype=np.float64)
     if out.shape[1] != 3 or not np.isfinite(out).all():
-        raise ValueError("it isn't a complete 3D colour file (.cube)")
+        raise ValueError("it isn't a complete 3D color file (.cube)")
     return out.reshape(size, size, size, 3).transpose(2, 1, 0, 3)
 
 

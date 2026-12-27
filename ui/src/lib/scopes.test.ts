@@ -17,7 +17,7 @@ describe("scopes", () => {
         expect(lit(out, 60)).toEqual([row]);
       }
   });
-  it("put grey in the middle of the colour scope, red up, blue right, and skin along its line", () => {
+  it("put grey in the middle of the color scope, red up, blue right, and skin along its line", () => {
     expect(vectorAt(90, 90, 90, 100, 100).map((x) => +x.toFixed(6))).toEqual([50, 50]);
     expect(vectorAt(255, 0, 0, 100, 100)[1]).toBeLessThan(10);
     expect(vectorAt(0, 0, 255, 100, 100)[0]).toBeGreaterThan(90);

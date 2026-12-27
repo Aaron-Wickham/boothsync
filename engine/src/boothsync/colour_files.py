@@ -154,7 +154,7 @@ def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequenc
     for cam in project.cameras:
         colours = sorted(found.get(cam.id, {}).values(), key=lambda x: -x[1])  # the same length: the first one stays first
         for i, (look, _, items) in enumerate(colours):
-            base = _file_name(f"{cam.label} colour") + (f" {i + 1}" if i else "")
+            base = _file_name(f"{cam.label} color") + (f" {i + 1}" if i else "")
             name, n = base, 1
             while name.casefold() in taken:  # two cameras with one name
                 n += 1
@@ -179,7 +179,7 @@ def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequenc
     return out
 
 
-FROM_CAMERA, ON_NORMAL = "From camera original", "On normal colour"
+FROM_CAMERA, ON_NORMAL = "From camera original", "On normal color"
 
 
 def save_beside(files: ColourFiles, folder: Path) -> list[Path]:
@@ -210,7 +210,7 @@ def files_gone(project: Project, project_dir: Path, shots: Sequence = ()) -> lis
     looks = [*(mood_of(project, c.id) for c in project.cameras), *(s.look for s in (*project.grade.sections, *shots) if s.look is not None)]
     gone = {m.file for m in looks if is_file(m) and not is_plain(m) and file_of(project, project_dir, m) is None}
     names = {f.id: f.name for f in project.colour_files}
-    return [f"The colour file {names.get(i, 'you chose')} is missing, so that look was left off. Add the file again." for i in sorted(gone, key=str)]
+    return [f"The color file {names.get(i, 'you chose')} is missing, so that look was left off. Add the file again." for i in sorted(gone, key=str)]
 
 
 def editor_notes(project: Project, project_dir: Path, files: ColourFiles, shots: Sequence = (), drawn: bool = False) -> list[str]:
@@ -223,20 +223,20 @@ def editor_notes(project: Project, project_dir: Path, files: ColourFiles, shots:
     if not drawn and (detailed(project) or any(s.grade is not None and any(detail_of([s.grade.live]).drawn) for s in (*project.grade.sections, *shots))):
         notes.append("Sharpen, less noise, grain and vignette are only in the saved video, not in your editor.")
     if not drawn and any(getattr(s, "grade_to", None) is not None and at_end(s.grade, s.grade_to).live != (s.grade or Grade()).live for s in shots):
-        notes.append("A colour that changes over its cut stays as it starts in your editor. To take it with you, turn on Graded clips.")
+        notes.append("A color that changes over its cut stays as it starts in your editor. To take it with you, turn on Graded clips.")
     if not drawn and any(g.live.areas for g in levels):
         notes.append("Areas are only in the saved video, not in your editor. To take them with you, turn on Graded clips.")
     for names, was, how in ((files.graded, ("is", "are"), "graded"), (files.flat, ("was", "were"), "filmed flat (log)")):
         if names:
             one = len(names) == 1
             notes.append(f"{_listed(names)} {was[not one]} {how}. {'In the sequence of all cameras' if drawn else 'In your editor'}, add "
-                         f"{'its colour file' if one else 'their colour files'}, saved beside this export.")
+                         f"{'its color file' if one else 'their color files'}, saved beside this export.")
     if files.numbered:
-        notes.append("Some clips have a colour of their own: the clip's name says which file.")
+        notes.append("Some clips have a color of their own: the clip's name says which file.")
     if files.both:
-        notes.append(f'If your editor already shows normal colour, use the files in "{ON_NORMAL}".')
+        notes.append(f'If your editor already shows normal color, use the files in "{ON_NORMAL}".')
     if files.look is not None:
         without = [c.label for c in project.cameras if not follows_look(project, c.id)]
         notes.append(f"The {LOOKS[files.look.mood.name].name} look is in the saved video. For your editor, it is saved "
-                     f"as a colour file beside this export{f', for every camera but {_listed(without)}' if without else ''}.")
+                     f"as a color file beside this export{f', for every camera but {_listed(without)}' if without else ''}.")
     return notes

@@ -4,7 +4,7 @@ import { useLocation } from "react-router-dom";
 export const TIMELINE_STEPS = ["drops", "cuts", "motion", "colour", "export", "clips"] as const;
 export type TimelineStep = (typeof TIMELINE_STEPS)[number];
 
-export const STEP_NAMES: Record<TimelineStep, string> = { drops: "Drops", cuts: "Cuts", motion: "Motion", colour: "Colour", export: "Export", clips: "Clips" };
+export const STEP_NAMES: Record<TimelineStep, string> = { drops: "Drops", cuts: "Cuts", motion: "Motion", colour: "Color", export: "Export", clips: "Clips" };
 
 const isStep = (v: string | null | undefined): v is TimelineStep => (TIMELINE_STEPS as readonly string[]).includes(v ?? "");
 

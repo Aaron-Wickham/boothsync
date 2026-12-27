@@ -50,7 +50,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
   const profile = view?.profiles.find((p) => p.id === state.profile) ?? null;
 
   const set = async (p: ColorProfile | null, also?: { match?: true; asked?: true }) => {
-    if (!(await run((pid) => also ? colourApi.setCamera(pid, state.camera_id, p, also) : colourApi.setCamera(pid, state.camera_id, p)))) toast("Couldn't save the colour. Try again.");
+    if (!(await run((pid) => also ? colourApi.setCamera(pid, state.camera_id, p, also) : colourApi.setCamera(pid, state.camera_id, p)))) toast("Couldn't save the color. Try again.");
   };
   const choose = (w: Way) => {
     if (w === "auto") return void set(null);
@@ -68,26 +68,26 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
     }
     if (!paths.length) return;
     const ok = await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, paths[0]));
-    toast(ok ? "Using your colour file" : "That isn't a colour file BoothSync can use. Try the .cube version.");
+    toast(ok ? "Using your color file" : "That isn't a color file BoothSync can use. Try the .cube version.");
   };
   const dropFile = async () => {
-    if (!(await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, null)))) toast("Couldn't change the colour file. Try again.");
+    if (!(await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, null)))) toast("Couldn't change the color file. Try again.");
   };
   const who = profile?.maker ?? null;
   const logs = view?.profiles ?? [];
   const making = jobs.some((j) => j.kind === "proxy" && (j.status === "running" || j.status === "queued") && j.target !== null && recIds.includes(j.target));
   const ask = making && state.stale ? closed === undefined && (
     <p className="t-caption" role="status">
-      Making its preview again with this colour…
+      Making its preview again with this color…
     </p>
   ) : state.found ? (
     // its new colour can sit further from the other cameras' than the old: matched in the same step
-    <Notice tone="info" action={{ label: several ? (busy ? "Matching…" : "Add colour and match") : "Add its colour", disabled: off, onClick: () => void set(state.choice, several ? { match: true } : undefined) }}>
-      {isWide(state.found) ? "Filmed in wide colour. BoothSync can make it normal colour." : "Filmed flat (log). BoothSync can add the normal colour back."}
+    <Notice tone="info" action={{ label: several ? (busy ? "Matching…" : "Add color and match") : "Add its color", disabled: off, onClick: () => void set(state.choice, several ? { match: true } : undefined) }}>
+      {isWide(state.found) ? "Filmed in wide color. BoothSync can make it normal color." : "Filmed flat (log). BoothSync can add the normal color back."}
     </Notice>
   ) : state.stale ? (
-    <Notice tone="info" action={{ label: "Add its colour", disabled: off, onClick: () => void set(state.choice) }}>
-      Its preview still shows the old colour.
+    <Notice tone="info" action={{ label: "Add its color", disabled: off, onClick: () => void set(state.choice) }}>
+      Its preview still shows the old color.
     </Notice>
   ) : state.ask && (
     <Notice
@@ -103,13 +103,13 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
         </span>
       }
     >
-      {looksLog ? "Check: this looks filmed flat (log). Is it?" : "Check: its files don't say how it was filmed. Is the colour right?"}
+      {looksLog ? "Check: this looks filmed flat (log). Is it?" : "Check: its files don't say how it was filmed. Is the color right?"}
     </Notice>
   );
   if (closed) return ask || null;
 
   return (
-    <div className="cam-colour group" role="group" aria-label={`${label}, colour`} data-project={projectId}>
+    <div className="cam-colour group" role="group" aria-label={`${label}, color`} data-project={projectId}>
       <Row label={heading} aligned>
         <Segmented<Way>
           label={`${label}, how it was filmed`}
@@ -119,8 +119,8 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
           describedBy={state.found || state.ask ? undefined : `${id}-say`}
           options={[
             { value: "auto", label: "Auto", title: "What the camera wrote in its files" },
-            { value: "standard", label: "Normal", title: "The colour is used as it was filmed" },
-            { value: "log", label: "Log", title: "Filmed flat, to add the colour later" },
+            { value: "standard", label: "Normal", title: "The color is used as it was filmed" },
+            { value: "log", label: "Log", title: "Filmed flat, to add the color later" },
             { value: "graded", label: "Graded", title: "Already graded: a look is in the picture. Only its brightness is matched." },
           ]}
           onChange={choose}
@@ -134,8 +134,8 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       {byHand && view && <LogChoice name={label} profiles={logs} value={state.profile as LogProfileId} disabled={off} onChange={(p) => void set(p)} />}
       {log && profile && (
         <Row label={state.name ?? "Log"} aligned>
-          <span className="t-label muted" title={profile.own_file ?? (state.approximate ? (who ? `Close to ${who}'s own colours, not exact` : "A general conversion, not matched to one camera") : undefined)}>
-            {state.own_file ? "Your colour file" : state.approximate ? "Approximate" : "Exact"}
+          <span className="t-label muted" title={profile.own_file ?? (state.approximate ? (who ? `Close to ${who}'s own colors, not exact` : "A general conversion, not matched to one camera") : undefined)}>
+            {state.own_file ? "Your color file" : state.approximate ? "Approximate" : "Exact"}
           </span>
         </Row>
       )}
@@ -143,7 +143,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       {log && profile && (
         <Button variant="ghost" size="sm" className="cam-colour-file" disabled={off} title="Used for this kind of log in every project" onClick={() => void (state.own_file ? dropFile() : pickFile())}>
           {!state.own_file && <Icon name="folder" />}
-          {state.own_file ? "Stop using your colour file" : who ? `Choose ${who}'s colour file…` : "Choose a colour file…"}
+          {state.own_file ? "Stop using your color file" : who ? `Choose ${who}'s color file…` : "Choose a color file…"}
         </Button>
       )}
       {ask}
