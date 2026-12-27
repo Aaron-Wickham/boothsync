@@ -247,7 +247,8 @@ def _tone_light(rgb: np.ndarray, g: Grade, top: float) -> np.ndarray:
     each = from_log(tone(to_log(rgb), g, top))
     lit, strength = _strength(rgb @ TO_709.T)
     whole = rgb * from_log(tone(to_log(lit), g, top)) / np.maximum(lit, 1e-6)
-    w = np.where(lit > 1e-6, _ease(strength, 0.45, 0.95), 0.0)
+    # near black any speck of noise is a strong colour by this measure: lifted as one, it would show
+    w = np.where(lit > 1e-6, _ease(strength, 0.45, 0.95) * _ease(lit, 0.001, 0.006), 0.0)
     return each + (whole - each) * w
 
 
