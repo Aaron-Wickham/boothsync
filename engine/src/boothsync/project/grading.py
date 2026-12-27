@@ -112,6 +112,11 @@ class Grade(Strict):
         return any(getattr(self, k) != getattr(new, k) for k in type(self).model_fields if k not in ("detail", "off"))
 
     @property
+    def light_plain(self) -> bool:
+        """The Light tool is as on a new camera."""
+        return all(getattr(self, n) == type(self).model_fields[n].default for n in _LIGHT)
+
+    @property
     def live(self) -> Grade:
         """Without the tools that are off."""
         return Grade.model_validate(self.model_dump(exclude={"off", *(k for t in self.off for k in _keys(t))})) if self.off else self

@@ -288,15 +288,25 @@ def as_drawn(project: Project, project_dir: Path) -> Project:
     def lost(m: ColourLook) -> bool:
         return is_file(m) and m.file not in known
 
-    if not any(lost(m) for m in (project.colour_look, *project.grade.looks.values())):
+    sections = project.grade.sections
+    if not gone and not any(lost(m) for m in (project.colour_look, *project.grade.looks.values(), *(s.look for s in sections if s.look is not None))):
         return project
     looks = {k: ColourLook() if lost(m) else m for k, m in project.grade.looks.items()}
+    sections = [s.model_copy(update={"look": ColourLook()}) if s.look is not None and lost(s.look) else s for s in sections]
     return project.model_copy(update={"colour_look": ColourLook() if lost(project.colour_look) else project.colour_look,
-                                      "grade": project.grade.model_copy(update={"looks": looks})})
+                                      "colour_files": [f for f in project.colour_files if f.id in known],  # a cut's look is in the edit: `saved_state` misses its file here
+                                      "grade": project.grade.model_copy(update={"looks": looks, "sections": sections})})
 
 
-def saved_state(project: Project) -> dict:
-    """What the look, the grades and the colour files in use add to an export's fingerprint; {} with none. Only what is
+def lit(project: Project, camera_id: str) -> bool:
+    """What Auto grade adds in each light is drawn on this camera: not once its Light settings were put back to nothing,
+    nor while Light is off. It was worked out on top of them."""
+    own = project.grade.cameras.get(camera_id)
+    return camera_id not in project.grade.unlit and (own is None or "light" not in own.off)
+
+
+def saved_state(project: Project, shots: Sequence = ()) -> dict:
+    """`shots`: the set's cuts, whose looks can use colour files too. What the look, the grades and the colour files in use add to an export's fingerprint; {} with none. Only what is
     drawn counts (give it `as_drawn`): not a tool that is off, nor a camera's own look when it is the set's."""
     out: dict = {} if is_plain(project.colour_look) else {"look": project.colour_look.model_dump(mode="json")}
     g, here = project.grade, [c.id for c in project.cameras]
@@ -307,11 +317,12 @@ def saved_state(project: Project) -> dict:
                 for s in g.sections if s.look is not None or not s.grade.live.plain]
     if sections:
         grade["sections"] = sections
-    if any(not own.live.plain for x in g.lights for own in x.cameras.values()):
-        grade["lights"] = [x.model_dump(mode="json") for x in g.lights]
+    lights = [{"start": x.start, "cameras": {i: x.cameras[i].model_dump(mode="json") for i in here if i in x.cameras and lit(project, i)}} for x in g.lights]
+    if any(x["cameras"] for x in lights):
+        grade["lights"] = lights
     if any(grade.values()):
         out["grade"] = grade
-    used = {m.file for m in (project.colour_look, *(g.looks[i] for i in here if i in g.looks), *(s.look for s in g.sections)) if is_file(m) and not is_plain(m)}
+    used = {m.file for m in (project.colour_look, *(g.looks[i] for i in here if i in g.looks), *(s.look for s in g.sections), *(s.look for s in shots)) if is_file(m) and not is_plain(m)}
     files = [[f.id, f.made_for] for f in project.colour_files if f.id in used]
     return out | ({"colour_files": files} if files else {})
 
@@ -348,8 +359,8 @@ def cut_colour(project: Project, parts: Sequence, start: float, end: float, grad
     nothing. A cut has one colour from end to end: it is in the light and the section its middle is in."""
     light = light_at(project, (start + end) / 2) if camera_id is not None else None
     section = section_grade(project, parts, (start + end) / 2)
-    lit = light.cameras.get(camera_id) if light is not None else None
-    levels = [g for g in (lit, section.grade if section is not None else None, grade) if g is not None]
+    added = light.cameras.get(camera_id) if light is not None and lit(project, camera_id) else None
+    levels = [g for g in (added, section.grade if section is not None else None, grade) if g is not None]
     grades = [g.live for g in levels if not g.live.plain]
     look = look if look is not None else section.look if section is not None else None
     return CutColour(grades=grades, look=look) if grades or look is not None else None

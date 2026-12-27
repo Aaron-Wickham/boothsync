@@ -206,7 +206,7 @@ def _finer(es: EditService, svc: Services, project_id: str, p: Project, now: dic
     shots = set_shots(es, project_id)
     own = {s.start: s for s in reversed(shots) if s.cut != "continue" and (s.grade is not None or s.look is not None)}
     if not p.grade.sections and not p.grade.lights and not own:
-        return {"sections": [], "cuts": [], "lights": [], "spans": []}
+        return {"sections": [], "cuts": [], "lights": [], "spans": [], "unlit": p.grade.unlit}
     parts, folder = _parts(es, project_id), svc.store.project_dir(project_id)
     recs = {r.id: (c.id, r) for c in p.cameras for r in c.recordings if r.media}
 
@@ -222,11 +222,12 @@ def _finer(es: EditService, svc: Services, project_id: str, p: Project, now: dic
     cuts = []
     for start, end in whole_shots(shots):
         if (s := own.get(start)) is not None:
-            shown = sorted({x.recording_id for x in shots if start - 1e-6 <= x.start < end - 1e-6 and x.recording_id})
+            # all of its camera's: an export holds the first and the last cut on another one where its own has no picture
+            shown = sorted(r for r, (cam, _) in recs.items() if cam == s.camera_id)
             cuts.append({"start": start, "end": end, "locked": s.locked, "grade": (s.grade or Grade()).model_dump(mode="json"),
                          "look": s.look and s.look.model_dump(mode="json"), "recs": drawn(shown, start, end, s.grade, s.look)})
     lights = [x.model_dump(mode="json") | {"end": after.start if after else None} for x, after in zip_longest(p.grade.lights, p.grade.lights[1:])]
-    return {"sections": sections, "cuts": cuts, "lights": lights, "spans": _spans(p, sections, recs, drawn)}
+    return {"sections": sections, "cuts": cuts, "lights": lights, "spans": _spans(p, sections, recs, drawn), "unlit": p.grade.unlit}
 
 
 def _spans(p: Project, sections: list[dict], recs: dict, drawn) -> list[dict]:
@@ -297,8 +298,9 @@ def _grade(value: Any) -> Grade:
 def put_grade(project_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service),
               svc: Services = Depends(get_services)) -> dict:
     """Body {a level, grade}: that level's grade, all of it. A cut is locked with it; `locked` puts its lock back, for undo.
-    `look`: the level's own look in the same change, null for the wider one's."""
-    if not isinstance(body, dict) or "grade" not in body or not set(body) & LEVEL or set(body) - LEVEL - {"grade", "look", "locked"}:
+    `look`: the level's own look in the same change, null for the wider one's. A camera whose Light goes back to nothing
+    loses what Auto grade adds to it in each light; `lights` puts that back (or not), for undo."""
+    if not isinstance(body, dict) or "grade" not in body or not set(body) & LEVEL or set(body) - LEVEL - {"grade", "look", "locked", "lights"} or not isinstance(body.get("lights", True), bool):
         raise _bad("Send {grade} and a level.")
     look: dict = {}
     if "look" in body:
@@ -306,11 +308,11 @@ def put_grade(project_id: str, body: Any = Body(None), es: EditService = Depends
             look["look"] = body["look"] and ColourLook.model_validate(body["look"])
         except ValidationError as exc:
             raise _said(exc) from None
-    _put_grade(es, svc, project_id, _at(body), _grade(body["grade"]), body.get("locked"), **look)
+    _put_grade(es, svc, project_id, _at(body), _grade(body["grade"]), body.get("locked"), lights=body.get("lights"), **look)
     return _view(es, svc, project_id)
 
 
-def _put_grade(es: EditService, svc: Services, project_id: str, at: At, grade: Grade, locked: bool | None = None, new_files: tuple[ColourFile, ...] = (), **own) -> None:
+def _put_grade(es: EditService, svc: Services, project_id: str, at: At, grade: Grade, locked: bool | None = None, new_files: tuple[ColourFile, ...] = (), lights: bool | None = None, **own) -> None:
     """`own`: {look}, the level's own look, None for the wider one's; left as it is without it. `new_files`: colour files it needs."""
     look: ColourLook | None = own.get("look")
 
@@ -339,6 +341,10 @@ def _put_grade(es: EditService, svc: Services, project_id: str, at: At, grade: G
                 p.grade.looks.pop(cam, None)
             else:
                 p.grade.looks[cam] = look
+        if cam is not None:
+            reset = grade.light_plain and cam in p.grade.cameras and not p.grade.cameras[cam].light_plain
+            on = lights if lights is not None else not reset and cam not in p.grade.unlit
+            p.grade.unlit = sorted({*p.grade.unlit} - {cam} | (set() if on or not p.grade.lights else {cam}))
         if cam is None:
             p.grade.all = grade
         elif grade.plain:
@@ -446,9 +452,11 @@ def _draft_look(es: EditService, project_id: str, project: Project, d: Draft, fo
         if at.section_t is not None:
             as_if = project.model_copy(update={"grade": project.grade.model_copy()})
             _in_section(as_if, parts, at.section_t, grade=d.grade, look=d.look)
+        cam = next(c.id for c in project.cameras if rec in c.recordings)
+        if shot is not None and shot.camera_id != cam:
+            shot = None  # the cut's own colour is on the camera it shows, and no other
         own = d.grade if at.cut_t is not None else shot.grade if shot else None
         look = d.look if at.cut_t is not None and d.look is not None else shot.look if shot else None
-        cam = next(c.id for c in project.cameras if rec in c.recordings)
         more = cut_colour(as_if, parts, *span, own, look, cam)
         now = camera_look(as_if, folder or es.svc.store.project_dir(project_id), cam, rec, now.lumetri, more)
     if now is None:

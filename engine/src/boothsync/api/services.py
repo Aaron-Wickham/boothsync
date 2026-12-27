@@ -1174,6 +1174,8 @@ class Services:
                         kept[dst.id] = kept[src.id].model_copy(deep=True)
                         if kept is p.grade.cameras and p.grade.auto and src.id in p.grade.auto.cameras:  # and Auto grade knows its own settings there
                             p.grade.auto.cameras[dst.id] = p.grade.auto.cameras[src.id].model_copy(deep=True)
+                if src.id in p.grade.unlit:
+                    p.grade.unlit = sorted({*p.grade.unlit, dst.id})
             if dst is src:
                 return dst, False
             rec = next(r for r in src.recordings if r.id == rec_id)
@@ -1221,6 +1223,7 @@ class Services:
                 p.grade.looks.pop(cam.id, None)
                 for light in p.grade.lights:
                     light.cameras.pop(cam.id, None)
+                p.grade.unlit = [i for i in p.grade.unlit if i != cam.id]
                 if p.grade.auto:
                     p.grade.auto.cameras.pop(cam.id, None)
             return rec_ids

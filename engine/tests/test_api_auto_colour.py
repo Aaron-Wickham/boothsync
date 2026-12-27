@@ -8,7 +8,7 @@ from boothsync import colour_samples, light_changes
 from boothsync.auto_grade import Moment
 from boothsync.colour_samples import Sampled
 from boothsync.grade import Look
-from boothsync.project.grading import AutoGrade
+from boothsync.project.grading import AutoGrade, Grade
 
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
@@ -241,3 +241,50 @@ def test_a_removed_camera_leaves_no_light_behind(lit):
     pid = base.split("/")[3]
     client.app.state.services.remove_camera(pid, b)
     assert all(b not in x.cameras for x in client.app.state.services.load(pid).grade.lights)
+
+
+def test_undo_leaves_a_camera_split_off_since_as_it_is(lit):
+    client, base, a, b, *_ = lit
+    v = client.post(f"{base}/auto", json={}).json()
+    svc, pid = client.app.state.services, base.split("/")[3]
+
+    def split(p):
+        new = p.cameras[1].model_copy(deep=True, update={"id": "new"})
+        p.cameras.append(new)
+        p.grade.cameras["new"] = p.grade.cameras[b].model_copy(deep=True) if b in p.grade.cameras else Grade(exposure=1)
+        for x in p.grade.lights:
+            if b in x.cameras:
+                x.cameras["new"] = x.cameras[b].model_copy(deep=True)
+
+    svc.mutate(pid, split)
+    kept = [x.cameras.get("new") for x in svc.load(pid).grade.lights]
+    assert any(kept)
+    client.put(f"{base}/auto", json=v["after"])
+    p = svc.load(pid)
+    assert "new" in p.grade.cameras and [x.cameras.get("new") for x in p.grade.lights] == kept
+    client.put(f"{base}/auto", json=v["before"])
+    assert "new" in svc.load(pid).grade.cameras
+
+
+def test_a_light_changed_while_it_grades_is_not_written_over(lit, monkeypatch):
+    client, base, *_ = lit
+    client.post(f"{base}/auto", json={})
+    svc, pid = client.app.state.services, base.split("/")[3]
+    real = colour_samples.sample_stretches
+
+    def meanwhile(*args):
+        svc.mutate(pid, lambda p: setattr(p.grade.lights[1], "start", 33.0))
+        return real(*args)
+
+    monkeypatch.setattr(colour_samples, "sample_stretches", meanwhile)
+    r = client.post(f"{base}/auto", json={})
+    assert r.status_code == 409 and r.json()["error"] == "light_moved"
+    assert svc.load(pid).grade.lights[1].start == 33
+
+
+def test_a_change_of_light_stays_inside_the_edit(lit):
+    client, base, *_ = lit
+    v = client.post(f"{base}/auto", json={}).json()
+    at = v["grade"]["lights"][1]["start"]
+    r = client.post(f"{base}/auto/light", json={"start": at, "to": 99999})
+    assert r.status_code == 400 and "the end" in r.json()["detail"]

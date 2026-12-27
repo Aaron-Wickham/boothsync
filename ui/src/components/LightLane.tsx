@@ -24,7 +24,7 @@ export interface LightLaneProps {
   lights: LightSpan[];
   view: View;
   widthPx: number;
-  /** the music's length */
+  /** the end of the last cut */
   end: number;
   /** a change is on its way, or nothing can be changed now */
   disabled: boolean;
@@ -44,7 +44,7 @@ function LightLane({ lights, view, widthPx, end, disabled, onMove, onEdgeDrag }:
 
   const at = (i: number) => (i === 0 ? -Infinity : i === lights.length ? Infinity : moved?.start === lights[i].start ? moved.to : lights[i].start);
   const held = (i: number, t: number) => {
-    const low = (i > 1 ? lights[i - 1].start : 0) + NEAREST_S;
+    const low = lights[i - 1].start + NEAREST_S;
     const high = (i + 1 < lights.length ? lights[i + 1].start : end) - NEAREST_S;
     return Math.max(low, Math.min(Math.max(low, high), t));
   };

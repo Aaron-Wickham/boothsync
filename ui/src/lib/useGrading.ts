@@ -67,8 +67,8 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
   const finer = target.kind === "section" || target.kind === "cut" || !!(view?.grade?.sections?.length || view?.grade?.cuts?.length || view?.grade?.lights?.length);
 
   const asked = useRef<Partial<{ grade: Grade; look: ColourLook }>>({});
-  const live = useRef({ nothing, target, grade, look, own, only, locked: saved.locked, finer, ground, moving: false, saving: 0 });
-  live.current = { ...live.current, nothing, target, grade, look, own, only, locked: saved.locked, finer, ground };
+  const live = useRef({ nothing, target, grade, look, own, only, back: saved.back, finer, ground, moving: false, saving: 0 });
+  live.current = { ...live.current, nothing, target, grade, look, own, only, back: saved.back, finer, ground };
 
   const ask = useCallback((next: Partial<{ grade: Grade; look: ColourLook }>) => {
     const { target: at, grade: now, only: one, finer: where, ground: g } = live.current;
@@ -121,7 +121,7 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
   const save = useCallback(
     (label: string, next: Grade) => {
       if (live.current.nothing) return;
-      const { target: at, grade: was, locked } = live.current;
+      const { target: at, grade: was, back } = live.current;
       const level = levelOf(at);
       letGo();
       if (sameGrade(next, was)) return settle();
@@ -129,14 +129,14 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
       const mine = { key: targetKey(at), grade: next };
       setGrade1(mine);
       live.current.grade = next; // a second change before this one is drawn starts from it
-      void record(label, send((id) => colourApi.setGrade(id, level, next)), send((id) => colourApi.setGrade(id, level, was, locked))).finally(() => setGrade1((x) => (x === mine ? null : x)));
+      void record(label, send((id) => colourApi.setGrade(id, level, next)), send((id) => colourApi.setGrade(id, level, was, back))).finally(() => setGrade1((x) => (x === mine ? null : x)));
     },
     [ask, letGo, settle, record, send],
   );
   const saveLook = useCallback(
     (label: string, next: ColourLook | null) => {
       if (live.current.nothing) return;
-      const { target: at, own: was, look: shown, locked } = live.current;
+      const { target: at, own: was, look: shown, back } = live.current;
       const level = levelOf(at);
       letGo();
       if (sameGrade(next, was ?? null)) return settle();
@@ -147,7 +147,7 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
       if (next) live.current.look = next;
       const to = (l: ColourLook | null, lock?: boolean) =>
         send((id) => (at.kind === "set" ? colourApi.setLook(id, l ?? shown) : l ? colourApi.setLook(id, { ...l, ...level, ...(lock !== undefined && { locked: lock }) }) : colourApi.followLook(id, level, lock)));
-      void record(label, to(next), to(was ?? null, locked)).finally(() => setLook1((x) => (x === mine ? null : x)));
+      void record(label, to(next), to(was ?? null, back?.locked)).finally(() => setLook1((x) => (x === mine ? null : x)));
     },
     [ask, letGo, settle, record, send],
   );

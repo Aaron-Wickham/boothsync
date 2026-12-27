@@ -53,7 +53,7 @@ export function GradePresets({ projectId, colour, grading, disabled, version }: 
       if (!added) return null;
       return {
         undo: () => run(async (id) => {
-          let v = await (p.look ? colourApi.setGradeAndLook(id, level, was.grade, was.look, was.locked) : colourApi.setGrade(id, level, was.grade, was.locked));
+          let v = await (p.look ? colourApi.setGradeAndLook(id, level, was.grade, was.look, was.back) : colourApi.setGrade(id, level, was.grade, was.back));
           for (const f of added ?? []) v = await colourApi.removeFile(id, f);
           return v;
         }),

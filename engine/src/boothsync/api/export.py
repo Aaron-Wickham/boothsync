@@ -315,7 +315,7 @@ def settings_fingerprint(project: Project, set_shots) -> str:
     clips exported before these settings existed still read as exported. With colour matching on, the
     reference camera is the one in use (the automatic one follows the full set's cuts, `set_shots`)."""
     look = "" if is_plain(project.colour_look) else ":" + project.colour_look.model_dump_json()
-    more = {k: v for k, v in saved_state(project).items() if k != "look"}
+    more = {k: v for k, v in saved_state(project, set_shots).items() if k != "look"}
     look += ":" + json.dumps(more, sort_keys=True) if more else ""
     if project.clip_crowd.level == "off" and not project.colour_match.on:
         return look
@@ -579,7 +579,7 @@ def export_fingerprint(project: Project, shots, a) -> str:
         "music": [list(a.music_span), [[d.t, d.visible] for d in a.drops],
                   [[x.start, x.end, x.name] for x in a.songs], [[x.start, x.kind, x.name] for x in a.parts]],
     }
-    what |= saved_state(project)
+    what |= saved_state(project, shots)
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
 
 

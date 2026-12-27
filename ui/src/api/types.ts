@@ -1855,6 +1855,13 @@ export interface ProjectGrade {
   lights?: LightSpan[];
   /** the lights and the sections where they cross, in place of `sections` for the pictures; none without `lights` */
   spans?: { start: number; end: number; recs: Record<string, ColourTables> }[];
+  /** cameras whose Light was put back to nothing: the lights add nothing to them */
+  unlit?: string[];
+}
+/** What a grade put back brings with it, for undo: a cut's lock; whether the room's lights add to a camera. */
+export interface GradeBack {
+  locked?: boolean;
+  lights?: boolean;
 }
 /** POST /colour/files: the view, what was added, and what couldn't be. */
 export interface AddedColourFiles extends ColourSettings {

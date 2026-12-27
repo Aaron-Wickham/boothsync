@@ -43,7 +43,8 @@ export function useColourFiles(colour: ColourHook) {
       return void toast(describeError(e, "Couldn't open the picker. Try again.", { plainOnly: true }));
     }
     if (!paths.length || !view) return;
-    const { look: own, locked } = savedOf(view, target);
+    const { look: own, back } = savedOf(view, target);
+    const locked = back?.locked;
     const had = new Set(view.files?.map((f) => f.id));
     let got: AddedColourFiles | null = null;
     let why: unknown = null;

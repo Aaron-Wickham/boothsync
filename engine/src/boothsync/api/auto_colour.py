@@ -49,6 +49,8 @@ class State(BaseModel):
     auto: AutoGrade | None
     match: ColourMatch
     lights: list[LightStretch] = []
+    unlit: list[str] = []
+    here: list[str] | None = None  # the cameras there were: one split off since keeps what it has
 
 
 def available() -> bool:
@@ -87,15 +89,18 @@ def _light_on(grade: Grade | None) -> Grade:
 
 
 def _state(p: Project) -> State:
-    return State(cameras=dict(p.grade.cameras), auto=p.grade.auto, match=p.colour_match, lights=p.grade.lights)
+    return State(cameras=dict(p.grade.cameras), auto=p.grade.auto, match=p.colour_match, lights=p.grade.lights, unlit=p.grade.unlit, here=[c.id for c in p.cameras])
 
 
 def _put(p: Project, s: State) -> None:
     here = {c.id for c in p.cameras}
-    p.grade.cameras = {k: g for k, g in s.cameras.items() if k in here and not g.plain}
+    new = here - set(s.here) if s.here is not None else set()
+    p.grade.cameras = {k: g for k, g in s.cameras.items() if k in here and not g.plain} | {k: g for k, g in p.grade.cameras.items() if k in new}
+    p.grade.unlit = sorted({k for k in s.unlit if k in here} | (new & set(p.grade.unlit)))
+    had = {x.start: x.cameras for x in p.grade.lights}
     p.grade.auto = s.auto.model_copy(update={"cameras": {k: c for k, c in s.auto.cameras.items() if k in here}}) if s.auto else None
     p.colour_match = s.match
-    p.grade.lights = [x.model_copy(update={"cameras": {k: g for k, g in x.cameras.items() if k in here}}) for x in sorted(s.lights, key=lambda x: x.start)]
+    p.grade.lights = [x.model_copy(update={"cameras": {k: g for k, g in (x.cameras | {k: g for k, g in had.get(x.start, {}).items() if k in new}).items() if k in here}}) for x in sorted(s.lights, key=lambda x: x.start)]
 
 
 def view(project: Project) -> dict:
@@ -212,6 +217,8 @@ def grade(project_id: str, body: Ask, es: EditService = Depends(ex.get_edit_serv
     others = {i: solve(shots(seen), lead)[1] for i, seen in enumerate(each) if i != most}
 
     def change(p: Project) -> None:
+        if p.grade.lights != project.grade.lights or bool(p.grade.auto and p.grade.auto.lights_kept) != bool(was and was.lights_kept):
+            raise ApiError(409, {"error": "light_moved", "detail": "The light was changed while it was grading. Try again."})
         here = {x.id for x in p.cameras}
         done: dict[str, AutoCamera] = {}
         kept = {x: frozenset() if body.replace else by_hand(p, x) for x in here}
@@ -232,6 +239,7 @@ def grade(project_id: str, body: Ask, es: EditService = Depends(ex.get_edit_serv
                                  matched=p.colour_match.on or bool(p.grade.auto and p.grade.auto.matched))
         p.grade.lights = [] if len(lights) < 2 else [
             LightStretch(start=start, cameras=_added(others[i], results, kept) if i != most else {}) for i, (start, _) in enumerate(lights)]
+        p.grade.unlit = []
         if p.colour_match.on:
             p.colour_match = p.colour_match.model_copy(update={"on": False})
 
@@ -251,6 +259,9 @@ class MoveLight(BaseModel):
 @router.post("/light")
 def move_light(project_id: str, body: MoveLight, es: EditService = Depends(ex.get_edit_service), svc: Services = Depends(get_services)) -> dict:
     """Moved, or one with the stretch before it. Auto grade then keeps the stretches as they are."""
+    c = es.context(project_id)
+    last = _edited(es, project_id, c.a.music_span)[1] if c.a is not None else float("inf")
+
     def change(p: Project) -> None:
         lights = p.grade.lights
         i = next((i for i, x in enumerate(lights) if i and abs(x.start - body.start) < 0.01), None)
@@ -262,9 +273,9 @@ def move_light(project_id: str, body: MoveLight, es: EditService = Depends(ex.ge
             if only is not None and not only.cameras:
                 lights = []
         else:
-            low, high = lights[i - 1].start + NEAREST_S, lights[i + 1].start - NEAREST_S if i + 1 < len(lights) else float("inf")
+            low, high = lights[i - 1].start + NEAREST_S, lights[i + 1].start - NEAREST_S if i + 1 < len(lights) else last - NEAREST_S
             if not low <= body.to <= high:
-                raise ApiError(400, {"error": "invalid_body", "detail": "to: too near the next change of light"})
+                raise ApiError(400, {"error": "invalid_body", "detail": "to: too near the next change of light, or the end"})
             lights = [x.model_copy(update={"start": body.to}) if x is lights[i] else x for x in lights]
         p.grade.lights = lights
         if p.grade.auto is not None:
@@ -289,7 +300,7 @@ def remove(project_id: str, es: EditService = Depends(ex.get_edit_service), svc:
                 p.grade.cameras[cam_id] = new
         if p.grade.auto and p.grade.auto.matched:
             p.colour_match = p.colour_match.model_copy(update={"on": True})
-        p.grade.auto, p.grade.lights = None, []
+        p.grade.auto, p.grade.lights, p.grade.unlit = None, [], []
 
     before, after = _changed(svc, project_id, change)
     return _answer(es, svc, project_id, before, after)

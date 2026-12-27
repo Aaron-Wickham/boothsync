@@ -684,7 +684,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const colour = useColour(project.id, exportHook.view);
   const onColour = step === "colour";
   const coloured = useMemo(() => liveColours(project.id, colour.view, onColour), [project.id, colour.view, onColour]);
-  const liveColour = useMemo(() => placeColours(coloured, shots), [coloured, shots]);
+  const liveColour = useMemo(() => placeColours(coloured, shots, step === "export"), [coloured, shots, step]);
   const exportDone = exportHook.view && (exportHook.view.done || !!exportHook.view.video_done || !!exportHook.view.editor_done);
   useEffect(() => {
     if (exportDone != null) setStatus({ exportDone });
@@ -1979,7 +1979,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const lights = colour.view?.grade?.lights;
   const lightRow =
     onColour && lights && lights.length > 1
-      ? { head: <LightLaneHead />, lane: <LightLane lights={lights} view={view} widthPx={widthPx} end={masterDuration} disabled={readOnly || colour.auto !== null || colour.busy} onMove={moveLight} onEdgeDrag={onEdgeDrag} /> }
+      ? { head: <LightLaneHead />, lane: <LightLane lights={lights} view={view} widthPx={widthPx} end={setShots.at(-1)?.end ?? musicSpan?.end ?? masterDuration} disabled={readOnly || colour.auto !== null || colour.busy} onMove={moveLight} onEdgeDrag={onEdgeDrag} /> }
       : null;
   const colourPanel = onColour && master !== "unset" && lanes.length > 0 ? (
     <ColourPanel project={project} colour={colour} exp={exportHook} stage={colourStage} cameras={stageCameras} playhead={playhead} shots={setShots} data={mapData ?? null} blocked={readOnly ? ENGINE_DOWN : null} />

@@ -62,7 +62,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - `engine/src/boothsync/media/working.py` is the wide space grades are made in (`grade_tools.py`).
 
 **The Colour step**
-- `ProjectGrade.lights`: a camera's own settings are those of the longest stretch, and the others hold only the difference, so the Camera level means what it says. Moved or joined by hand, the stretches are kept until Auto grade is removed (`AutoGrade.lights_kept`).
+- `ProjectGrade.lights`: a camera's own settings are those of the longest stretch, and the others hold only the difference, so the Camera level means what it says. Moved or joined by hand, the stretches are kept until Auto grade is removed (`AutoGrade.lights_kept`). They aren't drawn on a camera whose Light is off or was put back to nothing (`ProjectGrade.unlit`, `grade.lit`).
 - Auto grade's fit tries each control in steps before it fits by slopes: faces and cut-off pixels move its cost in jumps, and slopes alone stood still, so the answer changed with the set's length.
 - Saved in the project as `grade` (`all`, `cameras`, `looks`) and `colour_files` (`project/grading.py`, `project/models.py`, `ui/src/api/types.ts`; change them together). Added LUTs are copied into the project's `colour` folder.
 - While a control is dragged the app asks for a 33-point table (`POST /colour/draft`); what is saved is always 65.

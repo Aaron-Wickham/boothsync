@@ -770,6 +770,7 @@ class ProjectGrade(BaseModel):
     looks: dict[str, ColourLook] = Field(default_factory=dict)
     sections: list[SectionGrade] = Field(default_factory=list, exclude_if=lambda v: not v)
     lights: list[LightStretch] = Field(default_factory=list, exclude_if=lambda v: not v)  # none: the light never changes for good, or was not looked for
+    unlit: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)  # cameras whose Light was put back to nothing: `lights` aren't drawn on them
     auto: AutoGrade | None = Field(default=None, exclude_if=lambda v: v is None)  # what Auto grade did; its settings are in `cameras`
 
     @property

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ColourSettings, Shot } from "../api/types";
-import { AS_IS, canvasSize, colourAt, liveColours, loadCube, parseCube, placeColours } from "./liveColour";
+import { AS_IS, canvasSize, colourAt, colourName, liveColours, loadCube, parseCube, placeColours } from "./liveColour";
 
 afterEach(() => void vi.unstubAllGlobals());
 
@@ -66,10 +66,25 @@ describe("live colour", () => {
       expect([5, 20, 40, 60].map(url)).toEqual(["l1", "l1s1", "cut", "base"]);
     });
 
+    it("an export holds the first cut's colour before it and the last one's after it, on any file of its camera", () => {
+      const two = { ...view, grade: { ...view.grade, sections: [{ start: 0, end: 40, recs: { r1: tables("s1"), r2: tables("s2") } }], cuts: [{ start: 40, end: 50, recs: { r1: tables("cut"), r2: tables("cut2") } }] } } as unknown as ColourSettings;
+      const set = [shot(5, 40, "r1"), shot(40, 50, "r1")];
+      const url = (beyond: boolean, rec: string, t: number) => {
+        const u = colourAt(placeColours(liveColours("p", two), set, beyond)[rec], t)!.preview!;
+        return u === AS_IS ? AS_IS : /v=(\w+)/.exec(u)![1];
+      };
+      expect([url(true, "r1", -8), url(true, "r1", 58), url(true, "r2", 58)]).toEqual(["s1", "cut", "cut2"]);
+      expect([url(false, "r1", -8), url(false, "r1", 58)]).toEqual(["base", "base"]);
+    });
+
     it("leaves everything alone when there is none", () => {
       const plain = liveColours("p", { ...view, grade: undefined } as ColourSettings);
       expect(placeColours(plain, [])).toBe(plain);
     });
+  });
+
+  it("a picture that nothing changes has a name too, so a held frame there is not given the camera's colour", () => {
+    expect([colourName(AS_IS), colourName("/cube/r?v=a1"), colourName(null)]).toEqual([AS_IS, "a1", null]);
   });
 
   it("reads a conversion, and refuses half of one", () => {

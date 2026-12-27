@@ -73,7 +73,7 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
         raise ApiError(404, {"error": "not_found", "detail": "proxy not ready"})
     t = min(t, max(0.0, rec.duration_s - 0.05))
     look = known(es, svc, project_id, v)
-    if look is None:
+    if look is None and v != "as-is":  # as the preview is (ui/src/lib/liveColour.ts AS_IS)
         now = looks_now(es, project_id, project).get(rec.id)
         look = shown_look(rec, now) if now is not None else None
     out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}{f'-{key(look)}' if look else ''}-601.jpg"

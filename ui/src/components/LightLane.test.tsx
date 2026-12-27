@@ -41,6 +41,14 @@ it("a drag moves the change, shows where, and saves once when let go", () => {
   expect(onEdgeDrag).toHaveBeenLastCalledWith(null);
 });
 
+it("goes no nearer the first cut than a stretch may be, however late that is", () => {
+  show(at(20, 50));
+  press();
+  pointer("pointermove", 100);
+  expect(onEdgeDrag).toHaveBeenLastCalledWith(25);
+  pointer("pointerup", 100);
+});
+
 it("a click on a change, and a drag taken away, save nothing", () => {
   show();
   press();

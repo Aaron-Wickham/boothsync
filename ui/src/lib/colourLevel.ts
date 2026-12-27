@@ -1,5 +1,5 @@
 /** What is being graded on the Colour step: the whole set, a camera, or the section or cut under the playhead. */
-import type { AnalysisData, ColourLevel, ColourLook, ColourSettings, Grade, Shot } from "../api/types";
+import type { AnalysisData, ColourLevel, ColourLook, ColourSettings, Grade, GradeBack, Shot } from "../api/types";
 import { shotAt } from "./edit";
 import { runOf } from "./editSelection";
 import { NEW_GRADE, plainGrade } from "./grading";
@@ -41,12 +41,12 @@ export function cutAt(shots: Shot[], t: number): Extract<Target, { kind: "cut" }
 
 const holds = (x: { start: number; end: number }, t: number) => x.start <= t && t < x.end;
 /** What a level has of its own now. */
-export function savedOf(view: ColourSettings | null, target: Target): { grade: Grade; look: ColourLook | null; locked?: boolean } {
+export function savedOf(view: ColourSettings | null, target: Target): { grade: Grade; look: ColourLook | null; back?: GradeBack } {
   const g = view?.grade;
   if (target.kind === "set") return { grade: g?.all ?? NEW_GRADE, look: view?.look ?? null };
-  if (target.kind === "camera") return { grade: g?.cameras[target.id] ?? NEW_GRADE, look: g?.looks[target.id] ?? null };
+  if (target.kind === "camera") return { grade: g?.cameras[target.id] ?? NEW_GRADE, look: g?.looks[target.id] ?? null, ...(g?.lights?.length && { back: { lights: !g.unlit?.includes(target.id) } }) };
   const own = target.kind === "section" ? g?.sections?.find((s) => holds(s, mid(target))) : g?.cuts?.find((c) => holds(c, mid(target)));
-  return { grade: own?.grade ?? NEW_GRADE, look: own?.look ?? null, ...(target.kind === "cut" && { locked: own && "locked" in own ? own.locked : target.locked }) };
+  return { grade: own?.grade ?? NEW_GRADE, look: own?.look ?? null, ...(target.kind === "cut" && { back: { locked: own && "locked" in own ? own.locked : target.locked } }) };
 }
 
 /** The look a level shows while it has none of its own. */

@@ -1,13 +1,16 @@
 """Colour on a section and on one cut: how it adds up, what the app and the exports draw, and what a change to the edit does to it."""
 from __future__ import annotations
 
+from types import SimpleNamespace as N
+
 import numpy as np
 import pytest
 
 from boothsync import grade
 from boothsync.api import clips as clips_api, export as export_api
 from boothsync.api.edit_service import EditService
-from boothsync.colour_files import editor_notes, save_beside
+from boothsync.colour_files import editor_notes, files_gone, save_beside
+from boothsync.export.common import apply_cuts
 from boothsync.export.full_set import full_set_sequence
 from boothsync.export.render import project_looks
 from boothsync.project.grading import Grade
@@ -184,8 +187,6 @@ def test_an_editor_is_told_what_does_not_travel(cut):
 
 
 def test_a_section_keeps_its_colour_when_its_edge_moves():
-    from types import SimpleNamespace as N
-
     from boothsync.project.models import SectionGrade
     p = N(grade=N(sections=[SectionGrade(t=50, grade=Grade(exposure=1), look=ColourLook(name="cool"))]))
     for parts in ([N(start=0, end=45), N(start=45, end=60)], [N(start=0, end=30), N(start=30, end=90)]):
@@ -315,3 +316,91 @@ def test_a_control_being_moved_is_drawn_in_the_light_at_the_playhead(cut):
     assert early != late
     assert client.get(f"{_base(pid)}/frame", params={"camera_id": loud}).status_code in (200, 404)
     assert client.get(f"{_base(pid)}/frame", params={"section_t": 20}).status_code in (200, 404)
+
+
+def test_putting_a_cameras_light_back_or_off_takes_the_lights_layer_with_it(cut):
+    client, pid, loud, *_ = cut
+    _put(client, pid, camera_id=loud, grade={"exposure": 0.5})
+    _lights(client, pid, (0, {loud: 1.0}), (50, {}))
+    first = lambda: _looks_drawn(client, pid)[0][1]  # noqa: E731
+    assert first() == [0.5, 1.0]
+    _put(client, pid, camera_id=loud, grade={"exposure": 0.5, "off": ["light"]})
+    assert first() == []
+    _put(client, pid, camera_id=loud, grade={"exposure": 0.5})
+    assert first() == [0.5, 1.0]
+    v = _put(client, pid, camera_id=loud, grade={})  # Reset every tool
+    assert first() == [] and v["grade"]["unlit"] == [loud]
+    assert "lights" not in grade.saved_state(_sequence(client, pid)[0]).get("grade", {})
+    _put(client, pid, camera_id=loud, grade={"exposure": 0.2})  # and it stays off for what is set after
+    assert first() == [0.2]
+    v = _put(client, pid, camera_id=loud, grade={"exposure": 0.5}, lights=True)  # undo
+    assert first() == [0.5, 1.0] and v["grade"]["unlit"] == []
+
+
+def test_the_lights_are_drawn_on_a_camera_auto_grade_left_plain(cut):
+    client, pid, loud, *_ = cut
+    _lights(client, pid, (0, {loud: 1.0}), (50, {}))
+    assert _looks_drawn(client, pid)[0][1] == [1.0]
+    _put(client, pid, camera_id=loud, grade={"wheels": {"shadows": {"x": 0.1, "y": 0, "level": 0}}})
+    assert _looks_drawn(client, pid)[0][1] == [0, 1.0]
+
+
+def test_a_control_moved_on_another_camera_has_nothing_of_the_cut_under_the_playhead(cut):
+    client, pid, loud, quiet, _ = cut
+    ask = {"rec_id": "r-quiet", "of": "original", "camera_id": quiet, "grade": {"exposure": 0.3}, "t": 5}
+    was = client.post(f"{_base(pid)}/draft", json=ask).content
+    _put(client, pid, cut_t=5, grade={"exposure": 1}, look={"name": "warm", "strength": 100})
+    assert client.post(f"{_base(pid)}/draft", json=ask).content == was
+    mine = ask | {"rec_id": "r-loud", "camera_id": loud}
+    assert client.post(f"{_base(pid)}/draft", json=mine).content != was
+
+
+def test_a_clips_cut_is_in_the_light_the_graded_cut_is_in(cut):
+    """The clip starts late in the set's cut, past the light's change; the cut as a whole is before it."""
+    client, pid, loud, *_ = cut
+    _lights(client, pid, (0, {loud: 1.0}), (9, {}))
+    _put(client, pid, cut_t=5, grade={"contrast": 10})
+    p, _, edit, a = _sequence(client, pid)
+    item = N(rec_id="r-loud", start=0, colour=None)
+    clip = [edit.shots[0].model_copy(update={"start": 10.0, "end": 14.0, "grade": None})]
+    apply_cuts(N(frame=lambda t: int(t * 30)), p, clip, [item], a.parts, edit.shots)
+    assert [g.exposure for g in item.colour.grades] == [1.0, 0]
+
+
+def _colour_file(client, pid, tmp_path):
+    return client.post(f"{_base(pid)}/files", json={"paths": [str(_file(tmp_path / "in"))]}).json()["files"][0]["id"]
+
+
+def test_a_colour_file_only_a_cut_uses_counts_and_is_named_when_its_copy_is_gone(cut, tmp_path):
+    client, pid, *_ = cut
+    fid = _colour_file(client, pid, tmp_path)
+    _put(client, pid, cut_t=5, grade={}, look={"name": "file", "file": fid, "strength": 100})
+    es = EditService(client.app.state.services)
+
+    def made_of():
+        p, folder, edit, a = _sequence(client, pid)
+        q = grade.as_drawn(p, folder)
+        return export_api.export_fingerprint(q, edit.shots, a), clips_api._colour(es, pid, p)
+
+    was = made_of()
+    client.app.state.services.mutate(pid, lambda p: setattr(p.colour_files[0], "made_for", "film" if p.colour_files[0].made_for != "film" else "normal"))
+    now = made_of()
+    assert now[0] != was[0] and now[1] != was[1]
+    p, folder, edit, _ = _sequence(client, pid)
+    assert files_gone(p, folder, edit.shots) == []
+    for f in (folder / "colour").iterdir():
+        f.unlink()
+    gone = made_of()
+    assert gone[0] != now[0] and gone[1] != now[1]
+    assert "Night film is missing" in files_gone(p, folder, edit.shots)[0] and "Night film is missing" in " ".join(editor_notes(p, folder, edit.shots))
+
+
+def test_a_held_frame_is_drawn_plain_where_the_preview_is(cut, monkeypatch):
+    from boothsync.api import media as media_api
+
+    client, pid, loud, *_ = cut
+    _put(client, pid, camera_id=loud, grade={"exposure": 1})
+    seen = []
+    monkeypatch.setattr(media_api, "key", lambda look: seen.append(look) or "k")
+    client.get(f"/api/projects/{pid}/proxies/r-loud/still", params={"t": 1, "v": "as-is"})
+    assert seen == []

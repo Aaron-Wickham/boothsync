@@ -13,7 +13,6 @@ import subprocess
 import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path, PurePath
 
 from boothsync.analysis.effective import EffectiveAnalysis
@@ -481,7 +480,8 @@ def apply_colour(project: Project, video: list[ClipItem], colour: dict[str, Lume
 def apply_cuts(b: Builder, project: Project, shots: Sequence[Shot], video: list[ClipItem], parts: Sequence, set_shots: Sequence[Shot]) -> None:
     """Each video item gets what the light, its section and its cut add to its camera's colour. A cut over several files of its
     camera is one cut; an item before the first cut is the first's, one past the last the last's. The colour is made on
-    the set's cuts (`set_shots`): a clip's cut has that of the set's cut its middle is in, when it shows the same camera."""
+    the set's cuts (`set_shots`): a clip's cut has that of the set's cut its middle is in, when it shows the same camera,
+    with the light and the section of that whole cut. Another camera standing in where a graded cut's has no picture has only its own."""
     own = [s for s in set_shots if s.grade is not None or s.look is not None]
     if not project.grade.sections and not project.grade.lights and not own:
         return
@@ -493,8 +493,13 @@ def apply_cuts(b: Builder, project: Project, shots: Sequence[Shot], video: list[
     first = {s.start: s for s in reversed(ordered)}
     for start, end in whole_shots(ordered):
         mid = (start + end) / 2
-        cut = next((s for x, y, s in graded if x - 1e-6 <= mid < y - 1e-6 and s.camera_id == first[start].camera_id), None)
-        cuts.append((b.frame(start), partial(cut_colour, project, parts, start, end, cut and cut.grade, cut and cut.look)))
+        x, y, cut = next((g for g in graded if g[0] - 1e-6 <= mid < g[1] - 1e-6 and g[2].camera_id == first[start].camera_id), (start, end, None))
+
+        def made_of(cam: str | None, x=x, y=y, cut=cut) -> CutColour | None:
+            own_ = cut if cut is not None and cut.camera_id == cam else None
+            return cut_colour(project, parts, x, y, own_ and own_.grade, own_ and own_.look, cam)
+
+        cuts.append((b.frame(start), made_of))
     for item in video:
         if item.rec_id is not None:
             made = next((c for f, c in reversed(cuts) if f <= item.start), cuts[0][1] if cuts else None)

@@ -62,14 +62,19 @@ export function liveColours(projectId: string, view: ColourSettings | null, stag
 /**
  * The finer colours over the cuts on screen, the set's or a clip's. As in the export (engine: export/common.py
  * `apply_cuts`), a cut has one colour from end to end: it is in the section and in the set's cut its middle is in.
+ * `beyond`: the first cut's colour also before it, and the last one's after it, as an export holds the picture there.
  */
-export function placeColours(colours: Record<string, LiveColour>, shots: Shot[]): Record<string, LiveColour> {
+export function placeColours(colours: Record<string, LiveColour>, shots: Shot[], beyond = false): Record<string, LiveColour> {
   if (!Object.values(colours).some((c) => c.finer)) return colours;
   const runs: { start: number; end: number; mid: number; recs: Set<string | null> }[] = [];
   for (let i = 0; i < shots.length; ) {
     const b = runOf(shots, i)[1];
     runs.push({ start: shots[i].start, end: shots[b].end, mid: (shots[i].start + shots[b].end) / 2, recs: new Set(shots.slice(i, b + 1).map((s) => s.recording_id)) });
     i = b + 1;
+  }
+  if (beyond && runs.length) {
+    runs[0].start = -FAR;
+    runs[runs.length - 1].end = FAR;
   }
   const edge = (t: number) => {
     const r = runs.find((x) => x.start < t && t < x.end);
@@ -79,7 +84,7 @@ export function placeColours(colours: Record<string, LiveColour>, shots: Shot[])
     Object.entries(colours).map(([rec, c]) => {
       if (!c.finer) return [rec, c];
       const cuts = runs.flatMap((r) => {
-        const own = r.recs.has(rec) && c.finer!.cuts.find((x) => x.start - 1e-6 <= r.mid && r.mid < x.end - 1e-6);
+        const own = (beyond || r.recs.has(rec)) && c.finer!.cuts.find((x) => x.start - 1e-6 <= r.mid && r.mid < x.end - 1e-6);
         return own ? [{ ...own, start: r.start, end: r.end }] : [];
       });
       const sections = c.finer.sections.map((s) => ({ ...s, start: edge(s.start), end: edge(s.end) })).filter((s) => s.end > s.start);
@@ -88,12 +93,14 @@ export function placeColours(colours: Record<string, LiveColour>, shots: Shot[])
   );
 }
 
+/** further than any set (engine: api/colour.py `_spans`) */
+const FAR = 1e6;
 const spanAt = <T extends { start: number; end: number }>(spans: T[] | undefined, t: number): T | null => spans?.find((s) => s.start - 1e-6 <= t && t < s.end - 1e-6) ?? null;
 /** A recording's tables at a time. */
 export const colourAt = (c: LiveColour | undefined, t: number): ColourTables | null => spanAt(c?.spans, t) ?? c ?? null;
 
 /** The name of the colour at such an address, for a picture the engine colours itself (a held frame). */
-export const colourName = (url: string | null | undefined) => (url ? new URLSearchParams(url.split("?")[1]).get("v") : null);
+export const colourName = (url: string | null | undefined) => (url === AS_IS ? AS_IS : url ? new URLSearchParams(url.split("?")[1]).get("v") : null);
 
 export interface Cube {
   size: number;

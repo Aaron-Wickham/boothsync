@@ -621,7 +621,7 @@ export const music = {
 };
 
 // ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
-import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLevel, ColourLook, ColourSettings, Grade, GradeDraft, GradePreset, LogProfileId } from "./types";
+import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLevel, ColourLook, ColourSettings, Grade, GradeBack, GradeDraft, GradePreset, LogProfileId } from "./types";
 
 export const colourApi = {
   get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
@@ -634,9 +634,9 @@ export const colourApi = {
   /** The level has the look around it again. */
   followLook: (id: string, level: ColourLevel, locked?: boolean) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, { ...level, name: null, locked }, LONG),
   /** A level's whole grade. */
-  setGrade: (id: string, level: ColourLevel, grade: Grade, locked?: boolean) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, locked }, LONG),
+  setGrade: (id: string, level: ColourLevel, grade: Grade, back?: GradeBack) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, ...back }, LONG),
   /** The same with the level's own look; null: it has the look around it. */
-  setGradeAndLook: (id: string, level: ColourLevel, grade: Grade, look: ColourLook | null, locked?: boolean) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, look, locked }, LONG),
+  setGradeAndLook: (id: string, level: ColourLevel, grade: Grade, look: ColourLook | null, back?: GradeBack) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, look, ...back }, LONG),
   /** The app's saved grades. Saving and using one are a project's: what a level has now, and where it goes. */
   presets: () => request<{ presets: GradePreset[] }>("GET", "/api/grade-presets"),
   savePreset: (id: string, level: ColourLevel, name: string) => request<GradePreset>("POST", `${base(id)}/colour/presets`, { ...level, name }),

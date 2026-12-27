@@ -255,9 +255,9 @@ describe("the Colour panel: grading", () => {
     await waitFor(() => expect(setGrade).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(steps.undoAt).not.toBeNull());
     await act(async () => void (await steps.undo()));
-    expect(setGrade).toHaveBeenLastCalledWith("p1", { cut_t: 20 }, expect.objectContaining({ shadows: 15 }), true);
+    expect(setGrade).toHaveBeenLastCalledWith("p1", { cut_t: 20 }, expect.objectContaining({ shadows: 15 }), { locked: true });
     await act(async () => void (await steps.undo()));
-    expect(setGrade).toHaveBeenLastCalledWith("p1", { cut_t: 20 }, NEW_GRADE, false);
+    expect(setGrade).toHaveBeenLastCalledWith("p1", { cut_t: 20 }, NEW_GRADE, { locked: false });
   });
 
   it("before there are cuts and sections, those two can't be chosen", async () => {

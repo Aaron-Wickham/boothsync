@@ -106,9 +106,9 @@ def _listed(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def files_gone(project: Project, project_dir: Path) -> list[str]:
+def files_gone(project: Project, project_dir: Path, shots: Sequence = ()) -> list[str]:
     """What to say about a colour file in use whose copy is missing: the look was left off."""
-    looks = [*(mood_of(project, c.id) for c in project.cameras), *(s.look for s in project.grade.sections if s.look is not None)]
+    looks = [*(mood_of(project, c.id) for c in project.cameras), *(s.look for s in (*project.grade.sections, *shots) if s.look is not None)]
     gone = {m.file for m in looks if is_file(m) and not is_plain(m) and file_of(project, project_dir, m) is None}
     names = {f.id: f.name for f in project.colour_files}
     return [f"The colour file {names.get(i, 'you chose')} is missing, so that look was left off. Add the file again." for i in sorted(gone, key=str)]
@@ -122,7 +122,7 @@ def _look_beside(project: Project, graded: set[str]) -> bool:
 
 def editor_notes(project: Project, project_dir: Path, shots: Sequence = ()) -> list[str]:
     """What to say after an export for an editor about colour that is left to do there."""
-    notes = files_gone(project, project_dir)
+    notes = files_gone(project, project_dir, shots)
     project = as_drawn(project, project_dir)
     graded = saved_state(project).get("grade", {})
     if graded.get("lights"):
