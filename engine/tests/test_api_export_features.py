@@ -297,7 +297,7 @@ def test_an_export_on_graded_clips_asks_for_them_first_then_points_at_them(clien
     fcp = client.post(url(pid, "/fcpxml"), json={}).json()  # the same files, not made again
     assert fcp["colour_files"] == [] and {p.name for p in folder.iterdir()} == files
 
-    # each file is its cut with a second each side, in the app's own colour
+    # each file is its cut with half a second each side, in the app's own colour
     svc = client.app.state.services
     built = export_api._sequence(EditService(svc), pid)
     cut = export_api.graded_set(svc.load(pid), svc.store.project_dir(pid), built.seq)
@@ -309,7 +309,7 @@ def test_an_export_on_graded_clips_asks_for_them_first_then_points_at_them(clien
         if not m.path.endswith(".mov"):
             continue
         assert (b.start, b.end, b.src_out - b.src_in) == (a.start, a.end, a.src_out - a.src_in)
-        assert b.src_in == min(25, a.src_in) or m.duration >= b.src_out
+        assert b.src_in == min(12, a.src_in) or m.duration >= b.src_out
         probe = subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-show_entries", "stream=codec_name,pix_fmt,width,height,nb_read_packets,color_space,color_range",
                                 "-of", "default=nk=0:nw=1", m.path], capture_output=True, text=True).stdout
         assert "codec_name=prores" in probe and "pix_fmt=yuv422p10le" in probe and "color_space=bt709" in probe

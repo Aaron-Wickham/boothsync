@@ -278,14 +278,16 @@ QUALITY = {"small": (0.5, 4), "standard": (1.0, 0), "best": (1.8, -3)}
 
 
 # The pixels each format holds: 8 bits leave bands in a graded dark wall, so only H.264, which has to play everywhere, has them
+# ProRes 422 HQ for the finished video; the graded clips of an edit are plain 422, a third smaller: (profile, bits a pixel)
+PRORES = {"prores": ("hq", 3.55), "prores_422": ("standard", 2.37)}
 PIXELS = {"h264": "yuv420p", "hevc": "yuv420p10", "prores": "yuv422p10"}
 SUFFIX = {"h264": ".mp4", "hevc": ".mp4", "prores": ".mov"}
 
 
 def video_mbps(codec: str, w: int, h: int, fps: float, quality: str = "standard") -> int:
     """The picture's data rate in Mbit/s. ProRes has one of its own, whatever the quality (Apple's table: 220 at 1080p30)."""
-    if codec == "prores":
-        return round(w * h * fps * 3.55 / 1e6)
+    if codec in PRORES:
+        return round(w * h * fps * PRORES[codec][1] / 1e6)
     return max(4, round(w * h * fps * (0.25 if codec == "h264" else 0.15) * QUALITY[quality][0] / 1e6))
 
 
@@ -293,11 +295,12 @@ def encoder_args(codec: str, software: bool, seq: ExportSequence, k: float = 1.0
                  quality: str = "standard") -> tuple[str, list[str]]:
     rate = f"{video_mbps(codec, *scaled_size(seq, k), seq_fps(seq.rate), quality)}M"
     crf = QUALITY[quality][1]
-    if codec == "prores":
+    if codec in PRORES:
+        profile = PRORES[codec][0]
         if software:
-            return "prores_ks", ["-c:v", "prores_ks", "-profile:v", "hq", "-vendor", "apl0", "-pix_fmt", "yuv422p10le"]
+            return "prores_ks", ["-c:v", "prores_ks", "-profile:v", profile, "-vendor", "apl0", "-pix_fmt", "yuv422p10le"]
         # allow_sw: a Mac whose chip has no ProRes encoder makes it with Apple's own code
-        return "prores_videotoolbox", ["-c:v", "prores_videotoolbox", "-profile:v", "hq", "-allow_sw", "1", "-pix_fmt", "p210le"]
+        return "prores_videotoolbox", ["-c:v", "prores_videotoolbox", "-profile:v", profile, "-allow_sw", "1", "-pix_fmt", "p210le"]
     if codec == "hevc":
         if software:
             return "libx265", ["-c:v", "libx265", "-preset", "medium", "-crf", str(20 + crf), "-tag:v", "hvc1", "-pix_fmt", "yuv420p10le"]

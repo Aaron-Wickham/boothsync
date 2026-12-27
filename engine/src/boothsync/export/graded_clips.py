@@ -1,5 +1,5 @@
 """Graded clips: each cut of the full set saved as a ProRes file that already has its colour, for the editors' files
-to point at in place of the camera's own. A file covers its cut and a second each side, so an edge can still be moved.
+to point at in place of the camera's own. A file covers its cut and half a second each side, so an edge can still be moved.
 Where the picture sits (Scale, Position, Motion, fades) stays in the editor's timeline and is never drawn in.
 
 A file is named after its camera and a key of all that made it, so exporting again makes only what changed."""
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import os
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -24,7 +25,7 @@ from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 
 log = logging.getLogger(__name__)
 
-HANDLE_S = 1.0
+HANDLE_S = 0.5
 VERSION = 1  # raise it when a file would come out differently
 AT_ONCE = 2
 
@@ -46,10 +47,11 @@ class GradedClip:
         return self.path.is_file()
 
 
-def _halved(item: ClipItem, media: Media) -> bool:
-    """4K shown at half its size or less in a 1080p set: half the size holds all the detail it shows, in a quarter of the space."""
+def _share(item: ClipItem) -> float:
+    """How much of its own size the picture is shown at, at its closest: a file that big holds all the detail the set
+    shows (5.3K in a 4K set: 0.75, half the space). In eighths, so a small change of zoom needs no new file."""
     p = _param(item, "scale")
-    return p is not None and max([k.value for k in p.keys] or [p.value]) <= 50.0
+    return 1.0 if p is None else min(1.0, max(1, math.ceil(max([k.value for k in p.keys] or [p.value]) / 100 * 8 - 1e-6)) / 8)
 
 
 def _key(m: Media, look: Look, *more) -> str | None:
@@ -83,8 +85,8 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
             still = is_still(m)
             first = 0 if still else max(0, item.src_in - handle)
             last = 1 if still else max(item.src_out, min(m.duration, item.src_out + handle))
-            half = not still and _halved(item, m)
-            w, h = (2 * round(x / (4 if half else 2)) for x in (m.width, m.height))
+            share = 1.0 if still else _share(item)
+            w, h = (2 * round(x * share / 2) for x in (m.width, m.height))
             k = _key(m, look, first, last, w, h, rate_str(seq))
             if k is None:
                 out.append(item)
@@ -106,7 +108,7 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
 
 def size_of(clips: Sequence[GradedClip], fps: float) -> int:
     """About how many bytes they take."""
-    return round(sum(video_mbps("prores", c.w, c.h, fps) * 1e6 / 8 * c.frames / fps for c in clips if c.path.suffix == ".mov"))
+    return round(sum(video_mbps("prores_422", c.w, c.h, fps) * 1e6 / 8 * c.frames / fps for c in clips if c.path.suffix == ".mov"))
 
 
 def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out: Path) -> list[str]:
@@ -119,7 +121,7 @@ def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out
     size = f"scale=w={c.w}:h={c.h}:flags=bicubic:out_range=tv"  # a full-range camera's too
     look = look_filters(c.look, luts, c.w, c.h, rate_str(seq), "g", grain=not still)
     end = ["format=rgb24"] if still else ["format=yuv422p10", SAY_709]
-    graph = ",".join([*pre, size, "format=yuv422p10", *look, *end, "setsar=1"])
+    graph = ",".join([*pre, size, "format=gbrp10", *look, *end, "setsar=1"])
     if still:
         return ["-i", c.media.path, "-filter_complex", f"[0:v]{graph}[out]", "-map", "[out]", "-frames:v", "1", str(out)]
     num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
@@ -155,13 +157,13 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
 
         try:
             try:
-                run(_command(c, seq, luts, encoder_args("prores", soft, seq)[1], part), stop, tick)
+                run(_command(c, seq, luts, encoder_args("prores_422", soft, seq)[1], part), stop, tick)
             except RenderFailed as exc:
                 if soft or classify(exc) not in ("ffmpeg_failed", None) or " prores_ks " not in _encoders():
                     raise
                 log.warning("ProRes in hardware failed, using software: %s", exc)
                 soft = True
-                run(_command(c, seq, luts, encoder_args("prores", True, seq)[1], part), stop, tick)
+                run(_command(c, seq, luts, encoder_args("prores_422", True, seq)[1], part), stop, tick)
             os.replace(part, c.path)
             made.append(c.path)
             tick(c.frames)
