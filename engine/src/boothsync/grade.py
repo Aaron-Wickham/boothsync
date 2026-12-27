@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from boothsync import grade_tools
+from boothsync import areas, grade_tools
 from boothsync.camera_colour import full_range, is_log, preview_lut, profile_of, rec_lut
 from boothsync.colour_match import apply as apply_match
 from boothsync.detail import NONE, Detail, detail_of, faded, filters as detail_filters
@@ -26,7 +26,7 @@ from boothsync.media.color import apply_cube, converter, own_cube_path, read_cub
 from boothsync.media.ffmpeg import lut_filter
 from boothsync.media.log_write import written_in
 from boothsync.media.working import Light, from_picture, into, white_of
-from boothsync.project.grading import Grade, OneColour
+from boothsync.project.grading import Area, Grade, OneColour
 from boothsync.project.models import Camera, ColourLook, LightStretch, Project, Recording, SectionGrade
 
 log = logging.getLogger(__name__)
@@ -62,7 +62,22 @@ class Look:
 
     @property
     def plain(self) -> bool:
-        return self.table_plain and not any(self.detail.drawn)
+        return self.table_plain and not any(self.detail.drawn) and not self.areas
+
+    @property
+    def areas(self) -> tuple[Area, ...]:
+        """Every level's areas; none while one colour is being picked."""
+        return () if self.only is not None else tuple(a for g in self.grades for a in g.areas)
+
+    @property
+    def around(self) -> Look:
+        """The look outside every area."""
+        return replace(self, grades=tuple(g.model_copy(update={"areas": []}) for g in self.grades)) if any(g.areas for g in self.grades) else self
+
+    def inside(self, a: Area) -> Look:
+        """The look where the area is."""
+        around = self.around
+        return replace(around, grades=(*around.grades, a.grade))
 
     @property
     def detail(self) -> Detail:
@@ -70,7 +85,7 @@ class Look:
 
     @property
     def table_plain(self) -> bool:
-        """Nothing changes a colour: only Detail's filters, if anything, are left to draw."""
+        """Nothing changes the whole picture's colour: only areas and Detail's filters, if anything, are left to draw."""
         return (self.lut is None and self.lumetri is None and not self.graded and not self.detail.fade
                 and (self.file is None if is_file(self.mood) else is_plain(self.mood)))
 
@@ -85,7 +100,7 @@ def key(look: Look) -> str:
     lum = tuple(look.lumetri.model_dump().values()) if look.lumetri is not None else None
     mood = (look.mood.name, look.mood.strength) if not is_plain(look.mood) else None
     more: tuple = ()
-    if look.graded or look.file is not None or look.detail != NONE:
+    if look.graded or look.file is not None or look.detail != NONE or look.areas:
         file = (str(look.file.path), look.file.path.stat().st_mtime_ns, look.file.made_for) if look.file is not None else None
         more = (tuple(g.model_dump_json() for g in look.grades if not g.plain), file, look.was, look.profile, look.full_range,
                 look.only.model_dump_json() if look.only is not None else None)
@@ -190,14 +205,17 @@ _tables: OrderedDict[tuple[str, int], np.ndarray] = OrderedDict()
 _KEPT = 24
 
 
-def table(look: Look, size: int = POINTS) -> np.ndarray:
-    """The look at `grid(size)`. Shared: not to be written to."""
+def table(look: Look, size: int = POINTS, keep: bool = True) -> np.ndarray:
+    """The look at `grid(size)`, without its areas. Shared: not to be written to. `keep`: False for one that is asked for once."""
+    look = look.around
     k = (key(look), size)
     with _guard:
         if k in _tables:
             _tables.move_to_end(k)
             return _tables[k]
     made = values(look, grid(size)).astype(np.float32)
+    if not keep:
+        return made
     with _guard:
         _tables[k] = made
         while len(_tables) > _KEPT:
@@ -212,18 +230,34 @@ def cube_of(look: Look, size: int = POINTS) -> np.ndarray:
 
 def packed(look: Look, size: int = POINTS, keep: bool = True) -> bytes:
     """The table as the app's graphics chip takes it: its size as 4 bytes (little-endian), what is left for
-    its Detail as four 32-bit floats (boothsync.detail: noise, sharpen, vignette, grain), then RGBA as 16-bit floats.
+    its Detail as four 32-bit floats (boothsync.detail: noise, sharpen, vignette, grain), then RGBA as 16-bit floats. Each
+    area follows: where it is as eight 32-bit floats, and a table as the first.
     `keep`: False for one that is asked for once, while a control is dragged."""
-    out = np.ones((size ** 3, 4), dtype="<f2")
-    out[:, :3] = table(look, size) if keep else values(look, grid(size))
-    return size.to_bytes(4, "little") + np.array(look.detail.drawn, dtype="<f4").tobytes() + out.tobytes()
+    def rgba(of: Look) -> bytes:
+        out = np.ones((size ** 3, 4), dtype="<f2")
+        out[:, :3] = table(of, size, keep)
+        return out.tobytes()
+
+    own = [np.array([areas.SHAPES.index(a.shape), a.x, a.y, a.w, a.h, a.angle, a.soft, a.outside], dtype="<f4").tobytes() + rgba(look.inside(a)) for a in look.areas]
+    return b"".join([size.to_bytes(4, "little"), np.array(look.detail.drawn, dtype="<f4").tobytes(), rgba(look), *own])
 
 
-def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "30", tag: str = "d", grain: bool = True) -> list[str]:
-    """All of a look as ffmpeg filters for a w x h picture. `tag`: the graph's name for its own parts. `grain`: False on a still."""
+def draw(look: Look, img: np.ndarray, size: int = POINTS) -> np.ndarray:
+    """A whole picture of the camera's (h, w, 3) with the look's colour and areas, for one that is not worth ffmpeg."""
+    base = apply_cube(cube_of(look, size), img)
+    return areas.mixed(base, [(a, apply_cube(cube_of(look.inside(a), size), img)) for a in look.areas]) if look.areas else base
+
+
+def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "30", tag: str = "d", grain: bool = True,
+                 picture: tuple[int, int] | None = None, place: Callable[[str], str] | None = None) -> list[str]:
+    """All of a look as ffmpeg filters for a w x h frame. `tag`: the graph's name for its own parts. `grain`: False on a
+    still. `picture`, `place`: where the camera's picture is not the whole frame (boothsync.areas.filters)."""
     if look is None or look.plain:
         return []
-    table = [] if look.table_plain else [lut_filter(cube_file(look, folder))]
+    table = [] if look.table_plain else [lut_filter(cube_file(look.around, folder))]
+    if look.areas:
+        own = [(a, lut_filter(cube_file(look.inside(a), folder))) for a in look.areas]
+        table = [areas.filters(table[0] if table else None, own, picture or (w, h), folder, f"{tag}a", place or (lambda _: f"scale={w}:{h}:flags=bicubic"))]
     return table + detail_filters(look.detail, w, h, rate, folder, tag, grain)
 
 

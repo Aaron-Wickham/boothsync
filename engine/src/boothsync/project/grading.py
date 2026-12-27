@@ -14,7 +14,8 @@ WHEELS = ("shadows", "midtones", "highlights", "everything")
 CURVES = ("light", "red", "green", "blue")
 
 
-Tool = Literal["light", "wheels", "curves", "colours", "detail"]
+Tool = Literal["light", "wheels", "curves", "colours", "areas", "detail"]
+AREAS_MOST = 4
 _LIGHT = ("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "temperature", "tint", "saturation", "vibrance")
 
 
@@ -54,7 +55,9 @@ class Detail(Strict):
     vignette: Share = 0.0
 
 
-class Grade(Strict):
+class LightMoves(Strict):
+    """The Light tool's controls."""
+
     exposure: float = Field(default=0.0, ge=-3, le=3, allow_inf_nan=False)  # stops
     contrast: Amount = 0.0
     highlights: Amount = 0.0
@@ -65,10 +68,37 @@ class Grade(Strict):
     tint: Amount = 0.0
     saturation: float = Field(default=100.0, ge=0, le=200, allow_inf_nan=False)
     vibrance: Amount = 0.0
+
+    @property
+    def light_plain(self) -> bool:
+        """They are as on a new camera."""
+        return all(getattr(self, n) == type(self).model_fields[n].default for n in _LIGHT)
+
+
+class Area(LightMoves):
+    """A part of the camera's picture with light of its own, added to the grade's (boothsync.areas). Places and sizes are
+    shares of the picture's width and height; a gradient is all there above its middle and gone `h` further down."""
+
+    shape: Literal["oval", "rectangle", "gradient"]
+    x: float = Field(default=0.5, ge=-0.5, le=1.5, allow_inf_nan=False)
+    y: float = Field(default=0.5, ge=-0.5, le=1.5, allow_inf_nan=False)
+    w: float = Field(default=0.4, ge=0.02, le=3, allow_inf_nan=False)
+    h: float = Field(default=0.4, ge=0.02, le=3, allow_inf_nan=False)
+    angle: float = Field(default=0.0, ge=-180, le=180, allow_inf_nan=False)  # degrees, with the clock
+    soft: Share = 50.0
+    outside: bool = False  # everything but the shape
+
+    @property
+    def grade(self) -> Grade:
+        return Grade(**{n: getattr(self, n) for n in _LIGHT})
+
+
+class Grade(LightMoves):
     wheels: dict[Literal["shadows", "midtones", "highlights", "everything"], Wheel] = Field(default_factory=dict)
     # points (from, to) in the picture's own values; none: a straight line
     curves: dict[Literal["light", "red", "green", "blue"], list[tuple[Unit, Unit]]] = Field(default_factory=dict)
     colours: dict[Literal["red", "skin", "yellow", "green", "blue", "purple", "picked"], OneColour] = Field(default_factory=dict)
+    areas: list[Area] = Field(default_factory=list, max_length=AREAS_MOST)
     detail: Detail = Field(default_factory=Detail)
     off: list[Tool] = Field(default_factory=list)  # tools switched off to compare: kept, and drawn nowhere
 
@@ -107,19 +137,15 @@ class Grade(Strict):
 
     @property
     def moves_colour(self) -> bool:
-        """It does something besides Detail."""
+        """It does something to the whole picture besides Detail."""
         new = Grade()
-        return any(getattr(self, k) != getattr(new, k) for k in type(self).model_fields if k not in ("detail", "off"))
-
-    @property
-    def light_plain(self) -> bool:
-        """The Light tool is as on a new camera."""
-        return all(getattr(self, n) == type(self).model_fields[n].default for n in _LIGHT)
+        return any(getattr(self, k) != getattr(new, k) for k in type(self).model_fields if k not in ("areas", "detail", "off"))
 
     @property
     def live(self) -> Grade:
-        """Without the tools that are off."""
-        return Grade.model_validate(self.model_dump(exclude={"off", *(k for t in self.off for k in _keys(t))})) if self.off else self
+        """Without the tools that are off, and the areas nothing was done in yet."""
+        g = Grade.model_validate(self.model_dump(exclude={"off", *(k for t in self.off for k in _keys(t))})) if self.off else self
+        return g.model_copy(update={"areas": [a for a in g.areas if not a.light_plain]}) if any(a.light_plain for a in g.areas) else g
 
 
 AutoState = Literal["leads", "matched", "light_only", "alone", "needs_look"]

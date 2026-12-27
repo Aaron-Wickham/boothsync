@@ -49,7 +49,7 @@ from boothsync.edit.footage import recording_spans
 from boothsync.edit.picture import whole_shots
 from boothsync.export.timeline import CutColour
 from boothsync.grade import (
-    Look, by_name, camera_look, converted, cube_of, cut_colour, grade_alone, light_at, mood_of, named, packed, part_at, picked, section_grade, shown_look, values,
+    Look, by_name, camera_look, converted, cut_colour, draw as draw_look, grade_alone, light_at, mood_of, named, packed, part_at, picked, section_grade, shown_look, values,
 )
 from boothsync.looks import LOOKS
 from boothsync.media.color import apply_cube, cube_text
@@ -760,4 +760,4 @@ def frame(project_id: str, camera_id: str | None = None, section_t: float | None
         look = shown_look(rec, look)
     elif look.plain:
         look = None
-    return ex.jpeg(apply_cube(cube_of(look, DRAFT_POINTS), img) if look is not None else img)
+    return ex.jpeg(draw_look(look, img, DRAFT_POINTS) if look is not None else img)

@@ -229,11 +229,20 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     pre = as_whole(media) + pre
     w, h = scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
+    laid = ov
+    moves = any(len(_points(item, _param(item, name), None)) > 1 for name in ("scale", "position"))
+    n = frames if moves else 1  # a picture that stands still needs its areas drawn once
+
+    def place(t: str) -> str:
+        """An area's mask, where the picture is in the frame on every frame."""
+        return (f"loop=loop=-1:size=1,settb=AVTB,setpts=N/({rate_str(seq)})/TB,trim=end_frame={n},{sc}[{t}s];"
+                f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={n}[{t}b];[{t}b][{t}s]{laid}:format=gbrp")
+
     if pix != "yuv420p":
         ov += f":format={pix}"
     elif look is not None and not look.plain:
         ov += ":format=yuv420p10"  # stretching a picture out of 8 bits leaves bands in a dark wall
-    post = look_filters(look, folder, w, h, rate_str(seq), tag)
+    post = look_filters(look, folder, w, h, rate_str(seq), tag, picture=(media.width or w, media.height or h), place=place)
     if off == 0:
         post += fades(item, fps)
     post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix)]

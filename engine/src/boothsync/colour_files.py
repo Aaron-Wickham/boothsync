@@ -81,8 +81,8 @@ class ColourFiles:
 
 
 def _drawable(look: Look) -> Look:
-    """What a table can hold: a fade, and no other Detail. So two clips that differ in sharpness share a file."""
-    grades = (g.model_copy(update={"detail": Detail(fade=g.detail.fade)}) for g in look.grades)
+    """What a table can hold: no areas, and of Detail only a fade. So two clips that differ in sharpness share a file."""
+    grades = (g.model_copy(update={"areas": [], "detail": Detail(fade=g.detail.fade)}) for g in look.grades)
     return replace(look, grades=tuple(g for g in grades if not g.plain))
 
 
@@ -222,6 +222,8 @@ def editor_notes(project: Project, project_dir: Path, files: ColourFiles, shots:
         notes.append("The vignette is only in the saved video, not in your editor.")
     if not drawn and (detailed(project) or any(s.grade is not None and any(detail_of([s.grade.live]).drawn) for s in (*project.grade.sections, *shots))):
         notes.append("Sharpen, less noise, grain and vignette are only in the saved video, not in your editor.")
+    if not drawn and any(g.live.areas for g in levels):
+        notes.append("Areas are only in the saved video, not in your editor. To take them with you, turn on Graded clips.")
     for names, was, how in ((files.graded, ("is", "are"), "graded"), (files.flat, ("was", "were"), "filmed flat (log)")):
         if names:
             one = len(names) == 1

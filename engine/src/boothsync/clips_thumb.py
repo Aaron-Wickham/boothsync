@@ -29,6 +29,7 @@ from boothsync.edit.models import Edit, Shot
 from boothsync.edit.people import PeopleAnalysis
 from boothsync.grade import Look, look_filters
 from boothsync.media.ffmpeg import AS_JPEG, run_ffmpeg
+from boothsync.media.probe import probe_file
 from boothsync.project.models import Clip, Project, Recording, framing_for
 from boothsync.sync.service import to_recording
 
@@ -164,9 +165,12 @@ def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource, look: Look |
     # the 9:16 window at zoom 1 (narrower pictures keep their full width), kept inside the picture
     crop = (f"crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)'"
             f":x='max(0,min(iw-ow,iw*{src.cx:.4f}-ow/2))':y='(ih-oh)/2'")
+    fit = f"{crop},scale={THUMB_W}:{THUMB_H}"
+    size = probe_file(src.proxy) if look is not None and look.areas else None
+    colour = look_filters(look, looks_dir(project_dir), THUMB_W, THUMB_H, grain=False, picture=(size.width, size.height) if size and size.width and size.height else None, place=lambda _: fit)
     try:
         run_ffmpeg(["-ss", f"{src.proxy_t:.3f}", "-i", str(src.proxy), "-an", "-frames:v", "1",
-                    "-vf", ",".join([crop, f"scale={THUMB_W}:{THUMB_H}", *look_filters(look, looks_dir(project_dir), THUMB_W, THUMB_H, grain=False), AS_JPEG]), "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
+                    "-vf", ",".join([fit, *colour, AS_JPEG]), "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None  # another request may have written it meanwhile
         os.replace(tmp, path)
