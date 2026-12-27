@@ -702,10 +702,10 @@ Sync:
 Each size with its reason. They are tokens unless marked as a literal.
 
 ### App bar
-- App bar `--appbar-h` 48px, so a 32px button has 8px above and below it: brand, project menu, the step bar (StepTrail), the jobs button and the round "?" Help button. Sticky.
+- App bar `--appbar-h` 48px, so the 28px Next pill has 10px above and below it: brand, project menu, the step bar (StepTrail), the jobs button and the round "?" Help button. Sticky.
 - **Jobs** popover: one row per job ("Preview · GOPRO 1", a thin bar, "40% · 3 min" or "waiting"); a failed job says in one plain line what went wrong and what to do, with **Try again** where the engine can run it again and a **Details** fold with the raw text and Copy (`ErrorDetails`). The line comes from the job's `error_code`, never from matching the raw text; idle, only "Nothing running". A clip's job is named by the clip ("Song 1 · Drop 2 · save as MP4"); a long name wraps beside its bar.
 - **Project menu** (`shell/ProjectMenu.tsx`): inside a project the brand is the mark alone, then the project's name as a ghost menu button with a chevron (`.project-switch`, cut with … past 280px). Its menu: All projects · the open project (a check icon) and up to 5 others, newest first (one whose own folder is away disabled, "offline"; footage on an unplugged drive still opens) · New project… (opens the dialog on Projects home via `/?new=1`). The list loads each time the menu opens. No accent: the step underline stays the bar's one accent.
-- **Next pill**: first in the right group, on every step but Clips (see Next pill). In a narrow window the project's name gives way first (down to 88px); the steps, Next, the jobs and help always show whole. Next is 32px high; it, the jobs and help keep clear space between them (at least 8px between their boxes, 12px more after Next).
+- **Next pill**: first in the right group, on every step but Clips (see Next pill). In a narrow window the project's name gives way first (down to 88px); the steps, Next, the jobs and help always show whole.
 
 ### Import
 - Sticky under the app bar: the `PageHeader`: what is next in a few words ("3 cameras ready": it counts what the list below shows), quiet links (recordings that need a look, the skipped note), and the button that fixes what it says. The way on is Next: Sync in the app bar; why it waits is its tooltip, read out too. A camera whose file is away isn't counted as ready: "2 of 3 cameras ready".
