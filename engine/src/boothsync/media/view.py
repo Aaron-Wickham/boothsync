@@ -15,8 +15,12 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from scipy.fft import irfft2, rfft2
-from scipy.ndimage import gaussian_filter
+
+from boothsync.late import late
+
+gaussian_filter = late("scipy.ndimage", "gaussian_filter")
+irfft2 = late("scipy.fft", "irfft2")
+rfft2 = late("scipy.fft", "rfft2")
 
 SAME = 0.2  # at least this alike: the same place
 OTHER = 0.12  # at most this alike: another place (between the two: no word)

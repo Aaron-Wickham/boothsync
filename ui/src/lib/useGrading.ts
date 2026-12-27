@@ -42,7 +42,7 @@ export interface Grading {
   saveLook: (label: string, look: ColourLook | null) => void;
 }
 
-const FAILED = "Couldn't save the colour. Try again.";
+const FAILED = "Couldn't save the color. Try again.";
 /** two frames: the new colour is on the picture before the one being tried goes */
 const drawn = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 

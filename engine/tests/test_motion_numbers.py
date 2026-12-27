@@ -197,7 +197,7 @@ def test_colour_split_is_on_the_drop_and_only_the_mp4_carries_it():
     out = place(fx(split_pct=60))
     got = [e for s in out for e in of(s, "split")]
     assert [(e.start, e.amount) for e in got] == [(64 * P, 0.6)]
-    assert not_carried(out) == [{"effect": "split", "name": "Colour split", "count": 1}] and not_carried(shots()) == []
+    assert not_carried(out) == [{"effect": "split", "name": "Color split", "count": 1}] and not_carried(shots()) == []
 
 
 def test_everything_together_stays_under_the_most_a_picture_is_enlarged():

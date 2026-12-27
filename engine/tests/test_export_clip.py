@@ -233,7 +233,7 @@ def test_clip_markers():
              EffectiveDrop.model_construct(id="d1", t=105.0, visible=True),
              EffectiveDrop.model_construct(id="d2", t=180.0, visible=True)]
     seq = _seq(p, [_shot(C0, C1)], _a(songs, parts, drops))
-    assert [(m.frame, m.name) for m in seq.markers] == [(0, "Colour"), (f(105.0), "Opener · Drop 2"),
+    assert [(m.frame, m.name) for m in seq.markers] == [(0, "Color"), (f(105.0), "Opener · Drop 2"),
                                                         (f(120.0), "Ride")]
     assert "GOPRO 1: no LUT" in seq.markers[0].comment
 

@@ -21,7 +21,7 @@ export const PROJECT_SHORTCUTS: Shortcut[] = [
   { keys: "⌥3", action: "Go to Drops" },
   { keys: "⌥4", action: "Go to Cuts" },
   { keys: "⌥5", action: "Go to Motion" },
-  { keys: "⌥6", action: "Go to Colour" },
+  { keys: "⌥6", action: "Go to Color" },
   { keys: "⌥7", action: "Go to Export" },
   { keys: "⌥8", action: "Go to Clips" },
   { keys: "⇧J", action: "Show or hide jobs" },

@@ -136,7 +136,7 @@ export const STYLE_WORDS: Record<MotionStyle, string> = {
   flash: "flash",
   shake: "handheld",
   light: "lights",
-  split: "colour split",
+  split: "color split",
 };
 
 /** "Motion (zoom in)", "Motion (zoom in, out from the drop)", "Motion (zoom in, slow pan)": the name the inspector line and the lane's accessible name use. */

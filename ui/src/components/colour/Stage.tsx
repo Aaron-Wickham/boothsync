@@ -149,7 +149,7 @@ function PickLayer({ picking, onEnd }: { picking: Picking; onEnd: () => void }) 
   return (
     <div className="stage-pick" onPointerDown={pick}>
       <span className="stage-pick-say" role="status">
-        {picking.what === "white" ? "Click something white or grey" : "Click the colour to change"}
+        {picking.what === "white" ? "Click something white or gray" : "Click the color to change"}
       </span>
     </div>
   );

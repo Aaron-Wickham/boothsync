@@ -113,7 +113,7 @@ def test_a_photo_is_no_colour_file(tmp_path):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=512x512", "-frames:v", "1", str(tmp_path / "p.png")], check=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360", "-frames:v", "1", str(tmp_path / "q.png")], check=True)
     for n in ("p.png", "q.png"):
-        with pytest.raises(ValueError, match="isn't a colour file"):
+        with pytest.raises(ValueError, match="isn't a color file"):
             read_colour_file(tmp_path / n)
     png(tmp_path / "strong.png", lambda v: np.clip((np.asarray(v) - 0.5) * 1.8 + 0.5, 0, 1), 8)  # a hard look is still one
     read_colour_file(tmp_path / "strong.png")

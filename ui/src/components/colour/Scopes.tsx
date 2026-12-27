@@ -8,7 +8,7 @@ const KEY = "boothsync:scope";
 const SCOPES: { value: Scope; label: string; title: string }[] = [
   { value: "wave", label: "Wave", title: "Brightness across the picture" },
   { value: "rgb", label: "RGB", title: "Red, green and blue across the picture" },
-  { value: "vector", label: "Vector", title: "Colour: its shade and how strong. Skin of every tone lies along the line." },
+  { value: "vector", label: "Vector", title: "Color: its shade and how strong. Skin of every tone lies along the line." },
 ];
 /** the copy of the picture they read */
 const PW = 240;

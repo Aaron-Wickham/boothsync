@@ -328,7 +328,7 @@ describe("Import screen", () => {
     expect(fact(c, "Files, 2 chapters")).toHaveTextContent("GX010044.MP4GX020044.MP4");
     expect(fact(c, "Picture")).toHaveTextContent("5312×4648, 10-bit");
     expect(fact(c, "Frame rate")).toHaveTextContent("59.94 a second");
-    expect(fact(c, "Colour")).toHaveTextContent("Probably log");
+    expect(fact(c, "Color")).toHaveTextContent("Probably log");
     expect(fact(c, "Sync")).toHaveTextContent("48% sure");
     expect(list().getByText("Filmed at 59.94 frames a second. It will be matched to the project's 29.97.")).toBeInTheDocument();
     expect(list().getByText("Cropped to 16:9 in the full set.")).toBeInTheDocument();
@@ -1059,14 +1059,14 @@ describe("Import screen", () => {
       expect(screen.getAllByText("Waits for the music").length).toBeGreaterThan(0);
     });
 
-    it("asked whether a flat picture is log, the answer saves the colour", async () => {
+    it("asked whether a flat picture is log, the answer saves the color", async () => {
       a.setColor.mockResolvedValue(gp());
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 2" }));
       expect(await c.findByText("Your answer makes this preview again (a few minutes).")).toBeInTheDocument();
       await userEvent.click(c.getByRole("button", { name: "Yes, it's log" }));
       expect(a.setColor).toHaveBeenCalledWith("p1", "r2", "gp_log");
-      await userEvent.click(c.getByRole("button", { name: "No, normal colour" }));
+      await userEvent.click(c.getByRole("button", { name: "No, normal color" }));
       expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", "standard");
     });
 
@@ -1241,7 +1241,7 @@ describe("Import screen", () => {
       expect(c.getByRole("button", { name: "Try again: sync for r1" })).toBeInTheDocument();
     });
 
-    it("shows Proxy queued at once after a colour choice", async () => {
+    it("shows Proxy queued at once after a color choice", async () => {
       a.setColor.mockResolvedValue(gp());
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 2" }));

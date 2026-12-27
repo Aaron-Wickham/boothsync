@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addPoint, curveAt, isStraight, movePoint, removePoint, STRAIGHT, type Point } from "./gradeCurve";
 
-describe("a colour curve", () => {
+describe("a color curve", () => {
   it("is the engine's own", () => {
     // boothsync.grade_tools.curve_at at 0, 0.1 … 1
     for (const [points, want] of ENGINE) want.forEach((y, i) => expect(curveAt(points, i / 10)).toBeCloseTo(y, 6));

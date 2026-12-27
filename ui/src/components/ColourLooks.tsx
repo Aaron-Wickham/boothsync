@@ -85,8 +85,8 @@ export function ColourLooks({ projectId, colour, grading, disabled }: { projectI
             value={file.made_for ? "log" : "normal"}
             disabled={disabled}
             options={[
-              { value: "normal", label: "Normal colour", title: "It goes on after the normal colour is back" },
-              { value: "log", label: "Log footage", title: "It brings the normal colour back itself" },
+              { value: "normal", label: "Normal color", title: "It goes on after the normal color is back" },
+              { value: "log", label: "Log footage", title: "It brings the normal color back itself" },
             ]}
             onChange={(v) => void files.madeFor(file, v === "log" ? known : null)}
           />

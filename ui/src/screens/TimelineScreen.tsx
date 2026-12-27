@@ -2056,7 +2056,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   ) : step === "cuts" ? (
     <NextStepButton name="Motion" primary={!panelAmber && !sideAmber} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("motion")} />
   ) : step === "motion" ? (
-    <NextStepButton name="Colour" primary={!panelAmber && !sideAmber} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("colour")} />
+    <NextStepButton name="Color" primary={!panelAmber && !sideAmber} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("colour")} />
   ) : onColour ? (
     <NextStepButton name="Export" primary={!sideAmber} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("export")} />
   ) : onExport ? (
@@ -2099,7 +2099,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       ) : null,
     [onColour, stageAir, stageCameras, colourStage, onDrops, mapData, playing, masterBuffering, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, vertical.picking, pickDj, setPicking, clipActions.blocked, lookStage, project, shots, foundDrops, masterDuration, pause, master],
   );
-  const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
+  const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx, project.master_audio ? `${project.master_audio.path} ${project.master_audio.duration_s}` : "");
   const roomRow = useRoomRow(project, room, view, widthPx, !isFolded(laneSizes.sizes, "room"));
   const maxS = range.end - range.start;
   const span = view.end - view.start;
@@ -2115,7 +2115,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // ---- the workspace: which panels show where, folded or not, on which side ----
   const L = ws.layout;
   const onLeft = L.side === "left";
-  const topName = onClips ? "Clip" : onExport ? "Export" : onColour ? "Colour" : step === "motion" ? "Motion" : "Cuts";
+  const topName = onClips ? "Clip" : onExport ? "Export" : onColour ? "Color" : step === "motion" ? "Motion" : "Cuts";
   const topShown = lanes.length > 0 && master !== "unset" && !!topPanel;
   const timelineEl = (
         <Timeline

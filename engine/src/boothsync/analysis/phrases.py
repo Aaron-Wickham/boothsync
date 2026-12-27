@@ -71,24 +71,40 @@ def _col(features: list[BarFeatures], k: str) -> np.ndarray:
     return np.array([getattr(f, k) for f in features], dtype=float)
 
 
+def _medians(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(the median of the WIN bars before each bar, of the WIN from it on); fewer at the set's two ends."""
+    n = len(x)
+    before, after = np.zeros(n + 1), np.zeros(n + 1)
+    if n >= WIN:
+        whole = np.median(np.lib.stride_tricks.sliding_window_view(x, WIN), axis=1)
+        after[: n - WIN + 1] = whole
+        before[WIN:] = whole
+    for i in range(max(0, n - WIN + 1), n):
+        after[i] = np.median(x[i:])
+    for i in range(1, min(WIN, n)):
+        before[i] = np.median(x[:i])
+    return before, after
+
+
 def change_strength(features: list[BarFeatures], tone=None) -> np.ndarray:
     """How much changes at each bar line, about 0 (nothing) to 3 (kick, bass and the rest at once).
     `tone`: the set's tone similarity (structure._tone), None without one."""
     n = len(features)
     out = np.zeros(n)
     cols = {k: _col(features, k) for k in WEIGHTS}
+    mids = {k: _medians(x) for k, x in cols.items()}
+    steps = np.stack([w * np.abs(mids[k][1] - mids[k][0]) for k, w in WEIGHTS.items()], axis=1).tolist()
     for i in range(1, n):
-        a, z = max(0, i - WIN), min(n, i + WIN)
-        s = sum(w * abs(float(np.median(cols[k][i:z])) - float(np.median(cols[k][a:i]))) for k, w in WEIGHTS.items())
+        s = sum(steps[i])
         if tone is not None and TONE_WIN <= i <= n - TONE_WIN:
             p, q = i - TONE_WIN, i + TONE_WIN
             apart = 0.5 * (tone.mean(p, i, p, i) + tone.mean(i, q, i, q)) - tone.mean(p, i, i, q)
-            s += TONE_W * float(np.clip(apart, 0.0, 1.0))
+            s += TONE_W * min(1.0, max(0.0, float(apart)))
         if i >= WIN + 1:
             fill = 0.0
             for k in ("kick", "bass"):
-                x = cols[k]
-                level = min(float(np.median(x[max(0, i - 2 - WIN): i - 2])), float(np.median(x[i:z])))
+                x, (before, after) = cols[k], mids[k]
+                level = min(before[i - 2], after[i])
                 # out in the bar before the line, back on it: a fill ends here (never where it starts)
                 fill = max(fill, min(level - x[i - 1], x[i] - x[i - 1]))
             s += FILL_W * max(0.0, fill)

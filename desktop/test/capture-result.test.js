@@ -61,7 +61,7 @@ test("a moment of the set is found in each camera's own files", () => {
   const sync = { a: { offset_s: -20, nudge_s: 5, drift_ppm: 0 }, b: { offset_s: 300 } };
   assert.deepEqual(momentOf(cam, sync, 60), { recording: "a", file: "a1", at: 75, plain: true, preview: "a.p.mp4", previewAt: 75 });
   assert.deepEqual(momentOf(cam, sync, 100), { recording: "a", file: "a2", at: 15, plain: true, preview: "a.p.mp4", previewAt: 115 }, "the second file of a split recording");
-  assert.deepEqual(momentOf(cam, sync, 310), { recording: "b", file: "b1", at: 10, plain: false, preview: "b.p.mp4", previewAt: 10 }, "log footage needs its colour");
+  assert.deepEqual(momentOf(cam, sync, 310), { recording: "b", file: "b1", at: 10, plain: false, preview: "b.p.mp4", previewAt: 10 }, "log footage needs its color");
   assert.equal(momentOf(cam, sync, 250), null, "not filming then");
   assert.equal(momentOf(cam, {}, 60), null, "not in time with the music yet");
   const drift = momentOf({ recordings: [{ id: "a", duration_s: 2000, media: [media("a1", 2000)] }] }, { a: { offset_s: 0, drift_ppm: 100 } }, 1000);
@@ -70,7 +70,7 @@ test("a moment of the set is found in each camera's own files", () => {
   assert.ok(stillArgs("a1", 75, "o.png", "/x/it's.cube").includes("scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,crop=1920:1080,lut3d=file='/x/it\\'s.cube'"));
 });
 
-test("a camera needs its colour when it was filmed flat unnoticed, or its previews are older than its colour", () => {
+test("a camera needs its color when it was filmed flat unnoticed, or its previews are older than its color", () => {
   const cam = (camera_id, more) => ({ camera_id, found: null, stale: false, ...more });
   assert.deepEqual(needColour({ cameras: [cam("a"), cam("b", { found: "gp_log" }), cam("c", { stale: true })] }).map((c) => c.camera_id), ["b", "c"]);
   assert.deepEqual(needColour(null), []);

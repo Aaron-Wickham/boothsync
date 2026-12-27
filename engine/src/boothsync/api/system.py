@@ -84,9 +84,9 @@ _SCRIPTS = {
         "set AppleScript's text item delimiters to linefeed\n"
         "return out as text"
     ),
-    "colour": 'return POSIX path of (choose file with prompt "Choose the colour file" of type {"cube", "3dl", "csp", "clf", "look", "png"})',
+    "colour": 'return POSIX path of (choose file with prompt "Choose the color file" of type {"cube", "3dl", "csp", "clf", "look", "png"})',
     "looks": (
-        'set picked to choose file with prompt "Add colour files" of type {"cube", "3dl", "csp", "clf", "look", "png"} '
+        'set picked to choose file with prompt "Add color files" of type {"cube", "3dl", "csp", "clf", "look", "png"} '
         "with multiple selections allowed\n"
         "set out to {}\n"
         "repeat with f in picked\n"

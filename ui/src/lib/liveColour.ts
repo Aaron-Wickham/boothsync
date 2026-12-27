@@ -124,7 +124,7 @@ export function parseCube(buf: ArrayBuffer): Cube {
   const size = buf.byteLength >= 4 ? new DataView(buf).getUint32(0, true) : 0;
   const table = size ** 3 * 8;
   const n = (buf.byteLength - HEADER - table) / (PLACE + table);
-  if (size < 2 || n < 0 || !Number.isInteger(n)) throw new Error("not a colour conversion");
+  if (size < 2 || n < 0 || !Number.isInteger(n)) throw new Error("not a color conversion");
   const floats = (at: number, many: number) => Array.from({ length: many }, (_, i) => new DataView(buf).getFloat32(at + 4 * i, true));
   const detail = floats(4, 4) as DetailAmounts;
   const more = detail.some(Boolean) && { detail };

@@ -22,11 +22,11 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
     ],
   },
   colour: {
-    name: "Colour",
+    name: "Color",
     steps: [
       { target: ".colour-level", title: "What to grade", body: "The whole set, or one camera on top of it." },
       { target: ".stage-cams", title: "Every camera", body: "The same moment on each one. Click one to grade it." },
-      { target: ".scopes", title: "Scopes", body: "Brightness and colour, read from the picture as you change it." },
+      { target: ".scopes", title: "Scopes", body: "Brightness and color, read from the picture as you change it." },
     ],
   },
   export: {

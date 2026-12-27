@@ -12,9 +12,11 @@ clearly enough to pick the first arrival in it, once, for the whole recording.
 from __future__ import annotations
 
 import numpy as np
-from scipy.signal import resample_poly
 
+from boothsync.late import late
 from boothsync.sync.correlate import _parabolic, search_curve
+
+resample_poly = late("scipy.signal", "resample_poly")
 
 Window = tuple[float, float, float]  # (rec_t, local offset, score)
 

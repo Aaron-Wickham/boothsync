@@ -436,7 +436,7 @@ def camera_look(project: Project, project_dir: Path, camera_id: str, rec: Record
     try:
         look = look_of(rec, lumetri, mood)
     except OSError as exc:  # no room for the camera's colour file: the picture as filmed
-        log.warning("no colour file for %s: %s", rec.id, exc)
+        log.warning("no color file for %s: %s", rec.id, exc)
         look = Look(lumetri=lumetri, mood=None if is_plain(mood) else mood)
     look = replace(look, grades=with_cut(more.grades if more is not None else ()), file=file_of(project, project_dir, mood))
     return look if more is None or more.to is None else replace(look, end=replace(look, grades=with_cut(more.to)), over=more.over)

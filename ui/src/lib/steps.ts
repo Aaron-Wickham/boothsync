@@ -11,7 +11,7 @@ const STEPS = [
   { id: "drops", label: "Drops", path: "drops" },
   { id: "cuts", label: "Cuts", path: "cuts" },
   { id: "motion", label: "Motion", path: "motion" },
-  { id: "colour", label: "Colour", path: "colour" },
+  { id: "colour", label: "Color", path: "colour" },
   { id: "export", label: "Export", path: "export" },
   { id: "clips", label: "Clips", path: "clips" },
 ] as const;

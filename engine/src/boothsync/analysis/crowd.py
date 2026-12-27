@@ -15,7 +15,12 @@ import math
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import butter, sosfiltfilt
+
+from boothsync.late import late
+from boothsync import kept
+
+butter = late("scipy.signal", "butter")
+sosfiltfilt = late("scipy.signal", "sosfiltfilt")
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +31,7 @@ AFTER_S = 4.0
 LEAD_S = 0.5  # the drop's first hit is the PA's; the cheer comes just after
 CROWD_FULL_DB = 6.0
 SILENT = 1e-5
+CROWD_VERSION = 1  # raise it when the same sound would read differently (tests/test_kept.py)
 _cache: dict = {}
 
 
@@ -88,10 +94,16 @@ def crowd_answers(project, times: list[float], music_span: tuple[float, float]) 
         return out
     key_base = (str(master), mtime, cam_id,
                 tuple((rid, s.offset_s, s.drift_ppm, s.nudge_s) for rid, s in syncs.items() if s is not None))
+    disk = ("crowd", CROWD_VERSION, kept.file_mark(master), key_base, [[kept.file_mark(f) for f in r.files] for r in cam.recordings])
+    was = kept.load_json("crowd", disk) or {}
+    learnt = dict(was)
     for t in times:
         key = (key_base, round(t, 3))
         if key in _cache:
             out[t] = _cache[key]
+            continue
+        if f"{t:.3f}" in was:
+            _cache[key] = out[t] = was[f"{t:.3f}"]
             continue
         val = None
         for rec in cam.recordings:
@@ -108,4 +120,8 @@ def crowd_answers(project, times: list[float], music_span: tuple[float, float]) 
         if len(_cache) > 2000:
             _cache.clear()
         _cache[key] = out[t] = val
+        if val is not None:  # none heard may be a file that couldn't be read just now
+            learnt[f"{t:.3f}"] = val
+    if len(learnt) > len(was):
+        kept.save_json("crowd", disk, learnt)
     return out

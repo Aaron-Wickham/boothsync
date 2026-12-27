@@ -33,7 +33,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.interpolate import PchipInterpolator
+
+from boothsync.late import late, made
+
+PchipInterpolator = late("scipy.interpolate", "PchipInterpolator")
 
 D65 = (0.3127, 0.3290)
 REC709 = ((0.640, 0.330), (0.300, 0.600), (0.150, 0.060))
@@ -159,8 +162,8 @@ def _bmd5(y: np.ndarray) -> np.ndarray:
 
 
 # the white paper's table: file value, light. Smooth between them, in stops over a little light of its own.
-_SAMSUNG_AT = PchipInterpolator([0.0, 0.125124, 0.206562, 0.527859, 0.708700, 1.0],
-                                np.log2(np.array([-0.012, 0.0, 0.01, 0.18, 0.90, 12.0]) + 0.02))
+_SAMSUNG_AT = made(lambda: PchipInterpolator([0.0, 0.125124, 0.206562, 0.527859, 0.708700, 1.0],
+                                np.log2(np.array([-0.012, 0.0, 0.01, 0.18, 0.90, 12.0]) + 0.02)))
 
 
 def _samsung(y: np.ndarray) -> np.ndarray:
@@ -270,9 +273,9 @@ def to_linear_light(profile: str, v: np.ndarray, full_range: bool = False) -> np
 
 
 # D-Log M: how its greys look in normal colour (file value * 32 -> picture value), and how its colours open up
-_DLOGM_GREYS = PchipInterpolator(
+_DLOGM_GREYS = made(lambda: PchipInterpolator(
     np.array([0, 1, 2, 3, 4, 6, 8, 12, 13, 16, 20, 24, 28, 31, 32]) / 32,
-    [0.0, 0.003, 0.011, 0.028, 0.053, 0.119, 0.193, 0.349, 0.388, 0.487, 0.630, 0.774, 0.904, 0.983, 1.0])
+    [0.0, 0.003, 0.011, 0.028, 0.053, 0.119, 0.193, 0.349, 0.388, 0.487, 0.630, 0.774, 0.904, 0.983, 1.0]))
 _DLOGM_BASE = 16.3
 _DLOGM_LEVELS = np.array([0, 0.3, 0.6, 0.8, 1.0])  # the brightest channel's file value, and how strong each mix is there
 _DLOGM_FIRST = np.array([[0.219, -0.212, -0.007], [-0.059, 0.116, -0.057], [-0.048, -0.155, 0.203]])  # rows add to 0
@@ -297,9 +300,9 @@ def _dlog_m(v: np.ndarray) -> np.ndarray:
 
 # GP-Log: how its greys look in normal colour (file value * 32 -> picture value), and how its colours open up.
 # Two mixes with a curve between them, as GoPro's own picture behaves.
-_GPLOG_GREYS = PchipInterpolator(
+_GPLOG_GREYS = made(lambda: PchipInterpolator(
     np.array([0, 1, 2, 5, 8, 11, 14, 18, 22, 26, 29, 32]) / 32,
-    [0.0, 0.02, 0.032, 0.063, 0.102, 0.168, 0.28, 0.456, 0.652, 0.825, 0.914, 1.0])
+    [0.0, 0.02, 0.032, 0.063, 0.102, 0.168, 0.28, 0.456, 0.652, 0.825, 0.914, 1.0]))
 _GPLOG_BASE = 975.0
 _GPLOG_FIRST = np.array([[1.686, -0.466, -0.22], [-0.108, 1.347, -0.239], [0.027, -0.501, 1.474]])  # rows add to 1
 _GPLOG_SECOND = np.array([[1.216, -0.155, -0.061], [-0.061, 1.14, -0.079], [-0.008, -0.164, 1.172]])

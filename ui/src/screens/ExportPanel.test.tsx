@@ -717,13 +717,13 @@ describe("Export panel: crowd under the music", () => {
   });
 });
 
-describe("Export panel: colour", () => {
-  it("is one line and the way to the Colour step", async () => {
+describe("Export panel: color", () => {
+  it("is one line and the way to the Color step", async () => {
     colour = { on: true, reference_id: "c2", cameras: [] };
     await mount();
     expect(within(panel()).getByText("Cameras matched")).toBeInTheDocument();
-    expect(within(panel()).getByRole("link", { name: "Go to Colour" })).toHaveAttribute("href", "/p/p1/colour");
-    expect(within(panel()).queryByRole("switch", { name: "Match camera colour" })).toBeNull();
+    expect(within(panel()).getByRole("link", { name: "Go to Color" })).toHaveAttribute("href", "/p/p1/colour");
+    expect(within(panel()).queryByRole("switch", { name: "Match camera color" })).toBeNull();
   });
 });
 
@@ -1402,9 +1402,9 @@ describe("Export panel: graded clips", () => {
 
 describe("Export panel: things to look at", () => {
   it("says which Motion the editors' files can't have", async () => {
-    a.getExport.mockImplementation(async () => ({ ...viewOf(state), not_carried: [{ effect: "split" as const, name: "Colour split", count: 9 }] }));
+    a.getExport.mockImplementation(async () => ({ ...viewOf(state), not_carried: [{ effect: "split" as const, name: "Color split", count: 9 }] }));
     await mount({});
-    expect(await within(panel()).findByText("Colour split shows only in the saved MP4.")).toBeInTheDocument();
+    expect(await within(panel()).findByText("Color split shows only in the saved MP4.")).toBeInTheDocument();
   });
   it("lists what the continuity check found; a row jumps the playhead there", async () => {
     const onJump = vi.fn();

@@ -81,7 +81,7 @@ export function colourText(rec: Recording, m: MediaInfo): string {
   const p = effectiveColor(rec, m);
   if (p === "hdr_hlg") return "HDR (HLG)";
   if (p === "hdr_pq") return "HDR (PQ)";
-  if (p === "sdr_2020" || p === "sdr_p3") return "Wide colour";
+  if (p === "sdr_2020" || p === "sdr_p3") return "Wide color";
   if (p === "unknown") return "Not known";
   if (p === "standard") return "Standard";
   if (p === "graded") return "Already graded";

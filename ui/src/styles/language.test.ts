@@ -57,6 +57,15 @@ describe("one design language", () => {
     expect(hits(files, GLYPH)).toEqual([]);
   });
 
+  it("says color, not colour, wherever people read it (code names keep theirs)", () => {
+    // words: a capital, or a space on either side, inside quotes or between tags
+    const word = /(?:["'`>][^"'`<>]*\s|["'`>])Colour(?:s|ed)?(?![\w-])|["'`>][^"'`<>=]*\scolour(?:s|ed)?(?=[\s.,?!'"`<…])[^"'`<>=]*["'`<]/;
+    const files = Object.entries(code)
+      .filter(([f]) => !/\.test\.tsx?$/.test(f) && !f.includes("/api/"))
+      .map(([f, s]): [string, string] => [f, strip(s)]);
+    expect(hits(files, word)).toEqual([]);
+  });
+
   it("no typed icon glyph in CSS, `content` included", () => {
     expect(hits(Object.entries(styles).map(([f, s]) => [f, strip(s, false)]), GLYPH)).toEqual([]);
   });

@@ -37,7 +37,7 @@ describe("shotAt", () => {
   });
 });
 
-describe("camera colour", () => {
+describe("camera color", () => {
   const cams = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => cam(id));
   it("comes from the order in the camera list, never the label", () => {
     const swapped = [cam("b", "Wide"), cam("a", "Alpha")];
@@ -53,7 +53,7 @@ describe("camera colour", () => {
     expect(cameraReuses(cams, "g")).toBe(true);
     expect(cameraNumber(cams, "g")).toBe(7);
   });
-  it("a removed camera gets a neutral colour and no number", () => {
+  it("a removed camera gets a neutral color and no number", () => {
     expect(cameraNumber(cams, "zz")).toBeNull();
     expect(cameraColor(cams, "zz")).toBe("var(--text-muted)");
     expect(cameraColor(cams, null)).toBe("var(--text-muted)");

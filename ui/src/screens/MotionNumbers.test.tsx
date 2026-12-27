@@ -84,7 +84,7 @@ const motionInfo = (): MotionInfo => {
   return {
     preset: p ? { id: p.id, name: p.name } : { id: "custom", name: "Custom" }, numbers: unitNumbers(u, NO_SWITCHES), overrides: { kinds: 0, sections: 0, songs: 0, cuts: 0 },
     cameras: [{ id: "c1", motion_pct: 100, sharp_zoom_pct: 38.3 }, { id: "c2", motion_pct: 100, sharp_zoom_pct: sharp }],
-    not_carried: state.effects.motion.params?.split_pct ? [{ effect: "split", name: "Colour split", count: 3 }] : [],
+    not_carried: state.effects.motion.params?.split_pct ? [{ effect: "split", name: "Color split", count: 3 }] : [],
   };
 };
 const viewNow = (): EditView => ({ motion: motionInfo(), status: "ready", edit: mkEdit(state.shots), settings, effects: state.effects, footage: {}, blocked_reason: null, warning: null });
@@ -279,7 +279,7 @@ describe("every number's request, at the whole set", () => {
     ["Pulse", 4, { pulse_pct: 4 }],
     ["Handheld", 60, { shake: 60 }],
     ["Slow pan", 3, { pan_pct: 3 }],
-    ["Colour split", 80, { split_pct: 80 }],
+    ["Color split", 80, { split_pct: 80 }],
   ])("%s", async (name, v, params) => {
     renderScreen();
     const p = await panel();
@@ -381,13 +381,13 @@ describe("every number's request, at the whole set", () => {
     await waitFor(() => expect(p.getByRole("slider", { name: "Punch length" })).toBeEnabled());
   });
 
-  it("colour split says it is only in the MP4", async () => {
+  it("color split says it is only in the MP4", async () => {
     begin({ motion: { on: true, intensity: 50, params: { split_pct: 40 } } });
     renderScreen();
     const p = await panel();
     await ready_(p);
     expect(p.getByText("Saved MP4 only")).toBeInTheDocument();
-    expect(p.getByText("Colour split shows only in the saved MP4.")).toBeInTheDocument();
+    expect(p.getByText("Color split shows only in the saved MP4.")).toBeInTheDocument();
   });
 });
 

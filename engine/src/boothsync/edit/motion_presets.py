@@ -106,7 +106,7 @@ FIELDS: list[dict] = [
     _choice("light", "Lights on the drop", "off", [("off", "Off"), ("flash", "Flash"), ("strobe", "Strobe")]),
     _number("light_pct", "Brightness", 60, 0, 100, 1, "%", needs="light"),
     _number("light_beats", "Length", 4, 0.5, 8, 0.5, "beats", needs="light"),
-    {**_number("split_pct", "Colour split on the drop", 0, 0, 100, 1, "%"), "mp4_only": True},
+    {**_number("split_pct", "Color split on the drop", 0, 0, 100, 1, "%"), "mp4_only": True},
 ]
 
 

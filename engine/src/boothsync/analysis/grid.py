@@ -110,11 +110,16 @@ from pathlib import Path
 
 import numpy as np
 from pydantic import BaseModel, PrivateAttr
-from scipy.fft import next_fast_len
-from scipy.ndimage import maximum_filter1d
-from scipy.signal import butter, hilbert, sosfilt, sosfiltfilt
 
+from boothsync.late import late
 from boothsync.analysis.beats import RawBeats, decode_mono
+
+butter = late("scipy.signal", "butter")
+hilbert = late("scipy.signal", "hilbert")
+sosfilt = late("scipy.signal", "sosfilt")
+sosfiltfilt = late("scipy.signal", "sosfiltfilt")
+maximum_filter1d = late("scipy.ndimage", "maximum_filter1d")
+next_fast_len = late("scipy.fft", "next_fast_len")
 
 ENV_RATE = 100  # onset envelope frames per second
 ENV_SR = 8000  # decode rate for the low-band envelope (band tops out at 200 Hz)

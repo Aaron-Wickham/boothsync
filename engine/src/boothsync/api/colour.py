@@ -72,7 +72,7 @@ def set_shots(es: EditService, project_id: str) -> list:
         return []
 
 
-def _match_curves(es: EditService, project_id: str, project: Project) -> dict[str, list[list[float]]]:
+def _match_curves(es: EditService, project_id: str, project: Project, shots: list) -> dict[str, list[list[float]]]:
     """{camera id: [red, green, blue]}: where the match puts CURVE_POINTS evenly spaced values. {} when it
     is off, or before the music is analysed."""
     if not project.colour_match.on:
@@ -82,13 +82,14 @@ def _match_curves(es: EditService, project_id: str, project: Project) -> dict[st
         return {}
     x = np.repeat(np.linspace(0.0, 1.0, CURVE_POINTS)[:, None], 3, axis=1)
     return {cam: np.round(apply_match(x, lum), 4).T.tolist()
-            for cam, lum in ex.colour_lumetri(project, set_shots(es, project_id), c.a.music_span).items()}
+            for cam, lum in ex.colour_lumetri(project, shots, c.a.music_span).items()}
 
 
 def _view(es: EditService, svc: Services, project_id: str) -> dict:
     p = svc.load(project_id)
     own = own_names()
-    now = looks_now(es, project_id, p)
+    shots = set_shots(es, project_id)
+    now = looks_now(es, project_id, p, shots=shots)
     live = _live(now, p)
     return {
         "cameras": [camera_state(c) | {"live": {r.id: live[r.id] for r in c.recordings if r.id in live}} for c in p.cameras],
@@ -98,11 +99,11 @@ def _view(es: EditService, svc: Services, project_id: str) -> dict:
         "looks": [{"name": k, "label": v.name, "saturation": v.saturation, "bend": list(v.bend), "contrast": v.contrast}
                   for k, v in LOOKS.items()],
         "look": p.colour_look.model_dump(mode="json"),
-        "match": {"on": p.colour_match.on, "curves": _match_curves(es, project_id, p)},
+        "match": {"on": p.colour_match.on, "curves": _match_curves(es, project_id, p, shots)},
         "grade": {"all": p.grade.all.model_dump(mode="json"),
                   "cameras": {k: v.model_dump(mode="json") for k, v in p.grade.cameras.items()},
                   "looks": {k: v.model_dump(mode="json") for k, v in p.grade.looks.items()},
-                  **_finer(es, svc, project_id, p, now)},
+                  **_finer(es, svc, project_id, p, now, shots)},
         "auto": auto_colour.view(p),
         "files": [f.model_dump(mode="json") | {"missing": look_files.missing(svc.store.project_dir(project_id), f.id)} for f in p.colour_files],
     }
@@ -203,10 +204,9 @@ def _set_cut(es: EditService, project_id: str, t: float, locked: bool | None = N
     es.patch_shots(project_id, [SetColourOp(**({"op": "set_colour", "t": shot.start, "grade": shot.grade, "grade_to": shot.grade_to, "look": shot.look, "locked": locked} | change))])
 
 
-def _finer(es: EditService, svc: Services, project_id: str, p: Project, now: dict[str, Look]) -> dict:
+def _finer(es: EditService, svc: Services, project_id: str, p: Project, now: dict[str, Look], shots: list) -> dict:
     """The sections' and the set's cuts' own colour. `recs`: what the app draws over each recording there: every
     recording in a section, a cut's own in a cut (its section's colour under it)."""
-    shots = set_shots(es, project_id)
     own = {s.start: s for s in reversed(shots) if s.cut != "continue" and s.coloured}
     if not p.grade.sections and not p.grade.lights and not own:
         return {"sections": [], "cuts": [], "lights": [], "spans": [], "unlit": p.grade.unlit}
@@ -396,7 +396,7 @@ def save_preset(project_id: str, body: Any = Body(None), es: EditService = Depen
     except ValueError as exc:
         raise ApiError(400, {"error": "invalid_name", "detail": str(exc)}) from None
     except OSError as exc:
-        raise ApiError(409, {"error": "cannot_read", "detail": f"Couldn't keep its colour file: {exc.strerror or exc}."}) from None
+        raise ApiError(409, {"error": "cannot_read", "detail": f"Couldn't keep its color file: {exc.strerror or exc}."}) from None
 
 
 @router.post("/presets/{preset_id}")
@@ -414,7 +414,7 @@ def use_preset(project_id: str, preset_id: str, body: Any = Body(None), es: Edit
         try:
             grade_presets.give_file(preset, svc.store.project_dir(project_id))
         except OSError:
-            raise ApiError(409, {"error": "file_gone", "detail": f"{preset.file.name}, the colour file in this preset, is gone."}) from None
+            raise ApiError(409, {"error": "file_gone", "detail": f"{preset.file.name}, the color file in this preset, is gone."}) from None
         files = (preset.file,)
     _put_grade(es, svc, project_id, at, preset.grade, new_files=files, **look)
     return _view(es, svc, project_id) | {"added": [f.id for f in files if f.id not in had]}
@@ -528,7 +528,7 @@ def add_files(project_id: str, body: Any = Body(None), es: EditService = Depends
         except ValidationError as exc:
             raise _said(exc) from None
         if look_files.missing(folder, back.id):
-            raise ApiError(404, {"error": "file_gone", "detail": "That colour file's copy is gone. Add it again."})
+            raise ApiError(404, {"error": "file_gone", "detail": "That color file's copy is gone. Add it again."})
         new.append(back)
     else:
         if not isinstance(body["paths"], list) or not body["paths"] or not all(isinstance(x, str) for x in body["paths"]):
@@ -536,7 +536,7 @@ def add_files(project_id: str, body: Any = Body(None), es: EditService = Depends
         picked_paths = [Path(x).expanduser() for x in body["paths"]]
         sources = [s for x in picked_paths for s in (look_files.in_folder(x) if x.is_dir() else [x])]
         if not sources:
-            raise ApiError(400, {"error": "bad_colour_file", "detail": "There are no colour files in that folder."})
+            raise ApiError(400, {"error": "bad_colour_file", "detail": "There are no color files in that folder."})
         for source in sources:
             try:
                 got = look_files.add(folder, source, _filmed(project))
@@ -567,7 +567,7 @@ def patch_file(project_id: str, file_id: str, body: Any = Body(None), es: EditSe
 
     def apply(p: Project) -> None:
         if file_id not in {f.id for f in p.colour_files}:
-            raise ApiError(404, {"error": "unknown_file", "detail": "That colour file isn't in the project any more."})
+            raise ApiError(404, {"error": "unknown_file", "detail": "That color file isn't in the project any more."})
         p.colour_files = [f.model_copy(update={"made_for": body["made_for"], "sure": True}) if f.id == file_id else f for f in p.colour_files]
 
     svc.mutate(project_id, apply)
@@ -640,13 +640,14 @@ def set_file(project_id: str, body: Any = Body(None), es: EditService = Depends(
 # -- colour while playing -----------------------------------------------------------------------------
 
 
-def looks_now(es: EditService, project_id: str, project: Project, folder: Path | None = None) -> dict[str, Look]:
-    """{recording id: how its picture is coloured now}. `folder`: where its colour files are, when not in the project's."""
+def looks_now(es: EditService, project_id: str, project: Project, folder: Path | None = None, shots: list | None = None) -> dict[str, Look]:
+    """{recording id: how its picture is coloured now}. `folder`: where its colour files are, when not in the project's.
+    `shots`: the set's cuts, when they are known already."""
     lum: dict = {}
     if project.colour_match.on:
         c = es.context(project_id)
         if c.a is not None:
-            lum = ex.colour_lumetri(project, set_shots(es, project_id), c.a.music_span)
+            lum = ex.colour_lumetri(project, set_shots(es, project_id) if shots is None else shots, c.a.music_span)
     folder = folder or es.svc.store.project_dir(project_id)
     return {rec.id: camera_look(project, folder, cam.id, rec, lum.get(cam.id)) for cam in project.cameras for rec in cam.recordings}
 
@@ -686,7 +687,7 @@ def cube(project_id: str, rec_id: str, v: str | None = None, of: Literal["previe
         now = looks_now(es, project_id, project).get(rec.id)
         look = shown_look(rec, converted(now) if before else now, of == "original") if now is not None else None
     if look is None:
-        raise ApiError(404, {"error": "not_found", "detail": "this recording's colour is right already"})
+        raise ApiError(404, {"error": "not_found", "detail": "this recording's color is right already"})
     return Response(packed(look), media_type="application/octet-stream", headers={"Cache-Control": kept})
 
 

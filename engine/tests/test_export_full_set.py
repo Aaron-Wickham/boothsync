@@ -285,10 +285,10 @@ def test_markers():
     assert len(drop_markers) == 2  # one marker per drop, no hidden drop
     frames = [m.frame for m in drop_markers]
     assert len(frames) == len(set(frames))
-    colour = next(m for m in seq.markers if m.name == "Colour")
+    colour = next(m for m in seq.markers if m.name == "Color")
     assert colour.frame == 0
     assert "GOPRO 1: no LUT" in colour.comment
-    assert "GOPRO 2: filmed in GP-Log, add its colour file (saved beside this export)" in colour.comment
+    assert "GOPRO 2: filmed in GP-Log, add its color file (saved beside this export)" in colour.comment
     assert "PHONE: HDR: tone-map to Rec.709" in colour.comment
     assert "DRONE: HDR: tone-map to Rec.709" in colour.comment
     assert all(m.frame >= 0 for m in seq.markers)
@@ -465,7 +465,7 @@ def test_drop_markers_use_the_apps_names_and_never_collide():
         EffectivePart(id="p4", kind="drop", start=280.0, end=400.0, name="Big one"),
     ]
     seq = _seq(p, [_shot(100.0, 400.0)], _analysis(songs, parts, drops))
-    names = [m.name for m in seq.markers if m.name not in ("Colour",)]
+    names = [m.name for m in seq.markers if m.name not in ("Color",)]
     want = [("Opener · Drop 1", 120), ("Opener · Drop 2", 160), ("Opener · Drop 3", 200),
             ("Song 2 · Drop 1", 280), ("Song 2 · Drop 2", 330)]
     by = {(m.name, m.frame) for m in seq.markers}

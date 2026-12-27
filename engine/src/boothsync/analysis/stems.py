@@ -29,10 +29,12 @@ from typing import Callable, Iterator
 import numpy as np
 import soundfile as sf
 from pydantic import BaseModel
-from scipy.signal import resample_poly
 
+from boothsync.late import late
 from boothsync.analysis import models
 from boothsync.media.ffmpeg import FFmpegError
+
+resample_poly = late("scipy.signal", "resample_poly")
 
 ProgressFn = Callable[[float, str], None]
 log = logging.getLogger(__name__)

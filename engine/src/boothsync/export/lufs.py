@@ -11,7 +11,11 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.signal import resample_poly, sosfilt
+
+from boothsync.late import late
+
+resample_poly = late("scipy.signal", "resample_poly")
+sosfilt = late("scipy.signal", "sosfilt")
 
 ABS_GATE = -70.0
 REL_GATE = -10.0

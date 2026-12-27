@@ -50,7 +50,7 @@ export function ColourMatchSection({ project: full, view, onChange, disabled }: 
 
   return (
     <Section
-      title="Match colour"
+      title="Match color"
       tip={HELP}
       action={
         c.on && !measuring ? (
@@ -67,7 +67,7 @@ export function ColourMatchSection({ project: full, view, onChange, disabled }: 
     >
       <Switch
         label="Same look on every camera"
-        ariaLabel="Match camera colour"
+        ariaLabel="Match camera color"
         title={project.cameras.length < 2 ? "Needs two cameras or more." : HELP}
         checked={c.on}
         disabled={busy || project.cameras.length < 2}

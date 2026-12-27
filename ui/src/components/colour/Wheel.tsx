@@ -11,7 +11,7 @@ const STEP = 0.02;
 /** "Towards blue, 24%", for a screen reader. */
 export function wheelWords(x: number, y: number): string {
   const far = Math.round(Math.hypot(x, y) * 100);
-  if (!far) return "No colour";
+  if (!far) return "No color";
   const hue = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
   const off = (a: number) => Math.min(Math.abs(a - hue), 360 - Math.abs(a - hue));
   return `Towards ${HUES[AT.reduce((best, a, i) => (off(a) < off(AT[best]) ? i : best), 0)]}, ${far}%`;
@@ -60,13 +60,13 @@ export function Wheel({ label, value, disabled, onDrag, onCommit }: { label: str
         className="wheel-disc"
         role="slider"
         tabIndex={disabled ? -1 : 0}
-        aria-label={`${label}, colour`}
+        aria-label={`${label}, color`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(Math.hypot(shown.x, shown.y) * 100)}
         aria-valuetext={wheelWords(shown.x, shown.y)}
         aria-disabled={disabled || undefined}
-        title="Drag to add a colour. Double-click for none."
+        title="Drag to add a color. Double-click for none."
         style={{ "--x": shown.x, "--y": shown.y } as CSSProperties}
         onPointerDown={down}
         onPointerMove={drag}

@@ -186,7 +186,7 @@ def _keep(path: Path, seen: dict[float, Moment]) -> None:
         np.savez(tmp, times=np.array(list(seen)), ends=ends, **columns)
         tmp.replace(path)
     except OSError as exc:  # no room, or the drive is read-only: read again next time
-        log.warning("colour samples not kept: %s", exc)
+        log.warning("color samples not kept: %s", exc)
         tmp.unlink(missing_ok=True)
 
 

@@ -211,6 +211,6 @@ export function compile(gl: WebGL2RenderingContext, vertex: string, fragment: st
     gl.attachShader(program, s);
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || "the colour program failed");
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || "the color program failed");
   return program;
 }

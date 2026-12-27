@@ -10,14 +10,16 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 import numpy as np
-from scipy.optimize import least_squares
 
+from boothsync.late import late
 from boothsync import grade_tools
 from boothsync.colour_match import to_lab
 from boothsync.grade import Look, _input, _light, _through_file
 from boothsync.looks import apply_look, is_file, is_plain
 from boothsync.media.working import TO_709, Light
 from boothsync.project.grading import Grade
+
+least_squares = late("scipy.optimize", "least_squares")
 
 MIN_SHARED = 4  # moments two cameras must both have before one is brought to the other
 LIGHT = ("exposure", "contrast", "highlights", "shadows", "blacks", "temperature", "tint", "saturation")

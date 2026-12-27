@@ -79,7 +79,7 @@ export function LightTool({ grading, disabled: locked, stage, projectId }: ToolP
               const got = await colourApi.pick(projectId, { rec_id: rec, of, ...at.level, grade: at.grade, rgb }).catch(() => null);
               if (grading.now().key !== at.key) return;
               if (!got) return void toast("Couldn't read that spot. Try again.");
-              if (!got.white) return void toast("That spot is too dark or too bright. Pick something light grey.");
+              if (!got.white) return void toast("That spot is too dark or too bright. Pick something light gray.");
               save("Pick white", { ...grading.now().grade, ...got.white });
             },
           },
@@ -90,9 +90,9 @@ export function LightTool({ grading, disabled: locked, stage, projectId }: ToolP
         <LightRows of="light" value={grade} disabled={disabled} onDrag={drag} onCommit={save} />
       </Section>
       <Section
-        title="Colour"
+        title="Color"
         action={
-          <Button variant="ghost" size="sm" aria-pressed={picking} disabled={disabled} title="Click something white or grey in the picture" onClick={pickWhite}>
+          <Button variant="ghost" size="sm" aria-pressed={picking} disabled={disabled} title="Click something white or gray in the picture" onClick={pickWhite}>
             Pick white
           </Button>
         }
@@ -154,9 +154,9 @@ const CURVES: { value: CurveName; label: string }[] = [
 ];
 
 const HUE_CURVES: { value: HueCurveName; label: string; title: string }[] = [
-  { value: "shade", label: "Shade", title: "Turn a colour toward its neighbours" },
-  { value: "saturation", label: "Saturation", title: "Give a colour more or less strength" },
-  { value: "brightness", label: "Brightness", title: "Make a colour brighter or darker" },
+  { value: "shade", label: "Shade", title: "Turn a color toward its neighbors" },
+  { value: "saturation", label: "Saturation", title: "Give a color more or less strength" },
+  { value: "brightness", label: "Brightness", title: "Make a color brighter or darker" },
 ];
 
 export function CurvesTool({ grading, disabled }: ToolProps) {
@@ -179,17 +179,17 @@ export function CurvesTool({ grading, disabled }: ToolProps) {
           onCommit={(v) => save(`${label} curve`, { ...grade, curves: { ...grade.curves, [which]: v } })}
         />
       </Section>
-      <Section title="Curves by colour">
-        <Segmented<HueCurveName> label="Curve by colour" options={HUE_CURVES} value={hue} onChange={setHue} />
+      <Section title="Curves by color">
+        <Segmented<HueCurveName> label="Curve by color" options={HUE_CURVES} value={hue} onChange={setHue} />
         <CurveBox
           key={hue}
           round
           name={hue}
-          label={`${hueLabel} by colour`}
+          label={`${hueLabel} by color`}
           value={grade.hues[hue]}
           disabled={disabled || grade.off.includes("curves")}
           onDrag={(v) => drag({ ...grade, hues: { ...grade.hues, [hue]: v } })}
-          onCommit={(v) => save(`${hueLabel} by colour`, { ...grade, hues: { ...grade.hues, [hue]: v } })}
+          onCommit={(v) => save(`${hueLabel} by color`, { ...grade, hues: { ...grade.hues, [hue]: v } })}
         />
       </Section>
     </>
@@ -237,12 +237,12 @@ export function ColoursTool({ grading, disabled: locked, stage, projectId, state
               if (grading.now().key !== at.key) return;
               if (!got) return void toast("Couldn't read that spot. Try again.");
               const { hue } = got;
-              if (hue === null) return void toast("That spot has no colour. Pick a stronger one.");
+              if (hue === null) return void toast("That spot has no color. Pick a stronger one.");
               setState((s) => ({ ...s, name: "picked", kept: { ...s.kept, picked: oneColour(hue) } }));
               // the moves made on the last picked colour go with it
               const now = grading.now().grade;
               const was = now.colours.picked;
-              if (was) save("Picked colour", withColour(now, "picked", { ...was, hue }));
+              if (was) save("Picked color", withColour(now, "picked", { ...was, hue }));
             },
           },
     );
@@ -257,21 +257,21 @@ export function ColoursTool({ grading, disabled: locked, stage, projectId, state
     </button>
   );
   return (
-    <Section title="Pick a colour" action={<ToolActions tool="colours" name="Colours" grading={grading} disabled={locked} />}>
-      <div className="swatches" role="group" aria-label="Colour">
+    <Section title="Pick a color" action={<ToolActions tool="colours" name="Colors" grading={grading} disabled={locked} />}>
+      <div className="swatches" role="group" aria-label="Color">
         {SWATCHES.map(([name, label]) => swatch(name, label))}
         {hasPicked && swatch("picked", "Picked", { "--hue": (grade.colours.picked ?? state.kept.picked)!.hue } as React.CSSProperties)}
       </div>
-      <Button size="sm" aria-pressed={picking} disabled={disabled} title="Click a colour in the picture" onClick={pick}>
+      <Button size="sm" aria-pressed={picking} disabled={disabled} title="Click a color in the picture" onClick={pick}>
         From picture
       </Button>
       <div className="grade-rows">
         {MOVES.map(([key, label]) => (
-          <AmountRow key={key} label={label} field={AMOUNT} unit="" rest={0} value={c[key]} disabled={disabled} onDrag={(v) => drag(withColour(grade, state.name, { ...c, [key]: v }))} onCommit={(v) => commit(`${label} of a colour`, { ...c, [key]: v })} />
+          <AmountRow key={key} label={label} field={AMOUNT} unit="" rest={0} value={c[key]} disabled={disabled} onDrag={(v) => drag(withColour(grade, state.name, { ...c, [key]: v }))} onCommit={(v) => commit(`${label} of a color`, { ...c, [key]: v })} />
         ))}
-        <AmountRow label="Range" field={{ min: 0, max: 100, step: 1 }} unit="" rest={40} value={c.range} disabled={disabled} onDrag={(v) => drag(withColour(grade, state.name, { ...c, range: v }))} onCommit={(v) => commit("Range of a colour", { ...c, range: v })} />
+        <AmountRow label="Range" field={{ min: 0, max: 100, step: 1 }} unit="" rest={40} value={c.range} disabled={disabled} onDrag={(v) => drag(withColour(grade, state.name, { ...c, range: v }))} onCommit={(v) => commit("Range of a color", { ...c, range: v })} />
       </div>
-      <Switch label="Show only this colour" title="The rest of the picture goes grey, to see what is picked" checked={state.alone} disabled={disabled} onChange={() => setState({ ...state, alone: !state.alone })} />
+      <Switch label="Show only this color" title="The rest of the picture goes gray, to see what is picked" checked={state.alone} disabled={disabled} onChange={() => setState({ ...state, alone: !state.alone })} />
     </Section>
   );
 }

@@ -16,7 +16,7 @@ from boothsync.media.color import apply_cube, read_cube, write_cube
 EXTENSIONS = ("cube", "3dl", "csp", "clf", "look", "png")
 _MAX_BYTES = 64 * 1024 * 1024
 _KEPT = 65  # points a side for a file that isn't a plain cube already
-_BROKEN = "it isn't a complete colour file"
+_BROKEN = "it isn't a complete color file"
 Fn = Callable[[np.ndarray], np.ndarray]
 
 
@@ -213,7 +213,7 @@ def _read_look(path: Path) -> Fn:
     """Adobe's .look holds its table as the bytes of 32-bit numbers, written out in hex."""
     lut = next((el for el in _xml(path).iter() if el.tag.rsplit("}", 1)[-1].upper() == "LUT"), None)
     if lut is None:
-        raise ValueError("it holds settings, not a colour table")
+        raise ValueError("it holds settings, not a color table")
     size, data = ((lut.findtext(k) or "").replace('"', "").strip() for k in ("size", "data"))
     try:
         values = np.frombuffer(bytes.fromhex("".join(data.split())), dtype="<f4").astype(np.float64)
@@ -227,17 +227,17 @@ def _read_hald(path: Path) -> Fn:
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0",
                             str(path)], capture_output=True, text=True, timeout=30).stdout.strip().split(",")
     if len(probe) < 2 or probe[0] != probe[1] or not probe[0].isdigit():
-        raise ValueError("that picture isn't a colour file")
+        raise ValueError("that picture isn't a color file")
     level = round(int(probe[0]) ** (1 / 3))
     if level ** 3 != int(probe[0]) or not 2 <= level <= 11:
-        raise ValueError("that picture isn't a colour file")
+        raise ValueError("that picture isn't a color file")
     raw = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-frames:v", "1", "-f", "rawvideo",
                           "-pix_fmt", "rgb48le", "-"], capture_output=True, timeout=30).stdout
     box = _box(np.frombuffer(raw, "<u2").astype(np.float64).reshape(-1, 3) / 65535, level ** 2, True)
     # any square picture could be this size: a graded one still goes from dark to light, and has no jumps
     jumps = max(float(np.abs(np.diff(box, axis=a)).mean()) for a in range(3))
     if box[-1, -1, -1].mean() - box[0, 0, 0].mean() < 0.2 or jumps * (level ** 2 - 1) > 2.0:
-        raise ValueError("that picture isn't a colour file")
+        raise ValueError("that picture isn't a color file")
     return _cube(box)
 
 
@@ -249,9 +249,9 @@ def read_colour_file(path: Path) -> Fn:
     path = Path(path)
     reader = _READERS.get(path.suffix.lower())
     if reader is None:
-        raise ValueError("it isn't a kind of colour file BoothSync reads")
+        raise ValueError("it isn't a kind of color file BoothSync reads")
     if path.stat().st_size > _MAX_BYTES:
-        raise ValueError("the file is too big for a colour file")
+        raise ValueError("the file is too big for a color file")
     try:
         return reader(path)
     except ValueError as exc:

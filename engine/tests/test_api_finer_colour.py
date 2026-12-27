@@ -208,7 +208,7 @@ def test_an_editor_gets_a_file_for_each_colour_and_each_clip_says_its_own(cut, t
             assert i.colour_file is None and not i.graded
             continue
         assert i.graded and np.abs(grade.apply_cube(written[i.colour_file], probe) - grade.values(want, probe)).max() < 0.01
-        assert i.name.endswith(f" · {i.colour_file}") == (i.colour_file != "GOPRO 1 colour")  # Quiet has clips that take none
+        assert i.name.endswith(f" · {i.colour_file}") == (i.colour_file != "GOPRO 1 color")  # Quiet has clips that take none
     xml, fcp = write_xmeml([seq]), write_fcpxml([seq])
     for name in looks:
         assert f'add "{name}.cube"' in xml and f"{name}.cube" in fcp
@@ -216,7 +216,7 @@ def test_an_editor_gets_a_file_for_each_colour_and_each_clip_says_its_own(cut, t
     assert "the clip's name says which file" in said and "only in" not in said
     # the most used colour has the plain name
     frames = {n: sum(i.end - i.start for i in seq.video[0] if i.colour_file == n) for n in looks}
-    assert frames["GOPRO 1 colour"] == max(v for n, v in frames.items() if n.startswith("GOPRO 1"))
+    assert frames["GOPRO 1 color"] == max(v for n, v in frames.items() if n.startswith("GOPRO 1"))
 
 
 def test_a_clip_never_has_lumetri_numbers_and_a_file(cut):
@@ -230,7 +230,7 @@ def test_a_clip_never_has_lumetri_numbers_and_a_file(cut):
 
     files, xml = written()
     assert files.files == [] and "Lumetri Color" in xml and "lognote" not in xml
-    assert [n for n, _ in written(every=True)[0].files] == ["GOPRO 1 colour", "Quiet colour"]  # FCPXML has no place for the numbers
+    assert [n for n, _ in written(every=True)[0].files] == ["GOPRO 1 color", "Quiet color"]  # FCPXML has no place for the numbers
     _put(client, pid, camera_id=loud, grade={"exposure": 1})
     for clip in written()[1].split("<clipitem ")[1:]:
         assert not ("Lumetri Color" in clip and ".cube" in clip)
@@ -244,7 +244,7 @@ def test_two_cameras_with_one_name_have_two_files(cut, tmp_path):
     _put(client, pid, camera_id=loud, grade={"exposure": 1})
     _put(client, pid, camera_id=quiet, grade={"exposure": -1})
     made = save_beside(_coloured(client, pid)[4], tmp_path / "f")
-    assert [f.name for f in made] == ["Cam-1 colour.cube", "Cam-1 colour (2).cube"]
+    assert [f.name for f in made] == ["Cam-1 color.cube", "Cam-1 color (2).cube"]
 
 
 def test_the_file_for_normal_footage_gives_what_the_camera_file_does(cut, tmp_path):
@@ -254,11 +254,11 @@ def test_the_file_for_normal_footage_gives_what_the_camera_file_does(cut, tmp_pa
     _, _, _, _, files = _coloured(client, pid)
     made = {(f.parent.name, f.stem): read_cube(f) for f in save_beside(files, tmp_path / "f")}
     filmed = np.random.default_rng(3).uniform(0.15, 0.62, (400, 3))  # what the log holds short of cut-off white
-    look = dict(files.files)["GOPRO 1 colour"]
+    look = dict(files.files)["GOPRO 1 color"]
     normal = grade.values(grade.converted(look), filmed)
     kept = normal.max(1) < 0.97
-    a = grade.apply_cube(made["From camera original", "GOPRO 1 colour"], filmed)
-    b = grade.apply_cube(made["On normal colour", "GOPRO 1 colour"], normal)
+    a = grade.apply_cube(made["From camera original", "GOPRO 1 color"], filmed)
+    b = grade.apply_cube(made["On normal color", "GOPRO 1 color"], normal)
     off = np.abs(a - b)[kept]
     assert kept.sum() > 100 and np.median(off) < 0.01 and np.percentile(off, 95) < 0.04, (np.median(off), off.max())
 
@@ -496,7 +496,7 @@ def test_a_natural_section_under_a_look_is_told_apart_in_an_editor(cut, tmp_path
     assert 0 < len(marked) < len(seq.video[0]) and all(i.colour_file in i.name for i in marked)
     assert any("the clip's name says which file" in n for n in editor_notes(p, folder, files, shots))
     marker = next(m for m in seq.markers if m.kind == "colour")
-    assert "add its colour file" in marker.comment
+    assert "add its color file" in marker.comment
 
 
 def _eased(client, pid):

@@ -335,10 +335,10 @@ def test_pixels_are_said_to_be_square():
 def test_markers_on_one_frame_are_one_marker():
     """Premiere keeps one marker a frame: a song that starts on its drop, or with a section, says both."""
     seq = _sequence().model_copy(update={"markers": [
-        Marker(frame=0, name="Colour", comment="A: no LUT\nB: no LUT"),
+        Marker(frame=0, name="Color", comment="A: no LUT\nB: no LUT"),
         Marker(frame=10, name="Song"), Marker(frame=10, name="Song · Drop 1"), Marker(frame=10, name="Groove"),
         Marker(frame=20, name="Song 2"), Marker(frame=20, name="Intro"), Marker(frame=30, name="Build")]})
     got = [(m.findtext("in"), m.findtext("name"), m.findtext("comment"))
            for m in ET.fromstring(write_xmeml([seq])).iter("marker")]
-    assert got == [("0", "Colour", "A: no LUT · B: no LUT"), ("10", "Song · Drop 1 · Groove", ""),
+    assert got == [("0", "Color", "A: no LUT · B: no LUT"), ("10", "Song · Drop 1 · Groove", ""),
                    ("20", "Song 2 · Intro", ""), ("30", "Build", "")]

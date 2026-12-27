@@ -183,7 +183,7 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
 1. **The installer**, at most once a day: a clean copy of main (`~/.boothsync-release/build`) is tested, builds
    the `.dmg`, gives it the next [version number](#version-numbers), and publishes it with `latest.json` as a release of the
    public repo [Aaron-Wickham/boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases)
-   (installers only; the source stays private). Every shared copy's update check reads
+   (installers only). Every shared copy's update check reads
    `releases/latest/download/latest.json` there (package.json `"updateFeed"`).
 2. **This Mac's BoothSync**, on every merge: `~/Applications/BoothSync.app` runs from `~/.boothsync-release/app`,
    which moves to the new main and is rebuilt only while BoothSync is closed (within 15 minutes of

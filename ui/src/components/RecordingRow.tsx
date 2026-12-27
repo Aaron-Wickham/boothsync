@@ -127,7 +127,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
       setRequeuedAfter({ jobId: latestJob(jobs, "proxy", rec.id)?.id ?? null });
       await onChanged();
     } catch (e) {
-      setColorError(`Couldn't save the colour profile. ${describeError(e, "Try again.")}`.trim());
+      setColorError(`Couldn't save the color profile. ${describeError(e, "Try again.")}`.trim());
     } finally {
       setColorBusy(false);
     }
@@ -226,7 +226,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
               <Fact label="Frame rate">
                 {m.fps ? `${fpsLabel(m.fps)} a second${m.variable_fps ? ", not steady" : ""}` : "Not known"}
               </Fact>
-              <Fact label="Colour">
+              <Fact label="Color">
                 {colourText(rec, m)}
               </Fact>
               <Fact label="Sound">
@@ -303,7 +303,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
                     Yes, it's log
                   </button>
                   <button type="button" className="btn" disabled={readOnly || colorBusy} onClick={() => void setColor("standard")}>
-                    No, normal colour
+                    No, normal color
                   </button>
                   <span className="muted warn-more">Your answer makes this preview again (a few minutes).</span>
                 </>

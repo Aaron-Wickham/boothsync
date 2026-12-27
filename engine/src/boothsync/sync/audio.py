@@ -10,10 +10,14 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import butter, resample_poly, sosfiltfilt
 
+from boothsync.late import late
 from boothsync.media.concat import CHAPTER_TIMELINE_AF, write_concat_list
 from boothsync.media.ffmpeg import FFmpegError
+
+butter = late("scipy.signal", "butter")
+resample_poly = late("scipy.signal", "resample_poly")
+sosfiltfilt = late("scipy.signal", "sosfiltfilt")
 
 _READ_CHUNK = 1 << 20  # 1 MiB: about 16 s of audio between two cancel checks
 _ENV_CHUNK_S = 60.0

@@ -142,7 +142,7 @@ def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, r
         for _ in range(500):
             progress(0.1, "Making the preview")  # raises once the job is cancelled
             time.sleep(0.01)
-        old.write_bytes(b"wrong colour")
+        old.write_bytes(b"wrong color")
         return old
 
     monkeypatch.setattr(sv, "make_proxy", slow)
@@ -311,7 +311,7 @@ def test_look_and_log_go_beside_the_editors_files_never_into_them(client, rig, c
     body = client.post(url(pid, "/premiere")).json()
     files = [Path(p) for p in body["files"]["colour"]]
     assert len(files) == 2 and files[1].name == "Look - Warm club.cube" and all(f.is_file() for f in files)
-    assert files[0].parent == Path(body["path"]).with_name(f"{Path(body['path']).stem} colour")
+    assert files[0].parent == Path(body["path"]).with_name(f"{Path(body['path']).stem} color")
     said = " ".join(body["warnings"])
     assert "was filmed flat (log)" in said and "Warm club" in said
     xml = Path(body["path"]).read_text("utf-8")
@@ -323,7 +323,7 @@ def test_look_and_log_go_beside_the_editors_files_never_into_them(client, rig, c
     named = [client.post(url(pid, end), json={}).json() for end in ("/premiere", "/fcpxml")]
     folders = {Path(f).parent for f in [*named[0]["files"]["colour"], *named[1]["colour_files"]]}
     assert len(folders) == 1 and all(Path(f).is_file() for f in named[1]["colour_files"])
-    assert not [p for p in folders.pop().parent.iterdir() if p.name.endswith("colour (2)")]
+    assert not [p for p in folders.pop().parent.iterdir() if p.name.endswith("color (2)")]
     # another look since: its own folder, and the first export keeps the files it came with
     client.patch(f"{base}/look", json={"name": "cool"})
     again = client.post(url(pid, "/fcpxml"), json={"exists": "both"}).json()

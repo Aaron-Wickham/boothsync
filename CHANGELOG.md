@@ -2,6 +2,64 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.14 (2026-12-27)
+
+**New**
+
+- Color step: grade the whole set, one camera, a section or a single cut, with light controls, color wheels, curves and single colors.
+- Areas in Color give one part of the picture its own light, with an oval, a rectangle or a gradient. Drag it right on the video.
+- Curves by color change the shade, strength or brightness of any color by drawing. A cut's color can also change from its start to its end.
+- Detail tools: sharpen, less noise, grain, fade and vignette.
+- Waveform, RGB and vector scopes, a split before and after, and a warning on clipped areas.
+- Use your own LUTs as a look, save your grade as a LUT, or save it as a preset for any project.
+- Footage plays as soon as it's imported. You can go on to Sync, Drops and Cuts while the previews are still being made.
+- On Cuts, each camera's row shows where your video uses that camera. Point at a cut in another camera's row and press Use to switch to it.
+- Save your video as ProRes, for more editing without losing quality.
+- Your grade goes with you to Premiere, Resolve and Final Cut: a color file for each color your clips have, or Graded clips with the color already done.
+- Log footage from Nikon, Fujifilm, Blackmagic, Leica, Samsung, ARRI and RED cameras, newer iPhones and older Canons can be turned into normal color.
+- MXF files from Sony and Canon cameras, and AV1 video on Macs that can play it.
+- Color files can be .cube, .3dl, .csp, .clf, .look or a Hald picture.
+
+**Better**
+
+- Projects open much faster, the music row shows almost at once, and moving along the timeline no longer waits for it.
+- Changing how a camera was filmed (GP-Log, GP-Log2, S-Log3 and the rest) shows at once, without making the preview again.
+- Match color gets cameras closer to each other, and works on cameras that have no preview yet. Projects that already use it keep their look until you turn it on again, but a set with a camera that has no preview can look a little different.
+- DJI cameras filmed in D-Log M are recognized, and one press adds their color and matches your cameras.
+- If a camera's files don't say how they were filmed, BoothSync asks. You can also say that footage is graded already, and it leaves the color alone.
+- HEVC videos are now 10-bit, so dark walls and fades look smoother.
+- A long DJI recording that the camera split into several files is added as one.
+- The other steps show a camera row only when something is wrong, so the music gets more room.
+- BoothSync checks there is room on the disk before it starts a save.
+- BoothSync now says "color" everywhere.
+
+**Fixed**
+
+- HDR and wide-color footage looks the same in the app as in your saved video. Older HDR previews are made again by themselves.
+- Project pictures, posters and held frames have the same colors as the video. The Sync screen and clip previews show your color match and look.
+- Video from older camcorders shows in its right shape, without comb lines on movement.
+- Files BoothSync can't use (360, RAW) are named, with what to do. A video that was cut off is found when you add it, not when you export.
+
+## 1.0.3 (2026-12-27)
+
+- Progress bars and time left are now based on how long each step really takes, including saving the sound, music analysis and sync.
+- The Jobs list shows how long each job has left, and the total when more than one is running.
+- When something can't load or save, BoothSync says what it was, right where it happened, with Try again.
+- If a screen ever stops working, you get a clear message with Reload and Back to projects.
+
+## 1.0.2 (2026-12-27)
+
+- Add track files now finds tracks it used to miss, and names any that aren't in your set.
+- Drops are found more accurately when you add your track files. Add them again to update a set.
+- The top bar has more space above and below its buttons.
+- A camera's Details on the Import screen are easier to read.
+
+## 1.0.1 (2026-12-25)
+
+- The update prompt's summary no longer stops mid-word.
+- The BoothSync website has a new design, new pictures of the app and a working drop video.
+- The undo shortcut's description in the shortcuts list now says what it covers.
+
 ## 1.0.0 (2026-12-25)
 
 **New**
@@ -20,7 +78,7 @@ What changed for people using BoothSync, newest first. The same notes are on eac
 - Projects you synced before this update line their cameras up more closely by themselves when you open them. Your cuts don't change.
 - Loose camera files can be dropped on Import, and files from two identical cameras stay two cameras. If one lands on the wrong camera, Details has a Move to button.
 - Undo is faster and covers more settings.
-- GoPro log and DJI D-Log M footage now come out much closer to GoPro's and DJI's own colours, and club lighting keeps its detail.
+- GoPro log and DJI D-Log M footage now come out much closer to GoPro's and DJI's own colors, and club lighting keeps its detail.
 
 **Fixed**
 

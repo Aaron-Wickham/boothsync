@@ -7,11 +7,15 @@ t=0, i.e. master_t = offset_s + rec_t (locally, before drift is fitted).
 from __future__ import annotations
 
 import numpy as np
-from scipy.fft import irfft, next_fast_len, rfft
-from scipy.ndimage import maximum_filter1d
-from scipy.signal import resample_poly
 
+from boothsync.late import late
 from boothsync.sync.audio import envelope
+
+resample_poly = late("scipy.signal", "resample_poly")
+maximum_filter1d = late("scipy.ndimage", "maximum_filter1d")
+irfft = late("scipy.fft", "irfft")
+next_fast_len = late("scipy.fft", "next_fast_len")
+rfft = late("scipy.fft", "rfft")
 
 ENV_SR = 1000
 PEAK_EXCLUDE_S = 0.5

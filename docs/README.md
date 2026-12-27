@@ -10,7 +10,7 @@ BoothSync edits multicam DJ sets: every camera synced to the mixer recording, th
 | [STATE.md](STATE.md) | Where the project stands: latest release, open items, what is not verified yet |
 | [Website](https://aaron-wickham.github.io/boothsync-releases/) | The public site (`site/`), its product images retaken from the app when the screens change |
 | [../DESIGN.md](../DESIGN.md) | The design system ("Booth"): tokens, components, copy rules |
-| [brand/USAGE.md](brand/USAGE.md) | The logo: which file for which use, colour, clear space, don'ts |
+| [brand/USAGE.md](brand/USAGE.md) | The logo: which file for which use, color, clear space, don'ts |
 | [../desktop/README.md](../desktop/README.md) | The Mac app, the installer, updates, and how a release goes out |
 | [verification.md](verification.md) | What was measured on real sets as each part was built |
 | [audit-2026-11-22.md](audit-2026-11-22.md) | The full audit from November 2026, before 1.0, and what was done about it |
@@ -30,12 +30,13 @@ How each part was designed, written before it was built. BoothSync was called Se
 | 2026-11-17 | [SetCut redesign, Phase 2: shell, Projects home, Import](superpowers/specs/2026-11-17-setcut-redesign-phase2-design.md) |
 | 2026-11-17 | [SetCut Phase 2b design: the cut on the Timeline (EDIT lane, program monitor, generator controls)](superpowers/specs/2026-11-17-setcut-ui-phase2b-ux.md) |
 | 2026-11-17 | [SetCut Phase 2c design: effects and the clip bank (Timeline)](superpowers/specs/2026-11-17-setcut-ui-phase2c-ux.md) |
-| 2026-11-18 | [BoothSync: crowd sound under the music, and matched camera colour](superpowers/specs/2026-11-18-multicut-crowd-and-colour-design.md) |
+| 2026-11-18 | [BoothSync: crowd sound under the music, and matched camera color](superpowers/specs/2026-11-18-multicut-crowd-and-colour-design.md) |
 | 2026-11-18 | [SetCut: the Clips step (vertical Reels and TikToks around a drop)](superpowers/specs/2026-11-18-setcut-clips-design.md) |
 | 2026-11-18 | [SetCut: full-set Premiere export, with the intro/outro fades](superpowers/specs/2026-11-18-setcut-premiere-export-design.md) |
 | 2026-11-18 | [SetCut redesign, Phase 3: Sync review](superpowers/specs/2026-11-18-setcut-redesign-phase3-design.md) |
 | 2026-11-18 | [SetCut redesign, Phase 4: Drops, Cuts, Motion on one timeline](superpowers/specs/2026-11-18-setcut-redesign-phase4-design.md) |
 | 2026-11-18 | [SetCut: YouTube chapters for the full set](superpowers/specs/2026-11-18-setcut-youtube-chapters-design.md) |
+| 2026-12-27 | [Color: every camera read right, and a grading step](superpowers/specs/2026-12-27-colour-design.md) |
 
 ## Build plans
 
@@ -58,6 +59,15 @@ The step-by-step plans each part was built from.
 | 2026-11-18 | [SetCut redesign Phase 4b (Cuts: the editing ladder) Implementation Plan](superpowers/plans/2026-11-18-setcut-redesign-phase4b.md) |
 | 2026-11-18 | [SetCut redesign Phase 4c (Motion: the ladder; Flash removed) Implementation Plan](superpowers/plans/2026-11-18-setcut-redesign-phase4c.md) |
 | 2026-11-18 | [YouTube Chapters Implementation Plan](superpowers/plans/2026-11-18-setcut-youtube-chapters.md) |
+| 2026-12-27 | [Camera rows on the timeline](superpowers/plans/2026-12-27-camera-rows.md) |
+| 2026-12-27 | [Right color in (color step 1)](superpowers/plans/2026-12-27-right-colour-in.md) |
+| 2026-12-27 | [Every camera (color step 2)](superpowers/plans/2026-12-27-every-camera.md) |
+| 2026-12-27 | [One color engine (color step 3)](superpowers/plans/2026-12-27-one-colour-engine.md) |
+| 2026-12-27 | [The Color step (color step 4)](superpowers/plans/2026-12-27-colour-step.md) |
+| 2026-12-27 | [Auto grade (color step 5)](superpowers/plans/2026-12-27-auto-grade.md) |
+| 2026-12-27 | [Finer color control (color step 6)](superpowers/plans/2026-12-27-finer-colour.md) |
+| 2026-12-27 | [Color out of the app (color step 7)](superpowers/plans/2026-12-27-colour-out.md) |
+| 2026-12-27 | [Areas, curves by color, easing (color step 8)](superpowers/plans/2026-12-27-colour-areas.md) |
 
 ## Spikes
 

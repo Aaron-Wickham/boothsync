@@ -86,11 +86,11 @@ describe("Booth tokens", () => {
     }
   });
 
-  test("camera colours read on surface", () => {
+  test("camera colors read on surface", () => {
     for (let i = 1; i <= 6; i++) expect(ratio(get(`--cam-${i}`), get("--surface")), `cam-${i}`).toBeGreaterThanOrEqual(3);
   });
 
-  test("the accent is black and white, so no status colour can be taken for it", () => {
+  test("the accent is black and white, so no status color can be taken for it", () => {
     // Synced Up's brand: the accent is the text colour, with no hue; every status keeps one
     expect(get("--accent")).toEqual(get("--text"));
     for (const s of ["ok", "review", "manual", "failed"]) expect(get(`--st-${s}`), s).not.toEqual(get("--accent"));
@@ -115,14 +115,14 @@ describe("Booth tokens", () => {
     expect(hueDiff(manual, failed) >= 25 || ratio(manual, failed) >= 1.4).toBe(true);
   });
 
-  test("app.css uses no literal colours, z-indexes or 0.45", () => {
+  test("app.css uses no literal colors, z-indexes or 0.45", () => {
     const body = appCss.replace(/\/\*[\s\S]*?\*\//g, "");
     // colour keywords inside var() / color-mix() arguments are token plumbing
     let bare = body;
     for (let i = 0; i < 4; i++) bare = bare.replace(/(?:var|color-mix)\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "");
     expect(bare.match(/#[0-9a-fA-F]{3,8}\b/g), "hex").toBeNull();
     expect(bare.match(/\brgba?\(/g), "rgb()").toBeNull();
-    expect(bare.match(/\b(?:white|black)\b(?!-)/g), "named colour").toBeNull();
+    expect(bare.match(/\b(?:white|black)\b(?!-)/g), "named color").toBeNull();
     expect(body.match(/z-index:\s*\d/g), "z-index literal").toBeNull();
     expect(body.match(/opacity:\s*0?\.45\b/g), "0.45").toBeNull();
     expect(body.match(/color-mix\(in oklab, var\(--accent\) 14%, var\(--surface\)\)/g), "selected mix").toBeNull();
@@ -139,7 +139,7 @@ describe("Booth tokens", () => {
     expect(count(".switch:disabled"), ".switch:disabled").toBe(0);
   });
 
-  test("dimmed timeline rows: content graphics at 0.6 or more, head text by colour, never opacity", () => {
+  test("dimmed timeline rows: content graphics at 0.6 or more, head text by color, never opacity", () => {
     expect(Number(raw["--row-dim-opacity"])).toBeGreaterThanOrEqual(0.6);
     const flat = appCss.replace(/\/\*[\s\S]*?\*\//g, "").replace(/,\s*\n\s*/g, ", ");
     const heads = [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes(".tl-heads") && m[1].includes('[data-lit="false"]'));

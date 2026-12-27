@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel
 
+from boothsync import kept
 from boothsync.export.crowd_stem import Bed, bed_stretches
 from boothsync.project.models import Project
 from boothsync.room import sound_view
@@ -48,6 +49,7 @@ class MicScore(BaseModel):
     why: list[str]  # the measures that cost it, in words
 
 
+SCORE_VERSION = 1  # raise it when a camera's sound would score differently (tests/test_kept.py)
 _CACHE: dict[str, MicScore] = {}
 
 
@@ -75,6 +77,15 @@ def score_camera(project: Project, cam_id: str, span: tuple[float, float], maste
     key = _key(project, cam_id, span, master)
     if key in _CACHE:
         return _CACHE[key].model_copy(update={"label": cam.label})
+    # the master too: its level is what the camera's is held against
+    disk = (SCORE_VERSION, key, kept.file_mark(master) if master is not None else None)
+    try:
+        was = kept.load_json("room-mic", disk)
+        if was is not None:
+            _CACHE[key] = MicScore.model_validate(was)
+            return _CACHE[key].model_copy(update={"label": cam.label})
+    except ValueError:
+        pass  # damaged: measured again
     m0, m1 = span
     lo, hi = m0 - HANDLE_S, m1 + HANDLE_S
     stretches = bed_stretches(project, cam_id)
@@ -84,6 +95,7 @@ def score_camera(project: Project, cam_id: str, span: tuple[float, float], maste
     low = energy = 0.0
     diffs: list[float] = []
     dead = heard = 0
+    missed = False  # something couldn't be read: a reading for now, not one to keep
     freqs = np.fft.rfftfreq(n, 1 / SR)
     from boothsync.media.audio_clip import clip_samples
 
@@ -94,6 +106,7 @@ def score_camera(project: Project, cam_id: str, span: tuple[float, float], maste
                 continue
             x = bed._raw(t, n)
             if not np.any(x):
+                missed = True  # off, or a file that couldn't be read just now: the two look the same here
                 if not bed.unread:  # read, and nothing there: a mic that was off
                     heard += 1
                     dead += 1
@@ -114,6 +127,7 @@ def score_camera(project: Project, cam_id: str, span: tuple[float, float], maste
                     mdb = _rms_db(clip_samples(master, t, t + WINDOW_S, SR))
                 except Exception:  # noqa: BLE001 - the master unreadable here: no steadiness reading
                     mdb = None
+                    missed = True
                 if mdb is not None and mdb > DEAD_DB:
                     diffs.append(room_db - mdb)
             else:
@@ -147,6 +161,8 @@ def score_camera(project: Project, cam_id: str, span: tuple[float, float], maste
                    coverage=round(coverage, 3), clipped=round(clip_share, 5), rumble=round(rumble, 3),
                    level_swing_db=round(swing, 2), parts={k: round(v, 3) for k, v in parts.items()}, why=why)
     _CACHE[key] = out
+    if not bed.unread and not missed and (master is None or disk[2] is not None):  # heard whole: a drive that was away is tried again
+        kept.save_json("room-mic", disk, out.model_dump())
     return out
 
 
