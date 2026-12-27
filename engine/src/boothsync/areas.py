@@ -1,5 +1,5 @@
-"""Areas: a part of a camera's picture with light of its own. Each has a table (boothsync.grade), mixed in by a mask. The
-app's graphics chip draws the same (ui/src/lib/areas.ts): change both.
+"""Areas: a part of a camera's picture with light of its own. Each has a table (boothsync.grade), mixed in by a mask; where
+two cross, the later one is on top. The app's graphics chip draws the same (ui/src/lib/areas.ts): change both.
 
 A place is a share of the camera's whole picture, not of the frame, so an area stays on what it was put on when the
 picture is zoomed or cropped."""
@@ -66,14 +66,12 @@ def filters(base: str | None, own: Sequence[tuple[Area, str]], picture: tuple[in
     area is. `picture`: the size of the camera's whole picture; `place(tag)`: the filters that put a drawing of that
     picture where the picture is in the frame."""
     n = len(own)
-    parts = [f"format=gbrp12,split={n + 1}" + "".join(f"[{tag}i{i}]" for i in range(n + 1)),
-             f"[{tag}i0]{base or 'null'},format=gbrp12" + (f",split={n + 1}" if n > 1 else "") + "".join(f"[{tag}b{i}]" for i in range(n + 1 if n > 1 else 1))]
+    # each goes over the ones before it: added up, two that take colour out would leave its opposite
+    parts = [f"format=gbrp12,split={n + 1}" + "".join(f"[{tag}i{i}]" for i in range(n + 1)), f"[{tag}i0]{base or 'null'},format=gbrp12[{tag}r0]"]
     for i, (a, table) in enumerate(own):
         parts += [f"[{tag}i{i + 1}]{table},format=gbrp12[{tag}t{i}]",
                   f"movie='{filter_path(_mask_file(a, picture, folder))}',{place(f'{tag}m{i}')},format=gbrp12[{tag}w{i}]",
-                  f"[{tag}b{i}][{tag}t{i}][{tag}w{i}]maskedmerge" + (f"[{tag}r{i}]" if n > 1 else "")]
-    if n > 1:  # each is base + its own change: together, less the bases counted twice
-        parts.append("".join(f"[{tag}r{i}]" for i in range(n)) + f"[{tag}b{n}]mix=inputs={n + 1}:weights='{'1 ' * n}{1 - n}':scale=1")
+                  f"[{tag}r{i}][{tag}t{i}][{tag}w{i}]maskedmerge" + (f"[{tag}r{i + 1}]" if i < n - 1 else "")]
     return ";".join(parts)
 
 
@@ -92,4 +90,7 @@ def eased(start: Sequence[str], end: Sequence[str], by: str, frames: int, w: int
 def mixed(base: np.ndarray, own: Sequence[tuple[Area, np.ndarray]]) -> np.ndarray:
     """The same on finished pictures (h, w, 3), 0 to 1."""
     h, w = base.shape[:2]
-    return np.clip(base + sum((mask(a, w, h)[..., None] * (pic - base) for a, pic in own), np.zeros_like(base)), 0.0, 1.0)
+    out = base
+    for a, pic in own:
+        out = out + mask(a, w, h)[..., None] * (pic - out)
+    return out

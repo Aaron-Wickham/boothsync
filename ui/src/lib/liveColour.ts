@@ -197,16 +197,16 @@ void main() {
   float a = max(f.r, max(f.g, f.b));
   float c = min(f.r, min(f.g, f.b));
   float b = f.r + f.g + f.b - a - c;
-  vec3 base = vec3(0.0), sum = vec3(0.0);
+  vec3 sum = vec3(0.0);
   for (int i = 0; i <= areas; i++) { // the tables stand on each other: the picture's, then each area's
     float m = i == 0 ? 1.0 : mask(i - 1, at);
     if (m <= 0.0) continue;
     ivec3 here = near + ivec3(0, 0, i * int(size));
     vec3 v = cell(here) * (1.0 - a) + cell(here + first) * (a - b) + cell(here + 1 - last) * (b - c) + cell(here + 1) * c;
-    if (i == 0) base = sum = v;
-    else sum += m * (v - base);
+    if (i == 0) sum = v;
+    else sum += m * (v - sum); // over the ones before it
   }
-  colour = vec4(areas > 0 ? clamp(sum, 0.0, 1.0) : sum, 1.0);
+  colour = vec4(sum, 1.0);
   if (warn && mod(gl_FragCoord.x + gl_FragCoord.y, 12.0) < 6.0) {
     if (min(colour.r, min(colour.g, colour.b)) > 0.995) colour.rgb = vec3(0.0);
     else if (max(colour.r, max(colour.g, colour.b)) < 0.005) colour.rgb = vec3(1.0);

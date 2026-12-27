@@ -63,13 +63,17 @@ def test_the_file_and_a_still_have_the_same_areas(tmp_path, own, more):
     assert np.abs(want - base).max() > 0.05
 
 
-def test_two_areas_add_up_where_they_cross():
-    img = np.full((90, 160, 3), 0.3)
-    a = Area(shape="rectangle", x=0.4, y=0.5, w=0.4, h=1.5, soft=0, exposure=0.3)
-    b = a.model_copy(update={"x": 0.6})
-    got = grade.draw(_look(a, b), img)[45, :, 1]
-    one, both = got[40] - 0.3, got[80] - 0.3
-    assert got[2] == pytest.approx(0.3, abs=0.002) and one > 0.02 and both == pytest.approx(2 * one, abs=0.002)
+def test_where_two_areas_cross_the_later_one_is_on_top(tmp_path):
+    img = np.broadcast_to(np.array([0.35, 0.2, 0.6]), (90, 160, 3)).copy()  # a purple room
+    dark = Area(shape="rectangle", x=0.4, y=0.5, w=0.4, h=1.5, soft=0, exposure=-1)
+    grey = dark.model_copy(update={"x": 0.6, "exposure": 0, "saturation": 0})
+    got = grade.draw(_look(dark, grey), img)
+    alone = [grade.draw(_look(a), img) for a in (dark, grey)]
+    assert np.allclose(got[45, 40], alone[0][45, 40])
+    for x in (80, 120):  # added up, the colour taken out twice would leave green
+        assert np.allclose(got[45, x], alone[1][45, x]) and np.ptp(got[45, x]) < 0.01
+    file = _ffmpeg(img, "[0:v]" + ",".join(grade.look_filters(_look(dark, grey), tmp_path, 160, 90)) + "[out]").reshape(img.shape)
+    assert np.abs(file - got).mean() < 0.006
 
 
 @pytest.mark.parametrize("off", [0, 7])

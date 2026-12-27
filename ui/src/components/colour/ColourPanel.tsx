@@ -72,10 +72,11 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   const only = tab === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
   const { level, camera } = stage;
   const [atEnd, setAtEnd] = useState(false);
+  const [turning, setTurning] = useState<number | null>(null); // the start of a cut that is about to change on its way: its end is graded from the press on
   const cutTarget = useCallback((t: number): Target | null => {
     const c = cutAt(shots, t);
-    return c && { ...c, atEnd: atEnd && !!endOf(view, c) };
-  }, [shots, view, atEnd]);
+    return c && { ...c, atEnd: atEnd && (!!endOf(view, c) || turning === c.start) };
+  }, [shots, view, atEnd, turning]);
   const at = useCallback((t: number): Target | null => (level === "camera" ? (camera ? { kind: "camera", id: camera } : null) : level === "section" ? sectionAt(data, t) : level === "cut" ? cutTarget(t) : SET), [level, camera, data, cutTarget]);
   const target = usePlayheadSelect(playhead, at, sameTarget);
   const ground = useMemo<Ground>(() => ({
@@ -128,7 +129,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   const ending = on?.kind === "cut" && !!on.atEnd;
   const tabs = TABS.map((t) => ({ ...t, icon: (t.value === "look" ? grading.ownLook && grading.look.name !== "natural" : used(grade, t.value)) ? <Dot /> : undefined, ...(ending && (t.value === "look" || t.value === "detail") && { disabled: true, title: "The same all through a cut: set it at the start" }) }));
   const props = { grading, disabled: off || !on };
-  const end = endOf(view, on);
+  const end = endOf(view, on) ?? (on?.kind === "cut" && turning === on.start ? grade : null);
   /** The start or the end of the cut is graded, with the playhead there to see it. */
   const goTo = (last: boolean) => {
     if (on?.kind !== "cut") return;
@@ -138,7 +139,8 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   };
   const changes = () => {
     if (on?.kind !== "cut") return;
-    grading.setEnd(end ? "One colour through the cut" : "Change over the cut", end ? null : grade, end);
+    if (!end) setTurning(on.start);
+    void grading.setEnd(end ? "One colour through the cut" : "Change over the cut", end ? null : grade, end).then(() => setTurning(null));
     if (end) setAtEnd(false);
     else goTo(true);
   };

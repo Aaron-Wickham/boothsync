@@ -99,5 +99,6 @@
 /* seven tools in two rows, so none is cut short when they all have a dot */
 .edit-panel .tool-tabs .segmented { display: grid; grid-template-columns: repeat(4, 1fr); }
 .edit-panel .tool-tabs .segmented .btn { padding-inline: var(--sp-1); }
-.area-add { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
+.area-add { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.area-add .btn { padding-inline: 0; gap: var(--sp-1); justify-content: center; }
 .edit-panel .area-list .segmented { display: grid; grid-template-columns: 1fr 1fr; }

@@ -6,7 +6,7 @@
 
 ## How it is drawn
 - An area is an oval, a rectangle or a gradient in the **camera's own picture** (shares of its width and height), so it moves with a zoom. It holds the ten Light and Colour controls.
-- Each area has a table of its own: the picture's whole colour with the area's moves added. The picture is `base + sum(mask x (area's table - base))`, so areas that overlap add up and the log's full light is there for each.
+- Each area has a table of its own: the picture's whole colour with the area's moves added. Each is mixed over the ones before it by its mask, so where two overlap the later one is on top and the log's full light is there for each. (First built as `base + sum(mask x (table - base))`: a saturation of 0 over another area then left the opposite colour.)
 - The app (WebGL) and the export (ffmpeg `maskedmerge`, `mix`) use the same formula and the same mask, written twice: `engine areas.weight` and `ui/src/lib/areas.ts`.
 - A hue curve is part of the table. It wraps round, and greys are left alone.
 - A cut that eases has two tables, start and end, mixed by how far through the cut it is.

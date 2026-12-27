@@ -342,6 +342,21 @@ describe("the Colour panel: grading", () => {
     expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ contrast: 30 });
   });
 
+  it("what is changed right after the press is the end's, though the press isn't saved yet", async () => {
+    show();
+    await tool("This cut");
+    await tool("Light");
+    let go = () => {};
+    const quick = setGrade.getMockImplementation()!;
+    setGrade.mockImplementationOnce(async (...args: unknown[]) => (await new Promise<void>((r) => (go = r)), quick(...args)));
+    fireEvent.click(await screen.findByRole("switch", { name: "Change over the cut" }));
+    expect(screen.getByRole("switch", { name: "Change over the cut" })).toHaveAttribute("aria-checked", "true");
+    await light("Contrast", "30");
+    await act(async () => go());
+    await waitFor(() => expect(setGrade).toHaveBeenCalledTimes(2));
+    expect(setGrade.mock.calls[1].slice(1, 3)).toMatchObject([{ cut_t: 20, end: true }, { contrast: 30 }]);
+  });
+
   it("a grade copied elsewhere is pasted on this level", async () => {
     copyGrade({ ...NEW_GRADE, vibrance: 12 });
     show();

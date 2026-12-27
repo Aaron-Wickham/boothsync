@@ -34,7 +34,7 @@ export interface Grading {
   drag: (next: Grade) => void;
   save: (label: string, next: Grade) => void;
   /** a cut's colour changes on the way to its end, or (null) no longer */
-  setEnd: (label: string, next: Grade | null, was: Grade | null) => void;
+  setEnd: (label: string, next: Grade | null, was: Grade | null) => Promise<void>;
   /** what is being graded at this moment, for an answer that comes later than the render that asked */
   now: () => { key: string; level: ColourLevel & { t?: number }; grade: Grade };
   dragLook: (look: ColourLook) => void;
@@ -138,12 +138,12 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
     [ask, letGo, settle, record, send],
   );
   const setEnd = useCallback(
-    (label: string, next: Grade | null, was: Grade | null) => {
+    async (label: string, next: Grade | null, was: Grade | null) => {
       const { nothing: none, target: at, back } = live.current;
       if (none || at.kind !== "cut") return;
       const level = { ...levelOf(at), end: true as const };
       letGo();
-      void record(label, send((id) => colourApi.setGrade(id, level, next)), send((id) => colourApi.setGrade(id, level, was, back)));
+      await record(label, send((id) => colourApi.setGrade(id, level, next)), send((id) => colourApi.setGrade(id, level, was, back)));
     },
     [letGo, record, send],
   );
