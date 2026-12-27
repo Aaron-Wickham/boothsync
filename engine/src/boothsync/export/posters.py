@@ -32,9 +32,10 @@ SCORE_W = 240
 JPEG_W = 1920
 WORKERS = max(2, min(6, (os.cpu_count() or 4) // 2))
 
-# Where an item's picture can be read small: (the proxy's path, where the item's file starts in it, s);
+# Where an item's picture can be read small: (the proxy's path, where the item's file starts in it, s, whether
+# its picture is as filmed, still without the camera's colour);
 # None: read the original
-Proxies = Callable[[ClipItem, Media], tuple[str, float] | None]
+Proxies = Callable[[ClipItem, Media], tuple[str, float, bool] | None]
 
 
 def no_proxies(_item: ClipItem, _media: Media) -> None:
@@ -65,10 +66,10 @@ def score_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path,
     look = looks(item)
     small = None if is_still(m) else proxies(item, m)
     if small is not None:
-        path, at = small
+        path, at, as_filmed = small
         fps = seq_fps(seq.rate)
         args = ["-ss", f"{at + (item.src_in + off) / fps:.6f}", "-t", f"{1 / fps + 1.0:.6f}", "-i", path]
-        if look is not None:  # the proxy has the camera's LUT in it already
+        if look is not None and not as_filmed:  # the proxy has the camera's LUT in it already
             look = Look(lut=None, lumetri=look.lumetri, mood=look.mood)
     else:
         args = item_input(item, m, seq, 1, 0 if is_still(m) else off)

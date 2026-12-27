@@ -8,7 +8,8 @@ from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 
 from boothsync.api.services import ApiError, Services, find_recording, get_services
-from boothsync.media.ffmpeg import FFmpegError
+from boothsync.camera_colour import lut_tag, preview_lut
+from boothsync.media.ffmpeg import FFmpegError, lut_filter
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from boothsync.media.envelope import MAX_ENV_S, window_envelope
 from boothsync.media.waveform import peaks, peaks_with_bands
@@ -51,14 +52,15 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
     if src is None or not src.is_relative_to(proxies) or not src.is_file():
         raise ApiError(404, {"error": "not_found", "detail": "proxy not ready"})
     t = min(t, max(0.0, rec.duration_s - 0.05))
-    out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}.jpg"
+    lut = preview_lut(rec)
+    out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}{f'-{lut_tag(lut)}' if lut else ''}.jpg"
     # a preview made again (its camera's colour changed) has other frames
     if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".part.jpg")
         try:
             subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),
-                            "-frames:v", "1", "-q:v", "3", str(tmp)], check=True, capture_output=True, timeout=30)
+                            "-frames:v", "1", *(["-vf", lut_filter(lut)] if lut else []), "-q:v", "3", str(tmp)], check=True, capture_output=True, timeout=30)
             tmp.replace(out)
         except (OSError, subprocess.SubprocessError) as exc:
             tmp.unlink(missing_ok=True)

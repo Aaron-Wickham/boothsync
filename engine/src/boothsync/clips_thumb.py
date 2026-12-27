@@ -22,11 +22,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from boothsync.camera_colour import lut_tag, preview_lut
 from boothsync.clips_framing import clamp_x, dj_of, follow_x
 from boothsync.edit import store as edit_store
 from boothsync.edit.models import Edit, Shot
 from boothsync.edit.people import PeopleAnalysis
-from boothsync.media.ffmpeg import run_ffmpeg
+from boothsync.media.ffmpeg import lut_filter, run_ffmpeg
 from boothsync.project.models import Clip, Project, Recording, framing_for
 from boothsync.sync.service import to_recording
 
@@ -45,6 +46,7 @@ class ThumbSource:
     proxy_t: float  # proxy (= recording) time of the frame, s
     cx: float  # the window's centre across the picture, 0..1 (clamped)
     key: str
+    lut: Path | None = None  # the .cube the proxy's picture still needs
 
 
 def thumbs_dir(project_dir: Path) -> Path:
@@ -113,8 +115,11 @@ def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | N
     cx = round(cx, 4)
     mtime = proxy.stat().st_mtime_ns
     raw = f"{rec.id}|{mtime}|{proxy_t:.2f}|{cx:.4f}|{THUMB_W}x{THUMB_H}"
+    lut = preview_lut(rec)
+    if lut is not None:
+        raw += f"|{lut_tag(lut)}"
     key = hashlib.sha256(raw.encode()).hexdigest()[:12]
-    return ThumbSource(rec_id=rec.id, proxy=proxy, proxy_t=proxy_t, cx=cx, key=key)
+    return ThumbSource(rec_id=rec.id, proxy=proxy, proxy_t=proxy_t, cx=cx, key=key, lut=lut)
 
 
 def thumb_keys(project: Project, project_dir: Path, people: People | None = None) -> dict[str, str]:
@@ -154,7 +159,7 @@ def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource) -> Path | No
             f":x='max(0,min(iw-ow,iw*{src.cx:.4f}-ow/2))':y='(ih-oh)/2'")
     try:
         run_ffmpeg(["-ss", f"{src.proxy_t:.3f}", "-i", str(src.proxy), "-an", "-frames:v", "1",
-                    "-vf", f"{crop},scale={THUMB_W}:{THUMB_H}", "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
+                    "-vf", ",".join([crop, f"scale={THUMB_W}:{THUMB_H}", *([lut_filter(src.lut)] if src.lut else [])]), "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None  # another request may have written it meanwhile
         os.replace(tmp, path)

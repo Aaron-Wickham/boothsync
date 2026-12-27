@@ -272,6 +272,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .proxy-frame { margin: 0; width: 100%; display: flex; flex-direction: column; gap: var(--sp-1); }
 .frame-box { position: relative; aspect-ratio: 16 / 9; background: var(--surface-2); border-radius: var(--r-md); overflow: hidden; }
 .frame-box video { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* a log preview's picture in normal colour, drawn over its video (components/ColourCanvas.tsx) */
+.colour-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.colour-canvas[hidden] { display: none; }
 .frame-box .slate { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--sp-3); text-align: center; color: var(--text-muted); font-size: var(--fs-sm); }
 .strip { display: grid; grid-template-columns: auto 1fr; grid-template-rows: var(--strip-h) auto; column-gap: var(--sp-2); }
 .strip-y { position: relative; height: var(--strip-h); min-width: 44px; font: var(--type-caption); color: var(--text-muted); }
@@ -311,7 +314,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .slate-body { display: grid; justify-items: center; gap: var(--sp-2); }
 .disclosure > .btn { padding-left: 0; }
 .btn.ghost[aria-pressed="true"] { color: var(--text); background: var(--surface-3); }
-.frame-box.seeking video { opacity: var(--disabled-opacity); }
+.frame-box.seeking video, .frame-box.seeking .colour-canvas { opacity: var(--disabled-opacity); }
 .sub-row { align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .segmented .btn { min-height: var(--hit-min); }
 .inspector .btn, .inspector .disclosure-btn { min-height: var(--hit-min); }
@@ -335,7 +338,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .tile-box video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; transition: opacity var(--t-fast); }
 .tile-box video[hidden] { display: none; }
 /* a frame still seeking is not the answer (as in Sync) */
-.tile.seeking .tile-box video { opacity: var(--disabled-opacity); }
+.tile.seeking .tile-box video, .tile.seeking .colour-canvas { opacity: var(--disabled-opacity); }
 .tile-select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; background: transparent; border: 0; cursor: pointer; }
 .tile-select:focus-visible { outline-offset: calc(-1 * var(--sp-1)); }
 .tile-box .slate button { pointer-events: auto; }

@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { SyncResult } from "../api/types";
 import { PictureFollower } from "../lib/pictureFollow";
 import { toRecording } from "../lib/syncMap";
 import { slateText } from "../lib/syncReview";
 import { useSlowLoad } from "../lib/useSlowLoad";
+import { ColourCanvas } from "./ColourCanvas";
 
 interface Props {
   /** null when the recording has no proxy yet. */
   src: string | null;
+  /** what its picture still needs to show normal colour (lib/liveColour) */
+  cube?: string | null;
   /** Recording time to show. */
   recT: number;
   durationS: number;
@@ -23,7 +26,7 @@ interface Props {
 }
 
 /** The preview at a recording time, paused or following what is played. Dimmed while a seek is in flight; a slate when there is nothing to show. */
-export default function ProxyFrame({ src, recT, durationS, frameS, caption, captionTitle, label, follow }: Props) {
+export default function ProxyFrame({ src, cube = null, recT, durationS, frameS, caption, captionTitle, label, follow }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const [seeking, setSeeking] = useState(false);
@@ -90,8 +93,8 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
     <figure className="proxy-frame">
       <div className={`frame-box${seeking && !following ? " seeking" : ""}`}>
         {src && !failed && (
+          <Fragment key={attempt}>
           <video
-            key={attempt}
             ref={video}
             src={url ?? undefined}
             muted
@@ -107,6 +110,8 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, capt
             onSeeked={() => setSeeking(false)}
             onError={() => setFailed(true)}
           />
+          <ColourCanvas cube={cube} hidden={!!outside} />
+          </Fragment>
         )}
         {slate && (
           <div className="slate">

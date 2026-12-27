@@ -1,5 +1,9 @@
 """How each camera was filmed (normal, flat log, HDR) and whether its preview already shows normal colour.
 
+Log footage's preview is made as filmed, and its colour is put on whenever a picture of it is shown or read
+(`preview_lut`), so another choice of log shows at once. Previews from before that have the colour in them, and
+are used for as long as it is the right one. HDR is still converted as the preview is made (`baked_lut`).
+
 A recording's setting is `color_override` (what the user chose), else what was read from its file. A camera's
 recordings share one setting on screen; they are stored one by one.
 """
@@ -38,8 +42,39 @@ def rec_lut(rec: Recording) -> Path | None:
     return lut_for(profile_of(rec), full_range(rec))
 
 
+def baked_lut(rec: Recording) -> Path | None:
+    """The .cube a new preview of the recording is made with: HDR's only."""
+    return None if is_log(profile_of(rec)) else rec_lut(rec)
+
+
+def lut_tag(lut: Path) -> str:
+    """A name for the .cube that changes when what is in it does."""
+    return f"{lut.stem}-{lut.stat().st_mtime_ns}"
+
+
 def rec_converter(rec: Recording) -> Callable[[np.ndarray], np.ndarray] | None:
     return converter(profile_of(rec), full_range(rec))
+
+
+def _made(rec: Recording) -> dict:
+    """What the recording's proxy says it was made with; {} for one without a sidecar (made as filmed)."""
+    try:
+        made = json.loads(Path(f"{rec.proxy_path}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return made if isinstance(made, dict) else {}
+
+
+def preview_lut(rec: Recording) -> Path | None:
+    """The .cube a picture from the recording's proxy still needs to show normal colour; None when it has
+    normal colour already, or another colour in it that can't be taken out (`preview_usable`)."""
+    lut = rec_lut(rec)
+    return lut if lut is not None and _made(rec).get("lut_path") is None else None
+
+
+def preview_usable(rec: Recording) -> bool:
+    """Whether the proxy can show the recording's colour as it is set now, without being made again."""
+    return preview_is_normal(rec) or (is_log(profile_of(rec)) and _made(rec).get("lut_path") is None)
 
 
 def preview_is_normal(rec: Recording) -> bool:
@@ -47,10 +82,7 @@ def preview_is_normal(rec: Recording) -> bool:
     made with). True with nothing to convert and nothing converted; a proxy without a sidecar was made
     without any conversion."""
     lut = rec_lut(rec)
-    try:
-        made = json.loads(Path(f"{rec.proxy_path}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return lut is None
+    made = _made(rec)
     if lut is None:
         return made.get("lut_path") is None
     try:
@@ -62,10 +94,23 @@ def preview_is_normal(rec: Recording) -> bool:
 def as_normal(rec: Recording, frame: np.ndarray) -> np.ndarray:
     """A frame read from the recording's proxy, in normal colour: converted here when the proxy was made
     before its colour was known."""
-    if preview_is_normal(rec):
+    if preview_lut(rec) is None:
         return frame
     fn = rec_converter(rec)
     return fn(frame) if fn is not None else frame
+
+
+def live_colour(rec: Recording) -> dict[str, str | None]:
+    """The .cube (its tag) the app puts on the recording's picture as it plays: `preview` on its proxy,
+    `original` on its own files. HDR files get none: the browser shows those in normal colour itself."""
+    def tag(lut: Path | None) -> str | None:
+        try:
+            return lut_tag(lut) if lut is not None else None
+        except OSError:
+            return None
+
+    return {"preview": tag(preview_lut(rec)) if rec.proxy_path else None,
+            "original": tag(rec_lut(rec)) if is_log(profile_of(rec)) else None}
 
 
 def found_log(rec: Recording) -> ColorProfile | None:
@@ -80,7 +125,7 @@ def found_log(rec: Recording) -> ColorProfile | None:
 def camera_state(cam: Camera) -> dict:
     """The camera's colour for the screens: `choice` what was picked (null: Auto), `profile` what it is
     treated as, `auto` what its file says, `found` a log curve its file names that isn't used yet,
-    `stale` when its preview was made with other colour, `approximate` / `own_file` how it is converted."""
+    `stale` when its preview was made with other colour, `live` what each recording's picture still needs, `approximate` / `own_file` how it is converted."""
     recs = [r for r in cam.recordings if r.media]
     first = recs[0] if recs else None
     profile = profile_of(first) if first else "standard"
@@ -96,7 +141,8 @@ def camera_state(cam: Camera) -> dict:
         "approximate": bool(log and log.approximate and not own),
         "own_file": own,
         "found": found,
-        "stale": any(r.proxy_path and Path(r.proxy_path).is_file() and not preview_is_normal(r) for r in recs),
+        "stale": any(r.proxy_path and Path(r.proxy_path).is_file() and not preview_usable(r) for r in recs),
+        "live": {r.id: live_colour(r) for r in recs},
     }
 
 

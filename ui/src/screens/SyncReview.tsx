@@ -7,6 +7,8 @@ import { useSteadyStats } from "../components/useSteadyStats";
 import SyncInspector from "../components/SyncInspector";
 import SyncTable, { byCamera, type SyncRow } from "../components/SyncTable";
 import { failedSyncTargets } from "../lib/attention";
+import { useColour } from "../lib/colour";
+import { LiveColourContext, liveColours } from "../lib/liveColour";
 import { describeError } from "../lib/errors";
 import { useHelpTour } from "../lib/help";
 import { latestJob, useJobStats } from "../lib/jobs";
@@ -30,6 +32,8 @@ import { soundRows } from "../lib/roomSound";
 export default function SyncReview() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
   const navigate = useNavigate();
+  const { view: colourView } = useColour(project.id);
+  const liveColour = useMemo(() => liveColours(project.id, colourView), [project.id, colourView]);
   const [params, setParams] = useSearchParams();
   const stats = useSteadyStats(useJobStats(jobs, project));
   const queues = useNudgeQueues(project, refetch);
@@ -332,6 +336,7 @@ export default function SyncReview() {
           />
         </div>
       ) : (
+        <LiveColourContext.Provider value={liveColour}>
         <div className="sync-split">
           {sel && (
             <SyncInspector
@@ -362,6 +367,7 @@ export default function SyncReview() {
             <SyncTable rows={rows} project={project} selected={selected} fixing={fixing} onSelect={select} onOpen={open} onLooksOff={looksOff} />
           </Panel>
         </div>
+        </LiveColourContext.Provider>
       )}
 
       <Tour id="sync" steps={SYNC_TOUR} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />

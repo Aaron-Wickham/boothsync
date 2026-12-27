@@ -1,11 +1,13 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "../ui/Icon";
 import { api } from "../api/client";
 import type { SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
 import { useSlowLoad } from "../lib/useSlowLoad";
 import { cropGuide, gridLayout, parseAspect, syncReadout, type CoverageBlock, type LaneInfo } from "../lib/timeline";
+import { LiveColourContext } from "../lib/liveColour";
 import CamChip from "./CamChip";
+import { ColourCanvas } from "./ColourCanvas";
 import { roleLabel, type CamChipInfo } from "./Lane";
 import type { ProgramFx } from "../lib/useProgramEffects";
 import { ProgramOverlay, type ProgramState } from "./ProgramMonitor";
@@ -67,6 +69,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
   /** recordings with a picture to show */
   const [ready, setReady] = useState<ReadonlySet<string>>(new Set());
   const [tries, setTries] = useState(0);
+  const colours = useContext(LiveColourContext);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const els = useRef(new Map<string, HTMLVideoElement>());
   // effects write straight to these (never through state); the wrapper is always there, so a mode switch never remounts a video
@@ -148,8 +151,8 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
         {blocks
           .filter((b) => b.hasProxy)
           .map((b) => (
+            <Fragment key={b.recId}>
             <video
-              key={b.recId}
               ref={refFor(b.recId)}
               data-camera={camera.id}
               src={api.proxyUrl(projectId, b.recId)}
@@ -187,6 +190,8 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
                 setFailed((cur) => new Set(cur).add(b.recId));
               }}
             />
+            <ColourCanvas cube={colours[b.recId]?.preview ?? null} camera={camera.id} hidden={b.recId !== activeRec || failed.has(b.recId)} />
+            </Fragment>
           ))}
         </div>
         {guide && !slate && <span className="crop-guide" style={{ width: `${guide.w}%`, height: `${guide.h}%` }} aria-hidden="true" />}

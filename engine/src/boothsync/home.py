@@ -22,11 +22,13 @@ import os
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from boothsync.analysis.effective import effective_analysis
 from boothsync.analysis.store import StoredAnalysis, is_current
+from boothsync.camera_colour import lut_tag, preview_lut
 from boothsync.edit import store as edit_store
-from boothsync.media.ffmpeg import FFmpegError, run_ffmpeg
+from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffmpeg
 from boothsync.project.models import Project
 from boothsync.sync.service import to_recording
 
@@ -112,7 +114,16 @@ def overview(project: Project, project_dir: Path, stored: StoredAnalysis | None)
 
 # ------------------------------------------------------------------ the picture
 
-def thumb_source(project: Project, a, project_dir: Path) -> tuple[str, Path, float] | None:
+class Picture(NamedTuple):
+    """A frame to show: whose it is, from which proxy and when in it, and the .cube it still needs."""
+
+    rec_id: str
+    proxy: Path
+    t: float
+    lut: Path | None = None
+
+
+def thumb_source(project: Project, a, project_dir: Path) -> Picture | None:
     """(recording id, proxy, proxy time) of the home's frame, or None without footage to show. Only a
     proxy inside the project's own proxies folder is used."""
     proxies = (project_dir / "proxies").resolve()
@@ -134,16 +145,16 @@ def thumb_source(project: Project, a, project_dir: Path) -> tuple[str, Path, flo
                     t = rt
             if t is None:
                 t = rec.duration_s / 3
-            return rec.id, proxy, round(t, 2)
+            return Picture(rec.id, proxy, round(t, 2), preview_lut(rec))
     return None
 
 
-def thumb_key(src: tuple[str, Path, float]) -> str:
-    rec, proxy, t = src
-    return hashlib.sha1(f"{rec}|{proxy}|{_mtime(proxy)}|{t}".encode()).hexdigest()[:16]
+def thumb_key(src: Picture) -> str:
+    colour = f"|{lut_tag(src.lut)}" if src.lut else ""
+    return hashlib.sha1(f"{src.rec_id}|{src.proxy}|{_mtime(src.proxy)}|{src.t}{colour}".encode()).hexdigest()[:16]
 
 
-def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> tuple[str, Path, float] | None:
+def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> Picture | None:
     """One camera's picture for Import: a third of the way into its first recording with a proxy
     (synced or not). None without one."""
     proxies = (project_dir / "proxies").resolve()
@@ -153,11 +164,11 @@ def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> tup
             continue
         proxy = Path(rec.proxy_path).resolve()
         if proxy.is_relative_to(proxies) and proxy.is_file():
-            return rec.id, proxy, round(rec.duration_s / 3, 2)
+            return Picture(rec.id, proxy, round(rec.duration_s / 3, 2), preview_lut(rec))
     return None
 
 
-def frame_source(project: Project, project_dir: Path, t: float, rec_id: str | None = None) -> tuple[str, Path, float] | None:
+def frame_source(project: Project, project_dir: Path, t: float, rec_id: str | None = None) -> Picture | None:
     """The frame of the set at master time `t` for a Drops card: the recording the edit shows there
     (else `rec_id`, else the first placed proxy by role, as the home's picture), at its own time."""
     proxies = (project_dir / "proxies").resolve()
@@ -177,11 +188,11 @@ def frame_source(project: Project, project_dir: Path, t: float, rec_id: str | No
             continue
         rt = to_recording(sync, t)
         if 0 <= rt < rec.duration_s:
-            return rec.id, proxy, round(rt, 2)
+            return Picture(rec.id, proxy, round(rt, 2), preview_lut(rec))
     return None
 
 
-def render_thumb(project_dir: Path, src: tuple[str, Path, float], prefix: str = "home", width: int = THUMB_W,
+def render_thumb(project_dir: Path, src: Picture, prefix: str = "home", width: int = THUMB_W,
                  keep_others: bool = False) -> Path | None:
     """The cached frame (made first when missing; the same prefix's older ones removed). None when
     ffmpeg gave none."""
@@ -193,8 +204,8 @@ def render_thumb(project_dir: Path, src: tuple[str, Path, float], prefix: str = 
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / f".{prefix}-{os.getpid()}-{secrets.token_hex(4)}.tmp.jpg"
     try:
-        run_ffmpeg(["-ss", f"{src[2]:.3f}", "-i", str(src[1]), "-an", "-frames:v", "1",
-                    "-vf", f"scale={width}:-2", "-q:v", "4", "-f", "image2", str(tmp)])
+        run_ffmpeg(["-ss", f"{src.t:.3f}", "-i", str(src.proxy), "-an", "-frames:v", "1",
+                    "-vf", ",".join([f"scale={width}:-2", *([lut_filter(src.lut)] if src.lut else [])]), "-q:v", "4", "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None
         os.replace(tmp, path)

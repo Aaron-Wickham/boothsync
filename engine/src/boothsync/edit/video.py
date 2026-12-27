@@ -27,7 +27,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ValidationError
 
-from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
+from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffprobe
 
 log = logging.getLogger(__name__)
 
@@ -152,12 +152,13 @@ def _duration(proxy: Path) -> float:
         return 0.0
 
 
-def analyze_video(proxy: Path, rec_id: str, on_progress: ProgressFn) -> VideoAnalysis:
+def analyze_video(proxy: Path, rec_id: str, on_progress: ProgressFn, lut: Path | None = None) -> VideoAnalysis:
+    """`lut`: the .cube the proxy's picture still needs (camera_colour.preview_lut)."""
     proxy = Path(proxy)
     mtime = proxy.stat().st_mtime_ns  # taken first: a proxy replaced mid-run then reads stale
     duration = _duration(proxy)
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(proxy), "-an",
-           "-vf", f"fps={FPS},scale={W}:{H},format=gray", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
+           "-vf", f"fps={FPS},scale={W}:{H}{f',{lut_filter(lut)}' if lut else ''},format=gray", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
     err: deque[str] = deque(maxlen=40)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 

@@ -52,7 +52,7 @@ from boothsync import trackfiles
 from boothsync.music_settings import load_settings
 from boothsync.analysis import learning
 from boothsync.analysis import stems as stems_mod
-from boothsync.camera_colour import preview_is_normal
+from boothsync.camera_colour import baked_lut, preview_lut, preview_usable
 from boothsync.clips_framing import NOT_THE_DJ, default_framing
 from boothsync.edit import people as people_mod
 from boothsync.edit import video as video_mod
@@ -85,6 +85,12 @@ def _sync_stamp(res: SyncResult | None) -> tuple | None:
 
 
 log = logging.getLogger(__name__)
+
+
+def _still_needs(rec: Recording) -> dict:
+    """{lut} for a look at a recording's proxy whose picture is as filmed; {} for one in normal colour."""
+    lut = preview_lut(rec)
+    return {"lut": lut} if lut is not None else {}
 
 
 def _proxy_unchanged(proxy: Path, before: int) -> bool:
@@ -201,6 +207,7 @@ class Services:
         self._specs: dict[str, dict] = {}
         self._specs_guard = threading.Lock()
         self._proxy_submit = threading.Lock()
+        self._proxy_baked: dict[str, Path | None] = {}  # recording -> the colour going into the preview being made
         # Its own lock: cancelling a queued proxy under _proxy_submit runs that job's
         # done-callbacks inline, and that chain can reach submit_place on the same thread.
         self._place_submit = threading.Lock()
@@ -330,7 +337,7 @@ class Services:
             rec = find_recording(project, rec_id)
             if self._is_room(project, rec_id):
                 return room_sound(rec, progress)
-            override = rec.color_override
+            baked = self._proxy_baked[rec_id] = baked_lut(rec)
             old = Path(rec.proxy_path) if same_picture and rec.proxy_path else None
             video = video_mod.load_video(project_dir, rec_id, old) if old else None
             if video is not None:
@@ -345,8 +352,8 @@ class Services:
             def set_proxy(p: Project) -> None:
                 for cam in p.cameras:
                     for r in cam.recordings:
-                        # Generation check: a colour change meanwhile makes this proxy stale.
-                        if r.id == rec_id and r.color_override == override:
+                        # Generation check: a colour change meanwhile makes this proxy stale, if it is in the picture.
+                        if r.id == rec_id and baked_lut(r) == baked:
                             r.proxy_path = str(path)
 
             self.mutate(project_id, set_proxy)
@@ -458,7 +465,7 @@ class Services:
                 except FileNotFoundError:
                     return  # gone (mid-replacement by a proxy job, which chains a fresh check)
                 try:
-                    result = video_mod.analyze_video(proxy, rec_id, progress)
+                    result = video_mod.analyze_video(proxy, rec_id, progress, **_still_needs(rec))
                 except JobCancelled:
                     raise
                 except Exception:
@@ -525,7 +532,7 @@ class Services:
                 except FileNotFoundError:
                     raise JobError("no_preview", "the proxy is gone") from None
                 try:
-                    result = people_mod.analyze_people(proxy, rec_id, progress)
+                    result = people_mod.analyze_people(proxy, rec_id, progress, **_still_needs(rec))
                 except JobCancelled:
                     raise
                 except Exception:
@@ -1060,13 +1067,16 @@ class Services:
         for r in find_camera(self.load(project_id), cam_id).recordings:
             if not r.proxy_path:
                 continue
-            if not preview_is_normal(r):
-                jobs.append(self.submit_proxy(project_id, r.id, same_picture=True))
+            live = [j for j in self.jobs.list(project_id)
+                    if j.kind == "proxy" and j.target == r.id and j.status in ("queued", "running")]
+            if not preview_usable(r):
+                # the one being made is as good for the new colour, unless a colour is going into it
+                if not any(j.status == "queued" or self._proxy_baked.get(r.id) == baked_lut(r) for j in live):
+                    jobs.append(self.submit_proxy(project_id, r.id, same_picture=True))
                 continue
             with self._proxy_submit:
-                for job in self.jobs.list(project_id):
-                    if job.kind == "proxy" and job.target == r.id and job.status in ("queued", "running"):
-                        self.jobs.cancel(job.id)
+                for job in live:
+                    self.jobs.cancel(job.id)
         return jobs
 
     def remove_recording(self, project_id: str, rec_id: str) -> None:

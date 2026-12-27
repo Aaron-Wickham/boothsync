@@ -58,8 +58,10 @@
 .clip-playing { position: absolute; inset: 0; opacity: 0; transition: opacity var(--t-fast); }
 .clip-playing.shown { opacity: 1; }
 .clip-preview { position: absolute; inset: 0; }
-.clip-preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; visibility: hidden; }
-.clip-preview video[data-on="true"] { visibility: visible; }
+.clip-preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.clip-preview .colour-canvas { object-fit: cover; }
+.clip-preview :is(video, .colour-canvas) { visibility: hidden; }
+.clip-preview :is(video, .colour-canvas)[data-on="true"] { visibility: visible; }
 
 /* ---- Add a clip: the set's songs, then one song large with its drops ---- */
 .dialog.wide { width: min(var(--pick-w), calc(100vw - 2 * var(--sp-5))); max-width: none; }

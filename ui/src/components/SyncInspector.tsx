@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { LiveColourContext } from "../lib/liveColour";
 import { api, ApiError } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
@@ -666,6 +667,7 @@ export default function SyncInspector(props: Props) {
   /** The tools open under the fold on a short window: bring them up. */
   const showTools = useCallback((el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: "nearest" }), []);
 
+  const colours = useContext(LiveColourContext);
   // the span is what the picture runs through; a very short one is judged on its still, as you listen
   const follows = playing && !lineUpShown && hasResult && sync && clipLen >= ZOOMS[0];
   const followNow = useRef<() => number | null>(() => null);
@@ -676,6 +678,7 @@ export default function SyncInspector(props: Props) {
   const frameView = (
     <ProxyFrame
       src={rec.proxy_path ? api.proxyUrl(project.id, rec.id) : null}
+      cube={colours[rec.id]?.preview}
       recT={frameRecT}
       durationS={rec.duration_s}
       frameS={frame}

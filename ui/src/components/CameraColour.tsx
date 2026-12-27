@@ -1,7 +1,7 @@
 /**
  * How a camera was filmed (Import's Details and Export's Colour section): Auto, Normal or Log side by side; which
  * log once it is chosen by hand; the maker's own colour file when the user has it. One plain line says what
- * BoothSync does with it. A preview made before its colour was known gets one button that makes it again.
+ * BoothSync does with it. A preview with another colour in it (all had it in them once) gets one button that makes it again.
  */
 import "../styles/export-extras.css";
 import { useContext, useId } from "react";
