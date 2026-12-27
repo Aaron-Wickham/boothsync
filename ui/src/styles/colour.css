@@ -83,3 +83,5 @@
 .colour-panel .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 .swatch:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .swatch-dot { width: var(--dot); height: var(--dot); background: var(--text); border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
+/* six tools: two rows of three, so none is cut short when they all have a dot */
+.edit-panel .tool-tabs .segmented { display: grid; grid-template-columns: repeat(3, 1fr); }

@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, field_validator, model_serializer, model_validator
 
-from boothsync.project.grading import AutoGrade, ColourFile, Grade
+from boothsync.project.grading import AutoGrade, ColourFile, Grade, Strict
 
 
 class Fps(BaseModel):
@@ -43,7 +43,8 @@ ColorProfile = Literal["standard", "hdr_hlg", "hdr_pq", "unknown", "gp_log", "gp
                        "apple_log", "vlog", "clog3", "clog2", "dlog", "dlog2", "dlog_m", "log",
                        "slog3_sg3", "clog", "nlog", "flog", "flog2", "flog2c", "apple_log2", "samsung_log", "ilog", "bmd5",
                        "llog", "omlog", "logc3", "logc4", "log3g10",
-                       "sdr_2020", "sdr_p3"]  # the last two: normal brightness, in a wider range of colours
+                       "sdr_2020", "sdr_p3",  # normal brightness, in a wider range of colours
+                       "graded"]  # only ever chosen by hand: a look is in the picture already. No conversion, and only its brightness is matched
 
 
 class MediaInfo(BaseModel):
@@ -744,18 +745,37 @@ class ColourLook(BaseModel):
         return self
 
 
+class SectionGrade(Strict):
+    """A song section's own colour, on every camera in it. `t`: a time inside the section, as PartEffects' is."""
+
+    t: float = Field(allow_inf_nan=False)
+    grade: Grade = Field(default_factory=Grade)
+    look: ColourLook | None = None
+
+
+class LightStretch(Strict):
+    """The light of the room from `start` (master time) to the next one's, and what Auto grade adds to each camera in it."""
+
+    start: float = Field(allow_inf_nan=False)
+    cameras: dict[str, Grade] = Field(default_factory=dict)
+
+
 class ProjectGrade(BaseModel):
-    """The Colour step's work. The whole set's grade and a camera's add up; a look is one choice, a camera's own over the set's."""
+    """The Colour step's work. The grades of the whole set, a camera, a section and a cut (edit.models.Shot) add up; a
+    look is one choice: the narrowest level's that has one."""
 
     version: Literal[1] = 1
     all: Grade = Field(default_factory=Grade)
     cameras: dict[str, Grade] = Field(default_factory=dict)
     looks: dict[str, ColourLook] = Field(default_factory=dict)
+    sections: list[SectionGrade] = Field(default_factory=list, exclude_if=lambda v: not v)
+    lights: list[LightStretch] = Field(default_factory=list, exclude_if=lambda v: not v)  # none: the light never changes for good, or was not looked for
+    unlit: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)  # cameras whose Light was put back to nothing: `lights` aren't drawn on them
     auto: AutoGrade | None = Field(default=None, exclude_if=lambda v: v is None)  # what Auto grade did; its settings are in `cameras`
 
     @property
     def plain(self) -> bool:
-        return self.all.plain and not self.cameras and not self.looks and self.auto is None
+        return self.all.plain and not self.cameras and not self.looks and not self.sections and not self.lights and self.auto is None
 
 
 class TrackPhrases(BaseModel):

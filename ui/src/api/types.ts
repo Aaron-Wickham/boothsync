@@ -11,7 +11,8 @@ export type LogProfileId =
   | "slog3_sg3" | "clog" | "nlog" | "flog" | "flog2" | "flog2c" | "apple_log2" | "samsung_log" | "ilog" | "bmd5" | "llog" | "omlog" | "logc3" | "logc4" | "log3g10"
   /** flat, nobody knows whose */
   | "log";
-export type ColorProfile = "standard" | "hdr_hlg" | "hdr_pq" | "sdr_2020" | "sdr_p3" | "unknown" | LogProfileId;
+/** graded: only ever chosen by hand, a look is in the picture already */
+export type ColorProfile = "standard" | "graded" | "hdr_hlg" | "hdr_pq" | "sdr_2020" | "sdr_p3" | "unknown" | LogProfileId;
 
 export interface MediaInfo {
   path: string;
@@ -771,6 +772,9 @@ export interface Shot {
   effects: ShotEffect[];
   /** this cut's own Motion (set_motion); null = from the settings. Absent on edits saved before Phase 4c. */
   motion?: EffectSetting | null;
+  /** this cut's own colour (the Colour step); absent = none */
+  grade?: Grade;
+  look?: ColourLook;
   /** this cut's own vertical framing (set_framing, a clip's edit); null = the camera's. Absent on older edits. */
   framing?: Framing | null;
   /** the zoom direction a locked cut (or one with its own Motion) keeps across re-cuts; null otherwise */
@@ -1758,7 +1762,7 @@ export interface OneColour {
   brightness: number;
   range: number;
 }
-export type GradeTool = "light" | "wheels" | "curves" | "colours";
+export type GradeTool = "light" | "wheels" | "curves" | "colours" | "detail";
 export type WheelName = "shadows" | "midtones" | "highlights" | "everything";
 export type CurveName = "light" | "red" | "green" | "blue";
 export type ColourName = "red" | "skin" | "yellow" | "green" | "blue" | "purple" | "picked";
@@ -1776,11 +1780,20 @@ export interface GradeLight {
   saturation: number;
   vibrance: number;
 }
+/** Drawn on the finished picture (engine: boothsync.detail). Sharpen -100 to 100, the rest 0 to 100. */
+export interface GradeDetail {
+  sharpen: number;
+  noise: number;
+  grain: number;
+  fade: number;
+  vignette: number;
+}
 export interface Grade extends GradeLight {
   wheels: Partial<Record<WheelName, GradeWheel>>;
   /** points [from, to] in the picture's own values; none = a straight line */
   curves: Partial<Record<CurveName, [number, number][]>>;
   colours: Partial<Record<ColourName, OneColour>>;
+  detail: GradeDetail;
   /** tools switched off to compare: kept, and drawn nowhere */
   off: GradeTool[];
 }
@@ -1794,11 +1807,61 @@ export interface ColourFile {
   /** the project's copy is gone */
   missing: boolean;
 }
+/** A table's key for a recording's preview and for its own files; null when nothing changes it. */
+export interface ColourTables {
+  preview: string | null;
+  original: string | null;
+}
+/** The level something is done on: a camera, the section or the cut of the set a time is in; none of them: the whole set. */
+export interface ColourLevel {
+  camera_id?: string | null;
+  section_t?: number;
+  cut_t?: number;
+}
+/** A section's own colour. `recs`: every recording's table inside it. */
+export interface GradedSection {
+  t: number;
+  start: number;
+  end: number;
+  grade: Grade;
+  look: ColourLook | null;
+  recs: Record<string, ColourTables>;
+}
+/** A cut's own colour. `recs`: the tables of what it shows, its section's colour in them. */
+export interface GradedCut {
+  start: number;
+  end: number;
+  locked: boolean;
+  grade: Grade;
+  look: ColourLook | null;
+  recs: Record<string, ColourTables>;
+}
+/** The room's light from `start` on, until `end` (null: the last one). */
+export interface LightSpan {
+  start: number;
+  end: number | null;
+  /** what it adds to each camera's own settings */
+  cameras: Record<string, Grade>;
+}
 export interface ProjectGrade {
   all: Grade;
   cameras: Record<string, Grade>;
   /** a camera's own look, over the set's */
   looks: Record<string, ColourLook>;
+  /** only those with a colour of their own */
+  sections?: GradedSection[];
+  cuts?: GradedCut[];
+  /** where the room's light changes for good; none: it is the same all through */
+  lights?: LightSpan[];
+  /** the lights and the sections where they cross, in place of `sections` for the pictures; none without `lights` */
+  spans?: { start: number; end: number; recs: Record<string, ColourTables> }[];
+  /** cameras whose Light was put back to nothing: the lights add nothing to them */
+  unlit?: string[];
+}
+/** What a grade put back brings with it, for undo: a cut's lock; whether the room's lights add to a camera. */
+export interface GradeBack {
+  locked?: boolean;
+  lights?: boolean;
 }
 /** POST /colour/files: the view, what was added, and what couldn't be. */
 export interface AddedColourFiles extends ColourSettings {
@@ -1806,10 +1869,11 @@ export interface AddedColourFiles extends ColourSettings {
   failed: { name: string; why: string }[];
 }
 /** POST /colour/draft: a level's grade that isn't saved, on the recording on screen. */
-export interface GradeDraft {
+export interface GradeDraft extends ColourLevel {
   rec_id: string;
   of: "preview" | "original";
-  camera_id: string | null;
+  /** where the playhead is: the section and the cut there are drawn too */
+  t?: number;
   grade: Grade;
   /** show nothing but this colour */
   only?: OneColour | null;
@@ -1831,6 +1895,15 @@ export interface ColourSettings {
   auto?: { available: boolean; done: AutoDone | null };
 }
 
+/** A grade kept in the app under a name, for any project. look null: the picture's look is left as it is. */
+export interface GradePreset {
+  id: string;
+  name: string;
+  grade: Grade;
+  look: ColourLook | null;
+  file: Omit<ColourFile, "missing"> | null;
+}
+
 /** leads: the others match this one. light_only: brightness, its colours couldn't be trusted. alone: nothing to match it to. */
 export type AutoCameraState = "leads" | "matched" | "light_only" | "alone" | "needs_look";
 
@@ -1843,7 +1916,7 @@ export interface AutoDone {
 }
 
 /** What Auto grade changes in a project, for undo and redo: sent back as it came. */
-export type AutoState = Record<"cameras" | "auto" | "match", unknown>;
+export type AutoState = Record<"cameras" | "auto" | "match" | "lights", unknown>;
 
 /** POST and DELETE /colour/auto */
 export interface AutoGraded extends ColourSettings {

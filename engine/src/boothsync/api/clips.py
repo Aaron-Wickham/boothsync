@@ -24,8 +24,9 @@ from boothsync.clips import InvalidOp, OpsBody, apply_ops, clean_edges, clip_vie
 from boothsync.clips_thumb import first_cut, render_thumb, thumb_keys, thumb_source
 from boothsync.api.clip_edit_ops import find_clip
 from boothsync.edit import store as edit_store
-from boothsync.grade import as_drawn, shown_look
+from boothsync.grade import as_drawn, camera_look, cut_colour, shown_look
 from boothsync.media.ffmpeg import FFmpegError
+from boothsync.edit.picture import whole_shots
 from boothsync.export.common import has_sound
 from boothsync.project.models import ClipCrowd, Project
 from boothsync.room import sound_rows
@@ -53,7 +54,17 @@ def _people(project: Project, project_dir: Path):
 
 def _colour(es: EditService, project_id: str, project: Project) -> str:
     project = as_drawn(project, es.svc.store.project_dir(project_id))
-    return colour_state(project, set_shots(es, project_id) if project.colour_match.on else [])
+    shots = set_shots(es, project_id)
+    cuts = [(x.start, x.end, x.grade and x.grade.model_dump(mode="json"), x.look and x.look.model_dump(mode="json"))
+            for x in shots if x.grade is not None or x.look is not None]
+    where = [(x.start, x.end) for x in _parts(es, project_id)] if project.grade.sections else []
+    files = [[f.id, f.made_for] for f in project.colour_files if any(x.look is not None and x.look.file == f.id for x in shots)]
+    return colour_state(project, shots if project.colour_match.on else []) + (f"{cuts}{where}{files or ''}" if cuts or where else "")
+
+
+def _parts(es: EditService, project_id: str) -> list:
+    a = es.context(project_id).a
+    return a.parts if a is not None else []
 
 
 @router.get("")
@@ -117,13 +128,21 @@ def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
     project = svc.load(project_id)
     clip = find_clip(project, clip_id)
     pdir = svc.store.project_dir(project_id)
-    src = thumb_source(project, pdir, clip, first_cut(pdir, clip), _people(project, pdir), _colour(es, project_id, project))
+    shot = first_cut(pdir, clip)
+    src = thumb_source(project, pdir, clip, shot, _people(project, pdir), _colour(es, project_id, project))
     if src is None:
         raise ApiError(404, _NO_PICTURE)
     if k is not None and k != src.key:
         raise ApiError(404, {"error": "stale_thumb", "detail": "This picture has changed; reload the clip list."})
     try:
         rec, look = find_recording(project, src.rec_id), looks_now(es, project_id, project).get(src.rec_id)
+        if look is not None and shot is not None:
+            mid = (shot.start + shot.end) / 2
+            shots = set_shots(es, project_id)
+            a, b, cut = next(((a, b, s) for a, b in whole_shots(shots) if a - 1e-6 <= mid < b - 1e-6
+                              for s in shots if s.start == a and s.camera_id == shot.camera_id and (s.grade is not None or s.look is not None)), (shot.start, shot.end, None))
+            more = cut_colour(project, _parts(es, project_id), a, b, cut and cut.grade, cut and cut.look, shot.camera_id)
+            look = camera_look(project, pdir, shot.camera_id, rec, look.lumetri, more)
         path = render_thumb(pdir, clip.id, src, shown_look(rec, look) if look is not None else None)
     except FFmpegError as exc:
         raise ApiError(422, {"error": "thumb_failed", "detail": exc.stderr_tail}) from None

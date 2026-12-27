@@ -55,7 +55,7 @@ describe("Export's line about the colour", () => {
 });
 
 describe("drawing a grade that isn't saved", () => {
-  const table = () => new Uint8Array(4 + 8 * 8).fill(0).map((v, i) => (i === 0 ? 2 : v)).buffer as ArrayBuffer;
+  const table = () => new Uint8Array(20 + 8 * 8).fill(0).map((v, i) => (i === 0 ? 2 : v)).buffer as ArrayBuffer;
   beforeEach(() => {
     vi.restoreAllMocks();
     document.body.innerHTML = '<div class="video-grid program"><div class="tile on-air" data-testid="tile-c1"><video></video><canvas class="colour-canvas" data-draft="r1:preview"></canvas></div></div>';

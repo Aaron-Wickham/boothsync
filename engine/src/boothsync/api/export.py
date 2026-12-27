@@ -315,7 +315,7 @@ def settings_fingerprint(project: Project, set_shots) -> str:
     clips exported before these settings existed still read as exported. With colour matching on, the
     reference camera is the one in use (the automatic one follows the full set's cuts, `set_shots`)."""
     look = "" if is_plain(project.colour_look) else ":" + project.colour_look.model_dump_json()
-    more = {k: v for k, v in saved_state(project).items() if k != "look"}
+    more = {k: v for k, v in saved_state(project, set_shots).items() if k != "look"}
     look += ":" + json.dumps(more, sort_keys=True) if more else ""
     if project.clip_crowd.level == "off" and not project.colour_match.on:
         return look
@@ -579,7 +579,7 @@ def export_fingerprint(project: Project, shots, a) -> str:
         "music": [list(a.music_span), [[d.t, d.visible] for d in a.drops],
                   [[x.start, x.end, x.name] for x in a.songs], [[x.start, x.kind, x.name] for x in a.parts]],
     }
-    what |= saved_state(project)
+    what |= saved_state(project, shots)
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -995,7 +995,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     warnings = _warnings(c, seq, eff, c.project.export_settings, unread, capped, notes)
     lost = lights_lost([seq])
     warnings += not_carried_notes(lost)
-    colour_files, said = colour_beside(c.project, c.project_dir, path, colour_lumetri(c.project, es.current(project_id)[0].shots, c.a.music_span), over=over)
+    colour_files, said = colour_beside(c.project, c.project_dir, path, colour_lumetri(c.project, es.current(project_id)[0].shots, c.a.music_span), over=over, shots=es.current(project_id)[0].shots)
     warnings += said
     found = es.issues(*es.current(project_id))
     if found:
@@ -1039,7 +1039,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
 
 
 def colour_beside(project: Project, project_dir: Path, path: Path, match: dict[str, Lumetri], every_camera: bool = False,
-                  over: bool = False) -> tuple[list[str], list[str]]:
+                  over: bool = False, shots=()) -> tuple[list[str], list[str]]:
     """The colour files an editor needs, saved in a folder beside the export at `path`, and what to say
     about them: (paths, notes)."""
     try:
@@ -1053,7 +1053,7 @@ def colour_beside(project: Project, project_dir: Path, path: Path, match: dict[s
     except OSError as exc:
         log.warning("could not save the colour files: %s", exc)
         return [], ["Couldn't save the colour files for your editor."]
-    return [str(p) for p in made], editor_notes(project, project_dir)
+    return [str(p) for p in made], editor_notes(project, project_dir, shots)
 
 
 _FILE_KEYS = {" tracklist.txt": "tracklist", " songs.srt": "srt", " songs.vtt": "vtt", " markers.csv": "markers"}
@@ -1179,7 +1179,7 @@ def clip_fingerprints(es: EditService, pid: str, project: Project, ids: list[str
             except ApiError:
                 set_shots = []
         # channels are not in it; the crowd and colour are, by their settings
-        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people) + settings_fingerprint(drawn, set_shots)
+        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people, set_shots=set_shots) + settings_fingerprint(drawn, set_shots)
     return out
 
 
@@ -1275,13 +1275,13 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
                 crowd_unread = crowd_unread or stem is None
                 mine = dataclasses.replace(extras, crowd_stem=stem, crowd_db=extras.crowd_db if stem else None)
         cseq = clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=mine,
-                             stills=c.project_dir / "exports" / "stills", problems=notes)
+                             stills=c.project_dir / "exports" / "stills", problems=notes, set_shots=set_shots)
         loud, said = land_loudness(cseq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs)
         if loud is not None:
             louds.append({"id": cid, **loud})
         notes += said
         seqs.append(cseq)
-        fingerprints[cid] = clip_fingerprint(project, clip, edit, cc.a, people) + settings_fingerprint(project, set_shots)
+        fingerprints[cid] = clip_fingerprint(project, clip, edit, cc.a, people, set_shots=set_shots) + settings_fingerprint(project, set_shots)
         exported.append(cid)
         unframed += [label for label in unfollowed_cameras(project, edit, clip, people) if label not in unframed]
     if not seqs:
@@ -1306,7 +1306,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     warnings += list(dict.fromkeys(notes))
     lost = lights_lost(seqs)
     warnings += not_carried_notes(lost)
-    colour_files, said = colour_beside(project, c.project_dir, path, extras.colour)
+    colour_files, said = colour_beside(project, c.project_dir, path, extras.colour, shots=set_shots)
     warnings += said
     warnings += [f"No people found for {label} yet: framed fixed." for label in unframed]
     warnings += [f"{name}'s saved cuts couldn't be read, so they were made again." for name in remade]

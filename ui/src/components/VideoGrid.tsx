@@ -217,7 +217,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
                 setFailed((cur) => new Set(cur).add(b.recId));
               }}
             />
-            <ColourCanvas cube={colours[b.recId]?.preview ?? null} before={colours[b.recId]?.before?.preview} draft={colours[b.recId]?.before && `${b.recId}:preview`} camera={camera.id} hidden={b.recId !== activeRec || failed.has(b.recId)} />
+            <ColourCanvas cube={colours[b.recId]?.preview ?? null} spans={colours[b.recId]?.spans} before={colours[b.recId]?.before?.preview} draft={colours[b.recId]?.before && `${b.recId}:preview`} camera={camera.id} hidden={b.recId !== activeRec || failed.has(b.recId)} />
             </Fragment>
           ))}
         {/* only the one under the playhead: these are big files, and a browser opens six at a time */}
@@ -227,6 +227,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
             projectId={projectId}
             recording={camera.recordings.find((r) => r.id === active.recId)!}
             cube={colours[active.recId]?.original ?? null}
+            spans={colours[active.recId]?.spans}
             before={colours[active.recId]?.before?.original}
             camera={camera.id}
             label={name}

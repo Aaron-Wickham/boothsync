@@ -1169,11 +1169,13 @@ class Services:
                 label = next(f"{stem} {n}" for n in itertools.count(2) if f"{stem} {n}" not in taken)
                 dst = (camera or Camera(id=uuid.uuid4().hex[:8], label=label, motion=src.motion)).model_copy(update={"recordings": []})
                 p.cameras.insert(p.cameras.index(src) + 1 if camera_at is None else camera_at, dst)
-                for kept in (p.grade.cameras, p.grade.looks):  # a clip looks the same under its new camera
+                for kept in (p.grade.cameras, p.grade.looks, *(x.cameras for x in p.grade.lights)):  # a clip looks the same under its new camera
                     if src.id in kept and dst.id not in kept:
                         kept[dst.id] = kept[src.id].model_copy(deep=True)
                         if kept is p.grade.cameras and p.grade.auto and src.id in p.grade.auto.cameras:  # and Auto grade knows its own settings there
                             p.grade.auto.cameras[dst.id] = p.grade.auto.cameras[src.id].model_copy(deep=True)
+                if src.id in p.grade.unlit:
+                    p.grade.unlit = sorted({*p.grade.unlit, dst.id})
             if dst is src:
                 return dst, False
             rec = next(r for r in src.recordings if r.id == rec_id)
@@ -1219,6 +1221,9 @@ class Services:
                 p.cameras.remove(cam)
                 p.grade.cameras.pop(cam.id, None)
                 p.grade.looks.pop(cam.id, None)
+                for light in p.grade.lights:
+                    light.cameras.pop(cam.id, None)
+                p.grade.unlit = [i for i in p.grade.unlit if i != cam.id]
                 if p.grade.auto:
                     p.grade.auto.cameras.pop(cam.id, None)
             return rec_ids

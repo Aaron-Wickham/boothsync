@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 from boothsync import paths
 from boothsync.camera_colour import log_cameras, profile_of
 from boothsync.export.timeline import Lumetri
-from boothsync.grade import Look, as_drawn, camera_look, file_of, follows_look, graded_cameras, key, look_of, mood_of, values
+from boothsync.grade import Look, as_drawn, camera_look, detailed, file_of, follows_look, graded_cameras, key, look_of, mood_of, saved_state, values
 from boothsync.looks import LOOKS, is_file, is_plain
 from boothsync.media.color import own_cube_path, write_cube
 from boothsync.media.colour_file import keep
@@ -66,7 +67,7 @@ def _colours(project: Project, project_dir: Path, cam: Camera, lumetri: Lumetri 
     for rec in cam.recordings:
         if rec.media:
             look = camera_look(project, project_dir, cam.id, rec, lumetri)
-            if not look.plain:
+            if not look.table_plain:
                 out.setdefault(key(look), (f"{cam.label} colour" + (f" - {Path(rec.media[0].path).stem}" if out else ""), look))
     return list(out.values())
 
@@ -85,7 +86,7 @@ def save_beside(project: Project, project_dir: Path, folder: Path, match: dict[s
             jobs += _colours(project, project_dir, cam, lum)
         elif cam.id in flat:
             jobs.append((f"{cam.label} colour", look_of(flat[cam.id], lum)))
-        elif every_camera and lum is not None and all(profile_of(r) == "standard" for r in cam.recordings):
+        elif every_camera and lum is not None and all(profile_of(r) in ("standard", "graded") for r in cam.recordings):
             jobs.append((f"{cam.label} colour match", Look(lumetri=lum)))
     if _look_beside(project, graded):
         jobs.append((f"Look - {LOOKS[project.colour_look.name].name}", Look(mood=project.colour_look)))
@@ -105,9 +106,9 @@ def _listed(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def files_gone(project: Project, project_dir: Path) -> list[str]:
+def files_gone(project: Project, project_dir: Path, shots: Sequence = ()) -> list[str]:
     """What to say about a colour file in use whose copy is missing: the look was left off."""
-    looks = [mood_of(project, c.id) for c in project.cameras]
+    looks = [*(mood_of(project, c.id) for c in project.cameras), *(s.look for s in (*project.grade.sections, *shots) if s.look is not None)]
     gone = {m.file for m in looks if is_file(m) and not is_plain(m) and file_of(project, project_dir, m) is None}
     names = {f.id: f.name for f in project.colour_files}
     return [f"The colour file {names.get(i, 'you chose')} is missing, so that look was left off. Add the file again." for i in sorted(gone, key=str)]
@@ -119,10 +120,17 @@ def _look_beside(project: Project, graded: set[str]) -> bool:
             and any(c.id not in graded and follows_look(project, c.id) for c in project.cameras))
 
 
-def editor_notes(project: Project, project_dir: Path) -> list[str]:
+def editor_notes(project: Project, project_dir: Path, shots: Sequence = ()) -> list[str]:
     """What to say after an export for an editor about colour that is left to do there."""
-    notes = files_gone(project, project_dir)
+    notes = files_gone(project, project_dir, shots)
     project = as_drawn(project, project_dir)
+    graded = saved_state(project).get("grade", {})
+    if graded.get("lights"):
+        notes.append("Where the light changes, the second grade is only in the MP4, not in your editor.")
+    if graded.get("sections") or any(s.grade is not None or s.look is not None for s in shots):
+        notes.append("Colour made on a section or a single cut is only in the MP4, not in your editor.")
+    if detailed(project):
+        notes.append("Sharpen, less noise, grain and vignette are only in the MP4, not in your editor.")
     graded = graded_cameras(project)
     done = [c.label for c in project.cameras if c.id in graded]
     if done:

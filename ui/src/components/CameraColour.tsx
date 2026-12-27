@@ -19,7 +19,7 @@ import { useToast } from "../ui/Toast";
 import { LogChoice } from "./LogChoice";
 
 const NO_JOBS: Job[] = [];
-type Way = "auto" | "standard" | "log";
+type Way = "auto" | "standard" | "log" | "graded";
 /** Auto finds these; there is nothing to choose between */
 const FOUND_ONLY: ColorProfile[] = ["hdr_hlg", "hdr_pq", "sdr_2020", "sdr_p3", "unknown"];
 
@@ -44,7 +44,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
   const off = readOnly || busy;
   const log = isLog(state);
   const byHand = state.choice !== null && log;
-  const way: Way = state.choice === null || FOUND_ONLY.includes(state.choice) ? "auto" : log ? "log" : "standard";
+  const way: Way = state.choice === null || FOUND_ONLY.includes(state.choice) ? "auto" : log ? "log" : state.choice === "graded" ? "graded" : "standard";
   const several = (view?.cameras.length ?? 0) > 1;
   const looksLog = !!state.ask && !FOUND_ONLY.includes(state.ask) && state.ask !== "standard";
   const profile = view?.profiles.find((p) => p.id === state.profile) ?? null;
@@ -54,7 +54,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
   };
   const choose = (w: Way) => {
     if (w === "auto") return void set(null);
-    if (w === "standard") return void set("standard");
+    if (w === "standard" || w === "graded") return void set(w);
     // the log its file names, else "we don't know whose"
     const known = view?.profiles.some((p) => p.id === state.auto);
     void set(known ? state.auto : "log");
@@ -121,6 +121,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
             { value: "auto", label: "Auto", title: "What the camera wrote in its files" },
             { value: "standard", label: "Normal", title: "The colour is used as it was filmed" },
             { value: "log", label: "Log", title: "Filmed flat, to add the colour later" },
+            { value: "graded", label: "Graded", title: "Already graded: a look is in the picture. Only its brightness is matched." },
           ]}
           onChange={choose}
         />

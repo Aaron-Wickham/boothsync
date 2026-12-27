@@ -34,7 +34,8 @@ from boothsync.edit.generate import BeatGrid, alive_over, generate, reroll_range
 from boothsync.edit.models import Edit, EditNote, Reroll, Shot
 from boothsync.edit.video import VideoAnalysis, load_video, video_path
 from boothsync.export.common import not_carried
-from boothsync.project.models import Clip, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom
+from boothsync.project.grading import Grade
+from boothsync.project.models import Clip, ColourLook, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom
 
 EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
@@ -233,8 +234,17 @@ class SetMotionOp(BaseModel):
     motion: EffectSetting | None
 
 
+class SetColourOp(BaseModel):
+    """The cut at `t` gets this grade and look of its own (null: none), and is locked. `locked`: as it was before, for undo."""
+    op: Literal["set_colour"]
+    t: float
+    grade: Grade | None
+    look: ColourLook | None
+    locked: bool | None = None
+
+
 ShotOp = Annotated[Union[LockOp, UnlockOp, SetCameraOp, RestoreOp, SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp,
-                         SetMotionOp, SetSpanOp, SetFramingOp],
+                         SetMotionOp, SetColourOp, SetSpanOp, SetFramingOp],
                    Field(discriminator="op")]
 CLIP_ONLY = (SetSpanOp, SetFramingOp)
 
@@ -969,6 +979,16 @@ class EditService:
             for k in range(a, b):
                 shots[k] = shots[k].model_copy(update={"motion": op.motion, "locked": shots[k].locked or op.motion is not None})
             return cur.model_copy(update={"shots": shots})
+        if isinstance(op, SetColourOp):
+            idx = next((k for k, s in enumerate(cur.shots) if s.start - EPS <= op.t < s.end - EPS), None)
+            if idx is None:
+                raise InvalidOp(i, "no shot at that time", NO_CUT)
+            shots = list(cur.shots)
+            grade = op.grade if op.grade is not None and not op.grade.plain else None
+            for k in range(*_run_of(shots, idx)):
+                locked = op.locked if op.locked is not None else shots[k].locked or grade is not None or op.look is not None
+                shots[k] = shots[k].model_copy(update={"grade": grade, "look": op.look, "locked": locked})
+            return cur.model_copy(update={"shots": shots})
         if isinstance(op, (SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp)):
             out = _Edges(i, cur, c, tracks).apply(op)
             _check_contiguous(out, c)
@@ -1196,7 +1216,7 @@ class _Edges:
             if other is None:
                 raise self.refuse(SPLIT_ONE_CAMERA)
             left = [self.refit(x, x.start, min(x.end, b)) for x in run if x.start < b - EPS]
-            right = run[-1].model_copy(update={"camera_id": other, "motion": None, "zoom_dir": None, "framing": None,
+            right = run[-1].model_copy(update={"camera_id": other, "motion": None, "zoom_dir": None, "grade": None, "look": None, "framing": None,
                                                "effects": [], "flags": []})
             shots = list(self.cur.shots)
             shots[ra:rb] = [*left, self.hand(right, b, s1)]

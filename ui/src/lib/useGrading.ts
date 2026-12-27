@@ -1,30 +1,41 @@
 /**
- * The Colour panel's changes: one level's grade and look (the whole set's or a camera's). Moving a control draws it at once
+ * The Colour panel's changes: one level's grade and look (lib/colourLevel). Moving a control draws it at once
  * on the picture (lib/grading Drafts); letting go saves it, as one step of the undo history.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { colourApi } from "../api/client";
-import type { ColourLook, ColourSettings, Grade, OneColour } from "../api/types";
+import type { ColourLevel, ColourLook, ColourSettings, Grade, OneColour, Shot } from "../api/types";
 import { useToast } from "../ui/Toast";
 import { runOrGone, type ColourHook } from "./colour";
+import { levelOf, lookAround, savedOf, SET, targetKey, type Target } from "./colourLevel";
 import { Drafts, NEW_GRADE, sameGrade, shownNow } from "./grading";
-import { liveColours, loadCube } from "./liveColour";
+import { colourAt, liveColours, loadCube, placeColours } from "./liveColour";
 import { useSettingSteps } from "./settingSteps";
 
+/** Where the picture is, for a colour that is not the same all the way through. */
+export interface Ground {
+  now: () => number;
+  shots: Shot[];
+  /** the cut (or the section, without cuts) at a time */
+  bounds: (t: number) => [number, number] | null;
+}
+
 export interface Grading {
-  /** the camera being graded; null: the whole set */
-  camera: string | null;
+  /** what is being graded: during a drag, what it began on */
+  target: Target;
+  /** a control is being moved */
+  held: boolean;
   grade: Grade;
   look: ColourLook;
-  /** the look is this level's own (a camera with none shows the set's) */
+  /** the look is this level's own (one with none shows the look around it) */
   ownLook: boolean;
   /** a control is being moved: draw it, save nothing */
   drag: (next: Grade) => void;
   save: (label: string, next: Grade) => void;
   /** what is being graded at this moment, for an answer that comes later than the render that asked */
-  now: () => { camera: string | null; grade: Grade };
+  now: () => { key: string; level: ColourLevel & { t?: number }; grade: Grade };
   dragLook: (look: ColourLook) => void;
-  /** null: a camera follows the set's look again */
+  /** null: the level has the look around it again */
   saveLook: (label: string, look: ColourLook | null) => void;
 }
 
@@ -32,37 +43,43 @@ const FAILED = "Couldn't save the colour. Try again.";
 /** two frames: the new colour is on the picture before the one being tried goes */
 const drawn = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
-/** `camera`: null = the whole set. `only`: the one colour of a grade to show alone, saved or not (null: the whole picture). */
-export function useGrading(projectId: string, colour: ColourHook, camera: string | null, only: ((grade: Grade) => OneColour | null) | null): Grading {
+/** `on`: null where there is nothing to grade (no cut there). `ground`: needed for a section or a cut. `only`: the one colour of a grade to show alone, saved or not (null: the whole picture). */
+export function useGrading(projectId: string, colour: ColourHook, on: Target | null, only: ((grade: Grade) => OneColour | null) | null, ground: Ground | null = null): Grading {
   const toast = useToast();
   const steps = useSettingSteps();
   const { view, run } = colour;
-  // the camera a drag began on: a cut to another one meanwhile must not take the change with it
-  const [held, setHeld] = useState<{ camera: string | null } | null>(null);
+  // what a drag began on: a cut to something else meanwhile must not take the change with it
+  const [held, setHeld] = useState<Target | null>(null);
   // let go but not back from the engine yet: shown as if saved, so nothing jumps back
-  const [grade1, setGrade1] = useState<{ camera: string | null; grade: Grade } | null>(null);
-  const [look1, setLook1] = useState<{ camera: string | null; look: ColourLook | null } | null>(null);
+  const [grade1, setGrade1] = useState<{ key: string; grade: Grade } | null>(null);
+  const [look1, setLook1] = useState<{ key: string; look: ColourLook | null } | null>(null);
   const drafts = useMemo(() => new Drafts(projectId), [projectId]);
   useEffect(() => () => drafts.clear(), [drafts]);
 
-  const target = held ? held.camera : camera;
-  const g = view?.grade;
-  const saved = (target === null ? g?.all : g?.cameras[target]) ?? NEW_GRADE;
-  const grade = grade1 && grade1.camera === target ? grade1.grade : saved;
-  const own = look1 && look1.camera === target ? look1.look : target === null ? view?.look : g?.looks[target];
-  const look = own || view?.look || { name: "natural" as const, strength: 100 };
+  const target = held ?? on ?? SET;
+  const nothing = !held && !on; // shows nothing and saves nothing, and never touches the whole set
+  const key = targetKey(target);
+  const saved: ReturnType<typeof savedOf> = nothing ? { grade: NEW_GRADE, look: null } : savedOf(view, target);
+  const grade = grade1 && grade1.key === key ? grade1.grade : saved.grade;
+  const own = look1 && look1.key === key ? look1.look : saved.look;
+  const look = own || lookAround(view, target);
+  // the picture depends on where it is only once a section, a stretch of light or a cut has something of its own
+  const finer = target.kind === "section" || target.kind === "cut" || !!(view?.grade?.sections?.length || view?.grade?.cuts?.length || view?.grade?.lights?.length);
 
-  const live = useRef({ target, grade, look, own, only, moving: false, saving: 0 });
-  live.current = { ...live.current, target, grade, look, own, only };
+  const asked = useRef<Partial<{ grade: Grade; look: ColourLook }>>({});
+  const live = useRef({ nothing, target, grade, look, own, only, back: saved.back, finer, ground, moving: false, saving: 0 });
+  live.current = { ...live.current, nothing, target, grade, look, own, only, back: saved.back, finer, ground };
 
   const ask = useCallback((next: Partial<{ grade: Grade; look: ColourLook }>) => {
-    const { target: at, grade: now, only: one } = live.current;
+    const { target: at, grade: now, only: one, finer: where, ground: g } = live.current;
     const shown = next.grade ?? now;
-    drafts.ask({ camera_id: at, grade: shown, only: one?.(shown) ?? null, look: next.look });
+    const t = where && g ? g.now() : undefined;
+    asked.current = next;
+    drafts.ask({ ...levelOf(at), t, grade: shown, only: one?.(shown) ?? null, look: next.look }, t === undefined ? null : g!.bounds(t));
   }, [drafts]);
   const hold = useCallback(() => {
     live.current.moving = true;
-    setHeld((h) => h ?? { camera: live.current.target });
+    setHeld((h) => h ?? live.current.target);
   }, []);
   /** Nothing is being moved: the pictures show what is saved, or the one colour alone. */
   const settle = useCallback(() => {
@@ -81,7 +98,9 @@ export function useGrading(projectId: string, colour: ColourHook, camera: string
       let is: ColourSettings | null = null;
       if (!(await runOrGone(run)(async (id) => (is = await change(id))))) return false;
       const on = shownNow();
-      const url = on && liveColours(projectId, is, true)[on.rec]?.[on.of];
+      const g = live.current.ground;
+      const all = liveColours(projectId, is, true);
+      const url = on && colourAt((g ? placeColours(all, g.shots) : all)[on.rec], g?.now() ?? 0)?.[on.of];
       if (url) await loadCube(url).catch(() => undefined);
       await drawn();
       return true;
@@ -101,34 +120,39 @@ export function useGrading(projectId: string, colour: ColourHook, camera: string
 
   const save = useCallback(
     (label: string, next: Grade) => {
-      const { target: at, grade: was } = live.current;
+      if (live.current.nothing) return;
+      const { target: at, grade: was, back } = live.current;
+      const level = levelOf(at);
       letGo();
       if (sameGrade(next, was)) return settle();
       ask({ grade: next });
-      const mine = { camera: at, grade: next };
+      const mine = { key: targetKey(at), grade: next };
       setGrade1(mine);
       live.current.grade = next; // a second change before this one is drawn starts from it
-      void record(label, send((id) => colourApi.setGrade(id, at, next)), send((id) => colourApi.setGrade(id, at, was))).finally(() => setGrade1((x) => (x === mine ? null : x)));
+      void record(label, send((id) => colourApi.setGrade(id, level, next)), send((id) => colourApi.setGrade(id, level, was, back))).finally(() => setGrade1((x) => (x === mine ? null : x)));
     },
     [ask, letGo, settle, record, send],
   );
   const saveLook = useCallback(
     (label: string, next: ColourLook | null) => {
-      const { target: at, own: was, look: shown } = live.current;
+      if (live.current.nothing) return;
+      const { target: at, own: was, look: shown, back } = live.current;
+      const level = levelOf(at);
       letGo();
       if (sameGrade(next, was ?? null)) return settle();
       if (next) ask({ look: next });
-      const mine = { camera: at, look: next };
+      const mine = { key: targetKey(at), look: next };
       setLook1(mine);
       live.current.own = next; // as for a grade
       if (next) live.current.look = next;
-      const to = (l: ColourLook | null) => send((id) => (at === null ? colourApi.setLook(id, l ?? shown) : l ? colourApi.setLook(id, { ...l, camera_id: at }) : colourApi.followLook(id, at)));
-      void record(label, to(next), to(was ?? null)).finally(() => setLook1((x) => (x === mine ? null : x)));
+      const to = (l: ColourLook | null, lock?: boolean) =>
+        send((id) => (at.kind === "set" ? colourApi.setLook(id, l ?? shown) : l ? colourApi.setLook(id, { ...l, ...level, ...(lock !== undefined && { locked: lock }) }) : colourApi.followLook(id, level, lock)));
+      void record(label, to(next), to(was ?? null, back?.locked)).finally(() => setLook1((x) => (x === mine ? null : x)));
     },
     [ask, letGo, settle, record, send],
   );
-  const drag = useCallback((next: Grade) => (hold(), ask({ grade: next })), [hold, ask]);
-  const dragLook = useCallback((next: ColourLook) => (hold(), ask({ look: next })), [hold, ask]);
+  const drag = useCallback((next: Grade) => void (live.current.nothing || (hold(), ask({ grade: next }))), [hold, ask]);
+  const dragLook = useCallback((next: ColourLook) => void (live.current.nothing || (hold(), ask({ look: next }))), [hold, ask]);
 
   // a drag that ends where it began saves nothing: the hold still has to go
   useEffect(() => {
@@ -146,23 +170,32 @@ export function useGrading(projectId: string, colour: ColourHook, camera: string
       window.removeEventListener("keyup", end);
     };
   }, [held, letGo, settle]);
-  // the one colour alone: drawn again when it changes, or another recording comes on screen
+  // the one colour alone: drawn again when it changes, or another recording (or another cut's colour) comes on screen
   const one = only?.(grade);
   const alone = one ? JSON.stringify(one) : null;
   const under = alone ? view : null; // or when what is under it does: an undo, the match, another window
   useEffect(() => {
     settle();
-    if (!alone) return;
-    let was = shownNow()?.rec;
+    if (!alone && !(held && finer)) return;
+    const place = () => {
+      const { finer: where, ground: g } = live.current;
+      return `${shownNow()?.rec} ${where && g ? g.bounds(g.now())?.[0] : ""}`;
+    };
+    let was = place();
     const t = window.setInterval(() => {
-      const rec = shownNow()?.rec;
-      if (rec !== was) settle();
-      was = rec;
+      const is = place();
+      if (is === was) return;
+      was = is;
+      if (live.current.moving) ask(asked.current);
+      else settle();
     }, 150);
     return () => window.clearInterval(t);
-  }, [alone, under, settle]);
+  }, [alone, under, settle, held, finer, ask]);
 
-  const now = useCallback(() => ({ camera: live.current.target, grade: live.current.grade }), []);
+  const now = useCallback(() => {
+    const { target: at, grade: g, finer: where, ground: place } = live.current;
+    return { key: targetKey(at), level: { ...levelOf(at), ...(where && place && { t: place.now() }) }, grade: g };
+  }, []);
 
-  return { now, camera: target, grade, look, ownLook: target === null || !!own, drag, save, dragLook, saveLook };
+  return { now, target, held: held !== null, grade, look, ownLook: target.kind === "set" || !!own, drag, save, dragLook, saveLook };
 }

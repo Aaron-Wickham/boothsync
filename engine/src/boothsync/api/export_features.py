@@ -30,6 +30,7 @@ from pydantic import ValidationError
 
 from boothsync.colour_files import files_gone
 from boothsync.api import export as ex, export_saving as saving
+from boothsync.api.colour import set_shots
 from boothsync.api.edit_service import EditService, GenerateBody
 from boothsync.api.services import ApiError, Services, find_camera, get_services
 from boothsync.clips import clip_views
@@ -181,7 +182,7 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False) -> 
                                    clean=clean, master=master)
                 mine = dataclasses.replace(extras, crowd_stem=stem, crowd_db=extras.crowd_db if stem else None)
         seq = clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=mine,
-                            stills=c.project_dir / "exports" / "stills", problems=notes)
+                            stills=c.project_dir / "exports" / "stills", problems=notes, set_shots=set_shots)
         _, said = ex.land_loudness(seq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs)
         notes += said
         seqs.append(seq)
@@ -354,7 +355,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         except (RenderCancelled, MixCancelled):
             raise JobCancelled() from None
         saving.remember(project_id, dest)
-        poster, said = None, files_gone(ctx.project, ctx.project_dir)
+        poster, said = None, files_gone(ctx.project, ctx.project_dir, set_shots(es, project_id))
         if clip_id is None:
             t, start = s.poster_t, ex.sequence_window(ctx.project, s, ctx.a.music_span)[0]
         else:

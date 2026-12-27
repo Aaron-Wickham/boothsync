@@ -22,9 +22,11 @@ from boothsync.project.grading import Grade
 MIN_SHARED = 4  # moments two cameras must both have before one is brought to the other
 LIGHT = ("exposure", "contrast", "highlights", "shadows", "blacks", "temperature", "tint", "saturation")
 # how far each may go, and how far counts as one step of the fit
+COLOUR = ("temperature", "tint", "saturation")
 LOW = {"exposure": -1.2, "contrast": 0, "highlights": -45, "shadows": -20, "blacks": -25, "temperature": -20, "tint": -20, "saturation": 85}
 HIGH = {"exposure": 1.0, "contrast": 25, "highlights": 20, "shadows": 20, "blacks": 0, "temperature": 20, "tint": 20, "saturation": 112}
 STEP = {"exposure": 0.5, "contrast": 12, "highlights": 30, "shadows": 15, "blacks": 10, "temperature": 12, "tint": 12, "saturation": 12}
+_SLOPE = 0.05  # how far a control is moved to see what it does, in its steps
 SHADOWS_8BIT = 10  # 8-bit log has few steps down there: lifted more, they show as bands
 FOLLOW_STOPS = 1.5  # a camera set darker than the leading one may need more than that one does
 CUT_OFF = 0.985
@@ -50,6 +52,7 @@ class Shots:
     thin: bool = False  # 8-bit log
     hand: Grade = field(default_factory=Grade)  # controls already set by hand: kept
     held: frozenset[str] = frozenset()  # their names
+    done: bool = False  # it has a look in the picture already: only its brightness may move
 
 
 @dataclass
@@ -83,7 +86,7 @@ class Pixels:
 
 
 def _solve(names: Sequence[str], base: Grade, off: Callable[[Grade], np.ndarray], cost: float, high: dict[str, float] | None = None,
-           rounds: int = 12) -> Grade:
+           rounds: int = 8) -> Grade:
     """`base` with `names` moved to make `off` small. Every step away from `base` costs a little."""
     if not names:
         return base
@@ -99,9 +102,49 @@ def _solve(names: Sequence[str], base: Grade, off: Callable[[Grade], np.ndarray]
     def res(q: np.ndarray) -> np.ndarray:
         return np.r_[off(at(q)), q * cost]
 
-    got = least_squares(res, np.zeros(len(names)), bounds=((lo - start) / step - 1e-6, (hi - start) / step + 1e-6), diff_step=0.03, x_scale=1.0,
-                        max_nfev=rounds, method="trf")
+    low, high_ = (lo - start) / step - 1e-6, (hi - start) / step + 1e-6
+
+    def slope(q: np.ndarray) -> np.ndarray:
+        """Over a step that shows on the picture: scipy's own is 1e-8 from nothing, where a share of pixels stands still."""
+        here = res(q)
+        out = np.empty((len(here), len(q)))
+        for i in range(len(q)):
+            h = _SLOPE if q[i] + _SLOPE <= high_[i] else -_SLOPE
+            there = q.copy()
+            there[i] += h
+            out[:, i] = (res(there) - here) / h
+        return out
+
+    def cost_of(q: np.ndarray) -> float:
+        return float((res(q) ** 2).sum())
+
+    # faces, cut-off whites and darks make steps in the cost where a fit by slopes stands still, even at its start: the
+    # brightness first, then each control tried both ways, and only then the fit
+    first = np.zeros(len(names))
+    if "exposure" in names:
+        way = np.eye(len(names))[list(names).index("exposure")]
+        first = min((np.clip(way * x, low, high_) for x in (0, -1, 1, -2, 2)), key=cost_of)
+    first = _by_steps(cost_of, first, low, high_)
+    got = least_squares(res, np.clip(first, low + 1e-9, high_ - 1e-9), jac=slope, bounds=(low, high_), x_scale=1.0, max_nfev=rounds, method="trf")
     return rounded(at(got.x))
+
+
+def _by_steps(cost_of: Callable[[np.ndarray], float], q: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """`q` with each control moved a step, then half a step, either way for as long as it helps."""
+    best = cost_of(q)
+    for step in (1.0, 0.5):
+        for _ in range(4):
+            before = best
+            for i in range(len(q)):
+                for d in (step, -step):
+                    there = q.copy()
+                    there[i] = np.clip(q[i] + d, low[i], high[i])
+                    if there[i] != q[i] and (cost := cost_of(there)) < best - 1e-6:
+                        q, best = there, cost
+                        break
+            if best == before:
+                break
+    return q
 
 
 def rounded(g: Grade) -> Grade:
@@ -169,7 +212,7 @@ def look_good(s: Shots) -> Grade:
     styled = not is_plain(s.look.mood)
     mono = styled and s.look.mood.name == "mono"
     cut = measures(px.picture(s.hand, True), None)["cut"]
-    names = [n for n in LIGHT if n not in s.held and not (styled and n in ("saturation", "temperature", "tint")) and (wall is not None or n not in ("temperature", "tint"))]
+    names = [n for n in LIGHT if n not in s.held and not ((styled or s.done) and n in COLOUR) and (wall is not None or n not in ("temperature", "tint"))]
 
     def off(g: Grade) -> np.ndarray:
         r = _good(measures(px.picture(g, True), skin.picture(g, True) if skin else None, mono), cut)
@@ -257,7 +300,7 @@ def follow(s: Shots, lead: Shots, lead_grade: Grade) -> Result:
         return _solve([x for x in names if x not in s.held], s.hand, off, 0.1, high)
 
     was = apart(lead, lead_grade, s, s.hand, not mono)
-    if not mono:
+    if not mono and not s.done:
         g = fit([n for n in LIGHT if ordinary or n not in ("temperature", "tint")], True)
         now = apart(lead, lead_grade, s, g)
         if now <= was * 0.98 or now < 0.03:

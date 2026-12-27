@@ -16,6 +16,7 @@ export function filmedText(c: CameraColour): string {
   if (isLog(c)) return "Filmed flat (log). BoothSync adds the normal colour back.";
   if (c.profile === "hdr_hlg" || c.profile === "hdr_pq") return "Filmed in HDR. BoothSync makes it normal colour.";
   if (isWide(c.profile)) return "Filmed in wide colour. BoothSync makes it normal colour.";
+  if (c.profile === "graded") return "It has its look already. Only its brightness is matched.";
   return "Filmed in normal colour.";
 }
 
@@ -30,8 +31,8 @@ export interface ColourHook {
   run: (change: (id: string) => Promise<ColourSettings>) => Promise<boolean>;
   refetch: () => void;
   /** Auto grade at work, also while its panel is closed: a control moved now would be saved over what comes back */
-  auto: "grade" | "remove" | null;
-  setAuto: (doing: "grade" | "remove" | null) => void;
+  auto: "grade" | "remove" | "light" | null;
+  setAuto: (doing: ColourHook["auto"]) => void;
 }
 
 /** `run` for an undo step: a change to something that was removed (404) is thrown, so the history lets the step go. */

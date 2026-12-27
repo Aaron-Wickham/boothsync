@@ -31,6 +31,11 @@ def profile_of(rec: Recording) -> ColorProfile:
     return rec.color_override if rec.color_override is not None else file_profile(rec)
 
 
+def is_graded(cam: Camera) -> bool:
+    """One of its clips has a look in the picture already: matching and Auto grade leave the camera's colours alone."""
+    return any(r.media and profile_of(r) == "graded" for r in cam.recordings)
+
+
 def full_range(rec: Recording) -> bool:
     return bool(rec.media) and rec.media[0].color_range == "pc"
 

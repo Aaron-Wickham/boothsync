@@ -831,6 +831,18 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .motion-wedge.in { clip-path: polygon(0 100%, 100% 0, 100% 100%); }
 .motion-wedge.out { clip-path: polygon(0 0, 100% 100%, 0 100%); }
 .motion-lane .lane-note { font-size: var(--fs-xs); }
+/* the Light row on Colour: a stretch for each light the room has, and the changes between them, which drag */
+.light-lane { position: relative; height: var(--light-lane-h); border-bottom: 1px solid var(--border); background: var(--bg); overflow: hidden; }
+.light-head { height: var(--light-lane-h); padding-left: var(--sp-5); }
+.light-stretch { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); background: var(--surface-2); }
+.light-stretch[data-other] { background: var(--surface-3); }
+.light-name { font: var(--type-caption); color: var(--text); white-space: nowrap; }
+.light-join { width: var(--light-lane-h); min-width: 0; height: 100%; min-height: 0; }
+.light-edge { position: absolute; top: 0; bottom: 0; width: var(--hit-min); padding: 0; border-radius: var(--r-sm); transform: translateX(-50%); border: 0; background: transparent; cursor: ew-resize; touch-action: none; z-index: var(--z-4); }
+.light-edge::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; border-radius: var(--r-pill); transform: translateX(-50%); background: var(--text-muted); }
+.light-edge:hover::before, .light-edge.dragging::before, .light-edge:focus-visible::before { background: var(--text); }
+.light-edge:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.light-edge[aria-disabled="true"] { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .tl-tracks [data-lit="false"] { transition: none; } }
 
 /* ---- Drops step (Phase 4a): the strip, the Found / Maybe / Missed one? panel ---- */

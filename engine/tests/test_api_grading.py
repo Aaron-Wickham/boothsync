@@ -36,7 +36,7 @@ def _table(client, pid, rid, name, of="original", **more):
 
 def _read(data):
     n = int.from_bytes(data[:4], "little")
-    return n, np.frombuffer(data[4:], "<f2").reshape(-1, 4)[:, :3].astype(float)
+    return n, np.frombuffer(data[20:], "<f2").reshape(-1, 4)[:, :3].astype(float)
 
 
 def _file(folder: Path, name="Night film", fn=lambda x: x ** 1.2):
@@ -50,7 +50,7 @@ def test_levels_add_up_and_leave_no_trace_when_empty(client, rig):
     svc = client.app.state.services
     before = svc.store.project_dir(pid) / "project.json"
     v = client.get(_base(pid)).json()
-    assert v["grade"] == {"all": Grade().model_dump(mode="json"), "cameras": {}, "looks": {}} and v["files"] == []
+    assert v["grade"] == {"all": Grade().model_dump(mode="json"), "cameras": {}, "looks": {}, "sections": [], "cuts": [], "lights": [], "spans": [], "unlit": []} and v["files"] == []
     assert _live(v, "r-loud") == {"preview": None, "original": None, "before": {"preview": None, "original": None}}
     client.put(f"{_base(pid)}/grade", json={"camera_id": None, "grade": {"exposure": 0.5}})
     v = client.put(f"{_base(pid)}/grade", json={"camera_id": loud, "grade": {"exposure": 0.5}}).json()

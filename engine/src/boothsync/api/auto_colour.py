@@ -3,31 +3,38 @@
 - POST   /api/projects/{id}/colour/auto  {reference_id?, replace?} -> the colour view with `before` and `after`: what to
                                           PUT to take it back or make it again
 - DELETE                                  the same, with what Auto grade wrote taken off, and Match colour as it was
-- PUT                                     {cameras, auto, match}: one of those states -> the colour view
+- PUT                                     {cameras, auto, match, lights}: one of those states -> the colour view
+- POST   .../auto/light                   {start, to}: the stretch of light that starts there starts at `to` instead; null: it is
+                                          one with the stretch before it -> as POST
 
 What it writes is ordinary Light settings on each camera. A control changed by hand since is kept, unless `replace`. It
-takes Match colour's place, so that is turned off with it. Until its look is signed off it is off: BOOTHSYNC_AUTO_GRADE=1.
+takes Match colour's place, so that is turned off with it. Where the room's light changes for good
+(boothsync.light_changes) each stretch is graded by itself: a camera's settings are those of the longest one, and the others
+add to them (`ProjectGrade.lights`). Until its look is signed off it is off: BOOTHSYNC_AUTO_GRADE=1.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
+from itertools import pairwise
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from boothsync import colour_samples
+from boothsync import colour_samples, light_changes
 from boothsync.api import export as ex
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services, get_services
-from boothsync.auto_grade import LIGHT, Shots, solve
-from boothsync.camera_colour import asked, is_log, profile_of
+from boothsync.auto_grade import LIGHT, Result, Shots, solve
+from boothsync.camera_colour import asked, is_graded, is_log, profile_of
+from boothsync.colour_samples import Sampled
 from boothsync.edit.footage import recording_spans
 from boothsync.grade import as_drawn, file_of, mood_of
 from boothsync.looks import is_plain
 from boothsync.paths import env
 from boothsync.project.grading import AutoCamera, AutoGrade, Grade
-from boothsync.project.models import Camera, ColourMatch, Project
+from boothsync.project.models import Camera, ColourMatch, LightStretch, Project
 
 router = APIRouter(prefix="/api/projects/{project_id}/colour/auto")
 
@@ -41,6 +48,9 @@ class State(BaseModel):
     cameras: dict[str, Grade]
     auto: AutoGrade | None
     match: ColourMatch
+    lights: list[LightStretch] = []
+    unlit: list[str] = []
+    here: list[str] | None = None  # the cameras there were: one split off since keeps what it has
 
 
 def available() -> bool:
@@ -79,14 +89,18 @@ def _light_on(grade: Grade | None) -> Grade:
 
 
 def _state(p: Project) -> State:
-    return State(cameras=dict(p.grade.cameras), auto=p.grade.auto, match=p.colour_match)
+    return State(cameras=dict(p.grade.cameras), auto=p.grade.auto, match=p.colour_match, lights=p.grade.lights, unlit=p.grade.unlit, here=[c.id for c in p.cameras])
 
 
 def _put(p: Project, s: State) -> None:
     here = {c.id for c in p.cameras}
-    p.grade.cameras = {k: g for k, g in s.cameras.items() if k in here and not g.plain}
+    new = here - set(s.here) if s.here is not None else set()
+    p.grade.cameras = {k: g for k, g in s.cameras.items() if k in here and not g.plain} | {k: g for k, g in p.grade.cameras.items() if k in new}
+    p.grade.unlit = sorted({k for k in s.unlit if k in here} | (new & set(p.grade.unlit)))
+    had = {x.start: x.cameras for x in p.grade.lights}
     p.grade.auto = s.auto.model_copy(update={"cameras": {k: c for k, c in s.auto.cameras.items() if k in here}}) if s.auto else None
     p.colour_match = s.match
+    p.grade.lights = [x.model_copy(update={"cameras": {k: g for k, g in (x.cameras | {k: g for k, g in had.get(x.start, {}).items() if k in new}).items() if k in here}}) for x in sorted(s.lights, key=lambda x: x.start)]
 
 
 def view(project: Project) -> dict:
@@ -120,6 +134,30 @@ def _changed(svc: Services, project_id: str, change) -> tuple[State, State]:
     return svc.mutate(project_id, apply)
 
 
+def _edited(es: EditService, project_id: str, music: tuple[float, float]) -> tuple[float, float]:
+    """From the first cut of the set to the end of its last one; the music before there are any."""
+    from boothsync.api.colour import set_shots
+
+    shots = set_shots(es, project_id)
+    return (min(s.start for s in shots), max(s.end for s in shots)) if shots else music
+
+
+def _added(there: list[Result], most: list[Result], kept: Mapping[str, frozenset[str]]) -> dict[str, Grade]:
+    """What one stretch of light needs on top of the settings of the longest. A control set by hand is the same in all."""
+    base = {r.camera_id: r.grade for r in most}
+    out = {}
+    for r in there:
+        if r.state == "needs_look" or r.camera_id not in kept:
+            continue
+        own = base[r.camera_id]
+        more = {n: round(getattr(r.grade, n) - getattr(own, n), 2) for n in LIGHT if n != "saturation" and n not in kept[r.camera_id]}
+        if "saturation" not in kept[r.camera_id] and own.saturation:
+            more["saturation"] = round(100 * r.grade.saturation / own.saturation, 1)
+        if not (g := Grade(**more)).plain:
+            out[r.camera_id] = g
+    return out
+
+
 class Ask(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reference_id: str | None = None
@@ -142,31 +180,52 @@ def grade(project_id: str, body: Ask, es: EditService = Depends(ex.get_edit_serv
     if unsure is not None:
         raise ApiError(409, {"error": "how_filmed", "detail": f"Say how {unsure.label} was filmed first.", "camera_id": unsure.id})
 
-    seen = colour_samples.sample(project, folder, c.a.music_span, recording_spans(project))
-    shots = []
-    for cam in cams:
-        got, held = seen[cam.id], frozenset() if body.replace else by_hand(project, cam.id)
-        own = _light_on(project.grade.cameras.get(cam.id)).live
-        mood = mood_of(project, cam.id)
-        look = replace(got.look, mood=None if is_plain(mood) else mood, file=file_of(project, folder, mood))
-        # what was done with the other tools stays under the new settings, and they are solved with it on
-        hand = _with(own, Grade(), held, _unused(project, cam.id))
-        thin = any(is_log(profile_of(r)) and (r.media[0].bit_depth or 8) <= 8 for r in _filmed(cam))
-        shots.append(Shots(cam.id, look, got.moments, thin=thin, hand=hand, held=held))
+    spans = recording_spans(project)
+    held = {x.id: frozenset() if body.replace else by_hand(project, x.id) for x in cams}
+
+    def shots(seen: Mapping[str, Sampled]) -> list[Shots]:
+        out = []
+        for cam in cams:
+            got = seen[cam.id]
+            own = _light_on(project.grade.cameras.get(cam.id)).live
+            mood = mood_of(project, cam.id)
+            look = replace(got.look, mood=None if is_plain(mood) else mood, file=file_of(project, folder, mood))
+            # what was done with the other tools stays under the new settings, and they are solved with it on
+            hand = _with(own, Grade(), held[cam.id], _unused(project, cam.id))
+            thin = any(is_log(profile_of(r)) and (r.media[0].bit_depth or 8) <= 8 for r in _filmed(cam))
+            out.append(Shots(cam.id, look, got.moments, thin=thin, hand=hand, held=held[cam.id], done=is_graded(cam)))
+        return out
+
     # the user's own choice stands until they make another
     was = project.grade.auto
     chosen = body.reference_id or (was.reference_id if was and was.chosen else None)
-    lead, results = solve(shots, chosen)
+    whole = _edited(es, project_id, c.a.music_span)
+    if was is not None and was.lights_kept:
+        starts = [x.start for x in project.grade.lights[1:]]
+    else:
+        starts = light_changes.find_once(project, folder, whole, spans)
+    edges = [whole[0], *(t for t in starts if whole[0] < t < whole[1]), whole[1]]
+    lights = list(pairwise(edges))
+    if len(lights) > 1:
+        each = colour_samples.sample_stretches(project, folder, lights, spans)
+    else:
+        each = [colour_samples.sample(project, folder, c.a.music_span, spans)]
+    most = max(range(len(lights)), key=lambda i: lights[i][1] - lights[i][0])
+    lead, results = solve(shots(each[most]), chosen)
     if lead is None:
         raise ApiError(409, {"error": "nothing_to_see", "detail": "There's too little picture during the music to grade by."})
+    others = {i: solve(shots(seen), lead)[1] for i, seen in enumerate(each) if i != most}
 
     def change(p: Project) -> None:
+        if p.grade.lights != project.grade.lights or bool(p.grade.auto and p.grade.auto.lights_kept) != bool(was and was.lights_kept):
+            raise ApiError(409, {"error": "light_moved", "detail": "The light was changed while it was grading. Try again."})
         here = {x.id for x in p.cameras}
         done: dict[str, AutoCamera] = {}
+        kept = {x: frozenset() if body.replace else by_hand(p, x) for x in here}
         for r in results:
             if r.camera_id not in here:
                 continue
-            held = frozenset() if body.replace else by_hand(p, r.camera_id)
+            held = kept[r.camera_id]
             new = _with(_light_on(p.grade.cameras.get(r.camera_id)), r.grade, held, _unused(p, r.camera_id))
             # a control kept by hand is by hand again next time: what was written there is what it had before it was moved
             before = p.grade.auto.cameras.get(r.camera_id) if p.grade.auto else None
@@ -176,10 +235,51 @@ def grade(project_id: str, body: Ask, es: EditService = Depends(ex.get_edit_serv
                 p.grade.cameras.pop(r.camera_id, None)
             else:
                 p.grade.cameras[r.camera_id] = new
-        p.grade.auto = AutoGrade(reference_id=lead, chosen=chosen is not None and chosen == lead, cameras=done,
+        p.grade.auto = AutoGrade(reference_id=lead, chosen=chosen is not None and chosen == lead, cameras=done, lights_kept=was is not None and was.lights_kept,
                                  matched=p.colour_match.on or bool(p.grade.auto and p.grade.auto.matched))
+        p.grade.lights = [] if len(lights) < 2 else [
+            LightStretch(start=start, cameras=_added(others[i], results, kept) if i != most else {}) for i, (start, _) in enumerate(lights)]
+        p.grade.unlit = []
         if p.colour_match.on:
             p.colour_match = p.colour_match.model_copy(update={"on": False})
+
+    before, after = _changed(svc, project_id, change)
+    return _answer(es, svc, project_id, before, after)
+
+
+NEAREST_S = 5.0  # a stretch of light is never shorter than this
+
+
+class MoveLight(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: float
+    to: float | None
+
+
+@router.post("/light")
+def move_light(project_id: str, body: MoveLight, es: EditService = Depends(ex.get_edit_service), svc: Services = Depends(get_services)) -> dict:
+    """Moved, or one with the stretch before it. Auto grade then keeps the stretches as they are."""
+    c = es.context(project_id)
+    last = _edited(es, project_id, c.a.music_span)[1] if c.a is not None else float("inf")
+
+    def change(p: Project) -> None:
+        lights = p.grade.lights
+        i = next((i for i, x in enumerate(lights) if i and abs(x.start - body.start) < 0.01), None)
+        if i is None:
+            raise ApiError(404, {"error": "no_light", "detail": "That change of light is no longer there."})
+        if body.to is None:
+            lights = lights[:i] + lights[i + 1:]
+            only = lights[0] if len(lights) == 1 else None
+            if only is not None and not only.cameras:
+                lights = []
+        else:
+            low, high = lights[i - 1].start + NEAREST_S, lights[i + 1].start - NEAREST_S if i + 1 < len(lights) else last - NEAREST_S
+            if not low <= body.to <= high:
+                raise ApiError(400, {"error": "invalid_body", "detail": "to: too near the next change of light, or the end"})
+            lights = [x.model_copy(update={"start": body.to}) if x is lights[i] else x for x in lights]
+        p.grade.lights = lights
+        if p.grade.auto is not None:
+            p.grade.auto = p.grade.auto.model_copy(update={"lights_kept": True})
 
     before, after = _changed(svc, project_id, change)
     return _answer(es, svc, project_id, before, after)
@@ -200,7 +300,7 @@ def remove(project_id: str, es: EditService = Depends(ex.get_edit_service), svc:
                 p.grade.cameras[cam_id] = new
         if p.grade.auto and p.grade.auto.matched:
             p.colour_match = p.colour_match.model_copy(update={"on": True})
-        p.grade.auto = None
+        p.grade.auto, p.grade.lights, p.grade.unlit = None, [], []
 
     before, after = _changed(svc, project_id, change)
     return _answer(es, svc, project_id, before, after)

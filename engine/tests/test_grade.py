@@ -55,7 +55,7 @@ def test_ffmpeg_reads_the_table_as_the_app_does(tmp_path):
                          input=PX[:, [1, 2, 0]].T.astype("<f4").tobytes(), capture_output=True, check=True).stdout
     ff = np.frombuffer(out, "<f4").reshape(3, -1)[[2, 0, 1]].T
     raw = grade.packed(look)
-    cube = np.frombuffer(raw, "<f2", offset=4).reshape(65, 65, 65, 4)[..., :3].transpose(2, 1, 0, 3).astype(float)
+    cube = np.frombuffer(raw, "<f2", offset=20).reshape(65, 65, 65, 4)[..., :3].transpose(2, 1, 0, 3).astype(float)
     assert np.abs(apply_cube(cube, PX) - ff).max() < 0.001
 
 

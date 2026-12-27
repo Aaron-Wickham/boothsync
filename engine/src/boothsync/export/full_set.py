@@ -22,7 +22,7 @@ from boothsync.export.fades import (
     FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_gain, room_level,
 )
 from boothsync.export.common import (
-    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, colour_marker, flash_items, flash_transitions, gap_markers, has_sound,
+    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, apply_cuts, colour_marker, flash_items, flash_transitions, gap_markers, has_sound,
     held_markers, held_recording, item_name, lights_of, merge_keys, motion_of, music_markers, shot_recording, snap, still_item,
     still_problems, video_item,
 )
@@ -278,6 +278,7 @@ def full_set_sequence(
                            media, duration, ride)
     else:
         room = _room_items(b, project, settings, a.music_span, plan, room_gain_db, media_id)
+    apply_cuts(b, project, shots, video, a.parts, shots)
     if colour is not None:
         apply_colour(project, video, colour)
     if problems is not None:

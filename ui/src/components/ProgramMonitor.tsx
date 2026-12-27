@@ -2,7 +2,7 @@ import { useContext } from "react";
 import { api } from "../api/client";
 import type { Project, Shot } from "../api/types";
 import { shotAt } from "../lib/edit";
-import { colourName, LiveColourContext } from "../lib/liveColour";
+import { colourAt, colourName, LiveColourContext } from "../lib/liveColour";
 import { shotLabel } from "../lib/shotLabel";
 import CamChip from "./CamChip";
 import { roleLabel } from "./Lane";
@@ -62,7 +62,7 @@ export function programState(shots: Shot[], project: Pick<Project, "cameras"> & 
 export function ProgramOverlay({ state, effectsOff = false, projectId }: { state: ProgramState; effectsOff?: boolean; projectId?: string }) {
   const c = state.caption;
   const colours = useContext(LiveColourContext);
-  const still = state.still && projectId ? api.stillUrl(projectId, state.still.recId, state.still.t, colourName(colours[state.still.recId]?.preview)) : null;
+  const still = state.still && projectId ? api.stillUrl(projectId, state.still.recId, state.still.t, colourName(colourAt(colours[state.still.recId], state.shot ? (state.shot.start + state.shot.end) / 2 : 0)?.preview)) : null;
   return (
     <div className="program-overlay">
       {still && <img className="program-still" src={still} alt="Held frame" draggable={false} />}

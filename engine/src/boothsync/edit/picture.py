@@ -110,7 +110,7 @@ def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
             # a "continue" whose camera no longer carries on from the shot before is a real cut again
             out.append(s.model_copy(update={"cut": "handover"}) if s.cut == "continue" else s)
             continue
-        # the run's first record carries the shot's lock, Motion, direction and framing
+        # the run's first record carries the shot's lock, Motion, direction, colour and framing
         k = len(out) - 1
         while out[k].cut == "continue" and k > 0:
             k -= 1
@@ -118,9 +118,10 @@ def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
         locked = head.locked or s.locked
         motion = head.motion if head.motion is not None else s.motion
         zoom_dir = head.zoom_dir or s.zoom_dir
-        if (locked, motion, zoom_dir) != (head.locked, head.motion, head.zoom_dir):
+        grade, look = head.grade or s.grade, head.look or s.look
+        if (locked, motion, zoom_dir, grade, look) != (head.locked, head.motion, head.zoom_dir, head.grade, head.look):
             for j in range(k, len(out)):
-                out[j] = out[j].model_copy(update={"locked": locked, "motion": motion, "zoom_dir": zoom_dir})
+                out[j] = out[j].model_copy(update={"locked": locked, "motion": motion, "zoom_dir": zoom_dir, "grade": grade, "look": look})
             q = out[-1]
         if s.recording_id == q.recording_id:
             span = s.end - q.start
@@ -130,7 +131,7 @@ def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
         else:
             out.append(s.model_copy(update={
                 "cut": "continue", "rate": None, "level": None, "locked": locked, "motion": motion,
-                "zoom_dir": zoom_dir, "framing": head.framing}))
+                "zoom_dir": zoom_dir, "grade": grade, "look": look, "framing": head.framing}))
     return out
 
 
@@ -183,7 +184,7 @@ def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[
             pieces.append(s.model_copy(update={
                 "start": x, "end": end, "camera_id": owner[rid], "recording_id": rid, "hold": None,
                 "cut": s.cut if first else "handover", "locked": s.locked, "flags": [], "effects": [],
-                "motion": None, "zoom_dir": None, "framing": None, "alive": 0.0,
+                "motion": None, "zoom_dir": None, "grade": None, "look": None, "framing": None, "alive": 0.0,
             }))
         else:
             ahead = [a for a, _ in live.values() if a > x + SLIVER]
@@ -196,7 +197,7 @@ def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[
                 pieces.append(s.model_copy(update={
                     "start": x, "end": end, "camera_id": owner[rid], "recording_id": rid, "hold": round(t, 3),
                     "cut": s.cut if first else "hold", "locked": s.locked, "flags": ["held_frame"], "effects": [],
-                    "motion": None, "zoom_dir": None, "framing": None, "alive": 0.0,
+                    "motion": None, "zoom_dir": None, "grade": None, "look": None, "framing": None, "alive": 0.0,
                 }))
         x = pieces[-1].end
     return _merge(pieces)
@@ -240,8 +241,8 @@ def _held(x: float, end: float, before: list[Shot], live: Mapping[str, tuple[flo
 
 
 def _filler(s: Shot) -> bool:
-    """A handed-over stretch (not a cut of the edit's own): no Motion, framing or effects of its own."""
-    return s.hold is None and s.motion is None and s.framing is None and not s.effects and s.alive == 0.0
+    """A handed-over stretch (not a cut of the edit's own): no Motion, colour, framing or effects of its own."""
+    return s.hold is None and s.motion is None and s.grade is None and s.look is None and s.framing is None and not s.effects and s.alive == 0.0
 
 
 def _join(shots: list[Shot]) -> list[Shot]:
@@ -339,7 +340,7 @@ def _other(s: Shot, rid: str, owner: Mapping[str, str], t0: float, t1: float, *,
     return s.model_copy(update={
         "start": t0, "end": t1, "camera_id": owner[rid], "recording_id": rid, "hold": None,
         "cut": s.cut if first else "handover", "flags": [], "effects": [], "motion": None, "zoom_dir": None,
-        "framing": None, "alive": 0.0,
+        "grade": None, "look": None, "framing": None, "alive": 0.0,
     })
 
 

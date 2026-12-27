@@ -1,17 +1,19 @@
 /**
- * The Colour step's panel: Auto grade (or Match colour), then a level (the whole set or a camera) and one tool at a time. A camera's
- * grade is added to the set's. Everything here is one step of the undo history (lib/useGrading.ts, lib/exportSteps.ts).
+ * The Colour step's panel: Auto grade (or Match colour), then a level (the whole set, a camera, or the section or cut under the
+ * playhead) and one tool at a time. Each level's grade is added to the one before it. Everything here is one step of the undo history (lib/useGrading.ts, lib/exportSteps.ts).
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { gradeFileUrl } from "../../api/client";
-import type { Grade, GradeTool, Project } from "../../api/types";
+import type { AnalysisData, Grade, GradeTool, Project, Shot } from "../../api/types";
 import type { ColourHook } from "../../lib/colour";
+import { cutAt, levelOf, plainAround, sectionAt, SET, targetKey, type Level, type Target } from "../../lib/colourLevel";
 import { useExportSteps } from "../../lib/exportSteps";
 import { copiedGrade, copyGrade, NEW_GRADE, plainGrade, used } from "../../lib/grading";
 import { canShowColour } from "../../lib/liveColour";
-import type { ColourStage, Level } from "../../lib/useColourStage";
+import { usePlayheadSelect, type PlayheadStore } from "../../lib/playhead";
+import type { ColourStage } from "../../lib/useColourStage";
 import type { ExportHook } from "../../lib/useExport";
-import { useGrading } from "../../lib/useGrading";
+import { useGrading, type Ground } from "../../lib/useGrading";
 import { Notice } from "../../ui/Notice";
 import { Panel } from "../../ui/Panel";
 import { Section } from "../../ui/Section";
@@ -25,7 +27,7 @@ import { ColourMatchSection } from "../ColourMatch";
 import { PanelMenu, type MenuItem } from "../SongMapActions";
 import { AutoGrade } from "./AutoGrade";
 import type { StageCamera } from "./Stage";
-import { ColoursTool, currentColour, CurvesTool, FIRST_COLOUR, LightTool, WheelsTool, type ColourPickState } from "./Tools";
+import { ColoursTool, currentColour, CurvesTool, DetailTool, FIRST_COLOUR, LightTool, WheelsTool, type ColourPickState } from "./Tools";
 
 type Tab = "look" | GradeTool;
 const TABS: { value: Tab; label: string }[] = [
@@ -34,16 +36,23 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "wheels", label: "Wheels" },
   { value: "curves", label: "Curves" },
   { value: "colours", label: "Colours" },
+  { value: "detail", label: "Detail" },
 ];
 /** Something is set there. */
 const Dot = () => <span className="seg-dot" />;
+const sameTarget = (a: Target | null, b: Target | null) =>
+  a === b || (!!a && !!b && targetKey(a) === targetKey(b) && (a.kind !== "cut" || b.kind !== "cut" || (a.end === b.end && a.locked === b.locked && a.camera === b.camera && a.name === b.name)) && (a.kind !== "section" || b.kind !== "section" || (a.end === b.end && a.name === b.name)));
 
-export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
+export function ColourPanel({ project, colour, exp, stage, cameras, playhead, shots, data, blocked }: {
   project: Project;
   colour: ColourHook;
   exp: ExportHook;
   stage: ColourStage;
   cameras: StageCamera[];
+  playhead: PlayheadStore;
+  /** the set's cuts; none before there are any */
+  shots: Shot[];
+  data: Pick<AnalysisData, "songs" | "parts" | "drops"> | null;
   /** why nothing can be changed now */
   blocked: string | null;
 }) {
@@ -55,14 +64,27 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
   const { view } = colour;
   const g = view?.grade;
   const only = tab === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
-  const grading = useGrading(project.id, colour, stage.camera, only);
+  const { level, camera } = stage;
+  const at = useCallback((t: number): Target | null => (level === "camera" ? (camera ? { kind: "camera", id: camera } : null) : level === "section" ? sectionAt(data, t) : level === "cut" ? cutAt(shots, t) : SET), [level, camera, data, shots]);
+  const target = usePlayheadSelect(playhead, at, sameTarget);
+  const ground = useMemo<Ground>(() => ({
+    now: playhead.get,
+    shots,
+    bounds: (t) => {
+      const x = cutAt(shots, t) ?? sectionAt(data, t);
+      return x && "start" in x ? [x.start, x.end] : null;
+    },
+  }), [playhead, shots, data]);
+  const grading = useGrading(project.id, colour, target, only, ground);
   const busy = !!colour.auto;
   const { setPicking } = stage;
   useEffect(() => {
     if (busy) setPicking(null);
   }, [busy, setPicking]);
   const off = !!blocked || !view || busy;
-  const cam = cameras.find((c) => c.camera.id === grading.camera);
+  const on = grading.held ? grading.target : target;
+  const cam = cameras.find((c) => c.camera.id === (on?.kind === "camera" ? on.id : on?.kind === "cut" ? on.camera : null));
+  const name = on && "name" in on ? on.name : null;
   const { grade } = grading;
 
   const paste = () => {
@@ -71,27 +93,29 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
   };
   const saveFile = () => {
     const a = document.createElement("a");
-    a.href = gradeFileUrl(project.id, grading.camera);
-    a.download = `${project.name}${cam ? ` ${cam.camera.label}` : ""}.cube`.replace(/[/:]/g, "-");
+    a.href = gradeFileUrl(project.id, levelOf(grading.target));
+    a.download = `${project.name}${name ? ` ${name}` : cam ? ` ${cam.camera.label}` : ""}.cube`.replace(/[/:]/g, "-");
     a.click();
   };
   const plain = plainGrade(grade);
-  const nothing = plain && grading.look.name === "natural" && (grading.camera === null || !g || plainGrade(g.all));
+  const nothing = plain && grading.look.name === "natural" && plainAround(view, grading.target);
   const menu: MenuItem[] = [
     { label: "Copy grade", disabled: plain, run: () => {
         copyGrade(grade);
         toast("Grade copied");
       } },
-    { label: "Paste grade", edit: true, disabled: busy || !copiedGrade(), run: paste },
-    { label: "Save as a LUT…", disabled: nothing, run: saveFile },
+    { label: "Paste grade", edit: true, disabled: busy || !on || !copiedGrade(), run: paste },
+    { label: "Save as a LUT…", disabled: nothing || !on, run: saveFile },
     { label: "Reset every tool", edit: true, disabled: busy || plain, run: () => grading.save("Reset the grade", NEW_GRADE) },
   ];
   const levels = [
     { value: "set" as const, label: "Whole set", title: "Every camera", icon: g && (!plainGrade(g.all) || view.look.name !== "natural") ? <Dot /> : undefined },
     { value: "camera" as const, label: "Camera", title: "One camera, on top of the whole set", icon: g && (Object.values(g.cameras).some((x) => !plainGrade(x)) || Object.keys(g.looks).length > 0) ? <Dot /> : undefined },
+    { value: "section" as const, label: "Section", title: data?.parts.length ? "The section under the playhead, on every camera" : "There are no sections yet", disabled: !data?.parts.length, icon: g?.sections?.length ? <Dot /> : undefined },
+    { value: "cut" as const, label: "This cut", title: shots.length ? "The cut under the playhead. Its colour locks it." : "There are no cuts yet", disabled: !shots.length, icon: g?.cuts?.length ? <Dot /> : undefined },
   ];
   const tabs = TABS.map((t) => ({ ...t, icon: (t.value === "look" ? grading.ownLook && grading.look.name !== "natural" : used(grade, t.value)) ? <Dot /> : undefined }));
-  const props = { grading, disabled: off };
+  const props = { grading, disabled: off || !on };
   // Auto grade does what Match colour did: a set matched before keeps its switch until it is graded
   const oldMatch = view && (view.match.on || !(view.auto?.available || view.auto?.done));
 
@@ -111,21 +135,26 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
           {exp.view && oldMatch && <ColourMatchSection project={project} view={exp.view} onChange={matchColour} disabled={!!blocked || busy} />}
           <div className="group colour-level">
             <Segmented<Level> label="What to grade" options={levels} value={stage.level} onChange={stage.setLevel} />
-            {cam && (
+            {(cam || name) && (
               <p className="colour-who">
-                <CamChip n={cam.n} color={cam.color} reuse={cam.reuse} />
-                <span className="t-label">{cam.camera.label}</span>
+                {name && <span className="t-label">{name}</span>}
+                {cam && <CamChip n={cam.n} color={cam.color} reuse={cam.reuse} />}
+                {cam && <span className={name ? "t-caption" : "t-label"}>{cam.camera.label}</span>}
               </p>
             )}
-            <Segmented<Tab> label="Tool" options={tabs} value={tab} onChange={(t) => (stage.setPicking(null), setTab(t))} />
+            {!on && level !== "camera" && <p className="t-caption" role="status">{level === "section" ? "No section here. Move the playhead into one." : "No cut here. Move the playhead onto one."}</p>}
+            <div className="tool-tabs">
+              <Segmented<Tab> label="Tool" options={tabs} value={tab} onChange={(t) => (stage.setPicking(null), setTab(t))} />
+            </div>
           </div>
           {/* keyed by level: a value half typed on one camera is never saved on another */}
-          <div className="group colour-tool" key={grading.camera ?? "set"}>
+          <div className="group colour-tool" key={targetKey(grading.target)}>
             {tab === "look" && <ColourLooks projectId={project.id} colour={colour} {...props} />}
             {tab === "light" && <LightTool projectId={project.id} stage={stage} {...props} />}
             {tab === "wheels" && <WheelsTool {...props} />}
             {tab === "curves" && <CurvesTool {...props} />}
             {tab === "colours" && <ColoursTool projectId={project.id} stage={stage} state={pick} setState={setPick} {...props} />}
+            {tab === "detail" && <DetailTool {...props} />}
           </div>
           <Filmed project={project} colour={saveColour} readOnly={!!blocked || busy} />
         </>

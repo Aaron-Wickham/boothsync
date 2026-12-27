@@ -4,7 +4,16 @@
  * the graphics chip, onto a canvas over the video. One WebGL context does every picture on the page (browsers allow about 16).
  */
 import { createContext } from "react";
-import type { ColourSettings } from "../api/types";
+import type { ColourSettings, ColourTables, Shot } from "../api/types";
+import { compile, DetailPasses, viewOf, WHOLE, type DetailAmounts, type View } from "./detail";
+import { runOf } from "./editSelection";
+import type { PlayheadStore } from "./playhead";
+
+/** From `start` to `end` of the music, a recording has other tables. */
+export interface ColourSpan extends ColourTables {
+  start: number;
+  end: number;
+}
 
 export interface LiveColour {
   /** the address of the table for the recording's preview; null when nothing changes it */
@@ -13,6 +22,10 @@ export interface LiveColour {
   original: string | null;
   /** the Colour step's: as filmed, with the conversion alone */
   before?: { preview: string | null; original: string | null };
+  /** where a section, a stretch of light or a cut of the set has a colour of its own */
+  finer?: { sections: ColourSpan[]; cuts: ColourSpan[] };
+  /** the same over the cuts on screen (`placeColours`): the first that holds a time is the one */
+  spans?: ColourSpan[];
 }
 
 /** The address of "nothing changes it": the Colour step draws every picture itself, so a first move shows at once. */
@@ -20,6 +33,9 @@ export const AS_IS = "as-is";
 
 /** recording id -> what its picture still needs; empty until the project's colour is read */
 export const LiveColourContext = createContext<Record<string, LiveColour>>({});
+/** Where in the music the pictures are: which section and cut they are drawn for. */
+export type ColourClock = Pick<PlayheadStore, "get" | "subscribe">;
+export const ColourClockContext = createContext<ColourClock | null>(null);
 
 /** `stage`: for the Colour step, every picture has an address (`AS_IS` where nothing changes it), and `before` its own. */
 export function liveColours(projectId: string, view: ColourSettings | null, stage = false): Record<string, LiveColour> {
@@ -30,23 +46,77 @@ export function liveColours(projectId: string, view: ColourSettings | null, stag
   const out: Record<string, LiveColour> = {};
   for (const c of view?.cameras ?? [])
     for (const [rec, t] of Object.entries(c.live ?? {})) out[rec] = { ...both(rec, t), ...(stage && { before: both(rec, t.before ?? { preview: null, original: null }, true) }) };
+  const finer = (list: { start: number; end: number; recs: Record<string, ColourTables> }[], rec: string) =>
+    list.flatMap((x) => (x.recs[rec] ? [{ start: x.start, end: x.end, preview: url(rec, "preview", x.recs[rec].preview) ?? AS_IS, original: url(rec, "original", x.recs[rec].original) ?? AS_IS }] : []));
+  const { cuts = [], spans = [] } = view?.grade ?? {};
+  const sections = spans.length ? spans : (view?.grade?.sections ?? []);
+  if (sections.length || cuts.length)
+    for (const rec of Object.keys(out)) {
+      const f = { sections: finer(sections, rec), cuts: finer(cuts, rec) };
+      // its picture is drawn all the way, so nothing changes hands at a cut
+      if (f.sections.length || f.cuts.length) out[rec] = { ...out[rec], preview: out[rec].preview ?? AS_IS, original: out[rec].original ?? AS_IS, finer: f };
+    }
   return out;
 }
 
+/**
+ * The finer colours over the cuts on screen, the set's or a clip's. As in the export (engine: export/common.py
+ * `apply_cuts`), a cut has one colour from end to end: it is in the section and in the set's cut its middle is in.
+ * `beyond`: the first cut's colour also before it, and the last one's after it, as an export holds the picture there.
+ */
+export function placeColours(colours: Record<string, LiveColour>, shots: Shot[], beyond = false): Record<string, LiveColour> {
+  if (!Object.values(colours).some((c) => c.finer)) return colours;
+  const runs: { start: number; end: number; mid: number; recs: Set<string | null> }[] = [];
+  for (let i = 0; i < shots.length; ) {
+    const b = runOf(shots, i)[1];
+    runs.push({ start: shots[i].start, end: shots[b].end, mid: (shots[i].start + shots[b].end) / 2, recs: new Set(shots.slice(i, b + 1).map((s) => s.recording_id)) });
+    i = b + 1;
+  }
+  if (beyond && runs.length) {
+    runs[0].start = -FAR;
+    runs[runs.length - 1].end = FAR;
+  }
+  const edge = (t: number) => {
+    const r = runs.find((x) => x.start < t && t < x.end);
+    return !r ? t : r.mid < t - 1e-6 ? r.end : r.start;
+  };
+  return Object.fromEntries(
+    Object.entries(colours).map(([rec, c]) => {
+      if (!c.finer) return [rec, c];
+      const cuts = runs.flatMap((r) => {
+        const own = (beyond || r.recs.has(rec)) && c.finer!.cuts.find((x) => x.start - 1e-6 <= r.mid && r.mid < x.end - 1e-6);
+        return own ? [{ ...own, start: r.start, end: r.end }] : [];
+      });
+      const sections = c.finer.sections.map((s) => ({ ...s, start: edge(s.start), end: edge(s.end) })).filter((s) => s.end > s.start);
+      return [rec, { ...c, spans: [...cuts, ...sections] }];
+    }),
+  );
+}
+
+/** further than any set (engine: api/colour.py `_spans`) */
+const FAR = 1e6;
+const spanAt = <T extends { start: number; end: number }>(spans: T[] | undefined, t: number): T | null => spans?.find((s) => s.start - 1e-6 <= t && t < s.end - 1e-6) ?? null;
+/** A recording's tables at a time. */
+export const colourAt = (c: LiveColour | undefined, t: number): ColourTables | null => spanAt(c?.spans, t) ?? c ?? null;
+
 /** The name of the colour at such an address, for a picture the engine colours itself (a held frame). */
-export const colourName = (url: string | null | undefined) => (url ? new URLSearchParams(url.split("?")[1]).get("v") : null);
+export const colourName = (url: string | null | undefined) => (url === AS_IS ? AS_IS : url ? new URLSearchParams(url.split("?")[1]).get("v") : null);
 
 export interface Cube {
   size: number;
   /** 16-bit floats, as the chip takes them */
   rgba: Uint16Array;
+  /** what a table can't hold, drawn after it; absent when there is none */
+  detail?: DetailAmounts;
 }
 
-/** What GET /colour/cube answers: the size as 4 bytes, then size³ RGBA values of 16 bits, red varying fastest. */
+const HEADER = 20;
+/** What GET /colour/cube answers: the size as 4 bytes, the Detail as four 32-bit floats, then size³ RGBA values of 16 bits, red varying fastest. */
 export function parseCube(buf: ArrayBuffer): Cube {
   const size = buf.byteLength >= 4 ? new DataView(buf).getUint32(0, true) : 0;
-  if (size < 2 || buf.byteLength !== 4 + size ** 3 * 8) throw new Error("not a colour conversion");
-  return { size, rgba: new Uint16Array(buf, 4) };
+  if (size < 2 || buf.byteLength !== HEADER + size ** 3 * 8) throw new Error("not a colour conversion");
+  const detail = [4, 8, 12, 16].map((at) => new DataView(buf).getFloat32(at, true)) as DetailAmounts;
+  return { size, rgba: new Uint16Array(buf, HEADER), ...(detail.some(Boolean) && { detail }) };
 }
 
 /** The canvas's size for a picture shown in a box: no finer than the screen or the picture, in the picture's own shape. */
@@ -123,20 +193,16 @@ class Painter {
   private readonly size: WebGLUniformLocation | null;
   private readonly warn: WebGLUniformLocation | null;
   private readonly textures = new Map<Cube, WebGLTexture>();
+  private readonly program: WebGLProgram;
+  /** null until a picture has Detail; false where the chip can't */
+  private passes: DetailPasses | null | false = null;
 
   constructor() {
     const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("no WebGL 2");
     this.gl = gl;
-    const program = gl.createProgram()!;
-    for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-      const s = gl.createShader(kind)!;
-      gl.shaderSource(s, source);
-      gl.compileShader(s);
-      gl.attachShader(program, s);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "the colour program failed");
+    const program = compile(gl, VERTEX, FRAGMENT);
+    this.program = program;
     gl.useProgram(program);
     gl.bindVertexArray(gl.createVertexArray());
     gl.uniform1i(gl.getUniformLocation(program, "picture"), 0);
@@ -188,26 +254,49 @@ class Painter {
     this.textures.delete(cube);
   }
 
-  /** `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. */
-  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false }: { left?: Cube | null; warn?: boolean } = {}) {
+  private detail(): DetailPasses | false {
+    if (this.passes === null)
+      try {
+        this.passes = new DetailPasses(this.gl, VERTEX);
+      } catch {
+        this.passes = false; // the colour is still right
+      }
+    return this.passes;
+  }
+
+  /** The picture through one table, and its Detail; `part`: only that share from the left. */
+  private one(cube: Cube, w: number, h: number, y: number, view: View, warn: boolean, part = 1) {
+    const { gl } = this;
+    const passes = cube.detail ? this.detail() : false;
+    if (passes) passes.into(w, h);
+    else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, y, w, h);
+    }
+    gl.useProgram(this.program);
+    this.use(cube);
+    gl.uniform1i(this.warn, warn && !passes ? 1 : 0);
+    if (!passes && part < 1) {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, y, Math.round(w * part), h);
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.SCISSOR_TEST);
+    if (passes) passes.onto(w, h, y, cube.detail!, view, warn, part);
+  }
+
+  /** `view`: where the picture is in its frame, for a vignette. `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. */
+  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false, view = WHOLE }: { left?: Cube | null; warn?: boolean; view?: View } = {}) {
     const { gl } = this;
     const { width: w, height: h } = onto.canvas;
     // only ever grown: another size each time would remake its memory for every picture in turn
     if (this.canvas.width < w) this.canvas.width = w;
     if (this.canvas.height < h) this.canvas.height = h;
-    this.use(cube);
-    gl.uniform1i(this.warn, warn ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-    gl.viewport(0, this.canvas.height - h, w, h);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (left) {
-      this.use(left);
-      gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(0, this.canvas.height - h, Math.round(w / 2), h);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.SCISSOR_TEST);
-    }
+    const y = this.canvas.height - h;
+    this.one(cube, w, h, y, view, warn);
+    if (left) this.one(left, w, h, y, view, warn, 0.5);
     onto.drawImage(this.canvas, 0, 0, w, h, 0, 0, w, h);
   }
 }
@@ -231,8 +320,8 @@ export const canShowColour = () => getPainter() !== null;
 
 export type Compare = "after" | "before" | "split";
 const stage: { compare: Compare; warn: boolean } = { compare: "after", warn: false };
-/** `rec:of` -> the table being tried on it */
-const drafts = new Map<string, Cube>();
+/** `rec:of` -> the table being tried on it, and the only stretch it is for */
+const drafts = new Map<string, { cube: Cube; within: [number, number] | null }>();
 const redraw = new Set<() => void>();
 const changed = () => redraw.forEach((draw) => draw());
 
@@ -242,13 +331,13 @@ export function setStage(to: Partial<typeof stage>): void {
 }
 
 /** Show a table on a recording in place of its own; null: its own again. */
-export function setDraft(rec: string, of: "preview" | "original", cube: Cube | null): void {
+export function setDraft(rec: string, of: "preview" | "original", cube: Cube | null, within: [number, number] | null = null): void {
   const key = `${rec}:${of}`;
   const had = drafts.get(key);
-  if (cube) drafts.set(key, cube);
+  if (cube) drafts.set(key, { cube, within });
   else drafts.delete(key);
   changed();
-  if (had) painter?.forget(had);
+  if (had) painter?.forget(had.cube);
 }
 
 export function clearDrafts(): void {
@@ -256,7 +345,7 @@ export function clearDrafts(): void {
   const had = [...drafts.values()];
   drafts.clear();
   changed();
-  for (const c of had) painter?.forget(c);
+  for (const d of had) painter?.forget(d.cube);
 }
 
 const tables = new WeakMap<HTMLCanvasElement, () => Cube | null>();
@@ -266,7 +355,7 @@ export function readGraded(canvas: HTMLCanvasElement, onto: CanvasRenderingConte
   const cube = tables.get(canvas)?.();
   if (!stage.warn && stage.compare !== "split") return canvas.width > 1 && canvas.style.visibility !== "hidden" && (onto.drawImage(canvas, 0, 0, onto.canvas.width, onto.canvas.height), true);
   if (!cube || !(video instanceof HTMLVideoElement) || video.readyState < 2) return false;
-  getPainter()?.paint(video, cube, onto);
+  getPainter()?.paint(video, cube, onto, { view: cube.detail && viewOf(canvas) });
   return true;
 }
 
@@ -286,9 +375,9 @@ export function filmedAt(video: HTMLVideoElement, x: number, y: number): [number
 
 /**
  * Keep `canvas` showing `video`'s picture in its colour until the returned function is called. The video goes
- * see-through only once the canvas has its picture, so nothing blinks.
+ * see-through only once the canvas has its picture, so nothing blinks. `spans`: other tables where `clock` is inside one.
  */
-export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, url: string, more: { before?: string | null; draft?: string } = {}): () => void {
+export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, url: string, more: { before?: string | null; draft?: string; spans?: { start: number; end: number; url: string }[]; clock?: ColourClock | null } = {}): () => void {
   let on = true;
   let cube: Cube | null = null;
   let before: Cube | null = null;
@@ -298,8 +387,35 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     canvas.style.visibility = "hidden";
     video.style.opacity = "";
   };
-  /** the table in force now */
-  const table = () => (stage.compare === "before" && before) || (more.draft && drafts.get(more.draft)) || cube;
+  const { clock } = more;
+  const spans = (clock && more.spans) || [];
+  /** the spans' tables: null while one is on its way, false when it can't be had */
+  const finer = new Map<string, Cube | null | false>();
+  let span = spanAt(spans, clock?.get() ?? 0);
+  const get = (s: { url: string } | null | undefined) => {
+    if (!s || finer.get(s.url) || finer.get(s.url) === null) return;
+    finer.set(s.url, null);
+    loadCube(s.url).then(
+      (c) => finer.set(s.url, c),
+      () => finer.set(s.url, false),
+    ).then(draw);
+  };
+  /** The table for where the music is, and the next one before it is needed. */
+  const ahead = () => {
+    const t = clock?.get() ?? 0;
+    get(span);
+    get(spans.reduce<(typeof spans)[number] | null>((a, s) => (s.start > t && (!a || s.start < a.start) ? s : a), null));
+  };
+  const drafted = () => {
+    const d = more.draft ? drafts.get(more.draft) : undefined;
+    const t = clock?.get();
+    return d && (!d.within || t === undefined || (d.within[0] - 1e-6 <= t && t < d.within[1] - 1e-6)) ? d.cube : null;
+  };
+  /** the table in force now; null keeps the picture there is until the right one is here */
+  const table = () => {
+    const own = span && finer.get(span.url);
+    return (stage.compare === "before" && before) || drafted() || own || (span && own !== false && video.paused ? null : cube);
+  };
   const draw = () => {
     const now = table();
     const split = stage.compare === "split" && !!canvas.closest(".on-air"); // the small pictures stay whole
@@ -313,7 +429,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
       canvas.height = h;
     }
     try {
-      p.paint(video, now, onto, { left: split ? before : null, warn: stage.warn });
+      p.paint(video, now, onto, { left: split ? before : null, warn: stage.warn, view: now.detail && viewOf(canvas) });
     } catch {
       return hide();
     }
@@ -336,6 +452,19 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     redraw.add(draw);
     tables.set(canvas, table);
   }
+  // at a cut into another colour the picture is drawn again at once, not on its next frame
+  let drawnFor = drafted();
+  const moved = () => {
+    const now = spanAt(spans, clock!.get());
+    const tried = drafted();
+    if (now === span && tried === drawnFor) return;
+    span = now;
+    drawnFor = tried;
+    ahead();
+    draw();
+  };
+  const unfollow = clock && (spans.length || more.draft) ? clock.subscribe(moved) : null;
+  ahead();
   next();
   loadCube(url).then(
     (c) => {
@@ -354,6 +483,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     );
   return () => {
     on = false;
+    unfollow?.();
     redraw.delete(draw);
     if (follows) video.cancelVideoFrameCallback(frame);
     for (const e of seen) video.removeEventListener(e, draw);

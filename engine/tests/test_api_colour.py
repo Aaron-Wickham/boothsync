@@ -221,7 +221,7 @@ def test_the_colour_the_app_draws_with_is_the_exports(client, rig):
     r = client.get(url_, params={"v": s["live"][rid]["preview"]})
     assert "immutable" in r.headers["cache-control"]
     n = int.from_bytes(r.content[:4], "little")
-    rgba = np.frombuffer(r.content[4:], "<f2").reshape(n, n, n, 4)
+    rgba = np.frombuffer(r.content[20:], "<f2").reshape(n, n, n, 4)
     want = converter("gp_log")(np.array([20, 5, 3]) / (n - 1))
     assert n == 65 and np.abs(rgba[3, 5, 20, :3] - want).max() < 1e-3  # red varies fastest
 
@@ -234,7 +234,7 @@ def test_a_look_is_drawn_on_every_camera_by_the_table(client, rig):
     live = _state(view, loud)["live"][rid]
     assert live["preview"] and live["preview"] == live["original"]
     r = client.get(f"/api/projects/{pid}/colour/cube/{rid}", params={"v": live["original"], "of": "original"})
-    last = np.frombuffer(r.content[4:], "<f2").reshape(-1, 4)[64]  # full red
+    last = np.frombuffer(r.content[20:], "<f2").reshape(-1, 4)[64]  # full red
     assert "immutable" in r.headers["cache-control"] and np.ptp(last[:3]) < 1e-3
     assert client.get(f"/api/projects/{pid}/colour/cube/{rid}", params={"v": "old"}).headers["cache-control"] == "no-store"
 

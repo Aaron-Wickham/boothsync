@@ -4,13 +4,13 @@
  * filmstrips (a few frames of each, the cameras as a thin bar), and "Use this" keeps one: the range is cut
  * again from that choice's seed, one undo step. Locked cuts stay, as with Re-cut.
  */
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, shuffleEdit } from "../../api/client";
 import type { EditRange, Project, Shot, ShuffleResult } from "../../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../../lib/edit";
 import { describeError } from "../../lib/errors";
 import { plural } from "../../lib/editPanel";
-import { colourName, LiveColourContext } from "../../lib/liveColour";
+import { colourAt, colourName, LiveColourContext, placeColours } from "../../lib/liveColour";
 import { toRecording } from "../../lib/syncMap";
 import type { EditActions } from "../../lib/useEditActions";
 import { Button } from "../../ui/Button";
@@ -120,7 +120,8 @@ export function ShuffleDialog({ project, clipId, range, actions, onClose }: { pr
 
 function Choice({ n, shots, project, start, end, onUse }: { n: number; shots: Shot[]; project: Project; start: number; end: number; onUse: () => void }) {
   const id = useId();
-  const colours = useContext(LiveColourContext);
+  const all = useContext(LiveColourContext);
+  const colours = useMemo(() => placeColours(all, shots), [all, shots]);
   const cams = new Set(shots.map((s) => s.camera_id).filter(Boolean));
   const len = Math.max(1e-6, end - start);
   // a "continue" piece is the camera before carrying on into its next file, not a cut: one shot with it
@@ -144,7 +145,7 @@ function Choice({ n, shots, project, start, end, onUse }: { n: number; shots: Sh
       <div className="shuffle-strip">
         {pickFrames(shots.filter((s) => s.cut !== "continue")).map((s) => {
           const cam = project.cameras.find((c) => c.id === s.camera_id);
-          const src = shotStill(project, s, s.recording_id ? colourName(colours[s.recording_id]?.preview) : null);
+          const src = shotStill(project, s, s.recording_id ? colourName(colourAt(colours[s.recording_id], (s.start + s.end) / 2)?.preview) : null);
           const name = cam?.label ?? "No camera";
           return (
             <div key={s.start} className="shuffle-frame" style={{ ["--shot-color" as string]: cameraColor(project.cameras, s.camera_id) }} title={name}>

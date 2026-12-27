@@ -38,10 +38,10 @@ import numpy as np
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
-from boothsync.grade import Look, camera_look, cube_file, file_of
+from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
-from boothsync.media.ffmpeg import AS_JPEG, lut_filter
+from boothsync.media.ffmpeg import AS_JPEG
 
 log = logging.getLogger(__name__)
 
@@ -188,11 +188,6 @@ def light_filters(lights: list[Light], fps: float, width: int, frames: int) -> l
     return out
 
 
-def colour(look: Look | None, folder: Path) -> list[str]:
-    """The look as an ffmpeg filter: one table with all of it (boothsync.grade)."""
-    return [lut_filter(cube_file(look, folder))] if look is not None and not look.plain else []
-
-
 # every file says it is normal video colour in the usual range, whatever the first camera's file was: a GoPro's
 # full range went through as it was, and a site that ignores that note shows it too dark or too contrasty
 COLOUR_TAGS = ["-color_range", "tv", "-colorspace", "bt709"]
@@ -235,7 +230,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     if look is not None and not look.plain:
         ov += ":format=yuv420p10"  # stretching a picture out of 8 bits leaves bands in a dark wall
-    post = colour(look, folder)
+    post = look_filters(look, folder, w, h, rate_str(seq), tag)
     if off == 0:
         post += fades(item, fps)
     post += ["format=yuv420p", SAY_709, "setsar=1", *light_filters(list(lights), fps, w, frames)]
@@ -647,18 +642,19 @@ def fraction(rate: str) -> Fraction:
 
 
 def project_looks(project, project_dir: Path) -> Looks:
-    """Each item's look in a project: its recording's log / HDR conversion, the item's own colour match, its camera's
-    grade and the look over it."""
+    """Each item's look in a project: its recording's log / HDR conversion, the item's own colour match, the grades
+    of its camera, section and cut, and the look over them."""
     recs = {r.id: (c.id, r) for c in project.cameras for r in c.recordings}
-    made: dict[str, Look] = {}
+    made: dict[tuple[str, str], Look] = {}
 
     def look(item: ClipItem) -> Look | None:
         if item.rec_id is None:
             return None
-        if item.rec_id not in made:
-            made[item.rec_id] = (camera_look(project, project_dir, *recs[item.rec_id]) if item.rec_id in recs
-                                 else Look(mood=project.colour_look, file=file_of(project, project_dir, project.colour_look)))
-        got = replace(made[item.rec_id], lumetri=item.lumetri)
+        k = (item.rec_id, item.colour.model_dump_json() if item.colour is not None else "")
+        if k not in made:
+            made[k] = (camera_look(project, project_dir, *recs[item.rec_id], more=item.colour) if item.rec_id in recs
+                       else Look(mood=project.colour_look, file=file_of(project, project_dir, project.colour_look)))
+        got = replace(made[k], lumetri=item.lumetri)
         return None if got.plain else got
 
     return look

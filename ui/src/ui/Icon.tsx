@@ -60,6 +60,7 @@ import {
   Sparkles,
   Split,
   Square,
+  Sun,
   Tag,
   Trash2,
   TriangleAlert,
@@ -89,6 +90,7 @@ const ICONS = {
   music: Music,
   roomSound: Mic,
   camera: Video,
+  light: Sun,
   // actions
   play: Play,
   pause: Pause,

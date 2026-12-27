@@ -621,7 +621,7 @@ export const music = {
 };
 
 // ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
-import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLook, ColourSettings, Grade, GradeDraft, LogProfileId } from "./types";
+import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLevel, ColourLook, ColourSettings, Grade, GradeBack, GradeDraft, GradePreset, LogProfileId } from "./types";
 
 export const colourApi = {
   get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
@@ -629,11 +629,21 @@ export const colourApi = {
    *  `match`: match the cameras in the same change. `asked`: only the clips whose files don't say. */
   setCamera: (id: string, camId: string, profile: Profile | null, also: { match?: true; asked?: true } = {}) =>
     request<ColourSettings>("PUT", `${base(id)}/colour/cameras/${seg(camId)}`, { profile, ...also }, LONG),
-  /** `camera_id`: one camera's own look; with `name: null` it follows the set again. */
-  setLook: (id: string, patch: Partial<ColourLook> & { camera_id?: string }) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, patch, LONG),
-  followLook: (id: string, camId: string) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, { camera_id: camId, name: null }, LONG),
-  /** A level's whole grade: the set's (null) or a camera's. */
-  setGrade: (id: string, camId: string | null, grade: Grade) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { camera_id: camId, grade }, LONG),
+  /** A level's own look. `locked`: a cut's lock, put back by an undo (its own colour locks it). */
+  setLook: (id: string, patch: Partial<ColourLook> & ColourLevel & { locked?: boolean }) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, patch, LONG),
+  /** The level has the look around it again. */
+  followLook: (id: string, level: ColourLevel, locked?: boolean) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, { ...level, name: null, locked }, LONG),
+  /** A level's whole grade. */
+  setGrade: (id: string, level: ColourLevel, grade: Grade, back?: GradeBack) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, ...back }, LONG),
+  /** The same with the level's own look; null: it has the look around it. */
+  setGradeAndLook: (id: string, level: ColourLevel, grade: Grade, look: ColourLook | null, back?: GradeBack) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, look, ...back }, LONG),
+  /** The app's saved grades. Saving and using one are a project's: what a level has now, and where it goes. */
+  presets: () => request<{ presets: GradePreset[] }>("GET", "/api/grade-presets"),
+  savePreset: (id: string, level: ColourLevel, name: string) => request<GradePreset>("POST", `${base(id)}/colour/presets`, { ...level, name }),
+  /** `added`: its colour file, when the project didn't have it. */
+  usePreset: (id: string, level: ColourLevel, presetId: string) => request<ColourSettings & { added: string[] }>("POST", `${base(id)}/colour/presets/${seg(presetId)}`, level, LONG),
+  renamePreset: (presetId: string, name: string) => request<GradePreset>("PATCH", `/api/grade-presets/${seg(presetId)}`, { name }),
+  removePreset: (presetId: string) => request<{ ok: true }>("DELETE", `/api/grade-presets/${seg(presetId)}`),
   /** The table for a grade that isn't saved. Not a change, so it isn't counted as one of ours (`noteChange`). */
   draft: async (id: string, d: GradeDraft): Promise<ArrayBuffer> => (await send("POST", `${base(id)}/colour/draft`, d)).res.arrayBuffer(),
   /** What a spot in the picture says; `rgb` (0 to 1) is as the recording has it, before any table. */
@@ -643,6 +653,8 @@ export const colourApi = {
   autoGrade: (id: string, ask: { reference_id?: string; replace?: boolean } = {}) => request<AutoGraded>("POST", `${base(id)}/colour/auto`, ask, LONG),
   removeAuto: (id: string) => request<AutoGraded>("DELETE", `${base(id)}/colour/auto`, undefined, LONG),
   setAuto: (id: string, state: AutoState) => request<ColourSettings>("PUT", `${base(id)}/colour/auto`, state, LONG),
+  /** The change of light at `start` is at `to` instead; null: its stretch is one with the one before. */
+  moveLight: (id: string, start: number, to: number | null) => request<AutoGraded>("POST", `${base(id)}/colour/auto/light`, { start, to }, LONG),
   /** Colour files or folders of them, copied into the project. 400 bad_colour_file says which and why. */
   addFiles: (id: string, paths: string[]) => request<AddedColourFiles>("POST", `${base(id)}/colour/files`, { paths }, LONG),
   putFileBack: (id: string, file: ColourFile) => request<AddedColourFiles>("POST", `${base(id)}/colour/files`, { file: { id: file.id, name: file.name, made_for: file.made_for, sure: file.sure } }, LONG),
@@ -651,11 +663,14 @@ export const colourApi = {
   /** The maker's own colour file for a log curve, for every project; null = BoothSync's own. */
   setFile: (id: string, profile: LogProfileId, path: string | null) => request<ColourSettings>("POST", `${base(id)}/colour/file`, { profile, path }, LONG),
 };
-/** One moment of the set (or of a camera) with a look on it, for its tile (`v` changes when the picture does). */
-export const lookFrameUrl = (id: string, v: string, look: Pick<ColourLook, "name" | "file"> = { name: "natural" }, camId?: string | null) =>
-  `${base(id)}/colour/frame?${new URLSearchParams({ v, name: look.name, ...(look.file && { file: look.file }), ...(camId && { camera_id: camId }) })}`;
-/** What was done on the Colour step as a colour file: the set's, or a camera's with it. */
-export const gradeFileUrl = (id: string, camId: string | null) => `${base(id)}/colour/export.cube${camId ? `?${new URLSearchParams({ camera_id: camId })}` : ""}`;
+const levelQuery = (level: ColourLevel) => Object.fromEntries(Object.entries(level).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+/** One moment of the set (or of a level) with a look on it, for its tile (`v` changes when the picture does). */
+export const lookFrameUrl = (id: string, v: string, look: Pick<ColourLook, "name" | "file"> = { name: "natural" }, level: ColourLevel = {}) =>
+  `${base(id)}/colour/frame?${new URLSearchParams({ v, name: look.name, ...(look.file && { file: look.file }), ...levelQuery(level) })}`;
+/** The same moment with a saved grade on the level. */
+export const presetFrameUrl = (id: string, v: string, preset: string, level: ColourLevel = {}) => `${base(id)}/colour/frame?${new URLSearchParams({ v, preset, ...levelQuery(level) })}`;
+/** What was done on the Colour step as a colour file: the set's, or a level's with it. */
+export const gradeFileUrl = (id: string, level: ColourLevel) => `${base(id)}/colour/export.cube?${new URLSearchParams(levelQuery(level))}`.replace(/\?$/, "");
 
 // ---- Cuts' Looks (engine api/looks.py) ----
 // (appended; its own import so the block above stays as it was)

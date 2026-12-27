@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import math
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from boothsync.analysis.effective import EffectiveAnalysis
@@ -32,7 +32,7 @@ from boothsync.clips_framing import WINDOW_H, WINDOW_W, dj_of, fit, follow_path,
 from boothsync.edit.models import Edit, Shot
 from boothsync.edit.people import PeopleAnalysis
 from boothsync.export.common import (
-    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, colour_marker, flash_items, flash_transitions, gap_markers, held_markers,
+    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, apply_cuts, colour_marker, flash_items, flash_transitions, gap_markers, held_markers,
     held_recording, item_name, lights_of, merge_keys, Motion, motion_frames, motion_of, music_markers, shot_recording, snap,
     still_item, still_problems, video_item, zoom_at,
 )
@@ -75,8 +75,8 @@ def clip_window(project: Project, clip: Clip) -> tuple[float, float]:
 
 def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis, people: People,
                   channels: Callable[[str], int] | None = None, extras: ClipExtras | None = None,
-                  stills: Path | None = None, problems: list[str] | None = None) -> ExportSequence:
-    """`people(rec_id)`: the recording's people data, or None (Follow is then framed Fixed); `stills`:
+                  stills: Path | None = None, problems: list[str] | None = None, set_shots: Sequence[Shot] = ()) -> ExportSequence:
+    """`set_shots`: the full set's cuts, for the colour made on one of them. `people(rec_id)`: the recording's people data, or None (Follow is then framed Fixed); `stills`:
     where held frames' still images are written (None: named only); `problems`: what went wrong that
     the user should hear about is added to it."""
     fps = export_fps(project)
@@ -84,6 +84,7 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
     duration = b.frame(clip.end)
     media = MediaTable(b.fps, channels)
     video = _video_items(b, edit.shots, clip, media, people)
+    apply_cuts(b, project, edit.shots, video, a.parts, set_shots)
     master = _master_item(b, project, clip, duration, media)
     audio = [[master] if master else []]
     if extras is not None:
@@ -107,9 +108,9 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
 
 
 def clip_fingerprint(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis, people: People,
-                     channels: Callable[[str], int] | None = None) -> str:
+                     channels: Callable[[str], int] | None = None, set_shots: Sequence[Shot] = ()) -> str:
     """What `last_export.fingerprint` holds: the clip's sequence's fingerprint."""
-    return sequence_fingerprint(clip_sequence(project, clip, edit, a, people, channels))
+    return sequence_fingerprint(clip_sequence(project, clip, edit, a, people, channels, set_shots=set_shots))
 
 
 def sequence_fingerprint(seq: ExportSequence) -> str:
@@ -117,7 +118,9 @@ def sequence_fingerprint(seq: ExportSequence) -> str:
     count is read from the file itself (2 when its drive is offline), so it stays out of the fingerprint
     and an offline drive does not make a clip read "Changed since export"."""
     media = [m.model_copy(update={"audio_channels": 2}) if m.audio_channels > 0 else m for m in seq.media]
-    return hashlib.sha256(write_xmeml([seq.model_copy(update={"media": media})]).encode()).hexdigest()
+    # an editor's file has nothing of a section's or a cut's colour in it
+    colours = [f"{i.start}{i.colour.model_dump_json()}" for t in seq.video for i in t if i.colour is not None]
+    return hashlib.sha256((write_xmeml([seq.model_copy(update={"media": media})]) + "".join(colours)).encode()).hexdigest()
 
 
 def unfollowed_cameras(project: Project, edit: Edit, clip: Clip, people: People) -> list[str]:

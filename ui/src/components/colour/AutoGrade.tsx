@@ -3,9 +3,10 @@
  * api/auto_colour.py). What it writes are ordinary Light settings on each camera; one press is one step of the undo history.
  */
 import { useState } from "react";
-import { ApiError, colourApi } from "../../api/client";
-import type { AutoCameraState, AutoGraded, ColourSettings, Project } from "../../api/types";
-import { runOrGone, type ColourHook } from "../../lib/colour";
+import { colourApi } from "../../api/client";
+import type { AutoCameraState, AutoGraded, Project } from "../../api/types";
+import { changeAuto } from "../../lib/autoGrade";
+import type { ColourHook } from "../../lib/colour";
 import { useSettingSteps } from "../../lib/settingSteps";
 import { Button } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
@@ -40,26 +41,9 @@ export function AutoGrade({ project, colour, cameras, blocked }: { project: Proj
   const change = async (what: "grade" | "remove", label: string, ask: (id: string) => Promise<AutoGraded>) => {
     setDoing(what);
     setFailed(null);
-    let why = FAILED;
-    const landed = await steps
-      .change(label, async () => {
-        let is: AutoGraded | null = null;
-        const ok = await colour.run(async (id) => {
-          try {
-            return (is = await ask(id));
-          } catch (e) {
-            if (e instanceof ApiError && e.status === 409 && e.detail) why = e.detail;
-            throw e;
-          }
-        });
-        if (!ok || !is) return null;
-        const { before, after } = is as AutoGraded;
-        const to = (s: AutoGraded["before"]) => () => runOrGone(colour.run)((id): Promise<ColourSettings> => colourApi.setAuto(id, s));
-        return { undo: to(before), redo: to(after) };
-      })
-      .catch(() => false);
+    const why = await changeAuto(colour, steps, label, ask, FAILED);
     setDoing(null);
-    if (!landed) setFailed(why);
+    setFailed(why);
   };
   const grade = (ask: { reference_id?: string; replace?: boolean } = {}) => change("grade", "Auto grade", (id) => colourApi.autoGrade(id, ask));
   const kept = done?.cameras.reduce((n, c) => n + c.kept, 0) ?? 0;

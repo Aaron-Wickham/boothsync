@@ -14,7 +14,7 @@ WHEELS = ("shadows", "midtones", "highlights", "everything")
 CURVES = ("light", "red", "green", "blue")
 
 
-Tool = Literal["light", "wheels", "curves", "colours"]
+Tool = Literal["light", "wheels", "curves", "colours", "detail"]
 _LIGHT = ("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "temperature", "tint", "saturation", "vibrance")
 
 
@@ -44,6 +44,16 @@ class OneColour(Strict):
     range: Share = 40.0
 
 
+class Detail(Strict):
+    """Drawn on the finished picture (boothsync.detail). Sharpen below 0 softens."""
+
+    sharpen: Amount = 0.0
+    noise: Share = 0.0
+    grain: Share = 0.0
+    fade: Share = 0.0
+    vignette: Share = 0.0
+
+
 class Grade(Strict):
     exposure: float = Field(default=0.0, ge=-3, le=3, allow_inf_nan=False)  # stops
     contrast: Amount = 0.0
@@ -59,6 +69,7 @@ class Grade(Strict):
     # points (from, to) in the picture's own values; none: a straight line
     curves: dict[Literal["light", "red", "green", "blue"], list[tuple[Unit, Unit]]] = Field(default_factory=dict)
     colours: dict[Literal["red", "skin", "yellow", "green", "blue", "purple", "picked"], OneColour] = Field(default_factory=dict)
+    detail: Detail = Field(default_factory=Detail)
     off: list[Tool] = Field(default_factory=list)  # tools switched off to compare: kept, and drawn nowhere
 
     @field_validator("curves")
@@ -95,6 +106,17 @@ class Grade(Strict):
         return self == Grade()
 
     @property
+    def moves_colour(self) -> bool:
+        """It does something besides Detail."""
+        new = Grade()
+        return any(getattr(self, k) != getattr(new, k) for k in type(self).model_fields if k not in ("detail", "off"))
+
+    @property
+    def light_plain(self) -> bool:
+        """The Light tool is as on a new camera."""
+        return all(getattr(self, n) == type(self).model_fields[n].default for n in _LIGHT)
+
+    @property
     def live(self) -> Grade:
         """Without the tools that are off."""
         return Grade.model_validate(self.model_dump(exclude={"off", *(k for t in self.off for k in _keys(t))})) if self.off else self
@@ -117,6 +139,7 @@ class AutoGrade(Strict):
     chosen: bool = False  # picked by the user, not by the app
     matched: bool = False  # Match colour was on before it: it comes back when Auto grade is removed
     cameras: dict[str, AutoCamera] = Field(default_factory=dict)
+    lights_kept: bool = Field(default=False, exclude_if=lambda v: not v)  # the user moved or joined the stretches of light: they aren't looked for again
 
 
 class ColourFile(Strict):

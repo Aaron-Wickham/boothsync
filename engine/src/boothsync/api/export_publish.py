@@ -55,7 +55,7 @@ def _picture(es: EditService, pid: str, t: float, clip_id: str | None, small: bo
             set_shots = []
         clip = next(x for x in project.clips if x.id == clip_id)
         extras = ClipExtras(colour=ex.colour_lumetri(project, set_shots, c.a.music_span))
-        seq = clip_sequence(project, clip, edit, c.a, ex.people_of(project, c.project_dir), extras=extras, stills=stills)
+        seq = clip_sequence(project, clip, edit, c.a, ex.people_of(project, c.project_dir), extras=extras, stills=stills, set_shots=set_shots)
         start = clip_window(project, clip)[0]
         name = clip_views([clip], c.a)[0].name
     frame = round((t - start) * ex.fps_of(project))
