@@ -295,15 +295,25 @@ def test_a_flash_leaves_the_rest_of_its_cut_as_it_was(src, tmp_path, codec):
     assert lit[10][0] > 900 and lit[13][0] == pytest.approx((plain[13][0] + 940) / 2, abs=25)
 
 
-def test_there_is_no_jump_in_bitrate_where_pieces_meet(tmp_path):
-    path = tmp_path / "busy.mp4"
+@pytest.fixture(scope="module")
+def busy(tmp_path_factory):
+    """24 cuts of a dark, noisy, moving picture: hard work for an encoder."""
+    path = tmp_path_factory.mktemp("busy") / "busy.mp4"
     _ffmpeg("-f", "lavfi", "-i", "gradients=s=1920x1080:r=30000/1001:d=4:speed=0.03:c0=0x050510:c1=0x401060:c2=0x103050:n=3,noise=alls=14:allf=t",
             "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p", str(path))
     m = Media(id="file-1", path=str(path), duration=119, width=1920, height=1080, audio_channels=0)
     items = [ClipItem(name="g", media_id="file-1", start=a, end=a + 30, src_in=a % 90, src_out=a % 90 + 30) for a in range(0, 720, 30)]
-    seq = ExportSequence(name="S", width=1920, height=1080, rate=RATE, duration=720, video=[items], audio=[[]], media=[m])
-    seconds = read_bitrate(render_mp4(seq, tmp_path / "out.mp4", lambda _: None).path).seconds[1:]
-    assert max(seconds) < 1.5 * np.median(seconds), [round(s, 1) for s in seconds]
+    return ExportSequence(name="S", width=1920, height=1080, rate=RATE, duration=720, video=[items], audio=[[]], media=[m])
+
+
+@pytest.mark.parametrize("codec", ["h264", "hevc"])
+def test_the_bitrate_stays_even_after_the_first_second(busy, tmp_path, codec):
+    """No jump where pieces meet, and no lean stretch paying the first second back (HEVC held to a maximum fell to a
+    fifth of its rate for six seconds)."""
+    seconds = read_bitrate(render_mp4(busy, tmp_path / "out.mp4", lambda _: None, codec=codec).path).seconds[1:]
+    said = [round(s, 1) for s in seconds]
+    assert max(seconds) < 1.5 * np.median(seconds), said
+    assert min(seconds) > 0.6 * np.median(seconds), said
 
 
 def test_a_gap_at_the_end_keeps_the_length(src):

@@ -305,7 +305,9 @@ def encoder_args(codec: str, software: bool, seq: ExportSequence, k: float = 1.0
     fps = seq_fps(seq.rate)
     target = video_mbps(codec, *scaled_size(seq, k), fps, quality)
     # a whole picture every half second, as YouTube asks: it is also how finely a player can jump
-    kept = ["-b:v", f"{target}M", "-maxrate", f"{max_mbps(codec, target)}M", "-bufsize", f"{max_mbps(codec, target)}M", "-g", str(round(fps / 2))]
+    kept = ["-b:v", f"{target}M", "-g", str(round(fps / 2))]
+    if codec == "h264":  # not HEVC: Apple's encoder pays its first second back with six very lean ones
+        kept += ["-maxrate", f"{max_mbps(codec, target)}M", "-bufsize", f"{max_mbps(codec, target)}M"]
     crf = QUALITY[quality][1]
     if codec in PRORES:
         profile = PRORES[codec][0]
