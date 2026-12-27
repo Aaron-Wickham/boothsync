@@ -1,13 +1,14 @@
 /** The Colour step's panel: matching, what is graded (the whole set or a camera), and each tool, with what is sent to the engine. */
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AnalysisData, CameraColour, ColourSettings, ColourView, ExportView, Grade, Shot } from "../../api/types";
+import type { AnalysisData, CameraColour, ColourSettings, ColourView, ExportView, Grade, GradePreset, Shot } from "../../api/types";
 
 vi.mock("../../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => false }));
 
 import { api, colourApi } from "../../api/client";
 import { useColour } from "../../lib/colour";
+import { resetGradePresets } from "../../lib/gradePresets";
 import { copyGrade, NEW_GRADE } from "../../lib/grading";
 import { useColourStage } from "../../lib/useColourStage";
 import { PlayheadStore } from "../../lib/playhead";
@@ -45,6 +46,7 @@ let setGrade: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  resetGradePresets();
   view = settings();
   playhead = new PlayheadStore(12);
   cuts = SHOTS;
@@ -306,6 +308,67 @@ describe("the Colour panel: grading", () => {
     await tool("Light");
     await light("Contrast", "20");
     expect(await screen.findByText("Couldn't save the colour. Try again.")).toBeInTheDocument();
+  });
+});
+
+describe("the Colour panel: Detail and presets", () => {
+  const night: GradePreset = { id: "g1", name: "Night", grade: { ...NEW_GRADE, exposure: 0.4 }, look: { name: "mono", strength: 100 }, file: null };
+
+  it("Detail is five rows, saved on what is being graded", async () => {
+    show();
+    await tool("Detail");
+    expect(screen.getAllByRole("slider").map((s) => s.getAttribute("aria-label"))).toEqual(expect.arrayContaining([expect.stringMatching(/^Sharpen/), expect.stringMatching(/^Less noise/), expect.stringMatching(/^Grain/), expect.stringMatching(/^Fade/), expect.stringMatching(/^Vignette/)]));
+    const grain = screen.getByRole("slider", { name: /^Grain/ });
+    fireEvent.keyDown(grain, { key: "ArrowRight" });
+    fireEvent.change(grain, { target: { value: "20" } });
+    fireEvent.keyUp(grain, { key: "ArrowRight" });
+    fireEvent.pointerUp(grain);
+    await waitFor(() => expect(setGrade).toHaveBeenCalled());
+    expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ detail: { sharpen: 0, noise: 0, fade: 0, vignette: 0 } });
+    expect((setGrade.mock.calls.at(-1)![2] as Grade).detail.grain).toBeGreaterThan(0);
+  });
+
+  it("a grade is saved under a name, and nothing can be saved before something is changed", async () => {
+    vi.spyOn(colourApi, "presets").mockResolvedValue({ presets: [] });
+    const save = vi.spyOn(colourApi, "savePreset").mockResolvedValue(night);
+    show();
+    expect(await screen.findByRole("button", { name: "Save as a preset" })).toBeDisabled();
+    view = settings({ grade: { all: night.grade, cameras: {}, looks: {} }, look: night.look! });
+    cleanup();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Save as a preset" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "Night" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("p1", { camera_id: null }, "Night"));
+    expect(await screen.findByRole("radio", { name: "Night" })).toBeChecked();
+    expect(screen.queryByRole("button", { name: "Save as a preset" })).toBeNull();
+  });
+
+  it("one is used in one step, and undo gives back the grade, the look and the project's files", async () => {
+    vi.spyOn(colourApi, "presets").mockResolvedValue({ presets: [night] });
+    const use = vi.spyOn(colourApi, "usePreset").mockImplementation(async () => ({ ...(view = settings({ grade: { all: night.grade, cameras: {}, looks: {} }, look: night.look! })), added: ["f9"] }));
+    const back = vi.spyOn(colourApi, "setGradeAndLook").mockImplementation(async () => (view = settings()));
+    const gone = vi.spyOn(colourApi, "removeFile").mockImplementation(async () => (view = settings()));
+    show();
+    fireEvent.click(await screen.findByRole("radio", { name: "Night" }));
+    await waitFor(() => expect(use).toHaveBeenCalledWith("p1", { camera_id: null }, "g1"));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Night" })).toBeChecked());
+    await act(async () => void (await steps.undo()));
+    expect(back).toHaveBeenCalledWith("p1", { camera_id: null }, NEW_GRADE, { name: "natural", strength: 100 }, undefined);
+    expect(gone).toHaveBeenCalledWith("p1", "f9");
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Night" })).not.toBeChecked());
+  });
+
+  it("removing one asks first", async () => {
+    vi.spyOn(colourApi, "presets").mockResolvedValue({ presets: [night] });
+    const gone = vi.spyOn(colourApi, "removePreset").mockResolvedValue({ ok: true });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Night" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    expect(gone).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("group", { name: "Before this is removed" })).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(gone).toHaveBeenCalledWith("g1"));
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "Night" })).toBeNull());
   });
 });
 

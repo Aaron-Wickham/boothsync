@@ -22,6 +22,7 @@ from boothsync.project.grading import Grade
 MIN_SHARED = 4  # moments two cameras must both have before one is brought to the other
 LIGHT = ("exposure", "contrast", "highlights", "shadows", "blacks", "temperature", "tint", "saturation")
 # how far each may go, and how far counts as one step of the fit
+COLOUR = ("temperature", "tint", "saturation")
 LOW = {"exposure": -1.2, "contrast": 0, "highlights": -45, "shadows": -20, "blacks": -25, "temperature": -20, "tint": -20, "saturation": 85}
 HIGH = {"exposure": 1.0, "contrast": 25, "highlights": 20, "shadows": 20, "blacks": 0, "temperature": 20, "tint": 20, "saturation": 112}
 STEP = {"exposure": 0.5, "contrast": 12, "highlights": 30, "shadows": 15, "blacks": 10, "temperature": 12, "tint": 12, "saturation": 12}
@@ -50,6 +51,7 @@ class Shots:
     thin: bool = False  # 8-bit log
     hand: Grade = field(default_factory=Grade)  # controls already set by hand: kept
     held: frozenset[str] = frozenset()  # their names
+    done: bool = False  # it has a look in the picture already: only its brightness may move
 
 
 @dataclass
@@ -169,7 +171,7 @@ def look_good(s: Shots) -> Grade:
     styled = not is_plain(s.look.mood)
     mono = styled and s.look.mood.name == "mono"
     cut = measures(px.picture(s.hand, True), None)["cut"]
-    names = [n for n in LIGHT if n not in s.held and not (styled and n in ("saturation", "temperature", "tint")) and (wall is not None or n not in ("temperature", "tint"))]
+    names = [n for n in LIGHT if n not in s.held and not ((styled or s.done) and n in COLOUR) and (wall is not None or n not in ("temperature", "tint"))]
 
     def off(g: Grade) -> np.ndarray:
         r = _good(measures(px.picture(g, True), skin.picture(g, True) if skin else None, mono), cut)
@@ -257,7 +259,7 @@ def follow(s: Shots, lead: Shots, lead_grade: Grade) -> Result:
         return _solve([x for x in names if x not in s.held], s.hand, off, 0.1, high)
 
     was = apart(lead, lead_grade, s, s.hand, not mono)
-    if not mono:
+    if not mono and not s.done:
         g = fit([n for n in LIGHT if ordinary or n not in ("temperature", "tint")], True)
         now = apart(lead, lead_grade, s, g)
         if now <= was * 0.98 or now < 0.03:

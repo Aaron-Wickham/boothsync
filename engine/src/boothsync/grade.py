@@ -18,10 +18,12 @@ import numpy as np
 from boothsync import grade_tools
 from boothsync.camera_colour import full_range, is_log, preview_lut, profile_of, rec_lut
 from boothsync.colour_match import apply as apply_match
+from boothsync.detail import NONE, Detail, detail_of, faded, filters as detail_filters
 from boothsync.export.timeline import CutColour, Lumetri
 from boothsync.looks import apply_look, is_file, is_plain
 from boothsync.look_files import missing, table_path
 from boothsync.media.color import apply_cube, converter, own_cube_path, read_cube, write_cube
+from boothsync.media.ffmpeg import lut_filter
 from boothsync.media.log_write import written_in
 from boothsync.media.working import Light, from_picture, into, white_of
 from boothsync.project.grading import Grade, OneColour
@@ -60,12 +62,21 @@ class Look:
 
     @property
     def plain(self) -> bool:
-        return (self.lut is None and self.lumetri is None and not self.graded
+        return self.table_plain and not any(self.detail.drawn)
+
+    @property
+    def detail(self) -> Detail:
+        return detail_of(self.grades)
+
+    @property
+    def table_plain(self) -> bool:
+        """Nothing changes a colour: only Detail's filters, if anything, are left to draw."""
+        return (self.lut is None and self.lumetri is None and not self.graded and not self.detail.fade
                 and (self.file is None if is_file(self.mood) else is_plain(self.mood)))
 
     @property
     def graded(self) -> bool:
-        return self.only is not None or any(not g.plain for g in self.grades)
+        return self.only is not None or any(g.moves_colour for g in self.grades)
 
 
 def key(look: Look) -> str:
@@ -74,7 +85,7 @@ def key(look: Look) -> str:
     lum = tuple(look.lumetri.model_dump().values()) if look.lumetri is not None else None
     mood = (look.mood.name, look.mood.strength) if not is_plain(look.mood) else None
     more: tuple = ()
-    if look.graded or look.file is not None:
+    if look.graded or look.file is not None or look.detail != NONE:
         file = (str(look.file.path), look.file.path.stat().st_mtime_ns, look.file.made_for) if look.file is not None else None
         more = (tuple(g.model_dump_json() for g in look.grades if not g.plain), file, look.was, look.profile, look.full_range,
                 look.only.model_dump_json() if look.only is not None else None)
@@ -162,8 +173,10 @@ def values(look: Look, rgb: np.ndarray) -> np.ndarray:
     if filed:
         if before is not None and look.lumetri is not None:  # the match is one of the changes the file is given
             before = _light(replace(look, lumetri=None), v, normal)
-        return np.clip(_through_file(look, v, out, light, before), 0.0, 1.0)
-    return np.clip(out if is_file(look.mood) else apply_look(out, look.mood), 0.0, 1.0)
+        out = _through_file(look, v, out, light, before)
+    elif not is_file(look.mood):
+        out = apply_look(out, look.mood)
+    return faded(np.clip(out, 0.0, 1.0), look.detail.fade)
 
 
 def grid(size: int) -> np.ndarray:
@@ -198,11 +211,20 @@ def cube_of(look: Look, size: int = POINTS) -> np.ndarray:
 
 
 def packed(look: Look, size: int = POINTS, keep: bool = True) -> bytes:
-    """The table as the app's graphics chip takes it: its size as 4 bytes (little-endian), then RGBA as 16-bit floats.
+    """The table as the app's graphics chip takes it: its size as 4 bytes (little-endian), what is left for
+    its Detail as four 32-bit floats (boothsync.detail: noise, sharpen, vignette, grain), then RGBA as 16-bit floats.
     `keep`: False for one that is asked for once, while a control is dragged."""
     out = np.ones((size ** 3, 4), dtype="<f2")
     out[:, :3] = table(look, size) if keep else values(look, grid(size))
-    return size.to_bytes(4, "little") + out.tobytes()
+    return size.to_bytes(4, "little") + np.array(look.detail.drawn, dtype="<f4").tobytes() + out.tobytes()
+
+
+def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "30", tag: str = "d", grain: bool = True) -> list[str]:
+    """All of a look as ffmpeg filters for a w x h picture. `tag`: the graph's name for its own parts. `grain`: False on a still."""
+    if look is None or look.plain:
+        return []
+    table = [] if look.table_plain else [lut_filter(cube_file(look, folder))]
+    return table + detail_filters(look.detail, w, h, rate, folder, tag, grain)
 
 
 def cube_file(look: Look, folder: Path) -> Path:
@@ -242,10 +264,15 @@ def graded_cameras(project: Project) -> set[str]:
     file. One left Natural under the set's look has nothing of its own to put in it."""
     def own_file(cam: Camera) -> bool:
         g, mood = project.grade.cameras.get(cam.id), mood_of(project, cam.id)
-        return (not project.grade.all.live.plain or (g is not None and not g.live.plain)
+        return (any(x.moves_colour or x.detail.fade for x in (project.grade.all.live, g.live if g is not None else Grade()))
                 or (not is_plain(mood) and (is_file(mood) or not follows_look(project, cam.id))))
 
     return {c.id for c in project.cameras if own_file(c)}
+
+
+def detailed(project: Project) -> bool:
+    """Some camera has Detail that isn't in any table, so only what BoothSync draws has it."""
+    return any(any(detail_of([project.grade.all.live, g.live]).drawn) for c in project.cameras if (g := project.grade.cameras.get(c.id, Grade())))
 
 
 def follows_look(project: Project, camera_id: str) -> bool:

@@ -6,7 +6,7 @@ afterEach(() => void vi.unstubAllGlobals());
 
 describe("live colour", () => {
   it("keeps a table under its name, and never one the engine says isn't that colour", async () => {
-    const answer = (kept: string) => vi.fn(async () => new Response(new Uint8Array([2, ...new Array(67).fill(0)]), { headers: { "Cache-Control": kept } }));
+    const answer = (kept: string) => vi.fn(async () => new Response(new Uint8Array([2, ...new Array(83).fill(0)]), { headers: { "Cache-Control": kept } }));
     for (const [kept, asked] of [["private, max-age=31536000, immutable", 1], ["no-store", 2]] as const) {
       const fetch = answer(kept);
       vi.stubGlobal("fetch", fetch);
@@ -66,11 +66,14 @@ describe("live colour", () => {
   });
 
   it("reads a conversion, and refuses half of one", () => {
-    const whole = new Uint8Array(4 + 8 * 8);
+    const whole = new Uint8Array(20 + 8 * 8);
     whole[0] = 2;
-    whole[5] = 0x3c; // 1.0
+    whole[21] = 0x3c; // 1.0
     const cube = parseCube(whole.buffer);
     expect([cube.size, cube.rgba.length, cube.rgba[0]]).toEqual([2, 32, 0x3c00]);
+    expect(cube.detail).toBeUndefined();
+    new DataView(whole.buffer).setFloat32(8, 0.5, true); // sharpen
+    expect(parseCube(whole.buffer).detail).toEqual([0, 0.5, 0, 0]);
     expect(() => parseCube(whole.slice(0, 20).buffer)).toThrow();
     expect(() => parseCube(new ArrayBuffer(0))).toThrow();
   });

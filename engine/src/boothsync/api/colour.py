@@ -13,6 +13,8 @@ Routes under /api/projects/{project_id}/colour:
                                   A level is camera_id, section_t (a time in a section) or cut_t (a time in a cut of the
                                   set); none of them: the whole set.
 - POST, PUT, DELETE /auto       Auto grade (api/auto_colour.py)
+- POST /presets               {name, a level}: that level's grade and look kept in the app (boothsync.grade_presets)
+- POST /presets/{id}           {a level}: one of them put on it
 - POST /draft                  a grade that isn't saved -> the table to draw it with, small
 - POST /pick                   a spot in the picture -> the white balance that makes it grey, and its hue
 - POST /files, PATCH and DELETE /files/{id}: the user's colour files, as looks (boothsync.look_files)
@@ -35,7 +37,7 @@ from fastapi import APIRouter, Body, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from boothsync import look_files
+from boothsync import grade_presets, look_files
 from boothsync.api import auto_colour, export as ex
 from boothsync.api.edit_service import EditService, SetColourOp
 from boothsync.api.services import ApiError, Services, find_recording, get_services
@@ -281,20 +283,50 @@ def _grade(value: Any) -> Grade:
 @router.put("/grade")
 def put_grade(project_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service),
               svc: Services = Depends(get_services)) -> dict:
-    """Body {a level, grade}: that level's grade, all of it. A cut is locked with it; `locked` puts its lock back, for undo."""
-    if not isinstance(body, dict) or "grade" not in body or not set(body) & LEVEL or set(body) - LEVEL - {"grade", "locked"}:
+    """Body {a level, grade}: that level's grade, all of it. A cut is locked with it; `locked` puts its lock back, for undo.
+    `look`: the level's own look in the same change, null for the wider one's."""
+    if not isinstance(body, dict) or "grade" not in body or not set(body) & LEVEL or set(body) - LEVEL - {"grade", "look", "locked"}:
         raise _bad("Send {grade} and a level.")
-    at, grade = _at(body), _grade(body["grade"])
+    look: dict = {}
+    if "look" in body:
+        try:
+            look["look"] = body["look"] and ColourLook.model_validate(body["look"])
+        except ValidationError as exc:
+            raise _said(exc) from None
+    _put_grade(es, svc, project_id, _at(body), _grade(body["grade"]), body.get("locked"), **look)
+    return _view(es, svc, project_id)
+
+
+def _put_grade(es: EditService, svc: Services, project_id: str, at: At, grade: Grade, locked: bool | None = None, new_files: tuple[ColourFile, ...] = (), **own) -> None:
+    """`own`: {look}, the level's own look, None for the wider one's; left as it is without it. `new_files`: colour files it needs."""
+    look: ColourLook | None = own.get("look")
+
+    def ready(p: Project) -> None:
+        have = {f.id for f in p.colour_files}
+        p.colour_files = [*p.colour_files, *(f for f in new_files if f.id not in have)]
+        if look is not None and look.file is not None and look.file not in {f.id for f in p.colour_files}:
+            raise _bad("look: not in this project")
+
     if at.cut_t is not None:
-        _set_cut(es, project_id, at.cut_t, body.get("locked"), grade=grade)
-        return _view(es, svc, project_id)
+        _cut_at(set_shots(es, project_id), at.cut_t)  # 404 before anything is changed
+        svc.mutate(project_id, ready)
+        _set_cut(es, project_id, at.cut_t, locked, grade=grade, **own)
+        return
     parts = _parts(es, project_id) if at.section_t is not None else []
 
     def apply(p: Project) -> None:
         cam = _camera(p, at.camera_id)
+        ready(p)
         if at.section_t is not None:
-            _in_section(p, parts, at.section_t, grade=grade)
-        elif cam is None:
+            return _in_section(p, parts, at.section_t, grade=grade, look=look, clear_look="look" in own and look is None)
+        if "look" in own:
+            if cam is None:
+                p.colour_look = look or ColourLook()
+            elif look is None:
+                p.grade.looks.pop(cam, None)
+            else:
+                p.grade.looks[cam] = look
+        if cam is None:
             p.grade.all = grade
         elif grade.plain:
             p.grade.cameras.pop(cam, None)
@@ -302,7 +334,61 @@ def put_grade(project_id: str, body: Any = Body(None), es: EditService = Depends
             p.grade.cameras[cam] = grade
 
     svc.mutate(project_id, apply)
-    return _view(es, svc, project_id)
+
+
+# -- grades kept in the app, for any project
+
+
+def _own(es: EditService, svc: Services, project_id: str, at: At) -> tuple[Grade, ColourLook | None]:
+    """The level's grade, and its own look (None: it has the wider one's)."""
+    p = svc.load(project_id)
+    if at.cut_t is not None:
+        shot, _ = _cut_at(set_shots(es, project_id), at.cut_t)
+        return shot.grade or Grade(), shot.look
+    if at.section_t is not None:
+        parts = _parts(es, project_id)
+        if part_at(parts, at.section_t) is None:
+            raise _no_section()
+        had = section_grade(p, parts, at.section_t)
+        return (had.grade, had.look) if had else (Grade(), None)
+    cam = _camera(p, at.camera_id)
+    return (p.grade.all, p.colour_look) if cam is None else (p.grade.cameras.get(cam, Grade()), p.grade.looks.get(cam))
+
+
+@router.post("/presets")
+def save_preset(project_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service), svc: Services = Depends(get_services)) -> dict:
+    """Body {name, a level}: what is done on it, kept in the app; one of the same name is replaced. Answers the preset."""
+    if not isinstance(body, dict) or not isinstance(body.get("name"), str) or set(body) - LEVEL - {"name"}:
+        raise _bad("Send {name} and a level.")
+    grade, look = _own(es, svc, project_id, _at(body))
+    file = next((f for f in svc.load(project_id).colour_files if look is not None and f.id == look.file), None)
+    try:
+        return grade_presets.save(body["name"], grade.live, look, file, svc.store.project_dir(project_id)).model_dump(mode="json")
+    except ValueError as exc:
+        raise ApiError(400, {"error": "invalid_name", "detail": str(exc)}) from None
+    except OSError as exc:
+        raise ApiError(409, {"error": "cannot_read", "detail": f"Couldn't keep its colour file: {exc.strerror or exc}."}) from None
+
+
+@router.post("/presets/{preset_id}")
+def use_preset(project_id: str, preset_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service), svc: Services = Depends(get_services)) -> dict:
+    """Body: a level. The preset's grade in place of the level's, and its look when it has one. The view, with `added`: its
+    colour file's id when the project didn't have it."""
+    if not isinstance(body, dict) or set(body) - LEVEL:
+        raise _bad("Send a level.")
+    preset = grade_presets.find(preset_id)
+    if preset is None:
+        raise ApiError(404, {"error": "unknown_preset", "detail": "That preset is no longer there."})
+    at, files, look = _at(body), (), {} if preset.look is None else {"look": preset.look}
+    had = {f.id for f in svc.load(project_id).colour_files}
+    if preset.file is not None:
+        try:
+            grade_presets.give_file(preset, svc.store.project_dir(project_id))
+        except OSError:
+            raise ApiError(409, {"error": "file_gone", "detail": f"{preset.file.name}, the colour file in this preset, is gone."}) from None
+        files = (preset.file,)
+    _put_grade(es, svc, project_id, at, preset.grade, new_files=files, **look)
+    return _view(es, svc, project_id) | {"added": [f.id for f in files if f.id not in had]}
 
 
 def _as_if(project: Project, camera_id: str | None, grade: Grade, look: ColourLook | None) -> Project:
@@ -332,12 +418,12 @@ class Draft(BaseModel):
     look: ColourLook | None = None  # the level's look while its strength is moved
 
 
-def _draft_look(es: EditService, project_id: str, project: Project, d: Draft) -> tuple[Recording, Look]:
+def _draft_look(es: EditService, project_id: str, project: Project, d: Draft, folder: Path | None = None) -> tuple[Recording, Look]:
     rec = find_recording(project, d.rec_id)
     at = _at(d.model_dump(include=LEVEL))
     finer = at.section_t is not None or at.cut_t is not None
     as_if = project if finer else _as_if(project, _camera(project, at.camera_id), d.grade, d.look)
-    now = looks_now(es, project_id, as_if).get(rec.id)
+    now = looks_now(es, project_id, as_if, folder).get(rec.id)
     t = next((x for x in (at.cut_t, d.t, at.section_t) if x is not None), None)
     if now is not None and t is not None:
         parts, shots, shot, span = _parts(es, project_id), set_shots(es, project_id), None, (t, t)
@@ -351,7 +437,7 @@ def _draft_look(es: EditService, project_id: str, project: Project, d: Draft) ->
         look = d.look if at.cut_t is not None and d.look is not None else shot.look if shot else None
         more = cut_colour(as_if, parts, *span, own, look)
         cam = next(c.id for c in project.cameras if rec in c.recordings)
-        now = camera_look(as_if, es.svc.store.project_dir(project_id), cam, rec, now.lumetri, more)
+        now = camera_look(as_if, folder or es.svc.store.project_dir(project_id), cam, rec, now.lumetri, more)
     if now is None:
         raise ApiError(404, {"error": "no_picture", "detail": "That recording has no picture."})
     return rec, replace(now, only=d.only)
@@ -492,7 +578,7 @@ def export_cube(project_id: str, camera_id: str | None = None, section_t: float 
     if (at.section_t, at.cut_t) != (None, None):
         more, camera_id, _ = _finer_colour(project, _parts(es, project_id), set_shots(es, project_id), at)
     look = grade_alone(project, svc.store.project_dir(project_id), _camera(project, camera_id), more)
-    if look.plain:
+    if look.table_plain:
         raise ApiError(409, {"error": "no_grade", "detail": "There's nothing to save yet."})
     return Response(cube_text(lambda g: values(look, g)), media_type="application/octet-stream")
 
@@ -521,14 +607,14 @@ def set_file(project_id: str, body: Any = Body(None), es: EditService = Depends(
 # -- colour while playing -----------------------------------------------------------------------------
 
 
-def looks_now(es: EditService, project_id: str, project: Project) -> dict[str, Look]:
-    """{recording id: how its picture is coloured now}."""
+def looks_now(es: EditService, project_id: str, project: Project, folder: Path | None = None) -> dict[str, Look]:
+    """{recording id: how its picture is coloured now}. `folder`: where its colour files are, when not in the project's."""
     lum: dict = {}
     if project.colour_match.on:
         c = es.context(project_id)
         if c.a is not None:
             lum = ex.colour_lumetri(project, set_shots(es, project_id), c.a.music_span)
-    folder = es.svc.store.project_dir(project_id)
+    folder = folder or es.svc.store.project_dir(project_id)
     return {rec.id: camera_look(project, folder, cam.id, rec, lum.get(cam.id)) for cam in project.cameras for rec in cam.recordings}
 
 
@@ -613,9 +699,9 @@ def _moment(project: Project, shots: list, a, camera_id: str | None, at: float |
 
 @router.get("/frame")
 def frame(project_id: str, camera_id: str | None = None, section_t: float | None = None, cut_t: float | None = None,
-          name: str = "natural", file: str | None = None, es: EditService = Depends(ex.get_edit_service)) -> Response:
+          name: str = "natural", file: str | None = None, preset: str | None = None, es: EditService = Depends(ex.get_edit_service)) -> Response:
     """The picture for a look's tile: everything done to the camera (the section, the cut), with that look at full
-    strength in place of its own."""
+    strength in place of its own. `preset`: with one of the app's saved grades in place of the level's, and its look."""
     level = _at({"camera_id": camera_id, "section_t": section_t, "cut_t": cut_t})
     c = es.context(project_id)
     if c.a is None:
@@ -625,6 +711,9 @@ def frame(project_id: str, camera_id: str | None = None, section_t: float | None
         mood = ColourLook.model_validate({"name": name, "file": file})
     except ValidationError as exc:
         raise _said(exc) from None
+    saved = grade_presets.find(preset) if preset else None
+    if preset and saved is None:
+        raise ApiError(404, {"error": "unknown_preset", "detail": "That preset is no longer there."})
     more, at = None, None
     if (level.section_t, level.cut_t) != (None, None):
         more, _, at = _finer_colour(project, c.a.parts, shots, level, mood)
@@ -633,8 +722,14 @@ def frame(project_id: str, camera_id: str | None = None, section_t: float | None
         raise ApiError(404, {"error": "no_picture", "detail": "No picture to show yet."})
     cam_id, rec, img = got
     as_if = project.model_copy(update={"colour_look": mood, "grade": project.grade.model_copy(update={"looks": {}})})
-    look = looks_now(es, project_id, as_if)[rec.id]
-    if more is not None:
+    if saved is not None:
+        elsewhere = saved.file is not None and saved.file.id not in {f.id for f in project.colour_files}
+        with_file = project.model_copy(update={"colour_files": [*project.colour_files, saved.file]}) if elsewhere else project
+        _, look = _draft_look(es, project_id, with_file, Draft(rec_id=rec.id, grade=saved.grade, look=saved.look, **level.model_dump()),
+                              grade_presets.files_folder() if elsewhere else None)
+    else:
+        look = looks_now(es, project_id, as_if)[rec.id]
+    if more is not None and saved is None:
         look = camera_look(as_if, es.svc.store.project_dir(project_id), cam_id, rec, look.lumetri, more)
     if rec.proxy_path and Path(rec.proxy_path).is_file():  # a preview may have its normal colour already
         look = shown_look(rec, look)

@@ -1,5 +1,5 @@
 /** The look: the built-in ones and the user's own colour files as tiles on the picture, and how strong it is. */
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { lookFrameUrl } from "../api/client";
 import type { ColourLook } from "../api/types";
 import { isLog, type ColourHook } from "../lib/colour";
@@ -14,15 +14,12 @@ import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
 import { TileGrid } from "../ui/Tile";
 import { LogChoice } from "./LogChoice";
+import { LookPicture } from "./LookPicture";
+import { GradePresets } from "./colour/Presets";
 import { AmountRow } from "./motion/Numbers";
 
 const STRENGTH = { min: 0, max: 100, step: 1 };
 const FILE = "file:";
-
-function LookPicture({ src }: { src: string }) {
-  const [broken, setBroken] = useState<string | null>(null);
-  return broken === src ? <span className="look-none" /> : <img src={src} alt="" decoding="async" onError={() => setBroken(src)} />;
-}
 
 export function ColourLooks({ projectId, colour, grading, disabled }: { projectId: string; colour: ColourHook; grading: Grading; disabled: boolean }) {
   const { view } = colour;
@@ -97,6 +94,7 @@ export function ColourLooks({ projectId, colour, grading, disabled }: { projectI
           {file.made_for && <LogChoice name={file.name} profiles={view.profiles} value={file.made_for} disabled={disabled} onChange={(p) => void files.madeFor(file, p)} />}
         </Section>
       )}
+      <GradePresets projectId={projectId} colour={colour} grading={grading} disabled={disabled} version={version} />
     </>
   );
 }

@@ -46,7 +46,7 @@ export interface StageCamera {
   colour: CameraColour | undefined;
 }
 
-const filmed = (c: CameraColour | undefined) => (!c ? "" : (c.name ?? (c.profile === "hdr_hlg" || c.profile === "hdr_pq" ? "HDR" : "Normal")));
+const filmed = (c: CameraColour | undefined) => (!c ? "" : (c.name ?? (c.profile === "hdr_hlg" || c.profile === "hdr_pq" ? "HDR" : c.profile === "graded" ? "Graded" : "Normal")));
 
 /** Every camera at this moment, live. Press one to grade it. `airAt`: the camera that is large at a time. */
 export function StageCameras({ cameras, playhead, airAt, onPick }: { cameras: StageCamera[]; playhead: PlayheadStore; airAt: (t: number) => string | null; onPick: (id: string) => void }) {

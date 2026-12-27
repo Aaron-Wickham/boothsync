@@ -7,7 +7,7 @@ import pytest
 from boothsync import grade
 from boothsync.api import clips as clips_api, export as export_api
 from boothsync.api.edit_service import EditService
-from boothsync.colour_files import editor_notes
+from boothsync.colour_files import editor_notes, save_beside
 from boothsync.export.full_set import full_set_sequence
 from boothsync.export.render import project_looks
 from boothsync.project.grading import Grade
@@ -253,3 +253,16 @@ def test_a_cuts_table_is_found_again_after_the_engine_starts_again(cut):
     grade._named.clear()
     _, now = _table(client, pid, "r-loud", tag)
     assert np.array_equal(was, now)
+
+
+def test_detail_alone_needs_no_colour_file_and_an_editor_is_told(cut, tmp_path):
+    """Its filters are drawn by BoothSync only; a fade is in the table, so that does go."""
+    client, pid, loud, _, _ = cut
+    for detail, files, said in (({"sharpen": 40}, 0, True), ({"sharpen": 40, "fade": 20}, 1, True), ({"fade": 20}, 1, False)):
+        _put(client, pid, camera_id=loud, grade={"detail": detail})
+        p, folder, edit, _ = _sequence(client, pid)
+        assert len(save_beside(p, folder, tmp_path / str(files + said), {})) == files
+        assert any("Sharpen, less noise" in n for n in editor_notes(p, folder, edit.shots)) is said
+    assert client.get(f"{_base(pid)}/export.cube", params={"camera_id": loud}).status_code == 200
+    _put(client, pid, camera_id=loud, grade={"detail": {"grain": 40}})
+    assert client.get(f"{_base(pid)}/export.cube", params={"camera_id": loud}).status_code == 409

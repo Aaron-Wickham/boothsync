@@ -72,8 +72,11 @@ def _probe(path: Path, timeout: float | None) -> subprocess.CompletedProcess:
 
 def lut_filter(lut: Path) -> str:
     """The filter that puts a .cube on a picture. Its path is read by the filtergraph: specials are escaped."""
-    esc = str(lut).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-    return f"lut3d=file='{esc}'"
+    return f"lut3d=file='{filter_path(lut)}'"
+
+
+def filter_path(path: Path) -> str:
+    return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
 
 
 # a JPEG is always read as Rec.601, full range; left to itself ffmpeg writes an HD picture's own Rec.709 into it, and its

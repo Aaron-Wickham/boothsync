@@ -79,7 +79,7 @@ def _drawn(look, img: np.ndarray) -> np.ndarray:
     """As the app's graphics chip draws it: from the bytes it is sent."""
     raw = grade.packed(look)
     n = int.from_bytes(raw[:4], "little")
-    cube = np.frombuffer(raw, "<f2", offset=4).reshape(n, n, n, 4)[..., :3].transpose(2, 1, 0, 3).astype(float)
+    cube = np.frombuffer(raw, "<f2", offset=20).reshape(n, n, n, 4)[..., :3].transpose(2, 1, 0, 3).astype(float)
     return apply_cube(cube, img)
 
 

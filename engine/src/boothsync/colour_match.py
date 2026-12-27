@@ -23,7 +23,7 @@ from typing import Literal
 
 import numpy as np
 
-from boothsync.camera_colour import as_normal, picture_at, profile_of
+from boothsync.camera_colour import as_normal, is_graded, picture_at, profile_of
 from boothsync.edit.models import Shot
 from boothsync.export.timeline import Lumetri
 from boothsync.looks import s_curve
@@ -267,11 +267,12 @@ def refine(ref: Seen, cam: Seen, start: Lumetri | None) -> Lumetri | None:
     return Lumetri(temperature=half.temperature, tint=half.tint, exposure=round(float(p[0]), 2), contrast=round(float(p[1]), 2) + 0.0)
 
 
-def match_one(ref: Seen, cam: Seen, version: int = 1) -> Lumetri | None:
-    """What takes `cam` to `ref`. Version 1, for projects matched before `fit_moments`: from the moments in room
+def match_one(ref: Seen, cam: Seen, version: int = 1, light: bool = False) -> Lumetri | None:
+    """What takes `cam` to `ref`. `light`: its brightness only, as its colours are done.
+    Version 1, for projects matched before `fit_moments`: from the moments in room
     light when there are enough, else from club light."""
-    if version >= 2:
-        return fit_moments(ref, cam)
+    if version >= 2 or light:
+        return fit_moments(ref, cam, light)
     return solve(ref.lit, cam.lit) or refine(ref, cam, solve(ref.samples, cam.samples))
 
 
@@ -292,7 +293,7 @@ _FIT_ROUNDS = 8
 _FEW_OFF = 0.03  # a difference larger than this counts by its size, not its square: cameras see different things
 
 
-def fit_moments(ref: Seen, cam: Seen) -> Lumetri | None:
+def fit_moments(ref: Seen, cam: Seen, light: bool = False) -> Lumetri | None:
     """The one setting that brings `cam`'s pictures closest to `ref`'s over all the moments both have: how their
     values are spread, not where, as the cameras look from different places. A white wall in room light (`solve` on
     `lit`) decides the white balance where there is one. None with fewer than MIN_SHARED moments, and no change
@@ -300,11 +301,12 @@ def fit_moments(ref: Seen, cam: Seen) -> Lumetri | None:
     shared = [t for t in cam.pixels if t in ref.pixels]
     if len(shared) < MIN_SHARED:
         return None
-    wall = solve(ref.lit, cam.lit)
+    wall = None if light else solve(ref.lit, cam.lit)
     held = np.array([wall.temperature, wall.tint]) / _STEP[:2] if wall else np.zeros(2)
-    free = np.array([2, 3]) if wall else np.arange(4)
+    free = np.array([2, 3]) if wall or light else np.arange(4)
+    spread = (lambda p: np.quantile(p @ _LUMA, _QUANTILES)) if light else tones
     px = [cam.pixels[t] for t in shared]
-    want = [tones(ref.pixels[t]) for t in shared]
+    want = [spread(ref.pixels[t]) for t in shared]
     limit = np.array([*LIMITS, CONTRAST_MAX]) / _STEP
 
     def lumetri(q: np.ndarray) -> Lumetri:
@@ -313,7 +315,7 @@ def fit_moments(ref: Seen, cam: Seen) -> Lumetri | None:
 
     def off(q: np.ndarray) -> np.ndarray:
         lum = lumetri(q)
-        return np.concatenate([tones(apply(p, lum)) - w for p, w in zip(px, want)])
+        return np.concatenate([spread(apply(p, lum)) - w for p, w in zip(px, want)])
 
     q = np.r_[held, 0.0, 0.0]
     for _ in range(_FIT_ROUNDS):
@@ -341,7 +343,7 @@ def is_small(lum: Lumetri) -> bool:
 
 
 def is_standard(cam: Camera) -> bool:
-    return all(not r.media or profile_of(r) == "standard" for r in cam.recordings)
+    return all(not r.media or profile_of(r) in ("standard", "graded") for r in cam.recordings)
 
 
 def default_reference(project: Project, shots: list[Shot]) -> str | None:
@@ -374,7 +376,7 @@ def match_cameras(project: Project, reference_id: str, span: tuple[float, float]
             out.append(CameraMatch(cam.id, "reference"))
             continue
         seen = look(cam)
-        lum = match_one(ref, seen, version)
+        lum = match_one(ref, seen, version, is_graded(cam))
         sure = not (ref.missed or seen.missed)
         if lum is None:
             out.append(CameraMatch(cam.id, "too_little", sure=sure))

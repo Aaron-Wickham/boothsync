@@ -44,7 +44,7 @@ export function specShort(recs: Recording[]): string {
   return m ? `${resLabel(m)}, ${total}` : total;
 }
 
-const NOT_LOG: ColorProfile[] = ["standard", "hdr_hlg", "hdr_pq", "sdr_2020", "sdr_p3", "unknown"];
+const NOT_LOG: ColorProfile[] = ["standard", "graded", "hdr_hlg", "hdr_pq", "sdr_2020", "sdr_p3", "unknown"];
 /** The log curves' names, as the engine's (media/log_curves.py). */
 const LOG_NAME: Partial<Record<ColorProfile, string>> = {
   gp_log: "GP-Log",
@@ -84,6 +84,7 @@ export function colourText(rec: Recording, m: MediaInfo): string {
   if (p === "sdr_2020" || p === "sdr_p3") return "Wide colour";
   if (p === "unknown") return "Not known";
   if (p === "standard") return "Standard";
+  if (p === "graded") return "Already graded";
   const name = LOG_NAME[p];
   return `${rec.color_override !== null || m.color_confidence >= 1 ? "Log" : "Probably log"}${name ? ` (${name})` : ""}`;
 }

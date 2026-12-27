@@ -1,6 +1,6 @@
 /** The grading tools. Each control draws its change on the picture as it moves and saves it when it is let go. */
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import type { ColourName, CurveName, Grade, GradeLight, GradeTool, OneColour, WheelName } from "../../api/types";
+import type { ColourName, CurveName, Grade, GradeDetail, GradeLight, GradeTool, OneColour, WheelName } from "../../api/types";
 import { colourApi } from "../../api/client";
 import { HUES, NEW_WHEEL, oneColour, resetTool, switchTool, used, withColour, withWheel } from "../../lib/grading";
 import type { ColourStage } from "../../lib/useColourStage";
@@ -96,6 +96,29 @@ export function LightTool({ grading, disabled: locked, stage, projectId }: ToolP
         {rows(COLOUR)}
       </Section>
     </>
+  );
+}
+
+const SHARE = { min: 0, max: 100, step: 1 };
+const DETAIL: [keyof GradeDetail, string, typeof SHARE][] = [
+  ["sharpen", "Sharpen", AMOUNT],
+  ["noise", "Less noise", SHARE],
+  ["grain", "Grain", SHARE],
+  ["fade", "Fade", SHARE],
+  ["vignette", "Vignette", SHARE],
+];
+
+export function DetailTool({ grading, disabled }: ToolProps) {
+  const { grade, drag, save } = grading;
+  const set = (key: keyof GradeDetail, v: number) => ({ ...grade, detail: { ...grade.detail, [key]: v } });
+  return (
+    <Section title="Detail" action={<ToolActions tool="detail" name="Detail" grading={grading} disabled={disabled} />}>
+      <div className="grade-rows">
+        {DETAIL.map(([key, label, field]) => (
+          <AmountRow key={key} label={label} field={field} unit="" rest={0} value={grade.detail[key]} disabled={disabled || grade.off.includes("detail")} onDrag={(v) => drag(set(key, v))} onCommit={(v) => save(label, set(key, v))} />
+        ))}
+      </div>
+    </Section>
   );
 }
 

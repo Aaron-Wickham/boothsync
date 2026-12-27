@@ -16,6 +16,7 @@ export function filmedText(c: CameraColour): string {
   if (isLog(c)) return "Filmed flat (log). BoothSync adds the normal colour back.";
   if (c.profile === "hdr_hlg" || c.profile === "hdr_pq") return "Filmed in HDR. BoothSync makes it normal colour.";
   if (isWide(c.profile)) return "Filmed in wide colour. BoothSync makes it normal colour.";
+  if (c.profile === "graded") return "It has its look already. Only its brightness is matched.";
   return "Filmed in normal colour.";
 }
 

@@ -36,7 +36,7 @@ def _table(client, pid, rid, name, of="original", **more):
 
 def _read(data):
     n = int.from_bytes(data[:4], "little")
-    return n, np.frombuffer(data[4:], "<f2").reshape(-1, 4)[:, :3].astype(float)
+    return n, np.frombuffer(data[20:], "<f2").reshape(-1, 4)[:, :3].astype(float)
 
 
 def _file(folder: Path, name="Night film", fn=lambda x: x ** 1.2):

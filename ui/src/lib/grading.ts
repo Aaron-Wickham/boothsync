@@ -1,11 +1,12 @@
 /** A grade in the app: what a new one is, what the tools hold, and one not saved yet drawn on the picture while a control is moved. */
 import { colourApi } from "../api/client";
-import type { ColourName, ColourSettings, Grade, GradeDraft, GradeLight, GradeTool, OneColour, Project, WheelName } from "../api/types";
+import type { ColourName, ColourSettings, Grade, GradeDetail, GradeDraft, GradeLight, GradeTool, OneColour, Project, WheelName } from "../api/types";
 import { clearDrafts, parseCube, setDraft } from "./liveColour";
 import { readStored, writeNow } from "./storage";
 
 export const NEW_LIGHT: GradeLight = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, temperature: 0, tint: 0, saturation: 100, vibrance: 0 };
-export const NEW_GRADE: Grade = { ...NEW_LIGHT, wheels: {}, curves: {}, colours: {}, off: [] };
+export const NEW_DETAIL: GradeDetail = { sharpen: 0, noise: 0, grain: 0, fade: 0, vignette: 0 };
+export const NEW_GRADE: Grade = { ...NEW_LIGHT, wheels: {}, curves: {}, colours: {}, detail: NEW_DETAIL, off: [] };
 export const NEW_WHEEL = { x: 0, y: 0, level: 0 };
 
 /** The colours worth a swatch, and where each is round the wheel (degrees in Oklab, as boothsync.grade_tools.hue_at reads the swatch). */

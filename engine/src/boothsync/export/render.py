@@ -38,10 +38,10 @@ import numpy as np
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
-from boothsync.grade import Look, camera_look, cube_file, file_of
+from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
-from boothsync.media.ffmpeg import AS_JPEG, lut_filter
+from boothsync.media.ffmpeg import AS_JPEG
 
 log = logging.getLogger(__name__)
 
@@ -188,11 +188,6 @@ def light_filters(lights: list[Light], fps: float, width: int, frames: int) -> l
     return out
 
 
-def colour(look: Look | None, folder: Path) -> list[str]:
-    """The look as an ffmpeg filter: one table with all of it (boothsync.grade)."""
-    return [lut_filter(cube_file(look, folder))] if look is not None and not look.plain else []
-
-
 # every file says it is normal video colour in the usual range, whatever the first camera's file was: a GoPro's
 # full range went through as it was, and a site that ignores that note shows it too dark or too contrasty
 COLOUR_TAGS = ["-color_range", "tv", "-colorspace", "bt709"]
@@ -235,7 +230,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     if look is not None and not look.plain:
         ov += ":format=yuv420p10"  # stretching a picture out of 8 bits leaves bands in a dark wall
-    post = colour(look, folder)
+    post = look_filters(look, folder, w, h, rate_str(seq), tag)
     if off == 0:
         post += fades(item, fps)
     post += ["format=yuv420p", SAY_709, "setsar=1", *light_filters(list(lights), fps, w, frames)]

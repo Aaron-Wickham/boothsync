@@ -43,7 +43,8 @@ ColorProfile = Literal["standard", "hdr_hlg", "hdr_pq", "unknown", "gp_log", "gp
                        "apple_log", "vlog", "clog3", "clog2", "dlog", "dlog2", "dlog_m", "log",
                        "slog3_sg3", "clog", "nlog", "flog", "flog2", "flog2c", "apple_log2", "samsung_log", "ilog", "bmd5",
                        "llog", "omlog", "logc3", "logc4", "log3g10",
-                       "sdr_2020", "sdr_p3"]  # the last two: normal brightness, in a wider range of colours
+                       "sdr_2020", "sdr_p3",  # normal brightness, in a wider range of colours
+                       "graded"]  # only ever chosen by hand: a look is in the picture already. No conversion, and only its brightness is matched
 
 
 class MediaInfo(BaseModel):

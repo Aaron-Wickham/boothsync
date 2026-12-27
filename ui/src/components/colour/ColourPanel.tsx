@@ -27,7 +27,7 @@ import { ColourMatchSection } from "../ColourMatch";
 import { PanelMenu, type MenuItem } from "../SongMapActions";
 import { AutoGrade } from "./AutoGrade";
 import type { StageCamera } from "./Stage";
-import { ColoursTool, currentColour, CurvesTool, FIRST_COLOUR, LightTool, WheelsTool, type ColourPickState } from "./Tools";
+import { ColoursTool, currentColour, CurvesTool, DetailTool, FIRST_COLOUR, LightTool, WheelsTool, type ColourPickState } from "./Tools";
 
 type Tab = "look" | GradeTool;
 const TABS: { value: Tab; label: string }[] = [
@@ -36,6 +36,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "wheels", label: "Wheels" },
   { value: "curves", label: "Curves" },
   { value: "colours", label: "Colours" },
+  { value: "detail", label: "Detail" },
 ];
 /** Something is set there. */
 const Dot = () => <span className="seg-dot" />;
@@ -142,7 +143,9 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, sh
               </p>
             )}
             {!on && level !== "camera" && <p className="t-caption" role="status">{level === "section" ? "No section here. Move the playhead into one." : "No cut here. Move the playhead onto one."}</p>}
-            <Segmented<Tab> label="Tool" options={tabs} value={tab} onChange={(t) => (stage.setPicking(null), setTab(t))} />
+            <div className="tool-tabs">
+              <Segmented<Tab> label="Tool" options={tabs} value={tab} onChange={(t) => (stage.setPicking(null), setTab(t))} />
+            </div>
           </div>
           {/* keyed by level: a value half typed on one camera is never saved on another */}
           <div className="group colour-tool" key={targetKey(grading.target)}>
@@ -151,6 +154,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, sh
             {tab === "wheels" && <WheelsTool {...props} />}
             {tab === "curves" && <CurvesTool {...props} />}
             {tab === "colours" && <ColoursTool projectId={project.id} stage={stage} state={pick} setState={setPick} {...props} />}
+            {tab === "detail" && <DetailTool {...props} />}
           </div>
           <Filmed project={project} colour={saveColour} readOnly={!!blocked || busy} />
         </>

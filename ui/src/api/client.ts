@@ -621,7 +621,7 @@ export const music = {
 };
 
 // ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
-import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLevel, ColourLook, ColourSettings, Grade, GradeDraft, LogProfileId } from "./types";
+import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLevel, ColourLook, ColourSettings, Grade, GradeDraft, GradePreset, LogProfileId } from "./types";
 
 export const colourApi = {
   get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
@@ -635,6 +635,15 @@ export const colourApi = {
   followLook: (id: string, level: ColourLevel, locked?: boolean) => request<ColourSettings>("PATCH", `${base(id)}/colour/look`, { ...level, name: null, locked }, LONG),
   /** A level's whole grade. */
   setGrade: (id: string, level: ColourLevel, grade: Grade, locked?: boolean) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, locked }, LONG),
+  /** The same with the level's own look; null: it has the look around it. */
+  setGradeAndLook: (id: string, level: ColourLevel, grade: Grade, look: ColourLook | null, locked?: boolean) => request<ColourSettings>("PUT", `${base(id)}/colour/grade`, { ...level, grade, look, locked }, LONG),
+  /** The app's saved grades. Saving and using one are a project's: what a level has now, and where it goes. */
+  presets: () => request<{ presets: GradePreset[] }>("GET", "/api/grade-presets"),
+  savePreset: (id: string, level: ColourLevel, name: string) => request<GradePreset>("POST", `${base(id)}/colour/presets`, { ...level, name }),
+  /** `added`: its colour file, when the project didn't have it. */
+  usePreset: (id: string, level: ColourLevel, presetId: string) => request<ColourSettings & { added: string[] }>("POST", `${base(id)}/colour/presets/${seg(presetId)}`, level, LONG),
+  renamePreset: (presetId: string, name: string) => request<GradePreset>("PATCH", `/api/grade-presets/${seg(presetId)}`, { name }),
+  removePreset: (presetId: string) => request<{ ok: true }>("DELETE", `/api/grade-presets/${seg(presetId)}`),
   /** The table for a grade that isn't saved. Not a change, so it isn't counted as one of ours (`noteChange`). */
   draft: async (id: string, d: GradeDraft): Promise<ArrayBuffer> => (await send("POST", `${base(id)}/colour/draft`, d)).res.arrayBuffer(),
   /** What a spot in the picture says; `rgb` (0 to 1) is as the recording has it, before any table. */
@@ -656,6 +665,8 @@ const levelQuery = (level: ColourLevel) => Object.fromEntries(Object.entries(lev
 /** One moment of the set (or of a level) with a look on it, for its tile (`v` changes when the picture does). */
 export const lookFrameUrl = (id: string, v: string, look: Pick<ColourLook, "name" | "file"> = { name: "natural" }, level: ColourLevel = {}) =>
   `${base(id)}/colour/frame?${new URLSearchParams({ v, name: look.name, ...(look.file && { file: look.file }), ...levelQuery(level) })}`;
+/** The same moment with a saved grade on the level. */
+export const presetFrameUrl = (id: string, v: string, preset: string, level: ColourLevel = {}) => `${base(id)}/colour/frame?${new URLSearchParams({ v, preset, ...levelQuery(level) })}`;
 /** What was done on the Colour step as a colour file: the set's, or a level's with it. */
 export const gradeFileUrl = (id: string, level: ColourLevel) => `${base(id)}/colour/export.cube?${new URLSearchParams(levelQuery(level))}`.replace(/\?$/, "");
 

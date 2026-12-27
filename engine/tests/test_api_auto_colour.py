@@ -76,7 +76,7 @@ def test_taking_it_off_leaves_what_was_done_by_hand(on):
     client.put(f"{base}/grade", json={"camera_id": b, "grade": _light(v, b) | {"whites": 15.0, "contrast": 40.0}})
     v = client.delete(f"{base}/auto").json()
     assert v["auto"]["done"] is None
-    assert {k: x for k, x in _light(v, b).items() if x not in (0, 100, {}, [])} == {"contrast": 40, "whites": 15}
+    assert {k: x for k, x in _light(v, b).items() if x not in (0, 100, {}, []) and k != "detail"} == {"contrast": 40, "whites": 15}
     v2 = client.put(f"{base}/auto", json=v["before"]).json()
     assert v2["auto"]["done"] is not None
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from boothsync import paths
 from boothsync.camera_colour import log_cameras, profile_of
 from boothsync.export.timeline import Lumetri
-from boothsync.grade import Look, as_drawn, camera_look, file_of, follows_look, graded_cameras, key, look_of, mood_of, saved_state, values
+from boothsync.grade import Look, as_drawn, camera_look, detailed, file_of, follows_look, graded_cameras, key, look_of, mood_of, saved_state, values
 from boothsync.looks import LOOKS, is_file, is_plain
 from boothsync.media.color import own_cube_path, write_cube
 from boothsync.media.colour_file import keep
@@ -67,7 +67,7 @@ def _colours(project: Project, project_dir: Path, cam: Camera, lumetri: Lumetri 
     for rec in cam.recordings:
         if rec.media:
             look = camera_look(project, project_dir, cam.id, rec, lumetri)
-            if not look.plain:
+            if not look.table_plain:
                 out.setdefault(key(look), (f"{cam.label} colour" + (f" - {Path(rec.media[0].path).stem}" if out else ""), look))
     return list(out.values())
 
@@ -86,7 +86,7 @@ def save_beside(project: Project, project_dir: Path, folder: Path, match: dict[s
             jobs += _colours(project, project_dir, cam, lum)
         elif cam.id in flat:
             jobs.append((f"{cam.label} colour", look_of(flat[cam.id], lum)))
-        elif every_camera and lum is not None and all(profile_of(r) == "standard" for r in cam.recordings):
+        elif every_camera and lum is not None and all(profile_of(r) in ("standard", "graded") for r in cam.recordings):
             jobs.append((f"{cam.label} colour match", Look(lumetri=lum)))
     if _look_beside(project, graded):
         jobs.append((f"Look - {LOOKS[project.colour_look.name].name}", Look(mood=project.colour_look)))
@@ -126,6 +126,8 @@ def editor_notes(project: Project, project_dir: Path, shots: Sequence = ()) -> l
     project = as_drawn(project, project_dir)
     if saved_state(project).get("grade", {}).get("sections") or any(s.grade is not None or s.look is not None for s in shots):
         notes.append("Colour made on a section or a single cut is only in the MP4, not in your editor.")
+    if detailed(project):
+        notes.append("Sharpen, less noise, grain and vignette are only in the MP4, not in your editor.")
     graded = graded_cameras(project)
     done = [c.label for c in project.cameras if c.id in graded]
     if done:

@@ -21,7 +21,7 @@ from boothsync.api import export as ex
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.auto_grade import LIGHT, Shots, solve
-from boothsync.camera_colour import asked, is_log, profile_of
+from boothsync.camera_colour import asked, is_graded, is_log, profile_of
 from boothsync.edit.footage import recording_spans
 from boothsync.grade import as_drawn, file_of, mood_of
 from boothsync.looks import is_plain
@@ -152,7 +152,7 @@ def grade(project_id: str, body: Ask, es: EditService = Depends(ex.get_edit_serv
         # what was done with the other tools stays under the new settings, and they are solved with it on
         hand = _with(own, Grade(), held, _unused(project, cam.id))
         thin = any(is_log(profile_of(r)) and (r.media[0].bit_depth or 8) <= 8 for r in _filmed(cam))
-        shots.append(Shots(cam.id, look, got.moments, thin=thin, hand=hand, held=held))
+        shots.append(Shots(cam.id, look, got.moments, thin=thin, hand=hand, held=held, done=is_graded(cam)))
     # the user's own choice stands until they make another
     was = project.grade.auto
     chosen = body.reference_id or (was.reference_id if was and was.chosen else None)

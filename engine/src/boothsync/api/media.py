@@ -11,10 +11,11 @@ from boothsync.api.colour import known, looks_now
 from boothsync.api.edit import get_edit_service
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services, find_recording, get_services
-from boothsync.grade import cube_file, key, shown_look
-from boothsync.media.ffmpeg import AS_JPEG, FFmpegError, lut_filter
+from boothsync.grade import key, look_filters, shown_look
+from boothsync.media.ffmpeg import AS_JPEG, FFmpegError
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from boothsync.media.envelope import MAX_ENV_S, window_envelope
+from boothsync.media.probe import probe_file
 from boothsync.media.waveform import peaks, peaks_with_bands
 
 router = APIRouter(prefix="/api/projects/{project_id}")
@@ -82,7 +83,8 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
         tmp = out.with_suffix(".part.jpg")
         try:
             with tempfile.TemporaryDirectory(prefix="boothsync-still-") as made:
-                colour = [lut_filter(cube_file(look, Path(made)))] if look else []
+                size = probe_file(src) if look and any(look.detail.drawn) else None
+                colour = look_filters(look, Path(made), size.width or 1920, size.height or 1080, grain=False) if size else look_filters(look, Path(made), 1920, 1080)
                 subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),
                                 "-frames:v", "1", "-vf", ",".join([*colour, AS_JPEG]), "-q:v", "3", str(tmp)], check=True, capture_output=True, timeout=30)
             tmp.replace(out)

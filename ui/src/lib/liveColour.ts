@@ -5,6 +5,7 @@
  */
 import { createContext } from "react";
 import type { ColourSettings, ColourTables, Shot } from "../api/types";
+import { compile, DetailPasses, viewOf, WHOLE, type DetailAmounts, type View } from "./detail";
 import { runOf } from "./editSelection";
 import type { PlayheadStore } from "./playhead";
 
@@ -97,13 +98,17 @@ export interface Cube {
   size: number;
   /** 16-bit floats, as the chip takes them */
   rgba: Uint16Array;
+  /** what a table can't hold, drawn after it; absent when there is none */
+  detail?: DetailAmounts;
 }
 
-/** What GET /colour/cube answers: the size as 4 bytes, then size³ RGBA values of 16 bits, red varying fastest. */
+const HEADER = 20;
+/** What GET /colour/cube answers: the size as 4 bytes, the Detail as four 32-bit floats, then size³ RGBA values of 16 bits, red varying fastest. */
 export function parseCube(buf: ArrayBuffer): Cube {
   const size = buf.byteLength >= 4 ? new DataView(buf).getUint32(0, true) : 0;
-  if (size < 2 || buf.byteLength !== 4 + size ** 3 * 8) throw new Error("not a colour conversion");
-  return { size, rgba: new Uint16Array(buf, 4) };
+  if (size < 2 || buf.byteLength !== HEADER + size ** 3 * 8) throw new Error("not a colour conversion");
+  const detail = [4, 8, 12, 16].map((at) => new DataView(buf).getFloat32(at, true)) as DetailAmounts;
+  return { size, rgba: new Uint16Array(buf, HEADER), ...(detail.some(Boolean) && { detail }) };
 }
 
 /** The canvas's size for a picture shown in a box: no finer than the screen or the picture, in the picture's own shape. */
@@ -180,20 +185,16 @@ class Painter {
   private readonly size: WebGLUniformLocation | null;
   private readonly warn: WebGLUniformLocation | null;
   private readonly textures = new Map<Cube, WebGLTexture>();
+  private readonly program: WebGLProgram;
+  /** null until a picture has Detail; false where the chip can't */
+  private passes: DetailPasses | null | false = null;
 
   constructor() {
     const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("no WebGL 2");
     this.gl = gl;
-    const program = gl.createProgram()!;
-    for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-      const s = gl.createShader(kind)!;
-      gl.shaderSource(s, source);
-      gl.compileShader(s);
-      gl.attachShader(program, s);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "the colour program failed");
+    const program = compile(gl, VERTEX, FRAGMENT);
+    this.program = program;
     gl.useProgram(program);
     gl.bindVertexArray(gl.createVertexArray());
     gl.uniform1i(gl.getUniformLocation(program, "picture"), 0);
@@ -245,26 +246,49 @@ class Painter {
     this.textures.delete(cube);
   }
 
-  /** `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. */
-  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false }: { left?: Cube | null; warn?: boolean } = {}) {
+  private detail(): DetailPasses | false {
+    if (this.passes === null)
+      try {
+        this.passes = new DetailPasses(this.gl, VERTEX);
+      } catch {
+        this.passes = false; // the colour is still right
+      }
+    return this.passes;
+  }
+
+  /** The picture through one table, and its Detail; `part`: only that share from the left. */
+  private one(cube: Cube, w: number, h: number, y: number, view: View, warn: boolean, part = 1) {
+    const { gl } = this;
+    const passes = cube.detail ? this.detail() : false;
+    if (passes) passes.into(w, h);
+    else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, y, w, h);
+    }
+    gl.useProgram(this.program);
+    this.use(cube);
+    gl.uniform1i(this.warn, warn && !passes ? 1 : 0);
+    if (!passes && part < 1) {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, y, Math.round(w * part), h);
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.SCISSOR_TEST);
+    if (passes) passes.onto(w, h, y, cube.detail!, view, warn, part);
+  }
+
+  /** `view`: where the picture is in its frame, for a vignette. `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. */
+  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false, view = WHOLE }: { left?: Cube | null; warn?: boolean; view?: View } = {}) {
     const { gl } = this;
     const { width: w, height: h } = onto.canvas;
     // only ever grown: another size each time would remake its memory for every picture in turn
     if (this.canvas.width < w) this.canvas.width = w;
     if (this.canvas.height < h) this.canvas.height = h;
-    this.use(cube);
-    gl.uniform1i(this.warn, warn ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-    gl.viewport(0, this.canvas.height - h, w, h);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (left) {
-      this.use(left);
-      gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(0, this.canvas.height - h, Math.round(w / 2), h);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.SCISSOR_TEST);
-    }
+    const y = this.canvas.height - h;
+    this.one(cube, w, h, y, view, warn);
+    if (left) this.one(left, w, h, y, view, warn, 0.5);
     onto.drawImage(this.canvas, 0, 0, w, h, 0, 0, w, h);
   }
 }
@@ -323,7 +347,7 @@ export function readGraded(canvas: HTMLCanvasElement, onto: CanvasRenderingConte
   const cube = tables.get(canvas)?.();
   if (!stage.warn && stage.compare !== "split") return canvas.width > 1 && canvas.style.visibility !== "hidden" && (onto.drawImage(canvas, 0, 0, onto.canvas.width, onto.canvas.height), true);
   if (!cube || !(video instanceof HTMLVideoElement) || video.readyState < 2) return false;
-  getPainter()?.paint(video, cube, onto);
+  getPainter()?.paint(video, cube, onto, { view: cube.detail && viewOf(canvas) });
   return true;
 }
 
@@ -397,7 +421,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
       canvas.height = h;
     }
     try {
-      p.paint(video, now, onto, { left: split ? before : null, warn: stage.warn });
+      p.paint(video, now, onto, { left: split ? before : null, warn: stage.warn, view: now.detail && viewOf(canvas) });
     } catch {
       return hide();
     }

@@ -11,7 +11,8 @@ export type LogProfileId =
   | "slog3_sg3" | "clog" | "nlog" | "flog" | "flog2" | "flog2c" | "apple_log2" | "samsung_log" | "ilog" | "bmd5" | "llog" | "omlog" | "logc3" | "logc4" | "log3g10"
   /** flat, nobody knows whose */
   | "log";
-export type ColorProfile = "standard" | "hdr_hlg" | "hdr_pq" | "sdr_2020" | "sdr_p3" | "unknown" | LogProfileId;
+/** graded: only ever chosen by hand, a look is in the picture already */
+export type ColorProfile = "standard" | "graded" | "hdr_hlg" | "hdr_pq" | "sdr_2020" | "sdr_p3" | "unknown" | LogProfileId;
 
 export interface MediaInfo {
   path: string;
@@ -1761,7 +1762,7 @@ export interface OneColour {
   brightness: number;
   range: number;
 }
-export type GradeTool = "light" | "wheels" | "curves" | "colours";
+export type GradeTool = "light" | "wheels" | "curves" | "colours" | "detail";
 export type WheelName = "shadows" | "midtones" | "highlights" | "everything";
 export type CurveName = "light" | "red" | "green" | "blue";
 export type ColourName = "red" | "skin" | "yellow" | "green" | "blue" | "purple" | "picked";
@@ -1779,11 +1780,20 @@ export interface GradeLight {
   saturation: number;
   vibrance: number;
 }
+/** Drawn on the finished picture (engine: boothsync.detail). Sharpen -100 to 100, the rest 0 to 100. */
+export interface GradeDetail {
+  sharpen: number;
+  noise: number;
+  grain: number;
+  fade: number;
+  vignette: number;
+}
 export interface Grade extends GradeLight {
   wheels: Partial<Record<WheelName, GradeWheel>>;
   /** points [from, to] in the picture's own values; none = a straight line */
   curves: Partial<Record<CurveName, [number, number][]>>;
   colours: Partial<Record<ColourName, OneColour>>;
+  detail: GradeDetail;
   /** tools switched off to compare: kept, and drawn nowhere */
   off: GradeTool[];
 }
@@ -1865,6 +1875,15 @@ export interface ColourSettings {
   files?: ColourFile[];
   /** Auto grade: whether this version has it, and what it did last */
   auto?: { available: boolean; done: AutoDone | null };
+}
+
+/** A grade kept in the app under a name, for any project. look null: the picture's look is left as it is. */
+export interface GradePreset {
+  id: string;
+  name: string;
+  grade: Grade;
+  look: ColourLook | null;
+  file: Omit<ColourFile, "missing"> | null;
 }
 
 /** leads: the others match this one. light_only: brightness, its colours couldn't be trusted. alone: nothing to match it to. */

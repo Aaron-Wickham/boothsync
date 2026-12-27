@@ -38,6 +38,7 @@ _LABEL = {"intro": "Intro", "verse": "Verse", "hook": "Hook", "groove": "Groove"
           "drop": "Drop", "breakdown": "Breakdown", "outro": "Outro", "mix": "Mix"}
 _COLOUR = {
     "standard": "no LUT",
+    "graded": "already graded: no LUT",
     "hdr_hlg": "HDR: tone-map to Rec.709",
     "hdr_pq": "HDR: tone-map to Rec.709",
     "sdr_2020": "Rec.2020 colour: convert to Rec.709",
