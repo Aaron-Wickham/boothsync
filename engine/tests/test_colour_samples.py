@@ -1,7 +1,11 @@
 """Reading what each camera saw: which moments count, where they are read from, and keeping them."""
 from __future__ import annotations
 
+import subprocess
+import sys
+
 import numpy as np
+import pytest
 
 from boothsync import colour_samples as cs
 from boothsync.auto_grade import Moment
@@ -86,3 +90,13 @@ def test_frames_are_read_from_a_real_file(tmp_path):
     got = cs.read_frames(f, 0.5)
     assert got.shape[0] == cs.FRAMES and got.shape[2:] == (cs.WIDTH, 3) and 0 <= got.min() <= got.max() <= 1
     assert cs.read_frames(tmp_path / "no.mp4", 0) is None
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")
+def test_the_first_faces_can_be_looked_for_by_many_threads_at_once():
+    """In a process of its own: only the first use can fail."""
+    code = ("import numpy as np; from concurrent.futures import ThreadPoolExecutor as P; from boothsync.colour_samples import find_faces\n"
+            "print(sum(len(x) for x in P(8).map(find_faces, [np.zeros((270, 480, 3))] * 16)))")
+    for _ in range(3):
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        assert got.returncode == 0 and got.stdout.strip() == "0", got.stderr[-500:]

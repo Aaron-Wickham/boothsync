@@ -65,8 +65,21 @@ def read_frames(path: Path, t: float) -> np.ndarray | None:
     return np.stack(out).astype(np.float64) / 255 if out else None
 
 
+_first = threading.Lock()
+_ready = False
+
+
 def find_faces(rgb: np.ndarray) -> list[tuple[float, float, float, float]]:
     """(left, top, width, height) of each face, as shares of the picture. None found where Apple Vision isn't there."""
+    global _ready
+    with _first:  # PyObjC looks each name up on its first use, and two threads doing that at once fail (KeyError)
+        if not _ready:
+            _faces_in(np.zeros((64, 64, 3)))
+            _ready = True
+    return _faces_in(rgb)
+
+
+def _faces_in(rgb: np.ndarray) -> list[tuple[float, float, float, float]]:
     try:
         import objc
         import Quartz
