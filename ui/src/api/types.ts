@@ -1495,6 +1495,8 @@ export interface HistoryAlignment {
 export interface Tracklist {
   /** from a DJ history: how its times were put on the set's */
   alignment?: HistoryAlignment | null;
+  /** track files given that play nowhere in the set (artist, title and file): not songs, so not in `tracks` */
+  not_found?: Track[];
 }
 
 /** GET /api/music/learning: the answers counted now, and the model learned from them (it keeps itself up to date) */

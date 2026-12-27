@@ -184,8 +184,8 @@ def master_profile(master: Path, beat_times: np.ndarray) -> Profile:
 
 
 TEMPO_RANGE = (0.9, 1.1)  # a track is looked for within this much of the set's tempo(s)
-REFINE = 0.015  # the autocorrelation's period is within this share of the track's own ...
-REFINE_DRIFT = 0.25  # ... which is then searched to this many onset frames of drift over the whole track
+REFINE_DRIFT = 0.25  # periods are tried this many onset frames of drift over the whole track apart ...
+REFINE_STEPS = 12  # ... and the best one's neighbours, this many either side, compared exactly
 PHASES = 32
 
 
@@ -198,32 +198,39 @@ def _fold(oenv: np.ndarray, fps: float, period: float) -> np.ndarray:
     return np.interp(at, frames, oenv).sum(axis=1)
 
 
+FINE = 4  # onset points per frame, for _peak: with one a frame, a beat of a whole number of frames
+ROUGH_PHASES = 16  # ... leaves phases empty, and that alone made a wrong tempo stand out
+
+
+def _peak(fine: np.ndarray, rate: float, period: float) -> float:
+    """How far the onsets (`fine`: `rate` points a second) stand out at one phase of `period`: _fold's
+    peak over its mean, each point put in its phase. Rougher and faster, so every tempo can be tried."""
+    at = (np.arange(len(fine)) / (rate * period) % 1.0 * ROUGH_PHASES).astype(int)
+    n = np.bincount(at, minlength=ROUGH_PHASES)
+    held = np.bincount(at, weights=fine, minlength=ROUGH_PHASES) / np.maximum(1, n)
+    return float(held.max() - held.mean())
+
+
 def steady_beats(y: np.ndarray, set_bpm: float, span: tuple[float, float] | None = None) -> tuple[np.ndarray, float]:
-    """Evenly spaced beats for a track with a steady tempo (dance music). The period is first the
-    onset-strength autocorrelation peak within TEMPO_RANGE of the set's tempo (a DJ plays a track
-    near it; `span`: the set's slowest and fastest tempo, for a set that changes pace). One beat's
-    lag is only read to about 1 %, which is beats of drift over a whole track, so it is then
-    searched around that peak for the period at which the onsets of the whole track fold on top of
-    one another: a period off by a quarter frame over the track already folds worse. The phase is
-    where they fold strongest."""
+    """Evenly spaced beats for a track with a steady tempo (dance music). The period is the one, within
+    TEMPO_RANGE of the set's tempo (a DJ plays a track near it; `span`: the set's slowest and fastest
+    tempo, for a set that changes pace), at which the onsets of the whole track fold on top of one
+    another: a period off by a quarter frame over the track already folds worse. Every period in the
+    range is tried, never one outside it: a broken beat's strongest repeat can be 3/4 or 5/4 of a beat,
+    just past the range, and a track read at that tempo is found nowhere. The phase is where they fold
+    strongest."""
     import librosa
 
     oenv = librosa.onset.onset_strength(y=y, sr=SR, hop_length=HOP)
     fps = SR / HOP
     slow, fast = span or (set_bpm, set_bpm)
-    lo, hi = int(fps * 60 / (fast * TEMPO_RANGE[1])), int(np.ceil(fps * 60 / (slow * TEMPO_RANGE[0])))
-    ac = librosa.autocorrelate(oenv - oenv.mean(), max_size=hi + 2)
-    k = lo + int(np.argmax(ac[lo:hi + 1]))
-    if 0 < k < len(ac) - 1:  # parabolic peak
-        a, b, c = ac[k - 1], ac[k], ac[k + 1]
-        d = 0.5 * (a - c) / (a - 2 * b + c) if (a - 2 * b + c) != 0 else 0.0
-        period = (k + float(np.clip(d, -0.5, 0.5))) / fps
-    else:
-        period = k / fps
-    n_beats = max(1.0, len(oenv) / fps / period)
-    step = REFINE_DRIFT / fps / n_beats
-    cands = period + np.arange(-REFINE * period, REFINE * period + step, step)
-    period = float(cands[int(np.argmax([_fold(oenv, fps, c).max() for c in cands]))])
+    shortest, longest = 60 / (fast * TEMPO_RANGE[1]), 60 / (slow * TEMPO_RANGE[0])
+    step = REFINE_DRIFT / fps / max(1.0, len(oenv) / fps / shortest)
+    cands = np.arange(shortest, longest, step)
+    fine = np.interp(np.arange(len(oenv) * FINE) / FINE, np.arange(len(oenv)), oenv)
+    rough = float(cands[int(np.argmax([_peak(fine, fps * FINE, c) for c in cands]))])
+    near = np.clip(rough + step * np.arange(-REFINE_STEPS, REFINE_STEPS + 1), shortest, longest)
+    period = float(near[int(np.argmax([_fold(oenv, fps, c).max() for c in near]))])
     phase = np.linspace(0, period, PHASES, endpoint=False)[int(np.argmax(_fold(oenv, fps, period)))]
     beats = np.arange(0, len(oenv) / fps, period) + phase
     return beats[beats < len(y) / SR], 60.0 / period
@@ -352,18 +359,31 @@ DROP_STEP = 0.25  # and it comes back as a step: the drop beat this much above t
 DROP_APART = 32  # beats between two drops of one track
 
 
-def file_drops(t: Profile) -> list[int]:
-    """The beats of the track's drops (indices into t.beats), found in its clean file: the kick and
-    bass gone for DROP_BEFORE beats, then back as a step and sustained."""
+# A return (file_returns): the chorus after a shorter breakdown, or one that comes back in stages.
+RETURN_BEFORE = 8  # beats with the low band under DROP_QUIET
+RETURN_REACH = 64  # beats after them within which the full low end is back
+RETURN_STEP = 0.15  # the four beats from it this much above the four before
+
+
+def _low_levels(t: Profile) -> np.ndarray | None:
+    """The low band's level on each beat, as a share of the track's loud level (None: too short, or no sound)."""
     if t.audio is None or len(t.beats) < DROP_BEFORE + DROP_AFTER + 1:
-        return []
+        return None
     from scipy.signal import butter, sosfiltfilt
 
     low = sosfiltfilt(butter(4, DROP_LOW_HZ, "low", fs=SR, output="sos"), t.audio).astype(np.float32)
     edges = np.append((t.beats * SR).astype(int), len(low))
     lvl = np.array([np.sqrt(np.mean(low[a:b] ** 2)) if b > a else 0.0 for a, b in zip(edges[:-1], edges[1:])])
     top = float(np.percentile(lvl, 95)) or 1.0
-    x = np.clip(lvl / top, 0.0, 1.5)
+    return np.clip(lvl / top, 0.0, 1.5)
+
+
+def file_drops(t: Profile, x: np.ndarray | None = None) -> list[int]:
+    """The beats of the track's drops (indices into t.beats), found in its clean file: the kick and
+    bass gone for DROP_BEFORE beats, then back as a step and sustained. `x`: its _low_levels, when read."""
+    x = _low_levels(t) if x is None else x
+    if x is None:
+        return []
     out: list[int] = []
     for i in range(DROP_BEFORE, len(x) - DROP_AFTER):
         if (x[i - DROP_BEFORE:i].mean() < DROP_QUIET and x[i:i + DROP_AFTER].mean() >= DROP_LOUD
@@ -372,16 +392,37 @@ def file_drops(t: Profile) -> list[int]:
     return out
 
 
+def file_returns(t: Profile, x: np.ndarray | None = None) -> list[int]:
+    """The beats where the track's full low end is first back after each breakdown, however short
+    (RETURN_BEFORE) and even when it comes back in stages (RETURN_REACH). Looser than file_drops: a
+    fill or a DJ tool's gap passes too, so on its own it makes no drop (Track.drop_hints)."""
+    x = _low_levels(t) if x is None else x
+    if x is None:
+        return []
+    out: list[int] = []
+    quiet = None  # the last beat a breakdown not yet answered was heard up to
+    for i in range(RETURN_BEFORE, len(x) - DROP_AFTER):
+        if x[i - RETURN_BEFORE:i].mean() < DROP_QUIET:
+            quiet = i
+        if quiet is None or i - quiet > RETURN_REACH:
+            continue
+        if (x[i:i + DROP_AFTER].mean() >= DROP_LOUD and x[i] - x[i - 1] >= RETURN_STEP
+                and x[i:i + 4].mean() - x[i - 4:i].mean() >= RETURN_STEP):
+            out.append(max(range(i, i + 4), key=lambda j: x[j] - x[j - 1]))
+            quiet = None
+    return out
+
+
 DROP_REACH_S = 180.0  # its drops are kept this far either side of where it is heard (the song it names filters them)
 
 
-def drops_in_set(s: Profile, t: Profile, detail: dict) -> list[float]:
-    """The track's drops at their set times, through the beat alignment: those within DROP_REACH_S
+def drops_in_set(s: Profile, t: Profile, detail: dict, beats: list[int] | None = None) -> list[float]:
+    """The track's drops (or `beats` of it) at their set times, through the beat alignment: those within DROP_REACH_S
     of where it is heard (boothsync.analysis.effective keeps the ones inside the song it names)."""
     a, b = detail["heard"]
     a, b = a - DROP_REACH_S, b + DROP_REACH_S
     out = []
-    for i in file_drops(t):
+    for i in file_drops(t) if beats is None else beats:
         k = i + detail["offset"]
         if 0 <= k < len(s.beats) and a - 1e-6 <= s.beats[k] <= b + 1e-6:
             out.append(round(float(s.beats[k]), 3))
@@ -473,11 +514,11 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
     """A Tracklist with the user's files placed in the set (boothsync.project.models.Tracklist). A file
     pairs with the list's track of its name (pair_files); a file that pairs with none is added as a
     track of its own only when it is found in the set (and not where a listed track's file already
-    plays: another copy of it). One track given twice (an MP3 and a WAV of it: the same artist and
-    title) is looked for once. With no list yet, the tracks are the files found, in the order they
+    plays: another copy of it); one that plays nowhere is named in `not_found`. One track given
+    twice (an MP3 and a WAV of it: the same artist and title) is looked for once. With no list yet, the tracks are the files found, in the order they
     play. Raises ValueError with what to do when no audio file is given, or none of them plays."""
     from boothsync.music_settings import load_settings
-    from boothsync.project.models import Track, Tracklist
+    from boothsync.project.models import Track, Tracklist, track_name
 
     master_real = Path(master).resolve()
     files = [f for f in audio_files(paths) if f.resolve() != master_real]  # the set itself is not a track
@@ -529,19 +570,25 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
             t.heard = (round(d["heard"][0], 2), round(d["heard"][1], 2))
             t.found_margin = round(d["score"] - d["other"], 3)
             t.heard_spans = [(round(x, 2), round(y, 2)) for x, y in d["spans"]] or [t.heard]
-            t.drops = drops_in_set(sp, tp, d)
+            low = _low_levels(tp)
+            hits = file_drops(tp, low)
+            t.drops = drops_in_set(sp, tp, d, hits)
+            t.drop_hints = drops_in_set(sp, tp, d, [i for i in file_returns(tp, low) if all(abs(i - j) >= DROP_BEFORE for j in hits)])
             t.rekordbox = phrases_of(f, sp, tp, d) if use_rekordbox else None
             found.append((t, f, tp, d, sp))
         elif t.found_by == "file":
             t.found_t = t.found_end = t.found_score = t.found_by = None
-            t.heard, t.drops, t.sung, t.vocals_checked = None, [], [], False
+            t.heard, t.drops, t.drop_hints, t.sung, t.vocals_checked = None, [], [], [], False
             t.found_margin, t.heard_spans, t.rekordbox = None, [], None
+    tried = []  # files that filled an unnamed track and aren't in the set
     for i, placeholder in filled.items():
         if tracks[i].found_by != "file":
+            tried.append(tracks[i])
             tracks[i] = placeholder
     placed = [(t.found_t, t.found_end) for t in tracks[:listed] if t.found_by == "file"]
     extra = []  # the files' own tracks: found, and not over a listed track's file (a copy of it)
-    for t in tracks[listed:]:
+    unlisted = tracks[listed:]
+    for t in unlisted:
         if t.found_by != "file":
             continue
         if any(min(t.found_end, z) - max(t.found_t, a) > 0.5 * min(t.found_end - t.found_t, z - a) for a, z in placed):
@@ -551,16 +598,23 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
     tracks = tracks[:listed] + extra
     if not tracks:
         raise ValueError("None of those tracks play in the set.")
+    # the files that play nowhere, by name, so none of them goes missing without a word: these, and the
+    # ones of an earlier batch that weren't given again
+    have = {track_name(t.artist, t.title).casefold() for t in tracks}
+    given = {track_name(m[0], m[1]).casefold() for m in meta}
+    lost = [t for t in (tl.not_found if tl is not None else []) if track_name(t.artist, t.title).casefold() not in have | given]
+    lost += [Track(artist=t.artist, title=t.title, file=t.file) for t in [*tried, *unlisted] if t.found_by != "file"]
     if sung is not None:
         sung.extend(x for x in found if any(x[0] is t for t in tracks))
-    if tl is None:  # the files alone: in the order they play
-        tracks.sort(key=lambda t: t.found_t)
+    if tl is None or tl.source == "files":  # the files alone: in the order they play
+        tracks.sort(key=lambda t: float("inf") if t.found_t is None else t.found_t)
     say(1.0, "Tracks found")
     source = tl.source if tl is not None else "files"
     # complete once no "Track n" is left
     left = tl is not None and any(t.artist is None and t.title == f"Track {i + 1}" for i, t in enumerate(tracks))
     # how a DJ history's times were put on the set stays with the list (its tracks are the same ones)
-    return Tracklist(tracks=tracks, source=source, complete=not left, alignment=tl.alignment if tl is not None else None)
+    return Tracklist(tracks=tracks, source=source, complete=not left, not_found=lost,
+                     alignment=tl.alignment if tl is not None else None)
 
 
 # ------------------------------------------------------------------ where a track is sung, from its own file

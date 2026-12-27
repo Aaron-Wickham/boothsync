@@ -163,11 +163,13 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 /* drops still to check are the one red count in the bar */
 .trail-step[data-step="drops"] .badge { --c: var(--rec); }
 .app-bar .trail-step .badge { margin-left: var(--sp-1); }
-.app-bar-next:not(:empty) { display: flex; margin-right: var(--sp-2); }
+.app-bar-next:not(:empty) { display: flex; margin-right: var(--sp-1); }
 /* one width for every step's name, so the pill and the steps beside it never shift */
 .next-pill .btn { min-width: 122px; height: var(--ctl-h-sm); gap: var(--sp-1); padding: 0 var(--sp-2) 0 var(--sp-3); }
-.app-bar-right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-1); }
-.jobs-btn { display: inline-flex; align-items: center; gap: var(--sp-2); }
+/* the padding keeps Next clear of the last step when a long project name takes the spare room */
+.app-bar-right { margin-left: auto; padding-left: var(--sp-3); display: flex; align-items: center; gap: var(--sp-2); }
+/* as high as Next and Help beside it */
+.jobs-btn { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--ctl-h-sm); }
 .jobs-btn, .jobs-btn .jobs-label, .jobs-btn .badge { white-space: nowrap; }
 .jobs-btn .mini { width: 40px; }
 /* idle: a quiet ghost in the UI face; mono is only for the live % and minutes */
@@ -1056,14 +1058,20 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .cam-recs > li { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .rec-head { display: flex; align-items: baseline; gap: var(--sp-2); }
 .rec-head > h3 { margin: 0; overflow-wrap: anywhere; }
-.rec-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); column-gap: var(--sp-5); }
-.rec-facts .ui-row { min-height: var(--ctl-h-sm); }
-.rec-facts .ui-row-value > .t-label:not(.muted), .rec-files { color: var(--text); }
-.rec-facts .ui-row.top { grid-column: 1 / -1; align-items: baseline; min-height: 0; padding-block: var(--sp-1); }
-.rec-files { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); overflow-wrap: anywhere; }
-.rec-move { display: flex; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
+/* the open Details: a line above each recording, its facts in even columns (label right above value), its files, then what you can do with it */
+.cam-recs > li[data-open] { gap: var(--sp-4); margin-top: var(--sp-1); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
+.rec-facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-4); margin: 0; }
+.rec-fact { min-width: 0; }
+.rec-fact.wide { grid-column: 1 / -1; }
+.rec-fact > dt { margin-bottom: var(--sp-1); font: var(--type-label); color: var(--text-muted); }
+.rec-fact > dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: 0; font: var(--type-body); font-weight: 500; overflow-wrap: anywhere; }
+.rec-fact.wide > dd { column-gap: var(--sp-4); }
+.rec-fact > dd > * { min-width: 0; }
+.rec-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
+.rec-move { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.rec-move > .t-label { margin-right: var(--sp-1); }
 .rec-move .btn { height: auto; min-height: var(--ctl-h-sm); max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
-.rec-remove { align-self: flex-start; margin-left: calc(-1 * var(--sp-3)); color: var(--text-muted); }
+.rec-remove { margin-left: auto; color: var(--text-muted); }
 .cam-role { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .cam-role-prompt { flex: 1 0 100%; margin: 0; font: var(--type-label); }
 .cam-role-add { color: var(--text-muted); }
@@ -1097,6 +1105,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .tracklist-rows.calm > li { display: flex; gap: var(--sp-3); font-size: var(--fs-sm); min-width: 0; }
 .tracklist-rows.calm .tl-time { width: 44px; flex: none; text-align: right; }
 .tracklist-rows.calm .tl-name { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.tracklist-lost { font: var(--type-label); }
 .tracklist-rows.calm > li.missing .tl-name { color: var(--text-muted); }
 .import-tracklist.drop-over { outline: 2px solid var(--accent); outline-offset: -2px; }
 

@@ -1,6 +1,6 @@
 # BoothSync: where it stands
 
-Updated 2026-12-25. Read this first in any new session; update it when something below changes.
+Updated 2026-12-27. Read this first in any new session; update it when something below changes.
 
 ## Now
 - Latest release: **v1.0.0** (2026-12-25), the merge of PR #77. It holds the whole polish pass: new layout, Looks, the Clips page, room sound, Follow the DJ, tighter sync. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
@@ -32,6 +32,21 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 **Import**
 - Files from two identical cameras stay two cameras: by serial number, else overlapping files, file numbers, then what the camera sees (`engine/src/boothsync/media/view.py`). Move to in a camera's Details fixes a wrong one.
 - Import's undo lasts while the project is open. A song-map undo survives a restart (`edit/before` in the project, last 8).
+
+**Track files**
+- A track's tempo is searched over the whole range near the set's (`steady_beats` in `engine/src/boothsync/trackfiles.py`), never outside it. Before, two of #014's 12 tracks were read at 171 and 106 BPM and never placed.
+- Files that play nowhere in the set are kept in `Tracklist.not_found` and named on the Tracklist card. They stay out of `tracks`, because the song map counts those.
+
+**What a drop is**
+- Aaron's definition: the chorus of the song, usually 2 to 3 in each. In a set, only the ones that are played count.
+- A track file's own drop needs four bars without kick and bass (`file_drops`). A shorter or staged breakdown is only a hint (`Track.drop_hints`): it makes a drop where the set's analysis heard a full one within two bars. Hints alone added 4 to 12 false drops on #013.
+- A drop only the file has needs the set's low end to lift there, or the DJ was mixing it out.
+- With track files: #013 finds 23 of 23 confirmed drops with 2 extra, as before. #014 shows 20: two missed ones in, two false ones out. #014's have not been checked by ear.
+- Tracks placed before this have no hints: add their files again.
+
+**Top bar and Details**
+- The bar is 48px. The Mac window buttons were moved down 4px to match (`desktop/src/main.js`), not yet seen in the Mac app.
+- A camera's Details show each label above its value in five columns (`RecordingRow`).
 
 **Follow the DJ**
 - It keeps the body poses it finds and uses them to hold the DJ through a lean or a bend. People found by an older BoothSync are found again in the background when the project opens (`Services.refresh_people`); the old result serves until then.

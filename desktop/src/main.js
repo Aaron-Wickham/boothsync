@@ -515,7 +515,7 @@ function createWindow(port) {
     show: false,
     // BoothSync's own top bar is the title bar: the window buttons sit in it (html.is-app styles)
     titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 16, y: 13 },
+    trafficLightPosition: { x: 16, y: 17 },
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,

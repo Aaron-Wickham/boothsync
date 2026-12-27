@@ -118,6 +118,16 @@ def test_an_unplayed_file_adds_no_track_and_another_copy_of_a_track_is_found_onc
     assert out.tracks[1].found_by == "file" and out.tracks[1].file == str(b_file)
     alone = T.match_files(None, files, set_file, beats)
     assert [(t.artist, t.title) for t in alone.tracks] == [("Artist B", "Middle Song")]
+    # the one that plays nowhere is named, not dropped without a word (the copy was found: not named)
+    assert [(t.title, t.file) for t in out.not_found] == [("Unplayed Song", str(unplayed))]
+    assert [t.title for t in alone.not_found] == ["Unplayed Song"]
+    # a later batch keeps saying so; a list that names the track itself takes its file over
+    assert [t.title for t in T.match_files(alone, [str(b_file)], set_file, beats).not_found] == ["Unplayed Song"]
+    from boothsync.tracklist import keep_waveforms, merge_found
+
+    named = keep_waveforms(Tracklist(tracks=[Track(artist="Nobody", title="Unplayed Song")]), alone)
+    assert named.not_found == [] and named.tracks[0].file == str(unplayed)
+    assert [t.title for t in merge_found(tl, out).not_found] == ["Unplayed Song"]
     with pytest.raises(ValueError, match="None of those tracks play"):
         T.match_files(None, [str(unplayed)], set_file, beats)
 
@@ -172,12 +182,16 @@ def test_the_route_refuses_without_a_current_analysis(tmp_path, monkeypatch):
         assert c.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [str(tmp_path / "gone.mp3")]}).status_code == 400
 
 
-def test_a_file_fills_a_track_soundcloud_left_unnamed(made):
+def test_a_file_fills_a_track_soundcloud_left_unnamed(made, tmp_path):
     _, the_set, beats, b_file, set_file = made
     tl = Tracklist(tracks=[Track(artist="A", title="Known"), Track(title="Track 2")], source="https://soundcloud.com/a/sets/b", complete=False)
     out = T.match_files(tl, [str(b_file)], set_file, beats)
     assert [(t.artist, t.title) for t in out.tracks] == [("A", "Known"), ("Artist B", "Middle Song")]
     assert out.complete is True and out.tracks[1].found_by == "file"
+    # one that plays nowhere leaves the track unnamed, and is named as not found
+    unplayed = write(tmp_path / "Nobody - Unplayed Song.wav", piece(9, 160))
+    out = T.match_files(tl, [str(unplayed)], set_file, beats)
+    assert [t.title for t in out.tracks] == ["Known", "Track 2"] and [t.title for t in out.not_found] == ["Unplayed Song"]
 
 
 # ------------------------------------------------------------------ drops and vocals from the files
@@ -204,6 +218,41 @@ def test_a_track_files_drop_is_where_its_kick_and_bass_come_back():
     assert len(drops) == 1 and abs(beats[drops[0]] - 50.0) < 1.0
 
 
+def test_a_shorter_breakdown_is_a_return_but_not_a_drop_on_its_own():
+    y = bassless(30, 4)  # nine beats: too short for a drop of the file's own
+    beats, bpm = T.steady_beats(y, BPM)
+    prof = T.Profile(beats, np.zeros((len(beats), 2)), bpm, y)
+    got = T.file_returns(prof)
+    assert T.file_drops(prof) == [] and len(got) == 1 and abs(beats[got[0]] - 34.0) < 1.0
+
+
+def test_a_chorus_that_comes_back_in_stages_is_where_its_low_end_is_full():
+    x = np.concatenate([np.ones(64), np.full(32, 0.05), np.full(24, 0.45), np.ones(64)])
+    prof = T.Profile(np.arange(len(x)) * 0.5, np.zeros((len(x), 2)), 120.0)
+    assert T.file_drops(prof, x) == [] and T.file_returns(prof, x) == [64 + 32 + 24]
+
+
+def test_a_possible_full_drop_is_one_where_the_file_has_a_return_too():
+    st = make_stored(song_bounds=())  # a possible drop at bar 81
+    maybe = next(d for d in effective_analysis(st, AnalysisOverrides()).drops if not d.visible)
+    def shown(kind, at):
+        for d in st.drops:
+            if abs(d.t - maybe.t) < 0.01:
+                d.kind = kind
+        tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file", drops=[bar_t(33)], drop_hints=[at])])
+        return any(d.visible and abs(d.t - maybe.t) < 0.01 for d in effective_analysis(st, AnalysisOverrides(), tl).drops)
+    assert shown("full", bar_t(82)) and not shown("full", bar_t(86)) and not shown("bass_only", bar_t(82))
+
+
+def test_a_drop_only_the_file_has_needs_the_set_to_lift_unless_the_user_said_yes():
+    st, tl = _file_set()
+    assert st.features
+    for f in st.features:
+        f.low = 0.8 if f.start < bar_t(100) - 0.01 else 0.1  # mixed out right there
+    at = lambda ov: any(d.source == "file" and d.visible for d in effective_analysis(st, ov, tl).drops)
+    assert not at(AnalysisOverrides()) and at(AnalysisOverrides(drops_confirmed=[{"t": bar_t(100)}]))
+
+
 def test_a_tracks_drops_and_vocals_map_to_the_set_through_the_beat_alignment():
     s = T.Profile(np.arange(0, 600, 0.5), np.zeros((1200, 2)), 120.0)
     t = T.Profile(np.arange(0, 200, 0.5), np.zeros((400, 2)), 120.0, np.zeros(10))
@@ -216,7 +265,7 @@ def test_a_tracks_drops_and_vocals_map_to_the_set_through_the_beat_alignment():
 
 
 def test_file_drops_confirm_the_sets_own_drops_add_missing_ones_and_settle_the_maybes():
-    st = make_stored(song_bounds=())  # a shown drop at bar 33, a possible one at bar 81
+    st = lifted(make_stored(song_bounds=()), 100)  # a shown drop at bar 33, a possible one at bar 81
     tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
                                  drops=[bar_t(34), bar_t(100)])])  # one bar from the shown drop; one new
     eff = effective_analysis(st, AnalysisOverrides(), tl)
@@ -231,8 +280,16 @@ def test_file_drops_confirm_the_sets_own_drops_add_missing_ones_and_settle_the_m
     assert [round(d.t, 3) for d in effective_analysis(st, ov, tl).drops if d.visible] == [round(bar_t(100), 3)]
 
 
+def lifted(st, *bars):
+    """The set with its low end down for the four bars before each of `bars`: something drops there."""
+    for f in st.features:
+        if any(b - 4 <= f.bar < b for b in bars):
+            f.low = 0.5
+    return st
+
+
 def _file_set():
-    st = make_stored(song_bounds=())  # a shown drop at bar 33
+    st = lifted(make_stored(song_bounds=()), 100)  # a shown drop at bar 33
     tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
                                  drops=[bar_t(34), bar_t(100)])])  # bar 100: only the file has it
     return st, tl
@@ -308,6 +365,7 @@ def test_adding_a_drop_near_a_file_drop_keeps_both():
         Drop(id="d1", t=bar_t(33), bar=33, confidence="high", kind="full", absence_bars=8),
         Drop(id="d2", t=bar_t(110), bar=110, confidence="medium", kind="full"),  # a possible drop, 10 bars on
     ])
+    lifted(st, 100)
     tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
                                  drops=[bar_t(34), bar_t(100)])])
     before = [round(d.t, 3) for d in effective_analysis(st, AnalysisOverrides(), tl).drops if d.visible]
@@ -353,6 +411,7 @@ def _two_tracks():
         Track(title="A", found_t=0.0, found_end=bar_t(60), found_by="file", drops=[bar_t(34), bar_t(63)]),
         Track(title="B", found_t=bar_t(66), found_end=bar_t(128), found_by="file", drops=[bar_t(68), bar_t(100)]),
     ])
+    lifted(st, 63, 68)
     return st, tl
 
 
@@ -514,3 +573,17 @@ def test_a_missing_separation_model_is_raised_and_another_failure_is_logged(made
     with caplog.at_level("WARNING"):
         T.sing_pass([(tr, b_file, tp, d, sp)], tmp_path / "b", broken)
     assert not tr.vocals_checked and "stem file unreadable" in caplog.text
+
+
+@pytest.mark.parametrize("every", [0.75, 1.25])
+def test_a_broken_beat_is_read_near_the_sets_tempo_not_at_its_strongest_repeat(every):
+    # a loud hit every 3/4 (or 5/4) of a beat over a quieter kick: that repeat lies just past the tempo
+    # range, whose ends were rounded outward, so the track was read at about 171 (or 106) BPM (#014)
+    beat, n = 60.0 / 130.0, int(150 * SR)
+    y = np.zeros(n, dtype=np.float32)
+    hit = np.random.default_rng(3).normal(size=int(0.03 * SR)) * np.exp(-np.arange(int(0.03 * SR)) / (0.008 * SR))
+    for step, level in ((beat, 0.6), (beat * every, 0.7)):
+        for at in np.arange(0, n - len(hit), step * SR).astype(int):
+            y[at : at + len(hit)] += level * hit
+    _, bpm = T.steady_beats(y, 131.0, (128.1, 131.1))
+    assert abs(bpm - 130.0) < 0.05

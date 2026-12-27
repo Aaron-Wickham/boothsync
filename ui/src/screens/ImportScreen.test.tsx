@@ -92,7 +92,7 @@ type User = Pick<typeof userEvent, "click">;
 /** opens a camera's Details */
 const openDetails = (name: string, user: User = userEvent) => user.click(screen.getByRole("button", { name: `Details for ${name}` }));
 /** the value beside a label in the open Details */
-const fact = (c: Scope, label: string) => c.getByText(label).closest(".ui-row")!.querySelector(".ui-row-value");
+const fact = (c: Scope, label: string) => c.getByText(label).closest(".rec-fact")!.querySelector("dd");
 /** a camera's ⋯ menu item (Add files…, Paste a path…, Remove camera…) */
 const camMenu = async (c: Scope, camName: string, item: string, user: User = userEvent) => {
   await user.click(c.getByRole("button", { name: `Actions for ${camName}` }));
@@ -322,7 +322,7 @@ describe("Import screen", () => {
     expect(c.queryByText("Frame rate")).toBeNull();
     await openDetails("Cam 2");
     expect(screen.getByRole("button", { name: "Details for Cam 2" })).toHaveAttribute("aria-expanded", "true");
-    expect(fact(c, "Files")).toHaveTextContent("GX010044.MP4GX020044.MP42 chapters");
+    expect(fact(c, "Files, 2 chapters")).toHaveTextContent("GX010044.MP4GX020044.MP4");
     expect(fact(c, "Picture")).toHaveTextContent("5312×4648, 10-bit");
     expect(fact(c, "Frame rate")).toHaveTextContent("59.94 a second");
     expect(fact(c, "Colour")).toHaveTextContent("Probably log");

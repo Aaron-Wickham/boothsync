@@ -43,6 +43,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   const titleId = useId();
   const fieldId = useId();
   const helpId = useId();
+  const lostId = useId();
   const tl = project.tracklist ?? null;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
@@ -156,6 +157,9 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   const ordered = tl ? (allFound ? [...tl.tracks].sort((x, y) => (x.found_t ?? 0) - (y.found_t ?? 0)) : tl.tracks) : [];
   const shown = more ? ordered : ordered.slice(0, SHOWN);
   const listened = !!tl && tl.tracks.some((t) => t.waveform?.length || t.file);
+  // files given that play nowhere in the set: named under the list, never folded away
+  const lost = tl?.not_found ?? [];
+  const total = tl ? tl.tracks.length + lost.length : 0;
   const foundN = tl ? tl.tracks.filter((t) => t.found_t != null).length : 0;
   const byFile = tl ? tl.tracks.filter((t) => t.found_by === "file").length : 0;
   const finding = jobs.find((j) => j.kind === "tracks" && (j.status === "queued" || j.status === "running")) ?? null;
@@ -244,13 +248,13 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   const matches = useTrackMatches(project.id, listened ? `${placesKey}#${jobs.filter((j) => j.status === "done").length}` : "");
   const rowId = useId();
   useMenuHandler(SCREEN_ACTIONS.editTracklist, tl && !editing && !locked && !readOnly ? () => { setText(asText(tl)); setEditing(true); } : null);
-  const count = tl ? (listened ? `${foundN}/${tl.tracks.length}` : String(tl.tracks.length)) : null;
+  const count = tl ? (listened ? `${foundN}/${total}` : String(tl.tracks.length)) : null;
 
   return (
     <section className={`panel panel-body stack import-tracklist${over ? " drop-over" : ""}`} aria-labelledby={titleId} {...dragProps}>
       <div className="row tracklist-head">
         <h2 id={titleId} className="grow">
-          Tracklist {count ? <span className="muted tracklist-count" title={listened ? `${foundN} of ${tl!.tracks.length} found in the set` : undefined}>{count}</span> : <span className="muted tracklist-optional">Optional</span>}
+          Tracklist {count ? <span className="muted tracklist-count" title={listened ? `${foundN} of ${total} found in the set` : undefined}>{count}</span> : <span className="muted tracklist-optional">Optional</span>}
         </h2>
         {tl && !editing && <MenuButton label="Tracklist actions" trigger="more" triggerClass="btn ghost" disabled={readOnly} items={menu} />}
       </div>
@@ -314,6 +318,22 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
             <button type="button" className="btn ghost" onClick={() => setMore(!more)}>
               {more ? "Show fewer" : `+${tl.tracks.length - SHOWN} more`}
             </button>
+          )}
+          {lost.length > 0 && (
+            <section className="stack-tight" aria-labelledby={lostId}>
+              <h3 id={lostId} className="row tracklist-lost">
+                <StatusDot kind="review" />
+                Not found in the set
+              </h3>
+              <ul className="tracklist-rows calm">
+                {lost.map((t) => (
+                  <li key={t.file ?? trackName(t)} className="missing">
+                    <span className="t-data muted tl-time" aria-hidden="true">–</span>
+                    <span className="tl-name">{trackName(t)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </>
       ) : (

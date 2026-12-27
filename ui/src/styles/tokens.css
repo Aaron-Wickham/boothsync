@@ -110,7 +110,7 @@
   --grab-h: 6px; /* the strip that sizes a row, on its bottom edge */
   --zoom-slider-w: 96px;
   --zoom-slider-min-w: 48px;
-  --appbar-h: 40px;
+  --appbar-h: 48px;
   --notice-h: 0px; /* the full-width notice under the app bar while one shows (ui/Notice.tsx measures it) */
   --bar-h: 44px;
   --sync-pane-w: 300px; /* the cameras beside the picture; the picture gets the rest */

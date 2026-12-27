@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Camera, ColorProfile, Job, MediaInfo, MoveTo, Project, Recording } from "../api/types";
 import { openWarn, placedByClock, reasonText } from "../lib/reasons";
@@ -13,7 +13,6 @@ import ErrorDetails from "./ErrorDetails";
 import JobProgress from "./JobProgress";
 import ConfirmDialog from "./ConfirmDialog";
 import { Button } from "../ui/Button";
-import { Row } from "../ui/Row";
 import { Icon } from "../ui/Icon";
 import { StatusDot } from "../ui/StatusDot";
 
@@ -34,25 +33,35 @@ interface Props {
 const PREFIX = { error: "Error: ", warn: "Warning: ", info: "Note: " } as const;
 const DOT = { error: "failed", warn: "review", info: "offline" } as const;
 
+/** One fact: its label right above its value. `wide` takes the whole line. */
+function Fact({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <div className={wide ? "rec-fact wide" : "rec-fact"}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
 /** A sound file's own facts: what the recorder wrote. */
 function SoundFacts({ m, rec }: { m: MediaInfo; rec: Recording }) {
   const rate = m.audio_sample_rate;
   const gain = Math.round(rec.audio_gain_db ?? 0);
   return (
     <>
-      <Row aligned label="Channels">
-        <span className="t-label">{soundText(m)}</span>
-      </Row>
-      <Row aligned label="Sample rate">
-        <span className="t-label">{rate ? `${Number((rate / 1000).toFixed(1))} kHz` : "Not known"}</span>
-      </Row>
-      <Row aligned label="Bit depth">
-        <span className="t-label">{m.bit_depth ? `${m.bit_depth}-bit${m.audio_float ? " float" : ""}` : "Not known"}</span>
-      </Row>
+      <Fact label="Channels">
+        {soundText(m)}
+      </Fact>
+      <Fact label="Sample rate">
+        {rate ? `${Number((rate / 1000).toFixed(1))} kHz` : "Not known"}
+      </Fact>
+      <Fact label="Bit depth">
+        {m.bit_depth ? `${m.bit_depth}-bit${m.audio_float ? " float" : ""}` : "Not known"}
+      </Fact>
       {gain !== 0 && (
-        <Row aligned label="Level">
-          <span className="t-label">{`Turned ${gain > 0 ? "up" : "down"} ${Math.abs(gain)} dB`}</span>
-        </Row>
+        <Fact label="Level">
+          {`Turned ${gain > 0 ? "up" : "down"} ${Math.abs(gain)} dB`}
+        </Fact>
       )}
     </>
   );
@@ -195,7 +204,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
   if (!open && warnings.length + failureLines.length === 0 && !overRec && !retryError && !colorError && !moveError) return null;
 
   return (
-    <li className={rec.offline ? "offline" : undefined}>
+    <li className={rec.offline ? "offline" : undefined} data-open={open || undefined}>
       {open && several && (
         <div className="rec-head">
           <h3 className="t-heading" title={rec.files[0]}>
@@ -206,36 +215,26 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
         </div>
       )}
       {open && (
-        <div className="rec-facts">
-          <Row aligned label={rec.files.length === 1 ? "File" : "Files"} className="top">
-            <span className="rec-files t-label">
-              {rec.files.map((f) => (
-                <span key={f} title={f}>
-                  {baseName(f)}
-                </span>
-              ))}
-              {rec.files.length > 1 && <span className="muted">{`${rec.files.length} ${room ? "parts" : "chapters"}`}</span>}
-            </span>
-          </Row>
+        <dl className="rec-facts">
           {m && room && <SoundFacts m={m} rec={rec} />}
           {m && !room && (
             <>
-              <Row aligned label="Picture">
-                <span className="t-label">{`${m.width}×${m.height}${m.bit_depth != null ? `, ${m.bit_depth}-bit` : ""}`}</span>
-              </Row>
-              <Row aligned label="Frame rate">
-                <span className="t-label">{m.fps ? `${fpsLabel(m.fps)} a second${m.variable_fps ? ", not steady" : ""}` : "Not known"}</span>
-              </Row>
-              <Row aligned label="Colour">
-                <span className="t-label">{colourText(rec, m)}</span>
-              </Row>
-              <Row aligned label="Sound">
-                <span className="t-label">{soundText(m)}</span>
-              </Row>
+              <Fact label="Picture">
+                {`${m.width}×${m.height}${m.bit_depth != null ? `, ${m.bit_depth}-bit` : ""}`}
+              </Fact>
+              <Fact label="Frame rate">
+                {m.fps ? `${fpsLabel(m.fps)} a second${m.variable_fps ? ", not steady" : ""}` : "Not known"}
+              </Fact>
+              <Fact label="Colour">
+                {colourText(rec, m)}
+              </Fact>
+              <Fact label="Sound">
+                {soundText(m)}
+              </Fact>
             </>
           )}
-          <Row aligned label="Sync">
-            <span className="t-label">{syncText}</span>
+          <Fact label="Sync">
+            {syncText}
             {placedByClock(res) && (
               <span className="muted rec-clock" role="img" aria-label="Note: placed using camera clock" title="Placed using the camera's clock">
                 <Icon name="info" />
@@ -246,30 +245,20 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
                 {reasonText(warn, project)}
               </span>
             )}
-          </Row>
+          </Fact>
           {preview != null && (
-            <Row aligned label={room ? "Getting ready" : "Preview"}>
-              {typeof preview === "string" ? <span className="t-label">{preview}</span> : preview}
-            </Row>
+            <Fact wide={typeof preview !== "string"} label={room ? "Getting ready" : "Preview"}>
+              {preview}
+            </Fact>
           )}
-          {camera && (several || others.length > 0) && (
-            <Row aligned label="Move to" className="top">
-              <span className="rec-move" role="group" aria-label={`Move ${shortName} to`}>
-                {others.map((c) => (
-                  <Button key={c.id} size="sm" disabled={readOnly || moving} onClick={() => void move(c)}>
-                    {c.label}
-                  </Button>
-                ))}
-                {several && (
-                  <Button size="sm" disabled={readOnly || moving} onClick={() => void move(null)}>
-                    <Icon name="add" />
-                    New camera
-                  </Button>
-                )}
+          <Fact wide label={rec.files.length === 1 ? "File" : `Files, ${rec.files.length} ${room ? "parts" : "chapters"}`}>
+            {rec.files.map((f) => (
+              <span key={f} title={f}>
+                {baseName(f)}
               </span>
-            </Row>
-          )}
-        </div>
+            ))}
+          </Fact>
+        </dl>
       )}
       {warnings.length + failureLines.length + (overRec ? 1 : 0) > 0 && (
         <ul className="warnings" aria-label={`Warnings for ${stem}`}>
@@ -338,10 +327,28 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
         </p>
       )}
       {open && (
-        <Button variant="ghost" className="rec-remove" disabled={readOnly} aria-label={`Remove ${shortName}…`} onClick={() => setRemoving(true)}>
-          <Icon name="delete" />
-          {several ? "Remove this recording" : "Remove recording"}
-        </Button>
+        <div className="rec-actions">
+          {camera && (several || others.length > 0) && (
+            <div className="rec-move" role="group" aria-label={`Move ${shortName} to`}>
+              <span className="t-label">Move to</span>
+              {others.map((c) => (
+                <Button key={c.id} size="sm" disabled={readOnly || moving} onClick={() => void move(c)}>
+                  {c.label}
+                </Button>
+              ))}
+              {several && (
+                <Button size="sm" disabled={readOnly || moving} onClick={() => void move(null)}>
+                  <Icon name="add" />
+                  New camera
+                </Button>
+              )}
+            </div>
+          )}
+          <Button variant="ghost" size="sm" className="rec-remove" disabled={readOnly} aria-label={`Remove ${shortName}…`} onClick={() => setRemoving(true)}>
+            <Icon name="delete" />
+            {several ? "Remove this recording" : "Remove recording"}
+          </Button>
+        </div>
       )}
       {removing && (
         <ConfirmDialog
