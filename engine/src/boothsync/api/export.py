@@ -40,7 +40,7 @@ from boothsync.defaults import load_defaults, save_defaults
 from boothsync.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
 from boothsync.edit.people import PeopleAnalysis
 from boothsync.edit.store import read_edit
-from boothsync.colour_files import editor_notes, save_beside
+from boothsync.colour_files import ColourFiles, editor_notes, name_files, save_beside
 from boothsync.export.chapters import FEW_NOTE, chapter_list
 from boothsync.colour_match import CameraMatch, apply as apply_lumetri, at_strength, decode_frame, default_reference, describe, match_cameras, moments
 from boothsync.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, sequence_fingerprint, unfollowed_cameras
@@ -980,7 +980,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     steps(plan[0], 0.0)
     built = _sequence(es, project_id, render=True, steps=steps, to_file=True)
     steps("Writing files", 0.0)
-    seq, xml, c, eff, loud = built.seq, built.xml, built.ctx, built.eff, built.loud
+    seq, c, eff, loud = built.seq, built.ctx, built.eff, built.loud
     unread, capped, notes, fingerprint = built.unread, built.capped, built.notes, built.fingerprint
     settings = c.project.export_settings
     start, _ = sequence_window(c.project, settings, c.a.music_span)
@@ -992,8 +992,9 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
         edit, _ = es.current(project_id)
         seqs.append(stacked_sequence(c.project, seq, c.a, start, fps,
                                      colour_lumetri(c.project, edit.shots, c.a.music_span), audio_channels))
-    if len(seqs) > 1:
-        xml = write_xmeml(seqs)
+    shots = es.current(project_id)[0].shots
+    coloured = name_files(c.project, c.project_dir, seqs, colour_lumetri(c.project, shots, c.a.music_span))
+    xml = write_xmeml(seqs)
     stamp = now()
     folder = saving.save_folder(c.project, c.project_dir)
     path = saving.write_main(c.project, folder, f"{saving.stem_of(c.project)}.xml", xml, exists)
@@ -1010,7 +1011,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     warnings = _warnings(c, seq, eff, c.project.export_settings, unread, capped, notes)
     lost = lights_lost([seq])
     warnings += not_carried_notes(lost)
-    colour_files, said = colour_beside(c.project, c.project_dir, path, colour_lumetri(c.project, es.current(project_id)[0].shots, c.a.music_span), over=over, shots=es.current(project_id)[0].shots)
+    colour_files, said = colour_beside(c.project, c.project_dir, path, coloured, over=over, shots=shots)
     warnings += said
     found = es.issues(*es.current(project_id))
     if found:
@@ -1053,22 +1054,22 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
             "files": files, "loudness": loud, "not_carried": lost}
 
 
-def colour_beside(project: Project, project_dir: Path, path: Path, match: dict[str, Lumetri], every_camera: bool = False,
+def colour_beside(project: Project, project_dir: Path, path: Path, files: ColourFiles,
                   over: bool = False, shots=()) -> tuple[list[str], list[str]]:
     """The colour files an editor needs, saved in a folder beside the export at `path`, and what to say
     about them: (paths, notes)."""
     try:
         first = path.with_name(f"{path.stem} colour")
         folder = saving.side_folder(first, over)
-        made = save_beside(project, project_dir, folder, match, every_camera)
+        made = save_beside(files, folder)
         if folder != first and saving.same_files(folder, first):
             # the same colour for another editor (Premiere, then Resolve): one folder is enough
             shutil.rmtree(folder)
-            made = [first / p.name for p in made]
+            made = [first / p.relative_to(folder) for p in made]
     except OSError as exc:
         log.warning("could not save the colour files: %s", exc)
         return [], ["Couldn't save the colour files for your editor."]
-    return [str(p) for p in made], editor_notes(project, project_dir, shots)
+    return [str(p) for p in made], editor_notes(project, project_dir, files, shots)
 
 
 _FILE_KEYS = {" tracklist.txt": "tracklist", " songs.srt": "srt", " songs.vtt": "vtt", " markers.csv": "markers"}
@@ -1305,6 +1306,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     exports = saving.save_folder(project, c.project_dir)
     stamp = now()
     what = f"· {_safe_name(seqs[0].name)}" if len(seqs) == 1 else "clips"
+    coloured = name_files(project, c.project_dir, seqs, extras.colour)
     path = _create(exports, project.name, stamp, write_xmeml(seqs), what)
     saving.remember(project_id, path)
     if exports != saving.own_exports(c.project_dir):
@@ -1321,7 +1323,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     warnings += list(dict.fromkeys(notes))
     lost = lights_lost(seqs)
     warnings += not_carried_notes(lost)
-    colour_files, said = colour_beside(project, c.project_dir, path, extras.colour, shots=set_shots)
+    colour_files, said = colour_beside(project, c.project_dir, path, coloured, shots=set_shots)
     warnings += said
     warnings += [f"No people found for {label} yet: framed fixed." for label in unframed]
     warnings += [f"{name}'s saved cuts couldn't be read, so they were made again." for name in remade]

@@ -228,6 +228,12 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
         name = f"{ex._fit(ex._safe_name(c.project.name))} {ex._fit(what)} {stamp:%Y-%m-%d %H%M}.fcpxml"
         exists = "both"
     starts = {p: file_start(p) for p in {m.path for q in seqs for m in q.media}}
+    try:
+        set_shots = es.current(project_id)[0].shots
+    except ApiError:
+        set_shots = []
+    # FCPXML has no place for the match: it goes in the cameras' colour files too
+    coloured = ex.name_files(c.project, c.project_dir, seqs, ex.colour_lumetri(c.project, set_shots, c.a.music_span), True)
     path = saving.write_main(c.project, saving.save_folder(c.project, c.project_dir), name,
                              write_fcpxml(seqs, event=c.project.name, starts=starts), exists)
     saving.remember(project_id, path)
@@ -240,13 +246,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
 
         svc.mutate(project_id, store)
     lost = ex.lights_lost(seqs[:1] if ids is None else seqs)  # a song's own sequence repeats the full set's
-    try:
-        set_shots = es.current(project_id)[0].shots
-    except ApiError:
-        set_shots = []
-    # FCPXML has no place for the match: it goes in the cameras' colour files too
-    colour_files, said = ex.colour_beside(c.project, c.project_dir, path, ex.colour_lumetri(c.project, set_shots, c.a.music_span), True,
-                                         over=exists == "replace")
+    colour_files, said = ex.colour_beside(c.project, c.project_dir, path, coloured, shots=set_shots, over=exists == "replace")
     return {"path": str(path), "sequences": [s.name for s in seqs],
             "warnings": warnings + ex.not_carried_notes(lost) + said, "not_carried": lost, "colour_files": colour_files}
 

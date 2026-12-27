@@ -96,7 +96,9 @@ class ClipItem(BaseModel):
     log: str | None = Field(default=None, exclude_if=lambda v: v is None)
     # what its section and its cut add: drawn in the MP4 (boothsync.grade)
     colour: CutColour | None = Field(default=None, exclude_if=lambda v: v is None)
-    # its camera is graded: an editor gets the whole of its colour as a file, and no Lumetri beside it
+    # the colour file it takes, saved beside the export (its name without ".cube"), and no Lumetri numbers with it
+    colour_file: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # it is graded: that file is all of its colour
     graded: bool = Field(default=False, exclude_if=lambda v: not v)
     # sound from this pair of its file's channels (0-based); None: the file as it is
     first_channel: int | None = Field(default=None, exclude_if=lambda v: v is None)

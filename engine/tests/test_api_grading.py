@@ -175,15 +175,21 @@ def test_a_graded_camera_goes_to_an_editor_as_one_file_and_no_lumetri(client, ri
     assert client.get(url(pid)).json()["done"] is False  # changed since that export
     body = client.post(url(pid, "/premiere")).json()
     files = {Path(p).name: Path(p) for p in body["files"]["colour"]}
-    assert set(files) == {"GOPRO 1 colour.cube", "Look - Warm club.cube"}
+    assert set(files) == {"GOPRO 1 colour.cube", "Quiet colour.cube"}  # each the whole of its camera's colour
+    first = Path(body["path"]).with_name(f"{Path(body['path']).stem} colour")
+    assert [p.relative_to(first).as_posix() for p in map(Path, body["files"]["colour"])] == [
+        "From camera original/GOPRO 1 colour.cube", "On normal colour/GOPRO 1 colour.cube",
+        "From camera original/Quiet colour.cube", "On normal colour/Quiet colour.cube"]
+    files = {Path(p).name: Path(p) for p in body["files"]["colour"] if "original" in p}
     svc = client.app.state.services
     p = svc.load(pid)
     want = grade.values(grade.camera_look(p, svc.store.project_dir(pid), loud, p.cameras[0].recordings[0]), np.array([[0.5, 0.4, 0.45]]))
     got = grade.apply_cube(read_cube(files["GOPRO 1 colour.cube"]), np.array([[0.5, 0.4, 0.45]]))
     assert np.abs(got - want).max() < 0.02 and want.mean() > to_normal("slog3", np.array([[0.5, 0.4, 0.45]])).mean()
     xml = Path(body["path"]).read_text("utf-8")
-    assert "Graded in BoothSync" in xml and "Filmed in S-Log3" not in xml and "Lumetri" not in xml
-    assert "GOPRO 1 is graded." in " ".join(body["warnings"])
+    assert "Graded in BoothSync: add \"GOPRO 1 colour.cube\"" in xml.replace("&quot;", '"') and "Filmed in S-Log3" not in xml and "Lumetri" not in xml
+    said = " ".join(body["warnings"])
+    assert "GOPRO 1 and Quiet are graded." in said and "On normal colour" in said
     # the whole set graded: a file for every camera, the look inside it
     client.put(f"{_base(pid)}/grade", json={"camera_id": None, "grade": {"contrast": 10}})
     names = {Path(x).name for x in client.post(url(pid, "/premiere")).json()["files"]["colour"]}

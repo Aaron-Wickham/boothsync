@@ -228,9 +228,10 @@ def side_folder(path: Path, replace: bool) -> Path:
 def same_files(a: Path, b: Path) -> bool:
     """Two folders hold the same files, byte for byte (and nothing else)."""
     try:
-        names = sorted(p.name for p in a.iterdir())
-        return names == sorted(p.name for p in b.iterdir()) and all(
-            (a / n).read_bytes() == (b / n).read_bytes() for n in names)
+        def names(d: Path) -> list[Path]:
+            return sorted(p.relative_to(d) for p in d.rglob("*") if p.is_file())
+
+        return a.is_dir() and b.is_dir() and names(a) == names(b) and all((a / n).read_bytes() == (b / n).read_bytes() for n in names(a))
     except OSError:
         return False
 
