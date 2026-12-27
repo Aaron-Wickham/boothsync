@@ -2,7 +2,7 @@
 
 Spec: `docs/superpowers/specs/2026-12-27-colour-design.md`, section 5. Branch `feat/auto-grade`, on top of `feat/colour-step`.
 
-**On for everyone since 1.0.16.** `BOOTHSYNC_AUTO_GRADE=0` takes it away.
+**On for everyone since 1.0.17.** `BOOTHSYNC_AUTO_GRADE=0` takes it away.
 
 ## What is built here, and what waits
 - Here: one steady grade per camera, the reference and how to change it, hand changes kept, undo, Remove.

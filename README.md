@@ -14,7 +14,7 @@
 
 BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. It saves the finished video, or a project for Premiere Pro, Resolve or Final Cut. It all runs on your Mac; your footage never leaves it.
 
-<p align="center"><img src="site/shots/cameras.jpg" alt="BoothSync on a real set: both cameras side by side on the same moment, the song map with every drop, and the cut on one timeline." width="880"></p>
+<p align="center"><img src="site/shots/cameras.jpg" alt="BoothSync on a real set: three cameras side by side on the same moment, the song map with every drop, and the cut on one timeline with a row for each camera." width="880"></p>
 
 **Website:** https://aaron-wickham.github.io/boothsync-releases/
 
@@ -23,7 +23,7 @@ BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. 
 General video editors treat a DJ set like any long recording. BoothSync is built around what makes a set a set:
 
 - **The mixer is the clock.** Every camera is synced to the mixer recording, drift included, even GoPros that overheated, restarted or split their files. On the test sets every check point landed within one frame.
-- **The drops are the moments.** The music is analysed (beats, bars, songs, stems) and the drops are found where the bass and kick come back. You hear each one and keep it or not.
+- **The drops are the moments.** The music is analyzed (beats, bars, songs, stems) and the drops are found where the bass and kick come back. You hear each one and keep it or not.
 - **Cuts land on the beat.** The edit cuts on beats and kicks, never on a beat it isn't sure of. The first cut makes itself; pick a Look (Smooth, Club, Hype or DJ focus) to change how it feels. Zooms build into each drop and release on it.
 - **The finish is a video, ready to upload.** Save as MP4 writes the whole set. To keep editing, export one Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched color, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
 
@@ -39,13 +39,13 @@ A project walks through eight steps, each a tab in the app:
 
 | Step | What happens |
 |---|---|
-| **Import** | Pick the set folder: the mixer recording (**Music**) and each camera's files. Split camera chapters are chained, media is read (size, frame rate, color profile) and light proxies are made for playback. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
+| **Import** | Pick the set folder: the mixer recording (**Music**) and each camera's files. Split camera chapters are chained, media is read (size, frame rate, color profile) and light proxies are made for playback; most footage plays from its own files until they are ready. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
 | **Sync** | Every recording is lined up with the master audio, drift included, and checked against the camera clocks. Each one reads "In time" or asks for a look. |
-| **Drops** | The music is analysed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
+| **Drops** | The music is analyzed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
 | **Cuts** | The edit is generated: cuts on beats and kicks, never on a beat it isn't sure of. Pick a Look, or open **Fine-tune** for the energy, shot plan and camera mix. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |
 | **Motion** | Zooms that build into each drop and release on it. Eight presets from Still to Strobe, and every number under **Fine-tune**, for the whole set or one song, section, cut or camera. |
-| **Color** | Cameras are matched to each other, then graded: exposure, contrast, white balance, color wheels, curves and one color at a time, for the whole set or one camera, with scopes beside the picture. Five looks to start from, or your own LUT. |
-| **Export** | **Save as MP4** writes the finished video; WAV, M4A and MP3 save the sound alone. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, color matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. **Resolve / Final Cut** writes an FCPXML. |
+| **Color** | **Auto grade** makes one camera look good and matches the others to it. By hand: exposure, contrast, white balance, color wheels, curves, one color at a time, areas of the picture and detail, for the whole set, a camera, a section or a cut, with scopes beside the picture. Looks to start from, or your own LUTs and presets. |
+| **Export** | **Save as MP4** writes the finished video, or ProRes for more editing; WAV, M4A and MP3 save the sound alone. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, color matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. **Resolve / Final Cut** writes an FCPXML. |
 | **Clips** | Vertical 9:16 clips for socials, one made for every drop, best first, framed to follow the DJ. **Save clip** writes the video; Premiere is there too. |
 
 Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. Only BoothSync's own windows can talk to the engine (a per-launch key).
@@ -96,6 +96,7 @@ Test against copies, never your real projects: set `BOOTHSYNC_HOME` to a scratch
 | `BOOTHSYNC_PORT` | `8765` | The engine's port |
 | `BOOTHSYNC_NO_OPEN` | | `1`: `start.sh` doesn't open the browser |
 | `BOOTHSYNC_UI_DIST` | `ui/dist` | The built UI the engine serves |
+| `BOOTHSYNC_AUTO_GRADE` | `1` | `0` takes Auto grade out of the Color step |
 | `BOOTHSYNC_ENGINE` | `127.0.0.1:8765` | The engine the UI's dev server (Vite) talks to |
 
 BoothSync was called SetCut. The older `SETCUT_*` names of these variables still work. On its first run, the engine copies the old data folder `~/.setcut` into `~/.boothsync` (settings, the project registry, models, LUTs) and never changes `~/.setcut`; project folders aren't copied, so projects made before the rename stay in `~/.setcut/projects/`, where the registry points. Browser-storage keys move from `setcut:` and `multicut:` to `boothsync:` the same way.

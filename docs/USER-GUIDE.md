@@ -1,6 +1,6 @@
 # Using BoothSync
 
-BoothSync turns a DJ set filmed on several cameras into one finished video, plus vertical clips. You work through seven steps, left to right along the top of the window: **Import, Sync, Drops, Cuts, Motion, Export, Clips**. The **Next** button at the top right takes you on.
+BoothSync turns a DJ set filmed on several cameras into one finished video, plus vertical clips. You work through eight steps, left to right along the top of the window: **Import, Sync, Drops, Cuts, Motion, Color, Export, Clips**. The **Next** button at the top right takes you on.
 
 Most of the work is done for you. The shortest route is: add your files, check the sync, answer the drops, press **Save as MP4**.
 
@@ -9,7 +9,7 @@ Most of the work is done for you. The shortest route is: add your files, check t
 - A Mac with Apple silicon (M1 or newer) on macOS 13 or later.
 - The recording from your mixer, for the whole set: WAV, AIFF, FLAC or MP3.
 - The files from each camera, ideally one folder per camera.
-- An internet connection the first time a set is analysed. BoothSync downloads one file (84 MB), once.
+- An internet connection the first time a set is analyzed. BoothSync downloads one file (84 MB), once.
 
 [Download BoothSync](https://aaron-wickham.github.io/boothsync-releases/), drag it to Applications and open it. macOS will say it can't check the app, because it isn't signed with Apple yet. Go to System Settings › Privacy & Security and choose **Open Anyway**. You do this once for each version you install.
 
@@ -29,7 +29,7 @@ You can also add things one by one: **Choose music…**, **Add camera**, **Add r
 - **Log footage.** If a camera filmed flat, **Filmed in** in Details shows Auto, Normal or Log. Auto is usually right. If you choose Log yourself, pick who made the camera, then the log it was set to. If the files don't say how they were filmed, the camera's row asks: check the picture and press **Yes** or **No**.
 - **Files it can't use.** 360 and RAW files are named on the camera's row with what to convert them to. A file that was cut off says where its picture stops: copy it from the card again.
 
-BoothSync makes a light preview of each file so it plays smoothly. Your video is still made from the originals.
+Most footage plays as soon as it's imported. BoothSync also makes a light preview of each file so it plays smoothly, and you can go on to the next steps while it does. Your video is still made from the originals.
 
 ## 2. Sync
 
@@ -92,7 +92,9 @@ Motion is the zooms and hits. Pick a preset: Still, Subtle, Cinematic, Club, Bou
 
 Color is where every camera gets its look. Nothing here changes your original files.
 
-Pick what you are grading at the top of the panel: the whole set, one camera, a section or one cut. Then pick a tool:
+**Auto grade** is the quickest way. One press makes one camera look good and matches the others to it, on its own for each part of the set if the room's light changes. It takes about half a minute the first time. Changes you made yourself are kept. **Details** lets you pick the camera the others match, and **Remove** takes it all off. If it asks how a camera was filmed, answer that first.
+
+What it sets are ordinary settings, so you can change any of them by hand. To grade by hand, pick what you are grading in the panel: the whole set, one camera, a section or one cut. Then pick a tool:
 
 | Tool | What it does |
 |---|---|
@@ -109,6 +111,10 @@ Pick what you are grading at the top of the panel: the whole set, one camera, a 
 **Change over the cut:** choose **This cut**, turn it on, and give the start and the end their own grade. The color goes smoothly from one to the other.
 
 **Before** and **Split** compare with what you filmed.
+
+**Scopes** beside the picture show its brightness and color as you change it: Wave, RGB or Vector.
+
+**Save as a LUT…** in the panel's menu saves your grade as a file other apps can use.
 
 ## 7. Export
 

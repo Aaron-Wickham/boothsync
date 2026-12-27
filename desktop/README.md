@@ -271,7 +271,7 @@ Copies built before `"updateFeed"` was set (0.1.0) never check.
 ## The website
 
 `site/` is BoothSync's public website, **https://aaron-wickham.github.io/boothsync-releases/**: what BoothSync
-does for multicam DJ sets, how, the seven steps, and the download. `index.html`, `site.css`, `site.js`,
+does for multicam DJ sets, how, the eight steps, and the download. `index.html`, `site.css`, `site.js`,
 `licences.html`, the icon and Geist's files; nothing loads from anywhere else (no fonts, scripts or
 trackers from other sites, and a strict content security policy).
 
