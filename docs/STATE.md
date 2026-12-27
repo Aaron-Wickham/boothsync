@@ -7,6 +7,7 @@ Updated 2026-12-27. Read this first in any new session; update it when something
 - **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.4. Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
 - On branch `feat/instant-previews`: log colour goes on while playing, and footage plays from its own files until its preview is made. Measured on this Mac with #014's two 5.3K GoPros and 4K Pocket 3 together: no dropped frames, also with two previews being made beside it. Slower Macs are not measured.
+- On branch `feat/camera-rows` (on top of `feat/instant-previews`): camera rows show where the video uses each camera and switch a cut. The colour plan is approved: `docs/superpowers/specs/2026-12-27-colour-design.md`; its step 1, right colour in, is next.
 - The website is rebuilt on the Synced Up brand kit (merged, `site/1-0-refresh`): booth/sync lockup, #111 / white / greys, one REC red, new pictures and drop video.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
@@ -16,7 +17,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 **Screens**
 - The edit screens fill the window and never scroll the page. One side panel, left or right. No bottom dock: it shrinks everything.
 - One white button per screen. On Export it is Save as MP4, with Premiere and Resolve / Final Cut beside it (decided 2026-12-25).
-- Drops stay red (`--rec`). A row per camera stays; rows fold and resize.
+- Drops stay red (`--rec`). Rows fold and resize. A row per camera shows on Cuts and in an open clip only; the other steps have one Cameras row, and only when something is wrong (decided 2026-12-27).
 - `ui/src/styles/language.test.ts` fails on a typed icon or a raw font size.
 
 **Cuts**

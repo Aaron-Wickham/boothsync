@@ -21,12 +21,14 @@ import { rowAttrs, type StepRows } from "../lib/stepRows";
 import { bandHeights, bandScale, usableBands } from "../lib/waveBands";
 import { MotionLaneHead } from "./MotionLane";
 import { useCanvasSize } from "./CheckPointStrip";
-import Lane, { autoHeadW, CoverageLine, LaneHead, type CamChipInfo } from "./Lane";
+import { CameraProblemsHead, CameraProblemsRow } from "./CameraProblems";
+import Lane, { autoHeadW, LaneHead, UseLine, type CamChipInfo, type CameraUse } from "./Lane";
 import { FoldButton, TrackHead } from "./TrackHead";
 import { useWindowDrag } from "./useWindowDrag";
 import { Divider } from "../ui/Divider";
 import type { RoomRow } from "../lib/useRoomSound";
-import { CAMERAS, cameraGroup, camRow, defaultHeight, foldedRows, HEAD_W, isFolded, laneVars, rowVar, RowToolsContext, type LaneSizesApi, type RowTools } from "../lib/laneSizes";
+import { cameraProblems, toLineUp } from "../lib/cameraRows";
+import { CAMERAS, cameraGroup, camerasPx, camRow, DEFAULT_SIZES, defaultHeight, PROBLEM_PX, ROW_PX, rowPx, foldedRows, HEAD_W, isFolded, laneVars, rowVar, RowToolsContext, type LaneSizesApi, type RowTools } from "../lib/laneSizes";
 import { Icon } from "../ui/Icon";
 
 export type MasterState = "ok" | "offline" | "unset";
@@ -87,6 +89,10 @@ interface Props {
    * `motion` is the Motion row under it.
    */
   edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; /** a Motion change wasn't saved: its row says so, with this */ onRetryMotion?: () => void; chips?: Record<string, CamChipInfo> } | null;
+  /** the camera rows, showing where the video uses each one (Cuts, an open clip); null: only what is wrong with a camera is said */
+  cameraUse?: CameraUse | null;
+  /** where the music starts and ends in its file, once known: a camera missing outside it is no problem */
+  musicSpan?: { start: number; end: number } | null;
   /** which rows the step lights (lib/stepRows); absent: every row lit */
   rows?: StepRows;
   /** the master time the ruler reads 0:00 at (an open clip's start); 0: the set's own time */
@@ -231,7 +237,7 @@ function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadS
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, clockFrom = 0, rulerLabels, rows, overlay, dragGuide, sizing, onFollow } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, clockFrom = 0, rulerLabels, rows, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const size = useCanvasSize(tracks);
@@ -336,12 +342,21 @@ function Timeline(props: Props) {
 
   const headW = sizing?.sizes.headW ?? autoHeadW(lanes);
   const cameraIds = useMemo(() => lanes.map((l) => l.camera.id), [lanes]);
-  const tools = useMemo<RowTools | null>(() => (sizing ? { ...sizing, cameraIds } : null), [sizing, cameraIds]);
+  const sizes = sizing?.sizes ?? DEFAULT_SIZES;
+  const m0 = musicSpan?.start ?? 0;
+  const m1 = musicSpan?.end ?? masterDuration;
+  const problems = useMemo(() => (cameraUse ? [] : cameraProblems(lanes, { start: m0, end: m1 })), [cameraUse, lanes, m0, m1]);
+  const lineUp = useMemo(() => (cameraUse ? [] : toLineUp(lanes)), [cameraUse, lanes]);
+  const wrong = problems.length > 0 || lineUp.length > 0;
+  // rows that aren't shown lend their height to the music: the timeline is as tall on every step, so the picture never moves
+  const lent = cameraUse || isFolded(sizes, "music") ? 0 : Math.max(ROW_PX.min - rowPx(sizes, "music"), camerasPx(sizes, cameraIds) - (wrong ? PROBLEM_PX : 0));
+  const tools = useMemo<RowTools | null>(() => (sizing ? { ...sizing, cameraIds, lent } : null), [sizing, cameraIds, lent]);
   const group = !!sizing && cameraGroup(cameraIds);
   const camsFolded = group && isFolded(sizing.sizes, CAMERAS);
   const laneStyle = (id: string) => (sizing ? ({ "--lane-h": `var(${rowVar(camRow(id), cameraIds)})` } as CSSProperties) : undefined);
   const style = {
     ...(sizing ? laneVars(sizing.sizes, cameraIds) : null),
+    ...(lent ? { "--master-lane-h": `${rowPx(sizes, "music") + lent}px` } : null),
     "--lane-head-w": `${headW}px`,
     // the timeline's own height until the picture's divider is dragged: its rows as designed, whatever they are now
     "--tl-default-h": `${defaultHeight(cameraIds, !!edit, !!edit?.motion, songRows, !!room)}px`,
@@ -375,7 +390,12 @@ function Timeline(props: Props) {
             <MotionLaneHead onRetry={edit.onRetryMotion} />
           </div>
         )}
-        {lanes.length > 0 && (
+        {wrong && (
+          <div className="tl-row" data-row="cameras">
+            <CameraProblemsHead projectId={projectId} lineUp={lineUp} />
+          </div>
+        )}
+        {cameraUse && lanes.length > 0 && (
           <div className="tl-row tl-cam-heads" {...rowAttrs("cameras", rows)}>
             {group && (
               <div className="tl-head cams-head">
@@ -486,16 +506,21 @@ function Timeline(props: Props) {
             {edit.motion}
           </div>
         )}
-        {lanes.length > 0 && (
+        {wrong && (
+          <div className="tl-row" data-row="cameras">
+            <CameraProblemsRow problems={problems} lineUp={lineUp} view={view} widthPx={widthPx} />
+          </div>
+        )}
+        {cameraUse && lanes.length > 0 && (
           <div className="tl-row tl-cams" {...rowAttrs("cameras", rows)}>
             {group && (
               <div className="tl-cams-line">
-                {camsFolded && lanes.map((l) => <CoverageLine key={l.camera.id} lane={l} view={view} widthPx={widthPx} />)}
+                {camsFolded && lanes.map((l) => <UseLine key={l.camera.id} lane={l} shots={cameraUse.shots} color={edit?.chips?.[l.camera.id]?.color} view={view} widthPx={widthPx} />)}
               </div>
             )}
             {!camsFolded && lanes.map((l) => (
               <div key={l.camera.id} style={laneStyle(l.camera.id)}>
-                <Lane lane={l} view={view} widthPx={widthPx} folded={!!sizing && isFolded(sizing.sizes, camRow(l.camera.id))} onSeek={onSeek} />
+                <Lane lane={l} use={cameraUse} color={edit?.chips?.[l.camera.id]?.color} view={view} widthPx={widthPx} folded={!!sizing && isFolded(sizing.sizes, camRow(l.camera.id))} onSeek={onSeek} />
               </div>
             ))}
           </div>

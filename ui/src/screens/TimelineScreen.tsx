@@ -1675,6 +1675,19 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         ),
       }
     : null;
+  // the camera rows: where the video uses each camera, on Cuts and in an open clip; elsewhere only what is wrong
+  const musicS = mapData?.grid_stats?.music_start ?? null;
+  const musicE = mapData?.grid_stats?.music_end ?? null;
+  const musicSpan = useMemo(() => (musicS !== null && musicE !== null && musicE > musicS ? { start: musicS, end: musicE } : null), [musicS, musicE]);
+  const { setCamera } = actions;
+  const canUse = !actions.blocked && !actions.busy;
+  const cameraUse = useMemo(
+    () =>
+      (step === "cuts" || clipOpen) && shots.length > 0
+        ? { shots, music: musicSpan ?? { start: 0, end: masterDuration }, onUse: canUse ? (s: Shot, id: string) => void setCamera(s, id) : null }
+        : null,
+    [step, clipOpen, shots, musicSpan, masterDuration, canUse, setCamera],
+  );
   // Show suggested drops / Show beat warnings (transport): what the Songs & sections row draws
   // off by default (parent spec §5.3): the Maybe list is where suggested drops are checked
   const [showSuggested, setShowSuggested] = useState(false);
@@ -2072,6 +2085,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onPan={pan}
           edit={editSlot}
           rows={stepRows(step, clipOpen)}
+          cameraUse={cameraUse}
+          musicSpan={musicSpan}
           onBackground={step === "cuts" || step === "motion" || clipOpen ? onBackground : undefined}
           clockFrom={clockFrom}
           songRows={!clipOpen}

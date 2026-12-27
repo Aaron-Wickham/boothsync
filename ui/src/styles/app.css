@@ -409,8 +409,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .timeline[data-folded~="songs"] .tl-songs > *, .timeline[data-folded~="sections"] .tl-parts > *, .timeline[data-folded~="music"] .tl-master > *, .timeline[data-folded~="room"] .tl-room > *,
 .timeline[data-folded~="cuts"] .edit-lane > *, .timeline[data-folded~="motion"] .motion-lane > * { visibility: hidden; }
 .cov-line { position: relative; display: block; height: 3px; }
-.cov-line > span { position: absolute; top: 0; bottom: 0; border-radius: var(--r-pill); background: var(--fx-mark); }
-.cov-line > .off { background: var(--border-strong); }
+.cov-line > span { position: absolute; top: 0; bottom: 0; border-radius: var(--r-pill); background: var(--shot-color, var(--fx-mark)); }
 .tl-lane[data-folded] { display: grid; align-content: center; }
 .tl-cams-line { display: flex; flex-direction: column; justify-content: center; gap: 1px; height: var(--row-folded-h); border-bottom: 1px solid var(--border); overflow: hidden; }
 .tl-cams-line > .cov-line { flex: 0 1 3px; min-height: 1px; }
@@ -471,9 +470,18 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .block.edge-running { --edge: var(--st-running); }
 .block.edge-failed { --edge: var(--st-failed); }
 .block.edge-offline { --edge: var(--st-offline); }
-.block-name { flex: none; }
-/* an export's or a clip's span dims what is outside it: a file name would be cut where the dimming starts */
-.tl-screen[data-span] .block-name { display: none; }
+/* a camera's row on Cuts: its colour where the video uses it; hatched where it wasn't filming */
+.tl-cams .block:not(.hatch-offline) { background: var(--surface-3); }
+.cam-use, .cam-gap, .cam-aim { position: absolute; top: var(--sp-1); bottom: var(--sp-1); border-radius: var(--r-sm); }
+.cam-use { background: color-mix(in oklab, var(--shot-color) 70%, var(--bg)); pointer-events: none; }
+.cam-gap { background: var(--hatch-offline); }
+.cam-aim { box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
+.use-cam {
+  position: absolute; top: 0; bottom: 0; margin: auto 0; height: var(--hit-min); max-height: 100%; padding: 0 var(--sp-3); z-index: var(--z-3);
+  white-space: nowrap; font: var(--type-control); line-height: 1; color: var(--accent-ink); background: var(--accent); border: 0; border-radius: var(--r-pill); cursor: pointer;
+}
+.cam-problem-text { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; white-space: nowrap; font: var(--type-caption); color: var(--text); }
+.cam-problems-head { padding-left: var(--sp-5); } /* no chevron: its icon stands under the others */
 .rec-suffix { flex: none; margin-left: var(--sp-1); }
 .tl-drag-guide { position: absolute; top: 0; bottom: 0; width: 3px; transform: translateX(-50%); background: color-mix(in srgb, var(--text) 85%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg) 60%, transparent); pointer-events: none; z-index: var(--z-5); }
 .tl-drag-guide-time {

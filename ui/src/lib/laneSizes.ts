@@ -84,6 +84,12 @@ export function rowsShown(s: LaneSizes, cameraIds: readonly string[], cuts: bool
 /** Two cameras or more have a line of their own above them, which folds them all. */
 export const cameraGroup = (cameraIds: readonly string[]) => cameraIds.length > 1;
 
+/** How tall the camera rows and their line are together. Steps that don't show them lend this to the Music row. */
+export const camerasPx = (s: LaneSizes, cameraIds: readonly string[]) =>
+  (cameraGroup(cameraIds) ? FOLDED_PX : 0) + (cameraGroup(cameraIds) && isFolded(s, CAMERAS) ? 0 : cameraIds.reduce((n, id) => n + rowPx(s, camRow(id)), 0));
+/** The one row that says what is wrong with a camera (tokens.css --lane-h). */
+export const PROBLEM_PX = CAMERA_PX;
+
 /** The timeline's height with every row at the design's size: what it gets until the picture's divider is dragged. */
 export const defaultHeight = (cameraIds: readonly string[], cuts: boolean, motion: boolean, songs = true, room = false) =>
   RULER_PX + (cameraGroup(cameraIds) ? FOLDED_PX : 0) + rowsShown(DEFAULT_SIZES, cameraIds, cuts, motion, songs, room).reduce((n, r) => n + rowPx(DEFAULT_SIZES, r), 0);
@@ -158,6 +164,8 @@ export interface LaneSizesApi {
 /** What a row's head needs to size and fold itself (components/TrackHead). */
 export interface RowTools extends LaneSizesApi {
   cameraIds: readonly string[];
+  /** px the Music row has from the camera rows this step doesn't show; never saved as its own height */
+  lent: number;
 }
 export const RowToolsContext = createContext<RowTools | null>(null);
 
