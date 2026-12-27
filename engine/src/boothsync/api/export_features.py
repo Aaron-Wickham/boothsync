@@ -244,7 +244,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     saving.remember(project_id, path)
     saving.note_stems(c.project_dir, path, seqs)
     if ids is None:
-        last = LastExport(path=str(path), at=stamp, fingerprint=built.fingerprint)
+        last = LastExport(path=str(path), at=stamp, fingerprint=ex.editor_fingerprint(c.project, built.fingerprint))
 
         def store(p: Project) -> None:
             p.export_settings = p.export_settings.model_copy(update={"last_editor": last})
@@ -403,7 +403,11 @@ def _make_graded(project_id: str, svc: Services, es: EditService, folder: Path) 
         built = ex._sequence(es, project_id)
         return ex.graded_set(built.ctx.project, built.ctx.project_dir, built.seq)
 
+    running = next((j for j in svc.jobs.active() if j.project_id == project_id and j.kind == "render" and j.target == "graded"), None)
+    if running is not None:  # another window asked already
+        return running.model_dump(mode="json")
     first = cut_now()
+    first.check()
     ex.room_for(round(1.05 * ex.graded_size(first.missing(), seq_fps(first.seq.rate))), folder)
 
     def run(progress) -> None:

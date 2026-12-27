@@ -65,7 +65,10 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 **Colour out**
 - HDR isn't offered. The first step of the colour (`_input` in `engine/src/boothsync/grade.py`) already brings all light under white, and every grade, look and preview is made on that. An HDR file would be the normal picture with an HDR label. It needs a second path through the whole table, a preview that shows HDR, and real HDR clips to check.
 - Graded clips (`engine/src/boothsync/export/graded_clips.py`) hold their cut and half a second each side, no bigger than the set shows them. The name holds everything that changes the picture, so only changed clips are made again. Older ones are named in the export's warnings and never deleted. Raise its `VERSION` when what is written changes.
-- A vignette in a graded clip is on the clip's own picture, so it moves with a zoom.
+- A vignette is left out of graded clips and the export says so: it belongs to the frame, and there it would be cropped and zoomed with the camera's picture.
+- Graded clips need the cameras' files to be there. Clips made before still serve while a drive is away (`graded.json` in the project).
+- Opened in Premiere Pro 2027 on 25 s of #014: both timelines come in as cut, a colour file set as a GoPro clip's Input LUT and its graded clip agree within 0.5 of 255. Premiere reads those GoPro log files as plain Rec. 709, so "From camera original" is the folder to use. Its LUT menu copies the file into Adobe's own folder.
+- A flash is mixed frame by frame (`light_filters`): ffmpeg's fade from white works in 8-bit RGB and shifted the whole cut.
 
 **The Colour step**
 - `ProjectGrade.lights`: a camera's own settings are those of the longest stretch, and the others hold only the difference, so the Camera level means what it says. Moved or joined by hand, the stretches are kept until Auto grade is removed (`AutoGrade.lights_kept`). They aren't drawn on a camera whose Light is off or was put back to nothing (`ProjectGrade.unlit`, `grade.lit`).

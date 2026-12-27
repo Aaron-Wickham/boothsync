@@ -487,6 +487,13 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
   );
 }
 
+interface After {
+  to: "premiere" | "fcp";
+  exists: Exists;
+}
+/** by project: the editors' file to write once its graded clips are made */
+const WAITING = new Map<string, After>();
+
 export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay = noop, playing = null, setPlays = false, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
@@ -572,7 +579,13 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     if (e) asks(e, (x) => void startRender(key, sound, x));
   };
   // an editors' file on graded clips waits for them to be made, then is written; asked again after that, it's an error
-  const [after, setAfter] = useState<{ to: "premiere" | "fcp"; exists: Exists } | null>(null);
+  // (kept outside the panel: the wait can be long, and the panel goes when another step is opened)
+  const [after, keepAfter] = useState<After | null>(() => WAITING.get(project.id) ?? null);
+  const setAfter = (a: After | null) => {
+    if (a) WAITING.set(project.id, a);
+    else WAITING.delete(project.id);
+    keepAfter(a);
+  };
   const made = useRef(false);
   const makeFirst = (e: unknown, to: "premiere" | "fcp", exists: Exists) => {
     if (!(e instanceof ApiError) || e.code !== "graded_first" || made.current) return false;

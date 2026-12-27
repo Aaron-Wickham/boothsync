@@ -1,6 +1,7 @@
 """Graded clips: each cut of the full set saved as a ProRes file that already has its colour, for the editors' files
 to point at in place of the camera's own. A file covers its cut and half a second each side, so an edge can still be moved.
-Where the picture sits (Scale, Position, Motion, fades) stays in the editor's timeline and is never drawn in.
+Where the picture sits (Scale, Position, Motion, fades) stays in the editor's timeline and is never drawn in. Neither is a
+vignette: it belongs to the frame, and here it would be cropped and zoomed with the camera's picture.
 
 A file is named after its camera and a key of all that made it, so exporting again makes only what changed."""
 from __future__ import annotations
@@ -11,7 +12,7 @@ import math
 import os
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from boothsync.export.mixdown import seq_fps
@@ -46,6 +47,19 @@ class GradedClip:
     def made(self) -> bool:
         return self.path.is_file()
 
+    @property
+    def away(self) -> bool:
+        """It can't be made now: its camera's file isn't there."""
+        return not self.made and not is_still(self.media) and not Path(self.media.path).is_file()
+
+
+def _colour(look: Look | None) -> Look | None:
+    if look is None:
+        return None
+    grades = (g.model_copy(update={"detail": g.detail.model_copy(update={"vignette": 0.0})}) for g in look.grades)
+    look = replace(look, grades=tuple(g for g in grades if not g.plain))
+    return None if look.plain else look
+
 
 def _share(item: ClipItem) -> float:
     """How much of its own size the picture is shown at, at its closest: a file that big holds all the detail the set
@@ -54,21 +68,25 @@ def _share(item: ClipItem) -> float:
     return 1.0 if p is None else min(1.0, max(1, math.ceil(max([k.value for k in p.keys] or [p.value]) / 100 * 8 - 1e-6)) / 8)
 
 
-def _key(m: Media, look: Look, *more) -> str | None:
+def _key(m: Media, look: Look, known: dict[str, list[int]], *more) -> str:
     file: tuple = (Path(m.path).name,)
     if not is_still(m):  # a held frame is written just before it is needed, under a name of its own
         try:
             st = os.stat(m.path)
-        except OSError:  # its drive is away
-            return None
-        file = (m.path, st.st_size, st.st_mtime_ns)
+            known[m.path] = [st.st_size, st.st_mtime_ns]
+        except OSError:  # its drive is away: as it was when last seen
+            pass
+        file = (m.path, *known.get(m.path, ()))
     what = (VERSION, *file, m.matrix, m.stored_size, m.interlaced, key(look), *more)
     return hashlib.sha256(repr(what).encode()).hexdigest()[:10]
 
 
-def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str], str]) -> tuple[list[GradedClip], ExportSequence]:
+def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str], str],
+         known: dict[str, list[int]] | None = None) -> tuple[list[GradedClip], ExportSequence]:
     """The files `seq`'s picture needs in `folder` (`name_of(recording id)`: its camera), and the sequence with them in
-    place of the camera's own. A clip with no colour to add keeps its own file, and so does one whose file is away."""
+    place of the camera's own. A clip with no colour to add keeps its own file. `known`: {a camera's file: its size and
+    time}, brought up to date here, so files made earlier are found while the camera's drive is away."""
+    known = {} if known is None else known
     media = {m.id: m for m in seq.media}
     hz = seq_fps(seq.rate)
     handle = round(HANDLE_S * hz)
@@ -78,7 +96,7 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
     for track in seq.video:
         out = []
         for item in track:
-            m, look = media.get(item.media_id), looks(item)
+            m, look = media.get(item.media_id), _colour(looks(item))
             if m is None or look is None or not m.width or not m.height:
                 out.append(item)
                 continue
@@ -87,10 +105,7 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
             last = 1 if still else max(item.src_out, min(m.duration, item.src_out + handle))
             share = 1.0 if still else _share(item)
             w, h = (2 * round(x * share / 2) for x in (m.width, m.height))
-            k = _key(m, look, first, last, w, h, rate_str(seq))
-            if k is None:
-                out.append(item)
-                continue
+            k = _key(m, look, known, first, last, w, h, rate_str(seq))
             path = folder / f"{name_of(item.rec_id or '')} {k}{'.png' if still else '.mov'}"
             clips.setdefault(path, GradedClip(path, m, look, first, last - first, w, h))
             mine = new.setdefault(path, Media(id=f"graded-{len(new) + 1}", path=str(path), duration=m.duration if still else last - first, width=w, height=h))
@@ -101,8 +116,7 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
                 "media_id": mine.id, "src_in": item.src_in - first, "src_out": item.src_out - first, "params": params,
                 "rec_id": None, "lumetri": None, "log": None, "colour": None, "colour_file": None, "graded": False}))
         tracks.append(out)
-    # nothing is left to add where every clip has its colour
-    markers = seq.markers if any(looks(i) is not None for t in tracks for i in t) else [x for x in seq.markers if x.kind != "colour"]
+    markers = [x for x in seq.markers if x.kind != "colour"]  # nothing is left to add
     return list(clips.values()), seq.model_copy(update={"video": tracks, "media": [*seq.media, *new.values()], "markers": markers})
 
 
@@ -150,6 +164,7 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
         if stop():
             raise RenderCancelled()
         part = c.path.with_name(f".{c.path.stem}.part{c.path.suffix}")
+        was_soft = soft
 
         def tick(n: int) -> None:
             done[c.path] = min(n, c.frames)
@@ -157,9 +172,9 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
 
         try:
             try:
-                run(_command(c, seq, luts, encoder_args("prores_422", soft, seq)[1], part), stop, tick)
+                run(_command(c, seq, luts, encoder_args("prores_422", was_soft, seq)[1], part), stop, tick)
             except RenderFailed as exc:
-                if soft or classify(exc) not in ("ffmpeg_failed", None) or " prores_ks " not in _encoders():
+                if was_soft or classify(exc) not in ("ffmpeg_failed", None) or " prores_ks " not in _encoders():
                     raise
                 log.warning("ProRes in hardware failed, using software: %s", exc)
                 soft = True
@@ -179,6 +194,8 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
     folder = todo[0].path.parent
     fresh = not folder.exists()
     folder.mkdir(parents=True, exist_ok=True)
+    for p in folder.glob(".*.part.*"):  # half a file from a run that was cut off (one job at a time makes these)
+        p.unlink(missing_ok=True)
     try:
         with ThreadPoolExecutor(AT_ONCE) as pool:
             jobs = [pool.submit(one, c) for c in todo]

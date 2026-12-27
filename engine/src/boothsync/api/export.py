@@ -599,6 +599,9 @@ def _size(n: float) -> str:
     return f"{n / 1e9:.0f} GB" if n >= 1e10 else f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{max(1, n / 1e6):.0f} MB"
 
 
+GRADED_FROM = "graded.json"  # in the project's folder: {a camera's file: [its size, its time]} as the graded clips were made from it
+
+
 @dataclasses.dataclass
 class GradedSet:
     """The full set with a graded file for each clip that has a colour: what is to be made, and the sequence that uses it."""
@@ -610,34 +613,58 @@ class GradedSet:
     def missing(self) -> list[GradedClip]:
         return [x for x in self.clips if not x.made]
 
+    def check(self) -> None:
+        """409 graded_away when some can't be made: an export that quietly left their colour out would be found out in the editor."""
+        away = sorted({Path(x.media.path).parent.name for x in self.clips if x.away})
+        if away:
+            raise ApiError(409, {"error": "graded_away", "detail": f"Can't find the files in {', '.join(away)}. Connect their drive, or turn off Graded clips."})
+
 
 def graded_set(project: Project, project_dir: Path, seq: ExportSequence) -> GradedSet:
     folder = saving.save_folder(project, project_dir) / f"{_fit(_safe_name(project.name))} graded clips"
     names = {r.id: _fit(_safe_name(c.label), 60) for c in project.cameras for r in c.recordings}
-    clips, out = plan_graded(seq, project_looks(as_drawn(project, project_dir), project_dir), folder, lambda i: names.get(i, "Clip"))
+    book = project_dir / GRADED_FROM
+    try:
+        known = {k: v for k, v in json.loads(book.read_text("utf-8")).items() if isinstance(v, list)}
+    except (OSError, ValueError, AttributeError):
+        known = {}
+    was = json.dumps(known)
+    clips, out = plan_graded(seq, project_looks(as_drawn(project, project_dir), project_dir), folder, lambda i: names.get(i, "Clip"), known)
+    if json.dumps(known) != was:
+        try:
+            saving.write_over(book, json.dumps(known, indent=1, ensure_ascii=False).encode())
+        except OSError as exc:  # only needed while a drive is away
+            log.warning("could not note the cameras' files: %s", exc)
     return GradedSet(out, clips, folder)
 
 
 def graded_view(project: Project, project_dir: Path, seq: ExportSequence) -> dict | None:
-    """What the graded clips come to: {clips, seconds, bytes, render_s}, for those still to be made. Estimates."""
+    """What the graded clips come to: {clips, seconds, bytes, render_s}, for those still to be made (estimates), and
+    `away`: how many of them can't be, their camera's files not being there."""
     try:
         todo = graded_set(project, project_dir, seq).missing()
     except ApiError:  # the folder is away: the export says so
         return None
     fps = seq_fps(seq.rate)
     cost = sum(render_cost(project, c.w, c.h) * c.frames / fps for c in todo)
-    return {"clips": len(todo), "seconds": sum(c.frames for c in todo) / fps, "bytes": graded_size(todo, fps), "render_s": round(RENDER_PACE["times"] * cost)}
+    return {"clips": len(todo), "away": sum(x.away for x in todo), "seconds": sum(c.frames for c in todo) / fps, "bytes": graded_size(todo, fps), "render_s": round(RENDER_PACE["times"] * cost)}
 
 
 def graded_ready(built: Built) -> GradedSet:
     """The full set on its graded clips, for an editors' file. 409 graded_first when they aren't all made (POST …/render {graded: true})."""
     cut = graded_set(built.ctx.project, built.ctx.project_dir, built.seq)
+    cut.check()
     todo = cut.missing()
     stills = [x for x in todo if is_still(x.media)]
     if len(todo) > len(stills):
         raise ApiError(409, {"error": "graded_first", "detail": "The graded clips aren't made yet."})
     make_graded([x for x in stills if Path(x.media.path).is_file()], cut.seq, built.ctx.project_dir / "exports" / "looks")  # a moment's work
     return cut
+
+
+def editor_fingerprint(project: Project, fingerprint: str) -> str:
+    """What `last_export` and `last_editor` hold: the full set's export fingerprint, and whether its clips are graded."""
+    return f"{fingerprint}:graded" if project.export_settings.graded_clips else fingerprint
 
 
 def video_fingerprint(project: Project, fingerprint: str) -> str:
@@ -723,11 +750,12 @@ def _settings_json(s: ExportSettings) -> dict:
 # so an export made before they existed still reads as done
 _LATER = {k: f.default for k, f in ExportSettings.model_fields.items()
           if k in ("crowd_remove_pa", "crowd_pa_method", "crowd_ride", "loudness", "loudness_custom_lufs",
-                   "song_sequences", "multicam_sequence", "graded_clips", "posters", "render_codec", "fps")}
+                   "song_sequences", "multicam_sequence", "posters", "render_codec", "fps")}
 
 
 def _fingerprint_settings(s: ExportSettings) -> dict:
     out = _settings_json(s)
+    out.pop("graded_clips")  # `editor_fingerprint`: the video is the same
     # only the MP4's, the sound files' or beside the export: the editors' file is the same
     for k in ("render_size", "render_quality", "folder", "file_name", "poster_t", "description_note", "mp3_quality", "artist"):
         out.pop(k, None)
@@ -844,9 +872,9 @@ def _view(es: EditService, pid: str) -> dict:
             pass
         drawn = as_drawn(project, c.project_dir)
         if settings.last_export is not None:
-            view["done"] = settings.last_export.fingerprint == export_fingerprint(drawn, edit.shots, c.a)
+            view["done"] = settings.last_export.fingerprint == editor_fingerprint(project, export_fingerprint(drawn, edit.shots, c.a))
         if settings.last_editor is not None:
-            view["editor_done"] = settings.last_editor.fingerprint == export_fingerprint(drawn, edit.shots, c.a)
+            view["editor_done"] = settings.last_editor.fingerprint == editor_fingerprint(project, export_fingerprint(drawn, edit.shots, c.a))
         if settings.last_video is not None:
             view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(drawn, edit.shots, c.a))
     return view
@@ -1049,7 +1077,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     saving.remember(project_id, path)
     if folder != saving.own_exports(c.project_dir):
         saving.note_stems(c.project_dir, path, seqs)
-    last = LastExport(path=str(path), at=stamp, fingerprint=fingerprint)
+    last = LastExport(path=str(path), at=stamp, fingerprint=editor_fingerprint(c.project, fingerprint))
 
     def store(p: Project) -> None:
         p.export_settings = p.export_settings.model_copy(update={"last_export": last})
@@ -1124,6 +1152,7 @@ def colour_beside(project: Project, project_dir: Path, path: Path, files: Colour
             # the same colour for another editor (Premiere, then Resolve): one folder is enough
             shutil.rmtree(folder)
             made = [first / p.relative_to(folder) for p in made]
+        saving.settle_posters(project_dir, path, made, over, wanted=False, book_name=saving.COLOURS)  # none may be right now
     except OSError as exc:
         log.warning("could not save the colour files: %s", exc)
         return [], ["Couldn't save the colour files for your editor."]

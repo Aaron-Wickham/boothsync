@@ -375,3 +375,94 @@ def test_a_full_disk_or_a_stop_leaves_no_graded_clips(client, filmed, monkeypatc
     monkeypatch.setattr(graded_clips, "run", stopped)
     job = client.post(url(pid, "/render"), json={"graded": True}).json()
     assert _wait(client, pid, job["id"], 60)["status"] == "cancelled" and not list(exports.glob("* graded clips"))
+
+
+def test_footage_that_went_away_is_said_and_clips_made_before_still_serve(client, filmed):
+    pid, _, video = filmed
+    gone = video.with_name("elsewhere.mp4")
+    video.rename(gone)
+    view = client.get(url(pid)).json()["graded"]
+    assert view["clips"] >= view["away"] > 0  # a held frame is not counted
+    for r in (client.post(url(pid, "/premiere"), json={}), client.post(url(pid, "/render"), json={"graded": True})):
+        assert r.status_code == 409 and r.json()["error"] == "graded_away" and "turn off Graded clips" in r.json()["detail"]
+    gone.rename(video)
+    _make(client, pid)
+    video.rename(gone)
+    assert client.get(url(pid)).json()["graded"]["clips"] == 0
+    assert client.post(url(pid, "/premiere"), json={}).status_code == 200
+
+
+def test_a_vignette_stays_out_of_graded_clips_and_is_said(client, filmed):
+    pid, cam, _ = filmed
+    from boothsync.api.edit_service import EditService
+
+    def clips():
+        svc = client.app.state.services
+        return {c.path.name for c in export_api.graded_set(svc.load(pid), svc.store.project_dir(pid), export_api._sequence(EditService(svc), pid).seq).clips}
+
+    was = clips()
+    client.put(f"/api/projects/{pid}/colour/grade", json={"camera_id": cam, "grade": {"exposure": 0.5, "temperature": 30, "detail": {"fade": 10, "vignette": 80}}})
+    assert clips() == was
+    _make(client, pid)
+    said = " ".join(client.post(url(pid, "/premiere"), json={}).json()["warnings"])
+    assert "The vignette is only in the saved video" in said
+
+
+def test_graded_clips_turned_on_dont_make_the_saved_video_old(client, filmed):
+    from boothsync.api.edit_service import EditService
+
+    pid, *_ = filmed
+    svc = client.app.state.services
+
+    def prints():
+        p = svc.load(pid)
+        f = export_api._sequence(EditService(svc), pid).fingerprint
+        return export_api.video_fingerprint(p, f), export_api.editor_fingerprint(p, f)
+
+    on = prints()
+    client.patch(url(pid, "/settings"), json={"graded_clips": False})
+    off = prints()
+    assert on[0] == off[0] and on[1] != off[1]
+
+
+def test_the_sequence_of_all_cameras_says_its_files_are_for_it(client, filmed):
+    pid, *_ = filmed
+    client.patch(url(pid, "/settings"), json={"multicam_sequence": True})
+    _make(client, pid)
+    body = client.post(url(pid, "/premiere"), json={}).json()
+    said = " ".join(body["warnings"])
+    assert body["files"]["colour"] and "In the sequence of all cameras, add" in said and "In your editor, add" not in said
+
+
+def test_hardware_that_fails_twice_at_different_times_still_ends_in_software(monkeypatch, tmp_path):
+    from boothsync.export import graded_clips as gc
+    from boothsync.export.timeline import Media, Rate, ExportSequence
+    from boothsync.grade import Look
+
+    clips = [gc.GradedClip(tmp_path / "g" / f"{n}.mov", Media(id=str(n), path="x.mp4", duration=9, width=64, height=36), Look(), 0, 9, 64, 36) for n in range(2)]
+    seq = ExportSequence(name="s", width=64, height=36, rate=Rate(timebase=25, ntsc=False), duration=9)
+
+    def run(cmd, cancel, tick):
+        if "prores_ks" not in cmd:
+            time.sleep(0.05 if cmd[-1].endswith(".0.part.mov") else 0.25)
+            raise gc.RenderFailed("encoder says no")
+        Path(cmd[-1]).write_bytes(b"x")
+
+    monkeypatch.setattr(gc, "run", run)
+    monkeypatch.setattr(gc, "encoder_args", lambda c, soft, s: ("", ["-c:v", "prores_ks" if soft else "prores_videotoolbox"]))
+    monkeypatch.setattr(gc, "_encoders", lambda: " prores_ks ")
+    gc.make(clips, seq, tmp_path)
+    assert all(c.made for c in clips)
+
+
+def test_replacing_an_export_takes_its_old_colour_files_with_it_and_nothing_else(client, filmed):
+    pid, cam, _ = filmed
+    client.patch(url(pid, "/settings"), json={"graded_clips": False})
+    body = client.post(url(pid, "/premiere"), json={"exists": "replace"}).json()
+    old = [Path(p) for p in body["files"]["colour"]]
+    assert old
+    mine = old[0].with_name("my own.cube")
+    mine.write_text("mine")
+    client.put(f"/api/projects/{pid}/colour/grade", json={"camera_id": cam, "grade": {}})
+    body = client.post(url(pid, "/premiere"), json={"exists": "replace"}).json()
+    assert not any(p.exists() for p in old if str(p) not in body["files"]["colour"]) and mine.read_text() == "mine"

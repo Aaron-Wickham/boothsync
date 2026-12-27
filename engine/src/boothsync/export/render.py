@@ -161,13 +161,14 @@ def fades(item: ClipItem, fps: float) -> list[str]:
 
 SPLIT_WIDTH = 0.011  # a full colour split pulls red and blue this share of the picture apart, each way
 SPLIT_STEPS = 6
-_AHEAD = 60  # s: fade takes no start before 0, so the clock is moved on for it
 
 
-def light_filters(lights: list[Light], fps: float, width: int, frames: int) -> list[str]:
-    """`lights` (frames counted from the picture's first; one may have begun before it) drawn over `frames`
-    frames. A flash is a fade in from white, already under way when it is weaker than full white."""
+def light_filters(lights: list[Light], width: int, frames: int, pix: str = "yuv420p") -> list[str]:
+    """`lights` (frames counted from the picture's first; one may have begun before it) drawn over `frames` frames of
+    `pix`. A flash is mixed with white frame by frame, already on its way down when it is weaker than full white: ffmpeg's
+    own fade from white works in 8-bit RGB, which shifts the whole cut."""
     out, white = [], []
+    k8 = 1 if pix == "yuv420p" else 4
     for x in lights:
         a, b = max(0, x.frame), min(frames, x.frame + x.frames) - 1
         if b < a or x.amount <= 0:
@@ -181,11 +182,11 @@ def light_filters(lights: list[Light], fps: float, width: int, frames: int) -> l
                     out.append(f"chromashift=cbh={-px}:crh={px}:enable='between(n,{f0},{f1})'")
             continue
         whole = x.frames / min(1.0, x.amount)  # how long it would take from full white
-        start = _AHEAD + (x.frame + x.frames - whole) / fps
-        white.append(f"fade=t=in:st={start:.6f}:d={whole / fps:.6f}:color=white:enable='between(n,{a},{b})'")
-    if white:
-        out += [f"setpts=PTS+{_AHEAD}/TB", *white, f"setpts=PTS-{_AHEAD}/TB"]
-    return out
+        for n in range(a, b + 1):
+            w = min(1.0, (x.frame + x.frames - n) / whole)
+            y, c = (f"val*{1 - w:.5f}+{v * k8 * w:.3f}" for v in (235, 128))
+            white.append(f"lutyuv=y='{y}':u='{c}':v='{c}':enable='eq(n,{n})'")
+    return out + white
 
 
 # every file says it is normal video colour in the usual range, whatever the first camera's file was: a GoPro's
@@ -235,7 +236,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     post = look_filters(look, folder, w, h, rate_str(seq), tag)
     if off == 0:
         post += fades(item, fps)
-    post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), fps, w, frames)]
+    post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix)]
     return (f"{src}{','.join(pre)},{sc}[{tag}s];"
             f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={frames}[{tag}b];"
             f"[{tag}b][{tag}s]{ov},{','.join(post)}{out}")

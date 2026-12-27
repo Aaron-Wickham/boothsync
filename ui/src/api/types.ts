@@ -1948,6 +1948,8 @@ export interface Mp4Info {
 /** The graded clips an editors' file still needs (graded_clips on); size and time are estimates. */
 export interface GradedInfo {
   clips: number;
+  /** of those, how many can't be made: their camera's files aren't there */
+  away: number;
   seconds: number;
   bytes: number;
   render_s: number;

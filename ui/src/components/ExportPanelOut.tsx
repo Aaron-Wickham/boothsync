@@ -36,7 +36,7 @@ export function ExportExtras({ graded, toMake, songs, multicam, posters, onChang
   return (
     <Section title="Extras" collapsible defaultOpen={false} storageKey="boothsync:export-extras">
       <Switch label="Graded clips" title="Your editor opens the clips with their colour done, as ProRes files. They take a lot of space." checked={graded} disabled={disabled} onChange={() => onChange({ graded_clips: !graded })} />
-      {graded && toMake && <p className="t-caption">{toMake.clips ? `About ${fileSize(toMake.bytes)}, ${saveTime(toMake.render_s)} to make` : "Made and up to date"}</p>}
+      {graded && toMake && <p className="t-caption">{toMake.away ? "Some footage isn't connected" : toMake.clips ? `About ${fileSize(toMake.bytes)}, ${saveTime(toMake.render_s)} to make` : "Made and up to date"}</p>}
       <Switch label="Sequence per song" title="One more sequence for each song, in the same file" checked={songs} disabled={disabled} onChange={() => onChange({ song_sequences: !songs })} />
       <Switch label="Multicam sequence" title="One more sequence with every camera on its own track, over the music" checked={multicam} disabled={disabled} onChange={() => onChange({ multicam_sequence: !multicam })} />
       <Switch label="Poster frames" title="A picture per song, just after its drop, beside the export" checked={posters} disabled={disabled} onChange={() => onChange({ posters: !posters })} />

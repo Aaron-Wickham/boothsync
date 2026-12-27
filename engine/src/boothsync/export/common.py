@@ -509,9 +509,9 @@ def apply_cuts(b: Builder, project: Project, shots: Sequence[Shot], video: list[
 # -- markers ------------------------------------------------------------------
 
 
-def colour_marker(project: Project) -> Marker:
-    """At frame 0: each camera's colour handling."""
-    lines, graded = [], graded_cameras(project)
+def colour_marker(project: Project, coloured: set[str] | None = None) -> Marker:
+    """At frame 0: each camera's colour handling. `coloured`: the cameras whose colour file holds a grade or a look, once known."""
+    lines, graded = [], graded_cameras(project) if coloured is None else coloured
     for cam in project.cameras:
         if not cam.recordings or not cam.recordings[0].media:
             continue

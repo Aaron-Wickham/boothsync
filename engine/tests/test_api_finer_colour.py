@@ -207,7 +207,7 @@ def test_an_editor_gets_a_file_for_each_colour_and_each_clip_says_its_own(cut, t
             assert i.colour_file is None and not i.graded
             continue
         assert i.graded and np.abs(grade.apply_cube(written[i.colour_file], probe) - grade.values(want, probe)).max() < 0.01
-        assert i.name.endswith(f" · {i.colour_file}") == (i.colour_file not in ("GOPRO 1 colour", "Quiet colour"))
+        assert i.name.endswith(f" · {i.colour_file}") == (i.colour_file != "GOPRO 1 colour")  # Quiet has clips that take none
     xml, fcp = write_xmeml([seq]), write_fcpxml([seq])
     for name in looks:
         assert f'add "{name}.cube"' in xml and f"{name}.cube" in fcp
@@ -481,3 +481,18 @@ def test_a_held_frame_is_drawn_plain_where_the_preview_is(cut, monkeypatch):
     monkeypatch.setattr(media_api, "key", lambda look: seen.append(look) or "k")
     client.get(f"/api/projects/{pid}/proxies/r-loud/still", params={"t": 1, "v": "as-is"})
     assert seen == []
+
+
+def test_a_natural_section_under_a_look_is_told_apart_in_an_editor(cut, tmp_path):
+    client, pid, *_ = cut
+    client.app.state.services.mutate(pid, lambda p: setattr(p, "colour_look", ColourLook(name="warm", strength=100)))
+    p, folder, shots, seq, files = _coloured(client, pid)
+    assert files.look is not None and not files.numbered
+    assert client.patch(f"{_base(pid)}/look", json={"section_t": 20, "name": "natural", "strength": 100}).status_code == 200
+    p, folder, shots, seq, files = _coloured(client, pid)
+    assert files.look is None and files.numbered
+    marked = [i for i in seq.video[0] if i.colour_file]
+    assert 0 < len(marked) < len(seq.video[0]) and all(i.colour_file in i.name for i in marked)
+    assert any("the clip's name says which file" in n for n in editor_notes(p, folder, files, shots))
+    marker = next(m for m in seq.markers if m.kind == "colour")
+    assert "add its colour file" in marker.comment

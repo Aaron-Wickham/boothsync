@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Request
 
 from boothsync.api.edit_service import EditService
-from boothsync.api.export import clip_fingerprints, export_fingerprint, get_edit_service, video_fingerprint
+from boothsync.api.export import clip_fingerprints, editor_fingerprint, export_fingerprint, get_edit_service, video_fingerprint
 from boothsync.api.services import ApiError
 from boothsync.clips import export_state_of
 from boothsync.edit.store import read_edit
@@ -71,7 +71,7 @@ def _edit_steps(es: EditService, pid: str) -> dict:
     export = False
     if fresh and (files or video is not None):  # the finished video, or a file for an editor
         now = export_fingerprint(as_drawn(project, c.project_dir), edit.shots, c.a)
-        export = any(x.fingerprint == now for x in files) or (video is not None and video.fingerprint == video_fingerprint(project, now))
+        export = any(x.fingerprint == editor_fingerprint(project, now) for x in files) or (video is not None and video.fingerprint == video_fingerprint(project, now))
     clips = False
     if fresh and project.clips and all(cl.last_export is not None for cl in project.clips):
         prints = clip_fingerprints(es, pid, project)

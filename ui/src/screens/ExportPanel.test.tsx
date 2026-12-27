@@ -1323,10 +1323,10 @@ describe("Export panel: graded clips", () => {
   const job = (over: Partial<Job>): Job => ({ id: "g1", kind: "render", project_id: "p1", target: "graded", status: "queued", progress: 0, message: "", error: null, ...over });
   let jobs: Job[];
   const jobsTree = () => <JobsContext.Provider value={jobs}>{tree()}</JobsContext.Provider>;
-  const open = async (graded: { clips: number; seconds: number; bytes: number; render_s: number }) => {
+  const open = async (graded: { clips: number; away?: number; seconds: number; bytes: number; render_s: number }) => {
     jobs = [];
     state = { ...DEFAULTS, graded_clips: true };
-    a.getExport.mockImplementation(async () => ({ ...viewOf(state), graded }));
+    a.getExport.mockImplementation(async () => ({ ...viewOf(state), graded: { away: 0, ...graded } }));
     vi.mocked(startRender).mockResolvedValue(job({}));
     const r = render(jobsTree());
     await screen.findByRole("heading", { name: "Export" });
@@ -1360,8 +1360,28 @@ describe("Export panel: graded clips", () => {
     await waitFor(() => expect(startRender).toHaveBeenCalledTimes(1));
     jobs = [job({ status: "done", progress: 1 })];
     r.rerender(jobsTree());
-    expect(await within(panel()).findByText("Couldn't export. Try again.")).toBeInTheDocument();
+    expect(await within(panel()).findByText("Your edit changed while its clips were made. Export again.")).toBeInTheDocument();
     expect(startRender).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on with the export when the panel was left meanwhile", async () => {
+    const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
+    a.exportPremiere.mockReset();
+    vi.mocked(startRender).mockClear();
+    a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalledTimes(1));
+    r.unmount();
+    jobs = [job({ status: "done", progress: 1 })];
+    render(jobsTree());
+    await waitFor(() => expect(a.exportPremiere).toHaveBeenCalledTimes(2));
+  });
+
+  it("says when footage isn't connected", async () => {
+    await open({ clips: 3, away: 3, seconds: 9, bytes: 1e8, render_s: 2 });
+    const extras = within(panel()).getByRole("button", { name: "Extras" });
+    if (extras.getAttribute("aria-expanded") !== "true") fireEvent.click(extras);
+    expect(within(panel()).getByText("Some footage isn't connected")).toBeInTheDocument();
   });
 
   it("stopped, nothing is exported; no room says so in the engine's words", async () => {

@@ -272,3 +272,22 @@ def test_ten_bit_formats_keep_the_steps_a_dark_wall_needs(tmp_path):
         luma = np.frombuffer(raw, "<u2")[: WINDOW_W * WINDOW_H].reshape(WINDOW_H, WINDOW_W)
         steps[codec] = len(np.unique(luma[900]))
     assert steps["hevc"] > 2 * steps["h264"] and steps["prores"] > 2 * steps["h264"], steps
+
+
+@pytest.mark.parametrize("codec", ["h264", "hevc", "prores"])
+def test_a_flash_leaves_the_rest_of_its_cut_as_it_was(src, tmp_path, codec):
+    from boothsync.export.timeline import Light
+
+    _, _, gray = src
+    seq = _clip(gray, [ClipItem(name="a", media_id="file-1", start=0, end=40, src_in=0, src_out=40)], 40)
+
+    def luma(flash):
+        out = render_mp4(seq.model_copy(update={"lights": [Light(frame=10, frames=6, amount=1, kind="light")] if flash else []}),
+                         tmp_path / f"{codec}{flash}{'.mov' if codec == 'prores' else '.mp4'}", lambda i: None, codec=codec).path
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(out), "-vf", "crop=64:64", "-f", "rawvideo", "-pix_fmt", "yuv444p10le", "-"],
+                             capture_output=True, check=True).stdout
+        return np.frombuffer(raw, "<u2").reshape(-1, 3, 64 * 64).astype(float).mean(axis=2)
+
+    plain, lit = luma(False), luma(True)
+    assert np.abs(lit[[2, 7, 25, 38]] - plain[[2, 7, 25, 38]]).max() < 1.5  # of 1023
+    assert lit[10][0] > 900 and lit[13][0] == pytest.approx((plain[13][0] + 940) / 2, abs=25)

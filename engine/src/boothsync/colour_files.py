@@ -95,15 +95,20 @@ def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequenc
 
     With nothing graded a file is the camera's normal colour and match, and the set's look is one file for all of them.
     Once something is, every file is the whole of its clip's colour."""
-    from boothsync.export.render import project_looks  # lazy: it reads the sequences this module names
+    from boothsync.export.common import colour_marker  # lazy, both: they read the sequences this module names
+    from boothsync.export.render import project_looks
 
     project = as_drawn(project, project_dir)
     cams = {r.id: c for c in project.cameras for r in c.recordings}
     drawn, basic = project_looks(project, project_dir), graded_cameras(project)
     shared = project.colour_look
 
-    def graded(look: Look) -> bool:
-        own = not is_plain(look.mood) and (look.file is not None if is_file(look.mood) else look.mood != shared)
+    def graded(cam: Camera, look: Look) -> bool:
+        if is_plain(look.mood):  # Natural by itself, where the rest of its camera has a look
+            usual = mood_of(project, cam.id)
+            own = not is_plain(usual) and (not is_file(usual) or file_of(project, project_dir, usual) is not None)
+        else:
+            own = look.file is not None if is_file(look.mood) else look.mood != shared
         return look.graded or bool(look.detail.fade) or own
 
     uses: list[tuple[Camera, Look, ClipItem | None]] = []
@@ -118,7 +123,7 @@ def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequenc
         rec = next((r for r in cam.recordings if r.media and is_log(profile_of(r))), next((r for r in cam.recordings if r.media), None))
         if spare and cam.id not in shown and rec is not None:
             uses.append((cam, _drawable(camera_look(project, project_dir, cam.id, rec, match.get(cam.id))), None))
-    whole = bool(basic) or any(graded(x) for _, x, _ in uses)
+    whole = bool(basic) or any(graded(c, x) for c, x, _ in uses)
 
     def file_for(look: Look) -> Look | None:
         if not whole:
@@ -132,11 +137,14 @@ def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequenc
         return look
 
     found: dict[str, dict[str, tuple[Look, int, list[ClipItem]]]] = {}
+    without: set[str] = set()  # cameras with a clip that takes no file
     for cam, look, item in uses:
         if item is not None:
             item.graded = False
         own = file_for(look)
         if own is None:
+            if item is not None:
+                without.add(cam.id)
             continue
         mine = found.setdefault(cam.id, {})
         was, n, items = mine.get(key(own), (own, 0, []))
@@ -156,15 +164,18 @@ def name_files(project: Project, project_dir: Path, seqs: Sequence[ExportSequenc
             more = not replace(look, lut=None, lumetri=None).table_plain
             for item in items:
                 item.colour_file, item.graded = name, more
-                if i:
+                if i or cam.id in without:
                     item.name = f"{item.name} · {name}"
-            out.numbered |= i > 0
+            out.numbered |= i > 0 or cam.id in without
             labels = out.graded if more else out.flat if look.lut is not None else []
             if cam.label not in labels:
                 labels.append(cam.label)
     out.flat = [x for x in out.flat if x not in out.graded]
     if uses and not whole and not is_plain(shared) and not is_file(shared) and any(follows_look(project, c.id) for c in project.cameras):
         out.look = Look(mood=shared)
+    coloured = {cam.id for cam in project.cameras if any(not replace(x, lut=None, lumetri=None).table_plain for x, *_ in found.get(cam.id, {}).values())}
+    for q in seqs:  # the marker at the start says the same
+        q.markers = [colour_marker(project, coloured) if m.kind == "colour" else m for m in q.markers]
     return out
 
 
@@ -206,12 +217,15 @@ def editor_notes(project: Project, project_dir: Path, files: ColourFiles, shots:
     """What to say after an export for an editor about colour that is left to do there. `drawn`: its clips are graded files."""
     notes = files_gone(project, project_dir, shots)
     project = as_drawn(project, project_dir)
+    levels = [project.grade.all, *project.grade.cameras.values(), *(s.grade for s in (*project.grade.sections, *shots) if s.grade is not None)]
+    if drawn and any(g.live.detail.vignette for g in levels):
+        notes.append("The vignette is only in the saved video, not in your editor.")
     if not drawn and (detailed(project) or any(s.grade is not None and any(detail_of([s.grade.live]).drawn) for s in (*project.grade.sections, *shots))):
         notes.append("Sharpen, less noise, grain and vignette are only in the saved video, not in your editor.")
     for names, was, how in ((files.graded, ("is", "are"), "graded"), (files.flat, ("was", "were"), "filmed flat (log)")):
         if names:
             one = len(names) == 1
-            notes.append(f"{_listed(names)} {was[not one]} {how}. In your editor, add "
+            notes.append(f"{_listed(names)} {was[not one]} {how}. {'In the sequence of all cameras' if drawn else 'In your editor'}, add "
                          f"{'its colour file' if one else 'their colour files'}, saved beside this export.")
     if files.numbered:
         notes.append("Some clips have a colour of their own: the clip's name says which file.")
