@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Recording } from "../api/types";
+import type { ColourSpan } from "../lib/liveColour";
 import { chaptersOf, OriginalPlayer } from "../lib/originalPlayer";
 import { ColourCanvas } from "./ColourCanvas";
 
@@ -17,11 +18,12 @@ export interface OriginalEvents {
 
 const SIDES = [0, 1] as const;
 
-export function OriginalVideo({ projectId, recording, cube, before, camera, label, hidden = false, ...on }: OriginalEvents & {
+export function OriginalVideo({ projectId, recording, cube, spans, before, camera, label, hidden = false, ...on }: OriginalEvents & {
   projectId: string;
   recording: Recording;
   /** what the files need to show normal colour (lib/liveColour) */
   cube: string | null;
+  spans?: ColourSpan[];
   /** on the Colour step: as filmed */
   before?: string | null;
   camera?: string;
@@ -84,7 +86,7 @@ export function OriginalVideo({ projectId, recording, cube, before, camera, labe
         onSeeked={mine(() => live.current.onSeeked?.())}
         onError={mine(() => live.current.onError?.())}
       />,
-      <ColourCanvas key={`c${i}`} cube={cube} before={before} draft={before ? `${recording.id}:original` : undefined} camera={camera} hidden={hidden || i !== shown} />,
+      <ColourCanvas key={`c${i}`} cube={cube} spans={spans} of="original" before={before} draft={before ? `${recording.id}:original` : undefined} camera={camera} hidden={hidden || i !== shown} />,
     ];
   });
 }

@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 
-from boothsync.api.colour import looks_now
+from boothsync.api.colour import known, looks_now
 from boothsync.api.edit import get_edit_service
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services, find_recording, get_services
-from boothsync.grade import by_name, cube_file, key, shown_look
+from boothsync.grade import cube_file, key, shown_look
 from boothsync.media.ffmpeg import AS_JPEG, FFmpegError, lut_filter
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from boothsync.media.envelope import MAX_ENV_S, window_envelope
@@ -71,7 +71,7 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
     if src is None or not src.is_relative_to(proxies) or not src.is_file():
         raise ApiError(404, {"error": "not_found", "detail": "proxy not ready"})
     t = min(t, max(0.0, rec.duration_s - 0.05))
-    look = by_name(v)
+    look = known(es, svc, project_id, v)
     if look is None:
         now = looks_now(es, project_id, project).get(rec.id)
         look = shown_look(rec, now) if now is not None else None

@@ -6,7 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from boothsync.project.models import EFFECT_KINDS, EditSettings, EffectKind, EffectSetting, Framing
+from boothsync.project.models import EFFECT_KINDS, EditSettings, EffectKind, EffectSetting, ColourLook, Framing
+from boothsync.project.grading import Grade
 
 # hand: an edge the user placed; song: a song's start; handover: the camera on screen ran out of picture
 # (between beats too: a cut off the beat beats a black screen); hold: no camera has picture, a frame holds;
@@ -75,6 +76,9 @@ class Shot(BaseModel):
     # the zoom direction a locked cut or one with its own Motion keeps (set when effects are placed), so a
     # re-cut around it never flips it; None for every other cut (its direction follows the drops)
     zoom_dir: Literal["in", "out"] | None = None
+    # this cut's own colour, over its section's and camera's (set_colour); None = nothing of its own
+    grade: Grade | None = Field(default=None, exclude_if=lambda v: v is None)
+    look: ColourLook | None = Field(default=None, exclude_if=lambda v: v is None)
     framing: Framing | None = None  # this shot's own vertical crop; None = the camera's (vertical edits only)
     # a held frame (flag held_frame): where no camera has picture, the recording's frame at this many seconds
     # in holds still for the whole shot; None for every shot with picture

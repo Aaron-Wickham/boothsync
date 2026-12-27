@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ColourSettings } from "../api/types";
-import { canvasSize, liveColours, loadCube, parseCube } from "./liveColour";
+import type { ColourSettings, Shot } from "../api/types";
+import { AS_IS, canvasSize, colourAt, liveColours, loadCube, parseCube, placeColours } from "./liveColour";
 
 afterEach(() => void vi.unstubAllGlobals());
 
@@ -23,6 +23,46 @@ describe("live colour", () => {
       r2: { preview: null, original: null },
     });
     expect(liveColours("p", null)).toEqual({});
+  });
+
+  describe("a section's and a cut's own colour", () => {
+    const tables = (v: string) => ({ preview: v, original: null });
+    const view = {
+      cameras: [{ camera_id: "c", live: { r1: tables("base"), r2: { preview: null, original: null } } }],
+      grade: {
+        sections: [{ start: 20, end: 40, recs: { r1: tables("s1"), r2: tables("s2") } }],
+        cuts: [{ start: 40, end: 50, recs: { r1: tables("cut") } }],
+      },
+    } as unknown as ColourSettings;
+    const shot = (start: number, end: number, recording_id: string, cut = "beat") => ({ start, end, recording_id, cut }) as unknown as Shot;
+    const at = (shots: Shot[], rec: string, t: number) => {
+      const url = colourAt(placeColours(liveColours("p", view), shots)[rec], t)!.preview;
+      return url === AS_IS ? AS_IS : /v=(\w+)/.exec(url!)![1];
+    };
+
+    it("without cuts is where the section is, on every camera", () => {
+      expect([19, 20, 39.9, 40].map((t) => at([], "r1", t))).toEqual(["base", "s1", "s1", "base"]);
+      expect([19, 20].map((t) => at([], "r2", t))).toEqual([AS_IS, "s2"]);
+    });
+
+    it("never changes half way through a cut: it is in the section its middle is in", () => {
+      const set = [shot(0, 18, "r1"), shot(18, 32, "r1"), shot(32, 45, "r2"), shot(45, 50, "r1")];
+      expect([17.9, 18, 31.9].map((t) => at(set, "r1", t))).toEqual(["base", "s1", "s1"]);
+      expect([32, 40, 44.9, 45].map((t) => at(set, "r2", t))).toEqual(["s2", "s2", "s2", AS_IS]);
+    });
+
+    it("a cut's own is only on what it shows, over all the files of its camera; a clip's cut takes the one its middle is in", () => {
+      const set = [shot(20, 40, "r2"), shot(40, 44, "r1"), shot(44, 50, "r2", "continue")];
+      expect([39, 40, 49.9].map((t) => at(set, "r1", t))).toEqual(["s1", "cut", "cut"]);
+      expect(at(set, "r2", 47)).toBe(AS_IS);
+      expect(at([shot(41, 47, "r1")], "r1", 41)).toBe("cut");
+      expect(at([shot(41, 47, "r2")], "r2", 41)).toBe(AS_IS);
+    });
+
+    it("leaves everything alone when there is none", () => {
+      const plain = liveColours("p", { ...view, grade: undefined } as ColourSettings);
+      expect(placeColours(plain, [])).toBe(plain);
+    });
   });
 
   it("reads a conversion, and refuses half of one", () => {

@@ -181,7 +181,7 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False) -> 
                                    clean=clean, master=master)
                 mine = dataclasses.replace(extras, crowd_stem=stem, crowd_db=extras.crowd_db if stem else None)
         seq = clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=mine,
-                            stills=c.project_dir / "exports" / "stills", problems=notes)
+                            stills=c.project_dir / "exports" / "stills", problems=notes, set_shots=set_shots)
         _, said = ex.land_loudness(seq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs)
         notes += said
         seqs.append(seq)

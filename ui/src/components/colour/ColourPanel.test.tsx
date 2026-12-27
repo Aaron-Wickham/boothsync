@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CameraColour, ColourSettings, ColourView, ExportView, Grade } from "../../api/types";
+import type { AnalysisData, CameraColour, ColourSettings, ColourView, ExportView, Grade, Shot } from "../../api/types";
 
 vi.mock("../../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => false }));
 
@@ -10,6 +10,8 @@ import { api, colourApi } from "../../api/client";
 import { useColour } from "../../lib/colour";
 import { copyGrade, NEW_GRADE } from "../../lib/grading";
 import { useColourStage } from "../../lib/useColourStage";
+import { PlayheadStore } from "../../lib/playhead";
+import { SettingStepsContext, useSettingHistory, type SettingHistory } from "../../lib/settingSteps";
 import { useExport } from "../../lib/useExport";
 import { cam, project, rec, sync } from "../../test/fixtures";
 import { ToastProvider } from "../../ui/Toast";
@@ -44,22 +46,44 @@ beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   view = settings();
+  playhead = new PlayheadStore(12);
+  cuts = SHOTS;
   colour = { on: false, reference_id: "c1", cameras: [] };
   vi.spyOn(colourApi, "get").mockImplementation(async () => view);
   vi.spyOn(api, "getExport").mockImplementation(async () => exportView());
   a.patchColour = vi.spyOn(api, "patchColour") as never;
-  setGrade = vi.spyOn(colourApi, "setGrade").mockImplementation(async (_p, id, g: Grade) => {
+  setGrade = vi.spyOn(colourApi, "setGrade").mockImplementation(async (_p, level, g: Grade) => {
     const now = view.grade!;
-    return (view = { ...view, grade: id === null ? { ...now, all: g } : { ...now, cameras: { ...now.cameras, [id]: g } } });
+    if (level.section_t !== undefined) return (view = { ...view, grade: { ...now, sections: [{ t: 30, start: 20, end: 40, grade: g, look: null, recs: {} }] } });
+    if (level.cut_t !== undefined) return (view = { ...view, grade: { ...now, cuts: [{ start: 10, end: 30, locked: true, grade: g, look: null, recs: {} }] } });
+    return (view = { ...view, grade: level.camera_id == null ? { ...now, all: g } : { ...now, cameras: { ...now.cameras, [level.camera_id]: g } } });
   });
 });
 
+/** two cuts, over two sections whose line is inside the first */
+const SHOTS = [
+  { start: 10, end: 30, camera_id: "c2", recording_id: "r2", locked: false, cut: "beat", flags: [], effects: [] },
+  { start: 30, end: 40, camera_id: "c1", recording_id: "r1", locked: true, cut: "beat", flags: [], effects: [] },
+] as unknown as Shot[];
+const DATA = { songs: [], drops: [], parts: [{ id: "p0", start: 0, end: 20, kind: "intro", name: null }, { id: "p1", start: 20, end: 40, kind: "drop", name: "Big one" }] } as unknown as AnalysisData;
+let playhead: PlayheadStore;
+let steps: SettingHistory;
+let cuts: Shot[];
+
 function Screen({ blocked = null }: { blocked?: string | null }) {
+  steps = useSettingHistory("p1", () => {});
+  return (
+    <SettingStepsContext.Provider value={steps}>
+      <Inner blocked={blocked} />
+    </SettingStepsContext.Provider>
+  );
+}
+function Inner({ blocked }: { blocked: string | null }) {
   const c = useColour("p1");
   const exp = useExport("p1", true);
   const stage = useColourStage(true, "p1", () => "c2");
   const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined }));
-  return <ColourPanel project={P} colour={c} exp={exp} stage={stage} cameras={cameras} blocked={blocked} />;
+  return <ColourPanel project={P} colour={c} exp={exp} stage={stage} cameras={cameras} playhead={playhead} shots={cuts} data={cuts.length ? DATA : null} blocked={blocked} />;
 }
 const show = (blocked: string | null = null) =>
   render(
@@ -189,19 +213,63 @@ describe("the Colour panel: grading", () => {
     show();
     await tool("Light");
     await light("Contrast", "20");
-    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", null, expect.objectContaining({ contrast: 20 })));
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, expect.objectContaining({ contrast: 20 })));
     fireEvent.click(screen.getByRole("radio", { name: "Camera" }));
     expect(within(panel()).getAllByText("GOPRO 2").length).toBeGreaterThan(0);
     await light("Shadows", "15");
     // the camera's own numbers, on top of the set's: the set's 20 isn't copied into it
-    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", "c2", expect.objectContaining({ shadows: 15, contrast: 0 })));
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: "c2" }, expect.objectContaining({ shadows: 15, contrast: 0 })));
+  });
+
+  it("a section and a cut are the ones under the playhead, by name, and their changes go there", async () => {
+    show();
+    await tool("Light");
+    fireEvent.click(screen.getByRole("radio", { name: "Section" }));
+    expect(within(panel()).getByText("Intro 1")).toBeInTheDocument();
+    act(() => playhead.set(25));
+    expect(within(panel()).getByText("Big one")).toBeInTheDocument();
+    await light("Contrast", "20");
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { section_t: 30 }, expect.objectContaining({ contrast: 20 })));
+    fireEvent.click(screen.getByRole("radio", { name: "This cut" }));
+    expect(within(panel()).getByText("Cut 1")).toBeInTheDocument();
+    expect(within(panel()).getAllByText("GOPRO 2").length).toBeGreaterThan(0);
+    await light("Shadows", "15");
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { cut_t: 20 }, expect.objectContaining({ shadows: 15, contrast: 0 })));
+    act(() => playhead.set(35));
+    expect(within(panel()).getByText("Cut 2")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Shadows, number" })).toHaveValue("0");
+    act(() => playhead.set(50));
+    expect(within(panel()).getByText("No cut here. Move the playhead onto one.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Shadows, number" })).toBeDisabled();
+  });
+
+  it("undoing a cut's first grade gives its lock back as it was", async () => {
+    show();
+    await tool("Light");
+    fireEvent.click(screen.getByRole("radio", { name: "This cut" }));
+    await light("Shadows", "15");
+    await waitFor(() => expect(steps.undoLabel).toBe("Shadows"));
+    await light("Shadows", "25"); // locked by the first: undoing the second leaves that
+    await waitFor(() => expect(setGrade).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(steps.undoAt).not.toBeNull());
+    await act(async () => void (await steps.undo()));
+    expect(setGrade).toHaveBeenLastCalledWith("p1", { cut_t: 20 }, expect.objectContaining({ shadows: 15 }), true);
+    await act(async () => void (await steps.undo()));
+    expect(setGrade).toHaveBeenLastCalledWith("p1", { cut_t: 20 }, NEW_GRADE, false);
+  });
+
+  it("before there are cuts and sections, those two can't be chosen", async () => {
+    cuts = [];
+    show();
+    expect(await screen.findByRole("radio", { name: "Section" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "This cut" })).toBeDisabled();
   });
 
   it("a number typed too high is held at the end", async () => {
     show();
     await tool("Light");
     await light("Exposure", "9");
-    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", null, expect.objectContaining({ exposure: 3 })));
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, expect.objectContaining({ exposure: 3 })));
   });
 
   it("a tool in use can be turned off to compare, and reset", async () => {
@@ -209,9 +277,9 @@ describe("the Colour panel: grading", () => {
     show();
     await tool("Light");
     fireEvent.click(await screen.findByRole("button", { name: "Turn Light off" }));
-    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", null, expect.objectContaining({ exposure: 1, off: ["light"] })));
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, expect.objectContaining({ exposure: 1, off: ["light"] })));
     fireEvent.click(await screen.findByRole("button", { name: "Reset Light" }));
-    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", null, NEW_GRADE));
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, NEW_GRADE));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Reset Light" })).toBeNull());
   });
 
@@ -220,7 +288,7 @@ describe("the Colour panel: grading", () => {
     await tool("Colours");
     fireEvent.click(await screen.findByRole("button", { name: "Blue" }));
     await light("Saturation", "-30");
-    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", null, expect.objectContaining({ colours: { blue: { hue: 267.8, shade: 0, saturation: -30, brightness: 0, range: 40 } } })));
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, expect.objectContaining({ colours: { blue: { hue: 267.8, shade: 0, saturation: -30, brightness: 0, range: 40 } } })));
     expect(await screen.findByRole("button", { name: "Blue, changed" })).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -229,7 +297,7 @@ describe("the Colour panel: grading", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Grade actions" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Paste grade" }));
-    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", null, expect.objectContaining({ vibrance: 12 })));
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, expect.objectContaining({ vibrance: 12 })));
   });
 
   it("says so when it can't be saved, and shows what is saved", async () => {
@@ -265,6 +333,22 @@ describe("the Colour panel: looks", () => {
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", { name: "file", file: "f1", strength: 100 }));
     expect(await screen.findByText("bad.cube can't be used: it is empty.")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Remove Night film.cube" })).toBeInTheDocument();
+  });
+
+  it("a cut's own look is used over its section's, and let go again; a file it uses is taken off it first", async () => {
+    const look = { name: "file" as const, file: "f1", strength: 100 };
+    const cut = { start: 10, end: 30, locked: true, grade: NEW_GRADE, look, recs: {} };
+    view = settings({ files: [file] as never, grade: { all: NEW_GRADE, cameras: {}, looks: {}, sections: [], cuts: [cut] } });
+    const follow = vi.spyOn(colourApi, "followLook").mockImplementation(async () => (view = settings({ files: [file] as never })));
+    const gone = vi.spyOn(colourApi, "removeFile").mockImplementation(async () => (view = settings()));
+    show();
+    fireEvent.click(await screen.findByRole("radio", { name: "This cut" }));
+    expect(screen.getByRole("button", { name: "Same as the section" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Night film.cube" }));
+    await waitFor(() => expect(gone).toHaveBeenCalledWith("p1", "f1"));
+    expect(follow).toHaveBeenCalledWith("p1", { cut_t: 20 });
+    expect(follow.mock.invocationCallOrder[0]).toBeLessThan(gone.mock.invocationCallOrder[0]);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Same as the section" })).toBeNull());
   });
 
   it("a file's guess of what it is made for is said, and changed in one press", async () => {

@@ -7,7 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from boothsync.project.models import Fps, standard_fps
+from boothsync.project.grading import Grade
+from boothsync.project.models import ColourLook, Fps, standard_fps
 
 
 class Rate(BaseModel):
@@ -71,6 +72,13 @@ class Lumetri(BaseModel):
     contrast: float = Field(default=0.0, exclude_if=lambda v: v == 0.0)
 
 
+class CutColour(BaseModel):
+    """What a section and a cut add to a camera's colour: their grades, the section's first, and the look over both."""
+
+    grades: list[Grade] = []
+    look: ColourLook | None = None
+
+
 class ClipItem(BaseModel):
     """`end` is exclusive; `src_out - src_in == end - start`. `rec_id`: the recording a video item
     shows (for per-camera colour); `lumetri`: its colour correction."""
@@ -86,6 +94,8 @@ class ClipItem(BaseModel):
     lumetri: Lumetri | None = None
     # the log curve its camera filmed in (the maker's name): an editor gets a note and a colour file for it
     log: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # what its section and its cut add: drawn in the MP4 (boothsync.grade)
+    colour: CutColour | None = Field(default=None, exclude_if=lambda v: v is None)
     # its camera is graded: an editor gets the whole of its colour as a file, and no Lumetri beside it
     graded: bool = Field(default=False, exclude_if=lambda v: not v)
     # sound from this pair of its file's channels (0-based); None: the file as it is

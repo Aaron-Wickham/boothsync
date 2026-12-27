@@ -771,6 +771,9 @@ export interface Shot {
   effects: ShotEffect[];
   /** this cut's own Motion (set_motion); null = from the settings. Absent on edits saved before Phase 4c. */
   motion?: EffectSetting | null;
+  /** this cut's own colour (the Colour step); absent = none */
+  grade?: Grade;
+  look?: ColourLook;
   /** this cut's own vertical framing (set_framing, a clip's edit); null = the camera's. Absent on older edits. */
   framing?: Framing | null;
   /** the zoom direction a locked cut (or one with its own Motion) keeps across re-cuts; null otherwise */
@@ -1794,11 +1797,43 @@ export interface ColourFile {
   /** the project's copy is gone */
   missing: boolean;
 }
+/** A table's key for a recording's preview and for its own files; null when nothing changes it. */
+export interface ColourTables {
+  preview: string | null;
+  original: string | null;
+}
+/** The level something is done on: a camera, the section or the cut of the set a time is in; none of them: the whole set. */
+export interface ColourLevel {
+  camera_id?: string | null;
+  section_t?: number;
+  cut_t?: number;
+}
+/** A section's own colour. `recs`: every recording's table inside it. */
+export interface GradedSection {
+  t: number;
+  start: number;
+  end: number;
+  grade: Grade;
+  look: ColourLook | null;
+  recs: Record<string, ColourTables>;
+}
+/** A cut's own colour. `recs`: the tables of what it shows, its section's colour in them. */
+export interface GradedCut {
+  start: number;
+  end: number;
+  locked: boolean;
+  grade: Grade;
+  look: ColourLook | null;
+  recs: Record<string, ColourTables>;
+}
 export interface ProjectGrade {
   all: Grade;
   cameras: Record<string, Grade>;
   /** a camera's own look, over the set's */
   looks: Record<string, ColourLook>;
+  /** only those with a colour of their own */
+  sections?: GradedSection[];
+  cuts?: GradedCut[];
 }
 /** POST /colour/files: the view, what was added, and what couldn't be. */
 export interface AddedColourFiles extends ColourSettings {
@@ -1806,10 +1841,11 @@ export interface AddedColourFiles extends ColourSettings {
   failed: { name: string; why: string }[];
 }
 /** POST /colour/draft: a level's grade that isn't saved, on the recording on screen. */
-export interface GradeDraft {
+export interface GradeDraft extends ColourLevel {
   rec_id: string;
   of: "preview" | "original";
-  camera_id: string | null;
+  /** where the playhead is: the section and the cut there are drawn too */
+  t?: number;
   grade: Grade;
   /** show nothing but this colour */
   only?: OneColour | null;

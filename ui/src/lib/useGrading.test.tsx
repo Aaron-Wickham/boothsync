@@ -16,6 +16,7 @@ import type { ColourLook, ColourSettings, Grade } from "../api/types";
 import { LightTool } from "../components/colour/Tools";
 import { ToastProvider } from "../ui/Toast";
 import { useColour } from "./colour";
+import { SET } from "./colourLevel";
 import { Drafts, NEW_GRADE, oneColour } from "./grading";
 import { SettingStepsContext, useSettingHistory, type SettingHistory } from "./settingSteps";
 import type { ColourStage, Picking } from "./useColourStage";
@@ -35,7 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const useSet = () => useGrading("p", useColour("p"), null, null);
+const useSet = () => useGrading("p", useColour("p"), SET, null);
 
 it("keeps the first change while a slow read is on its way, and builds the second on it", async () => {
   let slow = 0;
@@ -84,7 +85,7 @@ it("puts the picked white on the grade as it is when the spot is clicked", async
     const colour = useColour("p");
     const [p, setPicking] = useState<Picking | null>(null);
     picking = p;
-    return <LightTool projectId="p" disabled={!colour.view} grading={useGrading("p", colour, null, null)} stage={{ picking: p, setPicking } as unknown as ColourStage} />;
+    return <LightTool projectId="p" disabled={!colour.view} grading={useGrading("p", colour, SET, null)} stage={{ picking: p, setPicking } as unknown as ColourStage} />;
   }
   render(<Tool />, { wrapper });
   await wait(20);
@@ -108,7 +109,7 @@ it("lets an undo go when its camera was removed", async () => {
   const said: boolean[] = [];
   let steps!: SettingHistory;
   let grading!: Grading;
-  const Inner = () => ((grading = useGrading("p", useColour("p"), "c1", null)), null);
+  const Inner = () => ((grading = useGrading("p", useColour("p"), { kind: "camera", id: "c1" }, null)), null);
   const Screen = () => {
     steps = useSettingHistory("p", (_dir, _label, x) => said.push(x));
     return (
@@ -132,11 +133,24 @@ it("draws the one colour alone again after an undo, and with the range being dra
   const ask = vi.spyOn(Drafts.prototype, "ask").mockImplementation(() => undefined);
   grade = { ...NEW_GRADE, exposure: 1, colours: { red: oneColour(27) } };
   const only = (g: Grade) => g.colours.red ?? null;
-  const { result } = renderHook(() => useGrading("p", useColour("p"), null, only), { wrapper });
+  const { result } = renderHook(() => useGrading("p", useColour("p"), SET, only), { wrapper });
   await waitFor(() => expect(ask.mock.lastCall?.[0].grade.exposure).toBe(1));
   grade = { ...grade, exposure: 0 };
   act(changed);
   await waitFor(() => expect(ask.mock.lastCall?.[0].grade.exposure).toBe(0));
   act(() => result.current.drag({ ...grade, colours: { red: oneColour(27, 80) } }));
   expect(ask.mock.lastCall?.[0].only).toMatchObject({ range: 80 });
+});
+
+it("with nothing under the playhead, nothing is saved: never on the whole set instead", async () => {
+  const set = vi.spyOn(colourApi, "setGrade");
+  const setLook = vi.spyOn(colourApi, "setLook");
+  let grading!: Grading;
+  const Inner = () => ((grading = useGrading("p", useColour("p"), null, null)), null);
+  render(<Inner />, { wrapper });
+  await wait(20);
+  act(() => (grading.drag({ ...NEW_GRADE, exposure: 1 }), grading.save("Exposure", { ...NEW_GRADE, exposure: 1 }), grading.saveLook("Look", { name: "mono", strength: 100 })));
+  await wait(50);
+  expect(set).not.toHaveBeenCalled();
+  expect(setLook).not.toHaveBeenCalled();
 });

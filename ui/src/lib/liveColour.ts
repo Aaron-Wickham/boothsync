@@ -4,7 +4,15 @@
  * the graphics chip, onto a canvas over the video. One WebGL context does every picture on the page (browsers allow about 16).
  */
 import { createContext } from "react";
-import type { ColourSettings } from "../api/types";
+import type { ColourSettings, ColourTables, Shot } from "../api/types";
+import { runOf } from "./editSelection";
+import type { PlayheadStore } from "./playhead";
+
+/** From `start` to `end` of the music, a recording has other tables. */
+export interface ColourSpan extends ColourTables {
+  start: number;
+  end: number;
+}
 
 export interface LiveColour {
   /** the address of the table for the recording's preview; null when nothing changes it */
@@ -13,6 +21,10 @@ export interface LiveColour {
   original: string | null;
   /** the Colour step's: as filmed, with the conversion alone */
   before?: { preview: string | null; original: string | null };
+  /** where a section or a cut of the set has a colour of its own */
+  finer?: { sections: ColourSpan[]; cuts: ColourSpan[] };
+  /** the same over the cuts on screen (`placeColours`): the first that holds a time is the one */
+  spans?: ColourSpan[];
 }
 
 /** The address of "nothing changes it": the Colour step draws every picture itself, so a first move shows at once. */
@@ -20,6 +32,9 @@ export const AS_IS = "as-is";
 
 /** recording id -> what its picture still needs; empty until the project's colour is read */
 export const LiveColourContext = createContext<Record<string, LiveColour>>({});
+/** Where in the music the pictures are: which section and cut they are drawn for. */
+export type ColourClock = Pick<PlayheadStore, "get" | "subscribe">;
+export const ColourClockContext = createContext<ColourClock | null>(null);
 
 /** `stage`: for the Colour step, every picture has an address (`AS_IS` where nothing changes it), and `before` its own. */
 export function liveColours(projectId: string, view: ColourSettings | null, stage = false): Record<string, LiveColour> {
@@ -30,8 +45,50 @@ export function liveColours(projectId: string, view: ColourSettings | null, stag
   const out: Record<string, LiveColour> = {};
   for (const c of view?.cameras ?? [])
     for (const [rec, t] of Object.entries(c.live ?? {})) out[rec] = { ...both(rec, t), ...(stage && { before: both(rec, t.before ?? { preview: null, original: null }, true) }) };
+  const finer = (list: { start: number; end: number; recs: Record<string, ColourTables> }[], rec: string) =>
+    list.flatMap((x) => (x.recs[rec] ? [{ start: x.start, end: x.end, preview: url(rec, "preview", x.recs[rec].preview) ?? AS_IS, original: url(rec, "original", x.recs[rec].original) ?? AS_IS }] : []));
+  const { sections = [], cuts = [] } = view?.grade ?? {};
+  if (sections.length || cuts.length)
+    for (const rec of Object.keys(out)) {
+      const f = { sections: finer(sections, rec), cuts: finer(cuts, rec) };
+      // its picture is drawn all the way, so nothing changes hands at a cut
+      if (f.sections.length || f.cuts.length) out[rec] = { ...out[rec], preview: out[rec].preview ?? AS_IS, original: out[rec].original ?? AS_IS, finer: f };
+    }
   return out;
 }
+
+/**
+ * The finer colours over the cuts on screen, the set's or a clip's. As in the export (engine: export/common.py
+ * `apply_cuts`), a cut has one colour from end to end: it is in the section and in the set's cut its middle is in.
+ */
+export function placeColours(colours: Record<string, LiveColour>, shots: Shot[]): Record<string, LiveColour> {
+  if (!Object.values(colours).some((c) => c.finer)) return colours;
+  const runs: { start: number; end: number; mid: number; recs: Set<string | null> }[] = [];
+  for (let i = 0; i < shots.length; ) {
+    const b = runOf(shots, i)[1];
+    runs.push({ start: shots[i].start, end: shots[b].end, mid: (shots[i].start + shots[b].end) / 2, recs: new Set(shots.slice(i, b + 1).map((s) => s.recording_id)) });
+    i = b + 1;
+  }
+  const edge = (t: number) => {
+    const r = runs.find((x) => x.start < t && t < x.end);
+    return !r ? t : r.mid < t - 1e-6 ? r.end : r.start;
+  };
+  return Object.fromEntries(
+    Object.entries(colours).map(([rec, c]) => {
+      if (!c.finer) return [rec, c];
+      const cuts = runs.flatMap((r) => {
+        const own = r.recs.has(rec) && c.finer!.cuts.find((x) => x.start - 1e-6 <= r.mid && r.mid < x.end - 1e-6);
+        return own ? [{ ...own, start: r.start, end: r.end }] : [];
+      });
+      const sections = c.finer.sections.map((s) => ({ ...s, start: edge(s.start), end: edge(s.end) })).filter((s) => s.end > s.start);
+      return [rec, { ...c, spans: [...cuts, ...sections] }];
+    }),
+  );
+}
+
+const spanAt = <T extends { start: number; end: number }>(spans: T[] | undefined, t: number): T | null => spans?.find((s) => s.start - 1e-6 <= t && t < s.end - 1e-6) ?? null;
+/** A recording's tables at a time. */
+export const colourAt = (c: LiveColour | undefined, t: number): ColourTables | null => spanAt(c?.spans, t) ?? c ?? null;
 
 /** The name of the colour at such an address, for a picture the engine colours itself (a held frame). */
 export const colourName = (url: string | null | undefined) => (url ? new URLSearchParams(url.split("?")[1]).get("v") : null);
@@ -231,8 +288,8 @@ export const canShowColour = () => getPainter() !== null;
 
 export type Compare = "after" | "before" | "split";
 const stage: { compare: Compare; warn: boolean } = { compare: "after", warn: false };
-/** `rec:of` -> the table being tried on it */
-const drafts = new Map<string, Cube>();
+/** `rec:of` -> the table being tried on it, and the only stretch it is for */
+const drafts = new Map<string, { cube: Cube; within: [number, number] | null }>();
 const redraw = new Set<() => void>();
 const changed = () => redraw.forEach((draw) => draw());
 
@@ -242,13 +299,13 @@ export function setStage(to: Partial<typeof stage>): void {
 }
 
 /** Show a table on a recording in place of its own; null: its own again. */
-export function setDraft(rec: string, of: "preview" | "original", cube: Cube | null): void {
+export function setDraft(rec: string, of: "preview" | "original", cube: Cube | null, within: [number, number] | null = null): void {
   const key = `${rec}:${of}`;
   const had = drafts.get(key);
-  if (cube) drafts.set(key, cube);
+  if (cube) drafts.set(key, { cube, within });
   else drafts.delete(key);
   changed();
-  if (had) painter?.forget(had);
+  if (had) painter?.forget(had.cube);
 }
 
 export function clearDrafts(): void {
@@ -256,7 +313,7 @@ export function clearDrafts(): void {
   const had = [...drafts.values()];
   drafts.clear();
   changed();
-  for (const c of had) painter?.forget(c);
+  for (const d of had) painter?.forget(d.cube);
 }
 
 const tables = new WeakMap<HTMLCanvasElement, () => Cube | null>();
@@ -286,9 +343,9 @@ export function filmedAt(video: HTMLVideoElement, x: number, y: number): [number
 
 /**
  * Keep `canvas` showing `video`'s picture in its colour until the returned function is called. The video goes
- * see-through only once the canvas has its picture, so nothing blinks.
+ * see-through only once the canvas has its picture, so nothing blinks. `spans`: other tables where `clock` is inside one.
  */
-export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, url: string, more: { before?: string | null; draft?: string } = {}): () => void {
+export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, url: string, more: { before?: string | null; draft?: string; spans?: { start: number; end: number; url: string }[]; clock?: ColourClock | null } = {}): () => void {
   let on = true;
   let cube: Cube | null = null;
   let before: Cube | null = null;
@@ -298,8 +355,35 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     canvas.style.visibility = "hidden";
     video.style.opacity = "";
   };
-  /** the table in force now */
-  const table = () => (stage.compare === "before" && before) || (more.draft && drafts.get(more.draft)) || cube;
+  const { clock } = more;
+  const spans = (clock && more.spans) || [];
+  /** the spans' tables: null while one is on its way, false when it can't be had */
+  const finer = new Map<string, Cube | null | false>();
+  let span = spanAt(spans, clock?.get() ?? 0);
+  const get = (s: { url: string } | null | undefined) => {
+    if (!s || finer.get(s.url) || finer.get(s.url) === null) return;
+    finer.set(s.url, null);
+    loadCube(s.url).then(
+      (c) => finer.set(s.url, c),
+      () => finer.set(s.url, false),
+    ).then(draw);
+  };
+  /** The table for where the music is, and the next one before it is needed. */
+  const ahead = () => {
+    const t = clock?.get() ?? 0;
+    get(span);
+    get(spans.reduce<(typeof spans)[number] | null>((a, s) => (s.start > t && (!a || s.start < a.start) ? s : a), null));
+  };
+  const drafted = () => {
+    const d = more.draft ? drafts.get(more.draft) : undefined;
+    const t = clock?.get();
+    return d && (!d.within || t === undefined || (d.within[0] - 1e-6 <= t && t < d.within[1] - 1e-6)) ? d.cube : null;
+  };
+  /** the table in force now; null keeps the picture there is until the right one is here */
+  const table = () => {
+    const own = span && finer.get(span.url);
+    return (stage.compare === "before" && before) || drafted() || own || (span && own !== false && video.paused ? null : cube);
+  };
   const draw = () => {
     const now = table();
     const split = stage.compare === "split" && !!canvas.closest(".on-air"); // the small pictures stay whole
@@ -336,6 +420,19 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     redraw.add(draw);
     tables.set(canvas, table);
   }
+  // at a cut into another colour the picture is drawn again at once, not on its next frame
+  let drawnFor = drafted();
+  const moved = () => {
+    const now = spanAt(spans, clock!.get());
+    const tried = drafted();
+    if (now === span && tried === drawnFor) return;
+    span = now;
+    drawnFor = tried;
+    ahead();
+    draw();
+  };
+  const unfollow = clock && (spans.length || more.draft) ? clock.subscribe(moved) : null;
+  ahead();
   next();
   loadCube(url).then(
     (c) => {
@@ -354,6 +451,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     );
   return () => {
     on = false;
+    unfollow?.();
     redraw.delete(draw);
     if (follows) video.cancelVideoFrameCallback(frame);
     for (const e of seen) video.removeEventListener(e, draw);

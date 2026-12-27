@@ -4,6 +4,7 @@ import { lookFrameUrl } from "../api/client";
 import type { ColourLook } from "../api/types";
 import { isLog, type ColourHook } from "../lib/colour";
 import { useColourFiles } from "../lib/colourFiles";
+import { levelOf, savedOf, targetKey } from "../lib/colourLevel";
 import { shortHash } from "../lib/hash";
 import type { Grading } from "../lib/useGrading";
 import { Button } from "../ui/Button";
@@ -26,28 +27,29 @@ function LookPicture({ src }: { src: string }) {
 export function ColourLooks({ projectId, colour, grading, disabled }: { projectId: string; colour: ColourHook; grading: Grading; disabled: boolean }) {
   const { view } = colour;
   const files = useColourFiles(colour);
-  const { look, camera, ownLook } = grading;
+  const { look, target, ownLook } = grading;
+  const key = targetKey(target);
   // the tiles' picture changes with everything but the look
   const version = useMemo(
-    () => view && shortHash([view.cameras.map((c) => [c.profile, c.own_file, c.stale]), view.match, view.grade?.all, camera && view.grade?.cameras[camera], view.files]),
-    [view, camera],
+    () => view && shortHash([view.cameras.map((c) => [c.profile, c.own_file, c.stale]), view.match, view.grade?.all, target.kind === "set" ? null : [view.grade?.cameras, savedOf(view, target).grade, target.kind === "cut" && view.grade?.sections?.map((s) => [s.start, s.grade])], view.files]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by its key: the same cut is a new object each time
+    [view, key],
   );
   if (!view || version === null) return null;
   const value = look.name === "file" ? `${FILE}${look.file}` : look.name;
   const file = look.name === "file" ? (view.files?.find((f) => f.id === look.file) ?? null) : null;
-  const pic = (l: Pick<ColourLook, "name" | "file">) => <LookPicture src={lookFrameUrl(projectId, version, l, camera)} />;
+  const pic = (l: Pick<ColourLook, "name" | "file">) => <LookPicture src={lookFrameUrl(projectId, version, l, levelOf(target))} />;
   const choose = (v: string) => grading.saveLook("Look", v.startsWith(FILE) ? { name: "file", file: v.slice(FILE.length), strength: 100 } : { name: v as ColourLook["name"], strength: 100, file: null });
   // what the cameras filmed in is the likeliest log a file is made for
   const log = view.cameras.find(isLog)?.profile;
   const known = view.profiles.find((p) => p.id === log)?.id ?? "log";
-  const own = camera === null ? view.look : (view.grade?.looks[camera] ?? null);
   return (
     <>
       <Section
         title="Look"
-        action={camera !== null && ownLook && (
-          <Button variant="ghost" size="sm" disabled={disabled} onClick={() => grading.saveLook("Same look as the set", null)}>
-            Same as the set
+        action={target.kind !== "set" && ownLook && (
+          <Button variant="ghost" size="sm" disabled={disabled} onClick={() => grading.saveLook(`Same look as the ${target.kind === "cut" ? "section" : "set"}`, null)}>
+            {target.kind === "cut" ? "Same as the section" : "Same as the set"}
           </Button>
         )}
       >
@@ -62,7 +64,7 @@ export function ColourLooks({ projectId, colour, grading, disabled }: { projectI
           value={value}
           onChange={choose}
         />
-        <Button size="sm" className="look-add" disabled={disabled} title="A .cube, .3dl, .csp, .clf, .look or .png file, or a folder of them" onClick={() => void files.add(camera, own)}>
+        <Button size="sm" className="look-add" disabled={disabled} title="A .cube, .3dl, .csp, .clf, .look or .png file, or a folder of them" onClick={() => void files.add(target)}>
           <Icon name="add" />
           Add a LUT
         </Button>

@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, field_validator, model_serializer, model_validator
 
-from boothsync.project.grading import AutoGrade, ColourFile, Grade
+from boothsync.project.grading import AutoGrade, ColourFile, Grade, Strict
 
 
 class Fps(BaseModel):
@@ -744,18 +744,28 @@ class ColourLook(BaseModel):
         return self
 
 
+class SectionGrade(Strict):
+    """A song section's own colour, on every camera in it. `t`: a time inside the section, as PartEffects' is."""
+
+    t: float = Field(allow_inf_nan=False)
+    grade: Grade = Field(default_factory=Grade)
+    look: ColourLook | None = None
+
+
 class ProjectGrade(BaseModel):
-    """The Colour step's work. The whole set's grade and a camera's add up; a look is one choice, a camera's own over the set's."""
+    """The Colour step's work. The grades of the whole set, a camera, a section and a cut (edit.models.Shot) add up; a
+    look is one choice: the narrowest level's that has one."""
 
     version: Literal[1] = 1
     all: Grade = Field(default_factory=Grade)
     cameras: dict[str, Grade] = Field(default_factory=dict)
     looks: dict[str, ColourLook] = Field(default_factory=dict)
+    sections: list[SectionGrade] = Field(default_factory=list, exclude_if=lambda v: not v)
     auto: AutoGrade | None = Field(default=None, exclude_if=lambda v: v is None)  # what Auto grade did; its settings are in `cameras`
 
     @property
     def plain(self) -> bool:
-        return self.all.plain and not self.cameras and not self.looks and self.auto is None
+        return self.all.plain and not self.cameras and not self.looks and not self.sections and self.auto is None
 
 
 class TrackPhrases(BaseModel):

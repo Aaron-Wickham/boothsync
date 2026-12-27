@@ -746,7 +746,7 @@ describe("Sync: the preview frame", () => {
     renderScreen("/p/p1/sync?rec=r1");
     expect(await screen.findByRole("button", { name: PLAY })).toBeEnabled();
     expect(within(inspector()).queryByText("No preview yet.")).toBeNull();
-    expect([...inspector().querySelectorAll("video")].map((v) => v.getAttribute("src"))).toContain("/api/projects/p1/originals/r1/0");
+    await waitFor(() => expect([...inspector().querySelectorAll("video")].map((v) => v.getAttribute("src"))).toContain("/api/projects/p1/originals/r1/0"));
   });
 
   it("with no preview made yet, the slate says 'No preview yet.' (no 'proxy')", async () => {

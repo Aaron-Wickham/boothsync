@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
@@ -19,9 +19,10 @@ from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.camera_colour import is_log, profile_of
 from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import NO_ZOOM_STYLES, Shot
+from boothsync.edit.picture import whole_shots
 from boothsync.export.crowd_stem import Stem
-from boothsync.export.timeline import ClipItem, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
-from boothsync.grade import graded_cameras
+from boothsync.export.timeline import ClipItem, CutColour, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
+from boothsync.grade import cut_colour, graded_cameras
 from boothsync.media.as_filmed import as_whole, assumed_matrix, read_as, unsqueezed
 from boothsync.media.ffmpeg import read_args
 from boothsync.media.log_curves import LOG_PROFILES
@@ -473,6 +474,27 @@ def apply_colour(project: Project, video: list[ClipItem], colour: dict[str, Lume
         lum = colour.get(owner.get(item.rec_id or "", ""))
         if lum is not None:
             item.lumetri = lum
+
+
+def apply_cuts(b: Builder, project: Project, shots: Sequence[Shot], video: list[ClipItem], parts: Sequence, set_shots: Sequence[Shot]) -> None:
+    """Each video item gets what its section and its cut add to its camera's colour. A cut over several files of its
+    camera is one cut; an item before the first cut is the first's, one past the last the last's. The colour is made on
+    the set's cuts (`set_shots`): a clip's cut has that of the set's cut its middle is in, when it shows the same camera."""
+    own = [s for s in set_shots if s.grade is not None or s.look is not None]
+    if not project.grade.sections and not own:
+        return
+    graded = [(start, end, next(s for s in own if s.start == start)) for start, end in whole_shots(sorted(set_shots, key=lambda s: s.start))
+              if any(s.start == start for s in own)]
+    cuts: list[tuple[int, CutColour | None]] = []
+    ordered = sorted(shots, key=lambda s: s.start)
+    first = {s.start: s for s in reversed(ordered)}
+    for start, end in whole_shots(ordered):
+        mid = (start + end) / 2
+        cut = next((s for x, y, s in graded if x - 1e-6 <= mid < y - 1e-6 and s.camera_id == first[start].camera_id), None)
+        cuts.append((b.frame(start), cut_colour(project, parts, start, end, cut and cut.grade, cut and cut.look)))
+    for item in video:
+        if item.rec_id is not None:
+            item.colour = next((c for f, c in reversed(cuts) if f <= item.start), cuts[0][1] if cuts else None)
 
 
 # -- markers ------------------------------------------------------------------

@@ -3,12 +3,13 @@
  * picture with its Motion, for a Look tried on the set. Muted. One <video> per recording, stacked, only the one on
  * air showing; the next cut's is put on its frame early, so a cut is a cut.
  */
-import { Fragment, useContext, useEffect, useMemo, useRef } from "react";
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { Framing, PeopleSamples, Project, Shot } from "../../api/types";
 import { effectFrame } from "../../lib/effects";
 import { flashFilter, windowTransform } from "../../lib/useProgramEffects";
-import { LiveColourContext } from "../../lib/liveColour";
+import { ColourClockContext, LiveColourContext, placeColours } from "../../lib/liveColour";
+import { PlayheadStore } from "../../lib/playhead";
 import { cropAt, onAir, previewRecordings, previewShots, proxyTime } from "../../lib/clipPreview";
 import { ColourCanvas } from "../ColourCanvas";
 
@@ -54,7 +55,9 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
   const recs = useMemo(() => previewRecordings(shots), [shots]);
   const live = useRef({ onShown, onFail, clock, onEnd });
   live.current = { onShown, onFail, clock, onEnd };
-  const colours = useContext(LiveColourContext);
+  const all = useContext(LiveColourContext);
+  const colours = useMemo(() => placeColours(all, cuts.shots), [all, cuts.shots]);
+  const [playhead] = useState(() => new PlayheadStore(start));
   const full = !!whole;
   const motion = !!whole?.motion;
 
@@ -87,6 +90,7 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
       const at = onAir(shots, { start, end }, t);
       if (!at) return;
       t = at.t;
+      playhead.set(t);
       const el = video(at.shot.recording_id);
       if (!el) return;
       const want = fileTime(at.shot, t);
@@ -136,17 +140,19 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
         }
       });
     };
-  }, [project, shots, start, end, cuts, full, motion, footage]);
+  }, [project, shots, start, end, cuts, full, motion, footage, playhead]);
 
   const cameraOf = (r: string) => project.cameras.find((c) => c.recordings.some((x) => x.id === r))?.id;
   return (
+    <ColourClockContext.Provider value={playhead}>
     <span ref={box} className={full ? "clip-preview whole" : "clip-preview"} data-testid="clip-preview" aria-hidden="true">
       {recs.map((r) => (
         <Fragment key={r}>
           <video data-rec={r} data-camera={cameraOf(r)} src={footage?.[r]?.src ?? api.proxyUrl(project.id, r)} muted playsInline preload="auto" tabIndex={-1} onError={() => live.current.onFail()} />
-          <ColourCanvas cube={colours[r]?.preview ?? null} camera={cameraOf(r)} />
+          <ColourCanvas cube={colours[r]?.preview ?? null} spans={colours[r]?.spans} camera={cameraOf(r)} />
         </Fragment>
       ))}
     </span>
+    </ColourClockContext.Provider>
   );
 }

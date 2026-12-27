@@ -1,10 +1,10 @@
 /** The Colour step's stage: which level is graded, which camera is large, Before / After / Split, and a spot being picked in the picture. */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Level } from "./colourLevel";
 import { setStage, type Compare } from "./liveColour";
 import { topLayerOpen } from "../ui/layers";
 import { controlKeeps } from "./shortcuts";
 
-export type Level = "set" | "camera";
 /** A click on the picture is waited for: what it is for, and what to do with the colour there (0 to 1, as filmed). */
 export interface Picking {
   what: "white" | "colour";
@@ -14,7 +14,7 @@ export interface Picking {
 export interface ColourStage {
   level: Level;
   setLevel: (l: Level) => void;
-  /** the camera picked; null on the whole set, where the picture follows the cuts */
+  /** the camera picked; null on the other levels, where the picture follows the cuts */
   camera: string | null;
   pickCamera: (id: string) => void;
   compare: Compare;

@@ -81,7 +81,7 @@ import { useColour } from "../lib/colour";
 import { useColourStage } from "../lib/useColourStage";
 import { ColourPanel } from "../components/colour/ColourPanel";
 import { StageBar, StageCameras, StageOver, StageScopes, type StageCamera } from "../components/colour/Stage";
-import { LiveColourContext, liveColours } from "../lib/liveColour";
+import { ColourClockContext, LiveColourContext, liveColours, placeColours } from "../lib/liveColour";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
 import { MasterClock, type AudioLike } from "../lib/clock";
@@ -681,7 +681,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the match and the look, drawn over every preview on this screen
   const colour = useColour(project.id, exportHook.view);
   const onColour = step === "colour";
-  const liveColour = useMemo(() => liveColours(project.id, colour.view, onColour), [project.id, colour.view, onColour]);
+  const coloured = useMemo(() => liveColours(project.id, colour.view, onColour), [project.id, colour.view, onColour]);
+  const liveColour = useMemo(() => placeColours(coloured, shots), [coloured, shots]);
   const exportDone = exportHook.view && (exportHook.view.done || !!exportHook.view.video_done || !!exportHook.view.editor_done);
   useEffect(() => {
     if (exportDone != null) setStatus({ exportDone });
@@ -1967,7 +1968,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     <ExportPanel project={project} exp={exportHook} now={now} onJump={seekTo} onPlay={playFades} playing={preview.playing} setPlays={playing} onHear={hearAlone} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
   ) : null;
   const colourPanel = onColour && master !== "unset" && lanes.length > 0 ? (
-    <ColourPanel project={project} colour={colour} exp={exportHook} stage={colourStage} cameras={stageCameras} blocked={readOnly ? ENGINE_DOWN : null} />
+    <ColourPanel project={project} colour={colour} exp={exportHook} stage={colourStage} cameras={stageCameras} playhead={playhead} shots={setShots} data={mapData ?? null} blocked={readOnly ? ENGINE_DOWN : null} />
   ) : null;
   const exportLimits = exportView?.status === "ready" ? exportView.limits : null;
   const exportHandles =
@@ -2407,6 +2408,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   return (
     <LiveColourContext.Provider value={liveColour}>
+    <ColourClockContext.Provider value={playhead}>
     <SettingStepsContext.Provider value={settingSteps}>
     <EdgeDragContext.Provider value={onEdgeDrag}>
     <div ref={screenRef} className="tl-screen" data-page={galleryOn ? "clips" : clipOpen ? "clip" : undefined} data-span={exportHandles || clipOpen ? "" : undefined} style={screenStyle} data-side={L.side} data-panels={L.sideCollapsed ? "folded" : "open"} data-video={L.videoCollapsed ? "folded" : "open"}>
@@ -2474,6 +2476,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     </div>
     </EdgeDragContext.Provider>
     </SettingStepsContext.Provider>
+    </ColourClockContext.Provider>
     </LiveColourContext.Provider>
   );
 }

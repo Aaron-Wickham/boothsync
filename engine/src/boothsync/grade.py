@@ -8,7 +8,7 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
@@ -18,14 +18,14 @@ import numpy as np
 from boothsync import grade_tools
 from boothsync.camera_colour import full_range, is_log, preview_lut, profile_of, rec_lut
 from boothsync.colour_match import apply as apply_match
-from boothsync.export.timeline import Lumetri
+from boothsync.export.timeline import CutColour, Lumetri
 from boothsync.looks import apply_look, is_file, is_plain
 from boothsync.look_files import missing, table_path
 from boothsync.media.color import apply_cube, converter, own_cube_path, read_cube, write_cube
 from boothsync.media.log_write import written_in
 from boothsync.media.working import Light, from_picture, into, white_of
 from boothsync.project.grading import Grade, OneColour
-from boothsync.project.models import Camera, ColourLook, Project, Recording
+from boothsync.project.models import Camera, ColourLook, Project, Recording, SectionGrade
 
 log = logging.getLogger(__name__)
 
@@ -90,7 +90,7 @@ def named(look: Look) -> str:
     with _guard:
         _named[k] = look
         _named.move_to_end(k)
-        while len(_named) > 512:
+        while len(_named) > 8192:  # every section and graded cut has its own, on every recording it shows
             _named.popitem(last=False)
     return k
 
@@ -276,9 +276,13 @@ def saved_state(project: Project) -> dict:
     grade = {"all": None if g.all.live.plain else g.all.live.model_dump(mode="json"),
              "cameras": {i: g.cameras[i].live.model_dump(mode="json") for i in here if i in g.cameras and not g.cameras[i].live.plain},
              "looks": {i: g.looks[i].model_dump(mode="json") for i in here if i in g.looks and not follows_look(project, i)}}
+    sections = [{"t": s.t, "grade": s.grade.live.model_dump(mode="json"), "look": s.look and s.look.model_dump(mode="json")}
+                for s in g.sections if s.look is not None or not s.grade.live.plain]
+    if sections:
+        grade["sections"] = sections
     if any(grade.values()):
         out["grade"] = grade
-    used = {m.file for m in (project.colour_look, *(g.looks[i] for i in here if i in g.looks)) if is_file(m) and not is_plain(m)}
+    used = {m.file for m in (project.colour_look, *(g.looks[i] for i in here if i in g.looks), *(s.look for s in g.sections)) if is_file(m) and not is_plain(m)}
     files = [[f.id, f.made_for] for f in project.colour_files if f.id in used]
     return out | ({"colour_files": files} if files else {})
 
@@ -293,10 +297,32 @@ def file_of(project: Project, project_dir: Path, mood: ColourLook | None) -> Loo
     return LookFile(table_path(project_dir, entry.id), entry.made_for)
 
 
-def camera_look(project: Project, project_dir: Path, camera_id: str, rec: Recording, lumetri: Lumetri | None = None) -> Look:
-    """Everything done to a camera's recording: its colour, match, grade and look."""
-    mood = mood_of(project, camera_id)
-    grades = tuple(g.live for g in (project.grade.all, project.grade.cameras.get(camera_id)) if g is not None and not g.live.plain)
+def section_grade(project: Project, parts: Sequence, t: float) -> SectionGrade | None:
+    """The colour of the section `t` is in; None outside every section, or when it has none of its own."""
+    part = part_at(parts, t)
+    return next((s for s in reversed(project.grade.sections) if part_at(parts, s.t) is part), None) if part is not None else None
+
+
+def part_at(parts: Sequence, t: float):
+    return next((p for p in parts if p.start - 1e-6 <= t < p.end - 1e-6), None)
+
+
+def cut_colour(project: Project, parts: Sequence, start: float, end: float, grade: Grade | None, look: ColourLook | None) -> CutColour | None:
+    """What a cut's section and the cut itself add to its camera's colour; None for nothing. A cut has one colour from
+    end to end: it is in the section its middle is in."""
+    section = section_grade(project, parts, (start + end) / 2)
+    levels = ([section.grade] if section is not None else []) + ([grade] if grade is not None else [])
+    grades = [g.live for g in levels if not g.live.plain]
+    look = look if look is not None else section.look if section is not None else None
+    return CutColour(grades=grades, look=look) if grades or look is not None else None
+
+
+def camera_look(project: Project, project_dir: Path, camera_id: str, rec: Recording, lumetri: Lumetri | None = None,
+                more: CutColour | None = None) -> Look:
+    """Everything done to a camera's recording: its colour, match, grade and look. `more`: in one cut (`cut_colour`)."""
+    mood = more.look if more is not None and more.look is not None else mood_of(project, camera_id)
+    levels = (project.grade.all, project.grade.cameras.get(camera_id), *(more.grades if more is not None else ()))
+    grades = tuple(g.live for g in levels if g is not None and not g.live.plain)
     try:
         look = look_of(rec, lumetri, mood)
     except OSError as exc:  # no room for the camera's colour file: the picture as filmed
@@ -310,11 +336,15 @@ def converted(look: Look) -> Look:
     return Look(lut=look.lut, profile=look.profile, full_range=look.full_range, was=look.was)
 
 
-def grade_alone(project: Project, project_dir: Path, camera_id: str | None) -> Look:
-    """The grade and look by themselves, for a picture that has normal colour: the whole set's, or a camera's with it."""
+def grade_alone(project: Project, project_dir: Path, camera_id: str | None, more: CutColour | None = None) -> Look:
+    """The grade and look by themselves, for a picture that has normal colour: the whole set's, a camera's with it, and
+    `more`, a section's or a cut's."""
     mood = mood_of(project, camera_id) if camera_id is not None else project.colour_look
+    if more is not None and more.look is not None:
+        mood = more.look
     own = project.grade.cameras.get(camera_id) if camera_id is not None else None
-    return Look(mood=None if is_plain(mood) else mood, grades=tuple(g.live for g in (project.grade.all, own) if g is not None),
+    levels = (project.grade.all, own, *(more.grades if more is not None else ()))
+    return Look(mood=None if is_plain(mood) else mood, grades=tuple(g.live for g in levels if g is not None),
                 file=file_of(project, project_dir, mood))
 
 

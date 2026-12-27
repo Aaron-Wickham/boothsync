@@ -647,18 +647,19 @@ def fraction(rate: str) -> Fraction:
 
 
 def project_looks(project, project_dir: Path) -> Looks:
-    """Each item's look in a project: its recording's log / HDR conversion, the item's own colour match, its camera's
-    grade and the look over it."""
+    """Each item's look in a project: its recording's log / HDR conversion, the item's own colour match, the grades
+    of its camera, section and cut, and the look over them."""
     recs = {r.id: (c.id, r) for c in project.cameras for r in c.recordings}
-    made: dict[str, Look] = {}
+    made: dict[tuple[str, str], Look] = {}
 
     def look(item: ClipItem) -> Look | None:
         if item.rec_id is None:
             return None
-        if item.rec_id not in made:
-            made[item.rec_id] = (camera_look(project, project_dir, *recs[item.rec_id]) if item.rec_id in recs
-                                 else Look(mood=project.colour_look, file=file_of(project, project_dir, project.colour_look)))
-        got = replace(made[item.rec_id], lumetri=item.lumetri)
+        k = (item.rec_id, item.colour.model_dump_json() if item.colour is not None else "")
+        if k not in made:
+            made[k] = (camera_look(project, project_dir, *recs[item.rec_id], more=item.colour) if item.rec_id in recs
+                       else Look(mood=project.colour_look, file=file_of(project, project_dir, project.colour_look)))
+        got = replace(made[k], lumetri=item.lumetri)
         return None if got.plain else got
 
     return look

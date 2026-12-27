@@ -38,10 +38,11 @@ export function colourSummary(v: ColourSettings | null, matched: boolean, projec
   const ask = v?.cameras.find((c) => c.ask || c.found);
   if (ask) return `Check how ${project.cameras.find((c) => c.id === ask.camera_id)?.label ?? "a camera"} was filmed`;
   const g = v?.grade;
-  const graded = !!g && (!plainGrade(g.all) || Object.values(g.cameras).some((x) => !plainGrade(x)));
+  const finer = [...(g?.sections ?? []), ...(g?.cuts ?? [])];
+  const graded = !!g && [g.all, ...Object.values(g.cameras), ...finer.map((x) => x.grade)].some((x) => !plainGrade(x));
   const look = v && (v.look.name === "file" ? v.files?.find((f) => f.id === v.look.file)?.name : v.look.name === "natural" ? null : v.looks.find((l) => l.name === v.look.name)?.label);
-  const own = Object.keys(g?.looks ?? {}).length > 0;
-  const parts = [matched && "cameras matched", graded && "graded", look ? `${look} look` : own && "a look on a camera"].filter((x): x is string => !!x);
+  const own = Object.keys(g?.looks ?? {}).length > 0 ? "a look on a camera" : finer.some((x) => x.look) && "a look on a part of it";
+  const parts = [matched && "cameras matched", graded && "graded", look ? `${look} look` : own].filter((x): x is string => !!x);
   if (!parts.length) return "As it was filmed";
   const say = parts.join(", ");
   return say[0].toUpperCase() + say.slice(1);
@@ -78,12 +79,15 @@ export class Drafts {
   private next: GradeDraft | null = null;
   private busy = false;
   private run = 0;
+  private within: [number, number] | null = null;
   constructor(private readonly projectId: string) {}
 
-  ask(d: Omit<GradeDraft, "rec_id" | "of">): void {
+  /** `within`: the only stretch of the music it is right for. */
+  ask(d: Omit<GradeDraft, "rec_id" | "of">, within: [number, number] | null = null): void {
     const on = shownNow();
     if (!on) return;
     this.next = { rec_id: on.rec, of: on.of, ...d };
+    this.within = within;
     if (!this.busy) void this.send();
   }
 
@@ -98,11 +102,11 @@ export class Drafts {
     this.busy = true;
     while (this.next) {
       const d = this.next;
-      const run = this.run;
+      const { run, within } = this;
       this.next = null;
       try {
         const cube = parseCube(await colourApi.draft(this.projectId, d));
-        if (run === this.run) setDraft(d.rec_id, d.of, cube);
+        if (run === this.run) setDraft(d.rec_id, d.of, cube, within);
       } catch {
         // the picture stays as it was; saving says what is wrong
       }

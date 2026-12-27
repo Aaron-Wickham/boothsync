@@ -72,8 +72,8 @@ export function LightTool({ grading, disabled: locked, stage, projectId }: ToolP
             what: "white",
             done: async ({ rec, of, rgb }) => {
               const at = grading.now(); // the panel works while the pick waits: this is the grade now
-              const got = await colourApi.pick(projectId, { rec_id: rec, of, camera_id: at.camera, grade: at.grade, rgb }).catch(() => null);
-              if (grading.now().camera !== at.camera) return;
+              const got = await colourApi.pick(projectId, { rec_id: rec, of, ...at.level, grade: at.grade, rgb }).catch(() => null);
+              if (grading.now().key !== at.key) return;
               if (!got) return void toast("Couldn't read that spot. Try again.");
               if (!got.white) return void toast("That spot is too dark or too bright. Pick something light grey.");
               save("Pick white", { ...grading.now().grade, ...got.white });
@@ -183,8 +183,8 @@ export function ColoursTool({ grading, disabled: locked, stage, projectId, state
             what: "colour",
             done: async ({ rec, of, rgb }) => {
               const at = grading.now();
-              const got = await colourApi.pick(projectId, { rec_id: rec, of, camera_id: at.camera, grade: at.grade, rgb }).catch(() => null);
-              if (grading.now().camera !== at.camera) return;
+              const got = await colourApi.pick(projectId, { rec_id: rec, of, ...at.level, grade: at.grade, rgb }).catch(() => null);
+              if (grading.now().key !== at.key) return;
               if (!got) return void toast("Couldn't read that spot. Try again.");
               const { hue } = got;
               if (hue === null) return void toast("That spot has no colour. Pick a stronger one.");

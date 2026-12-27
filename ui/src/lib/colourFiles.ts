@@ -1,18 +1,26 @@
 /** The user's own colour files as looks: added, taken off and re-labelled, each one step of the undo history. */
 import { api, colourApi } from "../api/client";
-import type { AddedColourFiles, ColourFile, ColourLook, ColourSettings, LogProfileId } from "../api/types";
+import type { AddedColourFiles, ColourFile, ColourLevel, ColourLook, ColourSettings, LogProfileId } from "../api/types";
 import { useToast } from "../ui/Toast";
 import type { ColourHook } from "./colour";
+import { levelOf, savedOf, type Target } from "./colourLevel";
 import { describeError } from "./errors";
 import { useSettingSteps } from "./settingSteps";
 
-const setLook = (id: string, cam: string | null, look: ColourLook) => colourApi.setLook(id, cam === null ? look : { ...look, camera_id: cam });
+const isSet = (level: ColourLevel) => Object.values(level).every((v) => v == null);
+const setLook = (id: string, level: ColourLevel, look: ColourLook) => colourApi.setLook(id, isSet(level) ? look : { ...look, ...level });
 
-/** The levels a file is the look of: null for the whole set, else a camera's id. */
-export const usersOf = (view: ColourSettings, file: string): (string | null)[] => [
-  ...(view.look.file === file ? [null] : []),
-  ...Object.entries(view.grade?.looks ?? {}).filter(([, l]) => l.file === file).map(([cam]) => cam),
-];
+/** The levels a file is the look of, each with its look. */
+export const usersOf = (view: ColourSettings, file: string): { level: ColourLevel; look: ColourLook }[] => {
+  const g = view.grade;
+  const middle = (x: { start: number; end: number }) => (x.start + x.end) / 2;
+  return [
+    { level: {}, look: view.look },
+    ...Object.entries(g?.looks ?? {}).map(([camera_id, look]) => ({ level: { camera_id }, look })),
+    ...(g?.sections ?? []).map((s) => ({ level: { section_t: middle(s) }, look: s.look })),
+    ...(g?.cuts ?? []).map((c) => ({ level: { cut_t: middle(c) }, look: c.look })),
+  ].filter((u): u is { level: ColourLevel; look: ColourLook } => u.look?.file === file);
+};
 
 /** What to say when some of them could not be used. */
 export function failedText(failed: AddedColourFiles["failed"]): string | null {
@@ -25,8 +33,9 @@ export function useColourFiles(colour: ColourHook) {
   const toast = useToast();
   const { view, run } = colour;
 
-  /** Pick some, copy them in, and use the first on this level (`own`: the look it has now, null when a camera has none). */
-  const add = async (camera: string | null, own: ColourLook | null) => {
+  /** Pick some, copy them in, and use the first on this level. */
+  const add = async (target: Target) => {
+    const level = levelOf(target);
     let paths: string[];
     try {
       paths = (await api.pick("looks")).paths;
@@ -34,6 +43,7 @@ export function useColourFiles(colour: ColourHook) {
       return void toast(describeError(e, "Couldn't open the picker. Try again.", { plainOnly: true }));
     }
     if (!paths.length || !view) return;
+    const { look: own, locked } = savedOf(view, target);
     const had = new Set(view.files?.map((f) => f.id));
     let got: AddedColourFiles | null = null;
     let why: unknown = null;
@@ -41,7 +51,7 @@ export function useColourFiles(colour: ColourHook) {
       const ok = await run(async (id) => {
         try {
           got = await colourApi.addFiles(id, paths);
-          return await setLook(id, camera, { name: "file", file: got.added[0], strength: 100 });
+          return await setLook(id, level, { name: "file", file: got.added[0], strength: 100 });
         } catch (e) {
           why = e;
           throw e;
@@ -52,13 +62,13 @@ export function useColourFiles(colour: ColourHook) {
       const fresh = files.filter((f) => added.includes(f.id) && !had.has(f.id));
       return {
         undo: () => run(async (id) => {
-          let v = await (own === null && camera !== null ? colourApi.followLook(id, camera) : setLook(id, camera, own!));
+          let v = await (own === null ? colourApi.followLook(id, level, locked) : target.kind === "set" ? colourApi.setLook(id, own) : colourApi.setLook(id, { ...own, ...level, locked }));
           for (const f of fresh) v = await colourApi.removeFile(id, f.id);
           return v;
         }),
         redo: () => run(async (id) => {
           for (const f of fresh) await colourApi.putFileBack(id, f);
-          return setLook(id, camera, { name: "file", file: added[0], strength: 100 });
+          return setLook(id, level, { name: "file", file: added[0], strength: 100 });
         }),
       };
     });
@@ -71,13 +81,18 @@ export function useColourFiles(colour: ColourHook) {
 
   const remove = async (file: ColourFile) => {
     if (!view) return;
-    const back = usersOf(view, file.id).map((cam) => [cam, cam === null ? view.look : view.grade!.looks[cam]] as const);
+    const back = usersOf(view, file.id);
+    // a cut's look is the edit's: the engine takes a file off every other level itself
+    const cuts = back.filter((u) => u.level.cut_t !== undefined);
     const ok = await steps.save(
       `Remove ${file.name}`,
-      () => run((id) => colourApi.removeFile(id, file.id)),
+      () => run(async (id) => {
+        for (const c of cuts) await colourApi.followLook(id, c.level);
+        return colourApi.removeFile(id, file.id);
+      }),
       () => run(async (id) => {
         let v: ColourSettings = await colourApi.putFileBack(id, file);
-        for (const [cam, look] of back) v = await setLook(id, cam, look);
+        for (const u of back) v = await setLook(id, u.level, u.look);
         return v;
       }),
     ).catch(() => false);

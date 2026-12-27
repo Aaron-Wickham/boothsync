@@ -53,7 +53,7 @@ def _merge_slivers(hit: list[Shot], start: float, end: float,
 
 def copy_span(set_edit: Edit, start: float, end: float, a: EffectiveAnalysis) -> list[Shot] | None:
     """The set's shots over [start, end) as a clip's: copied as they are (camera, recording,
-    length, lock, the cut's own Motion and framing), the first and last trimmed to the span. A
+    length, lock, the cut's own Motion and framing; its colour stays the set's: export/common.py `apply_cuts`), the first and last trimmed to the span. A
     trimmed end shot shorter than one grid beat is merged into its neighbour (which then runs to
     the span's edge). Effects are left to be placed with the clip's settings. The trimmed shots get
     the part at the new start and held_unsure for the new span, but keep their recording, other
@@ -63,7 +63,7 @@ def copy_span(set_edit: Edit, start: float, end: float, a: EffectiveAnalysis) ->
     if not hit:
         return None
     hit, _ = _merge_slivers(hit, start, end, a)
-    out = [s.model_copy(update={"effects": []}) for s in hit]
+    out = [s.model_copy(update={"effects": [], "grade": None, "look": None}) for s in hit]
     if abs(out[0].start - start) > _EPS:
         part = _containing(a.parts, start)
         out[0] = out[0].model_copy(update={**_new_start(start), "part_id": part.id if part else None})
