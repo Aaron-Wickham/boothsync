@@ -98,6 +98,30 @@
       ]
     },
     {
+      "name": "color",
+      "file": "color.jpg",
+      "width": 2880,
+      "height": 1800,
+      "alt": "The Color step: the picture with its scopes, and light, color wheels and curves for the set, a camera, a section or one cut.",
+      "variants": [
+        {
+          "file": "color.webp",
+          "width": 2880,
+          "type": "webp"
+        },
+        {
+          "file": "color-1440.jpg",
+          "width": 1440,
+          "type": "jpeg"
+        },
+        {
+          "file": "color-1440.webp",
+          "width": 1440,
+          "type": "webp"
+        }
+      ]
+    },
+    {
       "name": "export",
       "file": "export.jpg",
       "width": 2880,

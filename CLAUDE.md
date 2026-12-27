@@ -28,17 +28,19 @@ cd desktop && npm test
 
 ## Screens
 
-[DESIGN.md](DESIGN.md) is the rulebook, and it is long. Read its house rules (the top), §9 "Calm screens" and §10 "Rules (today)" for any UI change, then only the parts you need: §3–5 colour, type and spacing, §6 states, §7 motion, §8 the component, §11 the screen. When the code and DESIGN.md disagree, fix one of them in the same change.
+[DESIGN.md](DESIGN.md) is the rulebook, and it is long. Read its house rules (the top), §9 "Calm screens" and §10 "Rules (today)" for any UI change, then only the parts you need: §3–5 color, type and spacing, §6 states, §7 motion, §8 the component, §11 the screen. When the code and DESIGN.md disagree, fix one of them in the same change.
 
 The rules broken most easily:
 
 - No dropdowns, pick-one menus, − / + steppers or sliders for a choice. Show the choices: a segmented row for short labels, picture tiles for cameras.
 - One fact per line, no explaining paragraphs on screen.
 - Every label fits, with no ellipsis on a button, segment or tile. Check with very long project and camera names, at 1440×900 and 1100×700.
-- Colours, sizes and timings come from `ui/src/styles/tokens.css`.
+- Colors, sizes and timings come from `ui/src/styles/tokens.css`.
 - Mock up a new or redesigned screen for approval before building it.
 
 ## Pull requests and releases
+
+The repo is public: never commit pictures or footage of real people, keys or private details, and expect strangers to read every pull request. `main` changes only through a pull request.
 
 Merging to `main` releases to everyone using the app, at most once a day. Work on a branch and open a pull request.
 

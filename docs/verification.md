@@ -4,7 +4,7 @@ What was measured on real recordings as each part of BoothSync was built, newest
 
 **Set #012** (2026-11-16, Apple M5, 24 GB): 2 × GoPro HERO13 Black, 5312×2988 HEVC 8-bit 29.97 fps, ~33 min single files; master `#012 Master.wav` 48 kHz / 24-bit, 31:36.
 
-- Media detection: 16:9, 29.97 fps, 8-bit, Standard colour, HERO13 Black — all correct.
+- Media detection: 16:9, 29.97 fps, 8-bit, Standard color, HERO13 Black — all correct.
 - Proxies: ~4.6× realtime per stream on an idle machine (2 run in parallel, ~6.7× combined); about 20 min for this set while tests were also running.
 - Sync (engine, 63 check windows each): Cam 1 offset −64.680 s, drift −17.84 ppm, confidence 0.95; Cam 2 −60.720 s, +25.89 ppm, confidence 1.00. Both status "Synced".
 - Independent check (20 s windows, separate correlation code, via `/audio`):

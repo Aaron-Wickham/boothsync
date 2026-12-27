@@ -3,21 +3,14 @@
 Updated 2026-12-27. Read this first in any new session; update it when something below changes.
 
 ## Now
-- Latest release: **v1.0.3** (2026-12-27), the merge of PR #81: loading, empty and error states, honest progress bars and time left, a crash screen.
-- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.4. Older releases keep 0.1.x.
+- Latest release: **v1.0.14** (2026-12-27), one release of PRs #82 to #92, sent with `auto-release.sh --force`: the Color step, instant previews, camera rows, many more cameras and formats, ProRes and graded clips, and a much faster app. Before it, v1.0.3 (PR #81). What users were told is in [CHANGELOG.md](../CHANGELOG.md).
+- **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.15. Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
-- On branch `feat/instant-previews`: log colour goes on while playing, and footage plays from its own files until its preview is made. Measured on this Mac with #014's two 5.3K GoPros and 4K Pocket 3 together: no dropped frames, also with two previews being made beside it. Slower Macs are not measured.
-- On branch `feat/camera-rows` (on top of `feat/instant-previews`): camera rows show where the video uses each camera and switch a cut. The colour plan is approved: `docs/superpowers/specs/2026-12-27-colour-design.md`; step 1 is on `feat/right-colour`.
-- On branch `feat/right-colour` (on top of `feat/camera-rows`), step 1 of 8: what plays in the app is what the export writes, for log, HDR, wide-colour and untagged files; DJI's own note of its colour is read; matching fits 32 moments of the music; files that can't be used are named; a cut-off file is found at import. Clips from Canon, Nikon, Panasonic, Sony, Insta360 and newer DJI cameras are still needed to check those by eye.
-- On branch `feat/every-camera` (on top of `feat/right-colour`), step 2 of 8: log curves for Nikon, Fujifilm, Blackmagic, Leica, ARRI, RED, Samsung, newer iPhones and older Canon; MXF; AV1; squeezed and interlaced video; DJI's split files joined; more kinds of colour file. Only GP-Log and D-Log M are checked on real clips: the app says so for the rest.
-- On branch `feat/one-colour-engine` (on top of `feat/every-camera`), step 3 of 8: one 65-point table per clip holds its conversion, match and look, and the app and the MP4 both draw with it. Pictures the app saves as JPEG have their right colours. 
-- On branch `feat/colour-step` (on top of `feat/one-colour-engine`), step 4 of 8: the Colour step, between Motion and Export. Measured on #014's copy on this Mac: a drag is drawn in about 50 ms, and three cameras play with a grade and a scope with no dropped frames. Not done: the website still shows seven steps (it needs a new picture from the demo set).
-- On branch `feat/auto-grade` (on top of `feat/colour-step`), step 5 of 8: Auto grade, **off for everyone** unless `BOOTHSYNC_AUTO_GRADE=1`, until Aaron ranks it blind. On #014's copy: the gap to the camera the others match went from .082 to .063 (GOPRO 1) and .099 to .067 (POCKET 3), on #013's from .065 to .025; about 28 s the first time, 10 to 13 s after. The ranking page is made (`.scratch/blind-test/index.html` on Aaron's Mac, never committed: it shows real people); Premiere's Auto still has to be added to it.
-- On branch `feat/finer-colour` (on top of `feat/auto-grade`), step 6 of 8: a section or a single cut graded by itself; Detail (sharpen, noise, grain, fade, vignette); saved presets; footage that is graded already; and lasting changes of the room's light, each graded by itself, with a Light row to move or join them. On #014's copy the light changes once, at 4:52; GOPRO 1 is .038 from the camera it matches before it (one grade for the whole set: .085) and .063 after, POCKET 3 .051 and .068. #013 has no change. A saved MP4 is within about 1 of 255 of the app on both sides. Detail, and the second light's grade, are only in the MP4, not in an editor's project yet (step 7).
-- On branch `feat/colour-out` (on top of `feat/finer-colour`), step 7 of 8: the video in ProRes and 10-bit HEVC; a colour file for each colour an editor's clips have; **Graded clips**, ProRes files with the colour in, for an editor's project that needs none added. On #014 at 4K: ProRes is about 283 GB, graded clips about 314 GB in 1 h 47 min (estimates). Five graded clips measured against the app: at most 0.7 of 255 off on average. **HDR export is left out**: see "Colour out".
-- On branch `feat/colour-areas` (on top of `feat/colour-out`), step 8 of 8: **Areas** (oval, rectangle, gradient, with their own light), **Curves by colour**, and a cut whose colour changes from its start to its end. On #014's copy the app's picture is within 0.3 of 255 of the engine's for all three. Not done, for later: areas that follow a moving subject, and Blackmagic RAW read directly (needs its SDK downloaded; until then the app says how to export it first).
-- On branch `feat/color-and-speed` (on top of `feat/colour-areas`): **"color" in everything people read** (code names, routes and saved keys keep `colour`; `language.test.ts` checks the app's words), and the app opens and moves faster. On #014's copy: see "Speed".
-- The website is rebuilt on the Synced Up brand kit (merged, `site/1-0-refresh`): booth/sync lockup, #111 / white / greys, one REC red, new pictures and drop video.
+- Nothing in progress. Next is the real #014 video: its 20 drops haven't been checked by ear (look at 16:12, 21:14, 30:27 and 35:28 first).
+- **The repo is public** (2026-12-27), so GitHub's checks run for free. Main changes only through a pull request: no direct pushes, force-pushes or deleting, for Aaron too (ruleset "Protect main"). Outsiders' pull requests run no checks until approved. Secret scanning, push protection, dependency alerts and private security reports are on. Never commit real people's pictures, footage or private details. There is no license file, so nobody may reuse the code.
+- **Auto grade is built but off for everyone** unless `BOOTHSYNC_AUTO_GRADE=1`, until Aaron ranks it blind. The ranking page is `.scratch/blind-test/index.html` on Aaron's Mac (never committed: it shows real people). Premiere's Auto still has to be added to it.
+- Everything people read says **"color"**; code names, routes and saved keys keep `colour`. `ui/src/styles/language.test.ts` and `engine/tests/test_language.py` check it.
+- The website (`site/`) is on the Synced Up brand kit: booth/sync lockup, #111 / white / grays, one REC red, Geist Mono camera labels, the hero headline in Anton. It lists eight steps, Color included.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
 ## How 1.0.0 works, and what was decided
@@ -27,8 +20,16 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - The first open after the app starts: the music row is drawn 1.0 s in (it was 7.5 s); opening again, 0.2 s (1.7 s). Zooming and sliding: the row's answer takes 2 to 10 ms, whatever the zoom (it was up to 1.2 s). The engine loads in 0.42 s (0.95 s).
 - What takes long to work out is kept in `<app folder>/cache` (`engine/src/boothsync/kept.py`): the music row's summary, the room mic's score, its delay, the crowd at each drop, the path of the DJ. It can be deleted at any time. **Change the math of one and raise its `*_VERSION`**: `tests/test_kept.py` fails until you do.
 - scipy is loaded when first called (`late.py`), never at the top of a module. PyInstaller sees only the imports in `late._bundled`.
-- The app itself had no slow frames: step changes, zoom, sliding and playing all stayed under 34 ms a frame, so its one script file is not split up.
+- The app itself had no slow frames: step changes, zoom, sliding and playing stayed under 34 ms a frame (one of 50 ms the first time the Color step opens), so its one script file is not split up.
 - The first answers still wait for each other in one Python process. Left as they are: the Export step's first mic-delay measurement (1.4 s, once per camera), and the first read of a new recording's sound.
+
+**The color work, as measured** (2026-12-27, this Mac, copies of #014 and #013)
+- Playing #014's two 5.3K GoPros and 4K Pocket 3 from their own files: no dropped frames, also with two previews being made. Three cameras also play with a grade and a scope with none dropped, and a dragged control is drawn in about 50 ms. Slower Macs are not measured.
+- The saved MP4 is within about 1 of 255 of the app's picture; areas, curves by color and a cut that changes within 0.3; graded clips at most 0.7 off on average.
+- Auto grade: the gap to the camera the others match went from .082 to .063 (GOPRO 1) and .099 to .067 (POCKET 3) on #014, .065 to .025 on #013. About 28 s the first time, 10 to 13 s after.
+- The room's light changes once in #014, at 4:52. GOPRO 1 is .038 from the camera it matches before it and .063 after (one grade for the whole set: .085), POCKET 3 .051 and .068. #013 has no change.
+- #014 at 4K, estimated: ProRes about 283 GB; graded clips about 314 GB in 1 h 47 min.
+- Only GP-Log and D-Log M are checked on real clips. The app says so for every other log.
 
 **Screens**
 - The edit screens fill the window and never scroll the page. One side panel, left or right. No bottom dock: it shrinks everything.
@@ -55,6 +56,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Log previews hold the picture as filmed. Every place that reads a frame of one with ffmpeg must add `preview_lut(rec)` (`engine/src/boothsync/camera_colour.py`), and every player a `ColourCanvas`. HDR and wide-colour previews are as filmed too, and are tagged as normal video, or the browser converts them a second time (`marked`). Ones made before that are made again by themselves when the project opens. `engine/tests/test_preview_is_export.py` holds the app and the MP4 together: a new kind of file goes in there.
 - Previews from 1.0.3 and before have the colour in them, and stay as long as it is the right one.
 - Cuts made before a camera has its preview aren't checked for black or blocked footage. The panel says so, and the cuts read as out of date once the check is in.
+- **No unit test can compile a shader** (`liveColour.ts`, `detail.ts`): one that fails leaves the app without color and only the Color step says so. After touching them, open that step in the real app. `shaders.test.ts` catches a renamed output; the website's capture stops if color can't be drawn. The capture needs the graphics chip: never `disableHardwareAcceleration` there.
 
 **Colour in**
 - A file that names no YUV matrix is read as Rec.709 at HD and larger, Rec.601 below, in the preview and the export alike (`engine/src/boothsync/media/as_filmed.py`).
@@ -138,9 +140,9 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - A scratch copy of the Mac app: `desktop/README.md`, "For now: this Mac".
 
 ## Still open
-- **Website extras** (same branch): each release also saves a 30-second finished vertical clip (`result.mp4`) and one clean still per camera (`cam-N.jpg`), adds the normal colour to log footage in the demo copy (the copy has its own preview files, cloned, so the source project is never written), and hides the job badge in pictures. `npm run downloads` (in `desktop/`) prints installer downloads per release; `npm run og` re-renders the link preview card `site/og.jpg`. The page's buttons use the `boothsync-releases` address; the update feed keeps `multicut-releases` on purpose (older copies accept only that).
+- **Website extras**: each release also saves a 30-second finished vertical clip (`result.mp4`) and one clean still per camera (`cam-N.jpg`), adds the normal colour to log footage in the demo copy (the copy has its own preview files, cloned, so the source project is never written), and hides the job badge in pictures. `npm run downloads` (in `desktop/`) prints installer downloads per release; `npm run og` re-renders the link preview card `site/og.jpg`. The page's buttons use the `boothsync-releases` address; the update feed keeps `multicut-releases` on purpose (older copies accept only that).
 - **Website demo set**: the pictures come from a copy of a three-camera set shown as "Friday Night Set" (`desktop/scripts/make-demo.py`, installed in `~/.boothsync-release/demo`). The source project must stay on this Mac: a release refuses to take pictures when any file is offline. A venue's "BPM614" banners are readable in the footage; swap the demo set if that matters. The page's camera-grid and phone crops are pixel positions in `site/site.css` (`.crop`): re-measure them if the Clips or Cameras screens move. The hero headline is the brand's one loud line, set in Anton (`site/fonts/Anton-Regular.woff2`, a Latin subset from Google Fonts, SIL OFL); everything else is Geist.
-- **Update feed**: the short `notes` summary in 1.0.0's `latest.json` was cut in the middle of a word. Being fixed on the same branch.
+- **Export picture on the website** shows the build Mac's folder under "Saves to" (`~/.boothsync-release/demo/projects/set/exports`). Harmless; hide or shorten it in the capture if it bothers.
 - Two UI tests in `TimelineScreen.test.tsx`, and the Export tests, have each failed once in a full run and passed on the next. It looks load-dependent; the cause is not found.
 - #013's section labels: Aaron to listen (`.scratch/sections-013/listen.html`).
 - A real D-Log M clip from the Pocket 3 (club light and a face). Both log colours stay "Approximate".
@@ -151,11 +153,15 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - The limiter works on nearly every kick of #014's master (2 s held by more than 1 dB). Nobody has listened to it.
 - Import undo doesn't cover Music / Room sound (asked first), added or removed files and cameras.
 - Not pressed in the Mac app: Hide Others, Show All, Services, quitting while a job runs.
-- GitHub Actions doesn't run (account billing); the release runs its own tests on this Mac.
+- For later in Color: HDR export (see "Colour out"), areas that follow a moving subject, and Blackmagic RAW read directly (needs its SDK; until then the app says how to export it first).
+- AV1 on Macs before M3 needs dav1d in `desktop/scripts/build-ffmpeg.sh`; I-Log has only a general conversion until Insta360's paper is read.
 - Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
 
 ## Waiting on Aaron
-- [ ] Fix GitHub billing so the checks on pull requests run again.
+- [ ] Check #014's drops by ear, then make its video.
+- [ ] Rank Auto grade blind (`.scratch/blind-test/index.html`), so it can be turned on.
+- [ ] Short log clips from any other camera (Canon, Nikon, Panasonic, Sony, Insta360, newer DJI), to check their color by eye.
+- [ ] Turn on two-factor sign-in on GitHub, if it isn't: the repo is public now.
 - [ ] Listen to #013's section labels.
 - [ ] A short D-Log M clip from the Pocket 3.
 - [ ] Open a Resolve / Final Cut export in one of those apps, if you can get one.

@@ -154,7 +154,7 @@ const CURVES: { value: CurveName; label: string }[] = [
 ];
 
 const HUE_CURVES: { value: HueCurveName; label: string; title: string }[] = [
-  { value: "shade", label: "Shade", title: "Turn a color toward its neighbours" },
+  { value: "shade", label: "Shade", title: "Turn a color toward its neighbors" },
   { value: "saturation", label: "Saturation", title: "Give a color more or less strength" },
   { value: "brightness", label: "Brightness", title: "Make a color brighter or darker" },
 ];

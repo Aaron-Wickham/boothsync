@@ -26,7 +26,7 @@ const [base, pid, out] = process.argv.slice(-3);
 const W = 1440;
 const H = 900;
 const SCALE = 2;
-const TOURS = ["import", "sync", "drops", "cuts", "motion", "export", "clips", "t"];
+const TOURS = ["import", "sync", "drops", "cuts", "motion", "colour", "export", "clips", "t"];
 const ANALYSIS_WAIT_MS = Number(process.env.BOOTHSYNC_CAPTURE_WAIT_S || 600) * 1000;
 const LIMIT_MS = Number(process.env.BOOTHSYNC_CAPTURE_LIMIT_S || 5400) * 1000; // the whole capture, whatever hangs
 
@@ -35,10 +35,11 @@ const LIMIT_MS = Number(process.env.BOOTHSYNC_CAPTURE_LIMIT_S || 5400) * 1000; /
  * (`]` steps the playhead to the next drop). `alt`: what the image shows, for people who can't see it.
  */
 const SHOTS = [
-  { name: "cuts", path: `/p/${pid}/cuts`, keys: ["]", "]", "]"], alt: "The Cuts step: the program monitor on a drop, the song map, the cut on the beat and both cameras' footage on one timeline." },
+  { name: "cuts", path: `/p/${pid}/cuts`, keys: ["]", "]", "]"], alt: "The Cuts step: the program monitor on a drop, the song map, the cut on the beat and where each camera is used on one timeline." },
   { name: "drops", path: `/p/${pid}/drops`, keys: ["]"], alt: "The Drops step: each drop the music analysis found, with a picture of the moment, to hear and answer yes or no." },
   { name: "sync", path: `/p/${pid}/sync`, alt: "The Sync step: every camera recording lined up with the mixer recording, each marked In time." },
   { name: "motion", path: `/p/${pid}/motion`, keys: ["]", "]"], alt: "The Motion step: slow zooms that build into each drop, per camera." },
+  { name: "color", path: `/p/${pid}/colour`, keys: ["]", "]", "]"], alt: "The Color step: the picture with its scopes, and light, color wheels and curves for the set, a camera, a section or one cut." },
   { name: "export", path: `/p/${pid}/export`, alt: "The Export step: the set's start and end, sound, color and YouTube chapters, with the export buttons under them." },
   { name: "clips", path: `/p/${pid}/clips`, alt: "The Clips step: vertical clips for socials around the drops." },
   { name: "import", path: `/p/${pid}/import`, alt: "The Import step: the mixer recording and each camera's files from the set folder." },
@@ -278,7 +279,7 @@ async function saveResult(out) {
 let win0 = null;
 const fetchJson = (url) => win0.webContents.executeJavaScript(`fetch(${JSON.stringify(url)}).then((r) => r.json())`);
 
-app.disableHardwareAcceleration();
+// the graphics chip stays on: the app draws log footage's color, looks and scopes with it (ui/src/lib/liveColour.ts)
 setTimeout(() => {
   console.error(`the capture took longer than ${LIMIT_MS / 1000} s: stopped`);
   app.exit(1);
@@ -336,6 +337,8 @@ app.whenReady().then(async () => {
       await sleep(400);
       for (const k of shot.keys || []) await press(win, k);
       if (shot.keys) await settle(win);
+      // pictures without the footage's color must never go out: stop, and the last ones stand
+      if (await win.webContents.executeJavaScript(`document.body.innerText.includes("can't show the color")`)) throw new Error("the app couldn't draw color here: no images taken");
       const img = await win.webContents.capturePage();
       fs.writeFileSync(path.join(out, `${shot.name}.jpg`), img.toJPEG(84));
       const size = img.getSize();

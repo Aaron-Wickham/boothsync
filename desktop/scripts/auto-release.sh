@@ -51,7 +51,7 @@ RELEASES="Aaron-Wickham/boothsync-releases"  # public: the installers people dow
 # So no repo may ever be made under the old names (Aaron-Wickham/multicut, multicut-releases): it would
 # end the redirect, and with it every older copy's update check.
 FEED_DOWNLOADS="Aaron-Wickham/multicut-releases"
-SOURCE="Aaron-Wickham/boothsync"              # private: the same release, tagged on the commit it was built from
+SOURCE="Aaron-Wickham/boothsync"              # the code: the same release, tagged on the commit it was built from
 ROOT="$HOME/.boothsync-release"
 BUILD="$ROOT/build"
 APPDIR="$ROOT/app"

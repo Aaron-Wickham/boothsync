@@ -73,7 +73,7 @@ uniform float vignette;
 uniform float grain;
 uniform float seed;
 uniform bool warn;
-out vec4 color;
+out vec4 colour;
 float roll(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 void main() {
   ivec2 p = here(from), last = textureSize(from, 0) - 1;
@@ -97,7 +97,7 @@ void main() {
     float u = max(roll(vec3(cell, seed)), 1e-6), v = roll(vec3(cell, seed + 17.0));
     c += ${f(DETAIL.GRAIN_MOST)} * grain * min(px, 1.0) * sqrt(-2.0 * log(u)) * cos(6.2831853 * v);
   }
-  color = vec4(clamp(c, 0.0, 1.0), 1.0);
+  colour = vec4(clamp(c, 0.0, 1.0), 1.0);
   if (warn && mod(gl_FragCoord.x + gl_FragCoord.y, 12.0) < 6.0) {
     if (min(colour.r, min(colour.g, colour.b)) > 0.995) colour.rgb = vec3(0.0);
     else if (max(colour.r, max(colour.g, colour.b)) < 0.005) colour.rgb = vec3(1.0);
