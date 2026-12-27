@@ -36,6 +36,8 @@ export interface Renders {
    * engine's refusal when it asks (file_exists), for the panel to ask with. */
   start: (key: string, sound?: SoundFile, exists?: Exists) => Promise<ApiError | null>;
   cancel: (key: string) => void;
+  /** take a refused start's line away: what it was about has changed */
+  forget: (key: string) => void;
 }
 
 const NO_JOBS: Job[] = [];
@@ -105,6 +107,8 @@ export function useRenders(projectId: string): Renders {
     [jobFor, toast],
   );
 
+  const forget = useCallback((key: string) => setErrors((cur) => (key in cur ? (({ [key]: _gone, ...rest }) => rest)(cur) : cur)), []);
+
   const state = useCallback(
     (key: string): RenderState => {
       const job = jobFor(key);
@@ -113,7 +117,7 @@ export function useRenders(projectId: string): Renders {
     [jobFor, results, starting, errors],
   );
   const active = useCallback((key: string) => isActive(jobFor(key)), [jobFor]);
-  return { state, active, start, cancel };
+  return { state, active, start, cancel, forget };
 }
 
 /** Read the clips again as each of these finishes saving: the engine marks a saved clip as saved. */

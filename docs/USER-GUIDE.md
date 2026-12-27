@@ -105,10 +105,14 @@ Settings worth knowing, in the panel above the button:
 | Look | A colour over the whole set |
 | YouTube chapters, YouTube description | Text ready to copy |
 | Poster | Saves the picture at the playhead as a thumbnail |
-| MP4 | Size, quality and format |
+| Video | Size, quality and format. ProRes is for more editing, and takes a lot of space |
 | Sound only | Saves a WAV, M4A or MP3 of the same mix |
 
-To keep editing somewhere else, use **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them. The Resolve / Final Cut file has not been tested inside those apps yet.
+To keep editing somewhere else, use **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them.
+
+Your colour goes along as colour files beside the export, one for each colour your clips have. To skip adding them, turn on **Graded clips** in Extras: BoothSync makes ProRes copies with the colour done, and the project opens on those. They take a lot of space, so the panel says how much first.
+
+The Resolve / Final Cut file has not been tested inside those apps yet.
 
 ## 7. Clips
 

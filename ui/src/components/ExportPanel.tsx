@@ -508,7 +508,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const colour = useColour(project.id, view);
   const { channelsPicked } = useExportSteps(project, exp, colour);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
-  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
+  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, graded_clips: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
   const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look, colour.view?.grade, colour.view?.files]) : "";
   const measured = measure.key === mixKey ? measure.info : null;
   const measureNow = () => {
@@ -623,6 +623,11 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     }
   };
 
+  // "needs 566 GB free" is about the video as it was set then
+  const { forget } = renders;
+  const videoSet = view ? soundSettings(view.settings) : null;
+  const asSet = videoSet ? `${videoSet.codec} ${videoSet.size} ${videoSet.quality} ${videoSet.fps}` : "";
+  useEffect(() => forget(FULL_SET), [forget, asSet]);
   const clips = renders.state(GRADED);
   const making = clips.starting || renders.active(GRADED);
   const clipsEnd = clips.error ? "failed" : (clips.job?.status ?? null);
@@ -773,7 +778,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {failed && <ErrorLine className="notice error" words={failed} />}
           {editorMine && <ExportWarnings warnings={editorMine.warnings} />}
           {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
-          {clipsEnd !== "done" && <RenderStatus projectId={project.id} state={clips} onCancel={() => renders.cancel(GRADED)} onReveal={reveal} label="Making graded clips" what="graded clips" />}
+          {sound?.graded && clipsEnd !== "done" && <RenderStatus projectId={project.id} state={clips} onCancel={() => renders.cancel(GRADED)} onReveal={reveal} label="Making graded clips" what="graded clips" />}
           <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} primary={videoShown} />
           {/* saved before the app was last opened: its job is gone, the file isn't */}
           {videoShown && !render.job && (
