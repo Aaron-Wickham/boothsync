@@ -81,7 +81,12 @@ def white_of(profile: str | None, full_range: bool = False) -> float:
 def from_picture(picture: np.ndarray, white: float) -> Light:
     """The light behind a normal picture whose bright parts were rolled off from `white`: `out_of` undone."""
     picture = np.clip(np.asarray(picture, dtype=np.float64), 0.0, 1.0)
-    return Light(_undo_compress(_undo_shoulder(_undo_oetf(picture), white)) @ FROM_709.T, white)
+    return Light(behind_seen(_undo_oetf(picture), white) @ FROM_709.T, white)
+
+
+def behind_seen(shown: np.ndarray, white: float) -> np.ndarray:
+    """`seen_light` undone: linear Rec.709 from 0 to 1 -> the light, in Rec.709, that is shown as it."""
+    return _undo_compress(_undo_shoulder(shown, white))
 
 
 def into(v: np.ndarray, profile: str | None = None, full_range: bool = False,
@@ -97,6 +102,11 @@ def into(v: np.ndarray, profile: str | None = None, full_range: bool = False,
     return from_picture(convert(v) if convert is not None else v, white_of(profile, full_range))
 
 
+def seen_light(light: Light) -> np.ndarray:
+    """What the screen shows of it, in linear Rec.709: strong colours eased in, bright light rolled off so that `white` is white."""
+    return np.clip(shoulder(compress_gamut(light.rgb @ TO_709.T), light.white), 0.0, 1.0)
+
+
 def out_of(light: Light) -> np.ndarray:
-    """Light as a normal picture: strong colours eased in, and bright light rolled off so that `white` is white."""
-    return np.clip(oetf_709(shoulder(compress_gamut(light.rgb @ TO_709.T), light.white)), 0.0, 1.0)
+    """Light as a normal picture."""
+    return np.clip(oetf_709(seen_light(light)), 0.0, 1.0)

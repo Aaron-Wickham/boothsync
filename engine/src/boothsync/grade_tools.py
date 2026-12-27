@@ -12,7 +12,7 @@ from collections.abc import Sequence
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
-from boothsync.media.working import FROM_709, GREY, LIMIT, LUMA, TO_709, Light, from_log, out_of, to_log
+from boothsync.media.working import FROM_709, GREY, LIMIT, LUMA, TO_709, Light, behind_seen, from_log, out_of, seen_light, to_log
 from boothsync.project.grading import Grade, OneColour, Wheel
 
 MID = float(to_log(np.array(GREY)))
@@ -111,6 +111,7 @@ def wheels(y: np.ndarray, moves: dict[str, Wheel], top: float) -> np.ndarray:
 
 # -- colour
 
+_LUMA_709 = np.array([0.2126, 0.7152, 0.0722])
 _LMS = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]])
 _LAB = np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099], [0.0259040371, 0.7827717662, -0.8086757660]])
 _LMS_INV, _LAB_INV = np.linalg.inv(_LMS), np.linalg.inv(_LAB)
@@ -170,18 +171,26 @@ def show_only(rgb: np.ndarray, c: OneColour) -> np.ndarray:
     return grey + (rgb - grey) * w
 
 
-def saturate(rgb: np.ndarray, saturation: float, vibrance: float) -> np.ndarray:
-    """WIDE linear light with more or less colour. Vibrance moves mild colours most and leaves strong ones."""
+def saturate(rgb: np.ndarray, saturation: float, vibrance: float, white: float = 1.0) -> np.ndarray:
+    """WIDE linear light with more or less colour. Vibrance moves mild colours most and leaves strong ones. The grey each
+    colour moves from is as bright as the screen shows it: WIDE's own blue is darker than black there, and turned down
+    about that a violet wall went pure blue. Less colour is taken from the picture as it is seen, its bright parts rolled
+    off: taken from the light, a wall brighter than white only got darker."""
     if saturation == 100 and not vibrance:
         return rgb
-    grey = (rgb @ LUMA)[..., None]
-    k = np.full(grey.shape, saturation / 100)
+    seen = rgb @ TO_709.T
+    k = np.full((*rgb.shape[:-1], 1), saturation / 100)
     if vibrance:
-        seen = np.clip(rgb @ TO_709.T, 0.0, None)
-        most = seen.max(axis=-1, keepdims=True)
-        strong = np.where(most > 1e-9, 1 - seen.min(axis=-1, keepdims=True) / np.maximum(most, 1e-9), 0.0)
+        there = np.clip(seen, 0.0, None)
+        most = there.max(axis=-1, keepdims=True)
+        strong = np.where(most > 1e-9, 1 - there.min(axis=-1, keepdims=True) / np.maximum(most, 1e-9), 0.0)
         k = k * np.maximum(1 + vibrance / 100 * (1 - strong) ** 1.5, 0.0)
-    return grey + (rgb - grey) * k
+    if (k < 1).any():
+        shown = seen_light(Light(rgb, white))
+        grey = (shown @ _LUMA_709)[..., None]
+        seen = np.where(k < 1, behind_seen(grey + (shown - grey) * np.minimum(k, 1.0), white), seen)
+    grey = np.maximum(seen @ _LUMA_709, 0.0)[..., None]
+    return (grey + (seen - grey) * np.maximum(k, 1.0)) @ FROM_709.T
 
 
 # -- curves
@@ -231,16 +240,26 @@ def _strength(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return top, np.where(top > 1e-6, (top - rgb.min(axis=-1, keepdims=True)) / np.maximum(top, 1e-6), 0.0)
 
 
+def _tone_light(rgb: np.ndarray, g: Grade, top: float) -> np.ndarray:
+    """`tone` on WIDE linear light. A mild colour goes channel by channel, so contrast gives it colour as film does. A
+    strong one, as LED light is, is only made brighter or darker: channel by channel its hue turned, and walls lit in it
+    landed on one flat colour."""
+    each = from_log(tone(to_log(rgb), g, top))
+    lit, strength = _strength(rgb @ TO_709.T)
+    whole = rgb * from_log(tone(to_log(lit), g, top)) / np.maximum(lit, 1e-6)
+    w = np.where(lit > 1e-6, _ease(strength, 0.45, 0.95), 0.0)
+    return each + (whole - each) * w
+
+
 def _keep_texture(before: np.ndarray, after: np.ndarray) -> np.ndarray:
-    """WIDE linear light whose colours grew no stronger than the picture can hold (media/working.py eases in up to
-    `LIMIT`). A wall in LED light is there already: with its bright channel turned down and the others not, all of it
-    would land on one flat red."""
+    """WIDE linear light whose colours grew no stronger than the picture can hold (media/working.py eases in up to LIMIT):
+    the stronger one was, the less it may grow, and past what a screen shows not at all."""
     seen = after @ TO_709.T
     _, was = _strength(before @ TO_709.T)
     top, now = _strength(seen)
-    room = np.maximum(LIMIT - was, 1e-3)
-    eased = was + room * np.tanh(np.maximum(now - was, 0.0) / room)
-    k = np.where(now > was, eased / np.maximum(now, 1e-6), 1.0)
+    allowed = was + (now - was) * (1 - _ease(was, 0.6, 1.0))
+    allowed = np.where(allowed > 1.0, np.maximum(1.0 + (LIMIT - 1.0) * np.tanh((allowed - 1.0) / (LIMIT - 1.0)), np.minimum(was, allowed)), allowed)
+    k = np.where(now > allowed, allowed / np.maximum(now, 1e-6), 1.0)
     return np.where(k < 1.0, (top - (top - seen) * k) @ FROM_709.T, after)
 
 
@@ -254,10 +273,12 @@ def develop(light: Light, grades: Sequence[Grade], only: OneColour | None = None
     # turned up, the brightest parts roll off instead of being cut; turned down, they come down
     white = light.white * 2 ** max(g.exposure, 0.0)
     lit = rgb
-    if g.contrast or g.highlights or g.shadows or g.whites or g.blacks or g.wheels:
-        top = float(to_log(np.array(white)))
-        rgb = from_log(wheels(tone(to_log(rgb), g, top), g.wheels, top))
-    rgb = saturate(rgb, g.saturation, g.vibrance)
+    top = float(to_log(np.array(white)))
+    if g.contrast or g.highlights or g.shadows or g.whites or g.blacks:
+        rgb = _tone_light(rgb, g, top)
+    if g.wheels:
+        rgb = from_log(wheels(to_log(rgb), g.wheels, top))
+    rgb = saturate(rgb, g.saturation, g.vibrance, white)
     if only is not None or any(x.colours for x in own):
         seen = rgb @ TO_709.T
         for x in own:

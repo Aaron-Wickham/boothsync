@@ -122,3 +122,19 @@ def test_a_wall_in_led_light_keeps_its_texture(change):
     light, own = gt.develop(working.from_picture(wall, 8.0), (Grade(**change),))
     out = gt.finish(light, own)[:, 1]
     assert (np.diff(out) > 0.002).all(), out.round(3)
+
+
+@pytest.mark.parametrize("change", [{"saturation": 75}, {"saturation": 50}, {"highlights": -50}, {"contrast": -30}, {"contrast": 40}, {"highlights": 40}])
+@pytest.mark.parametrize("wall", [(0.25, 0.2, 1.0), (0.95, 0.1, 0.35), (0.1, 0.9, 0.5), (0.9, 0.25, 0.9)])
+def test_led_light_keeps_its_hue(change, wall):
+    """A violet wall stays violet: turning colour or highlights down never makes it another colour, or a purer one."""
+    def look(px):
+        lab = gt.to_oklab(working._undo_oetf(px))
+        return np.degrees(np.arctan2(lab[0, 2], lab[0, 1])), np.hypot(lab[0, 1], lab[0, 2]) / lab[0, 0]
+
+    px = np.array([wall])
+    light, own = gt.develop(working.from_picture(px, 8.0), (Grade(**change),))
+    (h0, c0), (h1, c1) = look(px), look(gt.finish(light, own))
+    assert abs((h1 - h0 + 180) % 360 - 180) < 12, (h0, h1)
+    if "saturation" in change:
+        assert c1 < c0

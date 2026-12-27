@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 POINTS = 65
 _UNUSED_S = 14 * 86400  # a table file no export has used for this long is thrown away
 _guard = threading.Lock()
-VERSION = 5  # raised when the maths here changes: files made from it are kept between exports
+VERSION = 6  # raised when the maths here changes: files made from it are kept between exports
 
 
 @dataclass(frozen=True)
