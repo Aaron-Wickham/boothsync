@@ -395,6 +395,12 @@ def _key(t: Track) -> str:
     return track_name(t.artist, t.title).casefold()
 
 
+def _unlisted(not_found: list[Track], tracks: list[Track]) -> list[Track]:
+    """The files that weren't found, less those the list now names itself."""
+    listed = {_key(t) for t in tracks}
+    return [t for t in not_found if _key(t) not in listed]
+
+
 def keep_waveforms(new: Tracklist, old: Tracklist | None) -> Tracklist:
     """`new` with each track's SoundCloud length and waveform, its file and where it was found
     (KEPT_FIELDS) carried over from `old` when the same artist and title are there: editing a list
@@ -402,7 +408,7 @@ def keep_waveforms(new: Tracklist, old: Tracklist | None) -> Tracklist:
     if old is None:
         return new
     by: dict = {}
-    for t in old.tracks:
+    for t in [*old.tracks, *old.not_found]:
         by.setdefault(_key(t), t)
     tracks = []
     for t in new.tracks:
@@ -410,7 +416,7 @@ def keep_waveforms(new: Tracklist, old: Tracklist | None) -> Tracklist:
         # each field the new track hasn't brought itself (a fresh SoundCloud read brings its waveform)
         keep = {k: getattr(o, k) for k in KEPT_FIELDS if getattr(t, k) == getattr(_BLANK, k)} if o else {}
         tracks.append(t.model_copy(update=keep, deep=True) if keep else t)
-    return new.model_copy(update={"tracks": tracks})
+    return new.model_copy(update={"tracks": tracks, "not_found": _unlisted(old.not_found, tracks)})
 
 
 def merge_found(current: Tracklist, found: Tracklist) -> Tracklist:
@@ -423,4 +429,4 @@ def merge_found(current: Tracklist, found: Tracklist) -> Tracklist:
         o = by.get(_key(t))
         keep = {k: getattr(o, k) for k in KEPT_FIELDS if k not in ("duration_s", "waveform")} if o else {}
         tracks.append(t.model_copy(update=keep, deep=True) if keep else t)
-    return current.model_copy(update={"tracks": tracks})
+    return current.model_copy(update={"tracks": tracks, "not_found": _unlisted(found.not_found, tracks)})

@@ -118,6 +118,16 @@ def test_an_unplayed_file_adds_no_track_and_another_copy_of_a_track_is_found_onc
     assert out.tracks[1].found_by == "file" and out.tracks[1].file == str(b_file)
     alone = T.match_files(None, files, set_file, beats)
     assert [(t.artist, t.title) for t in alone.tracks] == [("Artist B", "Middle Song")]
+    # the one that plays nowhere is named, not dropped without a word (the copy was found: not named)
+    assert [(t.title, t.file) for t in out.not_found] == [("Unplayed Song", str(unplayed))]
+    assert [t.title for t in alone.not_found] == ["Unplayed Song"]
+    # a later batch keeps saying so; a list that names the track itself takes its file over
+    assert [t.title for t in T.match_files(alone, [str(b_file)], set_file, beats).not_found] == ["Unplayed Song"]
+    from boothsync.tracklist import keep_waveforms, merge_found
+
+    named = keep_waveforms(Tracklist(tracks=[Track(artist="Nobody", title="Unplayed Song")]), alone)
+    assert named.not_found == [] and named.tracks[0].file == str(unplayed)
+    assert [t.title for t in merge_found(tl, out).not_found] == ["Unplayed Song"]
     with pytest.raises(ValueError, match="None of those tracks play"):
         T.match_files(None, [str(unplayed)], set_file, beats)
 
@@ -172,12 +182,16 @@ def test_the_route_refuses_without_a_current_analysis(tmp_path, monkeypatch):
         assert c.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [str(tmp_path / "gone.mp3")]}).status_code == 400
 
 
-def test_a_file_fills_a_track_soundcloud_left_unnamed(made):
+def test_a_file_fills_a_track_soundcloud_left_unnamed(made, tmp_path):
     _, the_set, beats, b_file, set_file = made
     tl = Tracklist(tracks=[Track(artist="A", title="Known"), Track(title="Track 2")], source="https://soundcloud.com/a/sets/b", complete=False)
     out = T.match_files(tl, [str(b_file)], set_file, beats)
     assert [(t.artist, t.title) for t in out.tracks] == [("A", "Known"), ("Artist B", "Middle Song")]
     assert out.complete is True and out.tracks[1].found_by == "file"
+    # one that plays nowhere leaves the track unnamed, and is named as not found
+    unplayed = write(tmp_path / "Nobody - Unplayed Song.wav", piece(9, 160))
+    out = T.match_files(tl, [str(unplayed)], set_file, beats)
+    assert [t.title for t in out.tracks] == ["Known", "Track 2"] and [t.title for t in out.not_found] == ["Unplayed Song"]
 
 
 # ------------------------------------------------------------------ drops and vocals from the files
@@ -514,3 +528,17 @@ def test_a_missing_separation_model_is_raised_and_another_failure_is_logged(made
     with caplog.at_level("WARNING"):
         T.sing_pass([(tr, b_file, tp, d, sp)], tmp_path / "b", broken)
     assert not tr.vocals_checked and "stem file unreadable" in caplog.text
+
+
+@pytest.mark.parametrize("every", [0.75, 1.25])
+def test_a_broken_beat_is_read_near_the_sets_tempo_not_at_its_strongest_repeat(every):
+    # a loud hit every 3/4 (or 5/4) of a beat over a quieter kick: that repeat lies just past the tempo
+    # range, whose ends were rounded outward, so the track was read at about 171 (or 106) BPM (#014)
+    beat, n = 60.0 / 130.0, int(150 * SR)
+    y = np.zeros(n, dtype=np.float32)
+    hit = np.random.default_rng(3).normal(size=int(0.03 * SR)) * np.exp(-np.arange(int(0.03 * SR)) / (0.008 * SR))
+    for step, level in ((beat, 0.6), (beat * every, 0.7)):
+        for at in np.arange(0, n - len(hit), step * SR).astype(int):
+            y[at : at + len(hit)] += level * hit
+    _, bpm = T.steady_beats(y, 131.0, (128.1, 131.1))
+    assert abs(bpm - 130.0) < 0.05

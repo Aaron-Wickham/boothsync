@@ -782,6 +782,9 @@ class Tracklist(BaseModel):
     source: str | None = None  # "paste" or the SoundCloud link it came from
     complete: bool = True  # False: some names are placeholders (SoundCloud shared only the first few)
     alignment: HistoryAlignment | None = None  # from a DJ history: how its times were put on the set's
+    # track files given that play nowhere in the set (artist, title and file only). Kept apart from
+    # `tracks`: they are not songs of the set, and the song map counts those
+    not_found: list[Track] = Field(default_factory=list)
 
     def placeholder(self, i: int) -> bool:
         """A "Track n" stand-in for a name SoundCloud didn't share."""

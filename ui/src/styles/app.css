@@ -163,10 +163,10 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 /* drops still to check are the one red count in the bar */
 .trail-step[data-step="drops"] .badge { --c: var(--rec); }
 .app-bar .trail-step .badge { margin-left: var(--sp-1); }
-.app-bar-next:not(:empty) { display: flex; margin-right: var(--sp-2); }
+.app-bar-next:not(:empty) { display: flex; margin-right: var(--sp-3); }
 /* one width for every step's name, so the pill and the steps beside it never shift */
-.next-pill .btn { min-width: 122px; height: var(--ctl-h-sm); gap: var(--sp-1); padding: 0 var(--sp-2) 0 var(--sp-3); }
-.app-bar-right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-1); }
+.next-pill .btn { min-width: 132px; height: var(--ctl-h); gap: var(--sp-1); padding: 0 var(--sp-3) 0 var(--sp-4); }
+.app-bar-right { margin-left: auto; padding-left: var(--sp-3); display: flex; align-items: center; gap: var(--sp-2); }
 .jobs-btn { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .jobs-btn, .jobs-btn .jobs-label, .jobs-btn .badge { white-space: nowrap; }
 .jobs-btn .mini { width: 40px; }
@@ -1097,6 +1097,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .tracklist-rows.calm > li { display: flex; gap: var(--sp-3); font-size: var(--fs-sm); min-width: 0; }
 .tracklist-rows.calm .tl-time { width: 44px; flex: none; text-align: right; }
 .tracklist-rows.calm .tl-name { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.tracklist-lost { font: var(--type-label); }
 .tracklist-rows.calm > li.missing .tl-name { color: var(--text-muted); }
 .import-tracklist.drop-over { outline: 2px solid var(--accent); outline-offset: -2px; }
 

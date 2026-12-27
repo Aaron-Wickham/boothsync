@@ -290,7 +290,7 @@ def _find_again(project_id: str, project: Project, svc: Services) -> Project:
                 p.tracklist = tl
 
         svc.mutate(project_id, put)
-    files = list(dict.fromkeys(t.file for t in old.tracks if t.file))
+    files = list(dict.fromkeys(t.file for t in [*old.tracks, *old.not_found] if t.file))
     if files:
         try:
             svc.submit_track_files(project_id, files)

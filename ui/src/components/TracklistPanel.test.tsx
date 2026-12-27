@@ -202,6 +202,15 @@ describe("Tracklist", () => {
     expect(await screen.findByRole("menuitem", { name: "Add more track files…" })).toBeEnabled();
   });
 
+  it("names the track files that play nowhere in the set, and counts them", () => {
+    const tracks = [{ artist: "jWave", title: "Don't Stop", t: null, file: "/m/a.mp3", found_t: 794, found_by: "file" as const }];
+    const not_found = [{ artist: "Dale Howard", title: "Dale Howard - Reckonize", t: null, file: "/m/b.mp3" }];
+    show(project({ tracklist: list({ tracks, not_found, source: "files" }) }));
+    expect(screen.getByRole("heading", { name: "Tracklist 1/2" })).toBeInTheDocument();
+    const lost = screen.getByRole("region", { name: "Not found in the set" });
+    expect(within(lost).getByText("Dale Howard – Reckonize")).toBeInTheDocument();
+  });
+
   it("dropped track files are copied into the project, then found; anything else is refused with what to drop", async () => {
     a.uploadTrackFile.mockImplementation(async (_id: string, f: File) => ({ path: `/p/tracks/${f.name}` }));
     a.addTrackFiles.mockResolvedValue({ id: "j" } as never);
