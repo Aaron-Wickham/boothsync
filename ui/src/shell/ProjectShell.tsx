@@ -5,13 +5,16 @@ import SyncSkeleton from "../components/SyncSkeleton";
 import TimelineSkeleton from "../components/TimelineSkeleton";
 import { useEngineLost } from "../lib/engine";
 import { TimelineStatusProvider } from "../lib/timelineStatus";
+import { stepLabel } from "../lib/steps";
 import { stepOfPath } from "../lib/timelineStep";
 import { ImportHistoryContext, useKeptImportHistory } from "../lib/useImportHistory";
 import { describeError } from "../lib/errors";
 import { JobsContext, ProjectContext, useProject, type ProjectCoreValue } from "../lib/useProject";
 import { Button } from "../ui/Button";
 import { Notice } from "../ui/Notice";
+import { SlowNote } from "../ui/SlowNote";
 import AppFrame from "./AppFrame";
+import { CrashBoundary } from "./Crash";
 
 /**
  * Layout for /p/:id/*: loads the project once and hands it to the screen through context.
@@ -55,7 +58,9 @@ export default function ProjectShell() {
       return (
         <ProjectContext.Provider value={core}>
           <main className="workspace">
-            <Outlet />
+            <CrashBoundary where={stepLabel(pathname)} resetKey={pathname}>
+              <Outlet />
+            </CrashBoundary>
           </main>
         </ProjectContext.Provider>
       );
@@ -80,9 +85,10 @@ export default function ProjectShell() {
         {onImport && <ImportSkeleton />}
         {onSync && <SyncSkeleton />}
         {onTimeline && <TimelineSkeleton />}
+        <SlowNote />
       </main>
     );
-  }, [core, offline, offlineFolder, notFound, error, refetch, onImport, onSync, onTimeline]);
+  }, [core, offline, offlineFolder, notFound, error, refetch, pathname, onImport, onSync, onTimeline]);
 
   return (
     <TimelineStatusProvider projectId={id}>

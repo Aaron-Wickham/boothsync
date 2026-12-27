@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api, removeTracklist, restoreTracklist } from "../api/client";
 import type { Job, Project, SoundCloudStatus, Tracklist } from "../api/types";
 import { desktop } from "../lib/desktop";
+import { useEngineLost } from "../lib/engine";
 import { describeError, jobErrorReason } from "../lib/errors";
 import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { MenuButton, type MenuItem } from "../ui/Menu";
+import { Notice } from "../ui/Notice";
 import { StatusDot } from "../ui/StatusDot";
 import { useToast } from "../ui/Toast";
 import ConfirmDialog from "./ConfirmDialog";
@@ -57,21 +59,23 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   const toast = useToast();
   const open = !tl || editing;
   const [sc, setSc] = useState<SoundCloudStatus | null>(null);
+  const [scFailed, setScFailed] = useState(false);
+  const [scTries, setScTries] = useState(0);
   useEffect(() => {
     let live = true;
-    // unknown stays unknown: without an answer the card just doesn't offer to connect
+    setScFailed(false);
     void (async () => {
       try {
         const s = await api.soundcloudStatus();
         if (live && s) setSc(s);
       } catch {
-        /* engine away */
+        if (live) setScFailed(true);
       }
     })();
     return () => {
       live = false;
     };
-  }, []);
+  }, [scTries]);
   // where the song map starts each song it named from this list: a track with no time of its own shows that
   const [songStarts, setSongStarts] = useState<Map<string, number>>(new Map());
   const analysed = jobs.filter((j) => j.kind === "analyze" && j.status === "done").length;
@@ -227,8 +231,9 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   // while the files are being found, the list stays as it is (the finding is saved onto it)
   const locked = busy || !!finding;
   const musicSettings = useMusicSettings();
-  const sources = useMusicSources({ project, readOnly, jobs, settings: musicSettings, onChanged });
+  const sources = useMusicSources({ project, readOnly, jobs, settings: musicSettings.settings, onChanged });
   const connect: MenuItem[] = sc && !sc.connected ? [{ label: "Connect SoundCloud…", divider: true, onSelect: () => setScOpen(true) }] : [];
+  const engineLost = useEngineLost();
   /** An empty card's other ways in, behind the one "Add from…" button. */
   const addFrom: MenuItem[] = project.master_audio
     ? [{ label: finding ? "Finding track files…" : "Add track files…", disabled: !!finding || !!copying, onSelect: () => void addFiles() }, ...sources.items, ...connect]
@@ -245,8 +250,22 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   // the app menu's Edit Tracklist: the list opens as text (an empty card already is the text box)
   // how sure each track's place is and where it is heard (the engine's music/tracks), read again as places change
   const placesKey = tl ? tl.tracks.map((t) => `${t.found_t ?? ""}:${t.found_by ?? ""}`).join(",") : "";
-  const matches = useTrackMatches(project.id, listened ? `${placesKey}#${jobs.filter((j) => j.status === "done").length}` : "");
+  const { matches, ...places } = useTrackMatches(project.id, listened ? `${placesKey}#${jobs.filter((j) => j.status === "done").length}` : "");
   const rowId = useId();
+  // what the card couldn't read, as one line: how sure each place is, or the ways to add tracks
+  const unread = engineLost // the app says so in one place
+    ? null
+    : listened && places.failed
+      ? { text: "Couldn't load where each track plays.", retry: places.retry }
+      : musicSettings.failed || scFailed
+        ? {
+            text: "Couldn't load your music settings.",
+            retry: () => {
+              if (musicSettings.failed) musicSettings.retry();
+              if (scFailed) setScTries((n) => n + 1);
+            },
+          }
+        : null;
   useMenuHandler(SCREEN_ACTIONS.editTracklist, tl && !editing && !locked && !readOnly ? () => { setText(asText(tl)); setEditing(true); } : null);
   const count = tl ? (listened ? `${foundN}/${total}` : String(tl.tracks.length)) : null;
 
@@ -258,6 +277,11 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
         </h2>
         {tl && !editing && <MenuButton label="Tracklist actions" trigger="more" triggerClass="btn ghost" disabled={readOnly} items={menu} />}
       </div>
+      {unread && (
+        <Notice tone="error" role="alert" action={{ label: "Try again", onClick: unread.retry }}>
+          {unread.text}
+        </Notice>
+      )}
       {tl && !editing ? (
         <>
           {tl.alignment && (

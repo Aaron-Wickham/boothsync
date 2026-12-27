@@ -255,7 +255,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
         });
     } catch (e) {
       if (patch.role && !wasChosen) markRoleChosen(project.id, camera.id, false);
-      setSaveError(`Couldn't save the ${what}. ${describeError(e, "")}`.trim());
+      setSaveError(`Couldn't save the ${what}. ${describeError(e, "Try again.")}`.trim());
     }
   }
 

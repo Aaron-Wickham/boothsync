@@ -102,6 +102,13 @@ def clear_master_cache() -> None:
         _cache = None
 
 
+# where each step of a sync starts on its bar, by the time each takes (measured on 45-min cameras): the app works
+# out the time left from it. First the music, the recording's sound, then the match (sync_arrays), which has steps of its own
+LOAD_FROM, MATCH_FROM = 0.1, 0.58
+COARSE, CHECK_FROM = 0.08, 0.27
+STEADY_SHARE = 0.8  # of the check: measuring again; the rest is the first arrival
+
+
 def _load_master(path: Path, sr: int) -> np.ndarray:
     """Master audio, cached in-process by (path, mtime, sr); at most one master is held.
     Decoded as the file is (no timeline handling: sample 0 is the master's start, as the music
@@ -161,15 +168,17 @@ def steady_windows(master: np.ndarray, rec: np.ndarray, sr: int, windows: list[t
     """Check points already close to one line, measured again with the drift taken out and then put on the first
     arrival (boothsync.sync.arrival). As they were when too few agree on a line."""
     for k in range(STEADY_PASSES):
-        on_progress(k / STEADY_PASSES)  # a cancel is heard here too
         a, d_ppm, _, inl = fit_drift(windows, fps)
         if sum(inl) < LOCK_MIN_WINDOWS:
             break
         d = d_ppm * 1e-6
-        windows = [
-            (t, *fine_offset(master, rec, sr, t, a + t * d, WINDOW_S, LOCKED_SEARCH_S, drift=d)) for t, _, _ in windows
-        ]
+        again = []
+        for i, (t, _, _) in enumerate(windows):
+            on_progress(STEADY_SHARE * (k + i / len(windows)) / STEADY_PASSES)  # a cancel is heard here too
+            again.append((t, *fine_offset(master, rec, sr, t, a + t * d, WINDOW_S, LOCKED_SEARCH_S, drift=d)))
+        windows = again
     # each check point has picked its strongest sound, and in a room that is not always the same one
+    on_progress(STEADY_SHARE)
     a, d_ppm, _, inl = fit_drift(windows, fps)
     if sum(inl) >= LOCK_MIN_WINDOWS:
         windows = one_arrival(master, rec, sr, windows, a, d_ppm * 1e-6, WINDOW_S, LOCKED_SEARCH_S, LOCK_MIN_SCORE)
@@ -261,7 +270,7 @@ def sync_arrays(
                 a, d_ppm, _, inl = fit_drift(good, fps)
                 if sum(inl) >= LOCK_MIN_WINDOWS:
                     fit = (a, d_ppm * 1e-6)
-        on_progress(0.05 + 0.75 * (i + 1) / len(schedule), f"window {i + 1}/{len(schedule)}")
+        on_progress(COARSE + (CHECK_FROM - COARSE) * (i + 1) / len(schedule), f"window {i + 1}/{len(schedule)}")
 
     if fit is not None and seeded:
         # The coarse offset is the recording's average: on a long recording with drift its start
@@ -279,7 +288,7 @@ def sync_arrays(
                 windows[i] = (rec_t, *fine_offset(master, rec, sr, rec_t, pred, WINDOW_S, LOCKED_SEARCH_S))
 
     if fit is not None:
-        windows = steady_windows(master, rec, sr, windows, fps, lambda f: on_progress(0.8 + 0.2 * f, "checking the match"))
+        windows = steady_windows(master, rec, sr, windows, fps, lambda f: on_progress(CHECK_FROM + (1 - CHECK_FROM) * f, "checking the match"))
 
     if windows:
         offset, drift_ppm, confidence, inliers = fit_drift(windows, fps)
@@ -351,16 +360,20 @@ def _result(offset: float, drift_ppm: float, confidence: float, windows: list[tu
     )
 
 
-def load_recording(rec: Recording, sr: int = SYNC_SR, room: bool = False) -> np.ndarray:
+def load_recording(rec: Recording, sr: int = SYNC_SR, room: bool = False,
+                   on_progress: Callable[[float], None] = lambda f: None) -> np.ndarray:
     """A recording's sound for matching. Room sound (`room`): its picked pair or tracks, at an even level, since a
-    32-bit float recording can sit so low that it would read as silent."""
+    32-bit float recording can sit so low that it would read as silent. `on_progress`: the fraction read so far."""
     from boothsync.room import DEAD_DB, heard_tracks, pair_filter
 
+    length = max(1.0, rec.duration_s)
     if not room:
-        return load_audio([Path(f) for f in rec.files], sr)
+        return load_audio([Path(f) for f in rec.files], sr, on_seconds=lambda s: on_progress(min(1.0, s / length)))
     x = np.zeros(0, dtype=np.float32)
-    for h in heard_tracks(rec):  # the tracks that are on, added together as they will be heard
-        y = load_audio([Path(f) for f in h.files], sr, pan=pair_filter(h, mono=True))
+    heard = list(heard_tracks(rec))
+    for i, h in enumerate(heard):  # the tracks that are on, added together as they will be heard
+        y = load_audio([Path(f) for f in h.files], sr, pan=pair_filter(h, mono=True),
+                       on_seconds=lambda s, i=i: on_progress((i + min(1.0, s / length)) / len(heard)))
         if not len(x):
             x = y
         else:
@@ -390,8 +403,10 @@ def sync_recording(
     with cancel_with(cancel_check(on_progress)):  # a cancel ends the decode, not just the matching after it
         on_progress(0.0, "loading the music")
         master = _load_master(master_path, SYNC_SR)
-        on_progress(0.0, "loading recording audio")
+        on_progress(LOAD_FROM, "loading recording audio")
         room = any(r.id == rec.id for s in project.room_sounds for r in s.recordings)
-        rec_audio = load_recording(rec, SYNC_SR, room)
+        rec_audio = load_recording(rec, SYNC_SR, room,
+                                   lambda f: on_progress(LOAD_FROM + (MATCH_FROM - LOAD_FROM) * f, "loading recording audio"))
     fps = project.settings.fps or default_project_fps(project)
-    return sync_arrays(master, rec_audio, SYNC_SR, fps.value, on_progress)
+    return sync_arrays(master, rec_audio, SYNC_SR, fps.value,
+                       lambda f, m="": on_progress(MATCH_FROM + (1 - MATCH_FROM) * f, m))

@@ -151,7 +151,7 @@ export default function SyncReview() {
     notSynced: camsWith((r) => statusOf(r) === "pending" && reachable(r)),
     unreachable: camsWith((r) => statusOf(r) === "pending" && !reachable(r)),
     noMaster: !project.master_audio,
-    etaMin: stats.etaMin,
+    etaMin: stats.syncMin,
   });
   // what the soft gate lists: everything that needs you, plus never-synced recordings Sync all can't reach
   const gateRows = [...attentionRows, ...unsynced.filter((r) => !reachable(r))];
@@ -342,7 +342,7 @@ export default function SyncReview() {
               sync={sel.sync}
               queue={queues.state(sel.recording.id)}
               syncJob={sel.syncJob}
-              etaMin={stats.etaMin}
+              etaMin={sel.syncJob ? (stats.jobEta[sel.syncJob.id] ?? null) : null}
               readOnly={readOnly}
               onNudge={(d) => queues.nudge(sel.recording.id, d)}
               onRetryNudge={() => queues.retry(sel.recording.id)}

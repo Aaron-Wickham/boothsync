@@ -187,6 +187,14 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 .job-row .job-line .progress { flex: 1; }
 .job-eta { font-size: var(--fs-sm); color: var(--text-muted); }
 .job-why { margin: 0; font: var(--type-label); color: var(--text-muted); }
+/* a screen that broke (shell/Crash): centred, a little above the middle */
+.crash { min-height: calc(100dvh - 160px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); padding: 0 var(--sp-4); }
+.crash-said { display: flex; flex-direction: column; gap: var(--sp-3); text-align: center; }
+.crash h1, .crash p { margin: 0; }
+.crash-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+.crash-details { width: min(420px, 100%); margin-top: var(--sp-3); text-align: center; }
+.crash-details summary { font: var(--type-caption); color: var(--text-muted); }
+.crash-details pre { margin: var(--sp-2) 0; padding: var(--sp-3); max-height: 160px; overflow: auto; overscroll-behavior: contain; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--type-data); color: var(--text-muted); background: var(--surface); border-radius: var(--r-md); user-select: text; }
 .error-details pre { margin: 0 0 var(--sp-2); max-height: 160px; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--type-data); color: var(--text-muted); user-select: text; }
 /* full width, under the app bar and in view with it: every screen as tall as the window makes room (--notice-h) */
 .notice-bar { border-radius: 0; position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); }
@@ -889,7 +897,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .colour-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3); }
 .colour-shot { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .colour-shot img, .colour-none { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--r-sm); background: var(--surface-2); }
-.colour-none { display: flex; align-items: center; justify-content: center; padding: var(--sp-3); text-align: center; }
+.colour-none { display: flex; flex-direction: column; gap: var(--sp-2); align-items: center; justify-content: center; padding: var(--sp-3); text-align: center; }
 .colour-shot figcaption { gap: var(--sp-2); }
 
 /* ---- Home and Settings: a rail (new, the places), then one page column. Every word in the rail starts on one edge,
@@ -989,6 +997,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .settings-screen > .notice { margin-bottom: var(--sp-5); }
 .settings-screen .ui-row { --label-w: 104px; }
 .settings-screen .settings-row > .ui-row-value { flex-wrap: nowrap; }
+/* the choices' place while the settings load: as tall as what comes, so nothing jumps */
+.settings-choice-wait { height: var(--row-h); max-width: 420px; }
+.settings-motion-wait { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); grid-auto-rows: 80px; gap: var(--sp-2); }
 .settings-screen .settings-motion { align-items: flex-start; }
 .settings-screen .settings-motion > .ui-row-label { line-height: var(--row-h); }
 .settings-screen .settings-motion > .ui-row-value > .grow { min-width: 0; }
@@ -1107,6 +1118,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .tracklist-rows.calm .tl-name { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .tracklist-lost { font: var(--type-label); }
 .tracklist-rows.calm > li.missing .tl-name { color: var(--text-muted); }
+.import-tracklist > .notice { margin-bottom: var(--sp-2); }
 .import-tracklist.drop-over { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* ---- Drops: one card per drop and maybe, the open one answers ---- */
@@ -1124,6 +1136,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .job-row .job-line .progress-bar { flex: 0 0 56px; min-width: 40px; }
 .job-row .job-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .job-amount { font-size: var(--fs-sm); flex: none; }
+/* under way: its name and Cancel, then its bar and how long it still takes */
+.job-row .job-line.live { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--sp-3); row-gap: var(--sp-1); }
+.job-row .job-line.live .job-title { grid-area: 1 / 1 / 2 / 3; }
+.job-row .job-line.live .btn { grid-area: 1 / 3; }
+.job-row .job-line.live .progress-bar { grid-area: 2 / 1; min-width: 0; }
+.job-row .job-line.live .job-amount { grid-area: 2 / 2 / 3 / 4; justify-self: end; }
 .job-row .job-line .job-title + .btn { margin-left: auto; }
 /* names show whole: up to two lines, then they scroll */
 /* height: auto, or .input's fixed 32px keeps it to one clipped line */

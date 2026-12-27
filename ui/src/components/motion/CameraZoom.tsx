@@ -38,7 +38,7 @@ export function CameraZoomRows({ project, disabled, describedBy, say }: { projec
       await steps.save(`${label} zoom`, send({ zoom: z }), send(before));
       say(`${label}: zoom ${CAMERA_ZOOMS.find((o) => o.value === z)?.label.toLowerCase()}.`);
     } catch (e) {
-      const why = `Not saved. ${describeError(e, "")}`.trim();
+      const why = `Not saved. ${describeError(e, "Try again.")}`.trim();
       setFail(why);
       say(why);
     } finally {

@@ -1,5 +1,6 @@
 import type { Job } from "../api/types";
 import { jobErrorReason } from "../lib/errors";
+import { leftText } from "../lib/timeLeft";
 
 /** A 4px bar. `label` names it for assistive tech; pass none for a decorative mini bar. */
 export function ProgressBar({ pct, label }: { pct: number; label?: string }) {
@@ -16,10 +17,11 @@ export function ProgressBar({ pct, label }: { pct: number; label?: string }) {
   );
 }
 
-export default function JobProgress({ job, label }: { job: Job; label?: string }) {
+/** A job's bar, with what it is doing under it; `minutes` (when known): how far it is and the time left, in its place. */
+export default function JobProgress({ job, label, minutes }: { job: Job; label?: string; minutes?: number | null }) {
   const pct = Math.round(Math.min(1, Math.max(0, job.progress)) * 100);
   const failed = job.status === "failed";
-  const text = failed ? jobErrorReason(job) : job.message || (job.status === "queued" ? "Queued" : "");
+  const text = failed ? jobErrorReason(job) : minutes != null ? `${pct}%, ${leftText(minutes).toLowerCase()}` : job.message || (job.status === "queued" ? "Queued" : "");
   return (
     <div className={`progress${failed ? " failed" : ""}`}>
       <ProgressBar pct={pct} label={label ?? job.kind} />

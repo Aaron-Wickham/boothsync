@@ -1042,6 +1042,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // a refused or failed op ticks nothing: the next op follows the cut's start again, and a held edge goes back
   const opFailed = actions.opFail;
   const saveFailed = actions.saveFail;
+  // said on the Motion row, not the Cuts row above it
+  const motionFailed = actions.fxSave && !!saveFailed && edit.errorKind === "change";
   useEffect(() => {
     if (!opFailed && !saveFailed) return;
     followEdge.current = "start";
@@ -1621,7 +1623,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const editSlot = showEditLane
     ? {
         chips,
-        head: <EditLaneHead view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
+        onRetryMotion: motionFailed ? actions.retrySave : undefined,
+        head: <EditLaneHead view={editView} error={motionFailed ? null : edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}

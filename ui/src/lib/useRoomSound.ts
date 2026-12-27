@@ -34,12 +34,15 @@ export interface RoomRow {
   name: string;
   spans: MasterPeaks[];
   note: string | null;
+  /** the waveform couldn't be read: ask for it again */
+  retry?: () => void;
 }
 
 /** The room's waveform in the part of the music that is in view, asked for again once the view settles. */
 export function useRoomRow(project: Project, room: RoomSound | null, view: View, widthPx: number, open: boolean): RoomRow | null {
   const sounds = useMemo(() => placedSounds(project, room), [project, room]);
   const [got, setGot] = useState<{ spans: MasterPeaks[]; error: boolean }>({ spans: [], error: false });
+  const [tries, setTries] = useState(0);
   const len = view.end - view.start;
   useEffect(() => {
     if (!open || widthPx <= 0 || len <= 0) return;
@@ -59,10 +62,11 @@ export function useRoomRow(project: Project, room: RoomSound | null, view: View,
       live = false;
       clearTimeout(timer);
     };
-  }, [project.id, sounds, view.start, view.end, len, widthPx, open]);
+  }, [project.id, sounds, view.start, view.end, len, widthPx, open, tries]);
   const note = !room ? null : !sounds.length ? (room.recordings.some((r) => r.offline && !r.proxy_path) ? "File missing. Connect its drive." : "Not lined up yet.") : got.error ? "Waveform unavailable." : null;
   const spans = sounds.length ? got.spans : NONE;
   const name = room?.label;
-  return useMemo(() => (name === undefined ? null : { name, spans, note }), [name, spans, note]);
+  const lost = note !== null && sounds.length > 0;
+  return useMemo(() => (name === undefined ? null : { name, spans, note, retry: lost ? () => setTries((n) => n + 1) : undefined }), [name, spans, note, lost]);
 }
 const NONE: MasterPeaks[] = [];

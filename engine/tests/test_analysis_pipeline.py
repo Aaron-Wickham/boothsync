@@ -92,6 +92,10 @@ def test_pipeline_finds_the_drop_on_the_synthetic_set(synth_set):
     assert a.stamp == STAMP
 
 
+def test_the_stages_fill_the_whole_bar():
+    assert sum(share for _, share in P.STAGES) == pytest.approx(1.0)
+
+
 def test_pipeline_order_and_data_flow(synth_set, monkeypatch):
     d, raw, _ = synth_set
     log: list = []

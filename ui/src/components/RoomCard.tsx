@@ -126,7 +126,7 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
         return { undo: () => send(was), redo: () => send(v) };
       });
     } catch (e) {
-      setError(`Couldn't save the name. ${describeError(e, "")}`.trim());
+      setError(`Couldn't save the name. ${describeError(e, "Try again.")}`.trim());
     } finally {
       setSaved(null);
     }

@@ -378,13 +378,34 @@ SAVED_TRIES = 8  # a 45-minute set has settled in 4 or 5
 SAVED_UNDER_DB = 0.5  # how far under the ceiling a moment that came out over it is aimed
 
 
-def _tried(k: float) -> float:
-    """How far along `fit_peaks` is after `k` goes: nobody knows how many it takes, so each covers part of what is left."""
-    return 1 - 0.6 ** k
+# Seconds of work per second of the set (measured on a 43-minute set, M5), so a bar's parts are as long as they take
+MIX_S, GOES_S, JOIN_S = 0.006, 0.057, 0.012  # mixing the sound, fitting its peaks (`Goes`), putting it beside the picture
+
+
+class Goes:
+    """How far along `fit_peaks` is. Each go is half writing the file and half listening to it. Nobody knows how
+    many it takes: a fifth of the bar each up to the 4 a set usually needs, then half of what is left."""
+
+    def __init__(self, seconds: float, say: Callable[[float], None]):
+        self.seconds, self.say, self.n = max(seconds, 1e-6), say, 0
+
+    def _at(self, part: float) -> None:
+        k = self.n + part
+        self.say(0.2 * k if k <= 4 else 1 - 0.2 * 0.5 ** (k - 4))
+
+    def written(self, seconds: float) -> None:
+        self._at(0.5 * min(1.0, seconds / self.seconds))
+
+    def heard(self, seconds: float) -> None:
+        self._at(0.5 + 0.5 * min(1.0, seconds / self.seconds))
+
+    def went(self) -> None:
+        self.n += 1
+        self._at(0.0)
 
 
 def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Callable[[], bool] | None = None,
-              progress: Callable[[float], None] | None = None) -> Path:
+              goes: Goes | None = None) -> Path:
     """The sound `wav` (its own true peak at -1 dB or under) made into a compressed file by `encode`, whose true peak
     is at -1 dB or under too: an encoder's loudest hits come out up to about 1 dB over the ones it was given. Only those
     moments are held down, by as much as each needs, and the file is made again; the rest keeps its level. Answers the
@@ -396,9 +417,9 @@ def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Cal
     for k in range(1, SAVED_TRIES + 1):
         if cancel is not None and cancel():
             raise RenderCancelled()
-        peaks = file_peaks(encode(fits))
-        if progress is not None:
-            progress(_tried(k))  # each go is most of a minute on a full set: the bar moves
+        peaks = file_peaks(encode(fits), goes.heard if goes is not None else None)
+        if goes is not None:
+            goes.went()
         if not (peaks > top).any() or k == SAVED_TRIES:
             break
         # the ones just under it too: the next go moves every peak a little
@@ -413,8 +434,8 @@ def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Cal
 
 
 def run(cmd: list[str], cancel: Callable[[], bool] | None = None, on_frame: Callable[[int], None] | None = None,
-        cwd: Path | None = None) -> None:
-    """ffmpeg with `-progress`: `on_frame(frames done)`; killed (RenderCancelled) when `cancel()` says so."""
+        cwd: Path | None = None, on_seconds: Callable[[float], None] | None = None) -> None:
+    """ffmpeg with `-progress`: `on_frame(frames done)`, `on_seconds(seconds written)`; killed (RenderCancelled) when `cancel()` says so."""
     full = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *cmd]
     proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd)
     tail: deque[str] = deque(maxlen=30)
@@ -444,6 +465,11 @@ def run(cmd: list[str], cancel: Callable[[], bool] | None = None, on_frame: Call
                 try:
                     on_frame(int(val))
                 except ValueError:
+                    pass
+            elif key == "out_time_us" and on_seconds is not None:
+                try:
+                    on_seconds(max(0, int(val)) / 1e6)
+                except ValueError:  # "N/A" before the first packet
                     pass
         rc = proc.wait()
     finally:
@@ -496,9 +522,9 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h264", trim_db: float = 0.0,
                cancel: Callable[[], bool] | None = None, progress: Callable[[float, str], None] | None = None,
                lut_folder: Path | None = None, software: bool = False, size: float = 1.0,
-               quality: str = "standard") -> RenderResult:
+               quality: str = "standard", picture_s: float = 1.0) -> RenderResult:
     """Render `seq` to `dest` (.mp4), `size` times its frame size. `looks(item)`: the item's colour. Writes
-    `dest` only when whole."""
+    `dest` only when whole. `picture_s`: how long a second of picture is expected to take, for the bar's shares."""
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
     parts = pieces(seq)
@@ -509,6 +535,9 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
     notes: list[str] = []
     done = 0
     say = progress or (lambda f, m: None)
+    length = seq.duration / seq_fps(seq.rate)
+    whole = picture_s + MIX_S + GOES_S + JOIN_S
+    mix_at, goes_at, join_at = picture_s / whole, (picture_s + MIX_S) / whole, (picture_s + MIX_S + GOES_S) / whole
     name, enc = encoder_args(codec, software, seq, size, quality)
     try:
         files: list[Path] = []
@@ -517,7 +546,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
             frames = sum(p.end - p.start for p in chunk)
 
             def tick(n: int, base=done) -> None:
-                say(0.85 * min(1.0, (base + n) / total), "Rendering the picture")
+                say(mix_at * min(1.0, (base + n) / total), "Rendering the picture")
 
             try:
                 run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size), cancel, tick)
@@ -531,17 +560,19 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
                 run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size), cancel, tick)
             files.append(out)
             done += frames
-        say(0.86, "Mixing the sound")
+        say(mix_at, "Mixing the sound")
         wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
-                        progress=lambda f: say(0.86 + 0.1 * f, "Mixing the sound"))
-        say(0.96, "Saving the file")
+                        progress=lambda f: say(mix_at + (goes_at - mix_at) * f, "Mixing the sound"))
+        say(goes_at, "Saving the file")
+        goes = Goes(length, lambda f: say(goes_at + (join_at - goes_at) * f, "Saving the file"))
 
         def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
             out = work / "trial.m4a"
-            run(["-i", str(src), "-map", "0:a:0", *aac_args(), "-ar", "48000", str(out)], cancel)
+            run(["-i", str(src), "-map", "0:a:0", *aac_args(), "-ar", "48000", str(out)], cancel, on_seconds=goes.written)
             return out
 
-        wav = fit_peaks(wav, work, trial, cancel, lambda f: say(0.96 + 0.03 * f, "Saving the file"))
+        wav = fit_peaks(wav, work, trial, cancel, goes)
+        say(join_at, "Saving the file")
         listing = work / "parts.txt"
         listing.write_text("".join(f"file '{f.name}'\n" for f in files))
         part = dest.with_name(dest.name + ".part.mp4")
@@ -549,7 +580,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
         # URLs, so a "#" in the project's folder name would cut the path short
         run(["-f", "concat", "-safe", "0", "-i", listing.name, "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
              "-c:v", "copy", *aac_args(), "-ar", "48000", "-movflags", "+faststart", str(part)],
-            cancel, cwd=work)
+            cancel, cwd=work, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
         os.replace(part, dest)
     except BaseException:
         for p in (dest.with_name(dest.name + ".part.mp4"),):
@@ -614,8 +645,10 @@ def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | Non
     say = progress or (lambda f, m: None)
     work = Path(tempfile.mkdtemp(prefix="boothsync-sound-", dir=str(dest.parent)))
     try:
-        wav = write_mix(seq, work / "mix.wav", 0.0, cancel=cancel, progress=lambda f: say(0.9 * f, "Mixing the sound"))
-        say(0.9, "Saving the file")
+        length = seq.duration / seq_fps(seq.rate)
+        mixed = 0.7 if dest.suffix == ".wav" else MIX_S / (MIX_S + GOES_S)  # a .wav is saved in one go
+        wav = write_mix(seq, work / "mix.wav", 0.0, cancel=cancel, progress=lambda f: say(mixed * f, "Mixing the sound"))
+        say(mixed, "Saving the file")
         how = {
             ".wav": ["-c:a", "pcm_s24le", "-rf64", "auto", "-ar", "48000"],
             ".m4a": [*aac_args(), "-movflags", "+faststart", "-ar", "48000"],
@@ -624,25 +657,19 @@ def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | Non
         about = work / "tags.txt"
         about.write_text(ffmetadata(tags or Tags(), chapters=dest.suffix != ".wav"), encoding="utf-8")
         made = work / f"sound{dest.suffix}"
-        goes = 0
-
-        def saving(f: float) -> None:
-            say(0.9 + 0.08 * f, "Saving the file")
+        goes = Goes(length, lambda f: say(mixed + (0.99 - mixed) * f, "Saving the file"))
 
         def save(source: Path) -> Path:
-            nonlocal goes
             if dest.suffix == ".mp3":
-                before = goes  # a second go carries on from the first: the bar never jumps back
-                source = write_mp3(source, work / "plain.mp3", MP3_KBPS[quality], cancel, lambda f: saving(_tried(before + f)))
-            goes += 1
+                source = write_mp3(source, work / "plain.mp3", MP3_KBPS[quality], cancel, lambda f: goes.written(f * length))
             run(["-i", str(source), "-f", "ffmetadata", "-i", str(about), "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
-                 *how, str(made)], cancel)
+                 *how, str(made)], cancel, on_seconds=goes.written if dest.suffix == ".m4a" else None)
             return made
 
         if dest.suffix == ".wav":
             save(wav)
         else:
-            fit_peaks(wav, work, save, cancel, saving)
+            fit_peaks(wav, work, save, cancel, goes)
         os.replace(made, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)

@@ -323,15 +323,15 @@ describe("Sync review: inspector", () => {
   });
 
   it("rolls back and offers Retry when a nudge fails", async () => {
-    a.nudge.mockRejectedValueOnce(new ApiError(500, "boom", "disk full"));
+    a.nudge.mockRejectedValueOnce(new ApiError(500, "boom", "The disk is full."));
     renderScreen("/p/p1/sync?rec=r1");
     await nudgeKey();
-    expect(await screen.findByText("Move didn't save. disk full")).toBeInTheDocument();
+    expect(await screen.findByText("Move didn't save. The disk is full.")).toBeInTheDocument();
     expect(within(inspector()).queryByText(/^Moved/)).toBeNull(); // rolled back
     a.nudge.mockResolvedValue({ ...cam1Sync, nudge_s: FRAME });
     await userEvent.click(within(inspector()).getByRole("button", { name: "Try again" }));
     expect(a.nudge).toHaveBeenLastCalledWith("p1", "r1", FRAME);
-    await waitFor(() => expect(screen.queryByText("Move didn't save. disk full")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Move didn't save. The disk is full.")).not.toBeInTheDocument());
   });
 
   it("⌥→ nudges one frame and Reset my moves undoes the whole nudge", async () => {
@@ -1063,11 +1063,11 @@ describe("Sync review: review fixes", () => {
   });
 
   it("after a failed nudge, Dismiss keeps the confirmed offset and refetches", async () => {
-    a.nudge.mockResolvedValueOnce({ ...cam1Sync, nudge_s: FRAME }).mockRejectedValueOnce(new ApiError(500, "boom", "disk full"));
+    a.nudge.mockResolvedValueOnce({ ...cam1Sync, nudge_s: FRAME }).mockRejectedValueOnce(new ApiError(500, "boom", "The disk is full."));
     renderScreen("/p/p1/sync?rec=r1");
     await nudgeKey();
     await nudgeKey();
-    expect(await screen.findByText("Move didn't save. disk full")).toBeInTheDocument();
+    expect(await screen.findByText("Move didn't save. The disk is full.")).toBeInTheDocument();
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: { ...cam1Sync, nudge_s: FRAME } } }));
     const calls = a.getProject.mock.calls.length;
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));

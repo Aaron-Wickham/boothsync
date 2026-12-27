@@ -8,6 +8,7 @@ import { latestJob, runAgain } from "../lib/jobs";
 import { baseName, colourText, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
 import { audioWarningLine } from "../lib/exportExtras";
 import { useSettingSteps } from "../lib/settingSteps";
+import { leftText } from "../lib/timeLeft";
 import { statusLabel } from "../lib/status";
 import ErrorDetails from "./ErrorDetails";
 import JobProgress from "./JobProgress";
@@ -126,7 +127,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
       setRequeuedAfter({ jobId: latestJob(jobs, "proxy", rec.id)?.id ?? null });
       await onChanged();
     } catch (e) {
-      setColorError(`Couldn't save the colour profile. ${describeError(e, "")}`.trim());
+      setColorError(`Couldn't save the colour profile. ${describeError(e, "Try again.")}`.trim());
     } finally {
       setColorBusy(false);
     }
@@ -175,7 +176,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
         <span className="grow">
           <JobProgress job={{ ...pj, message: "" }} label={`Preview for ${stem}`} />
         </span>
-        <span className="t-data">{`${Math.round(pj.progress * 100)}%${eta != null ? `, about ${eta} min left` : ""}`}</span>
+        <span className="t-data">{`${Math.round(pj.progress * 100)}%${eta != null ? `, ${leftText(eta).toLowerCase()}` : ""}`}</span>
       </>
     );
   } else if (room && pj?.status === "failed") preview = null; // its own line says so

@@ -47,6 +47,7 @@ import { chooseWaveMode, chosenWaveMode, defaultWaveMode, type WaveMode } from "
 import Waveform, { type PeakSpan } from "./Waveform";
 import RoomSpot from "./RoomSpot";
 import SyncDetails from "./SyncDetails";
+import { leftText } from "../lib/timeLeft";
 import { findRoom, soundKey } from "../lib/roomSound";
 import SyncFineTune, { ZOOM_LABEL } from "./SyncFineTune";
 
@@ -880,7 +881,7 @@ export default function SyncInspector(props: Props) {
             <div className="sync-running" role="status">
               <p className="t-heading">
                 {syncJob?.status === "queued" ? "Waiting to sync" : isRoom ? "Lining the room sound up with the music" : "Lining this camera up with the music"}
-                {etaMin != null && <span className="muted">{` About ${Math.max(1, Math.round(etaMin))} min left`}</span>}
+                {etaMin != null && <span className="muted">{` ${leftText(etaMin)}`}</span>}
               </p>
               <ProgressBar pct={(syncJob?.progress ?? 0) * 100} label={`Sync progress for ${camera.label}, this recording`} />
             </div>

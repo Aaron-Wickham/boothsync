@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { plural } from "../lib/editPanel";
 import { Icon } from "../ui/Icon";
+import { SlowNote } from "../ui/SlowNote";
 import { music } from "../api/client";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
 import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY, openSuggestions, readWalk, saveWalk, type DropsProgress } from "../lib/dropsWalk";
@@ -103,7 +104,12 @@ function StateView({ state, onRerun, onReload, rerunBlocked }: Pick<Props, "stat
   if (state.data && state.noBeats) return <p>{COPY.noBeats}</p>;
   switch (state.phase) {
     case "loading":
-      return <p className="t-label">Loading the music analysis…</p>;
+      return (
+        <>
+          <p className="t-label">Loading the music analysis…</p>
+          <SlowNote />
+        </>
+      );
     case "unset":
       return <p className="t-label">{COPY.noMaster}</p>;
     case "offline":

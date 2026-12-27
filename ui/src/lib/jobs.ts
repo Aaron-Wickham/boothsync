@@ -3,46 +3,9 @@ import { api } from "../api/client";
 import type { Job, JobKind, Project } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
 import { soundRows } from "./roomSound";
+import { batchTime, jobLeft, RECENT_S, steadyEnd, wholeMinutes, type Sample } from "./timeLeft";
 
 export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Preview", sync: "Sync", probe: "File check", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Save as MP4", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
-
-export interface EtaSample {
-  /** ms timestamp */
-  t: number;
-  /** work units finished (a finished job counts 1, a running one its progress) */
-  done: number;
-  total: number;
-}
-
-const ETA_MIN_SPAN_MS = 20_000;
-const ETA_WINDOW_MS = 60_000;
-
-/**
- * Whole minutes left, from the progress rate over the samples given (the caller keeps the last 60 s).
- * Null until the samples span 20 s, and when nothing moved: no number beats a made-up number.
- */
-export function estimateEta(samples: EtaSample[]): number | null {
-  if (samples.length < 2) return null;
-  const first = samples[0];
-  const last = samples[samples.length - 1];
-  const span = (last.t - first.t) / 1000;
-  if (span * 1000 < ETA_MIN_SPAN_MS) return null;
-  const rate = (last.done - first.done) / span;
-  if (rate <= 0) return null;
-  const remaining = Math.max(0, last.total - last.done);
-  return Math.max(1, Math.round(remaining / rate / 60));
-}
-
-/**
- * The whole batch's minutes left: the slowest running job's own estimate (jobs run side by side, so the
- * last one to finish sets the time). Pooling every job into one fraction let jobs that finish in seconds
- * (import, music analysis) make a 14-minute proxy look like "~1 min". Null until a running job has an
- * estimate of its own; queued jobs add nothing, since there is nothing honest to say about them yet.
- */
-export function overallEta(jobEta: Record<string, number>): number | null {
-  const all = Object.values(jobEta);
-  return all.length ? Math.max(...all) : null;
-}
 
 /**
  * The jobs after a fresh read of the list. The engine keeps its jobs only while it runs, so one that was under way
@@ -77,7 +40,7 @@ export function jobStatusKey(jobs: Job[]): string {
   return key;
 }
 
-/** Mean progress (0-100) of queued and running jobs. */
+/** Mean progress (0-100) of queued and running jobs: the batch's percent until its time is known. */
 export function overallPct(jobs: Job[]): number {
   const active = jobs.filter(isActive);
   if (!active.length) return 0;
@@ -169,54 +132,110 @@ export function jobShort(job: Job, project: Project | null): string {
 export interface JobStats {
   active: number;
   pct: number;
+  /** whole minutes until every job is done, the waiting ones too (0: less than one); null until that can be said honestly */
   etaMin: number | null;
-  /** per running job, whole minutes; absent until 20 s of data */
+  /** the same for the previews and syncs Import waits for */
+  importMin: number | null;
+  /** the same for the syncs alone */
+  syncMin: number | null;
+  /** per running job, whole minutes; absent until its pace is known */
   jobEta: Record<string, number>;
   failed: number;
   cancelled: number;
   groups: JobGroups;
 }
 
+const IMPORTING: JobKind[] = ["import", "proxy", "sync", "place"];
+const SYNCING: JobKind[] = ["sync", "place"];
+/** the minutes count down between the engine's words too */
+const TICK_MS = 5000;
+
+interface Times {
+  pct: number | null;
+  etaMin: number | null;
+  importMin: number | null;
+  syncMin: number | null;
+  jobEta: Record<string, number>;
+}
+const NO_TIMES: Times = { pct: null, etaMin: null, importMin: null, syncMin: null, jobEta: {} };
+
 /** Stats over the jobs that still belong to `project` (see jobsForProject). */
 export function useJobStats(allJobs: Job[], project: Project | null = null): JobStats {
   const jobs = useMemo(() => jobsForProject(allJobs, project), [allJobs, project]);
-  const perJob = useRef(new Map<string, EtaSample[]>());
-  const [etaMin, setEtaMin] = useState<number | null>(null);
-  const [jobEta, setJobEta] = useState<Record<string, number>>({});
+  const samples = useRef(new Map<string, Sample[]>());
+  const ends = useRef(new Map<string, number>());
+  const [times, setTimes] = useState<Times>(NO_TIMES);
+  const [tick, setTick] = useState(0);
+  const busy = jobs.some(isActive);
 
   useEffect(() => {
-    if (!jobs.some(isActive)) {
-      perJob.current.clear();
-      setEtaMin(null);
-      setJobEta((cur) => (Object.keys(cur).length ? {} : cur));
+    if (!busy) return;
+    const timer = window.setInterval(() => setTick((n) => n + 1), TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+
+  useEffect(() => {
+    if (!busy) {
+      samples.current.clear();
+      ends.current.clear();
+      setTimes(NO_TIMES);
       return;
     }
-    const nowMs = Date.now();
-    const etas: Record<string, number> = {};
-    for (const id of [...perJob.current.keys()]) if (!jobs.some((j) => j.id === id && j.status === "running")) perJob.current.delete(id);
-    for (const j of jobs.filter((x) => x.status === "running")) {
-      const list = [...(perJob.current.get(j.id) ?? []).filter((x) => nowMs - x.t <= ETA_WINDOW_MS), { t: nowMs, done: j.progress, total: 1 }];
-      perJob.current.set(j.id, list);
-      const m = estimateEta(list);
-      if (m != null) etas[j.id] = m;
+    const now = Date.now() / 1000;
+    const running = jobs.filter((j) => j.status === "running");
+    for (const id of samples.current.keys()) if (!running.some((j) => j.id === id)) samples.current.delete(id);
+    const seen = new Set<string>();
+    const minutes = (key: string, left: number | null): number | null => {
+      if (left === null) return null;
+      seen.add(key);
+      const end = steadyEnd(ends.current.get(key), left, now);
+      ends.current.set(key, end);
+      return wholeMinutes(end - now);
+    };
+    const left = new Map<string, number | null>();
+    const jobEta: Record<string, number> = {};
+    for (const j of running) {
+      const mine = (samples.current.get(j.id) ?? []).filter((s) => now - s.t <= RECENT_S);
+      // one sample a second is plenty (the engine speaks ten times a second)
+      if (!mine.length || now - mine[mine.length - 1].t >= 1) mine.push({ t: now, p: j.progress });
+      samples.current.set(j.id, mine);
+      const l = jobLeft(j, mine, now);
+      left.set(j.id, l);
+      const m = minutes(j.id, l);
+      if (m !== null) jobEta[j.id] = m;
     }
-    setJobEta(etas);
-    setEtaMin(overallEta(etas));
-  }, [jobs]);
+    const all = batchTime(jobs, left, now);
+    const next: Times = {
+      pct: all.done === null ? null : Math.round(all.done * 100),
+      etaMin: minutes("all", all.left),
+      importMin: minutes("import", batchTime(jobs, left, now, IMPORTING).left),
+      syncMin: minutes("sync", batchTime(jobs, left, now, SYNCING).left),
+      jobEta,
+    };
+    for (const key of ends.current.keys()) if (!seen.has(key)) ends.current.delete(key);
+    setTimes((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+  }, [jobs, busy, tick]);
 
   const dismissed = useDismissedJobs();
   return useMemo(() => {
     const groups = groupJobs(jobs, dismissed);
+    const { pct, ...rest } = times;
     return {
       active: jobs.filter(isActive).length,
-      pct: overallPct(jobs),
-      etaMin,
-      jobEta,
+      pct: pct ?? overallPct(jobs),
+      ...rest,
       failed: groups.failed.length,
       cancelled: groups.cancelled.length,
       groups,
     };
-  }, [jobs, etaMin, jobEta, dismissed]);
+  }, [jobs, times, dismissed]);
+}
+
+/** Whole minutes one job still takes, for a screen that shows it on its own (saving a video); null until its pace is known. */
+export function useJobMinutes(job: Job | null | undefined): number | null {
+  const list = useMemo(() => (job ? [job] : []), [job]);
+  const { jobEta } = useJobStats(list);
+  return job ? (jobEta[job.id] ?? null) : null;
 }
 
 // ---- dismissing a failed or cancelled job ------------------------------------------------------------

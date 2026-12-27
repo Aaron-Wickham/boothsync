@@ -5,6 +5,7 @@ import ErrorDetails from "../components/ErrorDetails";
 import { ProgressBar } from "../components/JobProgress";
 import { describeError, jobErrorReason } from "../lib/errors";
 import { dismissJob, jobShort, jobTitle, runAgain, type JobStats } from "../lib/jobs";
+import { leftText, minutesText } from "../lib/timeLeft";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Disclosure } from "../ui/Panel";
@@ -68,7 +69,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
     const pct = Math.round(Math.min(1, Math.max(0, j.progress)) * 100);
     return (
       <li key={j.id} className="job-row">
-        <div className="job-line">
+        <div className={live ? "job-line live" : "job-line"}>
           <span className="job-title" title={title}>
             {short}
           </span>
@@ -80,7 +81,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
                   "waiting"
                 ) : (
                   <>
-                    {pct}%{eta != null && <span className="job-eta"> · {eta} min</span>}
+                    {pct}%{eta != null && <span className="job-eta"> · {minutesText(eta)} left</span>}
                   </>
                 )}
               </span>
@@ -132,7 +133,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
             <ProgressBar pct={stats.pct} />
           </span>
         )}
-        {/* one line always: how many and how far; the time left is each job's own, in the list */}
+        {/* one line always: how many and how far; the time left is in the list */}
         {label(stats) && <span className={stats.active > 0 ? "t-data jobs-label" : "jobs-label"}>{label(stats)}</span>}
         {stats.failed > 0 && <Badge tone="failed">{`${stats.failed} failed`}</Badge>}
         {stats.cancelled > 0 && <Badge tone="offline">{`${stats.cancelled} cancelled`}</Badge>}
@@ -142,6 +143,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
           {title}
         </h2>
         {empty && <p className="muted">Nothing running</p>}
+        {stats.active > 1 && stats.etaMin !== null && <p className="t-label jobs-left">{leftText(stats.etaMin)}</p>}
         {group("Running", groups.running)}
         {group(`Queued (${groups.queued.length})`, groups.queued)}
         {group("Failed", groups.failed)}

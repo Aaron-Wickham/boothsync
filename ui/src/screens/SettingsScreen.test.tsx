@@ -80,6 +80,14 @@ describe("Settings", () => {
     expect(document.title).toBe("Settings · BoothSync");
   });
 
+  it("every row is there from the start, and says so when it can't be read", async () => {
+    a.getDefaults.mockRejectedValue(new Error("down"));
+    a.getMotion.mockRejectedValue(new Error("down"));
+    render(<SettingsScreen />);
+    for (const name of ["Energy", "Shot plan", "Motion"]) expect(screen.getByText(name)).toBeInTheDocument(); // before anything answers
+    expect((await screen.findAllByText("Not known yet")).length).toBeGreaterThan(0);
+  });
+
   it("a check that fails says so on its row, with Try again (never a blank row)", async () => {
     a.health.mockRejectedValueOnce(new Error("down"));
     a.soundcloudStatus.mockRejectedValueOnce(new Error("down"));

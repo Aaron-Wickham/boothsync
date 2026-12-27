@@ -6,6 +6,7 @@
 import { IssueList } from "./IssueList";
 import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { Icon } from "../ui/Icon";
+import { SlowNote } from "../ui/SlowNote";
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ApiError } from "../api/client";
@@ -339,6 +340,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             <Skeleton height={32} />
             <Skeleton height={64} />
             <Skeleton height={64} />
+            <SlowNote />
           </div>
         )}
       </Panel>

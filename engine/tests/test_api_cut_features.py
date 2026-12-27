@@ -96,13 +96,13 @@ def test_people_are_found_after_the_proxy_and_footage_check(client, tmp_path, mo
     later = []
     monkeypatch.setattr(svc.jobs, "on_done", lambda job_id, cb: later.append(cb))
     video = SimpleNamespace(id="v1")
-    monkeypatch.setattr(svc, "_video_if_needed_rec", lambda project_id, rec_id: video)
+    monkeypatch.setattr(svc, "_video_if_needed_rec", lambda project_id, rec_id, then=None: video)
     svc._video_after_proxy(pid, "r1")(SimpleNamespace(status="done"))
     assert asked == [] and len(later) == 1  # behind the footage check
     later[0](SimpleNamespace(status="done"))
     assert asked == ["r1"]
     # no footage check to wait for: at once; a failed proxy queues nothing; off with BOOTHSYNC_AUTO_PEOPLE=0
-    monkeypatch.setattr(svc, "_video_if_needed_rec", lambda project_id, rec_id: None)
+    monkeypatch.setattr(svc, "_video_if_needed_rec", lambda project_id, rec_id, then=None: None)
     svc._video_after_proxy(pid, "r1")(SimpleNamespace(status="done"))
     assert asked == ["r1", "r1"]
     svc._video_after_proxy(pid, "r1")(SimpleNamespace(status="failed"))

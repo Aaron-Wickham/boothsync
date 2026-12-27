@@ -341,10 +341,11 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
             what = ex._fit(f"· {ex._safe_name(seq.name)}")
             dest = saving.free(into / f"{ex._fit(ex._safe_name(ctx.project.name))} {what} {stamp:%Y-%m-%d %H%M}.mp4")
         size = ex.render_scale(s, seq.width, seq.height) if clip_id is None else 1.0
+        picture_s = ex.RENDER_PACE["times"] * ex.render_cost(ctx.project, *scaled_size(seq, size))
         try:
             res = render_mp4(seq, dest, project_looks(ctx.project), codec=s.render_codec,
                              cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks",
-                             size=size, quality=s.render_quality)
+                             size=size, quality=s.render_quality, picture_s=picture_s)
             length = res.frames / seq_fps(seq.rate)
             if clip_id is None and length > 60:  # the next estimate goes by this Mac's own pace
                 w, h = scaled_size(seq, size)

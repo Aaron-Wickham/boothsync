@@ -15,6 +15,7 @@ const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./ru
 const { PICK, allowPermission, clipsPage, exportsFolder, menuTarget, nearestThere, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const { carryOver } = require("./carryover");
+const { watchWindow } = require("./crash");
 const path = require("node:path");
 
 const scratch = scratchRun(app.isPackaged, process.env);
@@ -317,6 +318,7 @@ function openSettings() {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   guard(settingsWin);
+  watch(settingsWin, { label: "Close", run: () => settingsWin?.close() });
   markScratch(settingsWin);
   settingsWin.once("ready-to-show", () => settingsWin?.show());
   const settingsOrigin = appOrigin;
@@ -324,6 +326,11 @@ function openSettings() {
   settingsWin.on("closed", () => {
     settingsWin = null;
   });
+}
+
+/** A page that dies, freezes or doesn't load says so (crash.js); an engine that is away has its own message. */
+function watch(w, leave) {
+  watchWindow(w, { dialog, origin: () => appOrigin, busy: () => quitting || !engine?.ready, leave });
 }
 
 /** Only BoothSync's own pages in a window; any other link opens in the user's browser. */
@@ -526,6 +533,7 @@ function createWindow(port) {
   });
   const w = win;
   guard(w);
+  watch(w, { label: "Quit", run: () => void requestQuit() });
   markScratch(w);
   w.once("ready-to-show", () => {
     if (w.isDestroyed()) return;

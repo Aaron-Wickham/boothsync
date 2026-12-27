@@ -107,19 +107,45 @@ export function ColourMatchSection({ project: full, view, onChange }: Props) {
   );
 }
 
+/** One camera's picture: grey while it is made, and when it can't be shown, whether there is none or it failed. */
+function CompareShot({ src, alt }: { src: string; alt: string }) {
+  const [state, setState] = useState<"loading" | "ready" | "none" | "failed">("loading");
+  const [tries, setTries] = useState(0);
+  const url = tries ? `${src}${src.includes("?") ? "&" : "?"}retry=${tries}` : src;
+  // an image can't say why it failed: ask the engine again and read its answer
+  const why = () =>
+    void fetch(url).then(
+      (r) => setState(r.status === 404 ? "none" : "failed"),
+      () => setState("failed"),
+    );
+  if (state === "none") return <div className="colour-none muted">No picture from this camera here.</div>;
+  if (state === "failed")
+    return (
+      <div className="colour-none muted" role="alert">
+        <span>Couldn't load this picture.</span>
+        <Button
+          size="sm"
+          onClick={() => {
+            setState("loading");
+            setTries((n) => n + 1);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  return <img key={tries} className={state === "loading" ? "skeleton" : undefined} src={url} alt={alt} aria-busy={state === "loading" || undefined} onLoad={() => setState("ready")} onError={why} />;
+}
+
 /** The same measured moment on every camera with footage, as filmed or matched. Chips keep the project's numbering. */
 export function CompareCameras({ project, onClose }: { project: Project; onClose: () => void }) {
   const shown = camerasWithFootage(project);
   const [moment, setMoment] = useState(Math.floor(COLOUR_MOMENTS / 2));
   const [matched, setMatched] = useState(true);
-  const [missing, setMissing] = useState<Record<string, boolean>>({});
   // a moment whose strip picture would not load shows its number instead
   // (per view: a matched picture that failed says nothing about the one as filmed)
   const [noThumb, setNoThumb] = useState<Record<string, boolean>>({});
-  const at = (m: number) => {
-    setMissing({});
-    setMoment(m);
-  };
+  const at = setMoment;
   const strip = useRef<HTMLDivElement>(null);
   const first = shown[0];
   const onStripKey = (e: React.KeyboardEvent) => {
@@ -178,15 +204,7 @@ export function CompareCameras({ project, onClose }: { project: Project; onClose
         <div className="colour-grid">
           {shown.map((cam) => (
             <figure key={cam.id} className="colour-shot">
-              {missing[cam.id] ? (
-                <div className="colour-none muted">No picture from this camera here.</div>
-              ) : (
-                <img
-                  src={colourFrameUrl(project.id, cam.id, moment, matched)}
-                  alt={`${cam.label}, ${matched ? "matched" : "as filmed"}`}
-                  onError={() => setMissing((m) => ({ ...m, [cam.id]: true }))}
-                />
-              )}
+              <CompareShot key={`${moment}:${matched}`} src={colourFrameUrl(project.id, cam.id, moment, matched)} alt={`${cam.label}, ${matched ? "matched" : "as filmed"}`} />
               <figcaption className="row">
                 <CamChip n={cameraNumber(project.cameras, cam.id)} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />
                 {cam.label}

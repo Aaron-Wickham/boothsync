@@ -12,8 +12,20 @@ import "../styles/cutfeatures.css";
 /** A cut this wide (px) or more marks that it has a Motion style (a dot; the tooltip names it). */
 const STYLE_MIN_PX = 14;
 
-export function MotionLaneHead() {
-  return <TrackHead row="motion" icon="motion" name="Motion" className="motion-head" testId="motion-head" />;
+/** `onRetry`: a Motion change wasn't saved, said here on its own row. */
+export function MotionLaneHead({ onRetry }: { onRetry?: () => void }) {
+  return (
+    <TrackHead row="motion" icon="motion" name="Motion" className="motion-head" testId="motion-head">
+      {onRetry && (
+        <span className="tl-head-msg save-state danger-text">
+          Not saved.
+          <button type="button" className="btn ghost inline-btn danger-text" onClick={onRetry}>
+            Try again
+          </button>
+        </span>
+      )}
+    </TrackHead>
+  );
 }
 
 interface Props {

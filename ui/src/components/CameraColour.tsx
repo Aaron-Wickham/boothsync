@@ -8,6 +8,7 @@ import { useContext, useId } from "react";
 import { api, colourApi } from "../api/client";
 import type { CameraColour, ColorProfile, Job, LogProfileId } from "../api/types";
 import { filmedText, isLog, maker, type ColourHook } from "../lib/colour";
+import { describeError } from "../lib/errors";
 import { JobsContext } from "../lib/useProject";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -56,7 +57,12 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
     void set(known ? state.auto : "log");
   };
   const pickFile = async () => {
-    const { paths } = await api.pick("colour").catch(() => ({ paths: [] as string[] }));
+    let paths: string[];
+    try {
+      paths = (await api.pick("colour")).paths;
+    } catch (e) {
+      return void toast(describeError(e, "Couldn't open the picker. Try again.", { plainOnly: true }));
+    }
     if (!paths.length) return;
     const ok = await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, paths[0]));
     toast(ok ? "Using your colour file" : "That file can't be used. Choose a .cube file.");

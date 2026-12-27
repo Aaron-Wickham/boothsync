@@ -16,7 +16,11 @@ vi.mock("../api/client", async (orig) => {
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), getAnalysis: vi.fn(),
       listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(), renameProject: vi.fn(),
       getPremiere: vi.fn(async () => ({ installed: false, name: null })),
+      soundcloudStatus: async () => ({ connected: false, key_help: "" }),
     },
+    // the cards' own reads: nothing to say here (their tests are their own)
+    colourApi: { ...actual.colourApi, get: async () => null },
+    music: { ...actual.music, settings: async () => null, tracks: async () => null },
     subscribe: vi.fn(),
     removeProject: vi.fn(),
   };

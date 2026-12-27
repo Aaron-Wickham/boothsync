@@ -228,8 +228,9 @@ CELL_S = 0.01  # a saved file's peaks are looked for this finely
 DIP_S, DIP_EASE_S = 0.04, 0.02  # how long the sound is held down either side of one, and how long it takes to get there
 
 
-def file_peaks(path: Path) -> np.ndarray:
-    """The true peak (linear) of each CELL_S of a saved file's sound, as a player decodes it; empty when it can't be read."""
+def file_peaks(path: Path, on_seconds: Callable[[float], None] | None = None) -> np.ndarray:
+    """The true peak (linear) of each CELL_S of a saved file's sound, as a player decodes it; empty when it can't be read.
+    `on_seconds`: told how many seconds of it have been read."""
     cell = int(round(CELL_S * SR))
     out: list[np.ndarray] = []
     edge = np.zeros((RING, 2), dtype=np.float32)  # each stretch is read with a little of the ones beside it
@@ -247,6 +248,8 @@ def file_peaks(path: Path) -> np.ndarray:
                 peak = np.concatenate([peak, np.zeros(-n % cell)])
                 out.append(peak.reshape(-1, cell).max(axis=1))
                 held = held[n:]
+                if on_seconds is not None:
+                    on_seconds(sum(map(len, out)) * CELL_S)
             if not raw:
                 break
     finally:

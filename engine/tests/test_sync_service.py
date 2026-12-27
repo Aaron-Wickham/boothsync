@@ -299,6 +299,23 @@ def test_sync_recording_end_to_end(tmp_path, video_factory):
     json.loads(res.model_dump_json())
 
 
+def test_a_syncs_bar_moves_through_every_step_and_never_back(tmp_path, video_factory):
+    """Reading the sound is half the run: the bar moves then too, not only while matching."""
+    master = noise_bursts(200.0, SR, seed=22)
+    cam = make_camera(master, start_s=20.0, seconds=120)
+    path = video_factory("GX01.mp4", audio=cam, sr=SR, seconds=len(cam) / SR, w=160, h=90)
+    rec = _rec([probe_file(path)]).model_copy(update={"files": [str(path)]})
+    said: list[tuple[float, str]] = []
+    service.clear_master_cache()
+    sync_recording(_project([rec]), rec, make_wav(tmp_path, "master.wav", master, sr=SR), lambda f, m="": said.append((f, m)))
+    at = [f for f, _ in said]
+    assert at == sorted(at) and 0.0 <= at[0] and at[-1] <= 1.0
+    reading = [f for f, m in said if m == "loading recording audio"]
+    assert reading[0] == service.LOAD_FROM and reading[-1] == pytest.approx(service.MATCH_FROM, abs=0.02)
+    checking = {round(f, 3) for f, m in said if m == "checking the match"}
+    assert len(checking) > 4  # each check point counts, not only each pass
+
+
 def test_default_fps_is_always_a_standard_rate():
     """Footage whose rate is written another way counts as the standard rate it is; footage at a
     rate no edit can be built at (variable rate, a container tick rate) has no say."""

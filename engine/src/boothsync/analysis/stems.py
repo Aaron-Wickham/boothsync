@@ -232,7 +232,7 @@ def _separate_into(master_path: Path, stats: tuple[int, float, float], model, de
     with _Decoder(master_path) as dec:
         win = _Window(dec)
         for k, c0 in enumerate(starts):
-            on_progress(0.1 + 0.85 * k / len(starts), f"Splitting the song ({k + 1}/{len(starts)})")
+            on_progress(0.03 + 0.93 * k / len(starts), f"Splitting the song ({k + 1}/{len(starts)})")
             tail = _piece(win, c0, n, step, pad, xf, mean, std, model, dev, writers, tail)
 
 
@@ -293,7 +293,7 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
     try:
         dev = models.device()
         while True:
-            progress(0.08, "Splitting the song")
+            progress(0.03, "Splitting the song")
             writers = {n: sf.SoundFile(str(tmp / f"{n}.wav"), "w", STEM_SR, 1, "PCM_16") for n in STEM_NAMES}
             try:
                 _separate_into(master_path, stats, _load_model(dev), dev, writers, progress)

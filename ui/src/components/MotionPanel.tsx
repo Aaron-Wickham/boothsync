@@ -76,7 +76,8 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
   };
   const path = crumbs(level, d, edit, scope);
   const cut = level.kind === "cut" ? shotAt(shots, level.t + 1e-6) : null;
-  const state = a.fxSave ? (a.busy ?? (a.saveFail || a.motionPartial ? null : a.changed ? "Saved" : "")) : "";
+  const state = a.fxSave ? (a.busy ?? (!a.saveFail && !a.motionPartial && a.changed ? "Saved" : "")) : "";
+  const failed = a.fxSave && !a.busy && (!!a.saveFail || !!a.motionPartial);
 
   // an engine without Motion's numbers keeps the older panel: a strength, the style switches, a zoom per camera
   const numbers = !!view.motion;
@@ -107,6 +108,15 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
     <LadderScopeContext.Provider value={{ scope, data: d }}>
       <div className="sections" data-testid="effects">
         <span className="sr-only">Editing</span>
+        {failed && (
+          // at the top, beside what was just clicked; it stays in view while the panel scrolls
+          <p className="save-state t-caption fx-fail" data-testid="fx-save" role="alert">
+            <span className="danger-text">{a.motionPartial ? motionPartialText(a.motionPartial).replace(/Try again\.$/, "") : "Not saved. "}</span>
+            <Button variant="danger" size="sm" onClick={a.retrySave}>
+              Try again
+            </Button>
+          </p>
+        )}
         {path.length > 1 && <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />}
         {/* keyed by the level: a pending strength change flushes into its own level, never the next one */}
         <div key={levelKey} className="sections">
@@ -115,14 +125,7 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
         <PreviewSwitch actions={a} />
         {state !== "" && (
           <p className="save-state t-caption" data-testid="fx-save">
-            {state ?? (
-              <>
-                <span className="danger-text">{a.motionPartial ? motionPartialText(a.motionPartial).replace(/Try again\.$/, "") : "Not saved. "}</span>
-                <Button variant="danger" size="sm" onClick={a.retrySave}>
-                  Try again
-                </Button>
-              </>
-            )}
+            {state}
           </p>
         )}
       </div>

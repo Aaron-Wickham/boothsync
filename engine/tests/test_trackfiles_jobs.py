@@ -74,6 +74,22 @@ def test_track_files_given_with_the_master_wait_for_its_analysis_then_are_found(
     assert [t["found_by"] for t in tl["tracks"]] == ["file"]
 
 
+def test_track_files_never_wait_behind_the_cameras_previews(client, media, fake, finder, tmp_path):
+    pid = new_project(client)
+    client.put(f"/api/projects/{pid}/master", json={"path": str(media[0])})
+    wait_status(client, pid, "ready")
+    gate = threading.Event()
+    jobs = client.app.state.services.jobs
+    try:
+        for k in range(4):  # more than the previews' lane takes at once
+            jobs.submit("proxy", pid, f"r{k}", lambda progress: gate.wait(30))
+        client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [track(tmp_path, "A - One.mp3")]})
+        assert finder.started.wait(10)
+        assert finished(client, pid)["status"] == "done"
+    finally:
+        gate.set()
+
+
 def test_without_an_analysis_coming_the_files_are_refused(client, media, fake, finder, tmp_path):
     fake.error = RuntimeError("no")
     pid = new_project(client)

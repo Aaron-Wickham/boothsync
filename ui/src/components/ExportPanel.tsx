@@ -38,6 +38,7 @@ import {
 } from "../lib/exportPanel";
 import type { ExportHook } from "../lib/useExport";
 import { useColour } from "../lib/colour";
+import { SlowNote } from "../ui/SlowNote";
 import { useExportSteps } from "../lib/exportSteps";
 import { CameraColourSetting } from "./CameraColour";
 import { ColourLooks } from "./ColourLooks";
@@ -444,23 +445,6 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
   );
 }
 
-/** ms of loading before the panel says why it is taking long */
-export const SLOW_MS = 6000;
-
-/** Under the grey placeholders once loading takes long (a busy Mac just after opening the app). */
-function SlowNote() {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const t = window.setTimeout(() => setSlow(true), SLOW_MS);
-    return () => window.clearTimeout(t);
-  }, []);
-  return (
-    <p className="t-caption" role="status">
-      {slow ? "Still loading. Your Mac is busy." : ""}
-    </p>
-  );
-}
-
 /** fade lengths offered side by side (the engine takes 0.5 to 10 s in half seconds) */
 const FADE_PRESETS = [0.5, 1, 2, 3, 5];
 
@@ -713,6 +697,11 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
         />
         <ColourMatchSection project={project} view={view} onChange={matchColour} />
         <ColourLooks projectId={project.id} colour={saveColour} />
+        {colour.failed && (
+          <Notice tone="error" role="alert" action={{ label: "Try again", onClick: colour.refetch }}>
+            Couldn't load how it was filmed.
+          </Notice>
+        )}
         {colour.view && colour.view.cameras.length > 0 && (
           <Section title="How it was filmed" tip="Flat (log) footage gets its normal colour back in the app, the MP4 and the clips. Your editor gets it as colour files beside the export." collapsible defaultOpen={false} hold={colour.view.cameras.some((c) => c.found || c.stale)}>
             {colour.view.cameras.map((c) => {

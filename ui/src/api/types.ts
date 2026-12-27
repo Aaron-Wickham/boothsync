@@ -297,6 +297,15 @@ export interface Job {
   /** The raw text of a failure, for a Details line. */
   error: string | null;
   error_code?: JobErrorCode | null;
+  /** When it was asked for, began and ended (epoch seconds), and how many seconds of footage or music it goes through: what the time left is worked out from (lib/timeLeft). */
+  created_at?: number | null;
+  started_at?: number | null;
+  ended_at?: number | null;
+  work_s?: number | null;
+  /** How heavy each of those seconds is (a 5.3K picture against a 4K one); 1 when not given. */
+  weight?: number;
+  /** The kinds of job it starts for the same recording when it is done. */
+  then?: JobKind[];
   /** The engine can run it again (retryJob). */
   retryable?: boolean;
 }
