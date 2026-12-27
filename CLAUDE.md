@@ -40,7 +40,7 @@ The rules broken most easily:
 
 ## Pull requests and releases
 
-The repo is public: never commit pictures or footage of real people, keys or private details, and expect strangers to read every pull request. `main` changes only through a pull request.
+The repo is public: never commit pictures or footage of real people (the demo set in `site/shots` is the one exception), keys or private details, and expect strangers to read every pull request. `main` changes only through a pull request.
 
 Merging to `main` releases to everyone using the app, at most once a day. Work on a branch and open a pull request.
 
