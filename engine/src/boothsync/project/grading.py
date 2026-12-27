@@ -100,6 +100,24 @@ class Grade(Strict):
         return Grade.model_validate(self.model_dump(exclude={"off", *(k for t in self.off for k in _keys(t))})) if self.off else self
 
 
+AutoState = Literal["leads", "matched", "light_only", "alone", "needs_look"]
+
+
+class AutoCamera(Strict):
+    """What Auto grade wrote on a camera: a control that says something else since was changed by hand."""
+
+    state: AutoState
+    wrote: Grade = Field(default_factory=Grade)
+    held_dark: bool = False  # its darks were lifted as far as its 8-bit log allows
+
+
+class AutoGrade(Strict):
+    version: Literal[1] = 1
+    reference_id: str | None = None  # the camera the others were brought to
+    chosen: bool = False  # picked by the user, not by the app
+    cameras: dict[str, AutoCamera] = Field(default_factory=dict)
+
+
 class ColourFile(Strict):
     """A colour file of the user's, kept in the project's `colour` folder (boothsync.look_files)."""
 

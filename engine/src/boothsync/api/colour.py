@@ -10,6 +10,7 @@ Routes under /api/projects/{project_id}/colour:
                                   read again, and its previews remade only when its colour changed
 - PATCH /look                  {name, strength, file, camera_id} -> the same view
 - PUT  /grade                  {camera_id | null, grade} -> the same view: a level's grade (project/grading.py)
+- POST, PUT, DELETE /auto       Auto grade (api/auto_colour.py)
 - POST /draft                  a grade that isn't saved -> the table to draw it with, small
 - POST /pick                   a spot in the picture -> the white balance that makes it grey, and its hue
 - POST /files, PATCH and DELETE /files/{id}: the user's colour files, as looks (boothsync.look_files)
@@ -33,10 +34,10 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from boothsync import look_files
-from boothsync.api import export as ex
+from boothsync.api import auto_colour, export as ex
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services, find_recording, get_services
-from boothsync.camera_colour import camera_state, log_cameras, profile_of
+from boothsync.camera_colour import camera_state, log_cameras, picture_at, profile_of
 from boothsync.colour_files import choose_file, own_names
 from boothsync.colour_match import apply as apply_match, decode_frame
 from boothsync.edit.footage import recording_spans
@@ -93,6 +94,7 @@ def _view(es: EditService, svc: Services, project_id: str) -> dict:
         "grade": {"all": p.grade.all.model_dump(mode="json"),
                   "cameras": {k: v.model_dump(mode="json") for k, v in p.grade.cameras.items()},
                   "looks": {k: v.model_dump(mode="json") for k, v in p.grade.looks.items()}},
+        "auto": auto_colour.view(p),
         "files": [f.model_dump(mode="json") | {"missing": look_files.missing(svc.store.project_dir(project_id), f.id)} for f in p.colour_files],
     }
 
@@ -421,22 +423,11 @@ def _decoded(path: str, _mtime_ns: int, t: float) -> np.ndarray | None:
     return decode_frame(Path(path), t, 480)
 
 
-def _file_at(rec: Recording, t: float) -> tuple[Path, float] | None:
-    """The file with the recording's picture at `t`, and the time in it: its preview, else the camera's own file."""
-    if rec.proxy_path and Path(rec.proxy_path).is_file():
-        return Path(rec.proxy_path), t
-    for path, m in zip(rec.files, rec.media):
-        if t < m.duration_s:
-            return (Path(path), t) if Path(path).is_file() else None
-        t -= m.duration_s
-    return None
-
-
 def _shown_at(project: Project, shots: list, t: float) -> tuple[str, Recording] | None:
     """(camera id, recording) on screen at master `t`; with no cut there, any camera that filmed then."""
     spans = recording_spans(project)
     there = {r.id: (c.id, r) for c in project.cameras for r in c.recordings
-             if r.id in project.sync and _file_at(r, 0) is not None
+             if r.id in project.sync and picture_at(r, 0) is not None
              and spans.get(r.id, (1.0, 0.0))[0] <= t <= spans.get(r.id, (1.0, 0.0))[1] - 0.5}
     shot = next((s for s in shots if s.start <= t < s.end and s.recording_id in there), None)
     return there[shot.recording_id] if shot else next(iter(there.values()), None)
@@ -451,12 +442,12 @@ def _moment(project: Project, shots: list, a, camera_id: str | None) -> tuple[st
             got = _shown_at(project, shots, t)
         else:
             got = next(((c.id, r) for c in project.cameras if c.id == camera_id for r in c.recordings
-                        if r.id in project.sync and _file_at(r, 0) is not None
+                        if r.id in project.sync and picture_at(r, 0) is not None
                         and spans.get(r.id, (1.0, 0.0))[0] <= t <= spans.get(r.id, (1.0, 0.0))[1] - 0.5), None)
         if got is None:
             continue
         cam_id, rec = got
-        at = _file_at(rec, to_recording(project.sync[rec.id], t))
+        at = picture_at(rec, to_recording(project.sync[rec.id], t))
         img = _decoded(str(at[0]), at[0].stat().st_mtime_ns, round(at[1], 3)) if at else None
         if img is not None:
             return cam_id, rec, img

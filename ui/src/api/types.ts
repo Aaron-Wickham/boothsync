@@ -1827,6 +1827,28 @@ export interface ColourSettings {
   /** absent from an engine from before the Colour step */
   grade?: ProjectGrade;
   files?: ColourFile[];
+  /** Auto grade: whether this version has it, and what it did last */
+  auto?: { available: boolean; done: AutoDone | null };
+}
+
+/** leads: the others match this one. light_only: brightness, its colours couldn't be trusted. alone: nothing to match it to. */
+export type AutoCameraState = "leads" | "matched" | "light_only" | "alone" | "needs_look";
+
+export interface AutoDone {
+  reference_id: string | null;
+  /** the user picked the reference */
+  chosen: boolean;
+  /** `kept`: controls changed by hand since. `held_dark`: 8-bit log, its darks lifted as far as they go */
+  cameras: { camera_id: string; state: AutoCameraState; kept: number; held_dark: boolean }[];
+}
+
+/** What Auto grade changes in a project, for undo and redo: sent back as it came. */
+export type AutoState = Record<"cameras" | "auto" | "match", unknown>;
+
+/** POST and DELETE /colour/auto */
+export interface AutoGraded extends ColourSettings {
+  before: AutoState;
+  after: AutoState;
 }
 
 export type RenderSize = "project" | "1080" | "2160";

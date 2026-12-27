@@ -35,7 +35,7 @@ from boothsync.api.edit_service import Ctx, EditService, GenerateBody, cached_pe
 from boothsync.api import export_saving as saving
 from boothsync.api.export_saving import NAME_BYTES, fit as _fit, safe_name as _safe_name
 from boothsync.api.services import ApiError, Services, get_services
-from boothsync.camera_colour import as_normal, preview_lut, profile_of, rec_lut
+from boothsync.camera_colour import as_normal, picture_at, preview_lut, profile_of, rec_lut
 from boothsync.defaults import load_defaults, save_defaults
 from boothsync.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
 from boothsync.edit.people import PeopleAnalysis
@@ -58,6 +58,7 @@ from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
 from boothsync.export.render import project_looks, video_mbps
 from boothsync.export.text_outputs import text_outputs
+from boothsync.paths import app_dir
 from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
 from boothsync.grade import as_drawn, saved_state
 from boothsync.looks import is_plain
@@ -244,7 +245,7 @@ def colour_reference(project: Project, shots) -> str | None:
 
 
 def colour_matches(project: Project, ref: str | None, span: tuple[float, float]) -> list[CameraMatch]:
-    """Each camera against the reference (cached by the proxies, their syncs and the music span)."""
+    """Each camera against the reference (kept, in memory and on disk, by the pictures, their syncs and the music span)."""
     if ref is None:
         return []
     recs = []
@@ -255,14 +256,39 @@ def colour_matches(project: Project, ref: str | None, span: tuple[float, float])
             except OSError:
                 stamp = -1
             sync = project.sync.get(r.id)
-            recs.append((cam.id, r.id, r.proxy_path, stamp, sync.model_dump(mode="json") if sync else None,
+            recs.append((cam.id, r.id, r.proxy_path, stamp, [(f, _mtime(Path(f))) for f in r.files], sync.model_dump(mode="json") if sync else None,
                          profile_of(r), str(rec_lut(r)), _mtime(rec_lut(r))))
     version = project.colour_match.version if project.colour_match.on else 2  # off: what turning it on would do
     key = repr((ref, tuple(round(x, 3) for x in span), recs, version))
     with _COLOUR_LOCK:  # two askers at once: worked out once
         if key not in _COLOUR:
-            _COLOUR[key] = match_cameras(project, ref, span, recording_spans(project), version=version)
+            kept = app_dir() / "colour-match" / f"{project.id}-{hashlib.sha256(key.encode()).hexdigest()[:16]}.json"
+            found = _kept_matches(kept)
+            if found is None:
+                found = match_cameras(project, ref, span, recording_spans(project), version=version)
+                _keep_matches(kept, project.id, found)
+            _COLOUR[key] = found
         return _COLOUR[key]
+
+
+def _kept_matches(path: Path) -> list[CameraMatch] | None:
+    try:
+        return [CameraMatch(m["camera_id"], m["status"], Lumetri(**m["lumetri"]) if m["lumetri"] else None) for m in json.loads(path.read_text())]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _keep_matches(path: Path, project_id: str, found: list[CameraMatch]) -> None:
+    """Seconds of reading, every time the app starts. The last few of a project are kept: another reference, or on and off."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps([{"camera_id": m.camera_id, "status": m.status, "lumetri": m.lumetri and m.lumetri.model_dump()} for m in found]))
+        tmp.replace(path)
+        for old in sorted(path.parent.glob(f"{project_id}-*.json"), key=_mtime)[:-6]:
+            old.unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("colour match not kept: %s", exc)
 
 
 def colour_lumetri(project: Project, shots, span: tuple[float, float]) -> dict[str, Lumetri]:
@@ -1476,12 +1502,13 @@ def colour_frame(project_id: str, camera_id: str, moment: int = Query(ge=0, lt=1
         raise ApiError(404, {"error": "unknown_camera", "detail": "That camera is no longer in the project."})
     t = moments(c.a.music_span)[moment]
     spans = recording_spans(project)
-    rec = next((r for r in cam.recordings if r.proxy_path and r.id in project.sync
+    rec = next((r for r in cam.recordings if r.id in project.sync
                 and spans.get(r.id, (1.0, 0.0))[0] <= t <= spans.get(r.id, (1.0, 0.0))[1] - 0.5), None)
-    frame = decode_frame(Path(rec.proxy_path), to_recording(project.sync[rec.id], t), 480) if rec else None
+    at = picture_at(rec, to_recording(project.sync[rec.id], t)) if rec else None
+    frame = decode_frame(at[0], at[1], 480) if at else None
     if frame is None:
         raise ApiError(404, {"error": "no_picture", "detail": "No picture from this camera at this moment."})
-    frame = as_normal(rec, frame)
+    frame = as_normal(rec, frame, at[2])
     if matched:
         try:
             edit, _ = es.current(project_id)

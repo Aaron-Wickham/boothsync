@@ -1,0 +1,88 @@
+"""Reading what each camera saw: which moments count, where they are read from, and keeping them."""
+from __future__ import annotations
+
+import numpy as np
+
+from boothsync import colour_samples as cs
+from boothsync.auto_grade import Moment
+from boothsync.grade import Look
+
+from conftest import make_video
+from test_api import client, media  # noqa: F401
+from test_api_analysis import fake  # noqa: F401
+from test_api_export import rig  # noqa: F401
+
+
+def _frames(*levels):
+    return np.stack([np.full((60, 80, 3), v) * np.linspace(0.2, 1.0, 80)[None, :, None] for v in levels])
+
+
+def _nobody(_):
+    return []
+
+
+def test_dark_blown_and_strobing_moments_say_nothing():
+    assert cs.seen_in(_frames(0.6, 0.6), Look(), _nobody) is not None
+    assert cs.seen_in(_frames(0.03, 0.03), Look(), _nobody) is None
+    assert cs.seen_in(np.ones((2, 60, 80, 3)), Look(), _nobody) is None
+    assert cs.seen_in(_frames(0.6, 0.1), Look(), _nobody) is None
+
+
+def test_faces_are_read_from_the_picture_as_filmed():
+    f = _frames(0.6, 0.6)
+    f[:, 20:40, 30:50] = [0.7, 0.4, 0.3]
+    m = cs.seen_in(f, Look(), lambda _: [(30 / 80, 20 / 60, 20 / 80, 20 / 60)])
+    assert len(m.face) and np.allclose(m.face, [0.7, 0.4, 0.3])
+
+
+def test_walls_need_ordinary_light():
+    grey = np.random.default_rng(1).uniform(0.4, 0.7, (4000, 1)) * np.ones(3)
+    assert len(cs.grey_walls(grey, grey)) > 1000
+    red = grey * [1.0, 0.1, 0.1]
+    assert len(cs.grey_walls(red, red)) == 0
+
+
+def test_what_is_kept_comes_back_the_same(tmp_path):
+    rng = np.random.default_rng(2)
+    seen = {1.5: Moment(rng.random((9, 3)), np.zeros((0, 3)), rng.random((4, 3))), 7.25: Moment(rng.random((3, 3)), rng.random((2, 3)), np.zeros((0, 3)))}
+    cs._keep(tmp_path / "a" / "x.npz", seen)
+    back = cs._load(tmp_path / "a" / "x.npz")
+    assert list(back) == [1.5, 7.25]
+    for t in seen:
+        for k in ("raw", "face", "wall"):
+            assert np.allclose(getattr(back[t], k), getattr(seen[t], k), atol=1e-6)
+    cs._keep(tmp_path / "none.npz", {})
+    assert cs._load(tmp_path / "none.npz") == {}
+    (tmp_path / "bad.npz").write_bytes(b"half a file")
+    assert cs._load(tmp_path / "bad.npz") is None and cs._load(tmp_path / "missing.npz") is None
+
+
+def test_a_camera_without_a_preview_is_read_from_its_own_files_once(client, rig, tmp_path, monkeypatch):
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    f = make_video(tmp_path, "own.mp4", seconds=2.0)
+
+    def put(p):
+        for r in (r for c in p.cameras for r in c.recordings):
+            r.files, r.media, r.proxy_path = [str(f)], [r.media[0].model_copy(update={"path": str(f), "duration_s": 300.0})], None
+
+    svc.mutate(pid, put)
+    p, folder = svc.load(pid), svc.store.project_dir(pid)
+    spans = {r.id: (0.0, 240.0) for c in p.cameras for r in c.recordings}
+    asked = []
+    monkeypatch.setattr(cs, "read_frames", lambda path, t: asked.append(str(path)) or _frames(0.6, 0.6))
+    got = cs.sample(p, folder, (0.0, 240.0), spans, _nobody)
+    assert len(got[loud].moments) >= 30 and set(asked) == {str(f)}
+    n = len(asked)
+    again = cs.sample(p, folder, (0.0, 240.0), spans, _nobody)
+    assert len(asked) == n and list(again[loud].moments) == list(got[loud].moments)
+    cs.sample(p, folder, (0.0, 200.0), spans, _nobody)  # the music starts elsewhere: other moments
+    assert len(asked) > n
+    assert len(list((folder / "analysis" / "colour").glob(f"{loud}-*.npz"))) == 1
+
+
+def test_frames_are_read_from_a_real_file(tmp_path):
+    f = make_video(tmp_path, "v.mp4", seconds=2.0)
+    got = cs.read_frames(f, 0.5)
+    assert got.shape[0] == cs.FRAMES and got.shape[2:] == (cs.WIDTH, 3) and 0 <= got.min() <= got.max() <= 1
+    assert cs.read_frames(tmp_path / "no.mp4", 0) is None

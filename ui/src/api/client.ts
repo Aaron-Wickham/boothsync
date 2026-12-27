@@ -621,7 +621,7 @@ export const music = {
 };
 
 // ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
-import type { AddedColourFiles, ColorProfile as Profile, ColourFile, ColourLook, ColourSettings, Grade, GradeDraft, LogProfileId } from "./types";
+import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLook, ColourSettings, Grade, GradeDraft, LogProfileId } from "./types";
 
 export const colourApi = {
   get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
@@ -639,6 +639,10 @@ export const colourApi = {
   /** What a spot in the picture says; `rgb` (0 to 1) is as the recording has it, before any table. */
   pick: async (id: string, d: GradeDraft & { rgb: [number, number, number] }) =>
     (await (await send("POST", `${base(id)}/colour/pick`, d)).res.json()) as { white: { temperature: number; tint: number } | null; hue: number | null },
+  /** Every camera's Light settings, worked out from the whole set: seconds of reading the first time. 409 says what it needs. */
+  autoGrade: (id: string, ask: { reference_id?: string; replace?: boolean } = {}) => request<AutoGraded>("POST", `${base(id)}/colour/auto`, ask, LONG),
+  removeAuto: (id: string) => request<AutoGraded>("DELETE", `${base(id)}/colour/auto`, undefined, LONG),
+  setAuto: (id: string, state: AutoState) => request<ColourSettings>("PUT", `${base(id)}/colour/auto`, state, LONG),
   /** Colour files or folders of them, copied into the project. 400 bad_colour_file says which and why. */
   addFiles: (id: string, paths: string[]) => request<AddedColourFiles>("POST", `${base(id)}/colour/files`, { paths }, LONG),
   putFileBack: (id: string, file: ColourFile) => request<AddedColourFiles>("POST", `${base(id)}/colour/files`, { file: { id: file.id, name: file.name, made_for: file.made_for, sure: file.sure } }, LONG),

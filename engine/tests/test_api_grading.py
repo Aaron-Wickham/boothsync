@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from boothsync import grade
-from boothsync.api.colour import _file_at
+from boothsync.camera_colour import picture_at
 from boothsync.colour_files import files_gone
 from boothsync.media.color import read_cube, write_cube
 from boothsync.media.log_curves import to_normal
@@ -219,12 +219,12 @@ def test_a_tiles_picture_comes_from_the_cameras_file_until_it_has_a_preview(clie
     rec = next(r for c in store.load(pid).cameras for r in c.recordings if r.id == "r-loud").model_copy(deep=True)
     rec.media = [rec.media[0].model_copy(update={"duration_s": 60.0}) for _ in parts]
     rec.files, rec.proxy_path = [str(f) for f in parts], None
-    assert _file_at(rec, 10) == (parts[0], 10) and _file_at(rec, 70) == (parts[1], 10)
-    assert _file_at(rec, 130) is None
+    assert picture_at(rec, 10) == (parts[0], 10, False) and picture_at(rec, 70) == (parts[1], 10, False)
+    assert picture_at(rec, 130) is None
     parts[1].unlink()
-    assert _file_at(rec, 70) is None  # its card is unplugged
+    assert picture_at(rec, 70) is None  # its card is unplugged
     rec.proxy_path = str(parts[0])
-    assert _file_at(rec, 70) == (parts[0], 70)
+    assert picture_at(rec, 70) == (parts[0], 70, True)
 
 
 def test_a_camera_left_natural_has_no_file_to_add(client, rig, clock):

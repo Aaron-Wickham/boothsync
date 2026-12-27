@@ -1172,6 +1172,8 @@ class Services:
                 for kept in (p.grade.cameras, p.grade.looks):  # a clip looks the same under its new camera
                     if src.id in kept and dst.id not in kept:
                         kept[dst.id] = kept[src.id].model_copy(deep=True)
+                        if kept is p.grade.cameras and p.grade.auto and src.id in p.grade.auto.cameras:  # and Auto grade knows its own settings there
+                            p.grade.auto.cameras[dst.id] = p.grade.auto.cameras[src.id].model_copy(deep=True)
             if dst is src:
                 return dst, False
             rec = next(r for r in src.recordings if r.id == rec_id)
@@ -1217,6 +1219,8 @@ class Services:
                 p.cameras.remove(cam)
                 p.grade.cameras.pop(cam.id, None)
                 p.grade.looks.pop(cam.id, None)
+                if p.grade.auto:
+                    p.grade.auto.cameras.pop(cam.id, None)
             return rec_ids
 
         targets = self.mutate(project_id, apply) | {cam_id}

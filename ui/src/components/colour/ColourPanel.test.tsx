@@ -151,6 +151,19 @@ describe("the Colour panel: matching", () => {
   });
 });
 
+describe("the Colour panel: Auto grade in Match colour's place", () => {
+  const has = async (auto: ColourSettings["auto"], on = false) => {
+    view = settings({ auto, match: { on, curves: {} } });
+    colour = { on, reference_id: "c1", cameras: [] };
+    show();
+    await screen.findByRole("radio", { name: "Light" });
+    return [!!screen.queryByRole("region", { name: "Auto grade" }), !!screen.queryByRole("switch", { name: "Match camera colour" })];
+  };
+  it("is Match colour alone until this version has Auto grade", async () => expect(await has({ available: false, done: null })).toEqual([false, true]));
+  it("is Auto grade alone once it has", async () => expect(await has({ available: true, done: null })).toEqual([true, false]));
+  it("is both for a set matched before", async () => expect(await has({ available: true, done: null }, true)).toEqual([true, true]));
+});
+
 describe("the Colour panel: grading", () => {
   const light = async (name: string, value: string) => {
     const box = await screen.findByRole("textbox", { name: `${name}, number` });

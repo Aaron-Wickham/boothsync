@@ -1,7 +1,7 @@
 """Matched camera colour: each camera's white balance and brightness against a reference camera, as a
 Lumetri Color (Temperature, Tint, Exposure) Premiere imports (spec 2026-11-18-multicut-crowd-and-colour).
 
-Measured on the previews, after a log or HDR camera is back to normal colour (camera_colour.as_normal), at
+Measured on the previews (or the camera's own files when it has none), after a log or HDR camera is back to normal colour (camera_colour.as_normal), at
 moments spread over the music and just before and after it. The room in ordinary light is the best reading:
 the same white wall is the same white on every camera, and most sets start or end that way. With enough of
 those moments (`room_lit`) they alone decide. In club light each camera sees other coloured lights, and
@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 
-from boothsync.camera_colour import as_normal, profile_of
+from boothsync.camera_colour import as_normal, picture_at, profile_of
 from boothsync.edit.models import Shot
 from boothsync.export.timeline import Lumetri
 from boothsync.looks import s_curve
@@ -36,6 +37,7 @@ FIT_MOMENTS = 32  # what version 2 reads: from the music alone, as nothing else 
 PIXEL_STEP = 7
 MIN_SHARED = 3
 FRAME_W = 320
+READERS = 6  # frames read at once
 # log2 gain per unit, rows R, G, B; columns Temperature, Tint, Exposure
 MODEL = np.array([[0.0072, 0.009, 1.0], [-0.001, -0.0037, 1.0], [-0.0096, 0.009, 1.0]])
 LIMITS = (60.0, 40.0, 1.5)
@@ -151,7 +153,7 @@ def room_lit(frame: np.ndarray) -> tuple[np.ndarray, float] | None:
 def _recording_at(project: Project, cam: Camera, t: float, spans: dict[str, tuple[float, float]]) -> Recording | None:
     for rec in cam.recordings:
         lo, hi = spans.get(rec.id, (1.0, 0.0))
-        if lo <= t <= hi - 0.5 and rec.proxy_path and rec.id in project.sync:
+        if lo <= t <= hi - 0.5 and (rec.proxy_path or rec.files) and rec.id in project.sync:
             return rec
     return None
 
@@ -161,15 +163,19 @@ Frames = Callable[[Path, float], np.ndarray | None]
 
 def look_at(project: Project, cam: Camera, times: list[float], spans: dict[str, tuple[float, float]],
             frames: Frames = decode_frame) -> Seen:
-    seen = Seen([], [], {})
-    for t in times:
+    def read(t: float) -> tuple[float, np.ndarray] | None:
         rec = _recording_at(project, cam, t, spans)
         if rec is None:
-            continue
-        f = frames(Path(rec.proxy_path or ""), to_recording(project.sync[rec.id], t))
-        if f is None:
-            continue
-        f = as_normal(rec, f)
+            return None
+        at = to_recording(project.sync[rec.id], t)
+        path, at, preview = picture_at(rec, at) or (Path(rec.proxy_path or rec.files[0]), at, bool(rec.proxy_path))
+        f = frames(path, at)
+        return None if f is None else (t, as_normal(rec, f, preview))
+
+    seen = Seen([], [], {})
+    with ThreadPoolExecutor(READERS) as pool:
+        got = [x for x in pool.map(read, times) if x is not None]
+    for t, f in got:
         seen.pixels[t] = f.reshape(-1, 3)[::PIXEL_STEP]
         st = frame_stats(f)
         if st is not None:

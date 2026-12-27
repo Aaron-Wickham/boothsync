@@ -1,5 +1,5 @@
 /**
- * The Colour step's panel: match the cameras, then a level (the whole set or a camera) and one tool at a time. A camera's
+ * The Colour step's panel: Auto grade (or Match colour), then a level (the whole set or a camera) and one tool at a time. A camera's
  * grade is added to the set's. Everything here is one step of the undo history (lib/useGrading.ts, lib/exportSteps.ts).
  */
 import { useState } from "react";
@@ -23,6 +23,7 @@ import CamChip from "../CamChip";
 import { ColourLooks } from "../ColourLooks";
 import { ColourMatchSection } from "../ColourMatch";
 import { PanelMenu, type MenuItem } from "../SongMapActions";
+import { AutoGrade } from "./AutoGrade";
 import type { StageCamera } from "./Stage";
 import { ColoursTool, currentColour, CurvesTool, FIRST_COLOUR, LightTool, WheelsTool, type ColourPickState } from "./Tools";
 
@@ -86,6 +87,8 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
   ];
   const tabs = TABS.map((t) => ({ ...t, icon: (t.value === "look" ? grading.ownLook && grading.look.name !== "natural" : used(grade, t.value)) ? <Dot /> : undefined }));
   const props = { grading, disabled: off };
+  // Auto grade does what Match colour did: a set matched before keeps its switch until it is graded
+  const oldMatch = view && (view.match.on || !(view.auto?.available || view.auto?.done));
 
   return (
     <Panel title="Colour" icon="colour" className="edit-panel colour-panel" actions={view && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Grade actions" />}>
@@ -99,7 +102,8 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
       {view && !drawable && <Notice tone="warning">This Mac can't show the colour here. The video you save still has it.</Notice>}
       {view && (
         <>
-          {exp.view && <ColourMatchSection project={project} view={exp.view} onChange={matchColour} disabled={!!blocked} />}
+          {(view.auto?.available || view.auto?.done) && <AutoGrade project={project} colour={colour} cameras={cameras} blocked={blocked} />}
+          {exp.view && oldMatch && <ColourMatchSection project={project} view={exp.view} onChange={matchColour} disabled={!!blocked} />}
           <div className="group colour-level">
             <Segmented<Level> label="What to grade" options={levels} value={stage.level} onChange={stage.setLevel} />
             {cam && (
