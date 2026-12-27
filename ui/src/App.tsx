@@ -6,6 +6,7 @@ import ImportScreen from "./screens/ImportScreen";
 import ProjectsHome from "./screens/ProjectsHome";
 import SyncReview from "./screens/SyncReview";
 import TimelineScreen from "./screens/TimelineScreen";
+import { CrashBoundary, StoppedPage } from "./shell/Crash";
 import HomeShell, { SettingsPage } from "./shell/HomeShell";
 import ProjectShell from "./shell/ProjectShell";
 import { ToastProvider } from "./ui/Toast";
@@ -39,31 +40,34 @@ function TimelineLayout() {
 
 export default function App() {
   return (
-    <EngineProvider>
-      <ToastProvider>
-        <Routes>
-          {DesignShowcase && (
-            <Route path="/_design" element={<Suspense fallback={null}><DesignShowcase /></Suspense>} />
-          )}
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route element={<HomeShell />}>
-            <Route path="/" element={<ProjectsHome />} />
-            <Route path="*" element={<NotFound />} />
-          </Route>
-          <Route path="/p/:id/timeline" element={<TimelineRedirect />} />
-          <Route path="/p/:id" element={<ProjectShell />}>
-            <Route index element={<Navigate to="import" replace />} />
-            <Route path="import" element={<ImportScreen />} />
-            <Route path="sync" element={<SyncReview />} />
-            <Route element={<TimelineLayout />}>
-              {TIMELINE_STEPS.map((step) => (
-                <Route key={step} path={step} element={null} />
-              ))}
-              <Route path="clips/:clipId" element={null} />
+    <CrashBoundary whole>
+      <EngineProvider>
+        <ToastProvider>
+          <Routes>
+            {DesignShowcase && (
+              <Route path="/_design" element={<Suspense fallback={null}><DesignShowcase /></Suspense>} />
+            )}
+            <Route path="/stopped" element={<StoppedPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route element={<HomeShell />}>
+              <Route path="/" element={<ProjectsHome />} />
+              <Route path="*" element={<NotFound />} />
             </Route>
-          </Route>
-        </Routes>
-      </ToastProvider>
-    </EngineProvider>
+            <Route path="/p/:id/timeline" element={<TimelineRedirect />} />
+            <Route path="/p/:id" element={<ProjectShell />}>
+              <Route index element={<Navigate to="import" replace />} />
+              <Route path="import" element={<ImportScreen />} />
+              <Route path="sync" element={<SyncReview />} />
+              <Route element={<TimelineLayout />}>
+                {TIMELINE_STEPS.map((step) => (
+                  <Route key={step} path={step} element={null} />
+                ))}
+                <Route path="clips/:clipId" element={null} />
+              </Route>
+            </Route>
+          </Routes>
+        </ToastProvider>
+      </EngineProvider>
+    </CrashBoundary>
   );
 }

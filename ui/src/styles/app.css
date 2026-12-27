@@ -187,6 +187,14 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 .job-row .job-line .progress { flex: 1; }
 .job-eta { font-size: var(--fs-sm); color: var(--text-muted); }
 .job-why { margin: 0; font: var(--type-label); color: var(--text-muted); }
+/* a screen that broke (shell/Crash): centred, a little above the middle */
+.crash { min-height: calc(100dvh - 160px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); padding: 0 var(--sp-4); }
+.crash-said { display: flex; flex-direction: column; gap: var(--sp-3); text-align: center; }
+.crash h1, .crash p { margin: 0; }
+.crash-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+.crash-details { width: min(420px, 100%); margin-top: var(--sp-3); text-align: center; }
+.crash-details summary { font: var(--type-caption); color: var(--text-muted); }
+.crash-details pre { margin: var(--sp-2) 0; padding: var(--sp-3); max-height: 160px; overflow: auto; overscroll-behavior: contain; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--type-data); color: var(--text-muted); background: var(--surface); border-radius: var(--r-md); user-select: text; }
 .error-details pre { margin: 0 0 var(--sp-2); max-height: 160px; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--type-data); color: var(--text-muted); user-select: text; }
 /* full width, under the app bar and in view with it: every screen as tall as the window makes room (--notice-h) */
 .notice-bar { border-radius: 0; position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); }

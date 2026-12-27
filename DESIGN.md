@@ -655,6 +655,11 @@ Clips is not a view of the main edit. It is a page of cards, and each card opens
 - **Remove recording**: "Remove recording" at the end of the camera's Details opens a ConfirmDialog titled "Remove {name} from {camera}?" saying what happens ("BoothSync forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later."). Cancel is the safe default; the confirm is "Remove recording", busy "Removing…", and a failure shows in the dialog.
 - **Saving**: `.save-state` says Saving… / Saved / the rejection ("Not saved. Try again" in `--danger`).
 
+### Something broke (`shell/Crash.tsx`)
+- A screen that throws gives way to **CrashScreen**, centred: "This screen stopped working", "Your project and recordings are safe.", **Reload** (primary), **Back to projects**, then Details. The app bar stays, and going to another step tries again. When the app bar broke too, or the window's page died (`desktop/src/crash.js`, address `/stopped`): "BoothSync stopped working", with no app bar.
+- **Details** is closed. Open, it has the raw error and the version in mono, and **Copy details**.
+- The app's Settings window has no Back to projects. A frozen window asks **Wait** or **Reload** in a Mac dialog; a page that can't load asks **Reload** or **Quit** (**Close** for Settings).
+
 ### Reasons (why a recording needs a look)
 - Reasons come from the engine (`short` and `detail`); they are never UI copy. An overlap reason's `short` is followed by " · {camera} {recording}".
 - A camera BoothSync lined up closer by itself says so on its own quiet line over the numbers in More tools: "Lined up closer, cuts unchanged".

@@ -63,6 +63,9 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 - Raw engine text never reaches the screen: `plainDetail` in `ui/src/lib/errors.ts` passes only the engine's own sentences, which end like one. Write a new refusal as a sentence.
 
+**When something breaks**
+- `ui/src/shell/Crash.tsx` catches a screen that throws, `desktop/src/crash.js` a window whose page dies, freezes or doesn't load. A stopped engine keeps its own dialog (`onEngineExit` in `desktop/src/main.js`).
+
 **Progress and time left**
 - `ui/src/lib/timeLeft.ts` is the one rule. The engine gives each job `created_at`, `started_at`, `ended_at`, `work_s` (seconds of footage), `weight` (a 5.3K picture takes about twice a 4K one) and `then` (the jobs it starts when it is done).
 - The shares in `STAGES` (`engine/src/boothsync/analysis/pipeline.py`) and the steps in `engine/src/boothsync/sync/service.py` are measured times. So are `MIX_S`, `GOES_S` and `JOIN_S` in `engine/src/boothsync/export/render.py` (a save's sound). Change them when a step gets faster or slower.

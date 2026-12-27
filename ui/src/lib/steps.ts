@@ -18,6 +18,11 @@ const STEPS = [
 /** Each step's path under /p/:id/, in order: ⌥1–7 go to them. */
 export const STEP_PATHS: string[] = STEPS.map((s) => s.path);
 
+/** The name of the step an address (/p/:id/…) is on. */
+export function stepLabel(pathname: string): string | undefined {
+  return STEPS.find((s) => s.path === pathname.split("/")[3])?.label;
+}
+
 function currentStep(projectId: string, pathname: string): string | null {
   const base = `/p/${projectId}/`;
   if (!pathname.startsWith(base)) return null;
