@@ -73,6 +73,8 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 **Areas, and a cut that changes**
 - An area is a share of the camera's whole picture, not of the frame (`engine/src/boothsync/areas.py`, `ui/src/lib/areas.ts`: change both). Each has a whole table of its own, made with the area's light added, so it has the log's full light. They are laid over each other in order. Adding their changes up instead left the opposite colour where two crossed.
+- Each area makes a 4K save slower: 8 s of a zooming shot took 10 s graded, 17 s with one area and 24 s with two (M5). The time the panel gives counts areas on the whole set and on cameras (`render_cost`), not those on a section or a cut. Its mask is sized as one grey layer: a change of format after a per-frame `scale` would hold it at its first size.
+- Anything that moves clips on a timeline has to move `CutColour.over` with them (`slice_sequence`).
 - A vignette isn't in graded clips, but areas are: they belong to the camera's picture.
 - `Shot.grade_to` is the grade at a cut's end; Detail and the look stay those of the start. The two finished pictures are mixed, not the settings, in the app and in ffmpeg (`areas.eased`).
 

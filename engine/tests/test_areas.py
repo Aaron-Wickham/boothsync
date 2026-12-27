@@ -142,3 +142,15 @@ def test_a_colour_that_changes_over_its_cut_is_mixed_evenly(tmp_path, off):
 def test_a_still_of_it_is_as_the_cut_starts(tmp_path):
     look = grade.Look(end=grade.Look(grades=(Grade(exposure=1),)), over=(0, 40))
     assert not look.plain and grade.look_filters(look, tmp_path, 160, 90) == []
+
+
+def test_the_time_a_save_is_said_to_take_counts_areas():
+    from boothsync.api.export import render_cost
+    from boothsync.project.models import Project
+    p = Project(id="p", name="p", created_at="2026-01-01T00:00:00Z")
+    p.grade.all = Grade(exposure=0.5)
+    plain = render_cost(p, 3840, 2160)
+    p.grade.all = Grade(exposure=0.5, areas=[ONE, TWO])
+    assert render_cost(p, 3840, 2160) > plain * 1.8
+    p.grade.all = Grade(exposure=0.5, areas=[ONE, TWO], off=["areas"])
+    assert render_cost(p, 3840, 2160) == pytest.approx(plain)

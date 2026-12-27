@@ -35,6 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
+from boothsync.areas import in_all
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
@@ -235,8 +236,10 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
 
     def place(t: str) -> str:
         """An area's mask, where the picture is in the frame on every frame."""
-        return (f"loop=loop=-1:size=1,settb=AVTB,setpts=N/({rate_str(seq)})/TB,trim=end_frame={n},{sc}[{t}s];"
-                f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={n}[{t}b];[{t}b][{t}s]{laid}:format=gbrp")
+        # made brightness (16 to 235) before it is sized: a change of format after that would hold it at its first size
+        return (f"format=gray,scale=out_range=tv,format=yuv420p,loop=loop=-1:size=1,settb=AVTB,setpts=N/({rate_str(seq)})/TB,trim=end_frame={n},{sc}[{t}s];"
+                f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={n}[{t}b];[{t}b][{t}s]{laid}:format=yuv420,"
+                f"extractplanes=y,lut=c0='clip((val-16)*255/219,0,255)',{in_all()}")
 
     if pix != "yuv420p":
         ov += f":format={pix}"

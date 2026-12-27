@@ -264,7 +264,7 @@ def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "3
         if not of.areas:
             return table
         own = [(a, lut_filter(cube_file(of.inside(a), folder))) for a in of.areas]
-        return [areas.filters(table[0] if table else None, own, picture or (w, h), folder, f"{tag}a", place or (lambda _: f"scale={w}:{h}:flags=bicubic"))]
+        return [areas.filters(table[0] if table else None, own, picture or (w, h), folder, f"{tag}a", place or (lambda _: f"scale={w}:{h}:flags=bicubic,{areas.in_all()}"))]
 
     table = colour(look, tag)
     if look.end is not None and ease is not None:

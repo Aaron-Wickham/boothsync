@@ -51,20 +51,26 @@ def _mask_file(a: Area, picture: tuple[int, int], folder: Path) -> Path:
     k = min(1.0, MASK_MOST / max(picture))
     w, h = (max(2, round(n * k)) for n in picture)
     where = (a.shape, a.x, a.y, a.w, a.h, a.angle, a.soft, a.outside, w, h)
-    path = folder / f"area-{hashlib.sha256(repr(where).encode()).hexdigest()[:12]}.ppm"
+    path = folder / f"area-{hashlib.sha256(repr(where).encode()).hexdigest()[:12]}.pgm"
     if not path.is_file():
-        px = np.repeat(np.round(mask(a, w, h) * 65535).astype(">u2")[..., None], 3, axis=2)
+        px = np.round(mask(a, w, h) * 65535).astype(">u2")
         fd, tmp = tempfile.mkstemp(dir=folder, suffix=".part")
         with os.fdopen(fd, "wb") as f:
-            f.write(f"P6\n{w} {h}\n65535\n".encode() + px.tobytes())
+            f.write(f"P5\n{w} {h}\n65535\n".encode() + px.tobytes())
         os.replace(tmp, path)
     return path
 
 
+def in_all() -> str:
+    """The filters that put a grey picture in all three colours. Sizing one grey layer and copying it takes a small part
+    of the time sizing three does; the copying needs a picture that stays one size."""
+    return "format=gray12le,mergeplanes=0x000000:gbrp12le"
+
+
 def filters(base: str | None, own: Sequence[tuple[Area, str]], picture: tuple[int, int], folder: Path, tag: str, place: Callable[[str], str]) -> str:
     """One ffmpeg chain that draws `base` (a table's filter, None for as it is) and mixes each area's table in where the
-    area is. `picture`: the size of the camera's whole picture; `place(tag)`: the filters that put a drawing of that
-    picture where the picture is in the frame."""
+    area is. `picture`: the size of the camera's whole picture; `place(tag)`: the filters that put a grey drawing of that
+    picture where the picture is in the frame, in all three colours."""
     n = len(own)
     # each goes over the ones before it: added up, two that take colour out would leave its opposite
     parts = [f"format=gbrp12,split={n + 1}" + "".join(f"[{tag}i{i}]" for i in range(n + 1)), f"[{tag}i0]{base or 'null'},format=gbrp12[{tag}r0]"]
