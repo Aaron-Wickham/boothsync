@@ -7,7 +7,8 @@ Updated 2026-12-27. Read this first in any new session; update it when something
 - **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). The next merge is 1.0.4. Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
 - On branch `feat/instant-previews`: log colour goes on while playing, and footage plays from its own files until its preview is made. Measured on this Mac with #014's two 5.3K GoPros and 4K Pocket 3 together: no dropped frames, also with two previews being made beside it. Slower Macs are not measured.
-- On branch `feat/camera-rows` (on top of `feat/instant-previews`): camera rows show where the video uses each camera and switch a cut. The colour plan is approved: `docs/superpowers/specs/2026-12-27-colour-design.md`; its step 1, right colour in, is next.
+- On branch `feat/camera-rows` (on top of `feat/instant-previews`): camera rows show where the video uses each camera and switch a cut. The colour plan is approved: `docs/superpowers/specs/2026-12-27-colour-design.md`; step 1 is on `feat/right-colour`.
+- On branch `feat/right-colour` (on top of `feat/camera-rows`), step 1 of 8: what plays in the app is what the export writes, for log, HDR, wide-colour and untagged files; DJI's own note of its colour is read; matching fits 32 moments of the music; files that can't be used are named; a cut-off file is found at import. Step 2 is HDR in depth. Clips from Canon, Nikon, Panasonic, Sony, Insta360 and newer DJI cameras are still needed to check those by eye.
 - The website is rebuilt on the Synced Up brand kit (merged, `site/1-0-refresh`): booth/sync lockup, #111 / white / greys, one REC red, new pictures and drop video.
 - The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
 
@@ -36,9 +37,14 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Import's undo lasts while the project is open. A song-map undo survives a restart (`edit/before` in the project, last 8).
 
 **Previews**
-- Log previews hold the picture as filmed. Every place that reads a frame of one with ffmpeg must add `preview_lut(rec)` (`engine/src/boothsync/camera_colour.py`), and every player a `ColourCanvas`. HDR is still converted as the preview is made.
+- Log previews hold the picture as filmed. Every place that reads a frame of one with ffmpeg must add `preview_lut(rec)` (`engine/src/boothsync/camera_colour.py`), and every player a `ColourCanvas`. HDR and wide-colour previews are as filmed too, and are tagged as normal video, or the browser converts them a second time (`marked`). Ones made before that are made again by themselves when the project opens. `engine/tests/test_preview_is_export.py` holds the app and the MP4 together: a new kind of file goes in there.
 - Previews from 1.0.3 and before have the colour in them, and stay as long as it is the right one.
 - Cuts made before a camera has its preview aren't checked for black or blocked footage. The panel says so, and the cuts read as out of date once the check is in.
+
+**Colour in**
+- A file that names no YUV matrix is read as Rec.709 at HD and larger, Rec.601 below, in the preview and the export alike (`engine/src/boothsync/media/as_filmed.py`).
+- `ColourMatch.version`: 1 is the match from before, kept as it was in projects that have it on; 2 is what turning it on gives now. On #014, scored on moments it wasn't fitted to (lower is closer), Pocket 3 to GOPRO 1: 25.9 with version 1, 17.4 with version 2.
+- D-Log 2's curve isn't published by DJI and hasn't been checked on a real clip.
 
 **Track files**
 - A track's tempo is searched over the whole range near the set's (`steady_beats` in `engine/src/boothsync/trackfiles.py`), never outside it. Before, two of #014's 12 tracks were read at 171 and 106 BPM and never placed.

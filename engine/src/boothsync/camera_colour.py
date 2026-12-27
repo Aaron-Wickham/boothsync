@@ -1,8 +1,9 @@
 """How each camera was filmed (normal, flat log, HDR) and whether its preview already shows normal colour.
 
 Log footage's preview is made as filmed, and its colour is put on whenever a picture of it is shown or read
-(`preview_lut`), so another choice of log shows at once. Previews from before that have the colour in them, and
-are used for as long as it is the right one. HDR is still converted as the preview is made (`baked_lut`).
+(`preview_lut`), so another choice of log shows at once. HDR and wide colour are the same, and their previews say
+they are normal video (`marked`), or the browser converts them a second time. Previews from before that have the
+colour in them, and are used for as long as it is the right one.
 
 A recording's setting is `color_override` (what the user chose), else what was read from its file. A camera's
 recordings share one setting on screen; they are stored one by one.
@@ -15,7 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
-from boothsync.media.color import converter, lut_for, named_log_profile, own_cube_path, profile_named
+from boothsync.media.as_filmed import HDR, browser_converts
+from boothsync.media.color import converter, lut_for, named_log_profile, own_cube_path, profile_named, wide_profile
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.project.models import Camera, ColorProfile, Project, Recording
 
@@ -42,9 +44,14 @@ def rec_lut(rec: Recording) -> Path | None:
     return lut_for(profile_of(rec), full_range(rec))
 
 
-def baked_lut(rec: Recording) -> Path | None:
-    """The .cube a new preview of the recording is made with: HDR's only."""
-    return None if is_log(profile_of(rec)) else rec_lut(rec)
+def needs_colour(profile: str | None) -> bool:
+    """Whether footage filmed in `profile` isn't normal colour yet."""
+    return is_log(profile) or profile in ("hdr_hlg", "hdr_pq", "sdr_2020", "sdr_p3")
+
+
+def marked(rec: Recording) -> bool:
+    """Whether the recording's preview must say it is normal video, as its file says something else."""
+    return bool(rec.media) and browser_converts(rec.media[0])
 
 
 def lut_tag(lut: Path) -> str:
@@ -74,7 +81,9 @@ def preview_lut(rec: Recording) -> Path | None:
 
 def preview_usable(rec: Recording) -> bool:
     """Whether the proxy can show the recording's colour as it is set now, without being made again."""
-    return preview_is_normal(rec) or (is_log(profile_of(rec)) and _made(rec).get("lut_path") is None)
+    if marked(rec) and _made(rec).get("says") != "bt709":
+        return False
+    return preview_is_normal(rec) or (needs_colour(profile_of(rec)) and _made(rec).get("lut_path") is None)
 
 
 def preview_is_normal(rec: Recording) -> bool:
@@ -114,18 +123,25 @@ def live_colour(rec: Recording) -> dict[str, str | None]:
 
 
 def found_log(rec: Recording) -> ColorProfile | None:
-    """A log curve the file names that the project doesn't know of: it was added before BoothSync read
+    """A log curve or wide colour the file names that the project doesn't know of: it was added before BoothSync read
     the cameras' own notes, and nothing was chosen by hand."""
     if rec.color_override is not None or not rec.media or file_profile(rec) not in ("standard", "unknown"):
         return None
     name = named_log_profile({}, {}, Path(rec.media[0].path))
-    return profile_named(name) if name else None
+    if name:
+        return profile_named(name)
+    return wide_profile(rec.media[0].color_primaries) if rec.media[0].color_transfer not in HDR else None
+
+
+def asked(rec: Recording) -> ColorProfile | None:
+    """The likely answer when neither the file nor the user has said how the recording was filmed; None when settled."""
+    return rec.media[0].color_ask if rec.media and rec.color_override is None else None
 
 
 def camera_state(cam: Camera) -> dict:
     """The camera's colour for the screens: `choice` what was picked (null: Auto), `profile` what it is
     treated as, `auto` what its file says, `found` a log curve its file names that isn't used yet,
-    `stale` when its preview was made with other colour, `live` what each recording's picture still needs, `approximate` / `own_file` how it is converted."""
+    `ask` the likely answer when nothing says how a clip was filmed, `stale` when its preview was made with other colour, `live` what each recording's picture still needs, `approximate` / `own_file` how it is converted."""
     recs = [r for r in cam.recordings if r.media]
     first = recs[0] if recs else None
     profile = profile_of(first) if first else "standard"
@@ -141,6 +157,7 @@ def camera_state(cam: Camera) -> dict:
         "approximate": bool(log and log.approximate and not own),
         "own_file": own,
         "found": found,
+        "ask": next((a for a in (asked(r) for r in recs) if a), None),
         "stale": any(r.proxy_path and Path(r.proxy_path).is_file() and not preview_usable(r) for r in recs),
         "live": {r.id: live_colour(r) for r in recs},
     }

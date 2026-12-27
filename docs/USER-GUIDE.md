@@ -26,7 +26,8 @@ You can also add things one by one: **Choose music…**, **Add camera**, **Add r
 - **A file on the wrong camera.** Open that camera's **Details** and use **Move to**.
 - **Room sound.** This is a separate recorder in the room, such as a Zoom H5. Add it here and mix it in on Export.
 - **Tracklist** (optional). Paste one track per line, or a SoundCloud playlist link. Song names then show on the timeline and in your YouTube chapters.
-- **Log footage.** If a camera filmed flat, **Filmed in** in Details shows Auto, Normal or Log. Auto is usually right.
+- **Log footage.** If a camera filmed flat, **Filmed in** in Details shows Auto, Normal or Log. Auto is usually right. If the files don't say how they were filmed, the camera's row asks: check the picture and press **Yes** or **No**.
+- **Files it can't use.** MXF, 360 and RAW files are named on the camera's row with what to convert them to. A file that was cut off says where its picture stops: copy it from the card again.
 
 BoothSync makes a light preview of each file so it plays smoothly. Your video is still made from the originals.
 

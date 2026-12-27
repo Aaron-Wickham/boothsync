@@ -21,6 +21,7 @@ from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import NO_ZOOM_STYLES, Shot
 from boothsync.export.crowd_stem import Stem
 from boothsync.export.timeline import ClipItem, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
+from boothsync.media.as_filmed import assumed_matrix
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.project.models import Fps, MediaInfo, Project, Recording
 from boothsync.sync.service import to_master, to_recording
@@ -36,6 +37,8 @@ _COLOUR = {
     "standard": "no LUT",
     "hdr_hlg": "HDR: tone-map to Rec.709",
     "hdr_pq": "HDR: tone-map to Rec.709",
+    "sdr_2020": "Rec.2020 colour: convert to Rec.709",
+    "sdr_p3": "P3 colour: convert to Rec.709",
 }
 
 
@@ -198,6 +201,7 @@ class MediaTable:
                 id=f"file-{len(self.by_path) + 1}", path=m.path, duration=round(m.duration_s * self.fps),
                 width=m.width, height=m.height, audio_channels=self.count(m.path) if m.has_audio else 0,
                 hdr={"hdr_hlg": "hlg", "hdr_pq": "pq"}.get(profile_of(rec)),
+                matrix=assumed_matrix(m),
             )
         return self.by_path[m.path].id
 

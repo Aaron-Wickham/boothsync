@@ -7,7 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from boothsync.media.camera_notes import camera_notes
-from boothsync.media.color import detect_color_profile, named_log_profile
+from boothsync.media.color import colour_facts
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
 from boothsync.media.gopro import parse_gopro_name
 from boothsync.project.models import Fps, MediaInfo
@@ -158,8 +158,6 @@ def probe_file(path: Path) -> MediaInfo:
         else:
             camera_model = camera_notes(path).gopro_model
 
-    profile, confidence = detect_color_profile(path, data) if video else ("standard", 0.0)
-
     channels = (audio or {}).get("channels")
 
     return MediaInfo(
@@ -171,8 +169,7 @@ def probe_file(path: Path) -> MediaInfo:
         video_codec=video.get("codec_name") if video else None,
         bit_depth=bit_depth,
         aspect_label=aspect_label(width, height),
-        color_profile=profile,
-        color_confidence=confidence,
+        **colour_facts(path, data),
         has_audio=audio is not None,
         audio_sample_rate=int(audio["sample_rate"]) if audio and audio.get("sample_rate") else None,
         creation_time=_parse_time(tags.get("creation_time") or vtags.get("creation_time")),
@@ -182,8 +179,6 @@ def probe_file(path: Path) -> MediaInfo:
         audio_channels=channels if isinstance(channels, int) and channels > 0 else None,
         color_transfer=_color_tag(video, "color_transfer"),
         color_primaries=_color_tag(video, "color_primaries"),
-        log_profile=named_log_profile(video, fmt, path) if video else None,
-        color_range=(video or {}).get("color_range") if (video or {}).get("color_range") in ("tv", "pc") else None,
     )
 
 

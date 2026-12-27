@@ -52,14 +52,15 @@ from boothsync import trackfiles
 from boothsync.music_settings import load_settings
 from boothsync.analysis import learning
 from boothsync.analysis import stems as stems_mod
-from boothsync.camera_colour import baked_lut, preview_lut, preview_usable
+from boothsync.camera_colour import asked, marked, preview_lut, preview_usable
 from boothsync.clips_framing import NOT_THE_DJ, default_framing
 from boothsync.edit import people as people_mod
 from boothsync.edit import video as video_mod
 from boothsync.jobs.failure import ErrorCode, JobError
 from boothsync.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn, cancel_check
 from boothsync.media.color import read_colour
-from boothsync.media.gopro import collect_media_files, group_recordings
+from boothsync.media.cut_off import picture_until
+from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import probe_file
 from boothsync.media.proxy import make_proxy
 from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, RoomSound, SyncResult
@@ -198,6 +199,19 @@ def rate_lines(p: Project) -> None:
             r.warnings = [w for w in r.warnings if not w.startswith(RATE_PREFIX)] + ([line] if line else [])
 
 
+NOT_ADDED = "Not added: "  # how a camera's line about files left out of an import starts
+
+
+def _not_added(why: list[str]) -> str:
+    """One line for the files an import couldn't take: the first by name, the rest by number."""
+    more = len(why) - 1
+    return NOT_ADDED + why[0] + (f" And {more} more file{'' if more == 1 else 's'}." if more else "")
+
+
+def _clock(s: float) -> str:
+    return f"{int(s // 3600)}:{int(s % 3600 // 60):02d}:{int(s % 60):02d}" if s >= 3600 else f"{int(s // 60)}:{int(s % 60):02d}"
+
+
 class Services:
     def __init__(self, store: ProjectStore, jobs: JobQueue):
         self.store = store
@@ -207,7 +221,7 @@ class Services:
         self._specs: dict[str, dict] = {}
         self._specs_guard = threading.Lock()
         self._proxy_submit = threading.Lock()
-        self._proxy_baked: dict[str, Path | None] = {}  # recording -> the colour going into the preview being made
+        self._previews_checked: set[str] = set()  # projects whose previews from before were looked at (refresh_previews)
         # Its own lock: cancelling a queued proxy under _proxy_submit runs that job's
         # done-callbacks inline, and that chain can reach submit_place on the same thread.
         self._place_submit = threading.Lock()
@@ -337,7 +351,6 @@ class Services:
             rec = find_recording(project, rec_id)
             if self._is_room(project, rec_id):
                 return room_sound(rec, progress)
-            baked = self._proxy_baked[rec_id] = baked_lut(rec)
             old = Path(rec.proxy_path) if same_picture and rec.proxy_path else None
             video = video_mod.load_video(project_dir, rec_id, old) if old else None
             if video is not None:
@@ -352,8 +365,7 @@ class Services:
             def set_proxy(p: Project) -> None:
                 for cam in p.cameras:
                     for r in cam.recordings:
-                        # Generation check: a colour change meanwhile makes this proxy stale, if it is in the picture.
-                        if r.id == rec_id and baked_lut(r) == baked:
+                        if r.id == rec_id:
                             r.proxy_path = str(path)
 
             self.mutate(project_id, set_proxy)
@@ -1040,8 +1052,11 @@ class Services:
             self._sync_missing(project_id, [rec_id])
         return rec
 
-    def set_camera_colour(self, project_id: str, cam_id: str, profile: ColorProfile | None) -> None:
-        """How a camera was filmed, for all its recordings (None: Auto, what its files say). The files' own
+    def set_camera_colour(self, project_id: str, cam_id: str, profile: ColorProfile | None, match: bool = False,
+                          asked_only: bool = False) -> None:
+        """How a camera was filmed, for all its recordings (None: Auto, what its files say); `match` turns Match
+        colour on with it, as its new colour can sit further from the other cameras' than the old. `asked_only`:
+        the answer to "how was this filmed?", for the clips that don't say (`asked`), not those that do. The files' own
         notes are read again first, so a project from before BoothSync read them catches up. The previews
         there are stay on screen until the new ones are made, and only previews whose colour changed are."""
         cam = find_camera(self.load(project_id), cam_id)
@@ -1049,14 +1064,30 @@ class Services:
 
         def apply(p: Project) -> None:
             for rec in find_camera(p, cam_id).recordings:
+                if asked_only and asked(rec) is None:
+                    continue
                 rec.color_override = profile
                 for m in rec.media:
-                    new = facts.get(m.path)
-                    if new is not None:
-                        m.color_profile, m.color_confidence, m.log_profile, m.color_range = new
+                    for key, value in (facts.get(m.path) or {}).items():
+                        setattr(m, key, value)
+            if match:
+                p.colour_match = p.colour_match.turned_on()
 
         self.mutate(project_id, apply)
         self.remake_stale_previews(project_id, cam_id)
+
+    def refresh_previews(self, project: Project) -> None:
+        """HDR and wide-colour previews from an older BoothSync show the wrong colour, whatever the project says: made
+        again in the background, once per project and run of the engine. The export was right and doesn't change."""
+        with self._cache_guard:
+            if project.id in self._previews_checked:
+                return
+            self._previews_checked.add(project.id)
+        live = {j.target for j in self.jobs.list(project.id) if j.kind == "proxy" and j.status in ("queued", "running")}
+        for cam in project.cameras:
+            for r in cam.recordings:
+                if marked(r) and self.has_proxy_file(r) and not preview_usable(r) and r.id not in live and all(Path(f).is_file() for f in r.files):
+                    self.submit_proxy(project.id, r.id, same_picture=True)
 
     def remake_stale_previews(self, project_id: str, cam_id: str) -> list[Job]:
         """Queue a new preview for each of the camera's recordings whose preview shows other colour than it
@@ -1070,8 +1101,7 @@ class Services:
             live = [j for j in self.jobs.list(project_id)
                     if j.kind == "proxy" and j.target == r.id and j.status in ("queued", "running")]
             if not preview_usable(r):
-                # the one being made is as good for the new colour, unless a colour is going into it
-                if not any(j.status == "queued" or self._proxy_baked.get(r.id) == baked_lut(r) for j in live):
+                if not live:  # the one being made is as filmed: as good for the new colour
                     jobs.append(self.submit_proxy(project_id, r.id, same_picture=True))
                 continue
             with self._proxy_submit:
@@ -1260,27 +1290,40 @@ class Services:
 
     def _run_import(self, project_id: str, cam_id: str, paths: list[Path], progress: ProgressFn) -> None:
         files = collect_media_files(paths)
+        failures = [f"{f.name} {why}." for f, why in left_out(paths)]
         if not files:
-            raise JobError("no_media", "no media files found")
+            raise JobError("said", _not_added(failures)) if failures else JobError("no_media", "no media files found")
         infos: dict[Path, MediaInfo] = {}
-        failures: list[str] = []
+        cut: dict[str, str] = {}  # file -> what to say about a picture that stops before its end
         for i, f in enumerate(files):
             progress(0.9 * i / len(files), f"Reading {f.name}")
             try:
-                infos[f] = probe_file(f)
+                info = probe_file(f)
             except Exception as exc:  # noqa: BLE001 - one unreadable file must not sink the batch
-                failures.append(f"{f.name}: {exc}")
+                log.warning("import: %s can't be read: %s", f, exc)
+                failures.append(f"{f.name} can't be read. Copy it from the card again.")
+                continue
+            until = picture_until(f) if info.width else None
+            if until == 0:
+                failures.append(f"{f.name} has no picture that can be read. Copy it from the card again.")
+                continue
+            if until is not None:
+                cut[str(f)] = f"{f.name} is cut short: its picture stops at about {_clock(until)}. Copy it from the card again."
+            infos[f] = info
         if not infos:
-            raise JobError("unreadable", "no readable media files: " + "; ".join(failures))
+            raise JobError("said", _not_added(failures))
         recordings = group_recordings([f for f in files if f in infos], infos)
+        for rec in recordings:
+            rec.warnings += [cut[f] for f in rec.files if f in cut]
         if failures:
-            for rec in recordings:
-                rec.warnings.append(f"{len(failures)} file(s) in the import could not be read")
+            recordings[0].warnings.append(_not_added(failures))
 
         def add(p: Project) -> list[Recording]:
             cam = find_camera(p, cam_id)
             known = {r.id for c in sound_rows(p) for r in c.recordings}
             new = [r for r in recordings if r.id not in known]
+            for r in cam.recordings:  # said about an earlier import
+                r.warnings = [w for w in r.warnings if not w.startswith(NOT_ADDED)]
             cam.recordings.extend(new)
             rate_lines(p)
             return new

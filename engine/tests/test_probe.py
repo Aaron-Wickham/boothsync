@@ -92,7 +92,7 @@ def _fake_probe(monkeypatch, streams, fmt=None):
     import boothsync.media.probe as probe
 
     monkeypatch.setattr(probe, "run_ffprobe", lambda p: {"streams": streams, "format": fmt or {"duration": "1"}})
-    monkeypatch.setattr(probe, "detect_color_profile", lambda p, d: ("standard", 0.0))
+    monkeypatch.setattr(probe, "colour_facts", lambda p, d: {"color_profile": "standard", "color_confidence": 0.0})
     return probe
 
 
@@ -181,7 +181,7 @@ def test_unknown_duration_does_not_make_the_file_unreadable(monkeypatch, tmp_pat
             "format": {"duration": fmt_dur},
         }
 
-    monkeypatch.setattr(probe, "detect_color_profile", lambda path, data: ("standard", 1.0))
+    monkeypatch.setattr(probe, "colour_facts", lambda path, data: {"color_profile": "standard", "color_confidence": 1.0})
     monkeypatch.setattr(probe, "run_ffprobe", fake("N/A", "12.5"))
     assert probe_file(tmp_path / "a.mp4").duration_s == 12.5
     monkeypatch.setattr(probe, "run_ffprobe", fake("N/A", "N/A"))
@@ -209,7 +209,7 @@ def test_portrait_phone_clip_reports_its_display_size(tmp_path):
 def test_rotation_from_the_older_rotate_tag(monkeypatch, tmp_path):
     import boothsync.media.probe as probe
 
-    monkeypatch.setattr(probe, "detect_color_profile", lambda path, data: ("standard", 1.0))
+    monkeypatch.setattr(probe, "colour_facts", lambda path, data: {"color_profile": "standard", "color_confidence": 1.0})
     monkeypatch.setattr(probe, "run_ffprobe", lambda path: {
         "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "r_frame_rate": "30/1",
                      "avg_frame_rate": "30/1", "pix_fmt": "yuv420p", "tags": {"rotate": "90"}}],

@@ -328,7 +328,7 @@ function LeftOut({ plan }: { plan: FolderPlan }) {
     plan.left_out.over_limit && `${plural(plan.left_out.over_limit, "file")} past the first 400`,
   ].filter((x): x is string => !!x);
   const skipped = plan.skipped?.length ? `Skipped: ${plan.skipped.map((s) => `${s.folder} (${s.reason})`).join(", ")}` : null;
-  const full = [parts.length ? `${parts.join(" · ")}.` : null, skipped].filter(Boolean).join(" ");
+  const full = [parts.length ? `${parts.join(" · ")}.` : null, ...(plan.refused ?? []), skipped].filter(Boolean).join(" ");
   // one fact on screen: the first, and how many more are in the tooltip
   const facts = [...parts, ...(plan.skipped?.length ? [`${plural(plan.skipped.length, "folder")} skipped`] : [])];
   const short = facts.length > 1 ? `${facts[0]} · +${facts.length - 1} more` : facts[0];

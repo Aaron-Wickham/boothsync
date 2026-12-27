@@ -83,6 +83,40 @@ def collect_media_files(paths: list[Path]) -> list[Path]:
     return out
 
 
+# What to do with a camera's own file that BoothSync can't read: the words after its name.
+_ELSEWHERE = {
+    ".mxf": "is MXF. Convert it to MOV or MP4 without changing its colour, then add that",
+    ".360": "is 360 footage. Export it as MP4 from GoPro's app, then add that",
+    ".insv": "is 360 footage. Export it as MP4 from Insta360's app, then add that",
+    ".insp": "is a 360 photo, not a video",
+    ".braw": "is Blackmagic RAW. Export it as ProRes from DaVinci Resolve, then add that",
+    ".r3d": "is RED RAW. Export it as ProRes from REDCINE-X or DaVinci Resolve, then add that",
+    ".nev": "is Nikon RAW. Export it as ProRes from DaVinci Resolve, then add that",
+    ".crm": "is Canon RAW. Export it as ProRes from Canon's app or DaVinci Resolve, then add that",
+    ".ari": "is ARRI RAW. Export it as ProRes from DaVinci Resolve, then add that",
+    ".webm": "is WebM. Convert it to MP4, then add that",
+}
+# Small files cameras write beside their videos: nobody misses them, even when picked with the rest.
+_BESIDE = {".lrv", ".lrf", ".thm", ".xml", ".srt", ".aac", ".wav", ".jpg", ".jpeg", ".json", ".txt", ".ini", ".dat", ".cpi", ".bdm", ".mpl"}
+
+
+def left_out(paths: list[Path]) -> list[tuple[Path, str]]:
+    """(file, what to say after its name) of the picked files that `collect_media_files` doesn't take. In a folder
+    only video that was filmed counts, not whatever else is there."""
+    out: list[tuple[Path, str]] = []
+    for raw in paths:
+        p = Path(raw)
+        for c in _expand(p):
+            ext = c.suffix.lower()
+            if c.name.startswith(".") or not c.is_file() or ext in _VIDEO_EXTS or c in [x for x, _ in out]:
+                continue
+            if ext in _ELSEWHERE:
+                out.append((c, _ELSEWHERE[ext]))
+            elif c == p and ext not in _BESIDE:
+                out.append((c, "isn't a video BoothSync can read. Convert it to MP4, then add that"))
+    return out
+
+
 def _recording(files: list[Path], infos: dict[Path, MediaInfo], warnings: list[str]) -> Recording:
     return Recording(
         id=sha1(str(Path(files[0]).resolve()).encode()).hexdigest()[:12],

@@ -6,7 +6,7 @@ import pytest
 from conftest import make_video
 from boothsync.media import color
 from boothsync.media.color import (
-    apply_cube, converter, detect_color_profile, hlg_to_rec709, lut_for, named_log_profile, pq_to_rec709, read_cube, write_cube,
+    apply_cube, colour_facts, converter, detect_color_profile, hlg_to_rec709, lut_for, named_log_profile, pq_to_rec709, read_cube, write_cube,
 )
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.media.ffmpeg import run_ffprobe
@@ -46,6 +46,28 @@ def test_normal_testsrc_is_standard(tmp_path):
 def test_bt709_tagged_is_standard(tmp_path):
     p = make_video(tmp_path, "b.mp4", seconds=1.0, color_trc="bt709")
     assert _detect(p)[0] == "standard"
+
+
+def test_what_a_file_settles_and_what_it_does_not(tmp_path):
+    p = make_video(tmp_path, "x.mp4", seconds=1.0)
+    data = run_ffprobe(p)
+    video = next(s for s in data["streams"] if s["codec_type"] == "video")
+    video.update(color_space="bt709", color_transfer="bt709", color_primaries="bt709")
+    facts = colour_facts(p, data)
+    assert facts["color_profile"] == facts["color_ask"] == "standard"  # log files often say Rec.709 too
+    data["format"]["tags"] = {"com.apple.quicktime.make": "Apple", "com.apple.quicktime.model": "iPhone"}
+    assert colour_facts(p, data)["color_ask"] is None  # it would have said Apple Log
+    video["color_primaries"] = "bt2020"
+    assert (colour_facts(p, data)["color_profile"], colour_facts(p, data)["color_ask"]) == ("sdr_2020", None)
+    video["color_primaries"] = "smpte432"
+    assert colour_facts(p, data)["color_profile"] == "sdr_p3"
+    video.pop("color_space")
+    assert colour_facts(p, data)["color_space"] == "untagged"
+    data["format"]["tags"] = {}
+    video["codec_name"] = "mjpeg"
+    assert colour_facts(p, data)["color_ask"] is None
+    video["color_transfer"] = "arib-std-b67"
+    assert (colour_facts(p, data)["color_profile"], colour_facts(p, data)["color_ask"]) == ("hdr_hlg", None)
 
 
 def test_audio_only_is_standard():
@@ -120,6 +142,7 @@ def test_module_exports():
     [
         ({"tags": {"comment": "GP-Log"}}, {}, "GP-Log"),
         ({}, {"tags": {"com.dji.color_mode": "D-Log M"}}, "D-Log M"),
+        ({"tags": {"comment": "D-Log2"}}, {}, "D-Log 2"),
         ({}, {"tags": {"color": "dlog"}}, "D-Log"),
         ({}, {"tags": {"gamma": "s-log3-cine"}}, "S-Log3"),
         ({}, {"tags": {"gamma": "Canon Log 3"}}, "C-Log3"),

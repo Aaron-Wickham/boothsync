@@ -7,7 +7,7 @@ import "../styles/export-extras.css";
 import { useContext, useId } from "react";
 import { api, colourApi } from "../api/client";
 import type { CameraColour, ColorProfile, Job, LogProfileId } from "../api/types";
-import { filmedText, isLog, maker, type ColourHook } from "../lib/colour";
+import { filmedText, isLog, isWide, maker, type ColourHook } from "../lib/colour";
 import { describeError } from "../lib/errors";
 import { JobsContext } from "../lib/useProject";
 import { Button } from "../ui/Button";
@@ -20,7 +20,8 @@ import { useToast } from "../ui/Toast";
 
 const NO_JOBS: Job[] = [];
 type Way = "auto" | "standard" | "log";
-const HDR: ColorProfile[] = ["hdr_hlg", "hdr_pq"];
+/** Auto finds these; there is nothing to choose between */
+const FOUND_ONLY: ColorProfile[] = ["hdr_hlg", "hdr_pq", "sdr_2020", "sdr_p3", "unknown"];
 
 export function CameraColourSetting({ projectId, state, label, colour, readOnly, heading = "Filmed in", closed, recIds = [] }: {
   projectId: string;
@@ -43,11 +44,13 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
   const off = readOnly || busy;
   const log = isLog(state);
   const byHand = state.choice !== null && log;
-  const way: Way = state.choice === null || HDR.includes(state.choice) || state.choice === "unknown" ? "auto" : log ? "log" : "standard";
+  const way: Way = state.choice === null || FOUND_ONLY.includes(state.choice) ? "auto" : log ? "log" : "standard";
+  const several = (view?.cameras.length ?? 0) > 1;
+  const looksLog = !!state.ask && !FOUND_ONLY.includes(state.ask) && state.ask !== "standard";
   const profile = view?.profiles.find((p) => p.id === state.profile) ?? null;
 
-  const set = async (p: ColorProfile | null) => {
-    if (!(await run((pid) => colourApi.setCamera(pid, state.camera_id, p)))) toast("Couldn't save the colour. Try again.");
+  const set = async (p: ColorProfile | null, also?: { match?: true; asked?: true }) => {
+    if (!(await run((pid) => also ? colourApi.setCamera(pid, state.camera_id, p, also) : colourApi.setCamera(pid, state.camera_id, p)))) toast("Couldn't save the colour. Try again.");
   };
   const choose = (w: Way) => {
     if (w === "auto") return void set(null);
@@ -76,9 +79,30 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
     <p className="t-caption" role="status">
       Making its preview again with this colour…
     </p>
-  ) : (state.found || state.stale) && (
+  ) : state.found ? (
+    // its new colour can sit further from the other cameras' than the old: matched in the same step
+    <Notice tone="info" action={{ label: several ? (busy ? "Matching…" : "Add colour and match") : "Add its colour", disabled: off, onClick: () => void set(state.choice, several ? { match: true } : undefined) }}>
+      {isWide(state.found) ? "Filmed in wide colour. BoothSync can make it normal colour." : "Filmed flat (log). BoothSync can add the normal colour back."}
+    </Notice>
+  ) : state.stale ? (
     <Notice tone="info" action={{ label: "Add its colour", disabled: off, onClick: () => void set(state.choice) }}>
-      {state.found ? "Filmed flat (log). BoothSync can add the normal colour back." : "Its preview still shows the old colour."}
+      Its preview still shows the old colour.
+    </Notice>
+  ) : state.ask && (
+    <Notice
+      tone="warning"
+      action={
+        <span className="row">
+          <Button size="sm" disabled={off} onClick={() => void set(state.ask!, { asked: true })}>
+            {looksLog ? "Yes, it's log" : "Yes, it's right"}
+          </Button>
+          <Button size="sm" disabled={off} onClick={() => void set(looksLog ? "standard" : "log", { asked: true })}>
+            {looksLog ? "No, normal" : "No, it's log"}
+          </Button>
+        </span>
+      }
+    >
+      {looksLog ? "Check: this looks filmed flat (log). Is it?" : "Check: its files don't say how it was filmed. Is the colour right?"}
     </Notice>
   );
   if (closed) return ask || null;
@@ -91,7 +115,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
           size="sm"
           value={way}
           disabled={off}
-          describedBy={state.found ? undefined : `${id}-say`}
+          describedBy={state.found || state.ask ? undefined : `${id}-say`}
           options={[
             { value: "auto", label: "Auto", title: "What the camera wrote in its files" },
             { value: "standard", label: "Normal", title: "The colour is used as it was filmed" },
@@ -100,7 +124,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
           onChange={choose}
         />
       </Row>
-      {!state.found && (
+      {!state.found && !state.ask && (
         <p id={`${id}-say`} className="t-caption" title={state.name ?? undefined}>
           {filmedText(state)}
         </p>

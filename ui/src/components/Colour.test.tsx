@@ -75,6 +75,33 @@ describe("how a camera was filmed", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Add its colour" })).toBeNull());
   });
 
+  it("with two cameras or more, the one button matches them too", async () => {
+    view = settings({ cameras: [state({ profile: "standard", name: null, found: "dlog_m" }), state({ camera_id: "c2" })] });
+    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(() => new Promise((done) => setTimeout(() => done(settings()), 100)));
+    show(<Setting />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add colour and match" }));
+    expect(await screen.findByRole("button", { name: "Matching…" })).toBeDisabled();
+    await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", null, { match: true }));
+  });
+
+  it("asks when the files don't say how they were filmed, and one press answers", async () => {
+    view = settings({ cameras: [state({ profile: "standard", auto: "standard", name: null, ask: "standard" })] });
+    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(async () => (view = settings({ cameras: [state({ choice: "standard", profile: "standard", name: null, ask: null })] })));
+    show(<Setting />);
+    expect(await screen.findByText("Check: its files don't say how it was filmed. Is the colour right?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, it's right" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", "standard", { asked: true }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Yes, it's right" })).toBeNull());
+  });
+
+  it("footage that looks like log is asked about as log", async () => {
+    view = settings({ cameras: [state({ profile: "log", auto: "log", name: "Other log", ask: "log" })] });
+    const set = vi.spyOn(colourApi, "setCamera").mockResolvedValue(settings());
+    show(<Setting />);
+    fireEvent.click(await screen.findByRole("button", { name: "No, normal" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", "standard", { asked: true }));
+  });
+
   it("takes the maker's own colour file, and says so when it can't be used", async () => {
     vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
     const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new Error("bad")).mockResolvedValue(settings({ cameras: [state({ own_file: true, approximate: false })] }));

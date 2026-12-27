@@ -8,9 +8,10 @@ import uuid
 from pathlib import Path
 
 from boothsync.jobs.queue import ProgressFn
-from boothsync.camera_colour import baked_lut, profile_of, rec_lut
+from boothsync.camera_colour import marked, profile_of, rec_lut
+from boothsync.media import as_filmed
 from boothsync.media.concat import CHAPTER_TIMELINE_AF, write_concat_list as _write_list
-from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffmpeg
+from boothsync.media.ffmpeg import FFmpegError, run_ffmpeg
 from boothsync.project.models import Recording
 
 log = logging.getLogger(__name__)
@@ -37,16 +38,16 @@ def hw_decodable(rec: Recording) -> bool:
     return bool(rec.media) and all(m.video_codec in _HW_CODECS for m in rec.media)
 
 
-def build_proxy_command(
-    rec: Recording, out: Path, lut: Path | None, concat_list: Path, hw_decode: bool = False
-) -> list[str]:
-    # Scale first: the LUT then works on 960 px frames, not the camera's 4K / 5.3K ones (measured
-    # on 5.3K HEVC: 29 s -> 12 s for 30 s of footage; with hardware decode, 5 s).
-    vf = [f"scale={PROXY_WIDTH}:-2"]
-    if lut is not None:
-        # 10-bit log footage keeps its 10 bits up to here: scale and lut3d both work in them
-        vf.append(lut_filter(lut))
+def build_proxy_command(rec: Recording, out: Path, concat_list: Path, hw_decode: bool = False) -> list[str]:
+    """The picture as filmed, small: its colour is put on when it is shown (camera_colour.preview_lut). One a player
+    would convert by its tags, or guess at, is marked as normal video."""
+    plain = not rec.media or as_filmed.is_plain(rec.media[0])
+    matrix = as_filmed.assumed_matrix(rec.media[0]) if rec.media else None
+    vf = [as_filmed.read_as(matrix)] if matrix else []
+    vf.append(f"scale={PROXY_WIDTH}:-2" + ("" if plain else ":out_color_matrix=bt709"))
     vf.append("format=yuv420p")
+    if not plain:
+        vf.append(as_filmed.SAY_709)
     # The concat demuxer takes its streams from the first chapter: audio only when it has some
     # (a first chapter without audio still builds, as a silent proxy).
     has_audio = bool(rec.media) and rec.media[0].has_audio
@@ -59,6 +60,8 @@ def build_proxy_command(
         "-c:v", "h264_videotoolbox", "-b:v", "4M",
         "-g", str(_key_interval_frames(rec)),
     ]
+    if not plain:
+        cmd += ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
     if has_audio:
         cmd += ["-map", "0:a:0", "-af", CHAPTER_TIMELINE_AF, "-c:a", "aac", "-ar", "48000", "-ac", "2"]
     else:
@@ -105,6 +108,7 @@ def _signature(rec: Recording, profile: str, lut: Path | None) -> dict:
         "lut_mtime_ns": lut_mtime,
         "sources": [[f, mtime(f)] for f in rec.files],
         "params_version": PARAMS_VERSION,
+        **({"says": "bt709"} if marked(rec) else {}),  # left out for the others, so theirs stay good
     }
 
 
@@ -164,8 +168,7 @@ def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Pa
     sweep_parts(proxies)
     final = proxies / f"{rec.id}.mp4"
     profile = profile_of(rec)
-    lut = baked_lut(rec)
-    sig = _signature(rec, profile, lut)
+    sig = _signature(rec, profile, None)
     # one made with its colour in it, as they all once were, is as good while that is still its colour
     if _is_fresh(final, rec, sig) or _is_fresh(final, rec, _signature(rec, profile, rec_lut(rec))):
         return final
@@ -176,7 +179,7 @@ def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Pa
     concat_list = write_concat_list(rec, proxies / f"{rec.id}.concat.txt")
 
     def encode(hw_decode: bool) -> None:
-        cmd = build_proxy_command(rec, part, lut, concat_list, hw_decode)
+        cmd = build_proxy_command(rec, part, concat_list, hw_decode)
         run_ffmpeg(cmd, rec.duration_s, lambda f: on_progress(f, "Making the preview"))
 
     try:

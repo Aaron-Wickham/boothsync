@@ -703,7 +703,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           </Notice>
         )}
         {colour.view && colour.view.cameras.length > 0 && (
-          <Section title="How it was filmed" tip="Flat (log) footage gets its normal colour back in the app, the MP4 and the clips. Your editor gets it as colour files beside the export." collapsible defaultOpen={false} hold={colour.view.cameras.some((c) => c.found || c.stale)}>
+          <Section title="How it was filmed" tip="Flat (log) footage gets its normal colour back in the app, the MP4 and the clips. Your editor gets it as colour files beside the export." collapsible defaultOpen={false} hold={colour.view.cameras.some((c) => c.found || c.stale || c.ask)}>
             {colour.view.cameras.map((c) => {
               const cam = project.cameras.find((x) => x.id === c.camera_id);
               return cam?.recordings.length ? <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={saveColour} recIds={cam.recordings.map((r) => r.id)} /> : null;

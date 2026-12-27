@@ -34,7 +34,7 @@ from pathlib import Path
 
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.camera_notes import camera_notes
-from boothsync.media.gopro import _VIDEO_EXTS, natural_key, parse_gopro_name
+from boothsync.media.gopro import _VIDEO_EXTS, left_out, natural_key, parse_gopro_name
 from boothsync.media.probe import probe_file
 from boothsync.media.view import STEADY_MIN_S, Views, same_place, views
 from boothsync.project.models import MediaInfo
@@ -318,6 +318,8 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
     audio, video, over, skipped = _walk(root) if files is None else _pick(files)
     infos = _probe_all(audio + video)
     unreadable = [f for f in audio + video if f not in infos]
+    # a camera's own files in a kind BoothSync can't read: named, with what to do
+    refused = [f"{f.name} {why}." for f, why in left_out([root] if files is None else files) if f.suffix.lower() not in _AUDIO_EXT]
 
     # cameras: by subfolder, then device and picture
     groups: dict[tuple[str, str, str], list[Path]] = {}
@@ -383,6 +385,8 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
     long_left = [f for f in sounds if f != master and room(f)]
 
     if master is None and not cameras and not tracks:
+        if refused:
+            raise FolderError(refused[0])
         raise FolderError("No audio or video BoothSync reads in that folder." if files is None
                           else "BoothSync can't use that. Drop videos, sound files or a folder.")
     return {
@@ -392,6 +396,7 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
         "tracks": [str(f) for f in tracks],
         # a long recording beside the music is the room's: a recorder left running (boothsync.room)
         "rooms": _room_takes(long_left, infos) if master else [],
-        "left_out": {"long_audio": 0 if master else len(long_left), "unreadable": len(unreadable), "over_limit": over},
+        "left_out": {"long_audio": 0 if master else len(long_left), "unreadable": len(unreadable) + len(refused), "over_limit": over},
+        "refused": refused,
         "skipped": skipped,
     }

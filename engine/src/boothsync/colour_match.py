@@ -8,6 +8,9 @@ those moments (`room_lit`) they alone decide. In club light each camera sees oth
 making the pictures' averages agree turns white walls green (it did, on #014): there the white balance from
 the few neutral pixels goes only half way, and only brightness and contrast follow the whole picture
 (`refine`). The Lumetri model (linear-light log2 gain per unit) was measured in Premiere Pro 2026.
+
+Version 2 (`fit_moments`) fits white balance, exposure and contrast together at 32 moments of the music, and is
+never further from the reference than no match at all. Projects matched by version 1 keep it until turned on again.
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ from boothsync.project.models import Camera, Project, Recording
 from boothsync.sync.service import to_recording
 
 MOMENTS = 16
+FIT_MOMENTS = 32  # what version 2 reads: from the music alone, as nothing else is in the video
 PIXEL_STEP = 7
 MIN_SHARED = 3
 FRAME_W = 320
@@ -251,9 +255,67 @@ def refine(ref: Seen, cam: Seen, start: Lumetri | None) -> Lumetri | None:
     return Lumetri(temperature=half.temperature, tint=half.tint, exposure=round(float(p[0]), 2), contrast=round(float(p[1]), 2) + 0.0)
 
 
-def match_one(ref: Seen, cam: Seen) -> Lumetri | None:
-    """What takes `cam` to `ref`: from the moments in room light when there are enough, else from club light."""
+def match_one(ref: Seen, cam: Seen, version: int = 1) -> Lumetri | None:
+    """What takes `cam` to `ref`. Version 1, for projects matched before `fit_moments`: from the moments in room
+    light when there are enough, else from club light."""
+    if version >= 2:
+        return fit_moments(ref, cam)
     return solve(ref.lit, cam.lit) or refine(ref, cam, solve(ref.samples, cam.samples))
+
+
+_QUANTILES = np.linspace(0.03, 0.97, 25)
+
+
+def tones(px: np.ndarray) -> np.ndarray:
+    """How a picture's values are spread: each channel, how strong its colours are, and its brightness."""
+    return np.concatenate([np.quantile(px, _QUANTILES, axis=0).ravel(),
+                           1.5 * np.quantile(px.max(axis=1) - px.min(axis=1), _QUANTILES),
+                           np.quantile(px @ _LUMA, _QUANTILES)])
+
+
+# How far each control goes for one step of the fit, and what a step costs beside how far off the pictures are.
+_STEP = np.array([20.0, 15.0, 0.5, 0.15])
+_STEP_COST = 0.002
+_FIT_ROUNDS = 8
+_FEW_OFF = 0.03  # a difference larger than this counts by its size, not its square: cameras see different things
+
+
+def fit_moments(ref: Seen, cam: Seen) -> Lumetri | None:
+    """The one setting that brings `cam`'s pictures closest to `ref`'s over all the moments both have: how their
+    values are spread, not where, as the cameras look from different places. A white wall in room light (`solve` on
+    `lit`) decides the white balance where there is one. None with fewer than MIN_SHARED moments, and no change
+    when nothing brings them closer."""
+    shared = [t for t in cam.pixels if t in ref.pixels]
+    if len(shared) < MIN_SHARED:
+        return None
+    wall = solve(ref.lit, cam.lit)
+    held = np.array([wall.temperature, wall.tint]) / _STEP[:2] if wall else np.zeros(2)
+    free = np.array([2, 3]) if wall else np.arange(4)
+    px = [cam.pixels[t] for t in shared]
+    want = [tones(ref.pixels[t]) for t in shared]
+    limit = np.array([*LIMITS, CONTRAST_MAX]) / _STEP
+
+    def lumetri(q: np.ndarray) -> Lumetri:
+        v = q * _STEP
+        return Lumetri(temperature=float(v[0]), tint=float(v[1]), exposure=float(v[2]), contrast=float(v[3]))
+
+    def off(q: np.ndarray) -> np.ndarray:
+        lum = lumetri(q)
+        return np.concatenate([tones(apply(p, lum)) - w for p, w in zip(px, want)])
+
+    q = np.r_[held, 0.0, 0.0]
+    for _ in range(_FIT_ROUNDS):
+        r = off(q)
+        weight = 1 / np.maximum(np.abs(r), _FEW_OFF)
+        jac = np.stack([(off(q + 0.01 * np.eye(4)[j]) - r) / 0.01 for j in free], axis=1)
+        cost = _STEP_COST * len(r)
+        move = np.linalg.solve(jac.T @ (jac * weight[:, None]) + cost * np.eye(len(free)), -jac.T @ (r * weight) - cost * q[free])
+        q[free] = np.clip(q[free] + move, -limit[free], limit[free])
+    lum = lumetri(q)
+    if np.abs(off(q)).mean() >= np.abs(off(np.zeros(4))).mean():
+        return Lumetri()
+    return Lumetri(temperature=round(lum.temperature, 1), tint=round(lum.tint, 1), exposure=round(lum.exposure, 2),
+                   contrast=round(lum.contrast, 2) + 0.0)
 
 
 def at_strength(lum: Lumetri, strength: int) -> Lumetri:
@@ -281,17 +343,26 @@ def default_reference(project: Project, shots: list[Shot]) -> str | None:
 
 
 def match_cameras(project: Project, reference_id: str, span: tuple[float, float],
-                  spans: dict[str, tuple[float, float]], frames: Frames = decode_frame) -> list[CameraMatch]:
-    times = sorted(moments(span) + edge_moments(span, spans))
+                  spans: dict[str, tuple[float, float]], frames: Frames = decode_frame,
+                  version: int = 1) -> list[CameraMatch]:
+    edges = edge_moments(span, spans)
+    times = sorted(moments(span, FIT_MOMENTS if version >= 2 else MOMENTS) + edges)
+
+    def look(cam: Camera) -> Seen:
+        seen = look_at(project, cam, times, spans, frames)
+        if version >= 2:  # room light before and after the music says what white is, and nothing else
+            seen = Seen(seen.samples, seen.lit, {t: px for t, px in seen.pixels.items() if t not in edges})
+        return seen
+
     ref_cam = next((c for c in project.cameras if c.id == reference_id), None)
-    ref = look_at(project, ref_cam, times, spans, frames) if ref_cam else Seen([], [], {})
+    ref = look(ref_cam) if ref_cam else Seen([], [], {})
     out: list[CameraMatch] = []
     for cam in project.cameras:
         if cam.id == reference_id:
             out.append(CameraMatch(cam.id, "reference"))
             continue
-        seen = look_at(project, cam, times, spans, frames)
-        lum = match_one(ref, seen)
+        seen = look(cam)
+        lum = match_one(ref, seen, version)
         if lum is None:
             out.append(CameraMatch(cam.id, "too_little"))
         elif is_small(lum):
