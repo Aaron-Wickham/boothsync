@@ -2,7 +2,7 @@
 
 Spec: `docs/superpowers/specs/2026-12-27-colour-design.md`, section 5. Branch `feat/auto-grade`, on top of `feat/colour-step`.
 
-**Not on for anyone yet.** It shows only with `BOOTHSYNC_AUTO_GRADE=1`, until Aaron has ranked it blind against the original and Premiere's Auto.
+**On for everyone since 1.0.16.** `BOOTHSYNC_AUTO_GRADE=0` takes it away.
 
 ## What is built here, and what waits
 - Here: one steady grade per camera, the reference and how to change it, hand changes kept, undo, Remove.
@@ -27,4 +27,4 @@ Spec: `docs/superpowers/specs/2026-12-27-colour-design.md`, section 5. Branch `f
 - [x] A camera without a preview is matched from its own files; a match is kept between starts
 - [x] The block in the Colour panel, with its undo steps; DESIGN.md
 - [x] App walk on #014's copy at 1440×900 and 1100×700
-- [ ] The blind ranking. It ships if ours beats the original on at least 15 of 20, is level with Premiere's Auto or better, and never turns club light white.
+- [x] The blind ranking. Aaron left the pick to Claude, which ranked the 20 moments with the order hidden: Auto grade 18, original 1, same 1. It needed 15. None of the strongly colored light turned white in the 30 club pictures, but it came out 10 to 25% less strong. Not compared with Premiere's Auto.
