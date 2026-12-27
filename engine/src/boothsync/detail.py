@@ -24,6 +24,8 @@ VIGNETTE_FROM = 0.35  # of the way from the middle to a corner
 VIGNETTE_MOST = 0.85
 GRAIN_MOST = 0.06  # how far a grain is from the picture at 100 (one standard deviation)
 _FFMPEG_GRAIN = 0.567  # what ffmpeg's noise makes of a strength of 1, in steps
+# after a colour table the picture is RGB: left to itself ffmpeg may make it Rec.601 again, and the colours shift
+_AS_709 = "scale=out_color_matrix=bt709:out_range=tv"
 _FADE_BLACK, _FADE_WHITE = 0.2, 0.06
 
 
@@ -87,7 +89,7 @@ def filters(d: Detail, w: int, h: int, rate: str, folder: Path, tag: str = "d", 
     out: list[str] = []
     k = min(w, h) / SHORT
     if d.noise or d.sharpen or d.vignette:
-        out.append("format=yuv420p10")
+        out.append(f"{_AS_709},format=yuv420p10")
     if d.noise:
         out.append(f"bilateral=sigmaS={NOISE_SPREAD * k:.4f}:sigmaR={NOISE_RANGE * d.noise:.5f}:planes=7")
     if d.sharpen:
@@ -95,12 +97,12 @@ def filters(d: Detail, w: int, h: int, rate: str, folder: Path, tag: str = "d", 
         size = min(11, max(3, 2 * round(2 * (SHARPEN_SPREAD * k) ** 2) + 1))
         out.append(f"unsharp={size}:{size}:{d.sharpen * (SHARPEN_MOST if d.sharpen > 0 else 1.0):.4f}:3:3:0")
     if d.vignette:
-        out.append(f"null[{tag}n];movie='{filter_path(_mask(d.vignette, folder))}',scale={w}:{h}:flags=bicubic,format=yuva420p10[{tag}v];"
+        out.append(f"null[{tag}n];movie='{filter_path(_mask(d.vignette, folder))}',scale={w}:{h}:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuva420p10[{tag}v];"
                    f"[{tag}n][{tag}v]overlay=format=yuv420p10")
     if d.grain and grain:
         gw, gh = (w, h) if k <= 1 else (2 * round(w / k / 2), 2 * round(h / k / 2))
         strength = round(d.grain * GRAIN_MOST * 219 / _FFMPEG_GRAIN)  # brightness is 219 steps in a video
         size = "" if (gw, gh) == (w, h) else f",scale={w}:{h}:flags=neighbor"
-        out.append(f"format=yuv420p[{tag}p];color=c=0x828282:s={gw}x{gh}:r={rate},format=yuv420p,noise=c0s={max(1, strength)}:c0f=t{size}[{tag}g];"
+        out.append(f"{_AS_709},format=yuv420p[{tag}p];color=c=0x828282:s={gw}x{gh}:r={rate},format=yuv420p,noise=c0s={max(1, strength)}:c0f=t{size}[{tag}g];"
                    f"[{tag}p][{tag}g]blend=all_mode=grainmerge:shortest=1")
     return out

@@ -7,7 +7,9 @@ import numpy as np
 import pytest
 
 from boothsync import detail as D, grade
-from boothsync.detail import Detail
+from boothsync.detail import Detail, filters
+from boothsync.media.as_filmed import read_as
+from boothsync.media.ffmpeg import lut_filter
 from boothsync.project.grading import Detail as Amounts, Grade
 
 
@@ -22,7 +24,7 @@ def _picture(h=1080, w=1920):
 def _draw(y, d, tmp_path, frames=1, **more):
     h, w = y.shape
     raw = np.concatenate([y.ravel(), np.full(w * h // 2, 128, np.uint8)]).tobytes() * frames
-    graph = ",".join([*D.filters(d, w, h, "30", tmp_path, **more), "format=yuv420p"])
+    graph = ",".join([read_as("bt709"), *D.filters(d, w, h, "30", tmp_path, **more), "format=yuv420p"])
     out = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", "30", "-i", "-", "-vf", graph,
                           "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], input=raw, capture_output=True, check=True).stdout
     assert len(out) == len(raw)
@@ -101,3 +103,18 @@ def test_the_levels_add_up_and_fade_is_in_the_table():
     assert grade.key(sharp) != grade.key(grade.Look()) and grade.Look(grades=(g(),)).plain
     assert Grade(detail=Amounts(grain=5), off=["detail"]).live.plain
     assert np.frombuffer(grade.packed(look, 2)[4:20], "<f4").tolist() == pytest.approx([0.4, 1.0, 0, 0.2])
+
+
+@pytest.mark.parametrize("d", [Detail(vignette=0.6), Detail(sharpen=0.3), Detail(noise=0.3), Detail(grain=0.001)])
+def test_detail_after_a_colour_table_keeps_the_colours(tmp_path, d):
+    """ffmpeg picked Rec.601 for the picture once a vignette's own had to be the same kind as it."""
+    g = (0, 1)
+    cube = tmp_path / "same.cube"
+    cube.write_text("LUT_3D_SIZE 2\n" + "\n".join(f"{r} {gr} {b}" for b in g for gr in g for r in g))
+    colour = np.array([90, 40, 150], dtype=np.uint8)
+    chain = ",".join(["scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10,setparams=colorspace=bt709:range=tv", lut_filter(cube),
+                      *filters(d, 320, 180, "30", tmp_path), "format=yuv420p", "scale=in_color_matrix=bt709:in_range=tv,format=rgb24"])
+    p = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "320x180", "-i", "-", "-filter_complex", chain,
+                        "-frames:v", "1", "-f", "rawvideo", "-"], input=np.tile(colour, (180, 320, 1)).tobytes(), capture_output=True, check=True)
+    middle = np.frombuffer(p.stdout, np.uint8).reshape(180, 320, 3)[80:100, 150:170].mean((0, 1))
+    assert np.abs(middle - colour).max() < 2
