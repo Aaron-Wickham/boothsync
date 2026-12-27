@@ -28,6 +28,7 @@ STEP = {"exposure": 0.5, "contrast": 12, "highlights": 30, "shadows": 15, "black
 SHADOWS_8BIT = 10  # 8-bit log has few steps down there: lifted more, they show as bands
 FOLLOW_STOPS = 1.5  # a camera set darker than the leading one may need more than that one does
 CUT_OFF = 0.985
+WARM = 0.05  # stops between a grey wall's channels that are left alone
 
 State = Literal["leads", "matched", "light_only", "alone", "needs_look"]
 
@@ -150,9 +151,18 @@ def _wall(px: Pixels, g: Grade) -> np.ndarray:
     return c - c.mean()
 
 
+def warmth_kept(cast: np.ndarray) -> np.ndarray:
+    """What is left of a wall's colour cast: a small one is the room's own warmth, half of what is over that goes."""
+    much = max(float(np.abs(cast).max()), 1e-6)
+    return cast * min(1.0, (WARM + 0.5 * (much - WARM)) / much)
+
+
 def look_good(s: Shots) -> Grade:
     """The camera's own picture made good: how bright its lit parts and faces are, its darks and brights, its colours."""
-    px, faces = Pixels(s.look, _all(s, "raw")), _all(s, "face")
+    raw, faces = _all(s, "raw"), _all(s, "face")
+    if not len(raw):
+        return s.hand
+    px = Pixels(s.look, raw)
     skin = Pixels(s.look, faces) if len(faces) >= 60 else None
     walls = _all(s, "wall")
     wall = Pixels(s.look, walls) if len(walls) >= 200 else None
@@ -163,11 +173,9 @@ def look_good(s: Shots) -> Grade:
 
     def off(g: Grade) -> np.ndarray:
         r = _good(measures(px.picture(g, True), skin.picture(g, True) if skin else None, mono), cut)
-        # a wall that is clearly off white is brought half way back: the room's own warmth stays
-        return np.r_[r, (_wall(wall, g) - start * 0.5) * 1.0] if wall is not None and not styled else r
+        return np.r_[r, _wall(wall, g) - white] if wall is not None and not styled else r
 
-    start = _wall(wall, s.hand) if wall is not None else np.zeros(3)
-    start = start * max(0.0, 1 - 0.1 / max(np.abs(start).max(), 1e-6)) if np.abs(start).max() > 0.1 else start * 2
+    white = warmth_kept(_wall(wall, s.hand)) if wall is not None else np.zeros(3)
     return _solve(names, s.hand, off, 0.08, {"shadows": SHADOWS_8BIT} if s.thin else None)
 
 
@@ -263,14 +271,14 @@ def follow(s: Shots, lead: Shots, lead_grade: Grade) -> Result:
 
 def solve(cameras: Sequence[Shots], lead_id: str | None = None) -> tuple[str | None, list[Result]]:
     """(the leading camera, each camera's settings). A camera with no moments to judge by is left as it is."""
-    seen = [s for s in cameras if s.moments]
+    seen = [s for s in cameras if any(len(m.raw) for m in s.moments.values())]  # a wall alone is not a picture
     ids = {s.camera_id for s in seen}
     first = lead_id if lead_id in ids else leader(seen)
     lead = next((s for s in seen if s.camera_id == first), None)
     if lead is None:
         return None, [Result(s.camera_id, "needs_look", s.hand) for s in cameras]
     g = look_good(lead)
-    out = [Result(s.camera_id, "leads" if len(seen) > 1 else "alone", g) if s is lead else follow(s, lead, g) if s.moments
+    out = [Result(s.camera_id, "leads" if len(seen) > 1 else "alone", g) if s is lead else follow(s, lead, g) if s.camera_id in ids
            else Result(s.camera_id, "needs_look", s.hand) for s in cameras]
     for s, r in zip(cameras, out, strict=True):
         r.held_dark = s.thin and "shadows" not in s.held and r.grade.shadows >= SHADOWS_8BIT

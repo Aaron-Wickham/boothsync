@@ -18,7 +18,7 @@ const SAYS: Record<AutoCameraState, string> = {
   leads: "Others match this",
   matched: "Matched",
   light_only: "Brightness matched",
-  alone: "Graded",
+  alone: "Graded on its own",
   needs_look: "Needs a look",
 };
 const HELP = "Sets the light and colour of every camera so they look good and match.";
@@ -26,7 +26,7 @@ const FAILED = "Couldn't grade the cameras. Try again.";
 
 export function AutoGrade({ project, colour, cameras, blocked }: { project: Project; colour: ColourHook; cameras: StageCamera[]; blocked: string | null }) {
   const steps = useSettingSteps();
-  const [doing, setDoing] = useState<"grade" | "remove" | null>(null);
+  const { auto: doing, setAuto: setDoing } = colour;
   const [failed, setFailed] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const auto = colour.view?.auto;

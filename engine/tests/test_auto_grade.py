@@ -111,3 +111,16 @@ def test_every_setting_stays_within_its_limits():
         for n in ag.LIGHT:
             top = ag.FOLLOW_STOPS if n == "exposure" else ag.HIGH[n]
             assert ag.LOW[n] <= getattr(r.grade, n) <= top, (r.camera_id, n)
+
+
+def test_a_camera_that_only_saw_a_wall_is_left_alone():
+    wall = Moment(NONE, NONE, np.full((300, 3), 0.5))
+    assert ag.solve([Shots("b", Look(), {5.0: wall}, hand=Grade(contrast=5))]) == (None, [ag.Result("b", "needs_look", Grade(contrast=5))])
+    lead, got = ag.solve([camera("a"), Shots("b", Look(), {5.0: wall})], "b")
+    assert lead == "a" and by_id(got)["b"].state == "needs_look"
+
+
+def test_a_stronger_cast_never_leaves_less_of_it():
+    left = [float(np.abs(ag.warmth_kept(np.array([m, 0.0, -m]))).max()) for m in np.linspace(0, 0.6, 200)]
+    assert left[10] == pytest.approx(np.linspace(0, 0.6, 200)[10]) and np.all(np.diff(left) >= 0) and np.diff(left).max() < 0.004
+    assert left[-1] < 0.6 * 0.6

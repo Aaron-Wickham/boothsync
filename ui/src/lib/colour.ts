@@ -29,6 +29,9 @@ export interface ColourHook {
   /** Run a change that answers the view. Resolves whether the engine took it. */
   run: (change: (id: string) => Promise<ColourSettings>) => Promise<boolean>;
   refetch: () => void;
+  /** Auto grade at work, also while its panel is closed: a control moved now would be saved over what comes back */
+  auto: "grade" | "remove" | null;
+  setAuto: (doing: "grade" | "remove" | null) => void;
 }
 
 /** `run` for an undo step: a change to something that was removed (404) is thrown, so the history lets the step go. */
@@ -51,6 +54,7 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
   const [view, setView] = useState<ColourSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [auto, setAuto] = useState<ColourHook["auto"]>(null);
   const lost = useEngineLost(); // the app says so in one place; read again once it is back
   const seq = useRef(0);
   /** the last request whose answer is on screen, and the last change that answered */
@@ -102,5 +106,5 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
     },
     [projectId, refetch],
   );
-  return { view, busy, failed: failed && !view && !lost, run, refetch };
+  return { view, busy, failed: failed && !view && !lost, run, refetch, auto, setAuto };
 }

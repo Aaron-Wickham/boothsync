@@ -10,6 +10,7 @@ import logging
 import os
 import subprocess
 import threading
+import zipfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -30,6 +31,7 @@ log = logging.getLogger(__name__)
 VERSION = 1  # raised when what is kept changes
 WIDTH, FRAMES = 480, 4  # a few frames of each moment: a strobe shows as a jump between them
 MOMENTS = 32
+TOGETHER, TOGETHER_S = 8, 20.0  # moments two cameras share at least, when they filmed together this long
 EVERY = 97  # one pixel in this many is kept
 BLACK, BLOWN, STROBE = 0.06, 0.35, 1.35
 _LUMA = np.array([0.2126, 0.7152, 0.0722])
@@ -169,7 +171,7 @@ def _load(path: Path) -> dict[float, Moment] | None:
             starts = np.vstack([np.zeros((1, 3), dtype=int), ends[:-1]]) if len(ends) else ends
             parts = [z[k].astype(np.float64) for k in ("raw", "face", "wall")]
             return {float(t): Moment(*(p[a:b] for p, a, b in zip(parts, lo, hi, strict=True))) for t, lo, hi in zip(z["times"], starts, ends, strict=True)}
-    except (OSError, ValueError, KeyError, EOFError):
+    except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
         return None
 
 
@@ -202,11 +204,31 @@ def _one_look(at: list[At], seen: dict[float, Moment]) -> Sampled:
     return Sampled(Look(), {t: replace(m, raw=values(by[t], m.raw), face=values(by[t], m.face), wall=values(by[t], m.wall)) for t, m in seen.items()})
 
 
+def together(project: Project, times: list[float], span: tuple[float, float], spans: dict[str, tuple[float, float]]) -> list[float]:
+    """More moments for two cameras that filmed together for only a part of the music, so that part can be judged."""
+    out: list[float] = []
+    cams = [[(max(lo, span[0]), min(hi - 0.5, span[1])) for lo, hi in (spans.get(r.id, (1.0, 0.0)) for r in c.recordings)] for c in project.cameras]
+    for i, one in enumerate(cams):
+        for other in cams[i + 1:]:
+            both = sorted((max(a, c), min(b, d)) for a, b in one for c, d in other if min(b, d) > max(a, c))
+            long = sum(b - a for a, b in both)
+            if long < TOGETHER_S or sum(any(a <= t <= b for a, b in both) for t in times) >= TOGETHER:
+                continue
+            for k in range(TOGETHER):
+                at = (k + 0.5) / TOGETHER * long
+                for a, b in both:
+                    if at <= b - a:
+                        out.append(a + at)
+                        break
+                    at -= b - a
+    return out
+
+
 def sample(project: Project, folder: Path, span: tuple[float, float], spans: dict[str, tuple[float, float]],
            faces: Faces = find_faces) -> dict[str, Sampled]:
     """{camera id: what it saw}, at moments of the music (`span`). Those before and after it only say what white is."""
     edges = set(edge_moments(span, spans))
-    times = sorted([*moments(span, MOMENTS), *edges])
+    times = sorted({*(even := moments(span, MOMENTS)), *together(project, even, span, spans), *edges})
     out: dict[str, Sampled] = {}
     with _guard:  # two askers at once: read once
         for cam in project.cameras:
@@ -214,16 +236,17 @@ def sample(project: Project, folder: Path, span: tuple[float, float], spans: dic
             path = folder / "analysis" / "colour" / f"{cam.id}-{_name(at)}.npz"
             seen = _load(path)
             if seen is None:
-                def one(a: At) -> Moment | None:
+                def one(a: At) -> tuple[bool, Moment | None]:
                     frames = read_frames(a.path, a.at)
-                    return seen_in(frames, a.look, faces) if frames is not None else None
+                    return frames is not None, seen_in(frames, a.look, faces) if frames is not None else None
 
                 with ThreadPoolExecutor(6) as pool:
                     got = list(pool.map(one, at))
-                seen = {a.t: m for a, m in zip(at, got, strict=True) if m is not None}
-                for old in path.parent.glob(f"{cam.id}-*.npz"):
-                    old.unlink(missing_ok=True)
-                _keep(path, seen)
+                seen = {a.t: m for a, (_, m) in zip(at, got, strict=True) if m is not None}
+                if all(ok for ok, _ in got):  # a drive that dropped out is no reason to remember seeing nothing
+                    for old in path.parent.glob(f"{cam.id}-*.npz"):
+                        old.unlink(missing_ok=True)
+                    _keep(path, seen)
             none = np.zeros((0, 3))
             judged = {t: Moment(none, none, m.wall) if t in edges else m for t, m in seen.items() if t not in edges or len(m.wall)}
             out[cam.id] = _one_look(at, judged)

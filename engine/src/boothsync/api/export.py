@@ -266,7 +266,8 @@ def colour_matches(project: Project, ref: str | None, span: tuple[float, float])
             found = _kept_matches(kept)
             if found is None:
                 found = match_cameras(project, ref, span, recording_spans(project), version=version)
-                _keep_matches(kept, project.id, found)
+                if all(m.sure for m in found):  # a drive that dropped out is no reason to remember it
+                    _keep_matches(kept, project.id, found)
             _COLOUR[key] = found
         return _COLOUR[key]
 

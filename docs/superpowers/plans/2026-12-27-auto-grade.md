@@ -12,10 +12,12 @@ Spec: `docs/superpowers/specs/2026-12-27-colour-design.md`, section 5. Branch `f
 - **What it writes:** ordinary Light settings on each camera (`Project.grade.cameras`), and beside them what it wrote (`Project.grade.auto`). A control that no longer matches what it wrote was changed by hand: it is kept, counted, and offered for replacing.
 - **What it reads:** moments of the music from every camera, from the preview or else the camera's own file, kept in the project's `analysis/colour/`. Moments before and after the music only say what white is.
 - **White balance** moves only where there is ordinary light to judge by.
-- **Match colour** is turned off in the same change, as Auto grade does its work. A set matched before keeps its switch until then.
-- **The whole set's grade** isn't looked at: it goes on top.
+- **Match colour** is turned off in the same change, as Auto grade does its work, and comes back with Remove. A set matched before keeps its switch until then.
+- **The whole set's grade** isn't looked at: it goes on top. Counting it in would take back what the user chose for the set.
+- **Under a look**, saturation is held on the camera the others match. The others may move theirs, to match it before the look goes on.
+- **Two cameras that filmed together for a part of the music** get extra moments from that part.
 - **Remove**, not Undo, on the block: Undo belongs to the last thing done, and this can be pressed days later.
-- **States:** others match this, matched, brightness matched, graded, needs a look.
+- **States:** others match this, matched, brightness matched, graded on its own, needs a look.
 
 ## Tasks
 - [x] Solver, `auto_grade.py`: make one camera look good, fit the others to it, limits for each control

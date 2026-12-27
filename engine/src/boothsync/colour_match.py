@@ -68,6 +68,7 @@ class Seen:
     samples: list[Sample]
     lit: list[Sample]  # the same, from the bright greys of the moments in ordinary room light
     pixels: dict[float, np.ndarray]  # master time -> (n, 3) picture values
+    missed: bool = False  # a frame that should be there couldn't be read
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ class CameraMatch:
     camera_id: str
     status: Status
     lumetri: Lumetri | None = None
+    sure: bool = True  # False: some frames couldn't be read, so it may come out another way next time
 
 
 def to_linear(x: np.ndarray) -> np.ndarray:
@@ -163,19 +165,22 @@ Frames = Callable[[Path, float], np.ndarray | None]
 
 def look_at(project: Project, cam: Camera, times: list[float], spans: dict[str, tuple[float, float]],
             frames: Frames = decode_frame) -> Seen:
-    def read(t: float) -> tuple[float, np.ndarray] | None:
+    def read(t: float) -> tuple[float, np.ndarray | None] | None:
         rec = _recording_at(project, cam, t, spans)
         if rec is None:
             return None
         at = to_recording(project.sync[rec.id], t)
         path, at, preview = picture_at(rec, at) or (Path(rec.proxy_path or rec.files[0]), at, bool(rec.proxy_path))
         f = frames(path, at)
-        return None if f is None else (t, as_normal(rec, f, preview))
+        return t, None if f is None else as_normal(rec, f, preview)
 
     seen = Seen([], [], {})
     with ThreadPoolExecutor(READERS) as pool:
         got = [x for x in pool.map(read, times) if x is not None]
     for t, f in got:
+        if f is None:
+            seen.missed = True
+            continue
         seen.pixels[t] = f.reshape(-1, 3)[::PIXEL_STEP]
         st = frame_stats(f)
         if st is not None:
@@ -358,7 +363,7 @@ def match_cameras(project: Project, reference_id: str, span: tuple[float, float]
     def look(cam: Camera) -> Seen:
         seen = look_at(project, cam, times, spans, frames)
         if version >= 2:  # room light before and after the music says what white is, and nothing else
-            seen = Seen(seen.samples, seen.lit, {t: px for t, px in seen.pixels.items() if t not in edges})
+            seen = Seen(seen.samples, seen.lit, {t: px for t, px in seen.pixels.items() if t not in edges}, seen.missed)
         return seen
 
     ref_cam = next((c for c in project.cameras if c.id == reference_id), None)
@@ -370,12 +375,13 @@ def match_cameras(project: Project, reference_id: str, span: tuple[float, float]
             continue
         seen = look(cam)
         lum = match_one(ref, seen, version)
+        sure = not (ref.missed or seen.missed)
         if lum is None:
-            out.append(CameraMatch(cam.id, "too_little"))
+            out.append(CameraMatch(cam.id, "too_little", sure=sure))
         elif is_small(lum):
-            out.append(CameraMatch(cam.id, "unchanged"))
+            out.append(CameraMatch(cam.id, "unchanged", sure=sure))
         else:
-            out.append(CameraMatch(cam.id, "matched", lum))
+            out.append(CameraMatch(cam.id, "matched", lum, sure))
     return out
 
 

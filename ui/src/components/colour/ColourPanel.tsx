@@ -2,7 +2,7 @@
  * The Colour step's panel: Auto grade (or Match colour), then a level (the whole set or a camera) and one tool at a time. A camera's
  * grade is added to the set's. Everything here is one step of the undo history (lib/useGrading.ts, lib/exportSteps.ts).
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { gradeFileUrl } from "../../api/client";
 import type { Grade, GradeTool, Project } from "../../api/types";
 import type { ColourHook } from "../../lib/colour";
@@ -56,7 +56,12 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
   const g = view?.grade;
   const only = tab === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
   const grading = useGrading(project.id, colour, stage.camera, only);
-  const off = !!blocked || !view;
+  const busy = !!colour.auto;
+  const { setPicking } = stage;
+  useEffect(() => {
+    if (busy) setPicking(null);
+  }, [busy, setPicking]);
+  const off = !!blocked || !view || busy;
   const cam = cameras.find((c) => c.camera.id === grading.camera);
   const { grade } = grading;
 
@@ -77,9 +82,9 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
         copyGrade(grade);
         toast("Grade copied");
       } },
-    { label: "Paste grade", edit: true, disabled: !copiedGrade(), run: paste },
+    { label: "Paste grade", edit: true, disabled: busy || !copiedGrade(), run: paste },
     { label: "Save as a LUT…", disabled: nothing, run: saveFile },
-    { label: "Reset every tool", edit: true, disabled: plain, run: () => grading.save("Reset the grade", NEW_GRADE) },
+    { label: "Reset every tool", edit: true, disabled: busy || plain, run: () => grading.save("Reset the grade", NEW_GRADE) },
   ];
   const levels = [
     { value: "set" as const, label: "Whole set", title: "Every camera", icon: g && (!plainGrade(g.all) || view.look.name !== "natural") ? <Dot /> : undefined },
@@ -103,7 +108,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
       {view && (
         <>
           {(view.auto?.available || view.auto?.done) && <AutoGrade project={project} colour={colour} cameras={cameras} blocked={blocked} />}
-          {exp.view && oldMatch && <ColourMatchSection project={project} view={exp.view} onChange={matchColour} disabled={!!blocked} />}
+          {exp.view && oldMatch && <ColourMatchSection project={project} view={exp.view} onChange={matchColour} disabled={!!blocked || busy} />}
           <div className="group colour-level">
             <Segmented<Level> label="What to grade" options={levels} value={stage.level} onChange={stage.setLevel} />
             {cam && (
@@ -122,7 +127,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, blocked }: {
             {tab === "curves" && <CurvesTool {...props} />}
             {tab === "colours" && <ColoursTool projectId={project.id} stage={stage} state={pick} setState={setPick} {...props} />}
           </div>
-          <Filmed project={project} colour={saveColour} readOnly={!!blocked} />
+          <Filmed project={project} colour={saveColour} readOnly={!!blocked || busy} />
         </>
       )}
     </Panel>

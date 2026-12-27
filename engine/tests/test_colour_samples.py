@@ -58,6 +58,9 @@ def test_what_is_kept_comes_back_the_same(tmp_path):
     cs._keep(tmp_path / "none.npz", {})
     assert cs._load(tmp_path / "none.npz") == {}
     (tmp_path / "bad.npz").write_bytes(b"half a file")
+    whole = (tmp_path / "none.npz").read_bytes()
+    (tmp_path / "cut.npz").write_bytes(whole[: len(whole) // 2])
+    assert cs._load(tmp_path / "cut.npz") is None
     assert cs._load(tmp_path / "bad.npz") is None and cs._load(tmp_path / "missing.npz") is None
 
 
@@ -90,6 +93,36 @@ def test_frames_are_read_from_a_real_file(tmp_path):
     got = cs.read_frames(f, 0.5)
     assert got.shape[0] == cs.FRAMES and got.shape[2:] == (cs.WIDTH, 3) and 0 <= got.min() <= got.max() <= 1
     assert cs.read_frames(tmp_path / "no.mp4", 0) is None
+
+
+def test_a_drive_that_dropped_out_is_not_remembered(client, rig, tmp_path, monkeypatch):
+    pid, loud, _ = rig
+    svc = client.app.state.services
+    f = make_video(tmp_path, "own.mp4", seconds=2.0)
+
+    def put(p):
+        for r in (r for c in p.cameras for r in c.recordings):
+            r.files, r.media, r.proxy_path = [str(f)], [r.media[0].model_copy(update={"path": str(f), "duration_s": 300.0})], None
+
+    svc.mutate(pid, put)
+    p, folder = svc.load(pid), svc.store.project_dir(pid)
+    spans = {r.id: (0.0, 240.0) for c in p.cameras for r in c.recordings}
+    monkeypatch.setattr(cs, "read_frames", lambda *_: None)
+    assert not cs.sample(p, folder, (0.0, 240.0), spans, _nobody)[loud].moments
+    monkeypatch.setattr(cs, "read_frames", lambda *_: _frames(0.6, 0.6))
+    assert len(cs.sample(p, folder, (0.0, 240.0), spans, _nobody)[loud].moments) >= 30
+
+
+def test_two_cameras_that_filmed_together_for_a_while_share_enough_moments(client, rig):
+    pid, a, b = rig
+    p = client.app.state.services.load(pid)
+    ids = {c.id: [r.id for r in c.recordings] for c in p.cameras}
+    spans = {r: (0.0, 7200.0) for r in ids[a]} | {r: (3000.0, 3600.0) for r in ids[b]}
+    even = cs.moments((0.0, 7200.0), cs.MOMENTS)
+    more = cs.together(p, even, (0.0, 7200.0), spans)
+    assert len(more) == cs.TOGETHER and all(3000 < t < 3600 for t in more)
+    assert cs.together(p, even, (0.0, 7200.0), {r: (0.0, 7200.0) for x in ids.values() for r in x}) == []
+    assert cs.together(p, even, (0.0, 7200.0), spans | {r: (3000.0, 3010.0) for r in ids[b]}) == []
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")

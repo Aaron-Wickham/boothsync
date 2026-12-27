@@ -88,6 +88,44 @@ def test_a_level_that_was_off_is_on_again(on):
     assert g["off"] == [] and g["exposure"] > -1.2 and g["whites"] == 0
 
 
+def _kept(view, cam):
+    return {c["camera_id"]: c["kept"] for c in view["auto"]["done"]["cameras"]}[cam]
+
+
+def test_light_switched_off_to_compare_loses_nothing(on):
+    client, base, _, b, _ = on
+    v = client.post(f"{base}/auto", json={}).json()
+    mine = _light(v, b) | {"whites": 15.0, "contrast": 40.0, "off": ["light"]}
+    v = client.put(f"{base}/grade", json={"camera_id": b, "grade": mine}).json()
+    assert _kept(v, b) == 1
+    again = client.post(f"{base}/auto", json={}).json()
+    assert (_light(again, b)["contrast"], _light(again, b)["whites"], _light(again, b)["off"]) == (40, 15, [])
+    client.put(f"{base}/grade", json={"camera_id": b, "grade": mine})
+    g = _light(client.delete(f"{base}/auto").json(), b)
+    assert (g["contrast"], g["whites"], g["off"]) == (40, 15, ["light"])
+
+
+def test_everything_put_back_to_nothing_is_a_change_by_hand(on):
+    client, base, _, b, _ = on
+    client.post(f"{base}/auto", json={})
+    v = client.put(f"{base}/grade", json={"camera_id": b, "grade": {}}).json()
+    n = _kept(v, b)
+    assert n > 0
+    v = client.post(f"{base}/auto", json={}).json()
+    assert _kept(v, b) >= n and _light(v, b).get("exposure", 0) == 0
+
+
+def test_match_colour_comes_back_when_it_is_removed(on):
+    client, base, *_ = on
+    client.patch(base.replace("/colour", "/export/colour"), json={"on": True})
+    client.post(f"{base}/auto", json={})
+    assert client.post(f"{base}/auto", json={}).json()["match"]["on"] is False
+    assert client.delete(f"{base}/auto").json()["match"]["on"] is True
+    client.patch(base.replace("/colour", "/export/colour"), json={"on": False})
+    client.post(f"{base}/auto", json={})
+    assert client.delete(f"{base}/auto").json()["match"]["on"] is False
+
+
 def test_it_asks_how_a_camera_was_filmed_first(on):
     client, base, a, _, _ = on
     pid = base.split("/")[3]

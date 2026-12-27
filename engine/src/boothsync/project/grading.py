@@ -115,6 +115,7 @@ class AutoGrade(Strict):
     version: Literal[1] = 1
     reference_id: str | None = None  # the camera the others were brought to
     chosen: bool = False  # picked by the user, not by the app
+    matched: bool = False  # Match colour was on before it: it comes back when Auto grade is removed
     cameras: dict[str, AutoCamera] = Field(default_factory=dict)
 
 
