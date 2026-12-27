@@ -13,12 +13,12 @@ from boothsync import paths
 from boothsync.camera_colour import is_log, profile_of
 from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri
 from boothsync.detail import detail_of
-from boothsync.grade import Look, as_drawn, camera_look, detailed, file_of, follows_look, graded_cameras, key, mood_of, values
+from boothsync.grade import Look, as_drawn, at_end, camera_look, detailed, file_of, follows_look, graded_cameras, key, mood_of, values
 from boothsync.looks import LOOKS, is_file, is_plain
 from boothsync.media.color import own_cube_path, write_cube
 from boothsync.media.colour_file import keep
 from boothsync.media.log_curves import LOG_PROFILES
-from boothsync.project.grading import Detail
+from boothsync.project.grading import Detail, Grade
 from boothsync.project.models import Camera, Project
 
 log = logging.getLogger(__name__)
@@ -222,7 +222,7 @@ def editor_notes(project: Project, project_dir: Path, files: ColourFiles, shots:
         notes.append("The vignette is only in the saved video, not in your editor.")
     if not drawn and (detailed(project) or any(s.grade is not None and any(detail_of([s.grade.live]).drawn) for s in (*project.grade.sections, *shots))):
         notes.append("Sharpen, less noise, grain and vignette are only in the saved video, not in your editor.")
-    if not drawn and any(getattr(s, "grade_to", None) is not None for s in shots):
+    if not drawn and any(getattr(s, "grade_to", None) is not None and at_end(s.grade, s.grade_to).live != (s.grade or Grade()).live for s in shots):
         notes.append("A colour that changes over its cut stays as it starts in your editor. To take it with you, turn on Graded clips.")
     if not drawn and any(g.live.areas for g in levels):
         notes.append("Areas are only in the saved video, not in your editor. To take them with you, turn on Graded clips.")

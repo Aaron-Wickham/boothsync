@@ -398,6 +398,11 @@ def light_at(project: Project, t: float) -> LightStretch | None:
     return next((x for x in reversed(lights) if x.start - 1e-6 <= t), lights[0] if lights else None)
 
 
+def at_end(grade: Grade | None, to: Grade) -> Grade:
+    """A cut's grade at its end: Detail stays as it is at the start (`grade`)."""
+    return to.model_copy(update={"detail": (grade or Grade()).live.detail, "off": [t for t in to.off if t != "detail"]})
+
+
 def cut_colour(project: Project, parts: Sequence, start: float, end: float, grade: Grade | None, look: ColourLook | None,
                camera_id: str | None = None, to: Grade | None = None) -> CutColour | None:
     """What a cut's stretch of light (on its camera), its section and the cut itself add to its camera's colour; None for
@@ -412,7 +417,7 @@ def cut_colour(project: Project, parts: Sequence, start: float, end: float, grad
         return [x.live for x in (*around, *([g] if g is not None else [])) if not x.live.plain]
 
     grades = with_own(grade)
-    end = with_own(to.model_copy(update={"detail": (grade or Grade()).live.detail})) if to is not None else None
+    end = with_own(at_end(grade, to)) if to is not None else None
     if end == grades:
         end = None
     look = look if look is not None else section.look if section is not None else None

@@ -44,6 +44,7 @@ export function AreaShape({ area, onDrag, onCommit }: Shaping) {
   const box = usePicture(layer);
   const { shown: a, move, commit } = useDrag<Area>(area, onDrag, onCommit);
   const grip = useRef<Grip | null>(null);
+  const corner = a.shape === "oval" ? Math.SQRT1_2 : 1;
   const svg = useRef<SVGSVGElement>(null);
   const at = (e: PointerEvent): [number, number] => {
     const r = svg.current!.getBoundingClientRect();
@@ -61,7 +62,10 @@ export function AreaShape({ area, onDrag, onCommit }: Shaping) {
     const [x, y] = at(e);
     const [across, down] = inShape(a, box, x, y);
     if (g.kind === "move") move(moveTo(a, (x - g.dx) / box.w, (y - g.dy) / box.h));
-    else if (g.kind === "size") move(sizeTo(a, g.across ? (2 * Math.abs(across)) / box.w : a.w, g.down ? (2 * Math.abs(down)) / box.h : a.h));
+    else if (g.kind === "size") {
+      const k = 2 / (g.across && g.down ? corner : 1); // an oval's corners are inside its box
+      move(sizeTo(a, g.across ? (k * Math.abs(across)) / box.w : a.w, g.down ? (k * Math.abs(down)) / box.h : a.h));
+    }
     else move(turnTo(a, a.angle + (Math.atan2(across, -down) * 180) / Math.PI));
   };
   const drop = () => {
@@ -85,7 +89,6 @@ export function AreaShape({ area, onDrag, onCommit }: Shaping) {
   const line = (y: number, className: string) => <path className={className} d={`M${-FAR} ${y}H${FAR}`} />;
   // the first of each kind takes the keys
   const sides: [number, number][] = gradient ? [[0, 1], [0, -1]] : [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
-  const corner = a.shape === "oval" ? Math.SQRT1_2 : 1;
   const percent = (v: number) => Math.round(v * 100);
   const top = gradient ? 0 : -ry;
   return (

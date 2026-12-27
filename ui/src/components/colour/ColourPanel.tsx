@@ -62,14 +62,14 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   /** why nothing can be changed now */
   blocked: string | null;
 }) {
-  const [tab, setTab] = useState<Tab>("look");
+  const [picked, setTab] = useState<Tab>("look");
   const [pick, setPick] = useState<ColourPickState>(FIRST_COLOUR);
   const [drawable] = useState(canShowColour);
   const toast = useToast();
   const { matchColour, saveColour } = useExportSteps(project, exp, colour);
   const { view } = colour;
   const g = view?.grade;
-  const only = tab === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
+  const only = picked === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
   const { level, camera } = stage;
   const [atEnd, setAtEnd] = useState(false);
   const [turning, setTurning] = useState<number | null>(null); // the start of a cut that is about to change on its way: its end is graded from the press on
@@ -127,6 +127,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
     { value: "cut" as const, label: "This cut", title: shots.length ? "The cut under the playhead. Its colour locks it." : "There are no cuts yet", disabled: !shots.length, icon: g?.cuts?.length ? <Dot /> : undefined },
   ];
   const ending = on?.kind === "cut" && !!on.atEnd;
+  const tab = ending && (picked === "look" || picked === "detail") ? "light" : picked; // those two are the start's
   const tabs = TABS.map((t) => ({ ...t, icon: (t.value === "look" ? grading.ownLook && grading.look.name !== "natural" : used(grade, t.value)) ? <Dot /> : undefined, ...(ending && (t.value === "look" || t.value === "detail") && { disabled: true, title: "The same all through a cut: set it at the start" }) }));
   const props = { grading, disabled: off || !on };
   const end = endOf(view, on) ?? (on?.kind === "cut" && turning === on.start ? grade : null);
@@ -134,7 +135,6 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   const goTo = (last: boolean) => {
     if (on?.kind !== "cut") return;
     setAtEnd(last);
-    if (last && (tab === "look" || tab === "detail")) setTab("light");
     seekTo(last ? Math.max(on.start, on.end - LAST) : on.start + 0.01);
   };
   const changes = () => {

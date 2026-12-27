@@ -47,7 +47,7 @@ export function savedOf(view: ColourSettings | null, target: Target): { grade: G
   if (target.kind === "camera") return { grade: g?.cameras[target.id] ?? NEW_GRADE, look: g?.looks[target.id] ?? null, ...(g?.lights?.length && { back: { lights: !g.unlit?.includes(target.id) } }) };
   const own = target.kind === "section" ? g?.sections?.find((s) => holds(s, mid(target))) : g?.cuts?.find((c) => holds(c, mid(target)));
   if (target.kind === "cut" && target.atEnd && own && "grade_to" in own && own.grade_to) // Detail stays as it starts
-    return { grade: { ...own.grade_to, detail: own.grade.detail }, look: own.look, back: { locked: own.locked } };
+    return { grade: { ...own.grade_to, detail: own.grade.detail, off: [...own.grade_to.off.filter((t) => t !== "detail"), ...own.grade.off.filter((t) => t === "detail")] }, look: own.look, back: { locked: own.locked } };
   return { grade: own?.grade ?? NEW_GRADE, look: own?.look ?? null, ...(target.kind === "cut" && { back: { locked: own && "locked" in own ? own.locked : target.locked } }) };
 }
 

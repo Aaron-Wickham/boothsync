@@ -122,7 +122,7 @@ describe("live colour", () => {
     const v = { cameras: [{ camera_id: "c", live: { r1: { preview: null, original: null } } }], grade: { all: {}, cameras: {}, looks: {}, cuts: [own] } } as unknown as ColourSettings;
     const shot = (start: number, end: number) => ({ start, end, camera_id: "c", recording_id: "r1", cut: "beat" }) as unknown as Shot;
     const [cut] = placeColours(liveColours("p", v), [shot(12, 18), shot(18, 30)], true).r1.spans!;
-    expect(cut.over).toEqual([12, 18]); // not from before the first cut, where the export holds it as it starts
+    expect(cut.over).toEqual([10, 20]); // the set's cut: a clip that shows a part of it has the colour that part has there
     expect([colourName(cut.to!.preview), cut.to!.original]).toEqual(["b", AS_IS]);
   });
 

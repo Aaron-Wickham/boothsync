@@ -49,7 +49,7 @@ from boothsync.edit.footage import recording_spans
 from boothsync.edit.picture import whole_shots
 from boothsync.export.timeline import CutColour
 from boothsync.grade import (
-    Look, by_name, camera_look, converted, cut_colour, draw as draw_look, grade_alone, light_at, mood_of, named, packed, part_at, picked, section_grade, shown_look, values,
+    Look, at_end, by_name, camera_look, converted, cut_colour, draw as draw_look, grade_alone, light_at, mood_of, named, packed, part_at, picked, section_grade, shown_look, values,
 )
 from boothsync.looks import LOOKS
 from boothsync.media.color import apply_cube, cube_text
@@ -373,7 +373,7 @@ def _own(es: EditService, svc: Services, project_id: str, at: At) -> tuple[Grade
     p = svc.load(project_id)
     if at.cut_t is not None:
         shot, _ = _cut_at(set_shots(es, project_id), at.cut_t)
-        return (shot.grade_to if at.end else shot.grade) or Grade(), shot.look
+        return (at_end(shot.grade, shot.grade_to) if at.end and shot.grade_to is not None else shot.grade) or Grade(), shot.look
     if at.section_t is not None:
         parts = _parts(es, project_id)
         if part_at(parts, at.section_t) is None:

@@ -167,31 +167,31 @@ export function CurvesTool({ grading, disabled }: ToolProps) {
   const label = CURVES.find((c) => c.value === which)!.label;
   return (
     <>
-    <Section title="Curves" action={<ToolActions tool="curves" name="Curves" grading={grading} disabled={disabled} />}>
-      <Segmented<CurveName> label="Curve" options={CURVES} value={which} onChange={setWhich} />
-      <CurveBox
-        key={which}
-        name={which}
-        label={label}
-        value={grade.curves[which]}
-        disabled={disabled || grade.off.includes("curves")}
-        onDrag={(v) => drag({ ...grade, curves: { ...grade.curves, [which]: v } })}
-        onCommit={(v) => save(`${label} curve`, { ...grade, curves: { ...grade.curves, [which]: v } })}
-      />
-    </Section>
-    <Section title="Curves by colour">
-      <Segmented<HueCurveName> label="Curve by colour" options={HUE_CURVES} value={hue} onChange={setHue} />
-      <CurveBox
-        key={hue}
-        round
-        name={hue}
-        label={`${hueLabel} by colour`}
-        value={grade.hues[hue]}
-        disabled={disabled || grade.off.includes("curves")}
-        onDrag={(v) => drag({ ...grade, hues: { ...grade.hues, [hue]: v } })}
-        onCommit={(v) => save(`${hueLabel} by colour`, { ...grade, hues: { ...grade.hues, [hue]: v } })}
-      />
-    </Section>
+      <Section title="Curves" action={<ToolActions tool="curves" name="Curves" grading={grading} disabled={disabled} />}>
+        <Segmented<CurveName> label="Curve" options={CURVES} value={which} onChange={setWhich} />
+        <CurveBox
+          key={which}
+          name={which}
+          label={label}
+          value={grade.curves[which]}
+          disabled={disabled || grade.off.includes("curves")}
+          onDrag={(v) => drag({ ...grade, curves: { ...grade.curves, [which]: v } })}
+          onCommit={(v) => save(`${label} curve`, { ...grade, curves: { ...grade.curves, [which]: v } })}
+        />
+      </Section>
+      <Section title="Curves by colour">
+        <Segmented<HueCurveName> label="Curve by colour" options={HUE_CURVES} value={hue} onChange={setHue} />
+        <CurveBox
+          key={hue}
+          round
+          name={hue}
+          label={`${hueLabel} by colour`}
+          value={grade.hues[hue]}
+          disabled={disabled || grade.off.includes("curves")}
+          onDrag={(v) => drag({ ...grade, hues: { ...grade.hues, [hue]: v } })}
+          onCommit={(v) => save(`${hueLabel} by colour`, { ...grade, hues: { ...grade.hues, [hue]: v } })}
+        />
+      </Section>
     </>
   );
 }

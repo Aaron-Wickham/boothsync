@@ -49,9 +49,11 @@ def slice_sequence(seq: ExportSequence, f0: int, f1: int, name: str) -> ExportSe
                 if b <= a:
                     continue
                 params = [_cut_param(p, it, a, b, f0) for p in it.params]
+                over = it.colour.over if it.colour is not None else None  # the cut its colour changes over moves with it
+                colour = it.colour if over is None else it.colour.model_copy(update={"over": (over[0] - f0, over[1] - f0)})
                 items.append(it.model_copy(update={
                     "start": a - f0, "end": b - f0, "src_in": it.src_in + (a - it.start),
-                    "src_out": it.src_in + (a - it.start) + (b - a), "params": params}))
+                    "src_out": it.src_in + (a - it.start) + (b - a), "params": params, "colour": colour}))
             out.append(items)
         return out
 

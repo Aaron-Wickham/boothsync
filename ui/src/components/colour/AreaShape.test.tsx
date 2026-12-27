@@ -48,6 +48,16 @@ it("its edges size it both ways from the middle, and the knob turns it", async (
   expect(onCommit.mock.calls.at(-1)![0]).toEqual({ ...area, angle: 90 });
 });
 
+it("an oval's corner is on its line: taken and let go where it is, nothing changes", async () => {
+  const { onDrag } = await show();
+  const k = Math.SQRT1_2;
+  const corner = [...document.querySelectorAll('.area-knob[aria-hidden]')][2]; // after the two far sides
+  pull(corner, [110 + 40 * k, 70 + 20 * k], [110 + 40 * k, 70 + 20 * k]);
+  expect(onDrag.mock.calls.at(-1)![0]).toMatchObject({ w: 0.4, h: 0.4 });
+  pull(corner, [110 + 40 * k, 70 + 20 * k], [110 + 50 * k, 70 + 30 * k]);
+  expect(onDrag.mock.calls.at(-1)![0]).toMatchObject({ w: 0.5, h: 0.6 });
+});
+
 it("goes by the keys, a held one saved once", async () => {
   const { onCommit } = await show();
   vi.useFakeTimers();

@@ -14,7 +14,7 @@ import type { PlayheadStore } from "./playhead";
 export interface ColourSpan extends ColourTables {
   start: number;
   end: number;
-  /** the tables at its end, when its colour changes on the way, and the cut it changes over */
+  /** the tables at its end, when its colour changes on the way, and the set's cut it changes over (a clip shows a part of it) */
   to?: ColourTables;
   over?: [number, number];
 }
@@ -71,10 +71,10 @@ export function liveColours(projectId: string, view: ColourSettings | null, stag
  */
 export function placeColours(colours: Record<string, LiveColour>, shots: Shot[], beyond = false): Record<string, LiveColour> {
   if (!Object.values(colours).some((c) => c.finer)) return colours;
-  const runs: { start: number; end: number; over: [number, number]; mid: number; recs: Set<string | null> }[] = [];
+  const runs: { start: number; end: number; mid: number; recs: Set<string | null> }[] = [];
   for (let i = 0; i < shots.length; ) {
     const b = runOf(shots, i)[1];
-    runs.push({ start: shots[i].start, end: shots[b].end, over: [shots[i].start, shots[b].end], mid: (shots[i].start + shots[b].end) / 2, recs: new Set(shots.slice(i, b + 1).map((s) => s.recording_id)) });
+    runs.push({ start: shots[i].start, end: shots[b].end, mid: (shots[i].start + shots[b].end) / 2, recs: new Set(shots.slice(i, b + 1).map((s) => s.recording_id)) });
     i = b + 1;
   }
   if (beyond && runs.length) {
@@ -90,7 +90,7 @@ export function placeColours(colours: Record<string, LiveColour>, shots: Shot[],
       if (!c.finer) return [rec, c];
       const cuts = runs.flatMap((r) => {
         const own = (beyond || r.recs.has(rec)) && c.finer!.cuts.find((x) => x.start - 1e-6 <= r.mid && r.mid < x.end - 1e-6);
-        return own ? [{ ...own, start: r.start, end: r.end, ...(own.to && { over: r.over }) }] : [];
+        return own ? [{ ...own, start: r.start, end: r.end, ...(own.to && { over: [own.start, own.end] as [number, number] }) }] : [];
       });
       const sections = c.finer.sections.map((s) => ({ ...s, start: edge(s.start), end: edge(s.end) })).filter((s) => s.end > s.start);
       return [rec, { ...c, spans: [...cuts, ...sections] }];
@@ -403,8 +403,11 @@ const tables = new WeakMap<HTMLCanvasElement, () => { cube: Cube; toward: Toward
 /** Put an area of the picture there is on `canvas` somewhere else, until the draft goes. False when it isn't one of them. */
 export function moveDrawn(canvas: HTMLCanvasElement, rec: string, of: "preview" | "original", from: Place, to: Place, within: [number, number] | null): boolean {
   const now = tables.get(canvas)?.();
-  // the narrowest level's areas come last
-  const where = (c: Cube | undefined) => c?.areas?.findLastIndex((a) => a.every((v, k) => Math.abs(v - from[k]) < 1e-4)) ?? -1;
+  // two in one place can't be told apart: the engine draws those
+  const where = (c: Cube | undefined) => {
+    const at = (c?.areas ?? []).flatMap((a, i) => (a.every((v, k) => Math.abs(v - from[k]) < 1e-4) ? [i] : []));
+    return at.length === 1 ? at[0] : -1;
+  };
   // on a cut that changes: the end that is nearer first
   const cube = (now?.toward && now.toward.by > 0.5 ? [now.toward.cube, now.cube] : [now?.cube, now?.toward?.cube]).find((c) => where(c) >= 0);
   if (!cube?.areas) return false;

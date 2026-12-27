@@ -342,6 +342,19 @@ describe("the Colour panel: grading", () => {
     expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ contrast: 30 });
   });
 
+  it("at a cut's end Look and Detail aren't open, however it was reached", async () => {
+    view.grade!.cuts = [{ start: 10, end: 30, locked: true, grade: NEW_GRADE, grade_to: { ...NEW_GRADE, contrast: 20 }, look: null, recs: {} }];
+    show();
+    await tool("This cut");
+    await tool("End");
+    act(() => playhead.set(35)); // a cut with one colour
+    await tool("Detail");
+    expect(screen.getByRole("textbox", { name: "Grain, number" })).toBeInTheDocument();
+    act(() => playhead.set(20));
+    expect(screen.queryByRole("textbox", { name: "Grain, number" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Contrast, number" })).toHaveValue("20");
+  });
+
   it("what is changed right after the press is the end's, though the press isn't saved yet", async () => {
     show();
     await tool("This cut");
