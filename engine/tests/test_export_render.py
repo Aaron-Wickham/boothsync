@@ -298,7 +298,7 @@ def test_a_flash_leaves_the_rest_of_its_cut_as_it_was(src, tmp_path, codec):
 def test_there_is_no_jump_in_bitrate_where_pieces_meet(tmp_path):
     path = tmp_path / "busy.mp4"
     _ffmpeg("-f", "lavfi", "-i", "gradients=s=1920x1080:r=30000/1001:d=4:speed=0.03:c0=0x050510:c1=0x401060:c2=0x103050:n=3,noise=alls=14:allf=t",
-            "-t", "4", "-c:v", "h264_videotoolbox", "-b:v", "60M", "-pix_fmt", "yuv420p", str(path))
+            "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p", str(path))
     m = Media(id="file-1", path=str(path), duration=119, width=1920, height=1080, audio_channels=0)
     items = [ClipItem(name="g", media_id="file-1", start=a, end=a + 30, src_in=a % 90, src_out=a % 90 + 30) for a in range(0, 720, 30)]
     seq = ExportSequence(name="S", width=1920, height=1080, rate=RATE, duration=720, video=[items], audio=[[]], media=[m])
@@ -324,6 +324,8 @@ def test_a_file_that_came_out_too_big_says_so(src, monkeypatch):
     d, path, _ = src
     seq = _clip(path, [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
     target = rendering.video_mbps("h264", WINDOW_W, WINDOW_H, FPS)
+    # whatever this Mac has: GitHub's have no video encoder, and a software file is never called too big
+    monkeypatch.setattr(rendering, "encoder_args", lambda *a: ("h264_videotoolbox", ["-c:v", "libx264", "-pix_fmt", "yuv420p"]))
     monkeypatch.setattr(rendering, "read_average", lambda p: target * 2)
     assert render_mp4(seq, d / "big.mp4", lambda _: None).notes == [f"The file is bigger than planned: {2 * target} Mbps, not {target}."]
 

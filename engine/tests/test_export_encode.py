@@ -10,7 +10,7 @@ import pytest
 from boothsync.export.encode import EncoderFailed, OneEncoder, RenderCancelled, RenderFailed
 
 W, H = 320, 180
-H264 = ["-c:v", "h264_videotoolbox", "-b:v", "4M", "-pix_fmt", "yuv420p"]
+H264 = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]  # GitHub's Macs have no video encoder
 
 
 def _color(name, frames):

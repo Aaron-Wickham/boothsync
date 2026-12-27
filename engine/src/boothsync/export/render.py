@@ -488,6 +488,18 @@ def _too_big(path: Path, target: int) -> list[str]:
     return [said] if said else []
 
 
+def _all_there(seq: ExportSequence, parts: list[_Piece]) -> None:
+    """Every file the video shows or plays is there. One gone would be found halfway through, and a lost sound is
+    silence to the mix."""
+    used = {p.item.media_id for p in parts if p.item is not None}
+    used |= {i.media_id for track in seq.audio for i in track if i.enabled}
+    gone = [Path(m.path).name for m in seq.media if m.id in used and not Path(m.path).is_file()]
+    if len(gone) == 1:
+        raise JobError("said", f"Can't find {gone[0]}. Connect its drive, then save again.")
+    if gone:
+        raise JobError("said", f"Can't find {gone[0]} and {len(gone) - 1} more. Connect their drive, then save again.")
+
+
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h264", trim_db: float = 0.0,
                cancel: Callable[[], bool] | None = None, progress: Callable[[float, str], None] | None = None,
                lut_folder: Path | None = None, software: bool = False, size: float = 1.0,
@@ -497,6 +509,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
     parts = pieces(seq)
+    _all_there(seq, parts)
     chunks = [parts[i: i + CHUNK_ITEMS] for i in range(0, len(parts), CHUNK_ITEMS)]
     total = max(1, seq.duration)
     work = Path(tempfile.mkdtemp(prefix="boothsync-render-", dir=str(dest.parent)))
