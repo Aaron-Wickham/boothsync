@@ -753,6 +753,13 @@ class SectionGrade(Strict):
     look: ColourLook | None = None
 
 
+class LightStretch(Strict):
+    """The light of the room from `start` (master time) to the next one's, and what Auto grade adds to each camera in it."""
+
+    start: float = Field(allow_inf_nan=False)
+    cameras: dict[str, Grade] = Field(default_factory=dict)
+
+
 class ProjectGrade(BaseModel):
     """The Colour step's work. The grades of the whole set, a camera, a section and a cut (edit.models.Shot) add up; a
     look is one choice: the narrowest level's that has one."""
@@ -762,11 +769,12 @@ class ProjectGrade(BaseModel):
     cameras: dict[str, Grade] = Field(default_factory=dict)
     looks: dict[str, ColourLook] = Field(default_factory=dict)
     sections: list[SectionGrade] = Field(default_factory=list, exclude_if=lambda v: not v)
+    lights: list[LightStretch] = Field(default_factory=list, exclude_if=lambda v: not v)  # none: the light never changes for good, or was not looked for
     auto: AutoGrade | None = Field(default=None, exclude_if=lambda v: v is None)  # what Auto grade did; its settings are in `cameras`
 
     @property
     def plain(self) -> bool:
-        return self.all.plain and not self.cameras and not self.looks and not self.sections and self.auto is None
+        return self.all.plain and not self.cameras and not self.looks and not self.sections and not self.lights and self.auto is None
 
 
 class TrackPhrases(BaseModel):

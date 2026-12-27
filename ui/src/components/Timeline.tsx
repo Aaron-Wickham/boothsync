@@ -28,7 +28,7 @@ import { useWindowDrag } from "./useWindowDrag";
 import { Divider } from "../ui/Divider";
 import type { RoomRow } from "../lib/useRoomSound";
 import { cameraProblems, toLineUp } from "../lib/cameraRows";
-import { CAMERAS, cameraGroup, camerasPx, camRow, DEFAULT_SIZES, defaultHeight, PROBLEM_PX, ROW_PX, rowPx, foldedRows, HEAD_W, isFolded, laneVars, rowVar, RowToolsContext, type LaneSizesApi, type RowTools } from "../lib/laneSizes";
+import { CAMERAS, cameraGroup, camerasPx, camRow, DEFAULT_SIZES, defaultHeight, LIGHT_PX, PROBLEM_PX, ROW_PX, rowPx, foldedRows, HEAD_W, isFolded, laneVars, rowVar, RowToolsContext, type LaneSizesApi, type RowTools } from "../lib/laneSizes";
 import { Icon } from "../ui/Icon";
 
 export type MasterState = "ok" | "offline" | "unset";
@@ -89,6 +89,8 @@ interface Props {
    * `motion` is the Motion row under it.
    */
   edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; /** a Motion change wasn't saved: its row says so, with this */ onRetryMotion?: () => void; chips?: Record<string, CamChipInfo> } | null;
+  /** the Light row under them, where the room's light changes (the Colour step) */
+  light?: { head: ReactNode; lane: ReactNode } | null;
   /** the camera rows, showing where the video uses each one (Cuts, an open clip); null: only what is wrong with a camera is said */
   cameraUse?: CameraUse | null;
   /** where the music starts and ends in its file, once known: a camera missing outside it is no problem */
@@ -237,7 +239,7 @@ function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadS
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, clockFrom = 0, rulerLabels, rows, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, light = null, clockFrom = 0, rulerLabels, rows, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const size = useCanvasSize(tracks);
@@ -349,7 +351,7 @@ function Timeline(props: Props) {
   const lineUp = useMemo(() => (cameraUse ? [] : toLineUp(lanes)), [cameraUse, lanes]);
   const wrong = problems.length > 0 || lineUp.length > 0;
   // rows that aren't shown lend their height to the music: the timeline is as tall on every step, so the picture never moves
-  const lent = cameraUse || isFolded(sizes, "music") ? 0 : Math.max(ROW_PX.min - rowPx(sizes, "music"), camerasPx(sizes, cameraIds) - (wrong ? PROBLEM_PX : 0));
+  const lent = cameraUse || isFolded(sizes, "music") ? 0 : Math.max(ROW_PX.min - rowPx(sizes, "music"), camerasPx(sizes, cameraIds) - (wrong ? PROBLEM_PX : 0) - (light ? LIGHT_PX : 0));
   const tools = useMemo<RowTools | null>(() => (sizing ? { ...sizing, cameraIds, lent } : null), [sizing, cameraIds, lent]);
   const group = !!sizing && cameraGroup(cameraIds);
   const camsFolded = group && isFolded(sizing.sizes, CAMERAS);
@@ -388,6 +390,11 @@ function Timeline(props: Props) {
         {edit?.motion && (
           <div className="tl-row" {...rowAttrs("motion", rows)}>
             <MotionLaneHead onRetry={edit.onRetryMotion} />
+          </div>
+        )}
+        {light && (
+          <div className="tl-row" {...rowAttrs("light", rows)}>
+            {light.head}
           </div>
         )}
         {wrong && (
@@ -504,6 +511,11 @@ function Timeline(props: Props) {
         {edit?.motion && (
           <div className="tl-row" {...rowAttrs("motion", rows)}>
             {edit.motion}
+          </div>
+        )}
+        {light && (
+          <div className="tl-row" {...rowAttrs("light", rows)}>
+            {light.lane}
           </div>
         )}
         {wrong && (

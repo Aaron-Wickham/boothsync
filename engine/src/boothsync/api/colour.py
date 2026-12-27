@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import lru_cache
+from itertools import pairwise, zip_longest
 from pathlib import Path
 from typing import Any, Literal
 
@@ -48,7 +49,7 @@ from boothsync.edit.footage import recording_spans
 from boothsync.edit.picture import whole_shots
 from boothsync.export.timeline import CutColour
 from boothsync.grade import (
-    Look, by_name, camera_look, converted, cube_of, cut_colour, grade_alone, mood_of, named, packed, part_at, picked, section_grade, shown_look, values,
+    Look, by_name, camera_look, converted, cube_of, cut_colour, grade_alone, light_at, mood_of, named, packed, part_at, picked, section_grade, shown_look, values,
 )
 from boothsync.looks import LOOKS
 from boothsync.media.color import apply_cube, cube_text
@@ -204,27 +205,39 @@ def _finer(es: EditService, svc: Services, project_id: str, p: Project, now: dic
     recording in a section, a cut's own in a cut (its section's colour under it)."""
     shots = set_shots(es, project_id)
     own = {s.start: s for s in reversed(shots) if s.cut != "continue" and (s.grade is not None or s.look is not None)}
-    if not p.grade.sections and not own:
-        return {"sections": [], "cuts": []}
+    if not p.grade.sections and not p.grade.lights and not own:
+        return {"sections": [], "cuts": [], "lights": [], "spans": []}
     parts, folder = _parts(es, project_id), svc.store.project_dir(project_id)
     recs = {r.id: (c.id, r) for c in p.cameras for r in c.recordings if r.media}
 
-    def drawn(more: CutColour | None, ids) -> dict:
-        return {r: _shown(recs[r][1], camera_look(p, folder, *recs[r], now[r].lumetri, more)) for r in ids if r in recs}
+    def drawn(ids, *cut) -> dict:
+        return {r: _shown(recs[r][1], camera_look(p, folder, *recs[r], now[r].lumetri, cut_colour(p, parts, *cut, recs[r][0]))) for r in ids if r in recs}
 
     sections = []
     for s in p.grade.sections:
         part = part_at(parts, s.t)
         if part is not None and section_grade(p, parts, s.t) is s:
             sections.append(s.model_dump(mode="json") | {
-                "start": part.start, "end": part.end, "recs": drawn(cut_colour(p, parts, s.t, s.t, None, None), recs)})
+                "start": part.start, "end": part.end, "recs": drawn(recs, s.t, s.t, None, None)})
     cuts = []
     for start, end in whole_shots(shots):
         if (s := own.get(start)) is not None:
             shown = sorted({x.recording_id for x in shots if start - 1e-6 <= x.start < end - 1e-6 and x.recording_id})
             cuts.append({"start": start, "end": end, "locked": s.locked, "grade": (s.grade or Grade()).model_dump(mode="json"),
-                         "look": s.look and s.look.model_dump(mode="json"), "recs": drawn(cut_colour(p, parts, start, end, s.grade, s.look), shown)})
-    return {"sections": sections, "cuts": cuts}
+                         "look": s.look and s.look.model_dump(mode="json"), "recs": drawn(shown, start, end, s.grade, s.look)})
+    lights = [x.model_dump(mode="json") | {"end": after.start if after else None} for x, after in zip_longest(p.grade.lights, p.grade.lights[1:])]
+    return {"sections": sections, "cuts": cuts, "lights": lights, "spans": _spans(p, sections, recs, drawn)}
+
+
+def _spans(p: Project, sections: list[dict], recs: dict, drawn) -> list[dict]:
+    """What is drawn over each recording outside the graded cuts, where the light and the sections cross each other;
+    [] when the light never changes: the sections say it all."""
+    if not p.grade.lights:
+        return []
+    far = 1e6  # before the first and after the last
+    lights = [(-far if i == 0 else x.start, p.grade.lights[i + 1].start if i + 1 < len(p.grade.lights) else far) for i, x in enumerate(p.grade.lights)]
+    edges = sorted({e for a, b in [*lights, *((s["start"], s["end"]) for s in sections)] for e in (a, b)})
+    return [{"start": a, "end": b, "recs": drawn(recs, (a + b) / 2, (a + b) / 2, None, None)} for a, b in pairwise(edges) if b - a > 1e-6]
 
 
 @router.patch("/look")
@@ -435,8 +448,8 @@ def _draft_look(es: EditService, project_id: str, project: Project, d: Draft, fo
             _in_section(as_if, parts, at.section_t, grade=d.grade, look=d.look)
         own = d.grade if at.cut_t is not None else shot.grade if shot else None
         look = d.look if at.cut_t is not None and d.look is not None else shot.look if shot else None
-        more = cut_colour(as_if, parts, *span, own, look)
         cam = next(c.id for c in project.cameras if rec in c.recordings)
+        more = cut_colour(as_if, parts, *span, own, look, cam)
         now = camera_look(as_if, folder or es.svc.store.project_dir(project_id), cam, rec, now.lumetri, more)
     if now is None:
         raise ApiError(404, {"error": "no_picture", "detail": "That recording has no picture."})
@@ -557,16 +570,16 @@ def remove_file(project_id: str, file_id: str, es: EditService = Depends(ex.get_
     return _view(es, svc, project_id)
 
 
-def _finer_colour(project: Project, parts: list, shots: list, at: At, look: ColourLook | None = None) -> tuple[CutColour | None, str | None, float]:
+def _finer_colour(project: Project, parts: list, shots: list, at: At, look: ColourLook | None = None, camera_id: str | None = None) -> tuple[CutColour | None, str | None, float]:
     """(what a section or a cut adds, the cut's camera, the middle of it). `look`: in place of its own."""
     if at.cut_t is not None:
         shot, end = _cut_at(shots, at.cut_t)
-        return cut_colour(project, parts, shot.start, end, shot.grade, look or shot.look), shot.camera_id, (shot.start + end) / 2
+        return cut_colour(project, parts, shot.start, end, shot.grade, look or shot.look, shot.camera_id), shot.camera_id, (shot.start + end) / 2
     part = part_at(parts, at.section_t)
     if part is None:
         raise _no_section()
     t = (part.start + part.end) / 2
-    return cut_colour(project, parts, t, t, None, look), None, t
+    return cut_colour(project, parts, t, t, None, look, camera_id), None, t
 
 
 @router.get("/export.cube")
@@ -675,8 +688,8 @@ def _shown_at(project: Project, shots: list, t: float) -> tuple[str, Recording] 
     return there[shot.recording_id] if shot else next(iter(there.values()), None)
 
 
-def _moment(project: Project, shots: list, a, camera_id: str | None, at: float | None = None) -> tuple[str, Recording, np.ndarray] | None:
-    """(camera id, recording, picture as its file has it) of the set's best-known moment, on `camera_id` when given; or at
+def _moment(project: Project, shots: list, a, camera_id: str | None, at: float | None = None) -> tuple[str, Recording, np.ndarray, float] | None:
+    """(camera id, recording, picture as its file has it, when) of the set's best-known moment, on `camera_id` when given; or at
     master time `at`."""
     m0, m1 = a.music_span
     spans = recording_spans(project)
@@ -693,7 +706,7 @@ def _moment(project: Project, shots: list, a, camera_id: str | None, at: float |
         pic = picture_at(rec, to_recording(project.sync[rec.id], t))
         img = _decoded(str(pic[0]), pic[0].stat().st_mtime_ns, round(pic[1], 3)) if pic else None
         if img is not None:
-            return cam_id, rec, img
+            return cam_id, rec, img, t
     return None
 
 
@@ -720,15 +733,19 @@ def frame(project_id: str, camera_id: str | None = None, section_t: float | None
     got = _moment(project, shots, c.a, _camera(project, camera_id), at) or (_moment(project, shots, c.a, None) if camera_id or at is not None else None)
     if got is None:
         raise ApiError(404, {"error": "no_picture", "detail": "No picture to show yet."})
-    cam_id, rec, img = got
+    cam_id, rec, img, when = got
     as_if = project.model_copy(update={"colour_look": mood, "grade": project.grade.model_copy(update={"looks": {}})})
     if saved is not None:
         elsewhere = saved.file is not None and saved.file.id not in {f.id for f in project.colour_files}
         with_file = project.model_copy(update={"colour_files": [*project.colour_files, saved.file]}) if elsewhere else project
-        _, look = _draft_look(es, project_id, with_file, Draft(rec_id=rec.id, grade=saved.grade, look=saved.look, **level.model_dump()),
+        _, look = _draft_look(es, project_id, with_file, Draft(rec_id=rec.id, grade=saved.grade, look=saved.look, t=None if level.cut_t is not None else when, **level.model_dump()),
                               grade_presets.files_folder() if elsewhere else None)
     else:
         look = looks_now(es, project_id, as_if)[rec.id]
+        if level.section_t is not None:
+            more, *_ = _finer_colour(project, c.a.parts, shots, level, mood, cam_id)
+        elif level.cut_t is None and (light := light_at(project, when)) is not None and cam_id in light.cameras:
+            more = CutColour(grades=[light.cameras[cam_id]])
     if more is not None and saved is None:
         look = camera_look(as_if, es.svc.store.project_dir(project_id), cam_id, rec, look.lumetri, more)
     if rec.proxy_path and Path(rec.proxy_path).is_file():  # a preview may have its normal colour already

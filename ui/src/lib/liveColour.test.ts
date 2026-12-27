@@ -59,6 +59,13 @@ describe("live colour", () => {
       expect(at([shot(41, 47, "r2")], "r2", 41)).toBe(AS_IS);
     });
 
+    it("where the light changes, the lights and the sections come together", () => {
+      const spans = [{ start: -1e6, end: 20, recs: { r1: tables("l1") } }, { start: 20, end: 40, recs: { r1: tables("l1s1") } }];
+      const lit = { ...view, grade: { ...view.grade, lights: [{ start: 0, end: null, cameras: {} }], spans } } as unknown as ColourSettings;
+      const url = (t: number) => /v=(\w+)/.exec(colourAt(placeColours(liveColours("p", lit), [shot(0, 20, "r1"), shot(20, 40, "r1"), shot(40, 50, "r1")]).r1, t)!.preview!)![1];
+      expect([5, 20, 40, 60].map(url)).toEqual(["l1", "l1s1", "cut", "base"]);
+    });
+
     it("leaves everything alone when there is none", () => {
       const plain = liveColours("p", { ...view, grade: undefined } as ColourSettings);
       expect(placeColours(plain, [])).toBe(plain);

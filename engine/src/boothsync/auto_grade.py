@@ -26,6 +26,7 @@ COLOUR = ("temperature", "tint", "saturation")
 LOW = {"exposure": -1.2, "contrast": 0, "highlights": -45, "shadows": -20, "blacks": -25, "temperature": -20, "tint": -20, "saturation": 85}
 HIGH = {"exposure": 1.0, "contrast": 25, "highlights": 20, "shadows": 20, "blacks": 0, "temperature": 20, "tint": 20, "saturation": 112}
 STEP = {"exposure": 0.5, "contrast": 12, "highlights": 30, "shadows": 15, "blacks": 10, "temperature": 12, "tint": 12, "saturation": 12}
+_SLOPE = 0.05  # how far a control is moved to see what it does, in its steps
 SHADOWS_8BIT = 10  # 8-bit log has few steps down there: lifted more, they show as bands
 FOLLOW_STOPS = 1.5  # a camera set darker than the leading one may need more than that one does
 CUT_OFF = 0.985
@@ -85,7 +86,7 @@ class Pixels:
 
 
 def _solve(names: Sequence[str], base: Grade, off: Callable[[Grade], np.ndarray], cost: float, high: dict[str, float] | None = None,
-           rounds: int = 12) -> Grade:
+           rounds: int = 8) -> Grade:
     """`base` with `names` moved to make `off` small. Every step away from `base` costs a little."""
     if not names:
         return base
@@ -101,9 +102,49 @@ def _solve(names: Sequence[str], base: Grade, off: Callable[[Grade], np.ndarray]
     def res(q: np.ndarray) -> np.ndarray:
         return np.r_[off(at(q)), q * cost]
 
-    got = least_squares(res, np.zeros(len(names)), bounds=((lo - start) / step - 1e-6, (hi - start) / step + 1e-6), diff_step=0.03, x_scale=1.0,
-                        max_nfev=rounds, method="trf")
+    low, high_ = (lo - start) / step - 1e-6, (hi - start) / step + 1e-6
+
+    def slope(q: np.ndarray) -> np.ndarray:
+        """Over a step that shows on the picture: scipy's own is 1e-8 from nothing, where a share of pixels stands still."""
+        here = res(q)
+        out = np.empty((len(here), len(q)))
+        for i in range(len(q)):
+            h = _SLOPE if q[i] + _SLOPE <= high_[i] else -_SLOPE
+            there = q.copy()
+            there[i] += h
+            out[:, i] = (res(there) - here) / h
+        return out
+
+    def cost_of(q: np.ndarray) -> float:
+        return float((res(q) ** 2).sum())
+
+    # faces, cut-off whites and darks make steps in the cost where a fit by slopes stands still, even at its start: the
+    # brightness first, then each control tried both ways, and only then the fit
+    first = np.zeros(len(names))
+    if "exposure" in names:
+        way = np.eye(len(names))[list(names).index("exposure")]
+        first = min((np.clip(way * x, low, high_) for x in (0, -1, 1, -2, 2)), key=cost_of)
+    first = _by_steps(cost_of, first, low, high_)
+    got = least_squares(res, np.clip(first, low + 1e-9, high_ - 1e-9), jac=slope, bounds=(low, high_), x_scale=1.0, max_nfev=rounds, method="trf")
     return rounded(at(got.x))
+
+
+def _by_steps(cost_of: Callable[[np.ndarray], float], q: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """`q` with each control moved a step, then half a step, either way for as long as it helps."""
+    best = cost_of(q)
+    for step in (1.0, 0.5):
+        for _ in range(4):
+            before = best
+            for i in range(len(q)):
+                for d in (step, -step):
+                    there = q.copy()
+                    there[i] = np.clip(q[i] + d, low[i], high[i])
+                    if there[i] != q[i] and (cost := cost_of(there)) < best - 1e-6:
+                        q, best = there, cost
+                        break
+            if best == before:
+                break
+    return q
 
 
 def rounded(g: Grade) -> Grade:

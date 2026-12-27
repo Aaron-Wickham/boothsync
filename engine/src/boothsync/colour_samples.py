@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 VERSION = 1  # raised when what is kept changes
 WIDTH, FRAMES = 480, 4  # a few frames of each moment: a strobe shows as a jump between them
 MOMENTS = 32
+FEWEST, CLEAR_S = 10, 3.0  # moments in a stretch of light, and how far they stay from its ends
 TOGETHER, TOGETHER_S = 8, 20.0  # moments two cameras share at least, when they filmed together this long
 EVERY = 97  # one pixel in this many is kept
 BLACK, BLOWN, STROBE = 0.06, 0.35, 1.35
@@ -229,11 +230,29 @@ def sample(project: Project, folder: Path, span: tuple[float, float], spans: dic
     """{camera id: what it saw}, at moments of the music (`span`). Those before and after it only say what white is."""
     edges = set(edge_moments(span, spans))
     times = sorted({*(even := moments(span, MOMENTS)), *together(project, even, span, spans), *edges})
+    return _read(project, folder, times, edges, spans, faces, "")
+
+
+def sample_stretches(project: Project, folder: Path, stretches: list[tuple[float, float]], spans: dict[str, tuple[float, float]],
+                     faces: Faces = find_faces) -> list[dict[str, Sampled]]:
+    """`sample` for each stretch of light by itself: a long one gets more moments, a short one enough to judge by."""
+    whole = sum(b - a for a, b in stretches)
+    each = []
+    for a, b in stretches:
+        inside = (a + min(CLEAR_S, (b - a) / 8), b - min(CLEAR_S, (b - a) / 8))
+        even = moments(inside, round(min(max(MOMENTS * (b - a) / whole, FEWEST), MOMENTS)))
+        each.append({*even, *together(project, even, inside, spans)})
+    seen = _read(project, folder, sorted(set().union(*each)), set(), spans, faces, "light-")
+    return [{cam: Sampled(got.look, {t: m for t, m in got.moments.items() if t in times}) for cam, got in seen.items()} for times in each]
+
+
+def _read(project: Project, folder: Path, times: list[float], edges: set[float], spans: dict[str, tuple[float, float]], faces: Faces,
+          kind: str) -> dict[str, Sampled]:
     out: dict[str, Sampled] = {}
     with _guard:  # two askers at once: read once
         for cam in project.cameras:
             at = places(project, cam, times, spans)
-            path = folder / "analysis" / "colour" / f"{cam.id}-{_name(at)}.npz"
+            path = folder / "analysis" / "colour" / f"{kind}{cam.id}-{_name(at)}.npz"
             seen = _load(path)
             if seen is None:
                 def one(a: At) -> tuple[bool, Moment | None]:
@@ -244,7 +263,7 @@ def sample(project: Project, folder: Path, span: tuple[float, float], spans: dic
                     got = list(pool.map(one, at))
                 seen = {a.t: m for a, (_, m) in zip(at, got, strict=True) if m is not None}
                 if all(ok for ok, _ in got):  # a drive that dropped out is no reason to remember seeing nothing
-                    for old in path.parent.glob(f"{cam.id}-*.npz"):
+                    for old in path.parent.glob(f"{kind}{cam.id}-*.npz"):
                         old.unlink(missing_ok=True)
                     _keep(path, seen)
             none = np.zeros((0, 3))

@@ -11,7 +11,7 @@ from boothsync.colour_files import editor_notes, save_beside
 from boothsync.export.full_set import full_set_sequence
 from boothsync.export.render import project_looks
 from boothsync.project.grading import Grade
-from boothsync.project.models import ColourLook
+from boothsync.project.models import ColourLook, LightStretch
 
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
@@ -266,3 +266,52 @@ def test_detail_alone_needs_no_colour_file_and_an_editor_is_told(cut, tmp_path):
     assert client.get(f"{_base(pid)}/export.cube", params={"camera_id": loud}).status_code == 200
     _put(client, pid, camera_id=loud, grade={"detail": {"grain": 40}})
     assert client.get(f"{_base(pid)}/export.cube", params={"camera_id": loud}).status_code == 409
+
+
+def _lights(client, pid, *stretches):
+    client.app.state.services.mutate(pid, lambda p: setattr(p.grade, "lights", [
+        LightStretch(start=t, cameras={c: Grade(exposure=x) for c, x in cams.items()}) for t, cams in stretches]))
+
+
+def test_every_cut_has_the_light_it_is_in_under_its_section_and_its_own(cut):
+    client, pid, loud, quiet, s = cut
+    _lights(client, pid, (0, {loud: 1.0, quiet: 2.0}), (50, {}))
+    _put(client, pid, section_t=20, grade={"exposure": 0.4})
+    v = _put(client, pid, cut_t=5, grade={"exposure": 0.8})
+    owner = {"r-loud": 1.0, "r-quiet": 2.0}
+    drawn = _looks_drawn(client, pid)
+    p, folder, edit, a = _sequence(client, pid)
+    recs = [i.rec_id for i in full_set_sequence(p, edit.shots, a, p.export_settings).video[0]]
+    assert drawn[0][1] == [1.0, 0.4, 0.8]
+    ends = [t for t, *_ in drawn[1:]] + [drawn[-1][0] + 1]
+    for (t, exposures, _), end, rec in zip(drawn[1:], ends[1:], recs[1:], strict=False):
+        mid = (t + end) / 2
+        assert exposures == ([owner[rec]] if mid < 50 else []) + ([0.4] if mid < 45 else []), t
+    # the app draws the same: the light and the sections where they cross
+    spans = v["grade"]["spans"]
+    assert [(x["start"], x["end"]) for x in spans] == [(-1e6, 0), (0, 45), (45, 50), (50, 1e6)]
+    want = [[1.0], [1.0, 0.4], [1.0], []]
+    for x, exposures in zip(spans, want, strict=True):
+        _, got = _table(client, pid, "r-loud", x["recs"]["r-loud"]["original"]) if exposures else (0, grade.grid(65))
+        assert np.abs(got - grade.values(grade.Look(grades=tuple(Grade(exposure=e) for e in exposures)), grade.grid(65))).max() < 0.002
+    assert any("Where the light changes" in n for n in editor_notes(p, folder, edit.shots))
+
+
+def test_a_light_changes_what_an_export_and_a_clip_picture_are_made_of(cut):
+    client, pid, loud, *_ = cut
+    p, folder, *_ = _sequence(client, pid)
+    before = grade.saved_state(p)
+    _lights(client, pid, (0, {}), (50, {}))
+    assert grade.saved_state(_sequence(client, pid)[0]) == before  # nothing to draw
+    _lights(client, pid, (0, {loud: 1.0}), (50, {}))
+    assert grade.saved_state(_sequence(client, pid)[0]) != before
+
+
+def test_a_control_being_moved_is_drawn_in_the_light_at_the_playhead(cut):
+    client, pid, loud, *_ = cut
+    _lights(client, pid, (0, {loud: 1.0}), (50, {}))
+    ask = {"rec_id": "r-loud", "of": "original", "camera_id": loud, "grade": {"exposure": 0.3}}
+    early, late = (client.post(f"{_base(pid)}/draft", json=ask | {"t": t}).content for t in (5, 100))
+    assert early != late
+    assert client.get(f"{_base(pid)}/frame", params={"camera_id": loud}).status_code in (200, 404)
+    assert client.get(f"{_base(pid)}/frame", params={"section_t": 20}).status_code in (200, 404)

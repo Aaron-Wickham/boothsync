@@ -1836,6 +1836,13 @@ export interface GradedCut {
   look: ColourLook | null;
   recs: Record<string, ColourTables>;
 }
+/** The room's light from `start` on, until `end` (null: the last one). */
+export interface LightSpan {
+  start: number;
+  end: number | null;
+  /** what it adds to each camera's own settings */
+  cameras: Record<string, Grade>;
+}
 export interface ProjectGrade {
   all: Grade;
   cameras: Record<string, Grade>;
@@ -1844,6 +1851,10 @@ export interface ProjectGrade {
   /** only those with a colour of their own */
   sections?: GradedSection[];
   cuts?: GradedCut[];
+  /** where the room's light changes for good; none: it is the same all through */
+  lights?: LightSpan[];
+  /** the lights and the sections where they cross, in place of `sections` for the pictures; none without `lights` */
+  spans?: { start: number; end: number; recs: Record<string, ColourTables> }[];
 }
 /** POST /colour/files: the view, what was added, and what couldn't be. */
 export interface AddedColourFiles extends ColourSettings {
@@ -1898,7 +1909,7 @@ export interface AutoDone {
 }
 
 /** What Auto grade changes in a project, for undo and redo: sent back as it came. */
-export type AutoState = Record<"cameras" | "auto" | "match", unknown>;
+export type AutoState = Record<"cameras" | "auto" | "match" | "lights", unknown>;
 
 /** POST and DELETE /colour/auto */
 export interface AutoGraded extends ColourSettings {

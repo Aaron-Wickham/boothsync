@@ -89,6 +89,8 @@ export const camerasPx = (s: LaneSizes, cameraIds: readonly string[]) =>
   (cameraGroup(cameraIds) ? FOLDED_PX : 0) + (cameraGroup(cameraIds) && isFolded(s, CAMERAS) ? 0 : cameraIds.reduce((n, id) => n + rowPx(s, camRow(id)), 0));
 /** The one row that says what is wrong with a camera (tokens.css --lane-h). */
 export const PROBLEM_PX = CAMERA_PX;
+/** The Light row (tokens.css --light-lane-h): the Colour step takes it from the Music row. */
+export const LIGHT_PX = 24;
 
 /** The timeline's height with every row at the design's size: what it gets until the picture's divider is dragged. */
 export const defaultHeight = (cameraIds: readonly string[], cuts: boolean, motion: boolean, songs = true, room = false) =>

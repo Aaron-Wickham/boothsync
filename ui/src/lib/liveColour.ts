@@ -22,7 +22,7 @@ export interface LiveColour {
   original: string | null;
   /** the Colour step's: as filmed, with the conversion alone */
   before?: { preview: string | null; original: string | null };
-  /** where a section or a cut of the set has a colour of its own */
+  /** where a section, a stretch of light or a cut of the set has a colour of its own */
   finer?: { sections: ColourSpan[]; cuts: ColourSpan[] };
   /** the same over the cuts on screen (`placeColours`): the first that holds a time is the one */
   spans?: ColourSpan[];
@@ -48,7 +48,8 @@ export function liveColours(projectId: string, view: ColourSettings | null, stag
     for (const [rec, t] of Object.entries(c.live ?? {})) out[rec] = { ...both(rec, t), ...(stage && { before: both(rec, t.before ?? { preview: null, original: null }, true) }) };
   const finer = (list: { start: number; end: number; recs: Record<string, ColourTables> }[], rec: string) =>
     list.flatMap((x) => (x.recs[rec] ? [{ start: x.start, end: x.end, preview: url(rec, "preview", x.recs[rec].preview) ?? AS_IS, original: url(rec, "original", x.recs[rec].original) ?? AS_IS }] : []));
-  const { sections = [], cuts = [] } = view?.grade ?? {};
+  const { cuts = [], spans = [] } = view?.grade ?? {};
+  const sections = spans.length ? spans : (view?.grade?.sections ?? []);
   if (sections.length || cuts.length)
     for (const rec of Object.keys(out)) {
       const f = { sections: finer(sections, rec), cuts: finer(cuts, rec) };

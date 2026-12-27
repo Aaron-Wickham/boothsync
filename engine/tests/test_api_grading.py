@@ -50,7 +50,7 @@ def test_levels_add_up_and_leave_no_trace_when_empty(client, rig):
     svc = client.app.state.services
     before = svc.store.project_dir(pid) / "project.json"
     v = client.get(_base(pid)).json()
-    assert v["grade"] == {"all": Grade().model_dump(mode="json"), "cameras": {}, "looks": {}, "sections": [], "cuts": []} and v["files"] == []
+    assert v["grade"] == {"all": Grade().model_dump(mode="json"), "cameras": {}, "looks": {}, "sections": [], "cuts": [], "lights": [], "spans": []} and v["files"] == []
     assert _live(v, "r-loud") == {"preview": None, "original": None, "before": {"preview": None, "original": None}}
     client.put(f"{_base(pid)}/grade", json={"camera_id": None, "grade": {"exposure": 0.5}})
     v = client.put(f"{_base(pid)}/grade", json={"camera_id": loud, "grade": {"exposure": 0.5}}).json()

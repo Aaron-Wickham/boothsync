@@ -63,8 +63,8 @@ export function useGrading(projectId: string, colour: ColourHook, on: Target | n
   const grade = grade1 && grade1.key === key ? grade1.grade : saved.grade;
   const own = look1 && look1.key === key ? look1.look : saved.look;
   const look = own || lookAround(view, target);
-  // the picture depends on where it is only once a section or a cut has something of its own
-  const finer = target.kind === "section" || target.kind === "cut" || !!(view?.grade?.sections?.length || view?.grade?.cuts?.length);
+  // the picture depends on where it is only once a section, a stretch of light or a cut has something of its own
+  const finer = target.kind === "section" || target.kind === "cut" || !!(view?.grade?.sections?.length || view?.grade?.cuts?.length || view?.grade?.lights?.length);
 
   const asked = useRef<Partial<{ grade: Grade; look: ColourLook }>>({});
   const live = useRef({ nothing, target, grade, look, own, only, locked: saved.locked, finer, ground, moving: false, saving: 0 });

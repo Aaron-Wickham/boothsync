@@ -1,7 +1,7 @@
 import type { TimelineStep } from "./timelineStep";
 
 /** The rows of the shared timeline, top to bottom. */
-export type TimelineRow = "sections" | "music" | "room" | "cuts" | "motion" | "cameras";
+export type TimelineRow = "sections" | "music" | "room" | "cuts" | "motion" | "light" | "cameras";
 /**
  * Which rows a step lights. A dimmed row keeps its place, its height, its content, focus and clicks; only its
  * contrast drops. No step resizes, moves or hides a row: the timeline is one frame.
@@ -14,6 +14,7 @@ const lit = (...rows: TimelineRow[]): StepRows => ({
   room: rows.includes("room"),
   cuts: rows.includes("cuts"),
   motion: rows.includes("motion"),
+  light: rows.includes("light"),
   cameras: rows.includes("cameras"),
 });
 
@@ -21,7 +22,7 @@ const ROWS: Record<TimelineStep, StepRows> = {
   drops: lit("sections", "music"),
   cuts: lit("sections", "music", "cuts", "cameras"),
   motion: lit("sections", "music", "motion"),
-  colour: lit("cuts", "cameras"),
+  colour: lit("cuts", "light", "cameras"),
   export: lit("music", "room"),
   clips: lit("sections", "music", "room"),
 };

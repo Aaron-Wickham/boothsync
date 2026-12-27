@@ -31,8 +31,8 @@ export interface ColourHook {
   run: (change: (id: string) => Promise<ColourSettings>) => Promise<boolean>;
   refetch: () => void;
   /** Auto grade at work, also while its panel is closed: a control moved now would be saved over what comes back */
-  auto: "grade" | "remove" | null;
-  setAuto: (doing: "grade" | "remove" | null) => void;
+  auto: "grade" | "remove" | "light" | null;
+  setAuto: (doing: ColourHook["auto"]) => void;
 }
 
 /** `run` for an undo step: a change to something that was removed (404) is thrown, so the history lets the step go. */

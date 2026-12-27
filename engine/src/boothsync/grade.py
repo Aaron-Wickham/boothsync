@@ -27,7 +27,7 @@ from boothsync.media.ffmpeg import lut_filter
 from boothsync.media.log_write import written_in
 from boothsync.media.working import Light, from_picture, into, white_of
 from boothsync.project.grading import Grade, OneColour
-from boothsync.project.models import Camera, ColourLook, Project, Recording, SectionGrade
+from boothsync.project.models import Camera, ColourLook, LightStretch, Project, Recording, SectionGrade
 
 log = logging.getLogger(__name__)
 
@@ -307,6 +307,8 @@ def saved_state(project: Project) -> dict:
                 for s in g.sections if s.look is not None or not s.grade.live.plain]
     if sections:
         grade["sections"] = sections
+    if any(not own.live.plain for x in g.lights for own in x.cameras.values()):
+        grade["lights"] = [x.model_dump(mode="json") for x in g.lights]
     if any(grade.values()):
         out["grade"] = grade
     used = {m.file for m in (project.colour_look, *(g.looks[i] for i in here if i in g.looks), *(s.look for s in g.sections)) if is_file(m) and not is_plain(m)}
@@ -334,11 +336,20 @@ def part_at(parts: Sequence, t: float):
     return next((p for p in parts if p.start - 1e-6 <= t < p.end - 1e-6), None)
 
 
-def cut_colour(project: Project, parts: Sequence, start: float, end: float, grade: Grade | None, look: ColourLook | None) -> CutColour | None:
-    """What a cut's section and the cut itself add to its camera's colour; None for nothing. A cut has one colour from
-    end to end: it is in the section its middle is in."""
+def light_at(project: Project, t: float) -> LightStretch | None:
+    """The stretch of light `t` is in; None when the light never changes for good."""
+    lights = project.grade.lights
+    return next((x for x in reversed(lights) if x.start - 1e-6 <= t), lights[0] if lights else None)
+
+
+def cut_colour(project: Project, parts: Sequence, start: float, end: float, grade: Grade | None, look: ColourLook | None,
+               camera_id: str | None = None) -> CutColour | None:
+    """What a cut's stretch of light (on its camera), its section and the cut itself add to its camera's colour; None for
+    nothing. A cut has one colour from end to end: it is in the light and the section its middle is in."""
+    light = light_at(project, (start + end) / 2) if camera_id is not None else None
     section = section_grade(project, parts, (start + end) / 2)
-    levels = ([section.grade] if section is not None else []) + ([grade] if grade is not None else [])
+    lit = light.cameras.get(camera_id) if light is not None else None
+    levels = [g for g in (lit, section.grade if section is not None else None, grade) if g is not None]
     grades = [g.live for g in levels if not g.live.plain]
     look = look if look is not None else section.look if section is not None else None
     return CutColour(grades=grades, look=look) if grades or look is not None else None

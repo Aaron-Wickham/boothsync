@@ -134,6 +134,7 @@ class AutoGrade(Strict):
     chosen: bool = False  # picked by the user, not by the app
     matched: bool = False  # Match colour was on before it: it comes back when Auto grade is removed
     cameras: dict[str, AutoCamera] = Field(default_factory=dict)
+    lights_kept: bool = Field(default=False, exclude_if=lambda v: not v)  # the user moved or joined the stretches of light: they aren't looked for again
 
 
 class ColourFile(Strict):

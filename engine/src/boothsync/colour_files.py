@@ -124,7 +124,10 @@ def editor_notes(project: Project, project_dir: Path, shots: Sequence = ()) -> l
     """What to say after an export for an editor about colour that is left to do there."""
     notes = files_gone(project, project_dir)
     project = as_drawn(project, project_dir)
-    if saved_state(project).get("grade", {}).get("sections") or any(s.grade is not None or s.look is not None for s in shots):
+    graded = saved_state(project).get("grade", {})
+    if graded.get("lights"):
+        notes.append("Where the light changes, the second grade is only in the MP4, not in your editor.")
+    if graded.get("sections") or any(s.grade is not None or s.look is not None for s in shots):
         notes.append("Colour made on a section or a single cut is only in the MP4, not in your editor.")
     if detailed(project):
         notes.append("Sharpen, less noise, grain and vignette are only in the MP4, not in your editor.")

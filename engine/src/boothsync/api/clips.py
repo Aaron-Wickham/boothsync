@@ -137,7 +137,7 @@ def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
         if look is not None and shot is not None:
             mid = (shot.start + shot.end) / 2
             cut = next((x for x in set_shots(es, project_id) if x.start - 1e-6 <= mid < x.end - 1e-6 and x.camera_id == shot.camera_id), None)
-            more = cut_colour(project, _parts(es, project_id), shot.start, shot.end, cut and cut.grade, cut and cut.look)
+            more = cut_colour(project, _parts(es, project_id), shot.start, shot.end, cut and cut.grade, cut and cut.look, shot.camera_id)
             look = camera_look(project, pdir, shot.camera_id, rec, look.lumetri, more)
         path = render_thumb(pdir, clip.id, src, shown_look(rec, look) if look is not None else None)
     except FFmpegError as exc:

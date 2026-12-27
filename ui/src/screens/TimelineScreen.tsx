@@ -6,9 +6,10 @@ import { useLayer } from "../ui/layers";
 import { CutCameraTiles } from "../components/cuts/CutLevel";
 import { EmptyState } from "../ui/EmptyState";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, colourApi } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
+import LightLane, { LightLaneHead } from "../components/LightLane";
 import MotionLane from "../components/MotionLane";
 import ShotInspector from "../components/ShotInspector";
 import { CutsPanel } from "../components/CutsPanel";
@@ -40,6 +41,7 @@ import ClipHandles from "../components/clips/ClipHandles";
 import { useClipStep } from "../lib/useClipStep";
 import { LookPreview } from "../components/cuts/LookPreview";
 import { useFraming } from "../lib/useFraming";
+import { changeAuto } from "../lib/autoGrade";
 import { couldnt, SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
 import { FramingSection } from "../components/clips/FramingSection";
 import { VerticalWindow } from "../components/clips/VerticalWindow";
@@ -1043,6 +1045,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const settings = useSettingHistory(project.id, (dir, label, gone) => speak(couldnt(dir, label, gone)));
   const { save: saveSetting, change: changeSetting } = settings;
   const settingSteps = useMemo(() => ({ save: saveSetting, change: changeSetting }), [saveSetting, changeSetting]);
+  const { setAuto: setGrading } = colour;
+  const moveLight = async (start: number, to: number | null) => {
+    setGrading("light");
+    const why = await changeAuto(colour, settingSteps, to === null ? "Join the light" : "Move the light", (id) => colourApi.moveLight(id, start, to), "Couldn't change the light. Try again.");
+    setGrading(null);
+    if (why) speak(why);
+  };
   // a clip opens with the playhead in it (the vertical monitor shows the clip, not "Outside the edit"); once per open, so later seeks stand
   const playheadIntoClip = useCallback(
     (span: { start: number; end: number }) => {
@@ -1967,6 +1976,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const exportPanel = exportOn ? (
     <ExportPanel project={project} exp={exportHook} now={now} onJump={seekTo} onPlay={playFades} playing={preview.playing} setPlays={playing} onHear={hearAlone} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
   ) : null;
+  const lights = colour.view?.grade?.lights;
+  const lightRow =
+    onColour && lights && lights.length > 1
+      ? { head: <LightLaneHead />, lane: <LightLane lights={lights} view={view} widthPx={widthPx} end={masterDuration} disabled={readOnly || colour.auto !== null || colour.busy} onMove={moveLight} onEdgeDrag={onEdgeDrag} /> }
+      : null;
   const colourPanel = onColour && master !== "unset" && lanes.length > 0 ? (
     <ColourPanel project={project} colour={colour} exp={exportHook} stage={colourStage} cameras={stageCameras} playhead={playhead} shots={setShots} data={mapData ?? null} blocked={readOnly ? ENGINE_DOWN : null} />
   ) : null;
@@ -2128,6 +2142,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onPan={pan}
           edit={editSlot}
           rows={stepRows(step, clipOpen)}
+          light={lightRow}
           cameraUse={cameraUse}
           musicSpan={musicSpan}
           onBackground={step === "cuts" || step === "motion" || clipOpen ? onBackground : undefined}

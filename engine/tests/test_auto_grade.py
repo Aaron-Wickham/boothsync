@@ -124,3 +124,12 @@ def test_a_stronger_cast_never_leaves_less_of_it():
     left = [float(np.abs(ag.warmth_kept(np.array([m, 0.0, -m]))).max()) for m in np.linspace(0, 0.6, 200)]
     assert left[10] == pytest.approx(np.linspace(0, 0.6, 200)[10]) and np.all(np.diff(left) >= 0) and np.diff(left).max() < 0.004
     assert left[-1] < 0.6 * 0.6
+
+
+def test_the_fit_crosses_places_where_a_small_step_shows_nothing():
+    """A share of cut-off pixels or the middle of a face moves in jumps: by slopes alone it stood still at its start."""
+    def off(g: Grade) -> np.ndarray:
+        return np.array([round(abs(g.exposure - 0.8) * 5) / 5 * 3, round(abs(g.contrast - 18) / 6) / 2])
+
+    got = ag._solve(("exposure", "contrast"), Grade(), off, 0.01)
+    assert abs(got.exposure - 0.8) <= 0.15 and abs(got.contrast - 18) <= 4
