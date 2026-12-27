@@ -138,3 +138,11 @@ def test_led_light_keeps_its_hue(change, wall):
     assert abs((h1 - h0 + 180) % 360 - 180) < 12, (h0, h1)
     if "saturation" in change:
         assert c1 < c0
+
+
+def test_lifted_noise_near_black_is_not_a_colour():
+    """One step of red in a black picture is noise: lifted, it stays close to the grey beside it."""
+    px = np.array([[2, 0, 0], [0, 0, 0], [0, 0, 2]]) / 255
+    light, own = gt.develop(working.from_picture(px, 8.0), (Grade(blacks=100),))
+    out = gt.finish(light, own) * 255
+    assert np.all(out.max(axis=1) - out.min(axis=1) < 5), out
