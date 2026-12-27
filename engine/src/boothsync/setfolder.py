@@ -34,7 +34,7 @@ from pathlib import Path
 
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.camera_notes import camera_notes
-from boothsync.media.gopro import _VIDEO_EXTS, left_out, natural_key, parse_gopro_name
+from boothsync.media.gopro import _VIDEO_EXTS, elsewhere, left_out, natural_key, parse_gopro_name
 from boothsync.media.probe import probe_file
 from boothsync.media.view import STEADY_MIN_S, Views, same_place, views
 from boothsync.project.models import MediaInfo
@@ -66,10 +66,12 @@ class FolderError(Exception):
     pass
 
 
-def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict]]:
-    """(audio files, video files, files past MAX_FILES of their kind, the subfolders skipped and why)."""
+def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict], list[str]]:
+    """(audio files, video files, files past MAX_FILES of their kind, the subfolders skipped and why,
+    what to do with each camera file of a kind BoothSync can't read)."""
     audio: list[Path] = []
     video: list[Path] = []
+    refused: list[str] = []
     over = 0
     dirs: list[Path] = []
     not_read: list[Path] = []
@@ -86,6 +88,8 @@ def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict]]:
             with_files.update([here, *here.parents])
             ext = Path(name).suffix.lower()
             if ext not in _VIDEO_EXTS and ext not in _AUDIO_EXT:
+                if why := elsewhere(here / name):
+                    refused.append(why)
                 continue
             with_media.update([here, *here.parents])
             kind = video if ext in _VIDEO_EXTS else audio
@@ -98,16 +102,17 @@ def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict]]:
     skipped = [{"folder": d.relative_to(root).as_posix(), "reason": "not read"} for d in not_read if top(d)]
     skipped += [{"folder": d.relative_to(root).as_posix(), "reason": "no audio or video" if d in with_files else "empty"}
                 for d in dirs if d not in with_media and top(d)]
-    return audio, video, over, sorted(skipped, key=lambda s: natural_key(s["folder"]))
+    return audio, video, over, sorted(skipped, key=lambda s: natural_key(s["folder"])), refused
 
 
-def _pick(files: list[Path]) -> tuple[list[Path], list[Path], int, list[dict]]:
+def _pick(files: list[Path]) -> tuple[list[Path], list[Path], int, list[dict], list[str]]:
     """_walk's answer for files dropped by themselves: those, and nothing else in their folder."""
     seen = sorted({f for f in files if f.is_file()}, key=lambda f: natural_key(f.name))
     video = [f for f in seen if f.suffix.lower() in _VIDEO_EXTS]
     audio = [f for f in seen if f.suffix.lower() in _AUDIO_EXT]
     over = max(0, len(video) - MAX_FILES) + max(0, len(audio) - MAX_FILES)
-    return audio[:MAX_FILES], video[:MAX_FILES], over, []
+    return audio[:MAX_FILES], video[:MAX_FILES], over, [], [
+        f"{f.name} {why}." for f, why in left_out(files) if f.suffix.lower() not in _AUDIO_EXT]
 
 
 def _probe_all(files: list[Path]) -> dict[Path, MediaInfo]:
@@ -315,11 +320,9 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
     root = Path(root)
     if not root.is_dir():
         raise FolderError("That isn't a folder.")
-    audio, video, over, skipped = _walk(root) if files is None else _pick(files)
+    audio, video, over, skipped, refused = _walk(root) if files is None else _pick(files)
     infos = _probe_all(audio + video)
     unreadable = [f for f in audio + video if f not in infos]
-    # a camera's own files in a kind BoothSync can't read: named, with what to do
-    refused = [f"{f.name} {why}." for f, why in left_out([root] if files is None else files) if f.suffix.lower() not in _AUDIO_EXT]
 
     # cameras: by subfolder, then device and picture
     groups: dict[tuple[str, str, str], list[Path]] = {}

@@ -13,6 +13,7 @@ import pytest
 from boothsync.api import export as export_api
 from boothsync.media.color import write_cube
 
+from conftest import make_video
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
 from test_api_edit import gen
@@ -23,6 +24,16 @@ from test_api_export_features import _wait
 
 def _state(view, cam):
     return next(c for c in view["cameras"] if c["camera_id"] == cam)
+
+
+def _here(svc, pid, folder):
+    """The cameras' files on disk (the test project names some that aren't: a drive that is away)."""
+    def put(p):
+        for r in (r for c in p.cameras for r in c.recordings):
+            f = make_video(folder, f"{r.id}.mp4", seconds=0.5)
+            r.files, r.media = [str(f)], [r.media[0].model_copy(update={"path": str(f)})]
+
+    svc.mutate(pid, put)
 
 
 def test_a_camera_is_normal_until_it_or_the_user_says_log(client, rig):
@@ -41,12 +52,14 @@ def test_a_camera_is_normal_until_it_or_the_user_says_log(client, rig):
     assert client.put(f"{base}/cameras/nope", json={"profile": None}).status_code == 404
 
 
-def test_the_colour_and_the_match_are_one_change(client, rig):
+def test_the_colour_and_the_match_are_one_change(client, rig, tmp_path):
     pid, loud, _ = rig
     base = f"/api/projects/{pid}/colour"
     svc = client.app.state.services
     client.put(f"{base}/cameras/{loud}", json={"profile": "dlog_m"})
-    assert not svc.load(pid).colour_match.on
+    # its files are away, so its colour can't be read: the match isn't changed for nothing
+    assert not client.put(f"{base}/cameras/{loud}", json={"profile": None, "match": True}).json()["match"]["on"]
+    _here(svc, pid, tmp_path)
     assert client.put(f"{base}/cameras/{loud}", json={"profile": None, "match": True}).json()["match"]["on"]
     assert svc.load(pid).colour_match.version == 2
     assert client.put(f"{base}/cameras/{loud}", json={"profile": None, "match": 1}).status_code == 400
@@ -98,7 +111,7 @@ def test_new_colour_keeps_what_was_found_in_the_picture(client, rig, monkeypatch
     assert load_video(folder, rec.id, old).picture == before  # so the edit's hash, and its cuts, stay
 
 
-def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, rig, monkeypatch):
+def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, rig, monkeypatch, tmp_path):
     """The old preview is right again, so the one being made must not take its place."""
     import time
 
@@ -106,6 +119,7 @@ def test_changing_the_colour_back_stops_the_preview_with_the_other_one(client, r
 
     pid, loud, _ = rig
     svc = client.app.state.services
+    _here(svc, pid, tmp_path)
     rec = next(c for c in svc.load(pid).cameras if c.id == loud).recordings[0]
     old = svc.store.project_dir(pid) / "proxies" / f"{rec.id}.mp4"
     old.parent.mkdir(parents=True, exist_ok=True)
@@ -167,7 +181,7 @@ def test_another_log_shows_at_once_with_no_new_preview(client, rig):
     assert {j.id for j in svc.jobs.list(pid)} == before
 
 
-def test_a_preview_with_another_log_in_it_is_made_again_once(client, rig, monkeypatch):
+def test_a_preview_with_another_log_in_it_is_made_again_once(client, rig, monkeypatch, tmp_path):
     """Two changes while it is made need no second start: what is being made is as filmed."""
     import time
 
@@ -175,6 +189,7 @@ def test_a_preview_with_another_log_in_it_is_made_again_once(client, rig, monkey
 
     pid, loud, _ = rig
     svc = client.app.state.services
+    _here(svc, pid, tmp_path)
     _give_preview(svc, pid, loud, "/luts/gp_log2-v1.cube")
 
     def slow(_rec, _dir, progress):
@@ -299,7 +314,6 @@ def test_an_old_hdr_preview_is_made_again_by_itself_once(client, rig, monkeypatc
     rid = _give_preview(svc, pid, loud, "/luts/hlg_to_rec709.cube")
 
     film = tmp_path / "film.mp4"
-    film.write_bytes(b"film")
 
     def hdr(p):
         rec = next(r for c in p.cameras for r in c.recordings if r.id == rid)
@@ -316,6 +330,9 @@ def test_an_old_hdr_preview_is_made_again_by_itself_once(client, rig, monkeypatc
 
     monkeypatch.setattr(sv, "make_proxy", fake)
     svc._previews_checked.clear()  # the engine started again, after an update
+    client.get(f"/api/projects/{pid}")
+    assert not made and not _state(client.get(f"/api/projects/{pid}/colour").json(), loud)["stale"]  # its drive is away
+    film.write_bytes(b"film")
     client.get(f"/api/projects/{pid}")
     client.get(f"/api/projects/{pid}")
     jobs = [j for j in svc.jobs.list(pid) if j.kind == "proxy" and j.target == rid]

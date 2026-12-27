@@ -100,6 +100,12 @@ _ELSEWHERE = {
 _BESIDE = {".lrv", ".lrf", ".thm", ".xml", ".srt", ".aac", ".wav", ".jpg", ".jpeg", ".json", ".txt", ".ini", ".dat", ".cpi", ".bdm", ".mpl"}
 
 
+def elsewhere(path: Path) -> str | None:
+    """What to do with a camera's own file of a kind BoothSync can't read, as a sentence; None for any other file."""
+    why = _ELSEWHERE.get(path.suffix.lower())
+    return f"{path.name} {why}." if why else None
+
+
 def left_out(paths: list[Path]) -> list[tuple[Path, str]]:
     """(file, what to say after its name) of the picked files that `collect_media_files` doesn't take. In a folder
     only video that was filmed counts, not whatever else is there."""

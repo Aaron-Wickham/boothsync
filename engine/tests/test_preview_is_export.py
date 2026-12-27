@@ -12,7 +12,7 @@ import pytest
 
 from boothsync.camera_colour import as_normal, live_colour, preview_usable, rec_converter
 from boothsync.colour_match import to_lab
-from boothsync.export.common import MediaTable
+from boothsync.export.common import Builder, Fps, MediaTable
 from boothsync.export.render import COLOUR_TAGS, frame_command, project_looks
 from boothsync.export.timeline import ClipItem, ExportSequence, Param, Rate
 from boothsync.media.color import apply_cube, lut_for, read_cube
@@ -140,3 +140,16 @@ def test_both_paths_draw_one_frame_the_same(tmp_path):
         ff = np.frombuffer(out, "<f4").reshape(3, 64, 64)[[2, 0, 1]].transpose(1, 2, 0)
         off = _off(apply_cube(read_cube(lut), px).reshape(-1, 3), ff.reshape(-1, 3))
         assert off.mean() < 1 and np.quantile(off, 0.99) < 2, (profile, off.mean(), np.quantile(off, 0.99))
+
+
+def test_a_held_frame_is_read_as_the_moving_picture_is(tmp_path):
+    """An untagged HD file: ffmpeg alone reads the still as Rec.601, and the colour jumps as the frame holds."""
+    f = tmp_path / "a.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=0xC03020:s=1920x1080:r=30:d=1", "-vf",
+                    "scale=out_color_matrix=bt709,format=yuv420p,setparams=colorspace=unknown", "-c:v", "libx264", "-qp", "1", str(f)], check=True)
+    m = probe_file(f)
+    assert m.color_space == "untagged"
+    p = Project(id="p", name="x", created_at="2026-01-01T00:00:00Z", cameras=[Camera(id="c", label="A", recordings=[Recording(id="r", files=[str(f)], media=[m], duration_s=1.0)])])
+    path, _ = Builder(p, Fps(num=30, den=1), 0.0, stills=tmp_path / "stills").still(p.cameras[0].recordings[0], 0.5)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", "crop=2:2:900:500,format=rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    assert np.abs(np.frombuffer(raw[:3], np.uint8).astype(int) - [0xC0, 0x30, 0x20]).max() <= 4

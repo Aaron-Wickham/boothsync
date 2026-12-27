@@ -46,6 +46,17 @@ def test_files_left_out_are_named_with_what_to_do(tmp_path):
     assert {p.name for p, _ in left_out([tmp_path])} == {"C0001.MXF", "GS010001.360", "A001.braw"}  # a folder: its video only
 
 
+def test_what_was_left_out_is_said_when_the_rest_is_in_the_project_already(client, tmp_path):
+    pid, cam = _camera(client)
+    a, mxf = make_video(tmp_path, "a.mp4", seconds=2.0), tmp_path / "B.MXF"
+    mxf.write_bytes(b"x")
+    assert _import(client, pid, cam, [a])["status"] == "done"
+    assert _import(client, pid, cam, [a, mxf])["status"] == "done"
+    (rec,) = client.get(f"/api/projects/{pid}").json()["cameras"][0]["recordings"]
+    assert [w for w in rec["warnings"] if w.startswith("Not added")] == [
+        "Not added: B.MXF is MXF. Convert it to MOV or MP4 without changing its colour, then add that."]
+
+
 def test_a_dropped_set_names_them_too(tmp_path):
     from boothsync.setfolder import FolderError, sort_folder
 
@@ -53,8 +64,11 @@ def test_a_dropped_set_names_them_too(tmp_path):
     with pytest.raises(FolderError, match="C0001.MXF is MXF"):
         sort_folder(tmp_path)
     make_video(tmp_path, "a.mp4", seconds=1.0)
+    (tmp_path / "Cam A").mkdir()
+    (tmp_path / "Cam A" / "A001.braw").write_bytes(b"x")  # the usual layout: a folder per camera
     plan = sort_folder(tmp_path)
-    assert plan["left_out"]["unreadable"] == 1 and plan["refused"][0].startswith("C0001.MXF")
+    assert any(r.startswith("A001.braw is Blackmagic RAW") for r in plan["refused"])
+    assert plan["left_out"]["unreadable"] == 2 and any(r.startswith("C0001.MXF") for r in plan["refused"])
 
 
 def _camera(client):

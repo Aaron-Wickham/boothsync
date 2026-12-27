@@ -79,6 +79,10 @@ def preview_lut(rec: Recording) -> Path | None:
     return lut if lut is not None and _made(rec).get("lut_path") is None else None
 
 
+def files_here(rec: Recording) -> bool:
+    return all(Path(f).is_file() for f in rec.files)
+
+
 def preview_usable(rec: Recording) -> bool:
     """Whether the proxy can show the recording's colour as it is set now, without being made again."""
     if marked(rec) and _made(rec).get("says") != "bt709":
@@ -130,7 +134,9 @@ def found_log(rec: Recording) -> ColorProfile | None:
     name = named_log_profile({}, {}, Path(rec.media[0].path))
     if name:
         return profile_named(name)
-    return wide_profile(rec.media[0].color_primaries) if rec.media[0].color_transfer not in HDR else None
+    if rec.media[0].color_transfer in HDR or not Path(rec.media[0].path).is_file():  # away: its notes can't be read now
+        return None
+    return wide_profile(rec.media[0].color_primaries)
 
 
 def asked(rec: Recording) -> ColorProfile | None:
@@ -158,7 +164,8 @@ def camera_state(cam: Camera) -> dict:
         "own_file": own,
         "found": found,
         "ask": next((a for a in (asked(r) for r in recs) if a), None),
-        "stale": any(r.proxy_path and Path(r.proxy_path).is_file() and not preview_usable(r) for r in recs),
+        # its files away: nothing to make another from
+        "stale": any(r.proxy_path and Path(r.proxy_path).is_file() and not preview_usable(r) and files_here(r) for r in recs),
         "live": {r.id: live_colour(r) for r in recs},
     }
 

@@ -52,7 +52,7 @@ from boothsync import trackfiles
 from boothsync.music_settings import load_settings
 from boothsync.analysis import learning
 from boothsync.analysis import stems as stems_mod
-from boothsync.camera_colour import asked, marked, preview_lut, preview_usable
+from boothsync.camera_colour import asked, files_here, marked, preview_lut, preview_usable
 from boothsync.clips_framing import NOT_THE_DJ, default_framing
 from boothsync.edit import people as people_mod
 from boothsync.edit import video as video_mod
@@ -1070,7 +1070,7 @@ class Services:
                 for m in rec.media:
                     for key, value in (facts.get(m.path) or {}).items():
                         setattr(m, key, value)
-            if match:
+            if match and any(facts.values()):  # its files away: no new colour, so no other match
                 p.colour_match = p.colour_match.turned_on()
 
         self.mutate(project_id, apply)
@@ -1078,16 +1078,23 @@ class Services:
 
     def refresh_previews(self, project: Project) -> None:
         """HDR and wide-colour previews from an older BoothSync show the wrong colour, whatever the project says: made
-        again in the background, once per project and run of the engine. The export was right and doesn't change."""
+        again in the background, once per project and run of the engine (one whose files are away waits for them).
+        The export was right and doesn't change."""
         with self._cache_guard:
             if project.id in self._previews_checked:
                 return
-            self._previews_checked.add(project.id)
+        old = [r for cam in project.cameras for r in cam.recordings
+               if marked(r) and self.has_proxy_file(r) and not preview_usable(r)]
+        here = [r for r in old if files_here(r)]
+        with self._cache_guard:
+            if project.id in self._previews_checked:
+                return
+            if len(here) == len(old):
+                self._previews_checked.add(project.id)
         live = {j.target for j in self.jobs.list(project.id) if j.kind == "proxy" and j.status in ("queued", "running")}
-        for cam in project.cameras:
-            for r in cam.recordings:
-                if marked(r) and self.has_proxy_file(r) and not preview_usable(r) and r.id not in live and all(Path(f).is_file() for f in r.files):
-                    self.submit_proxy(project.id, r.id, same_picture=True)
+        for r in here:
+            if r.id not in live:
+                self.submit_proxy(project.id, r.id, same_picture=True)
 
     def remake_stale_previews(self, project_id: str, cam_id: str) -> list[Job]:
         """Queue a new preview for each of the camera's recordings whose preview shows other colour than it
@@ -1096,7 +1103,7 @@ class Services:
         would take its place."""
         jobs = []
         for r in find_camera(self.load(project_id), cam_id).recordings:
-            if not r.proxy_path:
+            if not r.proxy_path or not files_here(r):
                 continue
             live = [j for j in self.jobs.list(project_id)
                     if j.kind == "proxy" and j.target == r.id and j.status in ("queued", "running")]
@@ -1315,8 +1322,6 @@ class Services:
         recordings = group_recordings([f for f in files if f in infos], infos)
         for rec in recordings:
             rec.warnings += [cut[f] for f in rec.files if f in cut]
-        if failures:
-            recordings[0].warnings.append(_not_added(failures))
 
         def add(p: Project) -> list[Recording]:
             cam = find_camera(p, cam_id)
@@ -1325,6 +1330,10 @@ class Services:
             for r in cam.recordings:  # said about an earlier import
                 r.warnings = [w for w in r.warnings if not w.startswith(NOT_ADDED)]
             cam.recordings.extend(new)
+            if failures:  # on a clip of this camera: every file picked may be in the project already
+                if not cam.recordings:
+                    raise JobError("said", _not_added(failures))
+                (new or cam.recordings)[0].warnings.append(_not_added(failures))
             rate_lines(p)
             return new
 
