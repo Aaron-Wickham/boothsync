@@ -136,7 +136,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
         {/* one line always: how many and how far; the time left is in the list */}
         {label(stats) && <span className={stats.active > 0 ? "t-data jobs-label" : "jobs-label"}>{label(stats)}</span>}
         {stats.failed > 0 && <Badge tone="failed">{`${stats.failed} failed`}</Badge>}
-        {stats.cancelled > 0 && <Badge tone="offline">{`${stats.cancelled} cancelled`}</Badge>}
+        {stats.cancelled > 0 && <Badge tone="offline">{`${stats.cancelled} canceled`}</Badge>}
       </button>
       <Popover id={popId} anchorRef={buttonRef} open={open} onClose={onClose} label={title}>
         <h2 ref={heading} tabIndex={-1}>
@@ -147,7 +147,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
         {group("Running", groups.running)}
         {group(`Queued (${groups.queued.length})`, groups.queued)}
         {group("Failed", groups.failed)}
-        {group(`Cancelled (${groups.cancelled.length})`, groups.cancelled)}
+        {group(`Canceled (${groups.cancelled.length})`, groups.cancelled)}
         {groups.doneCount > 0 && (
           <div className="job-group">
             <Disclosure title={`Done (${groups.doneCount})`}>

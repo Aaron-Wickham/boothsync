@@ -10,7 +10,7 @@ describe("cameraOptions", () => {
     expect(MOTIONS).toEqual([
       ["fixed", "Fixed (tripod or stand)"],
       ["mobile", "Handheld or moving"],
-      ["gimbal", "Gimbal or stabilised"],
+      ["gimbal", "Gimbal or stabilized"],
     ]);
   });
   it("labels presets and custom roles", () => {

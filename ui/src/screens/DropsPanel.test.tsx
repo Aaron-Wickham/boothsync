@@ -555,7 +555,7 @@ describe("Drops panel: keys and states", () => {
   it("analysis running shows its progress in place of the cards", async () => {
     a.getAnalysis.mockResolvedValue({ status: "running", job_id: "a1", progress: 0.4 });
     renderScreen();
-    await waitFor(() => expect(panel()).toHaveTextContent("Analysing the music… 40%"));
+    await waitFor(() => expect(panel()).toHaveTextContent("Analyzing the music… 40%"));
     expect(within(panel()).queryByRole("list")).toBeNull();
     expect(primaries()).toHaveLength(0);
   });
@@ -568,7 +568,7 @@ describe("Drops panel: keys and states", () => {
     a.getAnalysis.mockResolvedValue({ status: "pending", detail: "master_offline" });
     a.getProject.mockResolvedValue(withMaster({ master_offline: true }));
     const v2 = renderScreen();
-    await waitFor(() => expect(panel()).toHaveTextContent("Connect the music's drive to analyse it."));
+    await waitFor(() => expect(panel()).toHaveTextContent("Connect the music's drive to analyze it."));
     v2.unmount();
     a.getProject.mockResolvedValue(withMaster());
     a.getAnalysis.mockResolvedValue(ready({ grid: { beats: [], tempo: [], unsure: [], repaired: [], contested: [], shifted: [] } }));

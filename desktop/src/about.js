@@ -62,7 +62,7 @@ function pageWindow(opts, file) {
 
 function openLicences() {
   if (licencesWin) return licencesWin.focus();
-  licencesWin = pageWindow({ width: 560, height: 680, minWidth: 420, minHeight: 360, title: "Licences" }, "licences.html");
+  licencesWin = pageWindow({ width: 560, height: 680, minWidth: 420, minHeight: 360, title: "Licenses" }, "licences.html");
   licencesWin.on("closed", () => {
     licencesWin = null;
   });

@@ -2,11 +2,15 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
-## 1.0.16 (not out yet)
+## 1.0.17 (2026-12-27)
 
 **New**
 
 - Auto grade: one press in Color makes one camera look good and matches the others to it. The settings it makes are ordinary ones you can change, and Remove takes it off.
+
+**Better**
+
+- BoothSync uses American spelling everywhere.
 
 ## 1.0.14 (2026-12-27)
 

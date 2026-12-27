@@ -47,7 +47,7 @@ const MOTION_SHORT: Record<string, string> = { fixed: "Fixed", mobile: "Handheld
 const MOTION_TIPS: Record<string, string> = {
   fixed: "On a tripod or stand",
   mobile: "Held or moving: BoothSync is gentler with shaky footage",
-  gimbal: "On a gimbal or stabilised",
+  gimbal: "On a gimbal or stabilized",
 };
 
 /** The one thing that matters about this camera (or room sound) right now: what needs the DJ first, then what is running. */

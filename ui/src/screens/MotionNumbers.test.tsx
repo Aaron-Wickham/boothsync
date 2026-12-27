@@ -310,7 +310,7 @@ describe("every number's request, at the whole set", () => {
     ["Feel", "Snap", { ease: "snap" }],
     ["Way in", "Whip", { drop_in: "whip" }],
     ["Lights", "Strobe", { light: "strobe" }],
-    ["Aim", "Centre", { aim: "centre" }],
+    ["Aim", "Center", { aim: "centre" }],
   ])("%s: %s", async (row, option, params) => {
     renderScreen();
     const p = await panel();

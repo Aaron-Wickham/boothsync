@@ -160,7 +160,7 @@ const link = (url, text) => `<a href="${esc(url)}">${esc(text || url.replace(/^h
 function body(model, links) {
   const { versions, native } = model;
   const out = [];
-  out.push("  <h1>Licences</h1>");
+  out.push("  <h1>Licenses</h1>");
   out.push(`  <p class="lede">${esc(native.lede)}</p>`);
   out.push("  <h2>In the app</h2>");
   out.push('  <ul class="parts">');
@@ -192,7 +192,7 @@ function body(model, links) {
   if ((native.leftOut || []).length) {
     out.push(`  <p>${esc(native.leftOutIntro)} ${native.leftOut.map((x) => `${esc(x.name)} (${esc(x.licence)})`).join(", ")}.</p>`);
   }
-  out.push("  <h2>Licence texts</h2>");
+  out.push("  <h2>License texts</h2>");
   out.push(`  <p>${esc(native.textsIntro)}</p>`);
   for (const t of model.texts) out.push(`  <details><summary>${esc(t.title)}</summary><pre>${esc(t.text)}</pre></details>`);
   return out.join("\n");
@@ -209,7 +209,7 @@ function render(model, page) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Licences · BoothSync</title>
+<title>Licenses · BoothSync</title>
 <link rel="canonical" href="https://aaron-wickham.github.io/boothsync-releases/licences.html">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
@@ -234,7 +234,7 @@ ${body(model, true)}
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'">
-<title>Licences</title>
+<title>Licenses</title>
 <link rel="stylesheet" href="about.css">
 ${GENERATED}
 </head>

@@ -309,7 +309,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
               Restore · Esc
             </button>
           ) : (
-            <button type="button" className="btn ghost tile-max" aria-label={`Maximise ${camera.label}`} onClick={() => onToggleMax(camera.id)}>
+            <button type="button" className="btn ghost tile-max" aria-label={`Maximize ${camera.label}`} onClick={() => onToggleMax(camera.id)}>
               <Icon name="fit" />
             </button>
           )}

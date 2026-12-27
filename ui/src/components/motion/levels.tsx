@@ -70,7 +70,7 @@ function askAt(c: MotionCtx, level: Level, next: EffectSetting, send: (cover: bo
  * on, so it is sent only when nothing is beneath; otherwise it is dropped, and said.
  */
 function flushAt(c: MotionCtx, level: Level, send: (cover: boolean) => void) {
-  if (questionAt(c, level)) c.actions.say("Motion change cancelled.");
+  if (questionAt(c, level)) c.actions.say("Motion change canceled.");
   else send(false);
 }
 

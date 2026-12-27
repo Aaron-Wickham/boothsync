@@ -8,13 +8,13 @@ const HUES = ["red", "orange", "yellow", "green", "teal", "cyan", "blue", "purpl
 const AT = [0, 30, 60, 120, 160, 180, 240, 280, 320];
 const STEP = 0.02;
 
-/** "Towards blue, 24%", for a screen reader. */
+/** "Toward blue, 24%", for a screen reader. */
 export function wheelWords(x: number, y: number): string {
   const far = Math.round(Math.hypot(x, y) * 100);
   if (!far) return "No color";
   const hue = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
   const off = (a: number) => Math.min(Math.abs(a - hue), 360 - Math.abs(a - hue));
-  return `Towards ${HUES[AT.reduce((best, a, i) => (off(a) < off(AT[best]) ? i : best), 0)]}, ${far}%`;
+  return `Toward ${HUES[AT.reduce((best, a, i) => (off(a) < off(AT[best]) ? i : best), 0)]}, ${far}%`;
 }
 
 /** Kept on the wheel. */

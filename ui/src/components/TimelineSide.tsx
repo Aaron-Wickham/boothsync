@@ -394,7 +394,7 @@ function Summary({ a, onSelect, onCheckNext, editsAction, songMaybe }: { a: Anal
   );
 }
 
-/** "Analysed 19 Nov, 06:58" (how long it took is the tooltip). */
+/** "Analyzed 19 Nov, 06:58" (how long it took is the tooltip). */
 function Footer({ a }: { a: AnalysisData }) {
   const full = analysedFooter(a.created_at, a.timings);
   return (

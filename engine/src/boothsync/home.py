@@ -72,7 +72,7 @@ def stage(project: Project, a, edit_mtime: float | None, export_mtime: float | N
     if listen:
         return s("listen", f"{listen} {'needs' if listen == 1 else 'need'} a look", "review", "sync")
     if a is None:
-        return s("analysing", "Analysing music", "running", "drops")
+        return s("analysing", "Analyzing music", "running", "drops")
     # as the Drops screen counts: the shown drops not yet confirmed (open suggestions are optional)
     check = sum(1 for d in a.drops if d.visible and not d.confirmed)
     if check:
