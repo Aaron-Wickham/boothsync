@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from boothsync.media.ffmpeg import chip_args
 from boothsync.late import late
 
 gaussian_filter = late("scipy.ndimage", "gaussian_filter")
@@ -33,7 +34,7 @@ _AT_SHARE = (0.1, 0.2, 0.3, 0.4)  # ... and never past this share of a short one
 
 def _frame(path: str, t: float) -> np.ndarray | None:
     """The key frame at or before `t`, small and grey."""
-    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-hwaccel", "videotoolbox", "-skip_frame", "nokey",
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", *chip_args(path), "-skip_frame", "nokey",
            "-ss", f"{t:.3f}", "-i", path, "-map", "0:v:0", "-frames:v", "1",
            "-vf", f"scale={_W}:{_H}:flags=area,format=gray", "-f", "rawvideo", "pipe:1"]
     try:

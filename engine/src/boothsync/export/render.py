@@ -54,7 +54,7 @@ from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
 from boothsync.jobs.queue import JobCancelled
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
-from boothsync.media.ffmpeg import AS_JPEG
+from boothsync.media.ffmpeg import AS_JPEG, chip_args
 
 log = logging.getLogger(__name__)
 
@@ -211,7 +211,7 @@ def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, o
     if is_still(media):
         return ["-loop", "1", "-framerate", rate_str(seq), "-t", f"{frames / fps + 0.5:.6f}", "-i", media.path]
     start = (item.src_in + off) / fps
-    return ["-hwaccel", "videotoolbox", "-ss", f"{start:.6f}", "-t", f"{frames / fps + 1.0:.6f}", "-i", media.path]
+    return [*chip_args(media.path), "-ss", f"{start:.6f}", "-t", f"{frames / fps + 1.0:.6f}", "-i", media.path]
 
 
 def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | None, frames: int, folder: Path,

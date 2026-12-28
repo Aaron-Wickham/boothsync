@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ctypes
+import functools
 import json
 import subprocess
 import threading
@@ -41,21 +43,44 @@ def run_ffprobe(path: Path, timeout: float | None = 60) -> dict:
     return json.loads(proc.stdout)
 
 
-_READS: dict[tuple[str, int], list[str]] = {}
+CHIP = ["-hwaccel", "videotoolbox"]
+_AV1: dict[tuple[str, int], bool] = {}
 
 
-def read_args(path: str | Path) -> list[str]:
-    """What goes before `-i` for a file a camera made. AV1 is only read by the Mac's own decoder (the app's ffmpeg
-    has no other); for anything else, nothing. Asked of the file once while it is unchanged."""
+@functools.cache
+def chip_reads_av1() -> bool:
+    """Whether this Mac's chip decodes AV1 (M3 and later). BOOTHSYNC_AV1_IN_SOFTWARE=1: as if it didn't."""
+    if os.environ.get("BOOTHSYNC_AV1_IN_SOFTWARE") == "1":
+        return False
+    try:
+        ask = ctypes.CDLL("/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox").VTIsHardwareDecodeSupported
+    except (OSError, AttributeError):
+        return False
+    ask.argtypes, ask.restype = [ctypes.c_uint32], ctypes.c_bool
+    return bool(ask(int.from_bytes(b"av01", "big")))
+
+
+def _is_av1(path: str | Path) -> bool:
+    """Asked of the file once while it is unchanged."""
     p = Path(path)
     try:
         key = (str(p), p.stat().st_mtime_ns)
-        if key not in _READS:
-            av1 = any(s.get("codec_name") == "av1" for s in run_ffprobe(p).get("streams", []))
-            _READS[key] = ["-hwaccel", "videotoolbox"] if av1 else []
-        return _READS[key]
+        if key not in _AV1:
+            _AV1[key] = any(s.get("codec_name") == "av1" for s in run_ffprobe(p).get("streams", []))
+        return _AV1[key]
     except (FFmpegError, OSError, ValueError):
-        return []
+        return False
+
+
+def read_args(path: str | Path) -> list[str]:
+    """What goes before `-i` to read a little of a file a camera made: the chip for AV1 when it can, else nothing (ffmpeg
+    then reads AV1 with dav1d, in software)."""
+    return CHIP if _is_av1(path) and chip_reads_av1() else []
+
+
+def chip_args(path: str | Path) -> list[str]:
+    """What goes before `-i` to read a lot of one: the chip, unless this Mac's can't (AV1 before M3)."""
+    return [] if _is_av1(path) and not chip_reads_av1() else CHIP
 
 
 def _probe(path: Path, timeout: float | None) -> subprocess.CompletedProcess:

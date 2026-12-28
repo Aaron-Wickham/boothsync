@@ -11,7 +11,7 @@ from boothsync.jobs.queue import ProgressFn
 from boothsync.camera_colour import marked, profile_of, rec_lut
 from boothsync.media import as_filmed
 from boothsync.media.concat import CHAPTER_TIMELINE_AF, write_concat_list as _write_list
-from boothsync.media.ffmpeg import FFmpegError, run_ffmpeg
+from boothsync.media.ffmpeg import FFmpegError, chip_reads_av1, run_ffmpeg
 from boothsync.project.models import Recording
 
 log = logging.getLogger(__name__)
@@ -30,12 +30,12 @@ def _key_interval_frames(rec: Recording) -> int:
     return max(1, round(fps * _KEY_INTERVAL_S))
 
 
-_HW_CODECS = ("hevc", "h264", "av1")  # what VideoToolbox decodes on an Apple-silicon Mac (AV1: M3 and later)
+_HW_CODECS = ("hevc", "h264")  # what VideoToolbox decodes on every Apple-silicon Mac (AV1: M3 and later)
 
 
 def hw_decodable(rec: Recording) -> bool:
     """Whether every chapter's picture is a codec VideoToolbox decodes."""
-    return bool(rec.media) and all(m.video_codec in _HW_CODECS for m in rec.media)
+    return bool(rec.media) and all(m.video_codec in _HW_CODECS or m.video_codec == "av1" and chip_reads_av1() for m in rec.media)
 
 
 def build_proxy_command(rec: Recording, out: Path, concat_list: Path, hw_decode: bool = False) -> list[str]:
