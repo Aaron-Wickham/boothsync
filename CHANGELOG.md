@@ -2,6 +2,19 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.27 (2026-12-28)
+
+**New**
+
+- Save in HDR. In All settings, pick HEVC or ProRes and turn on HDR: stage lights filmed in log or HDR come out brighter on an HDR screen. The preview shows the normal picture.
+- Color areas can follow the DJ. In Color › Areas, turn on Follow the DJ and the oval or rectangle moves with them, on every camera.
+
+**Better**
+
+- Updates are smaller. BoothSync downloads its engine once (about 335 MB) the first time you open this version. After that, most updates are about 120 MB instead of 420.
+- Undo covers adding and removing cameras, files and room sound on Import. Removing one no longer asks first: it says what it removed, with Undo beside it.
+- Following the DJ holds on through deep bends and fast moves that used to lose them, and finds them sooner when they walk in.
+
 ## 1.0.26 (2026-12-28)
 
 **Better**

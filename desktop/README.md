@@ -131,32 +131,29 @@ Apple silicon, macOS 13 or later. About 800 MB installed, mostly PyTorch.
 
 ### The small installer: the runtime pack (not yet the default)
 
-`npm run dist:runtime` builds an installer of the app and its screens only. The frozen engine, ffmpeg and
-the models (what makes the full one ~420 MB) are the **runtime pack**: one `.tar.gz` published once per
-engine version, downloaded by the app on first launch and kept, so most updates are a few MB.
+**The small installer and the runtime pack.** What releases ship (`npm run dist:runtime`): the app, its screens
+and BoothSync's own code, about 120 MB. The Python libraries, ffmpeg and the models are the **runtime pack**: one
+`.tar.gz` of about 335 MB, published once per key, downloaded by the app on its first launch and kept, so most updates
+are the 120 MB only.
 
-- **The key**: `scripts/build-engine.sh`'s engine key (the engine's committed code, packaging,
-  pyproject and lock file) plus `build-models.sh`, `build-ffmpeg.sh` and `build-color.sh` with `native/color` as committed, 16 hex characters
-  (`node scripts/runtime-pack.js key`; it refuses uncommitted inputs).
+- **The key** (`node scripts/runtime-pack.js key`; it refuses uncommitted inputs): the engine's lock file, `pyproject.toml`
+  and `engine/packaging`, the scripts that pin the models, ffmpeg and the color program, and the list of modules
+  BoothSync's code imports (`engine/packaging/imports.py`), because that decides what the freeze takes in. The code
+  itself isn't in it: it changes in most merges, and would have made nearly every update 456 MB.
+- **The code** ships in the app (`Contents/Resources/code`), and the frozen Python runs it from there
+  (`BOOTHSYNC_CODE`). Its compiled files go beside the pack (`code-cache`), never into the signed app.
 - **The build** (`scripts/runtime-pack.js pack`): `build/{engine,models,bin}` into
   `build/runtime/<key>/boothsync-runtime-<key>.tar.gz` with `runtime.json` (key, url, SHA-256, size), and
-  `build/engine.json` `{mode: "runtime", runtime: …}`, so the installer knows exactly which pack it runs
-  on and its checksum. The same key on the same Mac reuses the archive (same bytes, same hash).
-- **Publishing** (`BOOTHSYNC_RUNTIME_PACK=1` for the auto-release): the pack is its own release of the
-  releases repo, tag `runtime-<key>`, never marked latest, uploaded before the installer that needs it. A
-  release whose key is already published downloads that release's `runtime.json` first, so it neither
-  packs nor uploads the pack again.
+  `build/engine.json` `{mode: "runtime", runtime: …}`, so the installer knows which pack it runs on and its checksum.
+- **Publishing** (the auto-release): the pack is its own release of the releases repo, tag `runtime-<key>`, never marked
+  latest, uploaded before the installer that needs it. A key that is already published is neither packed nor uploaded again.
 - **The app** (`src/runtime.js`, `runtimeReady` in `src/main.js`): when
   `~/Library/Application Support/BoothSync/runtime/<key>/` isn't there and complete, it downloads the pack
-  (only from BoothSync's releases on GitHub) with progress in the starting window, checks its SHA-256
-  against the one the build wrote, unpacks it into a folder of its own, renames it into place, marks it
-  complete, removes older packs, and runs the engine from there (the screens stay in the app). A
+  (only from BoothSync's releases on GitHub) with progress in the starting window, checks its SHA-256,
+  unpacks it into a folder of its own, renames it into place, marks it complete and removes older packs. A
   download that fails says why in plain words (no connection, not found, damaged, no space) with **Try
-  Again** or Quit; nothing half-made is ever run.
-- **The full installer stays**: `npm run dist` still bundles everything and is what the auto-release
-  ships unless `BOOTHSYNC_RUNTIME_PACK=1` is set. The small one is unit-tested (key, hash, download, unpack,
-  reuse, pruning, the build's archive and manifest) but **not yet tried end to end** (a real build, the
-  upload and a first launch on a clean Mac): until it has been, keep the full one.
+  Again** or Quit; nothing half-made is ever run, and an older pack stays until the new one is whole.
+- **The full installer** is still there: `npm run dist`, or `BOOTHSYNC_RUNTIME_PACK=0` for the auto-release.
 
 **Art.** The app icon (`build/icon.icns`, from `docs/brand/app-icon.svg` and `app-icon-small.svg`) and the
 installer window's background (`build/background.tiff`, from `build/dmg-background.html`) are drawn by

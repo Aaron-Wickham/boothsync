@@ -32,11 +32,11 @@
 # own state (state/source-released, state/site-published): one that didn't go through is tried again on
 # every run until it does, without building anything again.
 #
-# The small installer (not yet the default). With BOOTHSYNC_RUNTIME_PACK=1 the release is built with
-# `npm run dist:runtime`: an installer of the app and its screens only, whose engine, ffmpeg and models are
-# the runtime pack (scripts/runtime-pack.js, src/runtime.js), published once per engine key as its own
-# release here (tag runtime-<key>, never marked latest). A release whose engine key is already published
-# doesn't pack or upload it again. Without the variable, the full installer (`npm run dist`), as before.
+# The small installer. The release is built with `npm run dist:runtime`: an installer of the app, its screens
+# and BoothSync's own code, whose libraries, ffmpeg and models are the runtime pack (scripts/runtime-pack.js,
+# src/runtime.js), published once per key as its own release here (tag runtime-<key>, never marked latest). A
+# release whose key is already published doesn't pack or upload it again. BOOTHSYNC_RUNTIME_PACK=0 makes the
+# full installer instead (`npm run dist`), with everything in it.
 #
 # Nothing here touches ~/.boothsync or ~/.setcut (your projects) or the folder you work in.
 #
@@ -234,7 +234,7 @@ upload_release() {
     "$BUILD/desktop/dist/BoothSync-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"
 }
 
-# The runtime pack (BOOTHSYNC_RUNTIME_PACK=1): when runtime-$RUNTIME_KEY is already a release, its
+# The runtime pack: when runtime-$RUNTIME_KEY is already a release, its
 # runtime.json goes where `runtime-pack.js pack` looks, so this build points at that archive and makes none.
 fetch_runtime_manifest() {
   local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY"
@@ -271,7 +271,7 @@ build_release() {
   cp "$notes_json" "$BUILD/desktop/src/whatsnew.json" || return 1
   notes_line=$(node -e 'const { summaryOf } = require(process.argv[2]); console.log(summaryOf(require(process.argv[1]).items))' "$notes_json" "$BUILD/desktop/scripts/release-notes.js") || return 1
   NOTES_MD=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$notes_json") || return 1
-  if [[ "${BOOTHSYNC_RUNTIME_PACK:-}" == "1" ]]; then
+  if [[ "${BOOTHSYNC_RUNTIME_PACK:-1}" != "0" ]]; then
     STEP="the runtime pack's key"
     RUNTIME_KEY=$(cd "$BUILD/desktop" && node scripts/runtime-pack.js key) || return 1
     STEP="looking for runtime pack $RUNTIME_KEY"
