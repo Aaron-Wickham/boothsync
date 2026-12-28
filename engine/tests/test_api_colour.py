@@ -336,12 +336,12 @@ def test_the_mp4_estimate_follows_its_size_and_quality(client, rig):
     gen(client, pid)
     client.post(url(pid, "/premiere"))
     a = client.get(url(pid)).json()["mp4"]
-    v = client.patch(url(pid, "/settings"), json={"render_size": "2160", "render_quality": "small"}).json()
+    v = client.patch(url(pid, "/settings"), json={"video": {"size": "2160", "mbps": 20}}).json()
     b = v["mp4"]
     assert (b["width"], b["height"]) == (3840, 2160) and b["seconds"] == a["seconds"] and b["render_s"] >= a["render_s"]
-    assert client.patch(url(pid, "/settings"), json={"render_quality": "best"}).json()["mp4"]["bytes"] > 3 * b["bytes"]
+    assert client.patch(url(pid, "/settings"), json={"video": {"size": "2160", "mbps": 90}}).json()["mp4"]["bytes"] > 3 * b["bytes"]
     assert v["done"] is True  # the MP4's own settings leave the editors' files as they were
-    assert client.patch(url(pid, "/settings"), json={"render_size": "720"}).status_code == 400
+    assert client.patch(url(pid, "/settings"), json={"video": {"size": "640"}}).status_code == 400
 
 
 @pytest.mark.parametrize(("kind", "codec"), [("wav", "pcm_s24le"), ("m4a", "aac")])

@@ -1,0 +1,54 @@
+/* ---- What a saved video is made as: the Export panel's Video section, and All settings over the whole window
+   (components/VideoPresets.tsx, AllSettings.tsx, VideoSettings.tsx) ---- */
+
+.video-changed { min-height: var(--ctl-h-sm); }
+.video-summary { display: flex; flex-direction: column; gap: var(--sp-1); }
+.video-summary p { margin: 0; overflow-wrap: anywhere; }
+.video-summary[aria-busy="true"] > .t-heading, .video-summary[aria-busy="true"] > .t-caption:not(.video-note) { opacity: var(--disabled-opacity); }
+.video-note { display: flex; gap: var(--sp-2); align-items: flex-start; }
+.video-note > .icon, .video-note > svg { flex: none; }
+.export-video .ui-section-body { display: flex; flex-direction: column; gap: var(--sp-3); }
+.export-video .all-settings-open { align-self: flex-start; }
+
+.number-input { display: flex; align-items: center; gap: var(--sp-2); }
+.number-input .input { width: 88px; }
+
+.all-settings {
+  position: fixed; inset: 0; z-index: var(--z-dialog); background: var(--bg); color: var(--text);
+  display: grid; grid-template: var(--appbar-h) minmax(0, 1fr) / 232px minmax(0, 1fr) 340px; column-gap: var(--sp-4); padding: 0 var(--sp-4) var(--sp-4);
+}
+.all-head { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.all-head h2 { flex: none; margin: 0; font: var(--type-title); }
+/* the whole name is its tooltip */
+.all-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.is-app .all-head { padding-left: 76px; -webkit-app-region: drag; user-select: none; }
+html.is-app.is-fullscreen .all-head { padding-left: 0; }
+html.is-app .all-settings button { -webkit-app-region: no-drag; }
+.all-failed { grid-column: 1 / -1; }
+
+.all-presets, .all-controls { min-height: 0; background: var(--surface); border-radius: var(--r-lg); }
+.all-presets { overflow-y: auto; padding: var(--sp-4); }
+.all-presets .ui-section-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.all-presets .ui-section-body > .btn { align-self: flex-start; }
+.ui-tile.with-menu { padding-right: calc(var(--icon-hit) + var(--sp-2)); }
+
+.all-controls { display: flex; flex-direction: column; overflow: hidden; }
+.all-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-4); }
+.all-scroll .ui-section-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.all-scroll .ui-section-body[hidden] { display: none; }
+.all-scroll .ui-section-body > .segmented, .all-many > .segmented { align-self: flex-start; }
+.all-many { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-1); }
+.ui-tiles.short .ui-tile { align-items: center; justify-content: center; padding: var(--sp-1); text-align: center; }
+.all-foot { flex: none; max-height: 40%; overflow-y: auto; padding: var(--sp-3) var(--sp-4); background: var(--surface-2); }
+
+.all-middle { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.all-stage { container-type: size; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.all-stage img { display: block; height: auto; border-radius: var(--r-lg); }
+.all-stage img[hidden] { display: none; }
+.all-stage .all-frame-wait { border-radius: var(--r-lg); }
+/* every pixel: the picture scrolls inside, from its middle */
+.all-stage[data-zoom="full"] { display: block; overflow: auto; }
+.all-stage[data-zoom="full"] img { max-width: none; margin: auto; border-radius: 0; }
+.all-bar { flex: none; display: flex; align-items: center; gap: var(--sp-3); }
+.all-bar .slider { flex: 1; min-width: 0; }
+.all-middle > .render-status { flex: none; max-height: 45%; overflow-y: auto; padding: var(--sp-3) var(--sp-4); background: var(--surface); border-radius: var(--r-lg); }

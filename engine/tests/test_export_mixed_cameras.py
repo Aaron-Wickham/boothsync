@@ -11,6 +11,7 @@ import pytest
 from test_export_full_set import _analysis, _project, _shot, _sync
 
 from boothsync.export.full_set import full_set_sequence
+from boothsync.export.recipe import Spec
 from boothsync.export.render import render_mp4
 from boothsync.jobs.failure import JobError
 from boothsync.media.probe import probe_file
@@ -93,9 +94,9 @@ def _fills(img: np.ndarray, name: str) -> None:
     assert (ys.min() + ys.max()) / 2 + m == pytest.approx(h / 2, abs=2), name
 
 
-@pytest.mark.parametrize(("size", "want"), [(1.0, (3840, 2160)), (0.5, (1920, 1080))])
-def test_every_camera_fills_the_frame_in_time_with_the_sound(mixed, tmp_path, size, want):
-    res = render_mp4(mixed, tmp_path / "o.mp4", lambda _: None, size=size)
+@pytest.mark.parametrize("want", [(3840, 2160), (1920, 1080)])
+def test_every_camera_fills_the_frame_in_time_with_the_sound(mixed, tmp_path, want):
+    res = render_mp4(mixed, tmp_path / "o.mp4", lambda _: None, Spec(*want))
     got = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(res.path)], capture_output=True, text=True).stdout)["streams"]
     v, a = (next(x for x in got if x["codec_type"] == k) for k in ("video", "audio"))
     assert (v["width"], v["height"], int(v["nb_frames"])) == (*want, mixed.duration)
@@ -109,7 +110,7 @@ def test_every_camera_fills_the_frame_in_time_with_the_sound(mixed, tmp_path, si
 def test_one_camera_with_two_clip_sizes_fills_with_both(tmp_path):
     seq = _set(tmp_path, [[("big", (3840, 2160, "30", "yuv420p")), ("small", (1280, 720, "30", "yuv420p"))]])
     assert {i.name for i in seq.video[0]} == {"big.mp4", "small.mp4"}
-    res = render_mp4(seq, tmp_path / "o.mp4", lambda _: None, size=0.5)
+    res = render_mp4(seq, tmp_path / "o.mp4", lambda _: None, Spec(1920, 1080))
     for img, item in zip(_middles(res.path, seq, 1920, 1080), seq.video[0]):
         _fills(img, item.name)
 

@@ -1,0 +1,201 @@
+"""What a project's saved videos are made as: the full set's recipe and the one all its clips share.
+
+Routes under /api/projects/{project_id}/export:
+- GET  /video?for=set|clip      -> the recipe, what it comes to, what can't be picked here and why (export/video.py)
+- PUT  /video                   {for, recipe} -> the same; `recipe` null: back to the one a new project starts with
+- GET  /video/frame?for=&clip_id=&t=&w=   one finished frame, `t` seconds into the video, at its size (or `w` px wide)
+- POST /video/test              {for, clip_id?, t} -> a job: the 10 seconds from there, saved with the same settings
+
+And the user's own presets, for every project, under /api/export-presets: POST {name, recipe}, PATCH and DELETE /{id}.
+"""
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from fastapi import APIRouter, Body, Depends, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from boothsync import export_presets
+from boothsync.api import export as ex, export_features as features, export_saving as saving
+from boothsync.api.edit_service import Ctx, EditService
+from boothsync.api.export_publish import picture_cut
+from boothsync.api.services import ApiError, Services, get_services
+from boothsync.api.steps import _stamp
+from boothsync.export.clip import clip_window
+from boothsync.export.extras import slice_sequence
+from boothsync.export.mixdown import MixCancelled, seq_fps
+from boothsync.export.posters import picked_frame
+from boothsync.export.render import RenderCancelled, project_looks, render_mp4
+from boothsync.export.video import spec_of, video_view
+from boothsync.jobs.queue import JobCancelled
+from boothsync.project.models import Project, Recipe
+
+router = APIRouter(prefix="/api/projects/{project_id}/export/video")
+presets = APIRouter(prefix="/api/export-presets")
+
+TEST_S = 10.0
+Which = Literal["set", "clip"]
+
+
+def _lengths(es: EditService, c: Ctx, which: str) -> list[float]:
+    """How long each video would be; none yet without a song map."""
+    if which == "clip":
+        lengths = [clip_window(c.project, x)[1] for x in c.project.clips]
+        return [s for s in lengths if ex._length_reason(s) is None]
+    if c.a is None:
+        return []
+    s = c.project.export_settings
+    try:
+        eff = ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span)
+    except ValueError:
+        return []
+    return [max(0.0, eff.end - eff.start)]
+
+
+def _view(es: EditService, pid: str, which: str) -> dict:
+    c = es.context(pid)
+    return video_view(c.project, which, _lengths(es, c, which), lambda w, h: ex.render_seconds(c.project, w, h, 1.0), export_presets.mine())
+
+
+@router.get("")
+def get_video(project_id: str, which: Which = Query("set", alias="for"), es: EditService = Depends(ex.get_edit_service)) -> dict:
+    return _view(es, project_id, which)
+
+
+def _recipe(raw: Any) -> Recipe:
+    try:
+        return Recipe.model_validate(raw)
+    except ValidationError as exc:
+        err = exc.errors()[0]
+        where = ".".join(str(x) for x in err.get("loc", ()))
+        raise ApiError(400, {"error": "invalid_body", "detail": f"{where}: {err.get('msg')}"}) from None
+
+
+@router.put("")
+def put_video(project_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service),
+              svc: Services = Depends(get_services)) -> dict:
+    if not isinstance(body, dict) or set(body) != {"for", "recipe"} or body["for"] not in ("set", "clip"):
+        raise ApiError(400, {"error": "invalid_body", "detail": 'Send {for: "set" | "clip", recipe}.'})
+    recipe = None if body["recipe"] is None else _recipe(body["recipe"])
+
+    def store(p: Project) -> None:
+        if body["for"] == "set":
+            p.export_settings = p.export_settings.model_copy(update={"video": recipe})
+        else:
+            p.clip_video = recipe
+
+    svc.mutate(project_id, store)
+    return _view(es, project_id, body["for"])
+
+
+_CUTS: dict[tuple, tuple] = {}  # the last cut drawn from, for the next frame of it
+
+
+def _cut(es: EditService, pid: str, clip_id: str | None) -> tuple:
+    key = (pid, clip_id, _stamp(es.svc.store.project_dir(pid)))
+    if key not in _CUTS:
+        made = picture_cut(es, pid, clip_id, video=True)
+        _CUTS.clear()
+        _CUTS[(pid, clip_id, _stamp(es.svc.store.project_dir(pid)))] = made  # (a clip's first cuts are made just now)
+        return made
+    return _CUTS[key]
+
+
+@router.get("/frame")
+def frame(project_id: str, t: float = Query(ge=0, allow_inf_nan=False), which: Which = Query("set", alias="for"), clip_id: str | None = Query(None),
+          w: int | None = Query(None, ge=64, le=8192), es: EditService = Depends(ex.get_edit_service)) -> Response:
+    seq, c, *_ = _cut(es, project_id, clip_id if which == "clip" else None)
+    n = min(round(t * seq_fps(seq.rate)), seq.duration - 1 if t <= seq.duration / seq_fps(seq.rate) + 0.5 else seq.duration)
+    if n >= seq.duration:
+        raise ApiError(400, {"error": "outside_video", "detail": "That moment isn't in the video."})
+    spec = spec_of(c.project, which, seq.duration / seq_fps(seq.rate))
+    img = picked_frame(seq, n, project_looks(c.project, c.project_dir), ex.looks_folder(c.project_dir), w, spec)
+    if img is None:
+        raise ApiError(409, {"error": "no_picture", "detail": "There's no picture at that moment. Is the camera's drive connected?"})
+    return Response(img, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+class Test(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    which: Which = Field(alias="for")
+    clip_id: str | None = None
+    t: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+
+
+@router.post("/test")
+def test(project_id: str, body: Test, es: EditService = Depends(ex.get_edit_service), svc: Services = Depends(get_services)) -> dict:
+    """The 10 seconds from `t` (the last 10 near the end), saved as "<name> test" beside the exports."""
+    c = es.context(project_id)
+    es.require_ready(c)
+    if body.which == "clip" and not any(x.id == body.clip_id for x in c.project.clips):
+        raise ApiError(404, {"error": "unknown_clip", "detail": "That clip is no longer in the bank."})
+    ex._master_path(c.project)
+    features.can_make(c.project, body.which)
+    folder = saving.save_folder(c.project, c.project_dir)
+    ex.room_for(2 * spec_of(c.project, body.which, TEST_S).bytes(TEST_S), folder)
+    if body.which == "set":
+        es.current(project_id)  # 409 no_edit / edit_stale before a job is queued
+
+    def run(progress) -> dict:
+        progress(0.0, "Getting ready")
+        cancelled = features.stopped(progress)
+        if body.which == "set":
+            built = ex._sequence(es, project_id, render=True, video=True)
+            seq, ctx = built.seq, built.ctx
+        else:
+            seqs, _notes, ctx = features._clip_seqs(es, project_id, [body.clip_id], video=True)
+            if not seqs:
+                raise features.JobError("said", "This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
+            seq = seqs[0]
+        fps = seq_fps(seq.rate)
+        n = min(round(TEST_S * fps), seq.duration)
+        a = min(round(body.t * fps), seq.duration - n)
+        spec = spec_of(ctx.project, body.which, seq.duration / fps)  # as the whole video would be: a typed file size is the whole one's
+        dest = saving.free(folder / f"{saving.stem_of(ctx.project)} test{spec.suffix}")
+        try:
+            res = render_mp4(slice_sequence(seq, a, a + n, f"{seq.name} test"), dest, project_looks(ctx.project, ctx.project_dir), spec,
+                             cancel=cancelled, progress=progress, lut_folder=ex.looks_folder(ctx.project_dir),
+                             picture_s=ex.render_seconds(ctx.project, spec.w, spec.h, 1.0))
+        except (RenderCancelled, MixCancelled):
+            raise JobCancelled() from None
+        saving.remember(project_id, dest)
+        return {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder, "frames": res.frames, "notes": res.notes, "poster": None}
+
+    return features.submit_render(svc, project_id, "test", run, lane="quick").model_dump(mode="json")
+
+
+# -- the user's own presets ------------------------------------------------------
+
+_GONE = {"error": "unknown_preset", "detail": "That preset is no longer there."}
+
+
+def _said(fn, *a):
+    try:
+        got = fn(*a)
+    except ValueError as exc:
+        raise ApiError(400, {"error": "invalid_name", "detail": str(exc)}) from None
+    if got is None:
+        raise ApiError(404, _GONE)
+    return got.model_dump(mode="json")
+
+
+@presets.post("")
+def add_preset(body: dict = Body()) -> dict:
+    if set(body) != {"name", "recipe"} or not isinstance(body["name"], str):
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send {name, recipe}."})
+    return _said(export_presets.save, body["name"], _recipe(body["recipe"]))
+
+
+@presets.patch("/{preset_id}")
+def change_preset(preset_id: str, body: dict = Body()) -> dict:
+    if not body or set(body) - {"name", "recipe"} or not isinstance(body.get("name", ""), str):
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send {name} or {recipe}."})
+    return _said(export_presets.change, preset_id, body.get("name"), _recipe(body["recipe"]) if "recipe" in body else None)
+
+
+@presets.delete("/{preset_id}")
+def remove_preset(preset_id: str) -> dict:
+    if not export_presets.remove(preset_id):
+        raise ApiError(404, _GONE)
+    return {"ok": True}

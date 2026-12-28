@@ -17,14 +17,17 @@ from pathlib import Path
 
 from boothsync.export.mixdown import seq_fps
 from boothsync.export.render import (
-    Looks, RenderCancelled, RenderFailed, _encoders, _param, encoder_args, is_still, item_input, rate_str, run, video_mbps,
+    Looks, RenderCancelled, RenderFailed, _encoders, _param, is_still, item_input, rate_str, run,
 )
+from boothsync.export.recipe import PRORES, Spec, encoder_args
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
 from boothsync.grade import Look, key, look_filters
 from boothsync.jobs.failure import classify
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 
 log = logging.getLogger(__name__)
+
+PLAIN_422 = Spec(0, 0, "prores", prores="422")
 
 HANDLE_S = 0.5
 VERSION = 1  # raise it when a file would come out differently
@@ -126,7 +129,7 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
 
 def size_of(clips: Sequence[GradedClip], fps: float) -> int:
     """About how many bytes they take."""
-    return round(sum(video_mbps("prores_422", c.w, c.h, fps) * 1e6 / 8 * c.frames / fps for c in clips if c.path.suffix == ".mov"))
+    return round(sum(c.w * c.h * fps * PRORES["422"][1] / 8 * c.frames / fps for c in clips if c.path.suffix == ".mov"))
 
 
 def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out: Path) -> list[str]:
@@ -176,13 +179,13 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
 
         try:
             try:
-                run(_command(c, seq, luts, encoder_args("prores_422", was_soft, seq)[1], part), stop, tick)
+                run(_command(c, seq, luts, encoder_args(PLAIN_422, seq_fps(seq.rate), was_soft)[1], part), stop, tick)
             except RenderFailed as exc:
                 if was_soft or classify(exc) not in ("ffmpeg_failed", None) or " prores_ks " not in _encoders():
                     raise
                 log.warning("ProRes in hardware failed, using software: %s", exc)
                 soft = True
-                run(_command(c, seq, luts, encoder_args("prores_422", True, seq)[1], part), stop, tick)
+                run(_command(c, seq, luts, encoder_args(PLAIN_422, seq_fps(seq.rate), True)[1], part), stop, tick)
             os.replace(part, c.path)
             made.append(c.path)
             tick(c.frames)

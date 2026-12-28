@@ -190,6 +190,8 @@ def create_app(
     app.include_router(export_api.router)
     app.include_router(__import__("boothsync.api.export_features", fromlist=["router"]).router)
     app.include_router(__import__("boothsync.api.export_publish", fromlist=["router"]).router)
+    app.include_router(__import__("boothsync.api.export_video", fromlist=["router"]).router)
+    app.include_router(__import__("boothsync.api.export_video", fromlist=["presets"]).presets)
     app.include_router(__import__("boothsync.api.colour", fromlist=["router"]).router)
     app.include_router(__import__("boothsync.api.auto_colour", fromlist=["router"]).router)
     app.include_router(__import__("boothsync.api.grade_presets", fromlist=["router"]).router)

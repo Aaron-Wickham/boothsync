@@ -23,7 +23,10 @@ import { Section } from "../../ui/Section";
 import { Segmented, type RadioOption } from "../../ui/Segmented";
 import { Why } from "../EditControls";
 import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
+import { useExportVideo } from "../../lib/useExportVideo";
 import { useRefetchWhenSaved, useRenders } from "../../lib/useRenders";
+import { AllSettings } from "../AllSettings";
+import { VideoSection } from "../VideoPresets";
 import { RenderStatus } from "../ExportPanelOut";
 import { useRevealExport } from "../ExportPanel";
 import { ClipCrowdSection } from "./ClipCrowd";
@@ -177,6 +180,8 @@ export function ClipPanel(p: Props) {
   const reveal = useRevealExport(p.projectId);
   useRefetchWhenSaved(renders, p.clip ? [p.clip.id] : [], p.hook.refetch);
   const { clip, view } = p;
+  const video = useExportVideo(p.projectId, "clip", { from: clip ? `${clip.start}-${clip.end}` : undefined });
+  const [all, setAll] = useState(false);
   const motionPreset = useMotionPreset(view);
   let body: ReactNode;
   let foot: ReactNode;
@@ -281,6 +286,8 @@ export function ClipPanel(p: Props) {
             </p>
           )}
         </Section>
+        <VideoSection video={video} onAll={() => setAll(true)} tip="All your clips are saved this way." disabled={!!p.blocked} />
+        {all && <AllSettings projectId={p.projectId} which="clip" name={clip.name} clipId={clip.id} length={span.end - span.start} start={p.now ? p.now() - span.start : undefined} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!p.blocked} />}
         <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
         {view && edit && !stale && p.now && <ClipPoster projectId={p.projectId} clip={clip} span={span} hook={p.hook} view={view} now={p.now} off={!!p.blocked} />}
         {p.cameras && (
@@ -303,7 +310,7 @@ export function ClipPanel(p: Props) {
           busyLabel="Saving…"
           disabled={!!reason || !edit || !!p.blocked}
           aria-describedby={thisIds}
-          title="An upright 1080×1920 video, from your original files"
+          title={`An upright ${video.view ? `${video.view.made.w}×${video.view.made.h} ` : ""}video, from your original files`}
           onClick={() => void renders.start(clip.id)}
         >
           Save clip

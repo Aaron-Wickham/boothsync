@@ -1,10 +1,9 @@
 /**
- * The files you upload as they are: the MP4's size, quality and format with what they come to, the frame rate (the
- * editors' files run at it too), and the set's sound on its own (SoundCloud, Mixcloud). The button that saves the MP4 is in the panel's foot.
+ * The frame rate of the editors' files (a saved video has its own, in All settings), and the set's sound on its own
+ * (SoundCloud, Mixcloud).
  */
 import { useEffect, useRef, useState } from "react";
-import type { ExportRate, ExportRates, ExportSettings, Mp3Quality, Mp4Info, RenderCodec, RenderQuality, RenderSize, SoundFile } from "../api/types";
-import { fileSize, saveTime, sizeOptions } from "../lib/exportVideo";
+import type { ExportRate, ExportRates, ExportSettings, Mp3Quality, SoundFile } from "../api/types";
 import { SOUND, type Renders } from "../lib/useRenders";
 import { Button } from "../ui/Button";
 import { Row } from "../ui/Row";
@@ -16,8 +15,8 @@ import { RenderStatus } from "./ExportPanelOut";
 export function FrameRate({ rate, value, disabled, onChange }: { rate: ExportRates; value: ExportRate; disabled?: boolean; onChange: (v: ExportRate) => void }) {
   return (
     <Section
-      title="Frame rate"
-      tip="For the video and for your editor's file"
+      title="Editor's frame rate"
+      tip="For your Premiere, Resolve or Final Cut file. The video has its own, in All settings."
       collapsible
       defaultOpen={false}
       storageKey="boothsync:export-rate"
@@ -25,7 +24,7 @@ export function FrameRate({ rate, value, disabled, onChange }: { rate: ExportRat
       action={<span className="t-data" title="Frames a second">{rate.value}</span>}
     >
       <Segmented<ExportRate>
-        label="Frame rate"
+        label="Editor's frame rate"
         value={value}
         disabled={disabled}
         options={[
@@ -69,18 +68,14 @@ function Artist({ value, disabled, onSave }: { value: string; disabled?: boolean
   );
 }
 
-export function ExportVideoFile({ projectId, mp4, rate, fps, size, quality, codec, mp3, artist, onChange, onSound, renders, onReveal, disabled }: {
+export function ExportSoundFile({ projectId, rate, fps, mp3, artist, onChange, onSound, renders, onReveal, disabled }: {
   projectId: string;
-  mp4: Mp4Info | null;
   rate?: ExportRates;
   fps: ExportRate;
-  size: RenderSize;
-  quality: RenderQuality;
-  codec: RenderCodec;
   mp3: Mp3Quality;
   /** absent on an older engine, which can't make an MP3 either */
   artist?: string;
-  onChange: (p: Pick<Partial<ExportSettings>, "render_size" | "render_quality" | "render_codec" | "fps" | "mp3_quality" | "artist">) => void;
+  onChange: (p: Pick<Partial<ExportSettings>, "fps" | "mp3_quality" | "artist">) => void;
   onSound: (kind: SoundFile) => void;
   renders: Renders;
   onReveal: (path: string) => void;
@@ -89,46 +84,6 @@ export function ExportVideoFile({ projectId, mp4, rate, fps, size, quality, code
   const sound = renders.active(SOUND) || renders.state(SOUND).starting;
   return (
     <>
-      <Section title="Video" tip="The whole set as one video, ready to upload.">
-        {mp4 && (
-          <Row label="Size" aligned>
-            <Segmented<RenderSize> label="Video size" value={size} disabled={disabled} options={sizeOptions(mp4.project_height, size)} onChange={(v) => v !== size && onChange({ render_size: v })} />
-          </Row>
-        )}
-        {codec !== "prores" && (
-          <Row label="Quality" aligned>
-            <Segmented<RenderQuality>
-              label="Video quality"
-              value={quality}
-              disabled={disabled}
-              options={[
-                { value: "small", label: "Small", title: "Half the file size. Dark, busy light can look blocky." },
-                { value: "standard", label: "Good", title: "Right for YouTube" },
-                { value: "best", label: "Best", title: "Nearly twice the file size" },
-              ]}
-              onChange={(v) => v !== quality && onChange({ render_quality: v })}
-            />
-          </Row>
-        )}
-        <Row label="Format" aligned>
-          <Segmented<RenderCodec>
-            label="Video format"
-            value={codec}
-            disabled={disabled}
-            options={[
-              { value: "h264", label: "H.264", title: "Plays everywhere" },
-              { value: "hevc", label: "HEVC", title: "Smaller files, and smoother dark walls (10-bit)" },
-              { value: "prores", label: "ProRes", title: "Best quality, for an editor. Very big files." },
-            ]}
-            onChange={(c) => c !== codec && onChange({ render_codec: c })}
-          />
-        </Row>
-        {mp4 && (
-          <Row label="About" aligned>
-            <span className="t-data" title="An estimate: how long it takes depends on this Mac">{`${fileSize(mp4.bytes)}, ${saveTime(mp4.render_s)} to save`}</span>
-          </Row>
-        )}
-      </Section>
       {rate && <FrameRate rate={rate} value={fps} disabled={disabled} onChange={(v) => onChange({ fps: v })} />}
       <Section title="Sound only" tip="The set's sound as one file, for SoundCloud or Mixcloud: the same mix as the video.">
         <div className="btn-row">

@@ -56,7 +56,8 @@ from boothsync.export.loudness import MAX_DB, master_peak_db, measured_room_gain
 from boothsync.export.rate import export_fps, rate_view
 from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
-from boothsync.export.render import SUFFIX, is_still, project_looks, video_mbps
+from boothsync.export.render import is_still, project_looks
+from boothsync.export.video import at_video_rate, mark, rate_of, spec_of
 from boothsync.export.text_outputs import text_outputs
 from boothsync.paths import app_dir
 from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
@@ -471,13 +472,15 @@ def export_steps(settings: ExportSettings) -> list[str]:
 
 
 def _sequence(es: EditService, pid: str, render: bool = False,
-              steps: Callable[[str, float], None] | None = None, to_file: bool = False) -> Built:
+              steps: Callable[[str, float], None] | None = None, to_file: bool = False, video: bool = False) -> Built:
     """The full set's sequence, its XML and what goes with them (Built).
     `render`: also write what the XML points at (held frames' stills, the crowd stem); without it they
     are only named. `to_file`: for an XML, where a room sound is the recorder's own file (full_set_sequence's
-    `room_file`), not for the MP4 or its loudness. `steps`: told the step and its fraction done as the crowd sound renders (Steps)."""
+    `room_file`), not for the MP4 or its loudness. `video`: at the saved video's frame rate, not the editors' files'. `steps`: told the step and its fraction done as the crowd sound renders (Steps)."""
     step = steps or (lambda _s, _f=0.0: None)
     edit, c = es.current(pid)
+    if video:
+        c = dataclasses.replace(c, project=at_video_rate(c.project, "set"))
     master = _master_path(c.project)
     settings = c.project.export_settings
     assert c.a is not None
@@ -669,8 +672,7 @@ def editor_fingerprint(project: Project, fingerprint: str) -> str:
 
 def video_fingerprint(project: Project, fingerprint: str) -> str:
     """What `last_video.fingerprint` holds: the full set's export fingerprint and what only the MP4 follows."""
-    s = project.export_settings
-    return f"{fingerprint}:{s.render_size}:{s.render_quality}:{s.render_codec}"
+    return f"{fingerprint}:{mark(project)}"
 
 
 def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
@@ -750,14 +752,14 @@ def _settings_json(s: ExportSettings) -> dict:
 # so an export made before they existed still reads as done
 _LATER = {k: f.default for k, f in ExportSettings.model_fields.items()
           if k in ("crowd_remove_pa", "crowd_pa_method", "crowd_ride", "loudness", "loudness_custom_lufs",
-                   "song_sequences", "multicam_sequence", "posters", "render_codec", "fps")}
+                   "song_sequences", "multicam_sequence", "posters", "fps")}
 
 
 def _fingerprint_settings(s: ExportSettings) -> dict:
     out = _settings_json(s)
     out.pop("graded_clips")  # `editor_fingerprint`: the video is the same
     # only the MP4's, the sound files' or beside the export: the editors' file is the same
-    for k in ("render_size", "render_quality", "folder", "file_name", "poster_t", "description_note", "mp3_quality", "artist"):
+    for k in ("video", "folder", "file_name", "poster_t", "description_note", "mp3_quality", "artist"):
         out.pop(k, None)
     return {k: v for k, v in out.items() if k not in _LATER or v != _LATER[k]}
 
@@ -765,11 +767,6 @@ def _fingerprint_settings(s: ExportSettings) -> dict:
 # how this Mac's renders compare with `render_cost`: from the last full set made here, else as a whole set (many
 # cuts) ran on an Apple Silicon Mac
 RENDER_PACE = {"times": 1.4}
-
-
-def render_scale(settings: ExportSettings, w: int, h: int) -> float:
-    """What the full set's frame is multiplied by for the MP4's size."""
-    return 1.0 if settings.render_size == "project" else int(settings.render_size) / min(w, h)
 
 
 def render_cost(project: Project, w: int, h: int) -> float:
@@ -785,14 +782,15 @@ def render_cost(project: Project, w: int, h: int) -> float:
 def mp4_view(project: Project, eff) -> dict:
     """What the full set's MP4 will be: {width, height, project_height, seconds, bytes, render_s}. Size and
     time are estimates: say "about"."""
-    s, p = project.export_settings, project.settings
-    fps = export_fps(project)
-    k = render_scale(s, p.width, p.height)
-    w, h = 2 * round(p.width * k / 2), 2 * round(p.height * k / 2)
     seconds = max(0.0, eff.end - eff.start)
-    mbps = video_mbps(s.render_codec, w, h, fps.num / fps.den, s.render_quality) + (2.3 if s.render_codec == "prores" else 0.32)
-    return {"width": w, "height": h, "project_height": min(p.width, p.height), "seconds": seconds,
-            "bytes": round(mbps * 1e6 / 8 * seconds), "render_s": round(RENDER_PACE["times"] * render_cost(project, w, h) * seconds)}
+    s = spec_of(project, "set", seconds)
+    return {"width": s.w, "height": s.h, "project_height": min(project.settings.width, project.settings.height), "seconds": seconds,
+            "bytes": s.bytes(seconds), "render_s": round(render_seconds(project, s.w, s.h, seconds))}
+
+
+def render_seconds(project: Project, w: int, h: int, seconds: float) -> float:
+    """How long this Mac is expected to take."""
+    return RENDER_PACE["times"] * render_cost(project, w, h) * seconds
 
 
 YOUTUBE_MAX = 5000  # characters YouTube takes in a description
@@ -877,7 +875,7 @@ def _view(es: EditService, pid: str) -> dict:
         if settings.last_editor is not None:
             view["editor_done"] = settings.last_editor.fingerprint == editor_fingerprint(project, export_fingerprint(drawn, edit.shots, c.a))
         if settings.last_video is not None:
-            view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(drawn, edit.shots, c.a))
+            view["video_done"] = settings.last_video.fingerprint == video_fingerprint(project, export_fingerprint(at_video_rate(drawn, "set"), edit.shots, c.a))
     return view
 
 
@@ -1174,7 +1172,7 @@ def poster_beside(project: Project, seq: ExportSequence, t: float, start: float,
     from boothsync.export.posters import picked_frame
 
     try:
-        img = picked_frame(seq, round((t - start) * fps_of(project)), project_looks(project, project_dir), looks_folder(project_dir))
+        img = picked_frame(seq, round((t - start) * seq_fps(seq.rate)), project_looks(project, project_dir), looks_folder(project_dir))
         if img is None:
             return None, [POSTER_GONE]
         made = saving.write_side(path.with_name(f"{path.stem} poster.jpg"), img, over)

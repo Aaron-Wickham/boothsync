@@ -693,3 +693,21 @@ export const proxyPart = async (id: string, recId: string, start: number, end: n
   const { t } = await request<{ t: number }>("GET", `${at}/key?${new URLSearchParams({ t: start.toFixed(3) })}`);
   return { src: `${at}/part?${new URLSearchParams({ start: t.toFixed(6), end: end.toFixed(3) })}`, start: t };
 };
+
+import type { OwnVideoPreset, Recipe, VideoFor, VideoView } from "./types";
+
+/** What the saved videos are made as (engine api/export_video.py), and the user's own presets. */
+export const videoApi = {
+  get: (id: string, which: VideoFor) => request<VideoView>("GET", `${base(id)}/export/video?for=${which}`, undefined, { timeout: "change" }),
+  put: (id: string, which: VideoFor, recipe: Recipe | null) => request<VideoView>("PUT", `${base(id)}/export/video`, { for: which, recipe }),
+  /** One finished frame, `t` seconds into the video; `w` px wide, or its own size. `v`: what it is made from. */
+  frameUrl: (id: string, q: { which: VideoFor; clipId?: string; t: number; w?: number; v: string }) =>
+    `${base(id)}/export/video/frame?${new URLSearchParams({ for: q.which, t: q.t.toFixed(3), ...(q.clipId && { clip_id: q.clipId }), ...(q.w && { w: String(q.w) }), v: q.v })}`,
+  /** Why a frame didn't come: rejects with the engine's words (409 no_picture). */
+  frameWhy: async (url: string): Promise<void> => void (await send("GET", url, undefined, LONG)),
+  /** Save the 10 seconds from `t` with the same settings (a job, kind "render", target "test"). */
+  test: (id: string, body: { for: VideoFor; clip_id?: string; t: number }) => request<Job>("POST", `${base(id)}/export/video/test`, body, LONG),
+  addPreset: (name: string, recipe: Recipe) => request<OwnVideoPreset>("POST", "/api/export-presets", { name, recipe }),
+  changePreset: (presetId: string, patch: { name?: string; recipe?: Recipe }) => request<OwnVideoPreset>("PATCH", `/api/export-presets/${seg(presetId)}`, patch),
+  removePreset: (presetId: string) => request<{ ok: true }>("DELETE", `/api/export-presets/${seg(presetId)}`),
+};

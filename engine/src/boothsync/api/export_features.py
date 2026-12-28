@@ -21,6 +21,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -41,9 +42,10 @@ from boothsync.export.lufs import plan_trim, target_lufs
 from boothsync.export.mic_delay import estimate_delay
 from boothsync.export.mixdown import MixCancelled, seq_fps
 from boothsync.export.graded_clips import make as make_graded
-from boothsync.export.render import RenderCancelled, Tags, project_looks, render_mp4, save_sound, scaled_size
+from boothsync.export.render import RenderCancelled, Tags, project_looks, render_mp4, save_sound
+from boothsync.export.video import at_video_rate, spec_of, why_off
 from boothsync.jobs.failure import JobError
-from boothsync.jobs.queue import JobCancelled, cancel_check
+from boothsync.jobs.queue import Job, JobCancelled, cancel_check
 from boothsync.media.probe import audio_channels
 from boothsync.media.start_time import file_start
 from boothsync.project.models import Camera, ClipCrowd, LastExport, Project
@@ -142,7 +144,7 @@ def loudness(project_id: str, es: EditService = Depends(get_edit)) -> dict:
 # ------------------------------------------------------------------ FCPXML
 
 
-def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False) -> tuple[list, list[str], Any]:
+def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, video: bool = False) -> tuple[list, list[str], Any]:
     """The vertical sequences of the clips `ids` ("all") as the XML export makes them (crowd stem, colour,
     PA, ride, loudness), skipping what it skips. (sequences, warnings, context)."""
     c = es.context(project_id)
@@ -172,7 +174,7 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False) -> 
                 continue
             es.generate(project_id, GenerateBody.model_validate({"copy": True}), cid)
             edit, cc = es.current(project_id, cid)
-        project = ex.with_room_audio(cc.project, c.project_dir, extras.crowd_camera_id)
+        project = ex.with_room_audio(at_video_rate(cc.project, "clip") if video else cc.project, c.project_dir, extras.crowd_camera_id)
         clip = next(x for x in project.clips if x.id == cid)
         mine = extras
         if extras.crowd_db is not None and extras.crowd_camera_id and not as_recorded:
@@ -303,29 +305,25 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
     if asked == {"graded": True}:
         return _make_graded(project_id, svc, es, folder)
     if clip_id is None:
-        saving.check_name(c.project, folder, f"{saving.stem_of(c.project)}{f'.{audio}' if audio else ex.SUFFIX[c.project.export_settings.render_codec]}", exists)
+        saving.check_name(c.project, folder, f"{saving.stem_of(c.project)}{f'.{audio}' if audio else spec_of(c.project, 'set', 1).suffix}", exists)
         if audio is None:
+            can_make(c.project, "set")
             s = c.project.export_settings
             # its parts and the whole are both there at the end
             ex.room_for(2 * ex.mp4_view(c.project, ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span))["bytes"], folder)
 
-    def run(progress) -> None:
-        check = cancel_check(progress)
+    else:
+        can_make(c.project, "clip")
 
-        def cancelled() -> bool:
-            try:
-                check()
-                return False
-            except JobCancelled:
-                return True
-
+    def run(progress) -> dict:
+        cancelled = stopped(progress)
         progress(0.0, "Getting ready")
         if clip_id is None:
-            built = ex._sequence(es, project_id, render=True)
+            built = ex._sequence(es, project_id, render=True, video=True)
             seq, ctx = built.seq, built.ctx
             made_from = ex.video_fingerprint(ctx.project, built.fingerprint)
         else:
-            seqs, _notes, ctx = _clip_seqs(es, project_id, [clip_id])
+            seqs, _notes, ctx = _clip_seqs(es, project_id, [clip_id], video=True)
             if not seqs:
                 raise JobError("said", "This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
             seq = seqs[0]
@@ -344,25 +342,20 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
             except (RenderCancelled, MixCancelled):
                 raise JobCancelled() from None
             saving.remember(project_id, dest)
-            ready.wait(5)
-            _RENDERS[job_id[0]] = {"path": str(dest), "seconds": seq.duration / seq_fps(seq.rate), "encoder": audio,
-                                   "frames": seq.duration, "notes": []}
-            return
+            return {"path": str(dest), "seconds": seq.duration / seq_fps(seq.rate), "encoder": audio, "frames": seq.duration, "notes": []}
+        spec = spec_of(ctx.project, "set" if clip_id is None else "clip", seq.duration / seq_fps(seq.rate))
         if clip_id is None:
-            dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}{ex.SUFFIX[s.render_codec]}", exists)
+            dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}{spec.suffix}", exists)
         else:
             what = ex._fit(f"· {ex._safe_name(seq.name)}")
-            dest = saving.free(into / f"{ex._fit(ex._safe_name(ctx.project.name))} {what} {stamp:%Y-%m-%d %H%M}.mp4")
-        size = ex.render_scale(s, seq.width, seq.height) if clip_id is None else 1.0
-        picture_s = ex.RENDER_PACE["times"] * ex.render_cost(ctx.project, *scaled_size(seq, size))
+            dest = saving.free(into / f"{ex._fit(ex._safe_name(ctx.project.name))} {what} {stamp:%Y-%m-%d %H%M}{spec.suffix}")
+        picture_s = ex.render_seconds(ctx.project, spec.w, spec.h, 1.0)
         try:
-            res = render_mp4(seq, dest, project_looks(ctx.project, ctx.project_dir), codec="h264" if clip_id is not None and s.render_codec == "prores" else s.render_codec,
-                             cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks",
-                             size=size, quality=s.render_quality, picture_s=picture_s)
+            res = render_mp4(seq, dest, project_looks(ctx.project, ctx.project_dir), spec, cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks",
+                             picture_s=picture_s)
             length = res.frames / seq_fps(seq.rate)
             if clip_id is None and length > 60:  # the next estimate goes by this Mac's own pace
-                w, h = scaled_size(seq, size)
-                ex.RENDER_PACE["times"] = res.seconds / length / ex.render_cost(ctx.project, w, h)
+                ex.RENDER_PACE["times"] = res.seconds / length / ex.render_cost(ctx.project, spec.w, spec.h)
         except (RenderCancelled, MixCancelled):
             raise JobCancelled() from None
         saving.remember(project_id, dest)
@@ -375,9 +368,6 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         if t is not None:
             poster, more = ex.poster_beside(ctx.project, seq, t, start, dest, ctx.project_dir, exists == "replace")
             said += more
-        ready.wait(5)
-        _RENDERS[job_id[0]] = {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder,
-                               "frames": res.frames, "notes": [*res.notes, *said], "poster": poster}
         if made_from is not None:
             last = LastExport(path=str(res.path), at=stamp, fingerprint=made_from)
 
@@ -388,13 +378,45 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
                 p.clips = [x.model_copy(update={"last_export": last}) if x.id == clip_id else x for x in p.clips]
 
             svc.mutate(project_id, store)
+        return {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder, "frames": res.frames,
+                "notes": [*res.notes, *said], "poster": poster}
 
+    return submit_render(svc, project_id, clip_id or ("audio" if audio else "full_set"), run, label=clip_name).model_dump(mode="json")
+
+
+def can_make(project: Project, which: str) -> None:
+    if (why := why_off(project, which)) is not None:
+        raise ApiError(409, {"error": "cannot_make", "detail": why})
+
+
+def stopped(progress) -> Callable[[], bool]:
+    """Whether the job behind `progress` was cancelled, as the renderer asks it."""
+    check = cancel_check(progress)
+
+    def cancelled() -> bool:
+        try:
+            check()
+            return False
+        except JobCancelled:
+            return True
+
+    return cancelled
+
+
+def submit_render(svc: Services, pid: str, target: str, run: Callable[[Any], dict], **how) -> Job:
+    """A job of kind "render" whose answer /render/{job_id} gives once it is done."""
     job_id: list[str] = [""]
     ready = threading.Event()
-    job = svc.jobs.submit("render", project_id, clip_id or ("audio" if audio else "full_set"), run, label=clip_name)
+
+    def kept(progress) -> None:
+        got = run(progress)
+        ready.wait(5)
+        _RENDERS[job_id[0]] = got
+
+    job = svc.jobs.submit("render", pid, target, kept, **how)
     job_id[0] = job.id
     ready.set()
-    return job.model_dump(mode="json")
+    return job
 
 
 def _make_graded(project_id: str, svc: Services, es: EditService, folder: Path) -> dict:
@@ -411,15 +433,7 @@ def _make_graded(project_id: str, svc: Services, es: EditService, folder: Path) 
     ex.room_for(round(1.05 * ex.graded_size(first.missing(), seq_fps(first.seq.rate))), folder)
 
     def run(progress) -> None:
-        check = cancel_check(progress)
-
-        def cancelled() -> bool:
-            try:
-                check()
-                return False
-            except JobCancelled:
-                return True
-
+        cancelled = stopped(progress)
         progress(0.0, "Getting ready")
         built = ex._sequence(es, project_id, render=True)  # a held frame's still is written here
         ctx = built.ctx
@@ -442,10 +456,10 @@ def render_result(project_id: str, job_id: str) -> dict:
 @router.get("/renders/{name}")
 def play_render(project_id: str, name: str, svc: Services = Depends(get_services)) -> FileResponse:
     """A rendered MP4 (`name`: its file name, as /render/{job_id} gave its path), streamed for playing:
-    only an .mp4 this project saved, or one directly in its exports/ folder (nothing a link leads out of it to). FileResponse
+    only an .mp4 or .mov this project saved, or one directly in its exports/ folder (nothing a link leads out of it to). FileResponse
     answers Range requests (206) itself, so the player can seek. 404 when it isn't there."""
     exports = (svc.store.project_dir(project_id) / "exports").resolve()
-    if name != Path(name).name or name.startswith(".") or Path(name).suffix.lower() != ".mp4":
+    if name != Path(name).name or name.startswith(".") or Path(name).suffix.lower() not in (".mp4", ".mov"):
         raise ApiError(404, {"error": "not_found", "detail": "That video isn't there."})
     path = next((p for p in saving.written(svc.store.load(project_id), project_id) if p.name == name and p.is_file()),
                 (exports / name).resolve())
@@ -453,4 +467,4 @@ def play_render(project_id: str, name: str, svc: Services = Depends(get_services
         raise ApiError(403, {"error": "forbidden", "detail": "outside the project's exports folder"})
     if not path.is_file():
         raise ApiError(404, {"error": "not_found", "detail": "That video isn't there. It may have been moved or deleted."})
-    return FileResponse(path, media_type="video/mp4")
+    return FileResponse(path, media_type="video/quicktime" if path.suffix.lower() == ".mov" else "video/mp4")

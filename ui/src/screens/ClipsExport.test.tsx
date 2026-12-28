@@ -12,6 +12,7 @@ vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
   return {
     ...actual,
+    videoApi: { ...actual.videoApi, get: async () => (await import("../test/videoFixtures")).videoView({}, { for: "clip" }) },
     api: {
       ...actual.api,
       getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn(),

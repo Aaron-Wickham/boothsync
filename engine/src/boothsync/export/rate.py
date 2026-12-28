@@ -6,6 +6,7 @@ that footage; 25 and 50 are always exact.
 """
 from __future__ import annotations
 
+from boothsync.export.recipe import RATES
 from boothsync.project.models import Fps, Project, standard_fps
 from boothsync.sync.service import default_project_fps
 
@@ -20,6 +21,8 @@ def source_fps(project: Project) -> Fps:
 def fps_choice(choice: str, source: Fps) -> Fps:
     if choice == "source":
         return source
+    if choice.startswith("="):  # exactly that, for a video (export/video.py: at_video_rate)
+        return Fps(num=RATES[choice[1:]][0], den=RATES[choice[1:]][1])
     n = int(choice)
     if source.den == 1001 and n % 25:
         return Fps(num=n * 1000, den=1001)

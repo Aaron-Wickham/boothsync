@@ -4,6 +4,7 @@ empty, the sequence's own mix as its sound, stopping cleanly; and poster frames 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from boothsync.colour_match import apply
 from boothsync.export import render as rendering
 from boothsync.export.bitrate import read_bitrate
 from boothsync.export.posters import frame_score, write_poster
+from boothsync.export.recipe import Spec, auto_mbps
 from boothsync.export.render import Look, RenderCancelled, aac_args, piecewise, render_mp4, value_at
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
 
@@ -235,6 +237,10 @@ def test_sound_is_saved_with_apples_encoder_where_ffmpeg_has_it(monkeypatch, lis
         aac_args.cache_clear()
 
 
+def _spec(codec, w=WINDOW_W, h=WINDOW_H):
+    return Spec(w, h, codec, mbps=auto_mbps(codec, w, h, FPS) if codec != "prores" else 220, sound="pcm24" if codec == "prores" else "aac")
+
+
 def _streams(path):
     got = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)], capture_output=True, text=True).stdout)["streams"]
     return next(x for x in got if x["codec_type"] == "video"), next(x for x in got if x["codec_type"] == "audio")
@@ -247,13 +253,13 @@ def test_each_format_holds_its_own_picture_and_sound_and_the_same_colour(src, co
     m = Media(id="file-1", path=str(gray), duration=60, width=1920, height=1080, audio_channels=0)
     items = [ClipItem(name="g", media_id="file-1", start=a, end=a + 10, src_in=0, src_out=10, params=[Param(name="scale", value=200.0)], lumetri=lum) for a in range(0, 100, 10)]
     seq = ExportSequence(name="C", width=WINDOW_W, height=WINDOW_H, rate=RATE, duration=100, video=[items], audio=[[]], media=[m])
-    res = render_mp4(seq, d / f"{codec}{suffix}", lambda i: Look(lumetri=i.lumetri), codec=codec)  # ten items: two parts joined
+    res = render_mp4(seq, d / f"{codec}{suffix}", lambda i: Look(lumetri=i.lumetri), _spec(codec))  # ten items: two parts joined
     v, a = _streams(res.path)
     assert (v["codec_name"], v["pix_fmt"], int(v["nb_frames"]), a["codec_name"]) == (codec, pix, 100, sound)
     assert [v.get(k) for k in ("color_range", "color_space", "color_primaries", "color_transfer")] == ["tv", "bt709", "bt709", "bt709"]
     if codec == "prores":
         assert v["profile"] == "HQ" and v["codec_tag_string"] == "apch"
-    plain = render_mp4(seq, d / f"plain-{codec}{suffix}", lambda _: None, codec=codec)
+    plain = render_mp4(seq, d / f"plain-{codec}{suffix}", lambda _: None, _spec(codec))
     want = apply(_frame(plain.path, 5)[400:500, 200:300].reshape(-1, 3).mean(0)[None] / 255, lum)[0] * 255
     for n in (5, 95):
         assert np.abs(_frame(res.path, n)[400:500, 200:300].mean((0, 1)) - want).max() < 2.6  # two 8-bit reads
@@ -269,7 +275,7 @@ def test_ten_bit_formats_keep_the_steps_a_dark_wall_needs(tmp_path):
     seq = ExportSequence(name="C", width=WINDOW_W, height=WINDOW_H, rate=RATE, duration=6, video=[[item]], audio=[[]], media=[m])
     steps = {}
     for codec, suffix in (("h264", ".mp4"), ("hevc", ".mp4"), ("prores", ".mov")):
-        res = render_mp4(seq, tmp_path / f"{codec}{suffix}", lambda _: Look(lumetri=Lumetri(exposure=0.4)), codec=codec, quality="best")
+        res = render_mp4(seq, tmp_path / f"{codec}{suffix}", lambda _: Look(lumetri=Lumetri(exposure=0.4)), _spec(codec))
         raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(res.path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"], capture_output=True, check=True).stdout
         luma = np.frombuffer(raw, "<u2")[: WINDOW_W * WINDOW_H].reshape(WINDOW_H, WINDOW_W)
         steps[codec] = len(np.unique(luma[900]))
@@ -285,7 +291,7 @@ def test_a_flash_leaves_the_rest_of_its_cut_as_it_was(src, tmp_path, codec):
 
     def luma(flash):
         out = render_mp4(seq.model_copy(update={"lights": [Light(frame=10, frames=6, amount=1, kind="light")] if flash else []}),
-                         tmp_path / f"{codec}{flash}{'.mov' if codec == 'prores' else '.mp4'}", lambda i: None, codec=codec).path
+                         tmp_path / f"{codec}{flash}{'.mov' if codec == 'prores' else '.mp4'}", lambda i: None, _spec(codec)).path
         raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(out), "-vf", "crop=64:64", "-f", "rawvideo", "-pix_fmt", "yuv444p10le", "-"],
                              capture_output=True, check=True).stdout
         return np.frombuffer(raw, "<u2").reshape(-1, 3, 64 * 64).astype(float).mean(axis=2)
@@ -306,11 +312,12 @@ def busy(tmp_path_factory):
     return ExportSequence(name="S", width=1920, height=1080, rate=RATE, duration=720, video=[items], audio=[[]], media=[m])
 
 
+@pytest.mark.skipif(bool(os.environ.get("CI")), reason="about Apple's encoder: GitHub saves with the software one")
 @pytest.mark.parametrize("codec", ["h264", "hevc"])
 def test_the_bitrate_stays_even_after_the_first_second(busy, tmp_path, codec):
     """No jump where pieces meet, and no lean stretch paying the first second back (HEVC held to a maximum fell to a
     fifth of its rate for six seconds)."""
-    seconds = read_bitrate(render_mp4(busy, tmp_path / "out.mp4", lambda _: None, codec=codec).path).seconds[1:]
+    seconds = read_bitrate(render_mp4(busy, tmp_path / "out.mp4", lambda _: None, _spec(codec, 1920, 1080)).path).seconds[1:]
     said = [round(s, 1) for s in seconds]
     assert max(seconds) < 1.5 * np.median(seconds), said
     assert min(seconds) > 0.6 * np.median(seconds), said
@@ -326,14 +333,10 @@ def test_a_gap_at_the_end_keeps_the_length(src):
     assert _frame(res.path, 70).max() < 20
 
 
-def test_the_maximum_is_half_again_the_target():
-    assert (rendering.max_mbps("h264", 62), rendering.max_mbps("prores", 220)) == (93, None)
-
-
 def test_a_file_that_came_out_too_big_says_so(src, monkeypatch):
     d, path, _ = src
     seq = _clip(path, [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
-    target = rendering.video_mbps("h264", WINDOW_W, WINDOW_H, FPS)
+    target = auto_mbps("h264", WINDOW_W, WINDOW_H, FPS)
     # whatever this Mac has: GitHub's have no video encoder, and a software file is never called too big
     monkeypatch.setattr(rendering, "encoder_args", lambda *a: ("h264_videotoolbox", ["-c:v", "libx264", "-pix_fmt", "yuv420p"]))
     monkeypatch.setattr(rendering, "read_settled", lambda p: target * 2)

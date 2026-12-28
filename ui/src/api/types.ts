@@ -1343,8 +1343,6 @@ export interface ShuffleResult {
 export type PaMethod = "subtract" | "high_pass";
 /** A loudness target: none, YouTube's −14 LUFS, or the custom value. */
 export type LoudnessMode = "off" | "youtube" | "custom";
-/** The direct MP4 render's picture codec. */
-export type RenderCodec = "h264" | "hevc" | "prores";
 
 export interface ExportSettings {
   crowd_remove_pa?: boolean;
@@ -1358,7 +1356,6 @@ export interface ExportSettings {
   posters?: boolean;
   /** the editors' files point at ProRes files that have their colour already */
   graded_clips?: boolean;
-  render_codec?: RenderCodec;
 }
 
 /** One camera scored as the room mic (export/room_mic.py), best first; `auto` is the one Auto picks. */
@@ -1953,14 +1950,6 @@ export interface AutoGraded extends ColourSettings {
   after: AutoState;
 }
 
-export type RenderSize = "project" | "1080" | "2160";
-export type RenderQuality = "small" | "standard" | "best";
-
-export interface ExportSettings {
-  render_size?: RenderSize;
-  render_quality?: RenderQuality;
-}
-
 /** What the full set's MP4 will come to; size and time are estimates. */
 export interface Mp4Info {
   width: number;
@@ -2047,6 +2036,8 @@ export interface ExportSettings {
   mp3_quality?: Mp3Quality;
   /** null: as last written in any project */
   artist?: string | null;
+  /** what the full set's video is made as; null: not chosen yet (YouTube, at the cameras' size) */
+  video?: Recipe | null;
 }
 
 export interface ExportSaves {
@@ -2091,4 +2082,112 @@ export interface ExportView {
 export interface ExportFiles {
   /** the picked poster */
   poster?: string | null;
+}
+
+// ---- What a saved video is made as (engine project/models.py Recipe, export/recipe.py, api/export_video.py) ----
+
+export type VideoCodec = "h264" | "hevc" | "prores";
+export type ProresKind = "proxy" | "lt" | "422" | "hq" | "4444" | "xq";
+export type VideoSize = "project" | "4320" | "2160" | "1440" | "1080" | "720" | "480" | "custom";
+export type VideoRate = "source" | "23.976" | "24" | "25" | "29.97" | "30" | "48" | "50" | "59.94" | "60";
+export type H264Profile = "high" | "main" | "baseline";
+export type VideoSound = "aac" | "pcm16" | "pcm24" | "none";
+
+/** What was picked. A rate left null follows the preset, or the size, frame rate and format. */
+export interface Recipe {
+  /** the preset it came from, also once something was changed */
+  preset: string | null;
+  codec: VideoCodec;
+  prores: ProresKind;
+  container: "mp4" | "mov";
+  /** the short side in pixels; "project": as cut */
+  size: VideoSize;
+  /** with size "custom" */
+  width: number | null;
+  height: number | null;
+  fps: VideoRate;
+  mbps: number | null;
+  /** H.264 only */
+  max_mbps: number | null;
+  /** the whole file, in GB: it sets the rate */
+  fit_gb: number | null;
+  /** from before there were recipes: that version's rate, times this */
+  old_times: number | null;
+  profile: H264Profile;
+  level: string;
+  /** seconds between whole pictures */
+  keyframe_s: number;
+  b_frames: boolean;
+  sound: VideoSound;
+  aac_kbps: 128 | 192 | 256 | 320;
+  hz: 48000 | 44100;
+  mono: boolean;
+}
+
+/** The recipe with every number known. */
+export interface MadeVideo {
+  w: number;
+  h: number;
+  codec: VideoCodec;
+  prores: ProresKind;
+  mbps: number;
+  max_mbps: number | null;
+  profile: H264Profile;
+  level: string;
+  keyframe_s: number;
+  b_frames: boolean;
+  sound: VideoSound;
+  aac_kbps: number;
+  hz: number;
+  mono: boolean;
+  container: "mp4" | "mov";
+  suffix: string;
+  /** "29.97" */
+  fps: string;
+}
+
+export interface VideoChoice {
+  id: string;
+  label: string;
+  /** why it can't be picked here; null: it can */
+  off: string | null;
+}
+
+export interface VideoPreset {
+  id: string;
+  name: string;
+  /** "4K · H.264" */
+  what: string;
+  /** the user's own */
+  mine: boolean;
+  recipe: Recipe;
+}
+
+export type VideoFor = "set" | "clip";
+
+/** GET and PUT …/export/video */
+export interface VideoView {
+  for: VideoFor;
+  recipe: Recipe;
+  preset: { id: string; name: string; mine: boolean } | null;
+  /** something is not as the preset has it */
+  changed: boolean;
+  made: MadeVideo;
+  /** every video it makes, added up (the set's one, or all the clips) */
+  seconds: number;
+  bytes: number;
+  render_s: number;
+  options: { size: (VideoChoice & { w: number; h: number })[]; fps: VideoChoice[]; level: VideoChoice[] };
+  /** why this Mac can't make it; null: it can */
+  off: string | null;
+  notes: string[];
+  /** what the platform would refuse */
+  warnings: string[];
+  presets: VideoPreset[];
+}
+
+export interface OwnVideoPreset {
+  id: string;
+  name: string;
+  recipe: Recipe;
 }
