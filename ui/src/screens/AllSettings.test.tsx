@@ -99,6 +99,13 @@ describe("All settings", () => {
     expect(await screen.findByText("There's no picture at that moment. Is the camera's drive connected?")).toBeInTheDocument();
   });
 
+  it("an edit that is out of date says so, not that the frame failed", async () => {
+    v.frameWhy.mockRejectedValue(new ApiError(409, "edit_stale", "The edit is out of date. Update the edit, then export."));
+    await mount();
+    fireEvent.error(await coming());
+    expect(await screen.findByText("Needs a re-cut first.")).toBeInTheDocument();
+  });
+
   it("another shape brings the first preset made for it, and keeps the watermark; Fill or Fit comes with it", async () => {
     await mountSet();
     expect(screen.queryByRole("radiogroup", { name: "Picture in the shape" })).toBeNull();

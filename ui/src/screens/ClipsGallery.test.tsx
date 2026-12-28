@@ -282,6 +282,15 @@ describe("Clips page: saving", () => {
   });
 });
 
+describe("Clips page: Video settings", () => {
+  it("shows a clip that can be drawn, not the first one when it needs a re-cut", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c", 600, { stale: true }), clip("d", 800)] });
+    renderAt("/p/p1/clips");
+    fireEvent.click(await screen.findByRole("button", { name: "Video settings" }));
+    await waitFor(() => expect(document.querySelector(".all-stage img")?.getAttribute("src")).toContain("clip_id=d"));
+  });
+});
+
 describe("Clips page: re-cutting", () => {
   it("one clip out of date is one click on its card", async () => {
     a.getClips.mockResolvedValueOnce({ clips: [clip("c", 600), clip("d", 800, { stale: true })] }).mockResolvedValue({ clips: [clip("c", 600), clip("d", 800)] });

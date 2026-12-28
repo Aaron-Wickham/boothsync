@@ -339,10 +339,15 @@ export const edits = {
     if (a.songs.length < 2 || !a.songs[index]) return null;
     const s = a.songs[index];
     const into = index > 0 ? index - 1 : 1;
+    const kept = a.songs[into];
     return {
-      ops: [{ op: "merge_songs", t: index > 0 ? s.start : a.songs[1].start }],
+      // the engine names a merged song after the track that covers most of it, which can be the deleted one's
+      ops: [
+        { op: "merge_songs", t: index > 0 ? s.start : a.songs[1].start },
+        ...(kept.name || s.name ? [{ op: "rename_song" as const, t: (kept.start + kept.end) / 2, name: kept.name }] : []),
+      ],
       label: `Delete ${songName(s, index)}`,
-      done: `${songName(s, index)} deleted. It joins ${songName(a.songs[into], into)}.`,
+      done: `${songName(s, index)} deleted. It joins ${songName(kept, into)}.`,
       select: { kind: "song", t: a.songs[Math.min(into, index)].start },
       target: s.start,
     };

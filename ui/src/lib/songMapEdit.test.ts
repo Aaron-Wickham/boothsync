@@ -21,6 +21,21 @@ const d = (t: number) => data.drops.find((x) => x.t === t)!;
 /** downbeat of bar n in the fixture grid (120 BPM from 10 s) */
 const bar = (n: number) => 10 + (n - 1) * 2;
 
+describe("deleting a song", () => {
+  // songs: 10–1000 and 1000–1990
+  const named = (a: string | null, b: string | null) => ({ ...data, songs: data.songs.map((s, i) => ({ ...s, name: i === 0 ? a : i === 1 ? b : s.name })) });
+  it("the song that stays keeps its name: the longer one's would win otherwise", () => {
+    expect(edits.deleteSong(named("Kept", "Deleted"), 1)!.ops).toEqual([{ op: "merge_songs", t: 1000 }, { op: "rename_song", t: 505, name: "Kept" }]);
+  });
+  it("the first song joins the next, which keeps its own name", () => {
+    expect(edits.deleteSong(named("Deleted", "Kept"), 0)!.ops).toEqual([{ op: "merge_songs", t: 1000 }, { op: "rename_song", t: 1495, name: "Kept" }]);
+  });
+  it("a song with no name doesn't take the deleted one's; two without need nothing", () => {
+    expect(edits.deleteSong(named(null, "Deleted"), 1)!.ops).toEqual([{ op: "merge_songs", t: 1000 }, { op: "rename_song", t: 505, name: null }]);
+    expect(edits.deleteSong(named(null, null), 1)!.ops).toEqual([{ op: "merge_songs", t: 1000 }]);
+  });
+});
+
 describe("snapping", () => {
   it("snaps to the nearest effective downbeat", () => {
     expect(snapDownbeat(data.grid, 411.2)?.t).toBe(412);
