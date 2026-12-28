@@ -1,12 +1,12 @@
 # BoothSync: where it stands
 
-Updated 2026-12-27. Read this first in any new session; update it when something below changes.
+Updated 2026-12-28. Read this first in any new session; update it when something below changes.
 
 ## Now
 - Latest release: **v1.0.17** (2026-12-27), sent with `auto-release.sh --force`: Auto grade, newer packages (#93, #94) and this refresh of the website and docs. Before it, v1.0.14 (PRs #82 to #92): the Color step, instant previews, camera rows, many more cameras and formats, ProRes and graded clips, and a much faster app. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
 - **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
-- **Full export settings are built, and wait for Aaron to merge them in order**: [the design](superpowers/specs/2026-12-27-export-design.md), five stacked pull requests. Round 1 (one encoder, `export/encode.py`) is #96; rounds 2 and 3 (recipes, presets, All settings) are #97 together, because a recipe without its window would have taken settings away; the watermark is #98, the queue #99, the shapes `feat/export-shapes`. What was measured: [verification.md](verification.md#export-round-1-one-encoder-for-the-whole-video).
+- **Full export settings are built, and wait for Aaron to merge them in order**: [the design](superpowers/specs/2026-12-27-export-design.md), five stacked pull requests. Round 1 (one encoder, `export/encode.py`) is #96; rounds 2 and 3 (recipes, presets, All settings) are #97 together, because a recipe without its window would have taken settings away; the watermark is #98, the queue #99, the shapes #100. **Merge all five close together**: until #100, a camera's drive unplugged mid-save leaves a frozen picture in a video marked done. What was measured: [round 1](verification.md#export-round-1-one-encoder-for-the-whole-video), [rounds 2 to 6](verification.md#export-rounds-2-to-6-presets-watermark-queue-and-shapes).
 - Clip cards stay 9:16 whatever shape the clips are saved in. The editors' files (Premiere, Resolve, Final Cut) are always the set's own shape, and 9:16 for a clip.
 - **Open: x264 or not.** Aaron has 30 blind pairs to judge (`~/Movies/BoothSync x264 test`). It would be slower and brings the GPL with it.
 - Also next is the real #014 video: its 20 drops haven't been checked by ear (look at 16:12, 21:14, 30:27 and 35:28 first).
