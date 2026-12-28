@@ -232,7 +232,7 @@ committed `whatsnew.json` is only what a copy run from source shows. `latest.jso
 `notes` summary of about 300 characters: whole items only, then how many more there are (`summaryOf` in
 `scripts/release-notes.js`).
 
-1.0.0 took 14 minutes from start to published, tests, a new engine build and the ~420 MB upload included.
+1.0.0 took 14 minutes from start to published, tests, a new engine build and the ~420 MB upload included (the full installer, as it was then).
 The frozen engine and the models are reused when the engine hasn't changed (keyed by its committed code and
 lock file). A notification says when a version is out or which step stopped
 it; details in `~/.boothsync-release/auto-release.log` (set aside as `auto-release.log.1` once it passes 5 MB).

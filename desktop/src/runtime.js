@@ -4,8 +4,8 @@
 // A small installer (`npm run dist:runtime`) ships the app and its screens only. Its engine.json says which
 // pack it runs on: {mode: "runtime", runtime: {key, url, sha256, size}}, written at build time
 // (scripts/runtime-pack.js). The key names the engine's locked libraries, the models and ffmpeg, not
-// BoothSync's own code (that is in the app), so most updates
-// find their pack already here and downloads nothing. On first launch, or when the key changed:
+// BoothSync's own code (that is in the app), so most updates find their pack already here and download
+// nothing more. On first launch, or when the key changed:
 //
 //   download (progress in the starting window) -> SHA-256 must be the one the build wrote -> unpack into
 //   a folder of its own -> rename to runtime/<key>/ -> mark it complete -> remove older packs.
