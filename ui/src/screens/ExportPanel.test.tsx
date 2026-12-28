@@ -241,8 +241,8 @@ describe("Export panel: room sound", () => {
     CAMS = ALL_CAMS.map((c) => ({ ...c, has_sound: false, lead_max_s: 0, tail_max_s: 0 }));
     await mount();
     const hear = within(panel()).getByRole("button", { name: "Hear it" });
+    await waitFor(() => expect(hear).toHaveAccessibleDescription("No camera has sound."));
     expect(hear).toBeDisabled();
-    expect(hear).toHaveAccessibleDescription("No camera has sound.");
     const room = within(panel()).getByRole("radiogroup", { name: "Room mic" });
     expect(room).toHaveAccessibleDescription("No camera has sound.");
     for (const r of within(room).getAllByRole("radio")) expect(r).toBeDisabled();
