@@ -526,3 +526,74 @@ def test_sound_that_fails_while_software_draws_says_why(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="no sound"):
         render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None)
     assert len(tries) == 2
+
+
+def test_a_cancel_while_the_sound_is_listened_to_stops_at_once(tmp_path, monkeypatch):
+    from boothsync.export import render
+
+    listening = threading.Event()
+
+    def long_listen(path, on_seconds=None):
+        listening.set()
+        for _ in range(300):
+            time.sleep(0.02)
+            on_seconds(0.1)
+        return np.zeros(10)
+
+    feed = render.OneEncoder.feed
+
+    def feed_after(self, *a):
+        assert listening.wait(20)
+        return feed(self, *a)
+
+    monkeypatch.setattr(render, "file_peaks", long_listen)
+    monkeypatch.setattr(render.OneEncoder, "feed", feed_after)
+    asked: list[float] = []
+
+    def cancel():
+        if listening.is_set() and not asked:
+            asked.append(time.monotonic())
+        return bool(asked)
+
+    with pytest.raises((RenderCancelled, render.MixCancelled)):
+        render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None, cancel=cancel)
+    assert time.monotonic() - asked[0] < 2
+
+
+def test_an_encoder_that_dies_partway_isnt_taken_for_a_busy_one(tmp_path, monkeypatch):
+    from boothsync.export import render
+
+    tries = []
+
+    def dies(self, *a):
+        tries.append(1)
+        self.on_frame(5)
+        raise render.EncoderFailed("it stopped")
+
+    monkeypatch.setattr(render, "_encoders", lambda: " h264_videotoolbox ")
+    monkeypatch.setattr(render.OneEncoder, "feed", dies)
+    with pytest.raises(JobError):
+        render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None)
+    assert len(tries) == 1
+
+
+def test_a_chip_that_fails_starts_the_picture_again_and_says_so(tmp_path, monkeypatch):
+    """Also in software, after the Mac's encoder failed."""
+    from boothsync.export import color_chip, render
+
+    feed, errs, said = render.OneEncoder.feed, [render.EncoderFailed("Error while opening encoder"), render.ThroughFailed("the chip")], []
+
+    def fails(self, *a):
+        if errs:
+            exc = errs.pop(0)
+            if isinstance(exc, render.ThroughFailed):
+                self.on_frame(5)
+            raise exc
+        return feed(self, *a)
+
+    monkeypatch.setattr(color_chip, "_given_up", False)
+    monkeypatch.setattr(render, "encoder_args", lambda *a: ("libx264", ["-c:v", "libx264"]))
+    monkeypatch.setattr(render, "_encoders", lambda: " libx264 ")
+    monkeypatch.setattr(render.OneEncoder, "feed", fails)
+    assert render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None, progress=lambda f, m: said.append(m)).path.is_file()
+    assert "Starting the picture again" in said

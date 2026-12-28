@@ -270,7 +270,7 @@ def held_down(dips: dict[int, float], t: np.ndarray) -> np.ndarray:
     return depth
 
 
-def write_dipped(src: Path, dest: Path, dips: dict[int, float], trim_db: float = 0.0) -> Path:
+def write_dipped(src: Path, dest: Path, dips: dict[int, float], trim_db: float = 0.0, cancel: Callable[[], bool] | None = None) -> Path:
     """The WAV `src` as `dest`, held down for a moment round each of `dips` ({cell: dB}), and by `trim_db` all through."""
     import soundfile as sf
 
@@ -278,6 +278,8 @@ def write_dipped(src: Path, dest: Path, dips: dict[int, float], trim_db: float =
                                                    subtype="FLOAT", format=fh.format) as out:
         done = 0
         for x in fh.blocks(blocksize=int(BLOCK_S * fh.samplerate), dtype="float32", always_2d=True):
+            if cancel is not None and cancel():
+                raise MixCancelled()
             depth = held_down(dips, (done + np.arange(len(x))) / fh.samplerate) - trim_db
             out.write((x * 10 ** (-depth / 20)[:, None]).astype(np.float32) if depth.any() else x)
             done += len(x)

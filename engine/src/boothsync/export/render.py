@@ -362,7 +362,7 @@ def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Cal
         else:
             was = held_down(dips, (near + 0.5) * CELL_S)
             dips |= {int(c): float(d + db(peaks[c]) - PEAK_CEILING_DB + SAVED_UNDER_DB) for c, d in zip(near, was)}
-        fits = write_dipped(wav, work / f"fit-{k % 2}.wav", dips, trim)
+        fits = write_dipped(wav, work / f"fit-{k % 2}.wav", dips, trim, cancel)
     return fits
 
 
@@ -585,7 +585,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             """What draws a chunk (OneEncoder.feed)."""
             nonlocal mark
             script = work / f"part-{i:04d}.filter"
-            runs = color_chip.tables(chunk, looks, seq, folder) if on_chip else None
+            runs = color_chip.tables(chunk, looks, seq, folder, spec.mark is not None) if on_chip else None
             if runs is None:
                 return (_chunk_cmd(seq, chunk, looks, media, folder, script, size, pix, frame, spec.mark, box),)
             if mark is None and spec.mark is not None:
@@ -600,6 +600,8 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                 return stop.is_set() or (cancel is not None and cancel())
 
             def at(f: float, what: str) -> None:
+                if halt():  # listening back to a long set has no other way to stop
+                    raise MixCancelled()
                 if drawn_all:
                     say(max(mix_at, join_at * f), what)
 
@@ -618,9 +620,21 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         def no_sound() -> bool:
             return heard is not None and heard.done() and heard.exception() is not None
 
+        begun = 0  # frames of the picture an encoder has taken so far
+        words = "Rendering the picture"
+
+        def drew(n: int) -> None:
+            nonlocal begun
+            begun = max(begun, n)
+            say(mix_at * min(1.0, n / total), words)
+
         def draw(enc: list[str]) -> None:
+            nonlocal words
+            if begun:
+                words = "Starting the picture again"
+                say(0.0, words)
             one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, lambda: no_sound() or (cancel is not None and cancel()),
-                             lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
+                             drew)
             try:
                 for i, chunk in enumerate(chunks):
                     feed(one, *drawing(i, chunk))
@@ -644,8 +658,8 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                 try:
                     return drawn(enc)
                 except EncoderFailed as exc:
-                    if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):
-                        raise
+                    if software or begun or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):
+                        raise  # (one that had begun isn't busy)
                     log.warning("the video encoder didn't start, trying again in %s s: %s", wait, exc)
                 until = time.monotonic() + wait
                 while time.monotonic() < until:
@@ -668,7 +682,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                 notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
                 software = True
                 name, enc = encoder_args(spec, fps, True)
-                draw(enc)
+                drawn(enc)
         except RenderCancelled:
             if heard is not None and no_sound() and not isinstance(heard.exception(), (RenderCancelled, MixCancelled)):
                 heard.result()  # what stopped the picture

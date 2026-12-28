@@ -358,7 +358,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
 def _sound(project_id: str, es: EditService, audio: str, exists: str) -> Callable[[Any], dict]:
     def run(progress) -> dict:
         progress(0.0, "Getting ready")
-        built = ex._sequence(es, project_id, render=True, video=True)
+        built = ex._sequence(es, project_id, render=True, video=True, steps=getting(progress), cancel=stopped(progress))
         seq, ctx = built.seq, built.ctx
         try:
             into = saving.save_folder(ctx.project, ctx.project_dir)
@@ -372,7 +372,7 @@ def _sound(project_id: str, es: EditService, audio: str, exists: str) -> Callabl
         saving.remember(project_id, dest)
         return {"path": str(dest), "seconds": seq.duration / seq_fps(seq.rate), "encoder": audio, "frames": seq.duration, "notes": []}
 
-    return run
+    return stoppable(run)
 
 
 def save_queued(svc: Services) -> Callable[[Item, Path, Any], dict]:
@@ -389,6 +389,22 @@ def save_queued(svc: Services) -> Callable[[Item, Path, Any], dict]:
 
 
 GETTING = {"Crowd sound": "Making the crowd sound", "Loudness": "Measuring the loudness"}
+
+
+def getting(progress) -> Callable[..., None]:
+    """What `_sequence` is busy with, said on the job."""
+    return lambda step, _f=0.0: progress(0.0, GETTING.get(step, "Getting ready"))
+
+
+def stoppable(run: Callable[[Any], dict]) -> Callable[[Any], dict]:
+    """A job stopped while its sound was being made is canceled, not failed."""
+    def go(progress) -> dict:
+        try:
+            return run(progress)
+        except (RenderCancelled, MixCancelled, StemCancelled):
+            raise JobCancelled() from None
+
+    return go
 
 
 def keep_crowd(svc: Services, pid: str, copy: Path) -> None:
@@ -414,7 +430,7 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
     ex.room_for(2 * item.bytes, dest.parent)
     es = copy_edits(copy)
     if clip_id is None:
-        built = ex._sequence(es, pid, render=True, video=True, steps=lambda s, _f=0.0: progress(0.0, GETTING.get(s, "Getting ready")), cancel=cancelled)
+        built = ex._sequence(es, pid, render=True, video=True, steps=getting(progress), cancel=cancelled)
         seq, ctx = built.seq, built.ctx
         made_from = ex.video_fingerprint(ctx.project, built.fingerprint)
     else:

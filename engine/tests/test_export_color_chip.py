@@ -353,3 +353,16 @@ def test_a_save_is_the_same_picture_either_way(filmed, tmp_path, monkeypatch, co
     off = np.abs(got[0] - got[1])
     # (H.264 adds noise of its own on a chart this small: uncompressed, the two are 0.2 apart)
     assert off.mean() < 1.5 and abs((got[0] - got[1]).mean()) < 0.3, (off.mean(), (got[0] - got[1]).mean())
+
+
+def test_a_moment_no_camera_filmed_gets_no_watermark(tmp_path):
+    """The program lays it on every frame, so ffmpeg draws that piece."""
+    from boothsync.export.render import pieces
+    from boothsync.export.timeline import ClipItem, ExportSequence, Media, Rate
+
+    item = ClipItem(name="a", media_id="m", start=0, end=30, src_in=0, src_out=30, params=[])
+    seq = ExportSequence(name="s", width=640, height=360, rate=Rate(timebase=30, ntsc=False), duration=60, video=[[item]], audio=[],
+                         media=[Media(id="m", path="/m.mp4", duration=30, width=640, height=360)])
+    assert color_chip.tables(pieces(seq), lambda _i: None, seq, tmp_path) == [(30, None), (30, None)]
+    assert color_chip.tables(pieces(seq), lambda _i: None, seq, tmp_path, True) is None
+    assert color_chip.tables(pieces(seq)[:1], lambda _i: None, seq, tmp_path, True) == [(30, None)]

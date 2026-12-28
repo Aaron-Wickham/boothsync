@@ -165,10 +165,10 @@ def test(project_id: str, body: Test, es: EditService = Depends(ex.get_edit_serv
         progress(0.0, "Getting ready")
         cancelled = features.stopped(progress)
         if body.which == "set":
-            built = ex._sequence(es, project_id, render=True, video=True)
+            built = ex._sequence(es, project_id, render=True, video=True, steps=features.getting(progress), cancel=cancelled)
             seq, ctx = built.seq, built.ctx
         else:
-            seqs, _notes, ctx = features._clip_seqs(es, project_id, [body.clip_id], video=True)
+            seqs, _notes, ctx = features._clip_seqs(es, project_id, [body.clip_id], video=True, cancel=cancelled)
             if not seqs:
                 raise features.JobError("said", "This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
             seq = seqs[0]
@@ -186,7 +186,7 @@ def test(project_id: str, body: Test, es: EditService = Depends(ex.get_edit_serv
         saving.remember(project_id, dest)
         return {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder, "frames": res.frames, "notes": res.notes, "poster": None}
 
-    return features.submit_render(svc, project_id, "test", run, lane="quick").model_dump(mode="json")
+    return features.submit_render(svc, project_id, "test", features.stoppable(run), lane="quick").model_dump(mode="json")
 
 
 # -- the user's own presets ------------------------------------------------------

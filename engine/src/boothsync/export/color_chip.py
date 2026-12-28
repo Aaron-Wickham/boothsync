@@ -64,9 +64,11 @@ def usable() -> bool:
     return not _given_up and available()
 
 
-def tables(chunk: list[_Piece], looks: Callable[[ClipItem], Look | None], seq: ExportSequence, folder: Path) -> list[tuple[int, Path | None]] | None:
+def tables(chunk: list[_Piece], looks: Callable[[ClipItem], Look | None], seq: ExportSequence, folder: Path,
+           marked: bool = False) -> list[tuple[int, Path | None]] | None:
     """How many frames each cut of `chunk` has and its table (None: as it is); None when some of it isn't a table. A fade or a
-    flash lies over the finished color, so it can't be drawn before."""
+    flash lies over the finished color, so it can't be drawn before. `marked`: with a
+    watermark, which the program lays on every frame, and a moment no camera filmed has none."""
     if any(x.frame < chunk[-1].end and x.frame + x.frames > chunk[0].start for x in seq.lights):
         return None
     known = {m.id for m in seq.media}
@@ -79,6 +81,8 @@ def tables(chunk: list[_Piece], looks: Callable[[ClipItem], Look | None], seq: E
             look = looks(p.item)
             if look is not None and (look.areas or look.end is not None or any(look.detail.drawn)):
                 return None
+        elif marked:
+            return None
         found.append((p.end - p.start, None if look is None or look.table_plain else look))
     return [(n, None if look is None else cube_file(look, folder)) for n, look in found]
 
