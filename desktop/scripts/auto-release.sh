@@ -261,8 +261,7 @@ fetch_runtime_manifest() {
 # A runtime pack that isn't published yet, before the installer that needs it.
 upload_runtime() {
   [[ -n "${RUNTIME_KEY:-}" ]] || return 0
-  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" sha there=0 theirs
-  sha=$(node -e 'console.log(require(process.argv[1]).runtime.sha256)' "$BUILD/desktop/build/engine.json") || return 1  # the one in the installer
+  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" sha="$RUNTIME_SHA" there=0 theirs
   runtime_published || there=$?
   if [[ $there -eq 2 ]]; then return 1; fi
   if [[ $there -eq 0 ]]; then  # the engine didn't change: the installer must name that very pack
@@ -284,7 +283,7 @@ upload_runtime() {
 # the world was (fetching main or its dependencies, the upload, both after their retries).
 build_release() {
   local notes_json="$STATE/notes/$VERSION.json" notes_line dist_cmd="dist" dmg_sha
-  RUNTIME_KEY=""
+  RUNTIME_KEY="" RUNTIME_SHA=""
   STEP="getting main and its dependencies"
   checkout "$BUILD" || return 2
   run_tests || return 1
@@ -302,6 +301,9 @@ build_release() {
   fi
   STEP="the build (npm run $dist_cmd: the installer, and the frozen engine's smoke test)"
   (cd "$BUILD/desktop" && BOOTHSYNC_VERSION="$VERSION" npm run "$dist_cmd") || return 1
+  if [[ -n "$RUNTIME_KEY" ]]; then  # what the installer just built names, kept: upload_runtime may replace runtime.json
+    RUNTIME_SHA=$(node -e 'console.log(require(process.argv[1]).sha256)' "$BUILD/desktop/build/runtime/$RUNTIME_KEY/runtime.json") || return 1
+  fi
   STEP="latest.json"
   (cd "$BUILD/desktop" && BOOTHSYNC_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$FEED_DOWNLOADS/releases/download/v$VERSION/" "$notes_line") || return 1
   node -e 'const fs=require("fs"); const f=process.argv[1]; const j=JSON.parse(fs.readFileSync(f)); j.items=require(process.argv[2]).items; fs.writeFileSync(f, JSON.stringify(j, null, 2)+"\n")' "$BUILD/desktop/dist/latest.json" "$notes_json" || return 1

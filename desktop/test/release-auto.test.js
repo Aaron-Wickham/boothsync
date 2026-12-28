@@ -273,7 +273,7 @@ function packSteps(gh, body) {
   return sh(`BUILD="$HOME/b"; RUNTIME_KEY=k1; dir="$BUILD/desktop/build/runtime/k1"; mkdir -p "$dir"
     give() { local d; while [[ $# -gt 0 ]]; do [[ "$1" == --dir ]] && d="$2"; shift; done; mkdir -p "$d"; echo '{"sha256":"theirs"}' >"$d/runtime.json"; }
     gh() { ${gh}; }
-    ours() { echo '{"runtime":{"sha256":"'"$1"'"}}' >"$BUILD/desktop/build/engine.json"; echo '{"sha256":"'"$1"'"}' >"$dir/runtime.json"; }
+    ours() { RUNTIME_SHA="$1"; echo '{"sha256":"'"$1"'"}' >"$dir/runtime.json"; }
     ${body}`);
 }
 
