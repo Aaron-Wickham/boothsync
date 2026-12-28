@@ -77,6 +77,9 @@ test("the small installer runs the engine, ffmpeg and models from its runtime pa
     assert.equal(c.env.PATH.split(":")[0], `${dir}/bin`);
     assert.equal(c.env.BOOTHSYNC_UI_DIST, "/Applications/BoothSync.app/Contents/Resources/ui");
     assert.equal(c.env.BOOTHSYNC_TOKEN, "k");
+    // its own code is the app's, and what Python makes of it goes beside the pack: never into the signed app
+    assert.equal(c.env.BOOTHSYNC_CODE, path.join(process.resourcesPath, "code"));
+    assert.equal(c.env.BOOTHSYNC_CODE_CACHE, path.join(dir, "code-cache"));
     assert.throws(() => engineCommand({ mode: "runtime" }, 9000), /hasn't been downloaded/);
     // the full installer is as it was
     assert.equal(engineCommand({ mode: "bundled" }, 9000).cmd, "/Applications/BoothSync.app/Contents/Resources/engine/boothsync-engine");

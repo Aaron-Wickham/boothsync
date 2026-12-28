@@ -11,7 +11,7 @@
     "pack": "node scripts/write-licences.js && ./scripts/build-color.sh --optional && npm --prefix ../ui run build && node scripts/write-engine-json.js repo && electron-builder --dir --config electron-builder.repo.js",
     "install-local": "npm run pack && node scripts/install-local.js",
     "dist": "node scripts/write-licences.js && npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-color.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && ./scripts/smoke-engine.sh && node scripts/write-engine-json.js bundled && electron-builder --config electron-builder.bundled.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
-    "dist:runtime": "node scripts/write-licences.js && npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-color.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && ./scripts/smoke-engine.sh && node scripts/runtime-pack.js pack && electron-builder --config electron-builder.runtime.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
+    "dist:runtime": "node scripts/write-licences.js && npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-color.sh && BOOTHSYNC_CODE_APART=1 ./scripts/build-engine.sh && ./scripts/build-models.sh && ./scripts/smoke-engine.sh && node scripts/runtime-pack.js pack && electron-builder --config electron-builder.runtime.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
     "test": "node --test test/",
     "feed": "node scripts/write-feed.js",
     "licences": "node scripts/write-licences.js",

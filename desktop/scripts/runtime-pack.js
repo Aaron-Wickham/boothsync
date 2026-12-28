@@ -12,9 +12,10 @@
 //
 //   node scripts/runtime-pack.js key    the key, for the auto-release (fails when the inputs aren't committed)
 //
-// The key: scripts/build-engine.sh's engine key (the engine's committed code, packaging, pyproject and
-// lock file) plus build-models.sh, build-ffmpeg.sh and build-color.sh with native/color as
-// committed (they pin the weights, ffmpeg and the color program).
+// The key: the engine's packaging, pyproject and lock file, and build-models.sh, build-ffmpeg.sh and
+// build-color.sh with native/color (they pin the weights, ffmpeg and the color program), all as committed; and which
+// modules BoothSync's code imports, which decides the libraries the freeze takes in. The code itself is in the app
+// (electron-builder.runtime.js), so most updates keep the pack they have.
 "use strict";
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -25,17 +26,19 @@ const { sha256File } = require("./write-feed");
 const RELEASES = "https://github.com/Aaron-Wickham/boothsync-releases/releases/download/";
 const DESKTOP = path.join(__dirname, "..");
 const REPO = path.join(DESKTOP, "..");
-const ENGINE_INPUTS = ["engine/src", "engine/packaging", "engine/pyproject.toml", "engine/uv.lock"];
+const ENGINE_INPUTS = ["engine/packaging", "engine/pyproject.toml", "engine/uv.lock"];
+const CODE = "engine/src"; // in the app, not the pack: only which modules it imports counts here
 const EXTRA_INPUTS = ["desktop/scripts/build-models.sh", "desktop/scripts/build-ffmpeg.sh", "desktop/scripts/build-color.sh", "desktop/native/color"];
 const CONTENTS = ["engine", "models", "bin"];
 
-/** build-engine.sh's KEY: SHA-1 of `git rev-parse HEAD:<each input>`'s output, as `shasum` prints it. */
-const engineKey = (revs) => crypto.createHash("sha1").update(revs).digest("hex");
-
-/** The pack's key from the two rev-parse outputs: 16 hex characters. */
-function packKey(engineRevs, extraRevs) {
-  return crypto.createHash("sha256").update(`boothsync-runtime-v1\n${engineKey(engineRevs)}\n${extraRevs}`).digest("hex").slice(0, 16);
+/** The pack's key from the two rev-parse outputs and what the code imports: 16 hex characters. */
+function packKey(engineRevs, extraRevs, imports) {
+  return crypto.createHash("sha256").update(`boothsync-runtime-v2\n${engineRevs}\n${extraRevs}\n${imports}`).digest("hex").slice(0, 16);
 }
+
+/** Every module the Python code in `places` imports from elsewhere (engine/packaging/imports.py). */
+const importsOf = (places) =>
+  execFileSync("uv", ["run", "--no-project", "--python", "3.12", "python", "-I", path.join(REPO, "engine", "packaging", "imports.py"), ...places], { encoding: "utf8" });
 
 const releaseTag = (key) => `runtime-${key}`;
 const assetName = (key) => `boothsync-runtime-${key}.tar.gz`;
@@ -46,9 +49,10 @@ const engineJson = (manifest) => ({ mode: "runtime", runtime: manifest });
 /** The key of what is committed now; throws when an input has uncommitted changes (no key then). */
 function currentKey(repo = REPO) {
   const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
-  const dirty = git("status", "--porcelain", "--", ...ENGINE_INPUTS, ...EXTRA_INPUTS).trim();
+  const dirty = git("status", "--porcelain", "--", CODE, ...ENGINE_INPUTS, ...EXTRA_INPUTS).trim();
   if (dirty) throw new Error(`The runtime pack is keyed by committed code; these have changes:\n${dirty}`);
-  return packKey(git("rev-parse", ...ENGINE_INPUTS.map((p) => `HEAD:${p}`)), git("rev-parse", ...EXTRA_INPUTS.map((p) => `HEAD:${p}`)));
+  return packKey(git("rev-parse", ...ENGINE_INPUTS.map((p) => `HEAD:${p}`)), git("rev-parse", ...EXTRA_INPUTS.map((p) => `HEAD:${p}`)),
+    importsOf([path.join(repo, CODE), path.join(repo, "engine", "packaging", "boothsync_engine.py")]));
 }
 
 /**
@@ -88,7 +92,7 @@ function pack({ build = path.join(DESKTOP, "build"), key, tar = "/usr/bin/tar" }
   return { manifest, archive: fs.existsSync(archive) ? archive : null, reused };
 }
 
-module.exports = { packKey, engineKey, releaseTag, assetName, assetUrl, manifestFor, engineJson, currentKey, pack, sha256File };
+module.exports = { packKey, importsOf, ENGINE_INPUTS, releaseTag, assetName, assetUrl, manifestFor, engineJson, currentKey, pack, sha256File };
 
 if (require.main === module) {
   const cmd = process.argv[2];

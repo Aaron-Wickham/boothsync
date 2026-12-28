@@ -1,8 +1,8 @@
 // Where the engine comes from. One switch between running it from the BoothSync source folder
 // ("repo", for now: this Mac only), running the copy bundled inside the app ("bundled", the full
 // installer: the engine frozen with its Python, ffmpeg and the models inside the app), and running the
-// runtime pack the small installer downloads once ("runtime": the same frozen engine, ffmpeg and models,
-// unpacked into ~/Library/Application Support/BoothSync/runtime/<key>/ by src/runtime.js; main.js sets
+// runtime pack the small installer downloads once ("runtime": the frozen libraries, ffmpeg and models,
+// with BoothSync's own code in the app; unpacked into ~/Library/Application Support/BoothSync/runtime/<key>/ by src/runtime.js; main.js sets
 // `runtimeDir` once it is there).
 "use strict";
 const fs = require("node:fs");
@@ -28,6 +28,11 @@ function engineCommand(cfg, port) {
     const dir = path.join(root, "engine");
     env.BOOTHSYNC_UI_DIST = path.join(process.resourcesPath, "ui");
     env.BOOTHSYNC_BUNDLED_MODELS = path.join(root, "models");
+    if (cfg.mode === "runtime") {
+      // the pack is the libraries; BoothSync's own code is in the app, so an update to it is a small one
+      env.BOOTHSYNC_CODE = path.join(process.resourcesPath, "code");
+      env.BOOTHSYNC_CODE_CACHE = path.join(root, "code-cache"); // compiled once: never written into the signed app
+    }
     // the app's own ffmpeg and ffprobe come first: nothing installed on the Mac is needed
     env.PATH = [path.join(root, "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(path.delimiter);
     return { cmd: path.join(dir, "boothsync-engine"), args: ["--host", "127.0.0.1", "--port", String(port)], cwd: dir, env };
