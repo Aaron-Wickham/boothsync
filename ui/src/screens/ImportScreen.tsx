@@ -26,6 +26,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { StatusDot } from "../ui/StatusDot";
 import { Tour, useTour } from "../ui/Tour";
 import { SettingStepsContext } from "../lib/settingSteps";
+import { outAndBack, takeRecordings } from "../lib/takeOut";
 import { useImportHistory } from "../lib/useImportHistory";
 import { useProjectContext } from "../lib/useProject";
 import { IMPORT_TOUR } from "./importTour";
@@ -106,11 +107,17 @@ export default function ImportScreen() {
     setAdding(true);
     setAddError(null);
     try {
-      const cam = await api.addCamera(project.id);
-      untouched.current.set(cam.id, cam.label);
-      writePending(project.id, untouched.current);
-      await refetch();
-      setFocusCam(cam.id);
+      await steps.change("Add camera", async () => {
+        const at = latest.current.project.cameras.length;
+        const cam = await api.addCamera(project.id);
+        untouched.current.set(cam.id, cam.label);
+        writePending(project.id, untouched.current);
+        await refetch();
+        setFocusCam(cam.id);
+        // one nobody touched is taken away on leaving Import: undoing it then is no error
+        const { out, back } = outAndBack(project.id, async () => [(await api.deleteCamera(project.id, cam.id)).removed], refetch, { gone: { camera: cam, at, recs: [], row_too: true } });
+        return { undo: out, redo: back };
+      });
     } catch (e) {
       setAddError(describeError(e, "Couldn't add a camera. Try again."));
     } finally {
@@ -125,9 +132,14 @@ export default function ImportScreen() {
     setSoundBusy(true);
     setSoundError(null);
     try {
-      const got = await api.addSounds(project.id, paths);
-      if (got.unreadable.length) setSoundError(`Couldn't read ${got.unreadable.join(", ")}.`);
-      await refetch();
+      await steps.change("Add room sound", async () => {
+        const got = await api.addSounds(project.id, paths);
+        if (got.unreadable.length) setSoundError(`Couldn't read ${got.unreadable.join(", ")}.`);
+        await refetch();
+        if (!got.added.length) return null; // the music, or tracks of a take that was here: not a step
+        const { out, back } = outAndBack(project.id, takeRecordings(project.id, got.added), refetch);
+        return { undo: out, redo: back };
+      });
     } catch (e) {
       setSoundError(describeError(e, "Couldn't add the sound. Try again."));
     } finally {

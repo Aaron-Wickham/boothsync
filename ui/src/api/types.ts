@@ -107,7 +107,13 @@ export interface AddedSounds {
   music: boolean;
   rooms: string[];
   unreadable: string[];
+  /** the recordings it made, when that is all it did: what an undo takes out ([]: it can't be taken back) */
+  added: string[];
 }
+
+/** A camera, a room sound or a recording taken out of the project, with all the project knew about it (api/removed.py).
+ * The app reads none of it: it goes back to `putBack` as it came. */
+export type Removed = { recs: string[]; at: number; row_too?: boolean; camera?: Camera | null; room?: RoomSound | null } & Record<string, unknown>;
 
 export type Role = string;
 export type Motion = "fixed" | "mobile" | "gimbal";

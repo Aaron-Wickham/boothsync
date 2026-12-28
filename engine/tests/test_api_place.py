@@ -208,7 +208,7 @@ def test_place_writes_nothing_for_a_camera_removed_while_it_ran(tmp_path, monkey
         monkeypatch.setattr(services_mod, "_load_master", lambda path, sr: np.zeros(10, np.float32))
         job = svc.submit_place(p.id, "c")
         assert reading.wait(10)
-        svc.remove_camera(p.id, "c")  # the running job is past its last progress check
+        svc.take_out(p.id, row_id="c")  # the running job is past its last progress check
         release.set()
         jobs.wait(job.id, 10)
         final = store.load(p.id)

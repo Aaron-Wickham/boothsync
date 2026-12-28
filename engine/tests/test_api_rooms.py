@@ -142,7 +142,7 @@ def test_removing_a_room_sound_clears_what_named_it(client, media, zoom):
     wait_idle(client, pid)
     assert client.patch(url(pid, "/settings"), json={"room_camera_id": rid}).json().get("room_camera_id") == rid
     assert client.patch(f"/api/projects/{pid}/clips/crowd", json={"camera_id": rid}).status_code == 200
-    assert client.delete(f"/api/projects/{pid}/rooms/{rid}").json() == {"ok": True}
+    assert client.delete(f"/api/projects/{pid}/rooms/{rid}").json()["ok"]
     p = client.app.state.services.load(pid)
     assert p.room_sounds == [] and p.export_settings.room_camera_id is None and p.clip_crowd.camera_id is None
     assert zoom.is_file()

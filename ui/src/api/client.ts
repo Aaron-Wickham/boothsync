@@ -39,6 +39,7 @@ import type {
   ProjectSummary,
   ShotOp,
   Recording,
+  Removed,
   RoomSound,
   StepsView,
   SyncResult,
@@ -312,15 +313,19 @@ export const api = {
   setSoundKind: (id: string, what: string, kind: "music" | "room") => request<Project>("PUT", `${base(id)}/sound-kind`, { id: what, kind }, LONG),
   patchRoom: (id: string, roomId: string, patch: { label?: string; audio_pair?: number; mic_distance_m?: number; track?: string; on?: boolean; /** every take's tracks as they were */ tracks?: { rec: string; on: string[]; chosen: boolean }[] }) =>
     request<RoomSound>("PATCH", `${base(id)}/rooms/${seg(roomId)}`, patch),
-  deleteRoom: (id: string, roomId: string) => request<{ ok: true }>("DELETE", `${base(id)}/rooms/${seg(roomId)}`),
-  deleteCamera: (id: string, camId: string) => request<{ ok: true }>("DELETE", `${base(id)}/cameras/${seg(camId)}`),
+  deleteRoom: (id: string, roomId: string) => request<{ ok: true; removed: Removed }>("DELETE", `${base(id)}/rooms/${seg(roomId)}`),
+  deleteCamera: (id: string, camId: string) => request<{ ok: true; removed: Removed }>("DELETE", `${base(id)}/cameras/${seg(camId)}`),
   importFiles: (id: string, camId: string, paths: string[]) =>
     request<Job>("POST", `${base(id)}/cameras/${seg(camId)}/files`, { paths }, LONG),
   patchSettings: (id: string, patch: ProjectSettingsPatch) => request<Project>("PATCH", `${base(id)}/settings`, patch),
 
   setColor: (id: string, recId: string, profile: ColorProfile | null) =>
     request<Recording>("PUT", `${base(id)}/recordings/${seg(recId)}/color`, { profile }),
-  deleteRecording: (id: string, recId: string) => request<{ ok: true }>("DELETE", `${base(id)}/recordings/${seg(recId)}`),
+  deleteRecording: (id: string, recId: string) => request<{ ok: true; removed: Removed }>("DELETE", `${base(id)}/recordings/${seg(recId)}`),
+  /** What a delete (or undoImport) handed over goes back exactly as it was, and what was still being made of it starts again. */
+  putBack: (id: string, removed: Removed[]) => request<{ ok: true; recordings: string[] }>("POST", `${base(id)}/put-back`, { removed }),
+  /** Takes back what an import added, or stops it. */
+  undoImport: (id: string, jobId: string) => request<{ ok: true; removed: Removed[] }>("POST", `${base(id)}/imports/${seg(jobId)}/undo`),
   /** To another camera, or one of its own. A camera left with nothing goes. Answers with the camera it is in now. */
   moveRecording: (id: string, recId: string, to: MoveTo) => request<Camera>("POST", `${base(id)}/recordings/${seg(recId)}/move`, to),
   processRecording: (id: string, recId: string) => request<Job[]>("POST", `${base(id)}/recordings/${seg(recId)}/process`),

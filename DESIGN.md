@@ -384,7 +384,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Toast
 - **Purpose**: a short confirmation, or an action you can undo ("Removed Drop 4 · Undo").
-- **Look**: `.toast` one surface up, bottom right in `.toast-region`, `--r-md`, `--shadow-pop`; an optional ghost action. Goes after 5s; hovering or keyboard focus inside it pauses it. `useToast()` returns a function that takes the toast away early: an Undo toast belongs to its one change (a removed drop, a deleted clip, a removed tracklist) and goes as soon as something else changes, so its Undo never takes back a different change.
+- **Look**: `.toast` one surface up, bottom right in `.toast-region`, `--r-md`, `--shadow-pop`; an optional ghost action. Goes after 5s; hovering or keyboard focus inside it pauses it. `useToast()` returns a function that takes the toast away early: an Undo toast belongs to its one change (a removed drop, a deleted clip, a removed tracklist, a removed camera) and goes as soon as something else changes, so its Undo never takes back a different change.
 - **ARIA**: the region is always present with `aria-live="polite"` and `aria-atomic`, and has no role, so each screen's own `role="status"` stays unique.
 
 ### Notice
@@ -662,7 +662,7 @@ Clips is not a view of the main edit. It is a page of cards, and each card opens
 - **Failure line under a row**: a failed job shows one line naming the camera ("Couldn't sync GOPRO 2.", `plainJobError` in `lib/errors.ts`) with Try again; the plain reason and what to do (`jobErrorReason`) and the raw engine text (mono) sit under a "Details" disclosure. The raw text is never the line itself.
 - **Skipped failed recordings**: a recording whose latest preview job or latest sync job failed is skipped, and Import's counts line notes it as skipped; it does not block Continue or Sync's check. The row keeps its failure line and "Try again".
 - **A recording's facts** (`RecordingRow`, in the camera's open Details): a line above, then five even columns with each label right above its value (Picture, Frame rate, Color, Sound, Sync; a room sound has its own), then "Files, 4 chapters" with the names. A second line, then the actions: Move to at the left, Remove recording at the far right.
-- **Remove recording**: "Remove recording" at the end of the camera's Details opens a ConfirmDialog titled "Remove {name} from {camera}?" saying what happens ("BoothSync forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later."). Cancel is the safe default; the confirm is "Remove recording", busy "Removing…", and a failure shows in the dialog.
+- **Removing on Import** (a camera, a room sound, "Remove recording" at the end of a camera's Details): one press and it is gone, with a toast "Removed GOPRO 2 · Undo"; ⌘Z does the same. No dialog: Undo puts it back exactly as it was (its place, its sync, its color), and files on disk are never touched. A failure shows on the row. Adding a camera, files or a room sound is a step too (`lib/takeOut.ts`). The music has no step.
 - **Saving**: `.save-state` says Saving… / Saved / the rejection ("Not saved. Try again" in `--danger`).
 
 ### Something broke (`shell/Crash.tsx`)

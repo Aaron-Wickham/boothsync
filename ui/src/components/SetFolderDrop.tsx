@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { api } from "../api/client";
-import type { FolderPlan, Project } from "../api/types";
+import type { FolderPlan, Project, Removed } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 import { baseName } from "../lib/mediaWarnings";
 import { isAudioPath } from "../lib/roomSound";
+import { useSettingSteps } from "../lib/settingSteps";
+import { outAndBack, takeRecordings } from "../lib/takeOut";
 import { formatDuration } from "../lib/timecode";
 import { Icon } from "../ui/Icon";
 
@@ -135,6 +137,7 @@ export default function SetFolderDrop({
     else void read(paths[0], paths);
   }
 
+  const steps = useSettingSteps();
   const rooms = plan?.rooms ?? [];
   async function start() {
     if (!plan || starting) return;
@@ -150,16 +153,43 @@ export default function SetFolderDrop({
         failed.push(`the music (${describeError(e, "", { plainOnly: true })})`.replace(" ()", ""));
       }
     }
-    for (const [i, cam] of plan.cameras.entries()) {
-      if (!include[i] || done.cams[i]) continue;
-      try {
-        // made on an earlier try whose files didn't start: the same camera, not a second one
-        const id = made.current[i] ?? (made.current[i] = (await api.addCamera(project.id, cam.label)).id);
-        await api.importFiles(project.id, id, cam.files);
-        done.cams[i] = true;
-      } catch {
-        failed.push(cam.label);
+    const cams: { id: string; label: string; send: () => Promise<unknown> }[] = [];
+    const addCameras = async () => {
+      for (const [i, cam] of plan.cameras.entries()) {
+        if (!include[i] || done.cams[i]) continue;
+        try {
+          // made on an earlier try whose files didn't start: the same camera, not a second one
+          const id = made.current[i] ?? (made.current[i] = (await api.addCamera(project.id, cam.label)).id);
+          const send = () => api.importFiles(project.id, id, cam.files);
+          await send();
+          cams.push({ id, label: cam.label, send });
+          done.cams[i] = true;
+        } catch {
+          failed.push(cam.label);
+        }
       }
+    };
+    if (plan.cameras.some((_, i) => include[i] && !done.cams[i])) {
+      const picked = plan.cameras.filter((_, i) => include[i] && !done.cams[i]);
+      await steps.change(picked.length === 1 ? `Add ${picked[0].label}` : `Add ${picked.length} cameras`, async () => {
+        await addCameras();
+        if (!cams.length) return null;
+        let held: { cam: (typeof cams)[number]; removed: Removed }[] = [];
+        const changed = () => onChanged().then(() => true, () => true);
+        return {
+          undo: async () => {
+            for (const cam of [...cams].reverse()) if (!held.some((h) => h.cam === cam)) held.push({ cam, removed: (await api.deleteCamera(project.id, cam.id)).removed });
+            return changed();
+          },
+          redo: async () => {
+            await api.putBack(project.id, held.map((h) => h.removed));
+            const empty = held.filter((h) => !h.removed.recs.length); // taken back before its files were read
+            held = [];
+            await Promise.all(empty.map((h) => h.cam.send()));
+            return changed();
+          },
+        };
+      });
     }
     // after the music: a sound file is the music while there is none
     if ((useMaster && plan.master && done.master) || project.master_audio) {
@@ -167,7 +197,12 @@ export default function SetFolderDrop({
       const add = rooms.flatMap((_, i) => (useRooms[i] && !done.rooms[i] ? [i] : []));
       if (add.length) {
         try {
-          await api.addSounds(project.id, add.flatMap((i) => rooms[i].files));
+          await steps.change("Add room sound", async () => {
+            const { added: recs } = await api.addSounds(project.id, add.flatMap((i) => rooms[i].files));
+            if (!recs.length) return null;
+            const { out, back } = outAndBack(project.id, takeRecordings(project.id, recs), onChanged);
+            return { undo: out, redo: back };
+          });
           for (const i of add) done.rooms[i] = true;
         } catch {
           failed.push("the room sound");

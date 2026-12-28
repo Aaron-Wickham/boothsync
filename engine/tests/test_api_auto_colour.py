@@ -241,7 +241,7 @@ def test_a_removed_camera_leaves_no_light_behind(lit):
     client, base, a, b, _ = lit
     client.post(f"{base}/auto", json={})
     pid = base.split("/")[3]
-    client.app.state.services.remove_camera(pid, b)
+    client.app.state.services.take_out(pid, row_id=b)
     assert all(b not in x.cameras for x in client.app.state.services.load(pid).grade.lights)
 
 

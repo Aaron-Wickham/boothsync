@@ -620,7 +620,7 @@ def test_delete_recording(client, media):
     kept = next(r for r in all_recs(project(client, pid)) if r["id"] == kept["id"])
     before_kept = json.dumps(kept, sort_keys=True)
     r = client.delete(f"/api/projects/{pid}/recordings/{gone['id']}")
-    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert r.status_code == 200 and r.json()["removed"]["recs"] == [gone["id"]]
     p = project(client, pid)
     assert [x["id"] for x in all_recs(p)] == [kept["id"]]
     assert gone["id"] not in p["sync"]

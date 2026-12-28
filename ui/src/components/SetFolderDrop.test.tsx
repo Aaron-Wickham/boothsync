@@ -7,11 +7,12 @@ vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
   return {
     ...actual,
-    api: { pick: vi.fn(), sortFolder: vi.fn(), setMaster: vi.fn(), addCamera: vi.fn(), importFiles: vi.fn(), addTrackFiles: vi.fn(), addSounds: vi.fn() },
+    api: { pick: vi.fn(), sortFolder: vi.fn(), setMaster: vi.fn(), addCamera: vi.fn(), importFiles: vi.fn(), addTrackFiles: vi.fn(), addSounds: vi.fn(), deleteCamera: vi.fn(), putBack: vi.fn(), deleteRecording: vi.fn() },
   };
 });
 
 import { api } from "../api/client";
+import { SettingStepsContext } from "../lib/settingSteps";
 import SetFolderDrop from "./SetFolderDrop";
 
 const a = vi.mocked(api);
@@ -49,7 +50,7 @@ async function showPlan() {
 describe("SetFolderDrop", () => {
   it("lists long sound files as room sound, and adds them together after the music so parts join", async () => {
     a.sortFolder.mockResolvedValue({ ...plan, rooms: [{ label: "ZOOM0001", files: ["/v/ZOOM0001.WAV", "/v/ZOOM0002.WAV"], duration_s: 3600 }] });
-    a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [] });
+    a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [], added: ["z1"] });
     const { region } = await showPlan();
     expect(region.getByRole("checkbox", { name: /ZOOM0001/ })).toBeChecked();
     await userEvent.click(region.getByRole("button", { name: "Start import" }));
@@ -61,7 +62,7 @@ describe("SetFolderDrop", () => {
   it("a recorder's take is one row, added with all its files; a single file says only its length", async () => {
     const take = ["Mic", "Tr1_2", "TrLR"].map((t) => `/a/122326_163110_${t}.WAV`);
     a.sortFolder.mockResolvedValue({ ...plan, rooms: [{ label: "122326_163110", files: take, duration_s: 2745 }, { label: "ZOOM0001.WAV", files: ["/a/ZOOM0001.WAV"], duration_s: 60 }] });
-    a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [] });
+    a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [], added: ["z1"] });
     const { region } = await showPlan();
     const rows = region.getAllByRole("checkbox", { name: /Room sound/ });
     expect(rows).toHaveLength(2);
@@ -215,5 +216,34 @@ describe("SetFolderDrop", () => {
     expect(a.pick).not.toHaveBeenCalled();
     expect(a.setMaster).not.toHaveBeenCalled();
     expect(a.importFiles).not.toHaveBeenCalled();
+  });
+
+  it("the cameras are one step to take back, the room sound another; the music stays", async () => {
+    a.sortFolder.mockResolvedValue({ ...plan, rooms: [{ label: "ZOOM0001", files: ["/v/ZOOM0001.WAV"], duration_s: 3600 }] });
+    a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [], added: ["z1"] });
+    a.addCamera.mockResolvedValue({ id: "c1", label: "GOPRO 1", role: "other", motion: "fixed", zoom: null, recordings: [] } as never);
+    const landed: { label: string; undo: () => Promise<boolean>; redo: () => Promise<boolean> }[] = [];
+    const steps = { save: vi.fn(), change: vi.fn(async (label: string, run: () => Promise<{ undo: () => Promise<boolean>; redo: () => Promise<boolean> } | null>) => {
+      const l = await run();
+      if (l) landed.push({ label, ...l });
+      return l !== null;
+    }) };
+    render(<SettingStepsContext.Provider value={steps}><SetFolderDrop project={project} readOnly={false} onChanged={vi.fn(() => Promise.resolve())} /></SettingStepsContext.Provider>);
+    await userEvent.click(screen.getByRole("button", { name: "Choose set folder…" }));
+    await screen.findByRole("region", { name: /Found in “SET 014”/ });
+    await userEvent.click(screen.getByRole("button", { name: "Start import" }));
+    await waitFor(() => expect(landed.map((l) => l.label)).toEqual(["Add GOPRO 1", "Add room sound"]));
+    const out = { recs: ["r1"], at: 0 };
+    a.deleteCamera.mockResolvedValue({ ok: true, removed: out });
+    await landed[0].undo();
+    expect(a.deleteCamera).toHaveBeenCalledWith("p1", "c1");
+    await landed[0].redo();
+    expect(a.putBack).toHaveBeenCalledWith("p1", [out]);
+    expect(a.importFiles).toHaveBeenCalledTimes(1);
+    // taken back before its files were in: they are read again
+    a.deleteCamera.mockResolvedValue({ ok: true, removed: { recs: [], at: 0 } });
+    await landed[0].undo();
+    await landed[0].redo();
+    expect(a.importFiles).toHaveBeenCalledTimes(2);
   });
 });

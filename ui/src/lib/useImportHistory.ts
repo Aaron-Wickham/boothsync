@@ -1,6 +1,6 @@
 /**
  * Undo on Import: what its rows save (names, roles, how a camera is held, which mics are the room sound, a take's tracks,
- * a file moved to another camera), over the same steps as the edit screens' (lib/settingSteps.ts). The steps are kept by
+ * a file moved to another camera) and what is added or removed (lib/takeOut.ts), over the same steps as the edit screens' (lib/settingSteps.ts). The steps are kept by
  * the project's shell, so they are still there after a visit to another screen, until another project opens. ⌘Z and ⇧⌘Z,
  * and the menu bar's Undo and Redo, work while Import is open.
  */
@@ -16,7 +16,24 @@ export const ImportHistoryContext = createContext<SettingHistory | null>(null);
 /** Import's steps, for the one who outlives the screen (ProjectShell). */
 export function useKeptImportHistory(projectId: string): SettingHistory {
   const toast = useToast();
-  return useSettingHistory(projectId, (dir, label, gone) => toast(couldnt(dir, label, gone)));
+  // the toast of what was just removed: its Undo is that step's, so it goes as soon as another is on top
+  const shown = useRef<{ at: number; dismiss: () => void } | null>(null);
+  const history = useSettingHistory(
+    projectId,
+    (dir, label, gone) => toast(couldnt(dir, label, gone)),
+    (words, at) => {
+      shown.current?.dismiss();
+      shown.current = { at, dismiss: toast(words, { action: { label: "Undo", onClick: () => void (live.current.undoAt === at && live.current.undo()) } }) };
+    },
+  );
+  const live = useRef(history);
+  live.current = history;
+  useEffect(() => {
+    if (!shown.current || shown.current.at === history.undoAt) return;
+    shown.current.dismiss();
+    shown.current = null;
+  }, [history.undoAt]);
+  return history;
 }
 
 export function useImportHistory(readOnly: boolean): { steps: SettingSteps; /** read out after an undo or redo */ said: string } {

@@ -22,7 +22,7 @@ vi.mock("../api/client", async (orig) => {
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), health: vi.fn(), pick: vi.fn(),
       setMaster: vi.fn(), addCamera: vi.fn(), patchCamera: vi.fn(), deleteCamera: vi.fn(), importFiles: vi.fn(),
       patchSettings: vi.fn(), setColor: vi.fn(), resync: vi.fn(), listProjects: vi.fn(), createProject: vi.fn(),
-      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), moveRecording: vi.fn(), addSounds: vi.fn(), patchRoom: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
+      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), moveRecording: vi.fn(), addSounds: vi.fn(), patchRoom: vi.fn(), deleteRoom: vi.fn(), putBack: vi.fn(), undoImport: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -32,6 +32,7 @@ import { api, colourApi, subscribe } from "../api/client";
 import App from "../App";
 
 const a = vi.mocked(api);
+const out1 = { ok: true as const, removed: { recs: ["r2"], at: 1 } };
 let emit: (e: EngineEvent) => void = () => {};
 
 const m = (over: Partial<MediaInfo>) => ({ ...media("/Users/aaronwickham/Documents/BACKDRP.FM Assets/#012/GOPRO 2/GX010044.MP4"), ...over });
@@ -117,7 +118,7 @@ describe("Import screen: room sound", () => {
   it("the button adds the picked files; the room sound's row is under the cameras", async () => {
     const h5 = { id: "h5", label: "H5 crowd", channels: [], recordings: [rec("z1", { files: ["/s/z1.wav"], proxy_path: null })] };
     a.pick.mockResolvedValue({ paths: ["/s/z1.wav", "/s/z2.wav"] });
-    a.addSounds.mockResolvedValue({ project: set012(), music: false, rooms: ["h5"], unreadable: ["notes.wav"] });
+    a.addSounds.mockResolvedValue({ project: set012(), music: false, rooms: ["h5"], unreadable: ["notes.wav"], added: ["z1", "z2"] });
     renderScreen();
     const add = await screen.findByRole("button", { name: "Add room sound" });
     a.getProject.mockResolvedValue(set012({ room_sounds: [h5] } as Partial<Project>));
@@ -295,6 +296,169 @@ describe("Import screen: undo of the cards' own settings", () => {
     undo();
     expect(await screen.findByRole("region", { name: "Cam 1" })).toBeInTheDocument();
     expect(now().cameras).toEqual(start);
+  });
+});
+
+describe("Import screen: undo of adding and removing", () => {
+  const undo = (over = {}) => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true, ...over });
+  type Out = { row: Project["cameras"][number]; at: number; recs: string[]; whole: boolean };
+  /** an engine that takes rows and recordings out and puts them back, as the real one does */
+  const engine = (over: Partial<Project> = {}) => {
+    let p = set012(over);
+    a.getProject.mockImplementation(async () => structuredClone(p));
+    a.addCamera.mockImplementation(async (_p, label) => {
+      const made = { ...cam(label ?? `Cam ${p.cameras.length + 1}`, [], `n${p.cameras.length}`), role: "other" };
+      p = { ...p, cameras: [...p.cameras, made] };
+      return structuredClone(made);
+    });
+    a.patchCamera.mockImplementation(async (_p, id, patch) => {
+      p = { ...p, cameras: p.cameras.map((c) => (c.id === id ? ({ ...c, ...patch } as typeof c) : c)) };
+      return {} as never;
+    });
+    const out = (key: "cameras" | "room_sounds", id: string, recId?: string) => {
+      const rows = structuredClone((p[key] ?? []) as Project["cameras"]);
+      const at = rows.findIndex((c) => c.id === id);
+      if (at < 0) throw new ApiError(404, "not_found", "");
+      const row = structuredClone(rows[at]);
+      const recs = row.recordings.map((r) => r.id).filter((r) => !recId || r === recId);
+      const whole = !recId || (key === "room_sounds" && recs.length === row.recordings.length);
+      if (whole) rows.splice(at, 1);
+      else rows[at].recordings = rows[at].recordings.filter((r) => r.id !== recId);
+      p = { ...p, [key]: rows };
+      return { ok: true as const, removed: { key, row, at, recs, whole } as never };
+    };
+    a.deleteCamera.mockImplementation(async (_p, id) => out("cameras", id));
+    a.deleteRoom.mockImplementation(async (_p, id) => out("room_sounds", id));
+    a.deleteRecording.mockImplementation(async (_p, id) => {
+      const inCam = p.cameras.find((c) => c.recordings.some((r) => r.id === id));
+      const inRoom = p.room_sounds?.find((c) => c.recordings.some((r) => r.id === id));
+      return inCam ? out("cameras", inCam.id, id) : out("room_sounds", inRoom!.id, id);
+    });
+    a.putBack.mockImplementation(async (_p, removed) => {
+      for (const o of [...(removed as unknown as (Out & { key: "cameras" | "room_sounds" })[])].reverse()) {
+        const rows = structuredClone((p[o.key] ?? []) as Project["cameras"]);
+        let row = rows.find((c) => c.id === o.row.id);
+        if (!row) rows.splice(o.at, 0, (row = { ...structuredClone(o.row), recordings: [] }));
+        o.row.recordings.forEach((r, i) => o.recs.includes(r.id) && row!.recordings.splice(i, 0, r));
+        p = { ...p, [o.key]: rows };
+      }
+      return { ok: true, recordings: [] };
+    });
+    a.importFiles.mockImplementation(async (_p, id) => {
+      p = { ...p, cameras: p.cameras.map((c) => (c.id === id ? { ...c, recordings: [...c.recordings, rec("new1")] } : c)) };
+      return { id: "j1", kind: "import", project_id: "p1", target: id, status: "done", progress: 1, message: "", error: null } as never;
+    });
+    a.undoImport.mockImplementation(async () => {
+      const c = p.cameras.find((x) => x.recordings.some((r) => r.id === "new1"))!;
+      return { ok: true, removed: [out("cameras", c.id, "new1").removed] };
+    });
+    a.addSounds.mockImplementation(async () => {
+      p = { ...p, room_sounds: [...(p.room_sounds ?? []), { id: "h9", label: "ZOOM9", channels: [], recordings: [rec("z9")] }] as never };
+      return { project: p, music: false, rooms: ["h9"], unreadable: [], added: ["z9"] };
+    });
+    return () => p;
+  };
+  const menu = async (name: string, item: string) => {
+    await userEvent.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+    await userEvent.click(screen.getByRole("menuitem", { name: item }));
+  };
+
+  it("a removed camera goes at once, and the toast's Undo brings it back in its place", async () => {
+    const now = engine();
+    const start = now().cameras;
+    renderScreen();
+    await menu("Cam 1", "Remove camera");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Cam 1" })).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Actions for Cam 2" })).toHaveFocus();
+    const toast = (await screen.findByText("Removed Cam 1")).closest<HTMLElement>(".toast")!;
+    await userEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("region", { name: "Cam 1" })).toBeInTheDocument();
+    expect(now().cameras).toEqual(start);
+    undo({ shiftKey: true });
+    await waitFor(() => expect(now().cameras).toHaveLength(1));
+    undo();
+    await waitFor(() => expect(now().cameras).toEqual(start));
+  });
+
+  it("the toast goes once something else changes, so its Undo never takes back another change", async () => {
+    engine();
+    renderScreen();
+    await menu("Cam 1", "Remove camera");
+    await screen.findByText("Removed Cam 1");
+    await userEvent.click(within(card("Cam 2")).getByRole("radio", { name: "Handheld" }));
+    await waitFor(() => expect(screen.queryByText("Removed Cam 1")).toBeNull());
+  });
+
+  it("a removed recording comes back between its neighbors", async () => {
+    const now = engine({ cameras: [cam("Cam 1", [rec("r1"), rec("r3"), rec("r4")], "c1")], sync: {} });
+    const start = now().cameras;
+    renderScreen();
+    await screen.findByRole("region", { name: "Cam 1" });
+    await openDetails("Cam 1");
+    await userEvent.click(screen.getAllByRole("button", { name: /^Remove r3$/ })[0]);
+    await waitFor(() => expect(now().cameras[0].recordings.map((r) => r.id)).toEqual(["r1", "r4"]));
+    undo();
+    await waitFor(() => expect(now().cameras).toEqual(start));
+  });
+
+  it("a removed room sound comes back", async () => {
+    const now = engine({ room_sounds: [{ id: "h5", label: "H5", channels: [], recordings: [rec("z1")] }] } as Partial<Project>);
+    const start = now().room_sounds;
+    renderScreen();
+    await menu("H5", "Remove room sound");
+    await waitFor(() => expect(now().room_sounds).toEqual([]));
+    expect(await screen.findByText("Removed H5")).toBeInTheDocument();
+    undo();
+    await waitFor(() => expect(now().room_sounds).toEqual(start));
+  });
+
+  it("an added camera and the files put in it are taken back one by one, and come again", async () => {
+    const now = engine();
+    a.pick.mockResolvedValue({ paths: ["/Volumes/T7/GOPRO 7/GX010001.MP4"] });
+    renderScreen();
+    await screen.findByRole("region", { name: "Cam 1" });
+    await userEvent.click(screen.getAllByRole("button", { name: "Add camera" })[0]);
+    await userEvent.keyboard("{Escape}"); // the name it opens on
+    await menu("Cam 3", "Add files…");
+    expect(await screen.findByRole("region", { name: "GOPRO 7" })).toBeInTheDocument();
+    await waitFor(() => expect(now().cameras[2]).toMatchObject({ label: "GOPRO 7", recordings: [{ id: "new1" }] }));
+    undo();
+    // the name its footage gave it goes too
+    await waitFor(() => expect(now().cameras[2]).toMatchObject({ label: "Cam 3", recordings: [] }));
+    expect(a.undoImport).toHaveBeenCalledWith("p1", "j1");
+    undo();
+    await waitFor(() => expect(now().cameras).toHaveLength(2));
+    undo({ shiftKey: true });
+    await waitFor(() => expect(now().cameras).toHaveLength(3));
+    undo({ shiftKey: true });
+    await waitFor(() => expect(now().cameras[2]).toMatchObject({ label: "GOPRO 7", recordings: [{ id: "new1" }] }));
+    expect(a.importFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it("an import taken back before it added anything is started again by a redo", async () => {
+    engine();
+    a.pick.mockResolvedValue({ paths: ["/v/GX010001.MP4"] });
+    a.undoImport.mockResolvedValue({ ok: true, removed: [] });
+    renderScreen();
+    await menu("Cam 1", "Add files…");
+    await waitFor(() => expect(a.importFiles).toHaveBeenCalledTimes(1));
+    undo();
+    await waitFor(() => expect(a.undoImport).toHaveBeenCalled());
+    undo({ shiftKey: true });
+    await waitFor(() => expect(a.importFiles).toHaveBeenCalledTimes(2));
+  });
+
+  it("an added room sound is taken back and comes again", async () => {
+    const now = engine();
+    a.pick.mockResolvedValue({ paths: ["/s/ZOOM9.WAV"] });
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: "Add room sound" }));
+    await screen.findByRole("region", { name: "ZOOM9" });
+    undo();
+    await waitFor(() => expect(now().room_sounds).toEqual([]));
+    undo({ shiftKey: true });
+    await waitFor(() => expect(now().room_sounds).toHaveLength(1));
   });
 });
 
@@ -573,30 +737,7 @@ describe("Import screen", () => {
     });
   });
 
-  it("Remove camera says '1 running job stops' for a single job", async () => {
-    a.projectJobs.mockResolvedValue([job("j1", { kind: "proxy", target: "r2", status: "running" })]);
-    renderScreen();
-    const user = userEvent.setup();
-    await screen.findByRole("region", { name: "Cam 2" });
-    await user.click(screen.getByRole("button", { name: "Actions for Cam 2" }));
-    await user.click(screen.getByRole("menuitem", { name: "Remove camera" }));
-    expect(within(screen.getByRole("dialog")).getByText(/Its 1 running job stops\.$/)).toBeInTheDocument();
-  });
 
-  it("Remove camera says how many running jobs stop", async () => {
-    a.projectJobs.mockResolvedValue([
-      job("j1", { kind: "proxy", target: "r2", status: "running" }),
-      job("j2", { kind: "import", target: "c2", status: "queued" }),
-      job("j3", { kind: "proxy", target: "r2", status: "done" }),
-      job("j4", { kind: "proxy", target: "r1", status: "running" }),
-    ]);
-    renderScreen();
-    const user = userEvent.setup();
-    await screen.findByRole("region", { name: "Cam 2" });
-    await user.click(screen.getByRole("button", { name: "Actions for Cam 2" }));
-    await user.click(screen.getByRole("menuitem", { name: "Remove camera" }));
-    expect(within(screen.getByRole("dialog")).getByText(/Its 2 running jobs stop\.$/)).toBeInTheDocument();
-  });
 
   describe("next-step strip", () => {
     it("explains a disabled Continue, and counts previews without waiting for one of footage that plays", async () => {
@@ -807,7 +948,7 @@ describe("Import screen", () => {
       const empty = { ...cam("Cam 3", [], "c3"), role: "other" };
       const kept = { ...cam("Cam 4", [], "c4"), role: "other" };
       a.addCamera.mockResolvedValueOnce(empty).mockResolvedValueOnce(kept);
-      a.deleteCamera.mockResolvedValue({ ok: true });
+      a.deleteCamera.mockResolvedValue(out1);
       a.patchCamera.mockResolvedValue(kept);
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r1")], "c1"), empty, kept] }));
       const view = renderScreen();
@@ -1008,19 +1149,14 @@ describe("Import screen", () => {
       expect(screen.getByRole("button", { name: "Actions for Cam 2" })).toHaveFocus();
     });
 
-    it("removing a camera asks first and says nothing on disk is touched", async () => {
-      a.deleteCamera.mockResolvedValue({ ok: true });
+    it("a camera that couldn't be removed stays, and its row says so", async () => {
+      a.deleteCamera.mockRejectedValue(new ApiError(500, "http_500", ""));
       renderScreen();
-      const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 2" });
-      await user.click(screen.getByRole("button", { name: "Actions for Cam 2" }));
-      await user.click(screen.getByRole("menuitem", { name: "Remove camera" }));
-      const dlg = screen.getByRole("dialog", { name: "Remove Cam 2?" });
-      expect(within(dlg).getByText("Removes Cam 2 and its 1 recording from this project. Your footage files on disk are not touched.")).toBeInTheDocument();
-      expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
-      expect(a.deleteCamera).not.toHaveBeenCalled();
-      await user.click(within(dlg).getByRole("button", { name: "Remove camera" }));
-      expect(a.deleteCamera).toHaveBeenCalledWith("p1", "c2");
+      await userEvent.click(screen.getByRole("button", { name: "Actions for Cam 2" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Remove camera" }));
+      expect(await within(card("Cam 2")).findByRole("alert")).toHaveTextContent("Couldn't remove the camera. Try again.");
+      expect(screen.queryByText("Removed Cam 2")).toBeNull();
     });
   });
 
@@ -1097,75 +1233,50 @@ describe("Import screen", () => {
       expect(c.getAllByText(/moov atom/)).toHaveLength(1);
     });
 
-    it("Details removes a recording after asking; the file on disk is not touched", async () => {
-      a.deleteRecording.mockResolvedValue({ ok: true });
+    it("Details removes a recording at once, and says so with an Undo", async () => {
+      a.deleteRecording.mockResolvedValue(out1);
       renderScreen();
-      const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 2" });
       expect(a.getProject).toHaveBeenCalledTimes(1);
-      await openDetails("Cam 2", user);
-      await user.click(screen.getByRole("button", { name: "Remove GX010044…" }));
-      const dlg = screen.getByRole("dialog", { name: "Remove GX010044 from Cam 2?" });
-      expect(
-        within(dlg).getByText("BoothSync forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later."),
-      ).toBeInTheDocument();
-      expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
-      expect(a.deleteRecording).not.toHaveBeenCalled();
-      await user.click(within(dlg).getByRole("button", { name: "Remove recording" }));
+      await openDetails("Cam 2");
+      await userEvent.click(screen.getByRole("button", { name: "Remove GX010044" }));
       expect(a.deleteRecording).toHaveBeenCalledWith("p1", "r2");
+      expect(await screen.findByText("Removed GX010044")).toBeInTheDocument();
       await waitFor(() => expect(a.getProject).toHaveBeenCalledTimes(2));
     });
 
-    it("a failed remove keeps the dialog open and says so plainly", async () => {
-      a.deleteRecording.mockRejectedValue(new ApiError(500, "http_500", ""));
-      renderScreen();
-      const user = userEvent.setup();
-      await screen.findByRole("region", { name: "Cam 2" });
-      await openDetails("Cam 2", user);
-      await user.click(screen.getByRole("button", { name: "Remove GX010044…" }));
-      const dlg = screen.getByRole("dialog", { name: "Remove GX010044 from Cam 2?" });
-      await user.click(within(dlg).getByRole("button", { name: "Remove recording" }));
-      expect(await within(dlg).findByText("Couldn't remove the recording. Try again.")).toBeInTheDocument();
-      expect(screen.getByRole("dialog", { name: "Remove GX010044 from Cam 2?" })).toBeInTheDocument();
-      expect(within(dlg).getByRole("button", { name: "Remove recording" })).toBeEnabled();
-    });
 
     it("a failed remove with an unknown engine error shows plain words, not the engine detail (11)", async () => {
       a.deleteRecording.mockRejectedValue(new ApiError(500, "boom", "Traceback: KeyError r2"));
       renderScreen();
-      const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 2" });
-      await openDetails("Cam 2", user);
-      await user.click(screen.getByRole("button", { name: "Remove GX010044…" }));
-      const dlg = screen.getByRole("dialog", { name: "Remove GX010044 from Cam 2?" });
-      await user.click(within(dlg).getByRole("button", { name: "Remove recording" }));
-      expect(await within(dlg).findByText("Couldn't remove the recording. Try again.")).toBeInTheDocument();
+      await openDetails("Cam 2");
+      await userEvent.click(screen.getByRole("button", { name: "Remove GX010044" }));
+      expect(await within(card("Cam 2")).findByText("Couldn't remove the recording. Try again.")).toBeInTheDocument();
       expect(screen.queryByText(/Traceback/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove GX010044" })).toBeEnabled();
     });
 
-    it("the dialog closes once the remove succeeds, even if the refetch fails (8)", async () => {
-      a.deleteRecording.mockResolvedValue({ ok: true });
+    it("a remove that worked says so, even if the refetch fails (8)", async () => {
+      a.deleteRecording.mockResolvedValue(out1);
       renderScreen();
-      const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 2" });
       a.getProject.mockRejectedValue(new ApiError(0, "network", "Failed to fetch"));
-      await openDetails("Cam 2", user);
-      await user.click(screen.getByRole("button", { name: "Remove GX010044…" }));
-      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove recording" }));
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Remove GX010044 from Cam 2?" })).toBeNull());
-      expect(screen.queryByText("Removing…")).toBeNull();
+      await openDetails("Cam 2");
+      await userEvent.click(screen.getByRole("button", { name: "Remove GX010044" }));
+      expect(await screen.findByText("Removed GX010044")).toBeInTheDocument();
+      expect(screen.queryByText(/Couldn't remove/)).toBeNull();
     });
 
     it("after a recording is removed, focus moves to its camera's ⋯ button (13)", async () => {
-      a.deleteRecording.mockResolvedValue({ ok: true });
+      a.deleteRecording.mockResolvedValue(out1);
       renderScreen();
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 2" });
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r1")], "c1"), cam("Cam 2", [], "c2")], sync: { r1: sync("ok", 0.91) } }));
       await openDetails("Cam 2", user);
-      await user.click(screen.getByRole("button", { name: "Remove GX010044…" }));
-      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove recording" }));
-      await waitFor(() => expect(screen.queryByRole("button", { name: "Remove GX010044…" })).toBeNull());
+      await user.click(screen.getByRole("button", { name: "Remove GX010044" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Remove GX010044" })).toBeNull());
       await waitFor(() => expect(screen.getByRole("button", { name: "Actions for Cam 2" })).toHaveFocus());
     });
 
@@ -1276,7 +1387,7 @@ describe("Import screen", () => {
       expect(a.importFiles).toHaveBeenCalledWith("p1", "c1", ["/Volumes/T7/Sets/#012/Cam 1"]);
     });
 
-    it("returns focus to the pencil button after Enter, and to the menu button after cancelling Remove", async () => {
+    it("returns focus to the pencil button after Enter, and to the menu button after Esc", async () => {
       a.patchCamera.mockResolvedValue(cam("Cam 1", [], "c1"));
       renderScreen();
       const user = userEvent.setup();
@@ -1286,8 +1397,7 @@ describe("Import screen", () => {
       expect(within(card("Cam 1")).getByRole("button", { name: "Rename Cam 1" })).toHaveFocus();
       const menu = screen.getByRole("button", { name: "Actions for Cam 2" });
       await user.click(menu);
-      await user.click(screen.getByRole("menuitem", { name: "Remove camera" }));
-      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+      await user.keyboard("{Escape}");
       expect(menu).toHaveFocus();
     });
 
