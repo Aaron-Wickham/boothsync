@@ -1,11 +1,13 @@
 /** A video saved right after a change has that change: `settled` waits until the engine has it. */
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Recipe, VideoView } from "../api/types";
 
 vi.mock("../api/client", async (orig) => ({ ...(await orig<typeof import("../api/client")>()), videoApi: { get: vi.fn(), put: vi.fn() } }));
 
 import { videoApi } from "../api/client";
+import { SettingStepsContext, type Landed } from "./settingSteps";
 import { useExportVideo } from "./useExportVideo";
 
 const v = vi.mocked(videoApi);
@@ -48,4 +50,36 @@ it("says no when a change wasn't taken", async () => {
   await expect(said).resolves.toBe(false);
   await waitFor(() => expect(result.current.error).not.toBeNull());
   await expect(result.current.settled()).resolves.toBe(true); // it was put back: what shows is what is saved
+});
+
+it("a change made before the engine's new answer is made on top of the last one, not on the old answer", async () => {
+  const answers: ((v: VideoView) => void)[] = [];
+  const kept: Recipe[] = [];
+  const save = async (r: Recipe) => (kept.push(r), true);
+  const hook = renderHook(() => useExportVideo("p1", "set", { save }));
+  await waitFor(() => expect(hook.result.current.view).not.toBeNull());
+  v.get.mockImplementation(() => new Promise((done) => answers.push(done)));
+  await act(async () => hook.result.current.change(size("720")));
+  await waitFor(() => expect(answers).toHaveLength(1)); // saved, and the new view asked for
+  await act(async () => hook.result.current.change((r) => ({ ...r, mono: true })));
+  expect(kept.at(-1)).toMatchObject({ size: "720", mono: true });
+  expect(hook.result.current.recipe).toMatchObject({ size: "720", mono: true });
+});
+
+it("a clip video's change is a step the screen can undo, and what shows follows", async () => {
+  const landed: Landed[] = [];
+  const change = async (_label: string, run: () => Promise<Landed | null>) => !!landed.push((await run())!);
+  const wrapper = ({ children }: { children: ReactNode }) => createElement(SettingStepsContext.Provider, { value: { save: vi.fn(), change } }, children);
+  let kept = "1080";
+  v.get.mockImplementation(async () => as(kept));
+  v.put.mockImplementation(async (_p, _w, r) => as((kept = r!.size)));
+  const { result } = renderHook(() => useExportVideo("p1", "clip"), { wrapper });
+  await waitFor(() => expect(result.current.view).not.toBeNull());
+  await act(async () => result.current.change(size("720")));
+  expect(landed).toHaveLength(1);
+  await act(async () => void (await landed[0].undo()));
+  expect(kept).toBe("1080");
+  await waitFor(() => expect(result.current.recipe).toEqual({ size: "1080" }));
+  await act(async () => void (await landed[0].redo()));
+  await waitFor(() => expect(result.current.recipe).toEqual({ size: "720" }));
 });

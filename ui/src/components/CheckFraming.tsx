@@ -5,12 +5,14 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { isAborted, videoApi } from "../api/client";
+import { api, isAborted, videoApi } from "../api/client";
 import type { Framing, FramingCheck, FramingMoment } from "../api/types";
 import { useDialogFocus } from "../lib/dialog";
 import { clock } from "../lib/exportPanel";
 import { useAbortScope } from "../lib/useAbortScope";
 import { useDialogUndo } from "../lib/useDialogUndo";
+import { useSettingSteps } from "../lib/settingSteps";
+import { videoChanged } from "../lib/useExportVideo";
 import { useFraming } from "../lib/useFraming";
 import { useVideoFrame } from "../lib/useVideoFrame";
 import "../styles/all-settings.css";
@@ -26,12 +28,45 @@ const STEP = 0.01;
 const pct = (x: number) => `${x * 100}%`;
 const WORDS: Record<Framing["mode"], string> = { fixed: "Fixed", follow: "Follows the DJ" };
 
+type Places = Record<string, Pick<Framing, "mode" | "x">>;
+
+/** All that was changed in here is one step of the screen's own undo, once it is closed. */
+function useOneStep(projectId: string, framing: Record<string, Framing>, ready: boolean) {
+  const steps = useSettingSteps();
+  const first = useRef<Record<string, Framing> | null>(null);
+  if (ready) first.current ??= framing;
+  const live = useRef({ steps, framing });
+  live.current = { steps, framing };
+  useEffect(
+    () => () => {
+      const { steps, framing } = live.current;
+      const was: Places = {};
+      const is: Places = {};
+      for (const [id, a] of Object.entries(first.current ?? {})) {
+        const b = framing[id];
+        if (!b || (a.mode === b.mode && a.x === b.x)) continue;
+        was[id] = { mode: a.mode, x: a.x };
+        is[id] = { mode: b.mode, x: b.x };
+      }
+      if (!Object.keys(is).length) return;
+      const put = (to: Places) => async () => {
+        await api.patchFraming(projectId, to);
+        videoChanged(projectId);
+        return true;
+      };
+      void steps.change("Change the framing", async () => ({ undo: put(was), redo: put(is) }));
+    },
+    [projectId],
+  );
+}
+
 export function CheckFraming({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useDialogFocus(root);
   useLayer(true, onClose, true);
   const framing = useFraming(projectId);
+  useOneStep(projectId, framing.framing, framing.status === "ready");
   useDialogUndo((back) => void (back ? framing.undo() : framing.redo()));
   const [check, setCheck] = useState<FramingCheck | null>(null);
   const [failed, setFailed] = useState(false);
@@ -168,6 +203,15 @@ export function CheckFraming({ projectId, onClose }: { projectId: string; onClos
 function Window({ projectId, label, moment, follows, onMove }: { projectId: string; label: string; moment: FramingMoment; follows: boolean; onMove: (x: number) => Promise<boolean> }) {
   const frame = useVideoFrame(projectId, { which: "set", t: moment.t, w: Math.min(moment.src_w, 1600), whole: true }, "framing");
   const [moved, setMoved] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const letGo = () => {
+    drag.current = null;
+    setDragging(false);
+  };
+  useLayer(dragging, () => {
+    letGo();
+    setMoved(null); // Esc puts it back
+  });
   const drag = useRef<{ x0: number; width: number; from: number } | null>(null);
   // let go of once the engine has said where it is, also when that is where it was
   useEffect(() => setMoved(null), [moment]);
@@ -213,6 +257,7 @@ function Window({ projectId, label, moment, follows, onMove }: { projectId: stri
           onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
             if (why || e.button !== 0) return;
             drag.current = { x0: e.clientX, width: e.currentTarget.getBoundingClientRect().width || 1, from: x };
+            setDragging(true);
             e.currentTarget.setPointerCapture?.(e.pointerId);
           }}
           onPointerMove={(e: PointerEvent) => {
@@ -221,11 +266,11 @@ function Window({ projectId, label, moment, follows, onMove }: { projectId: stri
           }}
           onPointerUp={() => {
             if (!drag.current) return;
-            drag.current = null;
+            letGo();
             go(x);
           }}
           onPointerCancel={() => {
-            drag.current = null;
+            letGo();
             setMoved(null);
           }}
         >

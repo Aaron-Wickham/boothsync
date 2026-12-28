@@ -2,6 +2,7 @@
 import { useId, useState } from "react";
 import { describeError } from "../lib/errors";
 import { Button } from "../ui/Button";
+import { useLayer } from "../ui/layers";
 import "../styles/nameform.css";
 
 export const NAME_MAX = 40;
@@ -20,6 +21,9 @@ export function NameForm({ label, initial = "", note, onSave, onClose }: {
   const [name, setName] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
+  // Esc gives this up, not the window it is in; only while it has the keys, so the screen keeps its own otherwise
+  const [inside, setInside] = useState(false);
+  useLayer(inside, onClose);
   const tidy = tidyName(name);
   const line = note?.(tidy) ?? null;
   const save = async () => {
@@ -38,6 +42,8 @@ export function NameForm({ label, initial = "", note, onSave, onClose }: {
   return (
     <form
       className="group"
+      onFocus={() => setInside(true)}
+      onBlur={() => setInside(false)}
       onSubmit={(e) => {
         e.preventDefault();
         void save();
@@ -57,11 +63,6 @@ export function NameForm({ label, initial = "", note, onSave, onClose }: {
           aria-describedby={fail || line ? `${uid}-line` : undefined}
           onFocus={(e) => e.target.select()}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.stopPropagation();
-            onClose();
-          }}
         />
         <Button type="submit" disabled={!tidy || busy}>
           Save

@@ -24,7 +24,7 @@ import { Segmented, type RadioOption } from "../../ui/Segmented";
 import { Why } from "../EditControls";
 import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
 import { useExportVideo } from "../../lib/useExportVideo";
-import { useRefetchWhenSaved, useRenders } from "../../lib/useRenders";
+import { queuedText, useRefetchWhenSaved, useRenders } from "../../lib/useRenders";
 import { AllSettings } from "../AllSettings";
 import { VideoSection } from "../VideoPresets";
 import { RenderStatus } from "../ExportPanelOut";
@@ -186,7 +186,9 @@ export function ClipPanel(p: Props) {
     if (await video.settled()) await renders.start(id);
   };
   const addToQueue = async (id: string) => {
-    if ((await video.settled()) && (await renders.queue(id)) === true) toast("Added to the queue. It's in Jobs.");
+    if (!(await video.settled())) return;
+    const got = await renders.queue(id);
+    if (got === true || got === "waiting") toast(queuedText(got));
   };
   const [all, setAll] = useState(false);
   const motionPreset = useMotionPreset(view);
@@ -293,8 +295,8 @@ export function ClipPanel(p: Props) {
             </p>
           )}
         </Section>
-        <VideoSection projectId={p.projectId} video={video} onAll={() => setAll(true)} tip="All your clips are saved this way." disabled={!!p.blocked} />
-        {all && <AllSettings projectId={p.projectId} which="clip" name={clip.name} clipId={clip.id} length={span.end - span.start} start={p.now ? p.now() - span.start : undefined} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!p.blocked} />}
+        <VideoSection projectId={p.projectId} video={video} onAll={() => setAll(true)} tip="All your clips are saved this way." length={span.end - span.start} disabled={!!p.blocked} />
+        {all && <AllSettings projectId={p.projectId} which="clip" name="All your clips" clipId={clip.id} length={span.end - span.start} start={p.now ? p.now() - span.start : undefined} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!p.blocked} />}
         <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
         {view && edit && !stale && p.now && <ClipPoster projectId={p.projectId} clip={clip} span={span} hook={p.hook} view={view} now={p.now} off={!!p.blocked} />}
         {p.cameras && (

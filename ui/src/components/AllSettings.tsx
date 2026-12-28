@@ -9,7 +9,7 @@ import type { VideoFor } from "../api/types";
 import { useDialogFocus } from "../lib/dialog";
 import { clock } from "../lib/exportPanel";
 import type { ExportVideo } from "../lib/useExportVideo";
-import { useRecipeHistory } from "../lib/useRecipeHistory";
+import { useRecipeHistory, type FileHistory } from "../lib/useRecipeHistory";
 import { withBox } from "../lib/watermark";
 import { TEST, type Renders } from "../lib/useRenders";
 import { useVideoFrame } from "../lib/useVideoFrame";
@@ -42,17 +42,24 @@ export interface AllSettingsProps {
   disabled?: boolean;
   /** the file's name and folder */
   file?: ReactNode;
+  /** the same two as they are, for undo */
+  saves?: FileHistory;
 }
 
 type Zoom = "fit" | "full";
 
-export function AllSettings({ projectId, which, name, clipId, length, start, video, renders, onReveal, onClose, disabled, file }: AllSettingsProps) {
+export function AllSettings({ projectId, which, name, clipId, length, start, video, renders, onReveal, onClose, disabled, file, saves }: AllSettingsProps) {
   const root = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useDialogFocus(root);
   useLayer(true, onClose, true);
   const { view, recipe } = video;
-  useRecipeHistory(video);
+  useRecipeHistory(video, saves);
+  const done = () => {
+    const wrong = root.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (wrong) wrong.focus();
+    else onClose();
+  };
   return createPortal(
     <div ref={root} className="all-settings" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <header className="all-head">
@@ -60,7 +67,7 @@ export function AllSettings({ projectId, which, name, clipId, length, start, vid
         <span className="t-label all-name" title={name}>
           {name}
         </span>
-        <Button variant="primary" onClick={onClose}>
+        <Button variant="primary" onClick={done}>
           Done
         </Button>
       </header>
@@ -95,7 +102,7 @@ export function AllSettings({ projectId, which, name, clipId, length, start, vid
   );
 }
 
-function Stage({ projectId, which, clipId, length, start, video, renders, onReveal, disabled }: Omit<AllSettingsProps, "name" | "onClose" | "file">) {
+function Stage({ projectId, which, clipId, length, start, video, renders, onReveal, disabled }: Omit<AllSettingsProps, "name" | "onClose" | "file" | "saves">) {
   const { made } = video.view!;
   const view = video.view!;
   const recipe = video.recipe!;

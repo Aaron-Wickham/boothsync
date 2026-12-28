@@ -4,7 +4,7 @@ import { api, ApiError, videoApi } from "../api/client";
 import type { VideoView, Watermark } from "../api/types";
 import { normalizePath } from "../lib/path";
 import type { ExportVideo } from "../lib/useExportVideo";
-import { added, atSpot, boxOf, filled, percentOf, replaced, sized, SPOTS, spotOf, withBox, type Box, type Spot } from "../lib/watermark";
+import { added, atSpot, boxOf, filled, percentOf, replaced, sized, sizeRange, SPOTS, spotOf, withBox, type Box, type Spot } from "../lib/watermark";
 import { Button } from "../ui/Button";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
@@ -121,7 +121,7 @@ export function WatermarkSettings({ video, view, mark, disabled }: { video: Expo
               {image.error}
             </p>
           )}
-          <NumberInput label="Size" name="Watermark size" unit="%" value={percentOf(box, mark)} min={0.5} max={5000} disabled={disabled} onSave={(p) => put((b, m) => sized(b, Math.max(1, Math.round((m.width * p) / 100)), m))} />
+          <NumberInput label="Size" name="Watermark size" unit="%" value={percentOf(box, mark)} {...sizeRange(mark, f)} disabled={disabled} onSave={(p) => put((b, m) => sized(b, Math.max(1, Math.round((m.width * p) / 100)), m))} />
           {percentOf(box, mark) > 100.5 && <p className="t-caption" role="status">{`Enlarged. Use an image ${box.w} wide for a sharp one.`}</p>}
           <NumberInput label="Across" name="Watermark, pixels from the left" unit="px" value={box.x} min={-20000} max={20000} whole disabled={disabled} onSave={(x) => put((b) => ({ ...b, x }))} />
           <NumberInput label="Down" name="Watermark, pixels from the top" unit="px" value={box.y} min={-20000} max={20000} whole disabled={disabled} onSave={(y) => put((b) => ({ ...b, y }))} />

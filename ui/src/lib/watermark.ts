@@ -47,6 +47,12 @@ export function boxOf(mark: Watermark, view: VideoView): Box | null {
 
 export const percentOf = (b: Box, mark: Watermark) => Math.round((1000 * b.w) / mark.width) / 10;
 
+/** The percents it can be on this frame: what the engine's `WatermarkPlace.size` takes (0.001 to 8 of the short side). */
+export function sizeRange(mark: Pick<Watermark, "width">, f: Frame): { min: number; max: number } {
+  const percent = (w: number) => (1000 * w) / mark.width;
+  return { min: Math.ceil(percent(Math.max(1, Math.ceil(short(f) * 0.001)))) / 10, max: Math.floor(percent(short(f) * 8)) / 10 };
+}
+
 /** Sized to `w` wide around its center, in proportion. */
 export function sized(b: Box, w: number, mark: Watermark): Box {
   const h = Math.max(1, Math.round((w * mark.height) / mark.width));

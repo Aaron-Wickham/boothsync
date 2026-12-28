@@ -1,6 +1,7 @@
 /** A number typed on a row, with its unit: Return or leaving the field saves it, Esc puts the old one back. Out of range says the range. */
 import { useEffect, useId, useRef, useState } from "react";
-import { plainNumber } from "../lib/videoRecipe";
+import { fieldNumber } from "../lib/videoRecipe";
+import { useLayer } from "../ui/layers";
 import { Row } from "../ui/Row";
 
 export function NumberInput({ label, name = label, unit, value, min, max, whole, disabled, onSave }: {
@@ -16,13 +17,18 @@ export function NumberInput({ label, name = label, unit, value, min, max, whole,
   onSave: (v: number) => void;
 }) {
   const id = useId();
-  const shown = value === null ? "" : plainNumber(value);
+  const shown = value === null ? "" : fieldNumber(value);
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
   const read = (text: string): number | null => {
     const n = Number(text.trim().replace(",", "."));
     return text.trim() === "" || !Number.isFinite(n) || n < min || n > max ? null : whole ? Math.round(n) : n;
   };
+  // Esc is this field's while a number is being typed in it; the window's own comes after
+  useLayer(typed !== null, () => {
+    setTyped(null);
+    setWrong(false);
+  });
   const latest = useRef({ typed, shown, onSave, read });
   latest.current = { typed, shown, onSave, read };
   const commit = () => {
@@ -64,10 +70,6 @@ export function NumberInput({ label, name = label, unit, value, min, max, whole,
             onBlur={commit}
             onKeyDown={(e) => {
               if (e.key === "Enter") commit();
-              else if (e.key === "Escape" && typed !== null) {
-                setTyped(null);
-                setWrong(false);
-              }
             }}
           />
           <span className="t-label">{unit}</span>
@@ -75,7 +77,7 @@ export function NumberInput({ label, name = label, unit, value, min, max, whole,
       </Row>
       {wrong && (
         <p id={`${id}-wrong`} className="field-error" role="alert">
-          {`Use a number from ${plainNumber(min)} to ${plainNumber(max)}.`}
+          {`Use a number from ${fieldNumber(min)} to ${fieldNumber(max)}.`}
         </p>
       )}
     </>
