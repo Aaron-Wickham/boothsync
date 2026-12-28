@@ -140,7 +140,8 @@ def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out
     if not still:
         pre += [f"fps={rate_str(seq)}:start_time=0", f"tpad=stop_mode=clone:stop={c.frames}", f"trim=end_frame={c.frames}", "setpts=PTS-STARTPTS"]
     size = f"scale=w={c.w}:h={c.h}:flags=bicubic:out_range=tv"  # a full-range camera's too
-    look = look_filters(c.look, luts, c.w, c.h, rate_str(seq), "g", grain=not still, ease=(f"(N+{c.ease[0]})/{c.ease[1]}", c.frames) if c.ease else None)
+    look = look_filters(c.look, luts, c.w, c.h, rate_str(seq), "g", grain=not still, ease=(f"(N+{c.ease[0]})/{c.ease[1]}", c.frames) if c.ease else None,
+                        since=c.first / seq_fps(seq.rate), frames=c.frames)
     end = ["format=rgb24"] if still else ["format=yuv422p10", SAY_709]
     graph = ",".join([*pre, size, "format=gbrp10", *look, *end, "setsar=1"])
     if still:

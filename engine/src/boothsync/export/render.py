@@ -54,6 +54,7 @@ from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
 from boothsync.jobs.queue import JobCancelled
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
+from boothsync.media.expr import num, piecewise
 from boothsync.media.ffmpeg import AS_JPEG, chip_args
 
 log = logging.getLogger(__name__)
@@ -90,31 +91,6 @@ def _points(item: ClipItem, p: Param | None, default, point: bool = False) -> li
     return [(k.frame - item.start, k.point if point else k.value) for k in p.keys]
 
 
-def _num(v: float) -> str:
-    return f"{v:.6f}".rstrip("0").rstrip(".") if "." in f"{v:.6f}" else f"{v}"
-
-
-def piecewise(points: list[tuple[int, float]], off: int = 0, frame: str = "n") -> str:
-    """An ffmpeg expression of the frame number `frame` (plus `off`): straight between the points, held
-    before the first and after the last."""
-    var = f"({frame}+{off})" if off else frame
-    if len(points) == 1:
-        return _num(points[0][1])
-    # (from which frame, what to draw): halved again and again, so hundreds of keys nest a few ifs deep
-    # (ffmpeg gives up on an expression nested about a hundred deep: a long shake, a pulse on every beat)
-    lines = [(f0, f"{_num(v0)}+({_num(v1 - v0)})*({var}-{f0})/{f1 - f0}")
-             for (f0, v0), (f1, v1) in zip(points, points[1:]) if f1 > f0]
-    lines.append((points[-1][0], _num(points[-1][1])))
-
-    def tree(a: int, b: int) -> str:
-        if b - a == 1:
-            return lines[a][1]
-        mid = (a + b) // 2
-        return f"if(lt({var},{lines[mid][0]}),{tree(a, mid)},{tree(mid, b)})"
-
-    return f"if(lt({var},{points[0][0]}),{_num(points[0][1])},{tree(0, len(lines))})"
-
-
 def value_at(points: list[tuple[int, float]], n: float) -> float:
     """The same straight-line reading in Python (tests, posters)."""
     fs = [f for f, _ in points]
@@ -137,8 +113,8 @@ def geometry(item: ClipItem, media: Media, w: int, h: int, off: int = 0, k: floa
     dy = piecewise([(f, (v or (0.0, 0.0))[1]) for f, v in pos], off, now)
     sw, sh = media.width or w, media.height or h
     if k != 1.0:
-        sw, sh = _num((media.width or w / k) * k), _num((media.height or h / k) * k)
-        dx, dy = f"{_num(k)}*({dx})", f"{_num(k)}*({dy})"
+        sw, sh = num((media.width or w / k) * k), num((media.height or h / k) * k)
+        dx, dy = f"{num(k)}*({dx})", f"{num(k)}*({dy})"
     s = piecewise(scale, off, now)
     width = f"2*trunc({sw}*({s})/200+0.5)"
     height = f"2*trunc({sh}*({s})/200+0.5)"
@@ -234,12 +210,13 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     laid = ov
     moves = any(len(_points(item, _param(item, name), None)) > 1 for name in ("scale", "position"))
-    n = frames if moves else 1  # a picture that stands still needs its areas drawn once
 
-    def place(t: str) -> str:
-        """An area's mask, where the picture is in the frame on every frame."""
+    def place(t: str, goes: bool) -> str:
+        """An area's mask, where the picture is in the frame on every frame. `goes`: it has as many pictures as the cut."""
+        n = frames if moves or goes else 1  # a picture that stands still needs its areas drawn once
+        again = "" if goes else f"loop=loop=-1:size=1,settb=AVTB,setpts=N/({rate_str(seq)})/TB,"
         # made brightness (16 to 235) before it is sized: a change of format after that would hold it at its first size
-        return (f"format=gray,scale=out_range=tv,format=yuv420p,loop=loop=-1:size=1,settb=AVTB,setpts=N/({rate_str(seq)})/TB,trim=end_frame={n},{sc}[{t}s];"
+        return (f"format=gray,scale=out_range=tv,format=yuv420p,{again}trim=end_frame={n},{sc}[{t}s];"
                 f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={n}[{t}b];[{t}b][{t}s]{laid}:format=yuv420,"
                 f"extractplanes=y,lut=c0='clip((val-16)*255/219,0,255)',{in_all()}")
 
@@ -249,7 +226,8 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
         ov += ":format=yuv420p10"  # stretching a picture out of 8 bits leaves bands in a dark wall
     # how far it is into its cut, for a colour that changes over it
     ease = (f"(N+{item.start + off - look.over[0]})/{look.over[1] - look.over[0]}", frames) if look is not None and look.over is not None else None
-    post = look_filters(look, folder, w, h, rate_str(seq), tag, ease=ease, picture=(media.width or w, media.height or h), place=place)
+    post = look_filters(look, folder, w, h, rate_str(seq), tag, ease=ease, picture=(media.width or w, media.height or h), place=place,
+                        since=(item.src_in + off) / fps, frames=frames)
     if off == 0:
         post += fades(item, fps)
     post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix)]

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import struct
 import threading
 import time
 from collections import OrderedDict
@@ -26,6 +27,7 @@ from boothsync.media.color import apply_cube, converter, own_cube_path, read_cub
 from boothsync.media.ffmpeg import lut_filter
 from boothsync.media.log_write import written_in
 from boothsync.media.working import Light, from_picture, into, white_of
+from boothsync.follow import Way, way_of
 from boothsync.project.grading import Area, Grade, OneColour
 from boothsync.project.models import Camera, ColourLook, LightStretch, Project, Recording, SectionGrade
 
@@ -60,6 +62,7 @@ class Look:
     end: Look | None = None  # what it has become when `over` (the timeline's frames) is over: mixed in evenly
     over: tuple[int, int] | None = None
     was: str | None = None  # how a picture that has its normal colour already was filmed: how bright its white was
+    way: Way | None = None  # where the DJ is, for the areas that follow them
     only: OneColour | None = None  # everything but this colour in grey, while it is being picked
 
     @property
@@ -75,6 +78,18 @@ class Look:
     def around(self) -> Look:
         """The look outside every area."""
         return replace(self, grades=tuple(g.model_copy(update={"areas": []}) for g in self.grades)) if any(g.areas for g in self.grades) else self
+
+    @property
+    def follows(self) -> bool:
+        """An area of it goes where the DJ does."""
+        return self.way is not None and any(a.follow is not None for a in self.areas)
+
+    def at(self, t: float) -> Look:
+        """The look at one time of the recording: its areas where they are then."""
+        if self.way is None:
+            return self
+        grades = tuple(g.model_copy(update={"areas": [areas.placed(a, self.way, t) for a in g.areas]}) if g.areas else g for g in self.grades)
+        return replace(self, grades=grades, way=None, end=self.end and self.end.at(t))
 
     def inside(self, a: Area) -> Look:
         """The look where the area is."""
@@ -105,7 +120,7 @@ def key(look: Look) -> str:
     if look.graded or look.file is not None or look.detail != NONE or look.areas:
         file = (str(look.file.path), look.file.path.stat().st_mtime_ns, look.file.made_for) if look.file is not None else None
         more = (tuple(g.model_dump_json() for g in look.grades if not g.plain), file, look.was, look.profile, look.full_range,
-                look.only.model_dump_json() if look.only is not None else None)
+                look.only.model_dump_json() if look.only is not None else None, *((look.way.name,) if look.follows else ()))
     return hashlib.sha256(repr((VERSION, lut, lum, mood, *more)).encode()).hexdigest()[:12]
 
 
@@ -233,14 +248,19 @@ def cube_of(look: Look, size: int = POINTS) -> np.ndarray:
 def packed(look: Look, size: int = POINTS, keep: bool = True) -> bytes:
     """The table as the app's graphics chip takes it: its size as 4 bytes (little-endian), what is left for
     its Detail as four 32-bit floats (boothsync.detail: noise, sharpen, vignette, grain), then RGBA as 16-bit floats. Each
-    area follows: where it is as eight 32-bit floats, and a table as the first.
+    area follows: where it is as ten 32-bit floats (the last two: where the DJ's head was then, for one that follows them, else
+    not a number), and a table as the first. Then, when one does, where the DJ is: the points a second as a 32-bit float, how
+    many there are as 4 bytes, and each as two 32-bit floats.
     `keep`: False for one that is asked for once, while a control is dragged."""
     def rgba(of: Look) -> bytes:
         out = np.ones((size ** 3, 4), dtype="<f2")
         out[:, :3] = table(of, size, keep)
         return out.tobytes()
 
-    own = [np.array([areas.SHAPES.index(a.shape), a.x, a.y, a.w, a.h, a.angle, a.soft, a.outside], dtype="<f4").tobytes() + rgba(look.inside(a)) for a in look.areas]
+    own = [np.array([areas.SHAPES.index(a.shape), a.x, a.y, a.w, a.h, a.angle, a.soft, a.outside, *(a.follow if a.follow and look.way else (np.nan, np.nan))], dtype="<f4").tobytes()
+           + rgba(look.inside(a)) for a in look.areas]
+    if look.follows:
+        own.append(struct.pack("<fI", look.way.rate, len(look.way.points)) + np.array(look.way.points, dtype="<f4").tobytes())
     return b"".join([size.to_bytes(4, "little"), np.array(look.detail.drawn, dtype="<f4").tobytes(), rgba(look), *own])
 
 
@@ -251,11 +271,13 @@ def draw(look: Look, img: np.ndarray, size: int = POINTS) -> np.ndarray:
 
 
 def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "30", tag: str = "d", grain: bool = True, ease: tuple[str, int] | None = None,
-                 picture: tuple[int, int] | None = None, place: Callable[[str], str] | None = None) -> list[str]:
+                 picture: tuple[int, int] | None = None, place: Callable[[str, bool], str] | None = None,
+                 since: float = 0.0, frames: int = 1) -> list[str]:
     """All of a look as ffmpeg filters for a w x h frame. `tag`: the graph's name for its own parts. `grain`: False on a
     still. `picture`, `place`: where the camera's picture is not the whole frame (boothsync.areas.filters). `ease`: how far
     the picture is on its way to `look.end`, as an ffmpeg expression of the frame `N`, and how many frames there are;
-    without it the look is as it starts."""
+    without it the look is as it starts. `since`, `frames`: the time of the recording the first frame is from and how many there
+    are, for areas that follow the DJ."""
     if look is None or look.plain:
         return []
 
@@ -264,7 +286,8 @@ def look_filters(look: Look | None, folder: Path, w: int, h: int, rate: str = "3
         if not of.areas:
             return table
         own = [(a, lut_filter(cube_file(of.inside(a), folder))) for a in of.areas]
-        return [areas.filters(table[0] if table else None, own, picture or (w, h), folder, f"{tag}a", place or (lambda _: f"scale={w}:{h}:flags=bicubic,{areas.in_all()}"))]
+        return [areas.filters(table[0] if table else None, own, picture or (w, h), folder, f"{tag}a", place or (lambda *_: f"scale={w}:{h}:flags=bicubic,{areas.in_all()}"),
+                              of.way, since, frames, rate)]
 
     table = colour(look, tag)
     if look.end is not None and ease is not None:
@@ -439,6 +462,8 @@ def camera_look(project: Project, project_dir: Path, camera_id: str, rec: Record
         log.warning("no color file for %s: %s", rec.id, exc)
         look = Look(lumetri=lumetri, mood=None if is_plain(mood) else mood)
     look = replace(look, grades=with_cut(more.grades if more is not None else ()), file=file_of(project, project_dir, mood))
+    if any(a.follow is not None for g in (*look.grades, *(with_cut(more.to) if more is not None and more.to is not None else ())) for a in g.areas):
+        look = replace(look, way=way_of(project, project_dir, rec))
     return look if more is None or more.to is None else replace(look, end=replace(look, grades=with_cut(more.to)), over=more.over)
 
 

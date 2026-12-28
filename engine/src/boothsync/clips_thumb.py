@@ -168,7 +168,7 @@ def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource, look: Look |
             f":x='max(0,min(iw-ow,iw*{src.cx:.4f}-ow/2))':y='(ih-oh)/2'")
     fit = f"{crop},scale={THUMB_W}:{THUMB_H}"
     size = probe_file(src.proxy) if look is not None and look.areas else None
-    colour = look_filters(look, looks_dir(project_dir), THUMB_W, THUMB_H, grain=False, picture=(size.width, size.height) if size and size.width and size.height else None, place=lambda _: f"{fit},{in_all()}")
+    colour = look_filters(look.at(src.proxy_t) if look is not None else None, looks_dir(project_dir), THUMB_W, THUMB_H, grain=False, picture=(size.width, size.height) if size and size.width and size.height else None, place=lambda *_: f"{fit},{in_all()}")
     try:
         run_ffmpeg(["-ss", f"{src.proxy_t:.3f}", "-i", str(src.proxy), "-an", "-frames:v", "1",
                     "-vf", ",".join([fit, *colour, AS_JPEG]), "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
