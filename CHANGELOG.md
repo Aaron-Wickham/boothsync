@@ -2,6 +2,26 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.23 (2026-12-28)
+
+**New**
+
+- Presets for where your video is going: YouTube in 4K, 1440p and 1080p, Facebook, X, Vimeo, ProRes, or a small copy for a client. Clips have Shorts, Reels and TikTok.
+- All settings shows every export setting beside a real frame of your video: format, size, frame rate, bitrate or file size, sound and more. Save your own presets, and test 10 seconds before you save the whole set.
+- Add a watermark to your videos and clips. Drag it on the picture, drag a corner to size it, or type its size, place and opacity.
+- Add to queue: line up videos from any project and keep editing while BoothSync saves them one after another. If you quit, the rest are still there next time, waiting for Continue.
+- Save your full set as 9:16, 4:5 or 1:1. The cuts stay the same, and each camera can follow the DJ. Clips can be 4:5 and 1:1 too.
+- Check framing shows what will be seen from each camera in every song before you save. Fit keeps the whole picture, with black around it.
+
+**Better**
+
+- Saved videos keep an even quality from start to finish, and come out closer to the size BoothSync says. If one comes out bigger than planned, BoothSync tells you.
+- Your Mac stays awake while videos are being saved.
+
+**Fixed**
+
+- If a camera's drive came unplugged while a video was being saved, the picture could freeze and the video still said it was done. The save now stops and says which file is missing.
+
 ## 1.0.17 (2026-12-27)
 
 **New**
