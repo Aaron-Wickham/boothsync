@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -20,14 +21,23 @@ ASK_AGAIN_S = 600.0  # a format this Mac refused isn't tried again for this long
 _refused: dict[tuple, float] = {}
 
 
+_asking = threading.Lock()  # screens ask side by side: one trial answers them all
+SMALL = (1280, 720, 30.0)
+
+
 def able(codec: str, w: int, h: int, fps: float) -> bool:
-    key = (codec, w, h, round(fps, 3))
-    if time.monotonic() - _refused.get(key, -1e9) < ASK_AGAIN_S:
+    """Whether this Mac's encoder makes such a video. One that can't make even a small one isn't tried at every size:
+    a trial of an encoder that hangs takes 20 s."""
+    if (w, h, fps) != SMALL and not able(codec, *SMALL):
         return False
-    if can_encode(codec, w, h, fps):
-        return True
-    _refused[key] = time.monotonic()
-    return False
+    key = (codec, w, h, round(fps, 3))
+    with _asking:
+        if time.monotonic() - _refused.get(key, -1e9) < ASK_AGAIN_S:
+            return False
+        if can_encode(codec, w, h, fps):
+            return True
+        _refused[key] = time.monotonic()
+        return False
 
 
 def _media(project: Project):

@@ -227,6 +227,18 @@ def _isolated_home(request, tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _software_encoder_on_github(monkeypatch):
+    """GitHub's Macs are virtual: saving with Apple's encoder can hang there until the test is killed. They save with
+    the software one; a real Mac uses its own."""
+    if not os.environ.get("CI"):
+        return
+    from boothsync.export import can_encode, graded_clips, recipe, render
+
+    for mod in (can_encode, graded_clips, render):
+        monkeypatch.setattr(mod, "encoder_args", lambda s, fps, software: recipe.encoder_args(s, fps, True))
+
+
+@pytest.fixture(autouse=True)
 def _no_auto_update(monkeypatch):
     """Edits are brought up to date on read in the app (edit_service._keep_current); tests of the
     stale state keep it off. Tests of the auto-update set BOOTHSYNC_AUTO_UPDATE=1 themselves."""
