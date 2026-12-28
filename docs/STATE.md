@@ -3,7 +3,7 @@
 Updated 2026-12-28. Read this first in any new session; update it when something below changes.
 
 ## Now
-- Latest release: **v1.0.23** (2026-12-28), sent with `auto-release.sh --force`: full export settings (#96 to #100) and this refresh of the website and docs. Before it, v1.0.17 (2026-12-27): Auto grade and newer packages. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
+- Latest release: **v1.0.24** (2026-12-28), sent with `auto-release.sh --force`: full export settings (#96 to #100) and this refresh of the website and docs. Before it, v1.0.17 (2026-12-27): Auto grade and newer packages. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
 - **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
 - **Full export settings are out** ([the design](superpowers/specs/2026-12-27-export-design.md)): one encoder for the whole video, presets, All settings, watermark, queue, shapes. Rounds 2 and 3 went out together, because presets without their window would have taken settings away. What was measured: [round 1](verification.md#export-round-1-one-encoder-for-the-whole-video), [rounds 2 to 6](verification.md#export-rounds-2-to-6-presets-watermark-queue-and-shapes).
