@@ -23,6 +23,8 @@ export interface ExportVideo {
   /** each change is made on top of the ones still saving */
   change: (f: (r: Recipe) => Recipe) => void;
   refetch: () => Promise<void>;
+  /** once every change is stored: true, or false when the last one wasn't taken. A save waits for it. */
+  settled: () => Promise<boolean>;
 }
 
 export const sameRecipe = (a: Recipe | null, b: Recipe | null) => JSON.stringify(a) === JSON.stringify(b);
@@ -41,6 +43,7 @@ export function useExportVideo(projectId: string, which: VideoFor, { from, save 
   /** the newest pick, until the engine has it */
   const wanted = useRef<Recipe | null>(null);
   const saving = useRef(false);
+  const storing = useRef<Promise<boolean>>(Promise.resolve(true));
   const asked = useRef(0);
   const read = useAbortScope(scope);
 
@@ -74,6 +77,7 @@ export function useExportVideo(projectId: string, which: VideoFor, { from, save 
 
   const store = useCallback(async () => {
     const mine = at.current;
+    let taken = true;
     saving.current = true;
     setWaiting(true);
     try {
@@ -88,6 +92,7 @@ export function useExportVideo(projectId: string, which: VideoFor, { from, save 
         if (wanted.current === next) wanted.current = null;
       }
     } catch (e) {
+      taken = false;
       if (mine === at.current) {
         wanted.current = null;
         setError(e instanceof ApiError && e.code !== "refused" ? changeErrorText(e) : { text: "Couldn't save that change. Try again.", raw: null });
@@ -95,8 +100,11 @@ export function useExportVideo(projectId: string, which: VideoFor, { from, save 
     } finally {
       saving.current = false;
     }
-    if (mine === at.current) await load();
+    if (mine === at.current) void load();
+    return taken;
   }, [projectId, which, load]);
+
+  const settled = useCallback(() => (saving.current ? storing.current : Promise.resolve(true)), []);
 
   const change = useCallback(
     (f: (r: Recipe) => Recipe) => {
@@ -107,10 +115,10 @@ export function useExportVideo(projectId: string, which: VideoFor, { from, save 
       wanted.current = next;
       setDraft(next);
       setError(null);
-      if (!saving.current) void store();
+      if (!saving.current) storing.current = store();
     },
     [store],
   );
 
-  return { view, recipe: draft ?? view?.recipe ?? null, failed: failed && !view, error, waiting, change, refetch: load };
+  return { view, recipe: draft ?? view?.recipe ?? null, failed: failed && !view, error, waiting, change, refetch: load, settled };
 }

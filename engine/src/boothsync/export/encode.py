@@ -18,12 +18,20 @@ RAW_IS_709 = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_tr
 LAST_WORDS_S = 2.0  # how long a broken encoder may take to say why, once a piece can't write to it
 
 
+# ffmpeg says so and goes on, holding the last frame it had: the drive with the recording went away
+LOST = ("input/output error", "device not configured")
+
+
 class RenderCancelled(Exception):
     """The render was asked to stop; nothing is left behind."""
 
 
 class RenderFailed(Exception):
     pass
+
+
+class RecordingLost(RenderFailed):
+    """A recording couldn't be read to its end."""
 
 
 class EncoderFailed(RenderFailed):
@@ -86,6 +94,8 @@ class OneEncoder:
             self._piece = subprocess.Popen([*FFMPEG, *cmd, "-an", "-pix_fmt", self.pix, *COLOUR_TAGS, "-f", "rawvideo", "pipe:1"],
                                            stdout=self._proc.stdin, stderr=err)
             if self._wait(self._piece) == 0:
+                if any(x in _said(err).lower() for x in LOST):
+                    raise RecordingLost(_said(err))
                 return
             # the encoder first: when it ends, all the piece knows is that nobody listens any more
             try:

@@ -984,6 +984,35 @@ export interface FramingState {
   /** camera id -> its framing for every clip */
   framing: Record<string, Framing>;
   people: Record<string, PeopleState>;
+  /** the size a clip's cuts are framed for: 1080 x 1920, or another shape's; a wide one shows all of the picture */
+  frame?: [number, number];
+}
+
+/** GET /export/framing: what a set in another shape shows of each camera, a moment of it in every song. */
+export interface FramingCheck {
+  width: number;
+  height: number;
+  cameras: FramingCheckCamera[];
+}
+export interface FramingCheckCamera {
+  id: string;
+  label: string;
+  framing: Framing;
+  people: PeopleState;
+  moments: FramingMoment[];
+}
+export interface FramingMoment {
+  /** seconds into the video */
+  t: number;
+  song: string;
+  rec_id: string;
+  src_w: number;
+  src_h: number;
+  /** the window's middle across the picture, and half its width (0..1) */
+  x: number;
+  half: number;
+  /** this cut has a framing of its own */
+  own: boolean;
 }
 
 /** PATCH /framing: per camera, the fields to replace */
@@ -2154,9 +2183,15 @@ export interface WatermarkImage {
 }
 
 /** What was picked. A rate left null follows the preset, or the size, frame rate and format. */
+export type VideoShape = "own" | "9:16" | "4:5" | "1:1";
+
 export interface Recipe {
   /** the preset it came from, also once something was changed */
   preset: string | null;
+  /** "own": the project's for the set, 9:16 for a clip */
+  shape: VideoShape;
+  /** in another shape: the whole picture with black around it, not a part of it filling the frame */
+  fit: boolean;
   codec: VideoCodec;
   prores: ProresKind;
   container: "mp4" | "mov";
@@ -2222,6 +2257,8 @@ export interface VideoPreset {
   /** the user's own */
   mine: boolean;
   recipe: Recipe;
+  /** the shapes a built-in one is offered for */
+  shapes: VideoShape[];
 }
 
 export type VideoFor = "set" | "clip";
@@ -2245,6 +2282,12 @@ export interface VideoView {
   /** what the platform would refuse */
   warnings: string[];
   presets: VideoPreset[];
+  /** the ones it can have, its own first */
+  shapes: { id: VideoShape; label: string }[];
+  /** the cameras' pictures are cut to the shape, so their framing shows */
+  crops: boolean;
+  /** changes with that framing; null: it doesn't show */
+  framed: string | null;
   /** the shape of its frame, as a watermark's places are kept by */
   shape: string;
   /** where the watermark is, in the export's pixels; null: none, or switched off */

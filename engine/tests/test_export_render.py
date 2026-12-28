@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -13,11 +14,12 @@ import pytest
 
 from boothsync.clips_framing import WINDOW_H, WINDOW_W, fit, offset_px
 from boothsync.colour_match import apply
-from boothsync.export import render as rendering
+from boothsync.export import encode, render as rendering
 from boothsync.export.bitrate import read_bitrate
 from boothsync.export.posters import frame_score, write_poster
 from boothsync.export.recipe import Spec, auto_mbps
 from boothsync.export.render import Look, RenderCancelled, aac_args, piecewise, render_mp4, value_at
+from boothsync.jobs.failure import JobError
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
 
 RATE = Rate(timebase=30, ntsc=True)
@@ -347,3 +349,46 @@ def test_a_file_that_came_out_too_big_says_so(src, monkeypatch):
 
     monkeypatch.setattr(rendering, "read_settled", broken)
     assert render_mp4(seq, d / "unread.mp4", lambda _: None).notes == []
+
+
+def test_a_camera_that_goes_away_while_saving_fails_the_save(src, tmp_path, monkeypatch):
+    """ffmpeg holds the last frame it could read and says all is well."""
+    mine = tmp_path / "cam.mp4"
+    shutil.copy(src[1], mine)
+    seq = _clip(mine, [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
+    feed = rendering.OneEncoder.feed
+
+    def then_gone(self, cmd):
+        feed(self, cmd)
+        mine.unlink()
+
+    monkeypatch.setattr(rendering.OneEncoder, "feed", then_gone)
+    dest = tmp_path / "out" / "a.mp4"
+    dest.parent.mkdir()
+    with pytest.raises(JobError, match="Can't find cam.mp4"):
+        render_mp4(seq, dest, lambda i: None, software=True)
+    assert list(dest.parent.iterdir()) == []
+
+
+def test_a_read_that_failed_partway_fails_the_piece(tmp_path, monkeypatch):
+    one = encode.OneEncoder(tmp_path / "a.mp4", 64, 64, "30", 30, "yuv420p", ["-c:v", "libx264"])
+    monkeypatch.setattr(encode, "FFMPEG", ["sh", "-c", "echo 'cam.mp4: Input/output error' >&2"])
+    try:
+        with pytest.raises(encode.RenderFailed, match="Input/output error"):
+            one.feed([])
+    finally:
+        one.stop()
+
+
+def test_the_drive_it_saves_to_going_away_is_said(src, tmp_path, monkeypatch):
+    dest = tmp_path / "drive" / "a.mp4"
+    dest.parent.mkdir()
+    seq = _clip(src[1], [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
+
+    def gone(self, cmd):
+        shutil.rmtree(dest.parent)
+        raise encode.EncoderFailed("Input/output error")
+
+    monkeypatch.setattr(rendering.OneEncoder, "feed", gone)
+    with pytest.raises(JobError, match="saves to is gone"):
+        render_mp4(seq, dest, lambda i: None)

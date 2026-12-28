@@ -82,7 +82,7 @@ export function AllSettings({ projectId, which, name, clipId, length, start, vid
           <Stage projectId={projectId} which={which} clipId={clipId} length={length} start={start} video={video} renders={renders} onReveal={onReveal} disabled={disabled} />
           <div className="all-controls">
             <div className="all-scroll">
-              <VideoSettings video={video} view={view} recipe={recipe} oneFile={view.seconds > 0 ? (view.bytes * length) / view.seconds : view.bytes} disabled={disabled} file={file} />
+              <VideoSettings projectId={projectId} video={video} view={view} recipe={recipe} oneFile={view.seconds > 0 ? (view.bytes * length) / view.seconds : view.bytes} disabled={disabled} file={file} />
             </div>
             <footer className="all-foot">
               <VideoSummary video={video} />
@@ -98,6 +98,7 @@ export function AllSettings({ projectId, which, name, clipId, length, start, vid
 function Stage({ projectId, which, clipId, length, start, video, renders, onReveal, disabled }: Omit<AllSettingsProps, "name" | "onClose" | "file">) {
   const { made } = video.view!;
   const view = video.view!;
+  const recipe = video.recipe!;
   const mark = video.recipe?.watermark?.on ? video.recipe.watermark : null;
   const stage = useRef<HTMLDivElement>(null);
   const [t, setT] = useState(() => Math.min(Math.max(0, start ?? length / 3), Math.max(0, length - 0.1)));
@@ -115,7 +116,7 @@ function Stage({ projectId, which, clipId, length, start, video, renders, onReve
   const w = Math.min(made.w, Math.max(320, Math.ceil(((wide || 960) * dots) / 320) * 320));
   // only what changes the picture draws it again: its size and format's shape, not its bitrate or sound. To fit, the
   // watermark is laid over here, where it can be dragged; at 100% it is in the picture, as it is saved
-  const key = length > 0 ? `${made.w}x${made.h}@${made.fps}${zoom === "full" && mark ? JSON.stringify([view.watermark, mark.opacity, mark.image]) : ""}` : null;
+  const key = length > 0 ? `${made.w}x${made.h}@${made.fps}${recipe.fit ? " fit" : ""}${view.framed ?? ""}${zoom === "full" && mark ? JSON.stringify([view.watermark, mark.opacity, mark.image]) : ""}` : null;
   const frame = useVideoFrame(projectId, { which, clipId, t, w: zoom === "fit" ? w : undefined, mark: zoom === "full" }, key);
   useEffect(() => {
     const el = stage.current;

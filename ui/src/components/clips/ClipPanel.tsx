@@ -182,6 +182,12 @@ export function ClipPanel(p: Props) {
   useRefetchWhenSaved(renders, p.clip ? [p.clip.id] : [], p.hook.refetch);
   const { clip, view } = p;
   const video = useExportVideo(p.projectId, "clip", { from: clip ? `${clip.start}-${clip.end}` : undefined });
+  const save = async (id: string) => {
+    if (await video.settled()) await renders.start(id);
+  };
+  const addToQueue = async (id: string) => {
+    if ((await video.settled()) && (await renders.queue(id)) === true) toast("Added to the queue. It's in Jobs.");
+  };
   const [all, setAll] = useState(false);
   const motionPreset = useMotionPreset(view);
   let body: ReactNode;
@@ -287,7 +293,7 @@ export function ClipPanel(p: Props) {
             </p>
           )}
         </Section>
-        <VideoSection video={video} onAll={() => setAll(true)} tip="All your clips are saved this way." disabled={!!p.blocked} />
+        <VideoSection projectId={p.projectId} video={video} onAll={() => setAll(true)} tip="All your clips are saved this way." disabled={!!p.blocked} />
         {all && <AllSettings projectId={p.projectId} which="clip" name={clip.name} clipId={clip.id} length={span.end - span.start} start={p.now ? p.now() - span.start : undefined} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!p.blocked} />}
         <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
         {view && edit && !stale && p.now && <ClipPoster projectId={p.projectId} clip={clip} span={span} hook={p.hook} view={view} now={p.now} off={!!p.blocked} />}
@@ -312,12 +318,12 @@ export function ClipPanel(p: Props) {
           busyLabel="Saving…"
           disabled={!!reason || !edit || !!p.blocked}
           aria-describedby={thisIds}
-          title={`An upright ${video.view ? `${video.view.made.w}×${video.view.made.h} ` : ""}video, from your original files`}
-          onClick={() => void renders.start(clip.id)}
+          title={`A ${video.view ? `${video.view.made.w}×${video.view.made.h} ` : ""}video, from your original files`}
+          onClick={() => void save(clip.id)}
         >
           Save clip
         </Button>
-        <Button size="lg" busy={renders.state(clip.id).adding} busyLabel="Adding…" disabled={!!reason || !edit || !!p.blocked} aria-describedby={thisIds} title="Saves the clip as it is now, after the videos already in line" onClick={() => void renders.queue(clip.id).then((ok) => ok === true && toast("Added to the queue. It's in Jobs."))}>
+        <Button size="lg" busy={renders.state(clip.id).adding} busyLabel="Adding…" disabled={!!reason || !edit || !!p.blocked} aria-describedby={thisIds} title="Saves the clip as it is now, after the videos already in line" onClick={() => void addToQueue(clip.id)}>
           Add to queue
         </Button>
         </div>

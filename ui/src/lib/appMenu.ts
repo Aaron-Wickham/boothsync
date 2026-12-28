@@ -64,7 +64,8 @@ export function useMenuState(key: string, state: MenuState) {
   );
 }
 
-const handlers = new Map<string, () => void>();
+/** by action; the one mounted last has it */
+const handlers = new Map<string, (() => void)[]>();
 
 /** Run `fn` for menu action `id` while mounted (the screen that owns the action). */
 export function useMenuHandler(id: string, fn: (() => void) | null) {
@@ -73,15 +74,13 @@ export function useMenuHandler(id: string, fn: (() => void) | null) {
   useEffect(() => {
     if (!desktop()) return;
     const run = () => ref.current?.();
-    handlers.set(id, run);
-    return () => {
-      if (handlers.get(id) === run) handlers.delete(id);
-    };
+    handlers.set(id, [...(handlers.get(id) ?? []), run]);
+    return () => void handlers.set(id, (handlers.get(id) ?? []).filter((x) => x !== run));
   }, [id]);
 }
 
 export function handlerFor(id: string): (() => void) | undefined {
-  return handlers.get(id);
+  return handlers.get(id)?.at(-1);
 }
 
 /**
@@ -117,7 +116,7 @@ export function buttonByLabel(start: string): HTMLButtonElement | null {
 
 /** Do a screen's action: its registered handler, else its fallback button. False when neither is there. */
 export function runScreenAction(id: ScreenAction): boolean {
-  const own = handlers.get(id);
+  const own = handlers.get(id)?.at(-1);
   if (own) {
     own();
     return true;

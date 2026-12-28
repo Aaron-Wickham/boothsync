@@ -18,6 +18,7 @@ PIXELS = {"h264": "yuv420p", "hevc": "yuv420p10", "prores": "yuv422p10"}
 # H.264 levels: macroblocks a second, macroblocks a picture, Mbit/s in High (H.264 table A-1)
 LEVELS = {"3.0": (40500, 1620, 12.5), "3.1": (108000, 3600, 17.5), "3.2": (216000, 5120, 25), "4.0": (245760, 8192, 25), "4.1": (245760, 8192, 62.5),
           "4.2": (522240, 8704, 62.5), "5.0": (589824, 22080, 168.75), "5.1": (983040, 36864, 300), "5.2": (2073600, 36864, 300)}
+MOST = 2000  # Mbit/s: ffmpeg can't be told a maximum over 2147
 FULL = 0.97  # of a typed file size is aimed for: an encoder lands within about 2%
 
 
@@ -41,6 +42,7 @@ class Spec:
     mono: bool = False
     container: str = "mp4"
     old_times: float | None = None
+    fit: bool = False  # the whole picture, with black around it
     mark: MarkDraw | None = None  # drawn over it
 
     @property
@@ -75,7 +77,18 @@ def auto_mbps(codec: str, w: int, h: int, fps: float) -> float:
     return round(v) if v >= 10 else max(0.5, round(v, 1))
 
 
-def size_of(r: Recipe, frame: tuple[int, int]) -> tuple[int, int]:
+SHAPES = {"9:16": 9 / 16, "4:5": 4 / 5, "1:1": 1.0}
+
+
+def frame_for(shape: str, own: tuple[int, int]) -> tuple[float, float]:
+    """The frame of `shape`: the largest that fits in the one the video has of its own."""
+    w, h = own
+    if shape == "own":
+        return w, h
+    return min(w, h * SHAPES[shape]), min(h, w / SHAPES[shape])
+
+
+def size_of(r: Recipe, frame: tuple[float, float]) -> tuple[int, int]:
     """The picture's size, in even pixels. A named size is the short side of the frame's own shape."""
     if r.size == "custom" and r.width and r.height:
         w, h = r.width, r.height
@@ -89,7 +102,16 @@ def fps_of_recipe(r: Recipe, source: Fps) -> Fps:
     return source if r.fps == "source" else Fps(num=RATES[r.fps][0], den=RATES[r.fps][1])
 
 
-def resolve(r: Recipe, frame: tuple[int, int], fps: Fps, seconds: float) -> Spec:
+def level_fits(level: str, w: int, h: int, fps: float, max_mbps: float) -> bool:
+    """Whether H.264's `level` can hold such a video: an encoder told one that can't doesn't start."""
+    if level == "auto":
+        return True
+    rate, picture, most = LEVELS[level]
+    blocks = -(-w // 16) * -(-h // 16)
+    return blocks * fps <= rate * 1.001 and blocks <= picture and max_mbps <= most
+
+
+def resolve(r: Recipe, frame: tuple[float, float], fps: Fps, seconds: float) -> Spec:
     """`frame`: the sequence's own size; `seconds`: how long it is, for a typed file size."""
     w, h = size_of(r, frame)
     s = Spec(w=w, h=h, codec=r.codec, prores=r.prores, profile=r.profile, level=r.level, keyframe_s=r.keyframe_s, b_frames=r.b_frames,
@@ -107,7 +129,10 @@ def resolve(r: Recipe, frame: tuple[int, int], fps: Fps, seconds: float) -> Spec
         own = _rates(r, fps)
         mbps, most = own if own is not None else (auto_mbps(r.codec, w, h, fps.value), r.max_mbps)
     most = None if r.codec != "h264" else max(mbps, most) if most is not None else round(1.5 * mbps, 0 if mbps >= 10 else 1)
-    return Spec(**{**s.__dict__, "mbps": mbps, "max_mbps": most})
+    if most is not None:
+        most = min(most, MOST)
+    level = r.level if level_fits(r.level, w, h, fps.value, most or 0) else "auto"
+    return Spec(**{**s.__dict__, "mbps": mbps, "max_mbps": most, "level": level})
 
 
 # -- presets ------------------------------------------------------------------
@@ -145,6 +170,7 @@ PRESETS = [
     _made("client-review", "Client review", "720p · H.264", "720", ((5, 8), (7, 11)), aac_kbps=192),
 ]
 ANY_SHAPE = ("prores-master", "prores-small", "client-review")
+POSTS = ("facebook", "x")  # take a square or slightly tall post as well as a wide one
 _BY_ID = {p.id: p for p in PRESETS}
 
 
@@ -152,8 +178,9 @@ def preset(pid: str | None) -> Preset | None:
     return _BY_ID.get(pid or "")
 
 
-def presets_for(vertical: bool) -> list[Preset]:
-    return [p for p in PRESETS if p.id in ANY_SHAPE or p.vertical == vertical]
+def presets_for(w: float, h: float) -> list[Preset]:
+    """The built-in presets for a frame of this shape."""
+    return [p for p in PRESETS if p.id in ANY_SHAPE or p.vertical == (w <= h) or (p.id in POSTS and h / w < 1.5)]
 
 
 def _rates(r: Recipe, fps: Fps) -> tuple[float, float | None] | None:
@@ -179,7 +206,7 @@ Able = Callable[[str, int, int, float], bool]
 FORMATS = {"h264": "H.264", "hevc": "HEVC", "prores": "ProRes"}
 
 
-def options(r: Recipe, frame: tuple[int, int], source: Fps, cameras: list[Fps], able: Able) -> dict[str, list[dict]]:
+def options(r: Recipe, frame: tuple[float, float], source: Fps, cameras: list[Fps], able: Able) -> dict[str, list[dict]]:
     """Each choice of the settings that can be off: {id, label, off: why it can't be picked, or None}."""
     fps = fps_of_recipe(r, source)
     trust = able(r.codec, 1280, 720, 30.0)  # an encoder that can't do even this isn't asked: the software one is used
@@ -194,10 +221,8 @@ def options(r: Recipe, frame: tuple[int, int], source: Fps, cameras: list[Fps], 
     rates = [{"id": "source", "label": "Same", "off": None}]
     rates += [{"id": k, "label": k, "off": "No camera films this fast" if n / d > top * 1.002 else None} for k, (n, d) in RATES.items()]
     s = resolve(r, frame, fps, 3600)
-    blocks = -(-s.w // 16) * -(-s.h // 16)
     levels = [{"id": "auto", "label": "Auto", "off": None}]
-    levels += [{"id": k, "label": k, "off": "Too low for this video" if blocks * fps.value > a * 1.001 or blocks > b or (s.max_mbps or 0) > c else None}
-               for k, (a, b, c) in LEVELS.items()]
+    levels += [{"id": k, "label": k, "off": None if level_fits(k, s.w, s.h, fps.value, s.max_mbps or 0) else "Too low for this video"} for k in LEVELS]
     return {"size": sizes, "fps": rates, "level": levels}
 
 

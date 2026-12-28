@@ -58,7 +58,8 @@ from boothsync.export.rate import export_fps, rate_view
 from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
 from boothsync.export.render import is_still, project_looks
-from boothsync.export.video import at_video_rate, clip_mark, mark, rate_of, spec_of
+from boothsync.export.framed import Framed
+from boothsync.export.video import at_video_rate, clip_mark, cut_frame, mark, rate_of, spec_of
 from boothsync.export.text_outputs import text_outputs
 from boothsync.paths import app_dir
 from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
@@ -522,13 +523,15 @@ def _sequence(es: EditService, pid: str, render: bool = False,
 
     gains = _gains(project, settings, master, span, unread, capped)
 
+    framed = framed_for(c.project, c.project_dir) if video else None
+
     def sequence(bed: Stem | None, problems: list[str]) -> ExportSequence:
         return full_set_sequence(project, edit.shots, c.a, settings, gains,
                                  channels=audio_channels, crowd_db=cdb,
                                  colour=colour_lumetri(c.project, edit.shots, span),
                                  stills=c.project_dir / "exports" / "stills" if render else None,
                                  crowd_stem=bed, problems=problems,
-                                 ride=ride_for(c.a, settings.crowd_ride) if cdb is not None else None, room_file=to_file)
+                                 ride=ride_for(c.a, settings.crowd_ride) if cdb is not None else None, room_file=to_file, framed=framed)
 
     said_before = len(notes)
     seq = sequence(stem, notes)
@@ -1284,9 +1287,16 @@ def people_of(project: Project, project_dir: Path) -> Callable[[str], PeopleAnal
     return get
 
 
+def framed_for(project: Project, project_dir: Path) -> Framed | None:
+    """How the set's video is framed when its shape cuts the cameras' pictures; None: as it is cut."""
+    size = cut_frame(project, "set")
+    return None if size is None else Framed(size, people_of(project, project_dir))
+
+
 def clip_fingerprints(es: EditService, pid: str, project: Project, ids: list[str] | None = None) -> dict[str, str]:
     """{clip id: export fingerprint} for each clip exported before whose edit is current (the list
-    calls this: the others are "never" or "changed" without building a sequence), or for the clips `ids`."""
+    calls this: the others are "never" or "changed" without building a sequence), or for the clips `ids`, as
+    their videos have it."""
     out: dict[str, str] = {}
     people = people_of(project, es.svc.store.project_dir(pid))  # one read per recording for the whole list
     set_shots: list | None = None
@@ -1305,7 +1315,9 @@ def clip_fingerprints(es: EditService, pid: str, project: Project, ids: list[str
             except ApiError:
                 set_shots = []
         # channels are not in it; the crowd and colour are, by their settings
-        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people, set_shots=set_shots) + settings_fingerprint(drawn, set_shots) + clip_mark(c.project)
+        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people, set_shots=set_shots) + settings_fingerprint(drawn, set_shots)
+        if ids is not None or not cl.last_export.path.endswith(".xml"):  # a file for Premiere has none of the video's settings
+            out[cl.id] += clip_mark(c.project)
     return out
 
 

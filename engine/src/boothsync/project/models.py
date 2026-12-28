@@ -686,6 +686,8 @@ class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     preset: str | None = Field(default=None, max_length=60)  # the one it came from, also once something was changed
+    shape: Literal["own", "9:16", "4:5", "1:1"] = "own"  # "own": the project's for the set, 9:16 for a clip
+    fit: bool = False  # in another shape: the whole picture with black around it, not a part of it filling the frame
     codec: Literal["h264", "hevc", "prores"] = "h264"
     prores: Literal["proxy", "lt", "422", "hq", "4444", "xq"] = "hq"
     container: Literal["mp4", "mov"] = "mp4"
@@ -694,7 +696,7 @@ class Recipe(BaseModel):
     height: int | None = Field(default=None, ge=64, le=8192)
     fps: Literal["source", "23.976", "24", "25", "29.97", "30", "48", "50", "59.94", "60"] = "source"
     mbps: float | None = Field(default=None, ge=0.2, le=2000, allow_inf_nan=False)
-    max_mbps: float | None = Field(default=None, ge=0.2, le=3000, allow_inf_nan=False)  # H.264 only
+    max_mbps: float | None = Field(default=None, ge=0.2, le=2000, allow_inf_nan=False)  # H.264 only
     fit_gb: float | None = Field(default=None, ge=0.01, le=2000, allow_inf_nan=False)  # the whole file; sets the rate
     old_times: float | None = Field(default=None, gt=0, le=4)  # from before recipes: that rate, times this
     profile: Literal["high", "main", "baseline"] = "high"  # H.264 only, as `level`
@@ -722,8 +724,13 @@ def _recipes_from_before(raw: dict) -> tuple[dict, dict]:
     fps = was.get("fps", "source")
     if fps in ("24", "30", "60"):  # an editor's "24" was 23.976 for cameras that film so
         own = (raw.get("settings") or {}).get("fps")
-        rates = [own] if own else [m.get("fps") for c in raw.get("cameras") or [] for r in c.get("recordings") or [] for m in r.get("media") or []]
-        if any((x.get("den") if isinstance(x, dict) else getattr(x, "den", 1)) == 1001 for x in rates if x):
+        rates = [(own, 1.0)] if own else [(m.get("fps"), m.get("duration_s") or 0.0) for c in raw.get("cameras") or [] for r in c.get("recordings") or [] for m in r.get("media") or []]
+        lasts: dict[bool, float] = {}  # by how much of the footage films so
+        for x, s in rates:
+            if x:
+                ntsc = (x.get("den") if isinstance(x, dict) else getattr(x, "den", 1)) == 1001
+                lasts[ntsc] = lasts.get(ntsc, 0.0) + s
+        if True in lasts and lasts[True] >= lasts.get(False, 0.0):
             fps = {"24": "23.976", "30": "29.97", "60": "59.94"}[fps]
     both = {"fps": fps, "old_times": times}
     of_set = both | {"codec": codec, "size": was.get("render_size", "project")}

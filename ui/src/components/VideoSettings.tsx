@@ -9,6 +9,7 @@ import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { TileGrid } from "../ui/Tile";
 import { NumberInput } from "./NumberInput";
+import { VideoShapeRows } from "./VideoShape";
 import { WatermarkSettings } from "./WatermarkSettings";
 
 /** A long list of short choices: tiles in as many columns as fit, under their name. */
@@ -38,10 +39,11 @@ const PRORES_TITLE: Record<ProresKind, string> = {
 const ORDER: ProresKind[] = ["proxy", "lt", "422", "hq", "4444", "xq"];
 const KEYS = [0.5, 1, 2, 5];
 
-export function VideoSettings({ video, view, recipe: r, oneFile, disabled, file }: {
+export function VideoSettings({ projectId, video, view, recipe: r, oneFile, disabled, file }: {
   video: ExportVideo;
   view: VideoView;
   recipe: Recipe;
+  projectId: string;
   /** what one file comes to now, in bytes */
   oneFile: number;
   disabled?: boolean;
@@ -62,6 +64,7 @@ export function VideoSettings({ video, view, recipe: r, oneFile, disabled, file 
   return (
     <>
       <Section title="Video">
+        <VideoShapeRows projectId={projectId} video={video} disabled={disabled} />
         <Row label="Format" aligned>
           <Segmented<VideoCodec>
             label="Video format"
@@ -106,7 +109,7 @@ export function VideoSettings({ video, view, recipe: r, oneFile, disabled, file 
               <Segmented<Quality> label="Video quality" value={quality} disabled={disabled} options={ways} onChange={(q) => change((x) => setQuality(x, q, made, oneFile))} />
             </div>
             {quality === "rate" && <NumberInput label="Average" name="Average bitrate" unit="Mbps" value={r.mbps} min={0.2} max={2000} disabled={disabled} onSave={(mbps) => change((x) => ({ ...x, mbps, max_mbps: x.max_mbps === null ? null : Math.max(mbps, x.max_mbps) }))} />}
-            {quality === "rate" && r.codec === "h264" && <NumberInput label="Most" name="Most at once" unit="Mbps" value={made.max_mbps} min={r.mbps ?? 0.2} max={3000} disabled={disabled} onSave={(max_mbps) => set({ max_mbps })} />}
+            {quality === "rate" && r.codec === "h264" && <NumberInput label="Most" name="Most at once" unit="Mbps" value={made.max_mbps} min={r.mbps ?? 0.2} max={2000} disabled={disabled} onSave={(max_mbps) => set({ max_mbps })} />}
             {quality === "size" && <NumberInput label="Up to" name="Largest file" unit="GB" value={r.fit_gb} min={0.01} max={2000} disabled={disabled} onSave={(fit_gb) => set({ fit_gb })} />}
           </>
         )}
@@ -161,7 +164,7 @@ export function VideoSettings({ video, view, recipe: r, oneFile, disabled, file 
               <Row label="Profile" aligned>
                 <Segmented<H264Profile> label="Profile" value={r.profile} disabled={disabled} options={[{ value: "high", label: "High" }, { value: "main", label: "Main" }, { value: "baseline", label: "Baseline", title: "For very old players" }]} onChange={(profile) => set({ profile })} />
               </Row>
-              <Many<string> label="Level" value={r.level} disabled={disabled} options={options.level} onChange={(level) => set({ level })} />
+              <Many<string> label="Level" value={options.level.find((o) => o.id === r.level)?.off ? "auto" : r.level} disabled={disabled} options={options.level} onChange={(level) => set({ level })} />
             </>
           )}
           <Row label="Keyframes" aligned>

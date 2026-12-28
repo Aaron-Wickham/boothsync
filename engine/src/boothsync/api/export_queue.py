@@ -267,7 +267,7 @@ class ExportQueue:
 
     def _ended(self, item: Item | None, job: Job) -> None:
         with self._lock:
-            if self._closing:  # it comes back after the restart
+            if self._closing and job.status != "done":  # it comes back after the restart
                 return
             if self._busy == job.id:
                 self._busy = None
@@ -285,6 +285,8 @@ class ExportQueue:
                     self.past = [i for i in self.past if i not in done[:-KEEP_DONE]]
                 if job.status != "failed":
                     shutil.rmtree(self.folder(item), ignore_errors=True)
+                if not self.line:  # nothing is left from last time
+                    self.paused = False
                 self._changed()
         self._next()
 

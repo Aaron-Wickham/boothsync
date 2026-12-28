@@ -182,3 +182,24 @@ def test_prores_is_always_a_mov():
     """An MP4 can't hold ProRes: ffmpeg refuses it, at the end of the queue rather than when it was picked."""
     s = resolve(Recipe(codec="prores", container="mp4"), (1920, 1080), Fps(num=30, den=1), 10)
     assert (s.container, s.suffix) == ("mov", ".mov")
+
+
+@pytest.mark.parametrize("level, fps, more, made", [("4.0", P30, {}, "4.0"), ("4.0", Fps(num=60, den=1), {}, "auto"), ("4.0", P30, {"mbps": 40}, "auto"), ("5.1", P30, {"size": "2160"}, "5.1"), ("4.0", P30, {"size": "2160"}, "auto")])
+def test_a_level_that_no_longer_fits_is_left_to_the_encoder(level, fps, more, made):
+    s = spec(fps=fps, **{"codec": "h264", "size": "1080", "level": level, **more})
+    assert s.level == made
+
+
+def test_a_bitrate_stays_under_what_ffmpeg_can_be_told():
+    assert spec(codec="h264", size="1080", mbps=1500).max_mbps == 2000
+
+
+def test_mostly_pal_footage_keeps_its_whole_rate():
+    def media(num, den, s):
+        return {"media": [{"fps": {"num": num, "den": den}, "duration_s": s}]}
+
+    from boothsync.project.models import _recipes_from_before
+    raw = {"export_settings": {"fps": "30"}, "cameras": [{"recordings": [media(25, 1, 3000), media(30000, 1001, 5)]}]}
+    assert _recipes_from_before(raw)[0]["fps"] == "30"
+    raw["cameras"][0]["recordings"][1]["media"][0]["duration_s"] = 4000
+    assert _recipes_from_before(raw)[0]["fps"] == "29.97"

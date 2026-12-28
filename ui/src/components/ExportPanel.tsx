@@ -526,7 +526,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const { channelsPicked } = useExportSteps(project, exp, colour);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
   const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, graded_clips: null, song_sequences: null, multicam_sequence: null, posters: null, video: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
-  const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look, colour.view?.grade, colour.view?.files]) : "";
+  const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look, colour.view?.grade, colour.view?.files, setVideo.view?.shape, setVideo.view?.recipe.fit, setVideo.view?.framed]) : "";
   const measured = measure.key === mixKey ? measure.info : null;
   const measureNow = () => {
     const key = mixKey;
@@ -585,11 +585,13 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   };
   const startRender = async (key: string, sound?: SoundFile, exists: Exists = "ask") => {
     setTaken(null);
+    if (key === FULL_SET && !(await setVideo.settled())) return;
     const e = await renders.start(key, sound, exists);
     if (e) asks(e, (x) => void startRender(key, sound, x));
   };
   const addToQueue = async (exists: Exists = "ask") => {
     setTaken(null);
+    if (!(await setVideo.settled())) return;
     const got = await renders.queue(FULL_SET, exists);
     if (got === true) toast("Added to the queue. It's in Jobs.");
     else if (got) asks(got, (x) => void addToQueue(x));
@@ -771,7 +773,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           />
         )}
         <ExportExtras graded={sound.graded} toMake={view.graded} songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
-        <VideoSection video={setVideo} onAll={() => setAll(true)} tip="The whole set as one video, ready to upload." disabled={lost} />
+        <VideoSection projectId={project.id} video={setVideo} onAll={() => setAll(true)} tip="The whole set as one video, ready to upload." disabled={lost} />
         <ExportSoundFile projectId={project.id} rate={view.rate} fps={sound.fps} mp3={sound.mp3} artist={view.artist} onSound={(kind) => void startRender(SOUND, kind)} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
       </>

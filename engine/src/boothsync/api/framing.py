@@ -18,6 +18,7 @@ from boothsync.api.edit_service import cached_people
 from boothsync.api.services import ApiError, Services, find_recording, get_services
 from boothsync.clips_framing import dj_of
 from boothsync.edit.people import LAG_S
+from boothsync.export.video import cut_frame
 from boothsync.project.models import Framing, Project, framing_for
 
 router = APIRouter(prefix="/api/projects/{project_id}")
@@ -27,12 +28,14 @@ def _state(svc: Services, project: Project) -> dict:
     return {
         "framing": {c.id: framing_for(project, c.id).model_dump(mode="json") for c in project.cameras},
         "people": svc.people_status(project),
+        "frame": cut_frame(project, "clip"),  # the size a clip's cuts are framed for
     }
 
 
 @router.get("/framing")
 def get_framing(project_id: str, svc: Services = Depends(get_services)) -> dict:
-    """{framing: {camera_id: {mode, x, dj?}}, people: {camera_id: "none"|"running"|"done"|"failed"}}."""
+    """{framing: {camera_id: {mode, x, dj?}}, people: {camera_id: "none"|"running"|"done"|"failed"},
+    frame: [width, height]}."""
     return _state(svc, svc.load(project_id))
 
 

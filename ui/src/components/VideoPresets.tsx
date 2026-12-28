@@ -4,8 +4,7 @@ import { videoApi } from "../api/client";
 import type { VideoPreset } from "../api/types";
 import { describeError } from "../lib/errors";
 import { sameRecipe, type ExportVideo } from "../lib/useExportVideo";
-import { asPicked } from "../lib/watermark";
-import { comesTo, madeOf } from "../lib/videoRecipe";
+import { asPicked, comesTo, madeOf, toKeep } from "../lib/videoRecipe";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { MenuButton } from "../ui/Menu";
@@ -15,6 +14,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { TileGrid, type TileChoice } from "../ui/Tile";
 import { useToast } from "../ui/Toast";
 import { NameForm } from "./NameForm";
+import { VideoShapeRows } from "./VideoShape";
 import { WatermarkSwitch } from "./WatermarkSettings";
 
 const tile = (p: VideoPreset): TileChoice<string> => ({ value: p.id, name: p.name, caption: p.what });
@@ -81,8 +81,8 @@ export const VideoLoadFailed = ({ video }: { video: ExportVideo }) => (
 );
 
 /** The panel's Video section: every preset, what it comes to, and the way into All settings. */
-export function VideoSection({ video, onAll, tip, disabled }: { video: ExportVideo; onAll: () => void; tip: string; disabled?: boolean }) {
-  const { view } = video;
+export function VideoSection({ projectId, video, onAll, tip, disabled }: { projectId: string; video: ExportVideo; onAll: () => void; tip: string; disabled?: boolean }) {
+  const { view, recipe } = video;
   return (
     <Section title="Video" className="export-video" tip={tip}>
       {video.failed ? (
@@ -91,7 +91,8 @@ export function VideoSection({ video, onAll, tip, disabled }: { video: ExportVid
         <Skeleton height={120} />
       ) : (
         <>
-          <Tiles video={video} label="Video preset" options={view.presets.map(tile)} disabled={disabled} />
+          <VideoShapeRows projectId={projectId} video={video} disabled={disabled} />
+          <Tiles video={video} label="Video preset" options={view.presets.filter((p) => p.mine || !recipe || p.shapes.includes(recipe.shape)).map(tile)} disabled={disabled} />
           <Changed video={video} disabled={disabled} />
           <VideoSummary video={video} />
           <WatermarkSwitch video={video} disabled={disabled} />
@@ -125,7 +126,7 @@ export function PresetLibrary({ video, disabled }: { video: ExportVideo; disable
   return (
     <>
       <Section title="Presets">
-        <Tiles video={video} label="Preset" min={180} options={view.presets.filter((p) => !p.mine).map(tile)} disabled={disabled} />
+        <Tiles video={video} label="Preset" min={180} options={view.presets.filter((p) => !p.mine && (view.for === "set" || p.shapes.includes(recipe.shape))).map(tile)} disabled={disabled} />
         <Changed video={video} disabled={disabled} />
       </Section>
       <Section title="Your presets">
@@ -146,8 +147,8 @@ export function PresetLibrary({ video, disabled }: { video: ExportVideo; disable
                   disabled={disabled}
                   items={[
                     { label: "Use these settings for it", disabled: JSON.stringify({ ...p.recipe, preset: null }) === JSON.stringify({ ...recipe, preset: null }), onSelect: () => void said(async () => {
-                      const kept = await videoApi.changePreset(p.id, { recipe });
-                      change(() => kept.recipe);
+                      const kept = await videoApi.changePreset(p.id, { recipe: toKeep(recipe, view) });
+                      change((r) => ({ ...kept.recipe, shape: r.shape, fit: r.fit }));
                     }, `${p.name} updated`, "Couldn't update it. Try again.") },
                     { label: "Rename", onSelect: () => setOpen({ what: "rename", id: p.id }) },
                     { label: "Remove", danger: true, onSelect: () => setOpen({ what: "remove", id: p.id }) },
@@ -184,9 +185,9 @@ export function PresetLibrary({ video, disabled }: { video: ExportVideo; disable
           <NameForm
             label="Preset name"
             onSave={async (name) => {
-              const kept = await videoApi.addPreset(name, recipe);
+              const kept = await videoApi.addPreset(name, toKeep(recipe, view));
               await video.refetch();
-              change(() => kept.recipe);
+              change((r) => ({ ...kept.recipe, shape: r.shape, fit: r.fit }));
               toast(`Saved as ${kept.name}`);
             }}
             onClose={() => setOpen(null)}

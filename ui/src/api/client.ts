@@ -13,6 +13,7 @@ import type {
   ClipsExportResult,
   ExportResult,
   FramingPatch,
+  FramingCheck,
   FramingState,
   Job,
   MoveTo,
@@ -713,9 +714,11 @@ export const watermarkUrl = (image: string) => `/api/watermarks/${encodeURICompo
 export const videoApi = {
   get: (id: string, which: VideoFor) => request<VideoView>("GET", `${base(id)}/export/video?for=${which}`, undefined, { timeout: "change" }),
   put: (id: string, which: VideoFor, recipe: Recipe | null) => request<VideoView>("PUT", `${base(id)}/export/video`, { for: which, recipe }),
-  /** One finished frame, `t` seconds into the video; `w` px wide, or its own size. `v`: what it is made from. */
-  frameUrl: (id: string, q: { which: VideoFor; clipId?: string; t: number; w?: number; mark?: boolean; v: string }) =>
-    `${base(id)}/export/video/frame?${new URLSearchParams({ for: q.which, t: q.t.toFixed(3), ...(q.clipId && { clip_id: q.clipId }), ...(q.w && { w: String(q.w) }), ...(q.mark === false && { mark: "false" }), v: q.v })}`,
+  /** What a set in another shape shows of each camera, a moment of it in every song. */
+  framing: (id: string) => request<FramingCheck>("GET", `${base(id)}/export/framing`),
+  /** One finished frame, `t` seconds into the video; `w` px wide, or its own size. `whole`: all the camera filmed. `v`: what it is made from. */
+  frameUrl: (id: string, q: { which: VideoFor; clipId?: string; t: number; w?: number; mark?: boolean; whole?: boolean; v: string }) =>
+    `${base(id)}/export/video/frame?${new URLSearchParams({ for: q.which, t: q.t.toFixed(3), ...(q.clipId && { clip_id: q.clipId }), ...(q.w && { w: String(q.w) }), ...(q.mark === false && { mark: "false" }), ...(q.whole && { whole: "true" }), v: q.v })}`,
   /** An image copied in for the watermark. */
   addImage: (path: string) => request<WatermarkImage>("POST", "/api/watermarks", { path }),
   /** Why a frame didn't come: rejects with the engine's words (409 no_picture). */

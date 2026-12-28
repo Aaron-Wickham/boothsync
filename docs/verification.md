@@ -138,3 +138,22 @@ Measured 2026-12-27 on an M5 with the app's own ffmpeg 9.0.2. Ten 10-second mome
 
 - **HEVC has no maximum bitrate.** With one, the six seconds after the first fell to 1 to 3 Mbps on hard footage.
 - **Not verified:** haze and strobes on real footage. On made-up noise H.264 still ran well over its target. Macs other than this M5. A full-length save at 1080p (two minutes were saved).
+
+## Export, rounds 2 to 6: presets, watermark, queue and shapes
+
+Measured 2026-12-27 and 28 on the same M5, on copies of #014 (two 5.3K GoPros and a 4K Pocket 3).
+
+| What | Result |
+|---|---|
+| All 13 presets, 10 seconds each | Every file read back with the size, format, rate and sound its preset asks for |
+| The full #014 through the queue, YouTube 4K with a watermark | 3840 × 2160, 42:39, all 76,704 frames, 14.5 GB. Average 45.0 Mbps (45 asked), biggest second 51.7, lowest 34.7 |
+| The same set 9:16, YouTube Shorts, next in the queue | 1080 × 1920, all 76,704 frames, 5.2 GB. Average 16.0 Mbps (16 asked), biggest second 18.6, lowest 13.5 |
+| Their sound against the master | The same offset at six places from 1:00 to 41:20 in both: no drift |
+| What a full-frame 4K watermark costs, 10 seconds | H.264 14.5 s to 14.9, HEVC 14.0 to 15.3, ProRes 14.7 to 16.6 |
+| Nine 10-second saves in 9:16, 4:5 and 1:1 | Fill and Fit, H.264, HEVC and ProRes, set and clip: right size and all 300 frames, each looked at |
+| The app killed mid-queue | Came back paused, with Continue |
+| A camera's drive unplugged mid-save (a disk image) | Was: about 4 s of frozen picture and "done". Now: fails, names the file, leaves nothing behind |
+| The drive it saves to unplugged, or full | Fails and says which. With room again, it saves |
+
+- **GitHub's Macs are virtual, and Apple's encoder can hang there.** So can reading a video with it. With `CI` set, the tests do all of it in software (`engine/tests/conftest.py`), and the bitrate test is skipped.
+- **Not verified:** uploading to the platforms. The Mac's own file picker for the watermark image. Macs other than this M5.

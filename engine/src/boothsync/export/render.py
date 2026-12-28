@@ -20,6 +20,7 @@ render can be stopped between and inside chunks; nothing half-made is left behin
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import shutil
@@ -38,9 +39,9 @@ import numpy as np
 
 from boothsync.areas import in_all
 from boothsync.export.bitrate import over_target, read_settled
-from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RenderCancelled, RenderFailed
+from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed
 from boothsync.export.lufs import PEAK_CEILING_DB
-from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
+from boothsync.export.mixdown import CELL_S, MixCancelled, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.recipe import Spec, auto_mbps, encoder_args, sound_args
 from boothsync.export.watermark import MarkDraw, mark_graph, scaled
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
@@ -209,10 +210,11 @@ def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, o
 
 def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | None, frames: int, folder: Path,
                src: str, out: str, off: int = 0, k: float = 1.0, lights: list[Light] = (), pix: str = "yuv420p",
-               frame: tuple[int, int] | None = None) -> str:
+               frame: tuple[int, int] | None = None, within: tuple[int, int] | None = None) -> str:
     """Filtergraph lines from the item's decoded input `[src]` to `[out]`: `frames` frames of finished
     picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry), in `pix`. `frame`: another size to
-    lay that picture in the middle of (another shape: its sides cut off, or black beside it)."""
+    lay that picture in the middle of (another shape: its sides cut off, or black beside it).
+    `within`: a bigger frame still, black around that."""
     fps = seq_fps(seq.rate)
     tag = out.strip("[]")
     # the seek leaves each frame its distance from the time asked for: counting from the first frame instead
@@ -245,6 +247,9 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     if off == 0:
         post += fades(item, fps)
     post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix)]
+    if within is not None and within != (w, h):
+        W, H = within
+        post.append(f"pad=w={W}:h={H}:x={2 * ((W - w) // 4)}:y={2 * ((H - h) // 4)}:color=black")
     return (f"{src}{','.join(pre)},{sc}[{tag}s];"
             f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={frames}[{tag}b];"
             f"[{tag}b][{tag}s]{ov},{','.join(post)}{out}")
@@ -413,9 +418,11 @@ Looks = Callable[[ClipItem], Look | None]
 
 
 def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
-               script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None, mark: MarkDraw | None = None) -> list[str]:
-    """ffmpeg's arguments to draw `chunk`, up to its output; the filtergraph goes in `script`."""
+               script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None, mark: MarkDraw | None = None, box: tuple[int, int] | None = None) -> list[str]:
+    """ffmpeg's arguments to draw `chunk`, up to its output; the filtergraph goes in `script`. `box`: the part of `frame` the
+    picture has (box_for)."""
     w, h = frame or scaled_size(seq, size)
+    box = box or (w, h)
     inputs: list[str] = []
     graph: list[str] = []
     labels: list[str] = []
@@ -429,7 +436,7 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
             m = media[p.item.media_id]
             inputs += item_input(p.item, m, seq, n)
             bare = f"[p{j}]" if mark is None else f"[b{j}]"
-            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", bare, k=size, pix=pix, frame=(w, h),
+            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", bare, k=size, pix=pix, frame=box, within=(w, h),
                                     lights=[x.model_copy(update={"frame": x.frame - p.start}) for x in seq.lights
                                             if x.frame < p.end and x.frame + x.frames > p.start]))
             k += 1
@@ -470,8 +477,16 @@ def _reads(image: str) -> bool:
 
 
 def scale_for(seq: ExportSequence, spec: Spec) -> float:
-    """What the sequence's picture is multiplied by to fill the export's frame."""
-    return max(spec.w / seq.width, spec.h / seq.height)
+    """What the sequence's picture is multiplied by to fill the export's frame, or to be whole in it."""
+    return (min if spec.fit else max)(spec.w / seq.width, spec.h / seq.height)
+
+
+def box_for(seq: ExportSequence, spec: Spec, frame: tuple[int, int]) -> tuple[int, int]:
+    """The part of `frame` the picture has: all of it, unless it is whole with black around it."""
+    if not spec.fit:
+        return frame
+    k = min(frame[0] / seq.width, frame[1] / seq.height)
+    return min(frame[0], 2 * math.ceil(seq.width * k / 2 - 1e-6)), min(frame[1], 2 * math.ceil(seq.height * k / 2 - 1e-6))
 
 
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None = None, *, trim_db: float = 0.0,
@@ -504,12 +519,22 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         picture = work / f"picture{suffix}"
         num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
 
+        def feed(one: OneEncoder, cmd: list[str]) -> None:
+            try:
+                one.feed(cmd)
+            except RenderFailed as exc:
+                _all_there(seq, parts)
+                if isinstance(exc, RecordingLost):
+                    raise JobError("said", "A recording stopped being readable partway. Check its drive, then save again.") from exc
+                raise
+            _all_there(seq, parts)  # a file that went away is no error to ffmpeg: it holds the last frame it had
+
         def draw(enc: list[str]) -> None:
             one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, cancel,
                              lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
             try:
                 for i, chunk in enumerate(chunks):
-                    one.feed(_chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame, spec.mark))
+                    feed(one, _chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame, spec.mark, box_for(seq, spec, frame)))
                 one.finish()
             finally:
                 one.stop()
@@ -517,7 +542,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         try:
             draw(enc)
         except EncoderFailed as exc:
-            if software or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
+            if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
                 raise
             if f" {encoder_args(spec, fps, True)[0]} " not in _encoders():  # the app's own ffmpeg has none
                 raise JobError("said", "This Mac's video encoder couldn't start. Restart the Mac, then export again.") from exc
@@ -529,8 +554,10 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         wav = None
         if spec.sound != "none":
             say(mix_at, "Mixing the sound")
+            _all_there(seq, parts)
             wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
                             progress=lambda f: say(mix_at + (goes_at - mix_at) * f, "Mixing the sound"))
+            _all_there(seq, parts)  # (the mix has silence for one that is gone)
             say(goes_at, "Saving the file")
             goes = Goes(length, lambda f: say(goes_at + (join_at - goes_at) * f, "Saving the file"))
 
@@ -548,7 +575,9 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         if spec.codec != "prores" and not software:  # software goes by how it looks, not by a rate
             notes += _too_big(part, spec.mbps)
         os.replace(part, dest)
-    except BaseException:
+    except BaseException as exc:
+        if isinstance(exc, Exception) and not isinstance(exc, (RenderCancelled, MixCancelled)) and not dest.parent.is_dir():
+            raise JobError("said", "The folder it saves to is gone. Connect its drive, then save again.") from exc
         part.unlink(missing_ok=True)
         raise
     finally:
@@ -663,7 +692,7 @@ def frame_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path, o
     small = width / full.w if width and width < full.w else 1.0
     size = (2 * round(full.w * small / 2), 2 * round(full.h * small / 2))
     mark = scaled(full.mark, small) if full.mark is not None else None
-    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]" if mark is None else "[bare]", off, scale_for(seq, full) * small, frame=size)
+    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]" if mark is None else "[bare]", off, scale_for(seq, full) * small, frame=box_for(seq, full, size), within=size)
     if mark is not None:
         graph += ";" + mark_graph(mark, "[1:v]", "[bare]", "[out]", "yuv420p", rate_str(seq), 1, [])
     if out.suffix == ".jpg":

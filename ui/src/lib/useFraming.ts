@@ -7,6 +7,7 @@ import { createEchoGate } from "./selfEcho";
 import { nextStamp } from "./stamp";
 import { projectSteps, topOf, useStepQueue } from "./queuedSteps";
 import { useAbortScope } from "./useAbortScope";
+import { CLIP_FRAME, type FrameSize } from "./framing";
 import { DEFAULT_FRAMING } from "./verticalWindow";
 import { supersede } from "./seq";
 
@@ -24,6 +25,8 @@ export interface FramingHook {
   framing: Record<string, Framing>;
   /** camera id -> whether its footage has been looked through for people */
   people: Record<string, PeopleState>;
+  /** the size a clip's cuts are framed for */
+  frame: FrameSize;
   /** the last request failed (the framing is the one before it); cleared by the next success */
   error: ApiError | null;
   status: "loading" | "ready" | "failed";
@@ -263,6 +266,8 @@ export function useFraming(projectId: string, active = true): FramingHook {
   );
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
+  const [fw, fh] = state.frame ?? CLIP_FRAME;
+  const frame = useMemo<FrameSize>(() => [fw, fh], [fw, fh]); // the same one while its numbers are
   const clearRedo = useCallback(() => {
     if (stackRef.current.redo.length) setStacks({ undo: stackRef.current.undo, redo: [] });
   }, [setStacks]);
@@ -275,6 +280,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
     () => ({
       framing: state.framing,
       people: state.people,
+      frame,
       error,
       status,
       saving: pending > 0,
@@ -292,6 +298,6 @@ export function useFraming(projectId: string, active = true): FramingHook {
       refetch,
       clearRedo,
     }),
-    [state, error, status, pending, set, findPeople, noProxy, undo, redo, topUndo, topRedo, refetch, clearRedo],
+    [state, frame, error, status, pending, set, findPeople, noProxy, undo, redo, topUndo, topRedo, refetch, clearRedo],
   );
 }

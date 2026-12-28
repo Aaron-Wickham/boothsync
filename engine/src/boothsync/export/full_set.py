@@ -27,12 +27,13 @@ from boothsync.export.common import (
     still_problems, video_item,
 )
 from boothsync.export.crowd_ride import Ride
+from boothsync.export.framed import Framed, Framer, framing_of
 from boothsync.export.crowd_stem import Stem, bed_stretches, edge_gain
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Param, rate_of
 from boothsync.export.rate import export_fps
 from boothsync.export.room_file import original_items
 from boothsync.jobs.failure import SaidError
-from boothsync.project.models import ExportSettings, MediaInfo, Project
+from boothsync.project.models import ExportSettings, MediaInfo, Project, framing_for
 from boothsync.room import find_room, only_music, room_ids, sound_view
 
 _EPS = 1e-9
@@ -238,8 +239,10 @@ def full_set_sequence(
     problems: list[str] | None = None,
     ride: Ride | None = None,
     room_file: bool = False,
+    framed: Framed | None = None,
 ) -> ExportSequence:
-    """`room_file`: a room sound is the recorder's own file on the timeline (the XMLs), not the rendered
+    """`framed`: for a video in another shape than the project's: its size, each camera framed as in the clips.
+    `room_file`: a room sound is the recorder's own file on the timeline (the XMLs), not the rendered
     bed (the MP4, which is placed to the sample); with the PA taken out the bed plays and the file is
     on a third track, switched off. `crowd_db`: the crowd's gain under the music (None: no crowd); `ride`: the crowd's level riding the
     music (export/crowd_ride.py; None: flat); `colour`: a Lumetri per camera id;
@@ -254,12 +257,12 @@ def full_set_sequence(
     s, e = snap(eff.start, fps_obj), eff.end
     b = Builder(project, fps_obj, s, stills)
     duration = b.frame(e)
-    width, height = project.settings.width, project.settings.height
+    width, height = framed.size if framed is not None else (project.settings.width, project.settings.height)
     plan = fade_plan(settings, a.music_span, eff.lead_s, eff.tail_s)
     media = MediaTable(b.fps, channels)
     media_id = media.recording
 
-    video = _video_items(b, shots, s, e, width, height, media_id, media)
+    video = _video_items(b, shots, s, e, width, height, media_id, media, Framer(b, framed) if framed is not None else None)
     _fade_picture(b, video, plan)
     master = _master_item(b, project, plan, media)
     more: list[list[ClipItem]] = []
@@ -295,7 +298,8 @@ def full_set_sequence(
 
 
 def _video_items(
-    b: Builder, shots: list[Shot], s: float, e: float, width: int, height: int, media_id, media: MediaTable | None = None
+    b: Builder, shots: list[Shot], s: float, e: float, width: int, height: int, media_id, media: MediaTable | None = None,
+    framer: Framer | None = None,
 ) -> list[ClipItem]:
     live = sorted((x for x in shots if x.end > s and x.start < e), key=lambda x: x.start)
     if not live:
@@ -312,6 +316,8 @@ def _video_items(
             # no camera has picture here: its frame holds as a still (boothsync.edit.picture)
             item = still_item(b, media, shot, fa, fb, _fit(held.media[0], width, height))
             if item is not None:
+                if framer is not None:
+                    framer.lay_still(item, held, framing_of(b.project, shot), shot.hold or 0.0, held.media[0])
                 items.append(item)
                 continue
         rec = shot_recording(b, shot)
@@ -321,7 +327,7 @@ def _video_items(
         first = (pieces[0].start if pieces else max(fa, b.frame(shot.start)))
         last = (pieces[-1].end if pieces else min(fb, b.frame(shot.end)))
         if n == 0:
-            items += _lead_in(b, shot.camera_id, first, media_id, width, height)
+            items += _lead_in(b, shot.camera_id, first, media_id, width, height, framer)
         # Motion runs over the cut as it lands: a stretched first / last cut from its own first frame to
         # its own last (the app re-spans it the same way, lib/exportPicture.ts)
         ra = min(first, max(fa, b.frame(shot.start))) if n == 0 else fa
@@ -329,13 +335,16 @@ def _video_items(
         motion = motion_of(shot, ra, rb, b.frame)
         for p in pieces:
             fit = _fit(p.rec.media[p.file], width, height)
-            items.append(video_item(p, media_id(p.rec, p.file), fit, motion))
+            item = video_item(p, media_id(p.rec, p.file), fit, motion)
+            if framer is not None:
+                framer.lay(item, p, framing_of(b.project, shot), motion, ra, rb)
+            items.append(item)
         if n == len(live) - 1:
-            items += _tail_out(b, shot.camera_id, last, fb, media_id, width, height)
+            items += _tail_out(b, shot.camera_id, last, fb, media_id, width, height, framer)
     return items
 
 
-def _fill(b: Builder, camera_id: str | None, f0: int, f1: int, media_id, width, height) -> list[ClipItem]:
+def _fill(b: Builder, camera_id: str | None, f0: int, f1: int, media_id, width, height, framer: Framer | None = None) -> list[ClipItem]:
     """Stand-in items covering sequence frames [f0, f1]: the same camera's other recordings first, then
     any camera, chained as each runs out. Where nothing has picture the stretch stays empty."""
     out: list[ClipItem] = []
@@ -361,18 +370,22 @@ def _fill(b: Builder, camera_id: str | None, f0: int, f1: int, media_id, width, 
         if not pieces:
             break
         for p in pieces:
-            out.append(video_item(p, media_id(rec, p.file), _fit(rec.media[p.file], width, height), None))
+            item = video_item(p, media_id(rec, p.file), _fit(rec.media[p.file], width, height), None)
+            if framer is not None:
+                cam = next(c.id for c in b.project.cameras if any(r is rec for r in c.recordings))
+                framer.lay(item, p, framing_for(b.project, cam), None, p.start, p.end)
+            out.append(item)
         cursor = pieces[-1].end
     return out
 
 
-def _lead_in(b: Builder, camera_id, first_start: int, media_id, width, height) -> list[ClipItem]:
+def _lead_in(b: Builder, camera_id, first_start: int, media_id, width, height, framer) -> list[ClipItem]:
     """When the first cut's picture starts after S, other footage fills [S, its start]."""
-    return _fill(b, camera_id, 0, first_start, media_id, width, height) if first_start > 0 else []
+    return _fill(b, camera_id, 0, first_start, media_id, width, height, framer) if first_start > 0 else []
 
 
-def _tail_out(b: Builder, camera_id, last_end: int, total: int, media_id, width, height) -> list[ClipItem]:
-    return _fill(b, camera_id, last_end, total, media_id, width, height) if total > last_end else []
+def _tail_out(b: Builder, camera_id, last_end: int, total: int, media_id, width, height, framer) -> list[ClipItem]:
+    return _fill(b, camera_id, last_end, total, media_id, width, height, framer) if total > last_end else []
 
 
 def _fade_picture(b: Builder, items: list[ClipItem], plan: FadePlan) -> None:

@@ -196,6 +196,7 @@ def create_app(
     app.include_router(export_queue.router)
     app.include_router(__import__("boothsync.api.export_publish", fromlist=["router"]).router)
     app.include_router(__import__("boothsync.api.export_video", fromlist=["router"]).router)
+    app.include_router(__import__("boothsync.api.export_framing", fromlist=["router"]).router)
     app.include_router(__import__("boothsync.api.export_video", fromlist=["presets"]).presets)
     app.include_router(__import__("boothsync.api.export_video", fromlist=["images"]).images)
     app.include_router(__import__("boothsync.api.colour", fromlist=["router"]).router)
