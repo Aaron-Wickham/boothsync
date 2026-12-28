@@ -433,9 +433,9 @@ class Services:
         return self.submit_people(project_id, rec_id)
 
     def refresh_people(self, project: Project) -> None:
-        """People found by an older BoothSync carry no body poses, which Follow the DJ now uses to hold
-        the DJ through a lean or a bend. Once per project and run of the engine, in the background,
-        such a recording is looked through again; the boxes it has stay in use until the new ones are
+        """People found by an older BoothSync carry no body poses, or weren't traced through the moments nothing was
+        found of the DJ: Follow the DJ uses both to hold them through a lean or a bend. Once per project and run of
+        the engine, in the background, such a recording is looked through again (only the trace, when that is all it lacks); the boxes it has stay in use until the new ones are
         saved (the save replaces the file in one step). Off with BOOTHSYNC_AUTO_PEOPLE=0."""
         if env("AUTO_PEOPLE", "1") == "0":
             return
@@ -452,8 +452,8 @@ class Services:
             for rec in recs:
                 try:
                     pa = people_mod.load_people(project_dir, rec.id, Path(rec.proxy_path or ""))
-                    if pa is None or pa.poses is not None:
-                        continue  # none yet (found when asked for), or already with poses
+                    if pa is None or pa.poses is not None and pa.traced:
+                        continue  # none yet (found when asked for), or already with all of it
                     with self._people_submit:
                         if any(j.kind == "people" and j.target == rec.id and j.status in ("queued", "running", "failed")
                                for j in self.jobs.list(project_id)):
@@ -545,7 +545,13 @@ class Services:
                 except FileNotFoundError:
                     raise JobError("no_preview", "the proxy is gone") from None
                 try:
-                    result = people_mod.analyze_people(proxy, rec_id, progress, **_still_needs(rec))
+                    # people found before the gaps were traced only need that
+                    result = people_mod.load_people(project_dir, rec_id, proxy)
+                    if result is None or result.poses is None or result.traced:
+                        result = people_mod.analyze_people(proxy, rec_id, lambda f, msg: progress(0.95 * f, msg), **_still_needs(rec))
+                    if not result.traced:
+                        role = next((c.role for c in self.store.load(project_id).cameras if any(r.id == rec_id for r in c.recordings)), "")
+                        result = people_mod.trace_gaps(result, proxy, role, lambda f, msg: progress(0.95 + 0.05 * f, msg), **_still_needs(rec))
                 except JobCancelled:
                     raise
                 except Exception:

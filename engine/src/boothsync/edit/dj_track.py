@@ -105,7 +105,7 @@ class BoxLike(Protocol):
     conf: float
 
 
-TRACK_VERSION = 1  # raise it when the same boxes would be followed differently (tests/test_kept.py)
+TRACK_VERSION = 2  # raise it when the same boxes would be followed differently (tests/test_kept.py)
 
 
 class Seen(NamedTuple):
@@ -668,7 +668,7 @@ def _bridge(seen: list[Seen | None], rate: float) -> list[Seen | None]:
 
 def _smooth(seen: list[Seen | None], lag: float, rate: float, held: Container[int] = ()) -> list[Seen | None]:
     """Stray samples out (a median of 3), a light 1-2-1 blur, and each sample put on its own time: sample i
-    was taken `lag` s after i / rate. Nothing is mixed across the start or end of the `held` samples (the person
+    was taken `lag` s after i / rate (the first of someone walking in too, by their pace from there on). Nothing is mixed across the start or end of the `held` samples (the person
     clicked), where the one followed before may be somebody else, nor blurred while they cross the picture in one go."""
     def over(rows: list[Seen | None], f) -> list[Seen | None]:
         out: list[Seen | None] = []
@@ -688,19 +688,26 @@ def _smooth(seen: list[Seen | None], lag: float, rate: float, held: Container[in
     u = lag * rate
     if u <= 0:
         return rows
-    return [s if s is None or i == 0 or rows[i - 1] is None or (i - 1 in held) != (i in held)
-            else Seen(*(q + (p - q) * u for p, q in zip(rows[i - 1], s))) for i, s in enumerate(rows)]
+    out: list[Seen | None] = []
+    for i, s in enumerate(rows):
+        before = rows[i - 1] if i > 0 and (i - 1 in held) == (i in held) else None
+        after = rows[i + 1] if i + 1 < len(rows) and (i + 1 in held) == (i in held) else None
+        if s is not None and before is not None:
+            s = Seen(*(q + (p - q) * u for p, q in zip(before, s)))
+        elif s is not None and after is not None and i > 0:  # the first of someone walking in: by their pace from here on
+            s = Seen(*(min(max(q + (q - p) * u, 0.0), 1.0) for p, q in zip(after, s)))
+        out.append(s)
+    return out
 
 
-def dj_track(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "", pins: Sequence[Pin] = (),
-             lag: float = 0.0, poses: Sequence[Sequence[BoxLike]] | None = None) -> list[Seen | None]:
-    """The DJ in each sample (at i / rate), None while they aren't seen. `lag`: how long after i / rate the
-    samples were really taken (people.LAG_S)."""
+def _seen(samples: Sequence[Sequence[BoxLike]], rate: float, role: str, pins: Sequence[Pin], lag: float,
+          poses: Sequence[Sequence[BoxLike]] | None) -> tuple[list[Seen | None], Container[int]]:
+    """(the DJ in each sample they were really seen in, the samples held by a click)."""
     frames = [_Boxes(s) for s in samples]
     usual = _usual(frames)
     if usual is None:
         if not pins or not frames:
-            return [None] * len(frames)
+            return [None] * len(frames), ()
         usual = (0.15, 0.5, 0.9, 0.6)  # nobody found at all: a person clicked still counts, where they were clicked
     same = _same(frames, rate)
     pinned = _held(frames, rate, _pinned(frames, rate, lag, pins, usual, same))
@@ -726,5 +733,21 @@ def dj_track(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "", 
                 frames[i].add(b.x, b.y, b.w, b.h, b.fx, b.fy, b.conf, True)
                 same[i].append(-1)
         path = _filled(frames, path, rate, usual, role, others, same, bool(pinned))
-    return [None if s is None else Seen(*(round(v, 4) for v in s))
-            for s in _smooth(_bridge(_heads(frames, path, rate), rate), lag, rate, pinned)]
+    return _heads(frames, path, rate), pinned
+
+
+def dj_track(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "", pins: Sequence[Pin] = (),
+             lag: float = 0.0, poses: Sequence[Sequence[BoxLike]] | None = None) -> list[Seen | None]:
+    """The DJ in each sample (at i / rate), None while they aren't seen. `lag`: how long after i / rate the
+    samples were really taken (people.LAG_S)."""
+    seen, held = _seen(samples, rate, role, pins, lag, poses)
+    return [None if s is None else Seen(*(round(v, 4) for v in s)) for s in _smooth(_bridge(seen, rate), lag, rate, held)]
+
+
+def dj_gaps(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "",
+            poses: Sequence[Sequence[BoxLike]] | None = None) -> list[tuple[int, int, Seen, Seen]]:
+    """(last sample they are seen in, next one, the DJ there, and there) of every time the DJ is missed for two
+    samples or more, up to GAP_S: bent right down, or leaning past the camera. What `people.trace_gaps` looks into."""
+    seen, _ = _seen(samples, rate, role, (), 0.0, poses)
+    there = [i for i, s in enumerate(seen) if s is not None]
+    return [(a, b, seen[a], seen[b]) for a, b in zip(there, there[1:]) if 2 < b - a <= round(GAP_S * rate) + 1]
