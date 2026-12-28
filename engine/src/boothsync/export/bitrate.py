@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 OVER = 1.1  # a file this much bigger than planned is said
+SHORT_S = 60  # seconds: under this, an encoder's first one shows in the average
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,16 @@ def read_bitrate(path: Path) -> Bitrate:
 def read_average(path: Path) -> float:
     """The picture's average, from the file's own index: quick, however long the file is."""
     return float(_probe(path, "stream=bit_rate")[0][0]) / 1e6
+
+
+def read_settled(path: Path) -> float:
+    """The average to hold against the target. In a short file the first second, which Apple's encoder may overspend,
+    would weigh too much, so it is left out; in a long one it hardly counts, and the index is quicker."""
+    if float(_probe(path, "stream=duration")[0][0]) >= SHORT_S:
+        return read_average(path)
+    seconds = read_bitrate(path).seconds
+    settled = seconds[1:] or seconds
+    return sum(settled) / len(settled)
 
 
 def over_target(average: float, target: float) -> str | None:

@@ -36,7 +36,7 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.areas import in_all
-from boothsync.export.bitrate import over_target, read_average
+from boothsync.export.bitrate import over_target, read_settled
 from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RenderCancelled, RenderFailed
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
@@ -483,7 +483,7 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
 
 def _too_big(path: Path, target: int) -> list[str]:
     try:
-        said = over_target(read_average(path), target)
+        said = over_target(read_settled(path), target)
     except (OSError, ValueError) as exc:  # the video itself is fine
         log.warning("couldn't read the bitrate back: %s", exc)
         return []

@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from boothsync.export.bitrate import Bitrate, over_target, per_second, read_average, read_bitrate
+from boothsync.export.bitrate import Bitrate, over_target, per_second, read_average, read_bitrate, read_settled
 
 
 def test_each_second_is_counted_on_its_own():
@@ -42,6 +42,34 @@ def test_a_real_file_is_read(tmp_path):
     assert read_average(path) == pytest.approx(got.average, rel=0.02)
 
 
+def _hard_first_second(path, seconds):
+    """Noise for a second, then a still picture: an encoder's first-second spike, made on purpose."""
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    f"color=gray:s=320x180:r=30:d={seconds},noise=alls=90:allf=t:enable='lt(t,1)'",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-g", "15", "-pix_fmt", "yuv420p", str(path)], check=True)
+
+
+def test_a_short_file_is_judged_without_its_first_second(tmp_path):
+    path = tmp_path / "short.mp4"
+    _hard_first_second(path, 5)
+    b = read_bitrate(path)
+    assert b.seconds[0] > 5 * b.peak  # the spike is there
+    assert read_settled(path) == pytest.approx(sum(b.seconds[1:]) / 4)
+    assert read_settled(path) < read_average(path) / 2
+
+
+def test_a_long_file_is_judged_from_its_index(tmp_path):
+    path = tmp_path / "long.mp4"
+    _hard_first_second(path, 61)
+    assert read_settled(path) == read_average(path)
+
+
+def test_a_file_of_one_second_is_judged_whole(tmp_path):
+    path = tmp_path / "one.mp4"
+    _hard_first_second(path, 1)
+    assert read_settled(path) == pytest.approx(read_bitrate(path).average, rel=0.01)
+
+
 def test_a_file_that_cannot_be_read_says_so(tmp_path):
     bad = tmp_path / "bad.mp4"
     bad.write_bytes(b"no")
@@ -49,3 +77,5 @@ def test_a_file_that_cannot_be_read_says_so(tmp_path):
         read_bitrate(bad)
     with pytest.raises(ValueError):
         read_average(bad)
+    with pytest.raises(ValueError):
+        read_settled(bad)

@@ -336,11 +336,11 @@ def test_a_file_that_came_out_too_big_says_so(src, monkeypatch):
     target = rendering.video_mbps("h264", WINDOW_W, WINDOW_H, FPS)
     # whatever this Mac has: GitHub's have no video encoder, and a software file is never called too big
     monkeypatch.setattr(rendering, "encoder_args", lambda *a: ("h264_videotoolbox", ["-c:v", "libx264", "-pix_fmt", "yuv420p"]))
-    monkeypatch.setattr(rendering, "read_average", lambda p: target * 2)
+    monkeypatch.setattr(rendering, "read_settled", lambda p: target * 2)
     assert render_mp4(seq, d / "big.mp4", lambda _: None).notes == [f"The file is bigger than planned: {2 * target} Mbps, not {target}."]
 
     def broken(p):
         raise ValueError("can't read it")
 
-    monkeypatch.setattr(rendering, "read_average", broken)
+    monkeypatch.setattr(rendering, "read_settled", broken)
     assert render_mp4(seq, d / "unread.mp4", lambda _: None).notes == []

@@ -1279,6 +1279,16 @@ describe("Export panel: Save as MP4", () => {
     expect(within(panel()).getByRole("button", { name: "Save as MP4" })).toBeEnabled();
   });
 
+  it("what the engine has to say about a saved video stands under it", async () => {
+    vi.mocked(renderResult).mockResolvedValue({ path: "/x/set.mp4", seconds: 9, encoder: "h264_videotoolbox", frames: 300, notes: ["The file is bigger than planned: 90 Mbps, not 62."] });
+    jobs = [job({ status: "done", progress: 1 })];
+    state = { ...DEFAULTS };
+    render(jobsTree());
+    const box = await within(panel()).findByRole("group", { name: "Video" });
+    expect(await within(box).findByText("The file is bigger than planned: 90 Mbps, not 62.")).toBeInTheDocument();
+    expect(within(box).getByText("set.mp4")).toBeInTheDocument();
+  });
+
   it("once saved its Show in Finder is the one accent, also after the app was opened again; a change makes Save as MP4 it again", async () => {
     jobs = [];
     const done = { last_video: { path: "/x/SET.mp4", at: "2026-11-22T16:00:00", fingerprint: "f" }, video_done: true };
