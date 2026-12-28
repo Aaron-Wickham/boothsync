@@ -108,6 +108,8 @@ test("a still is described by what the camera films, never by its name", () => {
 test("the hidden job badge is still what the app calls it", () => {
   const button = fs.readFileSync(path.join(__dirname, "..", "..", "ui", "src", "shell", "JobsButton.tsx"), "utf8");
   assert.ok(button.includes(HIDE_JOBS_CSS.match(/^\.([\w-]+)/)[1]));
+  const folder = fs.readFileSync(path.join(__dirname, "..", "..", "ui", "src", "components", "ExportFile.tsx"), "utf8");
+  assert.ok(HIDE_JOBS_CSS.includes(".folder-line") && folder.includes("folder-line")); // the build Mac's own folder
 });
 
 test("making the smaller copies again takes the full-size images, not the copies or the videos' posters", () => {

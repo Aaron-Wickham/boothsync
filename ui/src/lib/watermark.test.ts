@@ -2,13 +2,25 @@ import { describe, expect, it } from "vitest";
 import type { Watermark } from "../api/types";
 import { OWN, RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";
 import { asPicked } from "./videoRecipe";
-import { added, atSpot, boxOf, dragged, filled, inSight, percentOf, replaced, sized, snapped, spotOf, withBox } from "./watermark";
+import { added, atSpot, boxOf, dragged, filled, inSight, percentOf, replaced, sized, sizeRange, snapped, spotOf, withBox } from "./watermark";
 
 const F = { w: 3840, h: 2160 };
 const image = (width: number, height: number) => ({ id: "a".repeat(16), name: "logo.png", width, height });
 const mark = (width = 1920, height = 1080): Watermark => ({ image: "a".repeat(16), name: "logo.png", width, height, on: true, opacity: 100, places: {} });
 
 describe("a watermark's place", () => {
+  it("can be typed as big and as small as the engine takes, and no more", () => {
+    const f = { w: 1920, h: 1080 };
+    const wide = sizeRange(mark(2000, 500), f);
+    expect(wide.max).toBe(432);
+    const at = (m: Watermark, p: number) => Object.values(withBox(m, sized({ x: 0, y: 0, w: 10, h: 10 }, Math.round((m.width * p) / 100), m), f, "1.78").places)[0].size;
+    for (const m of [mark(2000, 500), mark(200, 200), mark(37, 900), mark(8000, 8000)]) {
+      const { min, max } = sizeRange(m, f);
+      expect(at(m, min)).toBeGreaterThanOrEqual(0.001);
+      expect(at(m, max)).toBeLessThanOrEqual(8);
+      expect(min).toBeLessThan(max);
+    }
+  });
   it("a 1080p overlay fills a 4K video at 200%, and the same mark is 100% on a 1080p one", () => {
     const m = added(image(1920, 1080), videoView());
     expect(boxOf(m, videoView())).toEqual({ x: 0, y: 0, w: 3840, h: 2160 });

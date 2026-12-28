@@ -13,7 +13,8 @@
 //   node scripts/runtime-pack.js key    the key, for the auto-release (fails when the inputs aren't committed)
 //
 // The key: scripts/build-engine.sh's engine key (the engine's committed code, packaging, pyproject and
-// lock file) plus build-models.sh and build-ffmpeg.sh as committed (they pin the weights and ffmpeg).
+// lock file) plus build-models.sh, build-ffmpeg.sh and build-color.sh with native/color as
+// committed (they pin the weights, ffmpeg and the color program).
 "use strict";
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -25,7 +26,7 @@ const RELEASES = "https://github.com/Aaron-Wickham/boothsync-releases/releases/d
 const DESKTOP = path.join(__dirname, "..");
 const REPO = path.join(DESKTOP, "..");
 const ENGINE_INPUTS = ["engine/src", "engine/packaging", "engine/pyproject.toml", "engine/uv.lock"];
-const EXTRA_INPUTS = ["desktop/scripts/build-models.sh", "desktop/scripts/build-ffmpeg.sh"];
+const EXTRA_INPUTS = ["desktop/scripts/build-models.sh", "desktop/scripts/build-ffmpeg.sh", "desktop/scripts/build-color.sh", "desktop/native/color"];
 const CONTENTS = ["engine", "models", "bin"];
 
 /** build-engine.sh's KEY: SHA-1 of `git rev-parse HEAD:<each input>`'s output, as `shasum` prints it. */
@@ -69,7 +70,7 @@ function pack({ build = path.join(DESKTOP, "build"), key, tar = "/usr/bin/tar" }
     }
   }
   if (!manifest) {
-    for (const need of [path.join("engine", "boothsync-engine"), path.join("models", ".complete"), path.join("bin", "ffmpeg")]) {
+    for (const need of [path.join("engine", "boothsync-engine"), path.join("models", ".complete"), path.join("bin", "ffmpeg"), path.join("bin", "boothsync-color")]) {
       if (!fs.existsSync(path.join(build, need))) throw new Error(`build/${need} is missing: build the engine, models and ffmpeg first`);
     }
     fs.mkdirSync(dir, { recursive: true });

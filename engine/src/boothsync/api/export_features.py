@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -38,13 +39,13 @@ from boothsync.api.export_queue import LANE, ExportQueue, Item, copy_edits, get_
 from boothsync.api.services import ApiError, Services, find_camera, get_services
 from boothsync.clips import clip_views
 from boothsync.export.clip import clip_sequence, clip_window
-from boothsync.export.crowd_stem import bed_stretches, ensure_stem
+from boothsync.export.crowd_stem import StemCancelled, bed_stretches, ensure_stem
 from boothsync.export.fcpxml import write_fcpxml
 from boothsync.export.lufs import plan_trim, target_lufs
 from boothsync.export.mic_delay import estimate_delay
 from boothsync.export.mixdown import MixCancelled, seq_fps
 from boothsync.export.graded_clips import make as make_graded
-from boothsync.export.render import RenderCancelled, Tags, project_looks, render_mp4, save_sound
+from boothsync.export.render import RenderCancelled, Tags, project_looks, render_mp4, room_bytes, save_sound
 from boothsync.export.video import CLIP_FRAME, at_video_rate, cut_frame, made_of, preset_name, rate_of, shape_word, spec_of, why_off
 from boothsync.jobs.failure import JobError
 from boothsync.jobs.queue import Job, JobCancelled, cancel_check
@@ -146,7 +147,8 @@ def loudness(project_id: str, es: EditService = Depends(get_edit)) -> dict:
 # ------------------------------------------------------------------ FCPXML
 
 
-def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, video: bool = False) -> tuple[list, list[str], Any]:
+def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, video: bool = False,
+               cancel: Callable[[], bool] | None = None) -> tuple[list, list[str], Any]:
     """The vertical sequences of the clips `ids` ("all") as the XML export makes them (crowd stem, colour,
     PA, ride, loudness), skipping what it skips. (sequences, warnings, context)."""
     c = es.context(project_id)
@@ -184,12 +186,12 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, vid
             if any(st.b > start and st.a < start + seconds for st in bed_stretches(project, extras.crowd_camera_id)):
                 stem = ensure_stem(project, extras.crowd_camera_id, start, seconds, ex._crowd_folder(c.project_dir),
                                    f"{ex._fit(ex._safe_name(project.name), 60)} {ex._fit(ex._safe_name(names[cid]), 60)}",
-                                   clean=clean, master=master)
+                                   clean=clean, master=master, cancel=cancel)
                 mine = dataclasses.replace(extras, crowd_stem=stem, crowd_db=extras.crowd_db if stem else None)
         seq = clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=mine,
                             stills=c.project_dir / "exports" / "stills", problems=notes, set_shots=set_shots,
                             frame=cut_frame(project, "clip") if video else CLIP_FRAME)
-        _, said = ex.land_loudness(seq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs)
+        _, said = ex.land_loudness(seq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs, cancel)
         notes += said
         seqs.append(seq)
     return seqs, list(dict.fromkeys(notes)), c
@@ -344,8 +346,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         spec = spec_of(c.project, which, seconds)
         what = ex._fit(f"· {ex._safe_name(label)}")
         dest = queue.free(folder / f"{ex._fit(ex._safe_name(c.project.name))} {what} {ex.now():%Y-%m-%d %H%M}{spec.suffix}")
-    # its parts and the whole are both there at the end
-    ex.room_for(2 * spec.bytes(seconds) + queue.owed(folder), folder)
+    ex.room_for(room_bytes(spec, seconds) + queue.owed(folder), folder)
     item = Item(project_id=project_id, project_name=c.project.name, clip_id=clip_id, label=label, preset=preset_name(c.project, which, export_presets.mine()),
                 made=made_of(spec, rate_of(c.project, which)), dest=str(dest), exists="replace" if clip_id is None and exists == "replace" else "both",
                 bytes=round(spec.bytes(seconds)), now=not later)
@@ -357,7 +358,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
 def _sound(project_id: str, es: EditService, audio: str, exists: str) -> Callable[[Any], dict]:
     def run(progress) -> dict:
         progress(0.0, "Getting ready")
-        built = ex._sequence(es, project_id, render=True, video=True)
+        built = ex._sequence(es, project_id, render=True, video=True, steps=getting(progress), cancel=stopped(progress))
         seq, ctx = built.seq, built.ctx
         try:
             into = saving.save_folder(ctx.project, ctx.project_dir)
@@ -371,7 +372,7 @@ def _sound(project_id: str, es: EditService, audio: str, exists: str) -> Callabl
         saving.remember(project_id, dest)
         return {"path": str(dest), "seconds": seq.duration / seq_fps(seq.rate), "encoder": audio, "frames": seq.duration, "notes": []}
 
-    return run
+    return stoppable(run)
 
 
 def save_queued(svc: Services) -> Callable[[Item, Path, Any], dict]:
@@ -379,10 +380,43 @@ def save_queued(svc: Services) -> Callable[[Item, Path, Any], dict]:
     def run(item: Item, copy: Path, progress) -> dict:
         try:
             return _save_video(svc, item, copy, progress)
+        except (RenderCancelled, MixCancelled, StemCancelled):
+            raise JobCancelled() from None
         except ApiError as exc:  # refusals are written for the user
             raise JobError("said", str(exc.body.get("detail") or exc)) from None
 
     return run
+
+
+GETTING = {"Crowd sound": "Making the crowd sound", "Loudness": "Measuring the loudness"}
+
+
+def getting(progress) -> Callable[..., None]:
+    """What `_sequence` is busy with, said on the job."""
+    return lambda step, _f=0.0: progress(0.0, GETTING.get(step, "Getting ready"))
+
+
+def stoppable(run: Callable[[Any], dict]) -> Callable[[Any], dict]:
+    """A job stopped while its sound was being made is canceled, not failed."""
+    def go(progress) -> dict:
+        try:
+            return run(progress)
+        except (RenderCancelled, MixCancelled, StemCancelled):
+            raise JobCancelled() from None
+
+    return go
+
+
+def keep_crowd(svc: Services, pid: str, copy: Path) -> None:
+    """The crowd sound made for one save goes to the project too, so the next one doesn't make it again."""
+    try:
+        into = saving.own_exports(svc.store.project_dir(pid)) / "crowd"
+        for stem in (saving.own_exports(copy) / "crowd").glob("*.wav"):
+            if not (into / stem.name).exists():
+                into.mkdir(parents=True, exist_ok=True)
+                os.link(stem, into / stem.name)
+    except (OSError, ApiError, KeyError):  # another disk, or the project is away: made again next time
+        log.info("the crowd sound of %s wasn't kept", pid, exc_info=True)
 
 
 def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
@@ -396,25 +430,25 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
     ex.room_for(2 * item.bytes, dest.parent)
     es = copy_edits(copy)
     if clip_id is None:
-        built = ex._sequence(es, pid, render=True, video=True)
+        built = ex._sequence(es, pid, render=True, video=True, steps=getting(progress), cancel=cancelled)
         seq, ctx = built.seq, built.ctx
         made_from = ex.video_fingerprint(ctx.project, built.fingerprint)
     else:
-        seqs, _notes, ctx = _clip_seqs(es, pid, [clip_id], video=True)
+        seqs, _notes, ctx = _clip_seqs(es, pid, [clip_id], video=True, cancel=cancelled)
         if not seqs:
             raise JobError("said", "This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
         seq = seqs[0]
         made_from = ex.clip_fingerprints(es, pid, es.context(pid).project, [clip_id]).get(clip_id)
+    keep_crowd(svc, pid, copy)
     over = item.exists == "replace" and not saving.is_original(ctx.project, dest)
     if not over:  # something else may have taken the name while it waited
         dest = saving.free(dest)
     spec = spec_of(ctx.project, "set" if clip_id is None else "clip", seq.duration / seq_fps(seq.rate))
+    ex.room_for(room_bytes(spec, seq.duration / seq_fps(seq.rate)), dest.parent)
     looks = ex.looks_folder(copy)
-    try:
-        res = render_mp4(seq, dest, project_looks(ctx.project, copy), spec, cancel=cancelled, progress=progress, lut_folder=looks,
-                         picture_s=ex.render_seconds(ctx.project, spec.w, spec.h, 1.0), tag=f"{item.id}-")
-    except (RenderCancelled, MixCancelled):
-        raise JobCancelled() from None
+    res = render_mp4(seq, dest, project_looks(ctx.project, copy), spec, cancel=cancelled, progress=progress, lut_folder=looks,
+                     picture_s=ex.render_seconds(ctx.project, spec.w, spec.h, 1.0), tag=f"{item.id}-", over=over)
+    dest = res.path
     length = res.frames / seq_fps(seq.rate)
     if clip_id is None and length > 60:  # the next estimate goes by this Mac's own pace
         ex.learn_pace(res.seconds / length / ex.render_cost(ctx.project, spec.w, spec.h))

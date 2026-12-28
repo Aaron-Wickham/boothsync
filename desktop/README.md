@@ -110,6 +110,8 @@ The .dmg's BoothSync.app needs nothing installed on the Mac (no Homebrew, Python
 - **ffmpeg / ffprobe**: built from FFmpeg's signed release by `scripts/build-ffmpeg.sh` into
   `resources/bin`, first on the engine's PATH. LGPL only (FFmpeg's own codecs, VideoToolbox, lut3d), linked
   to macOS system libraries only, so it's free to share (`FFMPEG-LICENSE.txt` ships beside it).
+- **boothsync-color**: draws a saved video's color on the graphics chip (`native/color/main.swift`, built by
+  `scripts/build-color.sh`), beside ffmpeg in `resources/bin`. Without it, or when it stops, ffmpeg does it.
 - **UI**: `ui/dist` as `resources/ui`.
 - **Models**: the beat tracker's weights (beat_this `final0`, ~80 MB, MIT like its code) are fetched by
   `scripts/build-models.sh` into `resources/models`; the first analysis copies them into
@@ -134,7 +136,7 @@ the models (what makes the full one ~420 MB) are the **runtime pack**: one `.tar
 engine version, downloaded by the app on first launch and kept, so most updates are a few MB.
 
 - **The key**: `scripts/build-engine.sh`'s engine key (the engine's committed code, packaging,
-  pyproject and lock file) plus `build-models.sh` and `build-ffmpeg.sh` as committed, 16 hex characters
+  pyproject and lock file) plus `build-models.sh`, `build-ffmpeg.sh` and `build-color.sh` with `native/color` as committed, 16 hex characters
   (`node scripts/runtime-pack.js key`; it refuses uncommitted inputs).
 - **The build** (`scripts/runtime-pack.js pack`): `build/{engine,models,bin}` into
   `build/runtime/<key>/boothsync-runtime-<key>.tar.gz` with `runtime.json` (key, url, SHA-256, size), and
@@ -205,9 +207,9 @@ so a release per merge would ask that several times a day. A quiet day's first m
 within 15 minutes. `npm run auto-release -- --force` releases now; `BOOTHSYNC_RELEASE_EVERY_HOURS`
 (set it when running `npm run setup-auto-release`, which writes it into the agent) changes the interval. With a Developer ID the rule can go.
 
-**What has to pass first.** On the clean copy, before anything is built: the engine tests
-(`uv run pytest -q`, about 3½ minutes), the UI checks (`npx tsc --noEmit && npx vitest run`) and the
-desktop tests (`npm test`). Then the build, which includes the frozen engine's smoke test (above). A
+**What has to pass first.** On the clean copy, before anything is built, the quick ones first: the
+desktop tests (`npm test`), the UI checks (`npx tsc --noEmit && npx vitest run`) and the engine tests
+(`uv run pytest -q -n auto --dist loadfile`). Then the build, which includes the frozen engine's smoke test (above). A
 failure at any step stops the release before anything is published; the notification and the log name
 the step. That commit isn't tried again until main moves (or `--force`).
 
@@ -226,7 +228,7 @@ lines, written for the people using BoothSync, else its title. For a commit push
 message's `Release note:` lines, else its first line. `**Release note:** …` and `- Release note: …` read
 the same. `Release note: none` leaves out a change nobody using the app would notice (docs, tooling).
 When GitHub can't be asked for a pull request's description, its title is not used (it could be a
-"none" change). A release lists at most 12. The same notes go on the release in boothsync-releases, in `latest.json` (the update
+"none" change). The version's own section of CHANGELOG.md, when it has one, is used instead. The same notes go on the release in boothsync-releases, in `latest.json` (the update
 prompt), on a matching release in this repo (same version, tagged on the commit it was built from,
 linking the download) and into the build as `src/whatsnew.json`, the app's Help › What's New. The
 committed `whatsnew.json` is only what a copy run from source shows. `latest.json` also has a short

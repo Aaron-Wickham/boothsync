@@ -7,6 +7,8 @@ import json
 import os
 import shutil
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -358,8 +360,8 @@ def test_a_camera_that_goes_away_while_saving_fails_the_save(src, tmp_path, monk
     seq = _clip(mine, [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
     feed = rendering.OneEncoder.feed
 
-    def then_gone(self, cmd):
-        feed(self, cmd)
+    def then_gone(self, *a):
+        feed(self, *a)
         mine.unlink()
 
     monkeypatch.setattr(rendering.OneEncoder, "feed", then_gone)
@@ -385,10 +387,213 @@ def test_the_drive_it_saves_to_going_away_is_said(src, tmp_path, monkeypatch):
     dest.parent.mkdir()
     seq = _clip(src[1], [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
 
-    def gone(self, cmd):
+    def gone(self, *_a):
         shutil.rmtree(dest.parent)
         raise encode.EncoderFailed("Input/output error")
 
     monkeypatch.setattr(rendering.OneEncoder, "feed", gone)
     with pytest.raises(JobError, match="saves to is gone"):
         render_mp4(seq, dest, lambda i: None)
+
+
+# -- the end of a save
+
+def _still(tmp_path, sound=False):
+    src = tmp_path / "cam.mp4"
+    _ffmpeg("-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30:d=1", *(["-f", "lavfi", "-i", "sine=d=1:r=48000", "-shortest"] if sound else []), "-c:v", "libx264", str(src))
+    item = ClipItem(name="a", media_id="m", start=0, end=20, src_in=0, src_out=20, params=[Param(name="scale", value=100)], rec_id="r")
+    return ExportSequence(name="s", width=320, height=180, rate=Rate(timebase=30, ntsc=False), duration=20, video=[[item]], audio=[],
+                          media=[Media(id="m", path=str(src), duration=30, width=320, height=180, audio_channels=0)])
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_a_file_put_there_while_it_saves_is_never_written_over(tmp_path, monkeypatch, links):
+    if not links:  # an exFAT drive
+        monkeypatch.setattr("boothsync.export.render.os.link", lambda *a: (_ for _ in ()).throw(OSError(45, "Operation not supported")))
+    seq, dest, out = _still(tmp_path), tmp_path / "out" / "Set.mp4", tmp_path / "out"
+    out.mkdir()
+    dest.write_bytes(b"theirs")
+    (out / "Set (2).mp4").write_bytes(b"theirs too")
+    res = render_mp4(seq, dest, lambda _: None, over=False)
+    assert res.path == out / "Set (3).mp4" and res.path.stat().st_size > 500
+    assert dest.read_bytes() == b"theirs" and (out / "Set (2).mp4").read_bytes() == b"theirs too"
+    assert render_mp4(seq, dest, lambda _: None, over=True).path == dest and dest.stat().st_size > 500
+    assert sorted(p.name for p in out.iterdir()) == ["Set (2).mp4", "Set (3).mp4", "Set.mp4"]
+
+
+def test_a_cancel_once_the_file_is_there_is_too_late(tmp_path):
+    from boothsync.jobs.queue import JobCancelled
+
+    def progress(f, _m):
+        if f >= 1.0:
+            raise JobCancelled()
+
+    assert render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None, progress=progress).path.is_file()
+
+
+def test_a_disk_that_fills_up_while_the_sound_is_mixed_says_so(tmp_path, monkeypatch):
+    import shutil
+
+    import soundfile as sf
+
+    from boothsync.export import render
+    from boothsync.jobs.failure import classify
+
+    def full(*a, **k):
+        raise sf.LibsndfileError(2)
+
+    monkeypatch.setattr(render, "write_mix", full)
+    usage = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(render.shutil, "disk_usage", lambda p: usage._replace(free=1_000_000))
+    with pytest.raises(OSError) as e:
+        render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None)
+    assert classify(e.value) == "disk_full"
+
+
+def test_the_room_a_save_needs_counts_its_sound():
+    from dataclasses import replace as but
+
+    from boothsync.export.render import room_bytes
+
+    s = _spec("h264")
+    assert room_bytes(s, 100) == round(2 * s.bytes(100)) + 3 * 384_000 * 100
+    assert room_bytes(but(s, sound="pcm24"), 100) == round(2 * but(s, sound="pcm24").bytes(100)) + 384_000 * 100
+    assert room_bytes(but(s, sound="none"), 100) == round(2 * but(s, sound="none").bytes(100))
+
+
+@pytest.mark.parametrize("fails", [None, "sound", "picture"])
+def test_the_sound_is_made_while_the_picture_is_drawn_and_either_stops_the_other(tmp_path, monkeypatch, fails):
+    from boothsync.export import render
+
+    drawing, mixing, stopped = threading.Event(), threading.Event(), []
+    mix, feed = render.write_mix, render.OneEncoder.feed
+
+    def slow_mix(*a, cancel, **k):
+        mixing.set()
+        assert drawing.wait(20)
+        if fails == "sound":
+            raise ValueError("no sound")
+        if fails == "picture":
+            while not cancel():
+                time.sleep(0.01)
+            stopped.append("sound")
+            raise render.MixCancelled()
+        return mix(*a, cancel=cancel, **k)
+
+    def slow_feed(self, *a):
+        drawing.set()
+        assert mixing.wait(20)
+        if fails == "picture":
+            raise render.RenderFailed("no picture")
+        while fails == "sound" and not self.cancel():
+            time.sleep(0.01)
+        return feed(self, *a)
+
+    monkeypatch.setattr(render, "write_mix", slow_mix)
+    monkeypatch.setattr(render.OneEncoder, "feed", slow_feed)
+    seq, out = _still(tmp_path), tmp_path / "o.mp4"
+    if fails is None:
+        assert _streams(render_mp4(seq, out, lambda _: None).path)[1]["codec_name"] == "aac"
+        return
+    with pytest.raises(ValueError if fails == "sound" else render.RenderFailed, match=f"no {fails}"):
+        render_mp4(seq, out, lambda _: None)
+    assert stopped == (["sound"] if fails == "picture" else [])
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["cam.mp4"]
+
+
+def test_sound_that_fails_while_software_draws_says_why(tmp_path, monkeypatch):
+    from boothsync.export import render
+
+    drawing, feed, tries = threading.Event(), render.OneEncoder.feed, []
+
+    def broken_mix(*a, **k):
+        assert drawing.wait(20)
+        raise ValueError("no sound")
+
+    def feed_twice(self, *a):
+        tries.append(1)
+        if len(tries) == 1:
+            raise render.EncoderFailed("Error while opening encoder")
+        drawing.set()
+        while not self.cancel():
+            time.sleep(0.01)
+        return feed(self, *a)
+
+    monkeypatch.setattr(render, "write_mix", broken_mix)
+    monkeypatch.setattr(render.OneEncoder, "feed", feed_twice)
+    monkeypatch.setattr(render, "encoder_args", lambda *a: ("libx264", ["-c:v", "libx264"]))
+    monkeypatch.setattr(render, "_encoders", lambda: " libx264 ")
+    with pytest.raises(ValueError, match="no sound"):
+        render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None)
+    assert len(tries) == 2
+
+
+def test_a_cancel_while_the_sound_is_listened_to_stops_at_once(tmp_path, monkeypatch):
+    from boothsync.export import render
+
+    listening = threading.Event()
+
+    def long_listen(path, on_seconds=None):
+        listening.set()
+        for _ in range(300):
+            time.sleep(0.02)
+            on_seconds(0.1)
+        return np.zeros(10)
+
+    feed = render.OneEncoder.feed
+
+    def feed_after(self, *a):
+        assert listening.wait(20)
+        return feed(self, *a)
+
+    monkeypatch.setattr(render, "file_peaks", long_listen)
+    monkeypatch.setattr(render.OneEncoder, "feed", feed_after)
+    asked: list[float] = []
+
+    def cancel():
+        if listening.is_set() and not asked:
+            asked.append(time.monotonic())
+        return bool(asked)
+
+    with pytest.raises((RenderCancelled, render.MixCancelled)):
+        render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None, cancel=cancel)
+    assert time.monotonic() - asked[0] < 2
+
+
+def test_an_encoder_that_dies_partway_isnt_taken_for_a_busy_one(tmp_path, monkeypatch):
+    from boothsync.export import render
+
+    tries = []
+
+    def dies(self, *a):
+        tries.append(1)
+        self.on_frame(5)
+        raise render.EncoderFailed("it stopped")
+
+    monkeypatch.setattr(render, "_encoders", lambda: " h264_videotoolbox ")
+    monkeypatch.setattr(render.OneEncoder, "feed", dies)
+    with pytest.raises(JobError):
+        render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None)
+    assert len(tries) == 1
+
+
+def test_a_chip_that_fails_starts_the_picture_again_and_says_so(tmp_path, monkeypatch):
+    """Also in software, after the Mac's encoder failed."""
+    from boothsync.export import color_chip, render
+
+    feed, errs, said = render.OneEncoder.feed, [render.EncoderFailed("Error while opening encoder"), render.ThroughFailed("the chip")], []
+
+    def fails(self, *a):
+        if errs:
+            exc = errs.pop(0)
+            if isinstance(exc, render.ThroughFailed):
+                self.on_frame(5)
+            raise exc
+        return feed(self, *a)
+
+    monkeypatch.setattr(color_chip, "_given_up", False)
+    monkeypatch.setattr(render, "encoder_args", lambda *a: ("libx264", ["-c:v", "libx264"]))
+    monkeypatch.setattr(render, "_encoders", lambda: " libx264 ")
+    monkeypatch.setattr(render.OneEncoder, "feed", fails)
+    assert render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None, progress=lambda f, m: said.append(m)).path.is_file()
+    assert "Starting the picture again" in said

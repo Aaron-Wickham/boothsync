@@ -16,7 +16,7 @@ import { loweredTarget, savedFiles, soundSettings } from "../lib/exportExtras";
 import { Progress } from "../ui/Progress";
 import { useExportVideo } from "../lib/useExportVideo";
 import { videoWord } from "../lib/videoRecipe";
-import { FULL_SET, GRADED, SOUND, useRenders } from "../lib/useRenders";
+import { FULL_SET, GRADED, queuedText, SOUND, useRenders } from "../lib/useRenders";
 import { ChannelPick } from "./RoomCard";
 import { useStopKeys } from "../lib/useStopKeys";
 import { findRoom } from "../lib/roomSound";
@@ -593,7 +593,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     setTaken(null);
     if (!(await setVideo.settled())) return;
     const got = await renders.queue(FULL_SET, exists);
-    if (got === true) toast("Added to the queue. It's in Jobs.");
+    if (typeof got === "string" || got === true) toast(queuedText(got));
     else if (got) asks(got, (x) => void addToQueue(x));
   };
   // an editors' file on graded clips waits for them to be made, then is written; asked again after that, it's an error
@@ -889,6 +889,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           onClose={() => setAll(false)}
           disabled={lost}
           file={view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
+          saves={{ now: { file_name: view.settings.file_name ?? null, folder: view.settings.folder ?? null }, put: patch }}
         />
       )}
     </Panel>

@@ -1,5 +1,6 @@
 /** All settings: presets, the frame and every setting, against a small engine that answers with the recipe it was given. */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Recipe, VideoPreset } from "../api/types";
 
@@ -243,12 +244,74 @@ describe("All settings", () => {
     await waitFor(() => expect(sent()).toMatchObject({ size: "custom", width: 1000, height: 1000 }));
   });
 
-  it("Esc closes it, and a number still in its field is kept", async () => {
+  it("Esc puts a half-typed number back, then closes", async () => {
     await mount();
     pick("Video quality", "Bitrate");
-    fireEvent.change(screen.getByRole("textbox", { name: "Average bitrate" }), { target: { value: "30" } });
+    const field = await screen.findByRole("textbox", { name: "Average bitrate" });
+    await waitFor(() => expect(sent()).toMatchObject({ mbps: 45 }));
+    const calls = v.put.mock.calls.length;
+    fireEvent.change(field, { target: { value: "4" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(field).toHaveValue("45");
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+    expect(v.put).toHaveBeenCalledTimes(calls);
+  });
+
+  it("Done stays open on a number that can't be used, and goes to it", async () => {
+    await mount();
+    pick("Video quality", "Bitrate");
+    type("Average bitrate", "5000");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Average bitrate" })).toHaveFocus();
+    type("Average bitrate", "50");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(sent()).toMatchObject({ mbps: 50 }));
+  });
+
+  it("Esc gives up a name, or a drag, and leaves the window open", async () => {
+    const box = await withLogo();
+    const was = x();
+    fireEvent.pointerDown(box, { button: 0, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(box, { clientX: 100, clientY: 300 });
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.pointerUp(box);
+    expect(x()).toBe(was);
+    fireEvent.click(screen.getByRole("button", { name: "Save as a preset" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Preset name" }), { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Preset name" })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("⌘Z takes back the file's name and folder too, in the order they were changed", async () => {
+    const put = vi.fn();
+    function Named() {
+      const [file, setFile] = useState({ file_name: null as string | null, folder: null as string | null });
+      const video = useExportVideo("p1", "set");
+      const renders = useRenders("p1");
+      put.mockImplementation((p: Partial<typeof file>) => setFile((f) => ({ ...f, ...p })));
+      return <AllSettings projectId="p1" which="set" name="Set" length={60} video={video} renders={renders} onReveal={vi.fn()} onClose={onClose} saves={{ now: file, put }} file={<button onClick={() => put({ file_name: "Friday" })}>name it</button>} />;
+    }
+    render(<ToastProvider><Named /></ToastProvider>);
+    await screen.findByRole("radiogroup", { name: "Video format" });
+    pick("Channels", "Mono");
+    await waitFor(() => expect(sent()).toMatchObject({ mono: true }));
+    fireEvent.click(screen.getByText("name it"));
+    const calls = v.put.mock.calls.length;
+    const z = (shiftKey = false) => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true, shiftKey });
+    z();
+    expect(put).toHaveBeenLastCalledWith({ file_name: null, folder: null });
+    expect(v.put).toHaveBeenCalledTimes(calls);
+    z();
+    await waitFor(() => expect(sent()).toMatchObject({ mono: false }));
+    z(true);
+    z(true);
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith({ file_name: "Friday", folder: null }));
   });
 
   it("Test 10 seconds saves from the moment shown, with its own line", async () => {

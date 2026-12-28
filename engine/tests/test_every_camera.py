@@ -251,9 +251,12 @@ def test_an_encoder_that_wont_start_is_said_in_words(tmp_path, monkeypatch):
     def broken(cmd, *a, **k):
         raise render.EncoderFailed("Error while opening encoder")
 
-    monkeypatch.setattr(render.OneEncoder, "feed", broken)
+    tries = []
+    monkeypatch.setattr(render.OneEncoder, "feed", lambda *a, **k: (tries.append(1), broken(*a, **k)))
+    monkeypatch.setattr(render, "BUSY_S", (0.0, 0.0))
     monkeypatch.setattr(render, "_encoders", lambda: " V..... h264_videotoolbox ")
     seq = ExportSequence.model_construct(**{**{k: f.get_default(call_default_factory=True) for k, f in ExportSequence.model_fields.items()},
                                             "name": "s", "rate": Rate(timebase=30, ntsc=False), "width": 640, "height": 360, "duration": 30})
     with pytest.raises(JobError, match="video encoder couldn't start"):
         render.render_mp4(seq, tmp_path / "o.mp4", lambda i: None)
+    assert len(tries) == 3  # another program may have had it for a moment

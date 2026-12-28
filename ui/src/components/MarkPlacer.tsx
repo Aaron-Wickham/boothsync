@@ -4,6 +4,7 @@ import { watermarkUrl } from "../api/client";
 import type { VideoView, Watermark } from "../api/types";
 import { boxOf, dragged, inSight, percentOf, snapped, type Box, type Corner } from "../lib/watermark";
 import { plainNumber } from "../lib/videoRecipe";
+import { useLayer } from "../ui/layers";
 
 const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
 /** how close, on the screen, a drag comes before it snaps */
@@ -16,6 +17,11 @@ export function MarkPlacer({ mark, view, disabled, onPlace }: { mark: Watermark;
   const from = useRef<{ x: number; y: number; k: number; box: Box; corner: Corner | null } | null>(null);
   const [live, setLive] = useState<{ box: Box; lines: { x: number[]; y: number[] } } | null>(null);
   const [gone, setGone] = useState<string | null>(null);
+  const cancel = () => {
+    from.current = null;
+    setLive(null);
+  };
+  useLayer(!!live, cancel); // Esc puts it back
   const box = live?.box ?? boxOf(mark, view);
   if (!box) return null;
   const pct = (v: number, of: number) => `${(100 * v) / of}%`;
@@ -40,10 +46,6 @@ export function MarkPlacer({ mark, view, disabled, onPlace }: { mark: Watermark;
   const up = () => {
     from.current = null;
     if (live) onPlace(live.box);
-    setLive(null);
-  };
-  const cancel = () => {
-    from.current = null;
     setLive(null);
   };
   const nudge = (e: KeyboardEvent) => {

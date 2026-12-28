@@ -2,7 +2,11 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { describe, itemsFrom, notesFrom, readPrBody, releaseNotesIn, summaryOf } = require("../scripts/release-notes.js");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { changelogItems, describe, itemsFrom, notesFrom, readPrBody, releaseNotesIn, summaryOf } = require("../scripts/release-notes.js");
 
 test("a PR's Release note: lines win over its title; \"none\" leaves it out", () => {
   const merges = [
@@ -105,4 +109,41 @@ test("the update prompt's summary keeps whole items and says how many more there
   const long = summaryOf(["First sentence here. " + "word ".repeat(100), "Other."], 120);
   assert.equal(long, "First sentence here. And 1 more.");
   assert.ok(summaryOf(["word ".repeat(100)], 80).length <= 80);
+});
+
+test("a version's section of the changelog is its notes, whole, and no other version's", () => {
+  const text = "# Changelog\n\n## 1.0.30 (2027-01-02)\n\n**New**\n\n- One thing.\n- Another, in\n  two lines.\n\n**Fixed**\n\n- A third.\n\n## 1.0.3 (2026-12-20)\n\n- Old.\n";
+  assert.deepEqual(changelogItems(text, "1.0.30"), ["One thing.", "Another, in two lines.", "A third."]);
+  assert.deepEqual(changelogItems(text, "1.0.3"), ["Old."]);
+  assert.deepEqual(changelogItems(text, "1.0.31"), []);
+  assert.deepEqual(changelogItems("", "1.0.3"), []);
+});
+
+/** release-notes.js run on a small repo: the items it wrote. */
+function run(changelog, note, version) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "notes-"));
+  try {
+    const git = (...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" }).trim();
+    git("init", "-q");
+    if (changelog) fs.writeFileSync(path.join(dir, "CHANGELOG.md"), changelog);
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "-m", note);
+    git("commit", "-q", "--allow-empty", "-m", note);
+    const out = path.join(dir, "out.json");
+    execFileSync("node", [path.join(__dirname, "..", "scripts", "release-notes.js"), dir, "", git("rev-parse", "HEAD"), version, out]);
+    return JSON.parse(fs.readFileSync(out, "utf8")).items;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("no note is ever dropped: 18 in one release are 18 in its notes", () => {
+  const all = Array.from({ length: 18 }, (_, i) => `Change ${i + 1}.`);
+  assert.deepEqual(run("", ["Title", "", ...all.map((x) => `Release note: ${x}`)].join("\n"), "1.0.9"), all);
+});
+
+test("the changelog's section wins over the pull requests' lines; another version's doesn't", () => {
+  const log = "# Changelog\n\n## 1.0.9 (2027-01-02)\n\n- As written.\n";
+  assert.deepEqual(run(log, "Title\n\nRelease note: As merged.", "1.0.9"), ["As written."]);
+  assert.deepEqual(run(log, "Title\n\nRelease note: As merged.", "1.0.10"), ["As merged."]);
 });

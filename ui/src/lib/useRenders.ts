@@ -32,6 +32,9 @@ export interface RenderState {
   error: ErrorWords | null;
 }
 
+export type Queued = true | "waiting";
+export const queuedText = (q: Queued) => (q === true ? "Added to the queue. It's in Jobs." : "Added to the queue. Press Continue in Jobs to start it.");
+
 export interface Renders {
   state: (key: string) => RenderState;
   /** queued or running */
@@ -39,8 +42,8 @@ export interface Renders {
   /** `sound`: the kind of file, for SOUND. `exists`: what to do when the full set's file is there; resolves to the
    * engine's refusal when it asks (file_exists), for the panel to ask with. */
   start: (key: string, sound?: SoundFile, exists?: Exists) => Promise<ApiError | null>;
-  /** Put the set or a clip at the end of the line, as it is now. True once it is there; as `start` when refused. */
-  queue: (key: string, exists?: Exists) => Promise<ApiError | boolean>;
+  /** Put the set or a clip at the end of the line, as it is now. True once it is there, "waiting" when the line waits for Continue; as `start` when refused. */
+  queue: (key: string, exists?: Exists) => Promise<ApiError | Queued | false>;
   /** save the 10 seconds from `t` (TEST) */
   test: (what: { for: VideoFor; clip_id?: string; t: number }) => Promise<void>;
   cancel: (key: string) => void;
@@ -65,7 +68,8 @@ export function useRenders(projectId: string): Renders {
   const jobFor = useCallback(
     (key: string): Job | null => {
       const own = started[key];
-      if (own) return live.find((j) => j.id === own.id) ?? own;
+      // the start's own answer stands in until the live jobs have it; from then on the newest of them is shown
+      if (own && !live.some((j) => j.id === own.id)) return own;
       for (let i = live.length - 1; i >= 0; i--) if (live[i].kind === "render" && live[i].target === key && !(live[i].later && live[i].status === "queued")) return live[i];
       return null;
     },
@@ -110,8 +114,8 @@ export function useRenders(projectId: string): Renders {
       setAdding((s) => ({ ...s, [key]: true }));
       setErrors(({ [key]: _gone, ...rest }) => rest);
       try {
-        await startRender(projectId, key === FULL_SET ? { full_set: true, exists, later: true } : { clip_id: key, later: true });
-        return true;
+        const job = await startRender(projectId, key === FULL_SET ? { full_set: true, exists, later: true } : { clip_id: key, later: true });
+        return job.status ? true : "waiting"; // no job yet: the line is held since a restart
       } catch (e) {
         if (e instanceof ApiError && e.code === "file_exists") return e;
         setErrors((cur) => ({ ...cur, [key]: exportErrorText(e) }));

@@ -12,7 +12,7 @@ const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
 const { openProject, openRecent, recentOf } = require("./openproject");
 const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
-const { PICK, allowPermission, clipsPage, exportsFolder, menuTarget, nearestThere, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, windowBounds } = require("./rules");
+const { PICK, allowPermission, clipsPage, exportsFolder, menuTarget, nearestThere, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, whatsNewText, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const { carryOver } = require("./carryover");
 const { watchWindow } = require("./crash");
@@ -218,10 +218,10 @@ function apiPost(pathname, payload, timeoutMs = 10000) {
   });
 }
 
-/** Work under way in every project (GET /api/jobs: jobs and exports), for the question before quitting ([] when the engine doesn't answer). */
+/** Work under way in every project (GET /api/jobs: jobs and exports), for the question before quitting (null when the engine doesn't answer). */
 async function activeJobs() {
   const jobs = await api("/api/jobs", 5000);
-  return Array.isArray(jobs) ? jobs : [];
+  return Array.isArray(jobs) ? jobs : null;
 }
 
 /** File › Open Project…: Finder's folder picker, the engine opens it, the window goes to it (src/openproject.js). */
@@ -296,7 +296,7 @@ async function whatsNew(parent = win) {
   const w = JSON.parse(fs.readFileSync(path.join(__dirname, "whatsnew.json"), "utf8"));
   const { response } = await dialog.showMessageBox(parent ?? undefined, {
     message: `What's new in BoothSync ${app.getVersion()}`,
-    detail: w.items.map((x) => `• ${x}`).join("\n\n"),
+    detail: whatsNewText(w.items),
     buttons: ["OK", "All Releases"],
     defaultId: 0,
     cancelId: 0,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comesTo, madeOf, qualityOf, setCodec, setQuality, setSize, setSound, videoWord } from "./videoRecipe";
+import { comesTo, fieldNumber, madeOf, qualityOf, setCodec, setQuality, setSize, setSound, videoWord } from "./videoRecipe";
 import { MADE, RECIPE } from "../test/videoFixtures";
 
 describe("changing what a video is made as", () => {
@@ -8,6 +8,17 @@ describe("changing what a video is made as", () => {
     expect(pro).toMatchObject({ codec: "prores", container: "mov", sound: "pcm24", mbps: null, max_mbps: null, fit_gb: null });
     expect(setCodec(pro, "h264")).toMatchObject({ codec: "h264", container: "mp4", sound: "aac" });
     expect(setSound(RECIPE, "pcm16")).toMatchObject({ sound: "pcm16", container: "mov" });
+  });
+
+  it("trying uncompressed sound and going back to AAC leaves an MP4", () => {
+    expect(setSound(setSound(RECIPE, "pcm24"), "aac")).toEqual(RECIPE);
+    expect(setSound(setSound(RECIPE, "pcm24"), "none").container).toBe("mp4");
+    expect(setSound({ ...RECIPE, container: "mov" }, "none").container).toBe("mov"); // picked, not brought by the sound
+    expect(setSound(setCodec(RECIPE, "prores"), "aac").container).toBe("mov");
+  });
+
+  it("a number typed in a field reads as it was typed, to two decimals", () => {
+    expect([1.25, 45, 0.5, 7.504].map(fieldNumber)).toEqual(["1.25", "45", "0.5", "7.5"]);
   });
 
   it("no sound stays no sound in another format", () => {

@@ -13,12 +13,15 @@ What the XML tells Premiere is what is drawn here, item by item from the same `E
 - the sound: the sequence's own mix (export/mixdown.py), with the loudness trim when one is set.
 
 The picture is drawn in chunks of a few items (one ffmpeg each: a two-hour set never opens hundreds of
-4K decoders at once), all sent to one encoder (export/encode.py), then muxed with the sound. VideoToolbox
+4K decoders at once), all sent to one encoder (export/encode.py), then muxed with the sound. A chunk whose colour is
+tables only has it put on by the graphics chip, on the way there (export/color_chip.py). VideoToolbox
 encodes (H.264 in 8 bits, HEVC and ProRes in 10); when it can't, the picture is made again in software. The
 render can be stopped between and inside chunks; nothing half-made is left behind.
 """
 from __future__ import annotations
 
+import contextlib
+import errno
 import logging
 import math
 import os
@@ -30,6 +33,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
@@ -38,8 +42,9 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.areas import in_all
+from boothsync.export import color_chip
 from boothsync.export.bitrate import over_target, read_settled
-from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed
+from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed, ThroughFailed
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, MixCancelled, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.recipe import Spec, auto_mbps, encoder_args, sound_args
@@ -47,6 +52,7 @@ from boothsync.export.watermark import MarkDraw, mark_graph, scaled
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
 from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
+from boothsync.jobs.queue import JobCancelled
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 from boothsync.media.ffmpeg import AS_JPEG
 
@@ -356,7 +362,7 @@ def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Cal
         else:
             was = held_down(dips, (near + 0.5) * CELL_S)
             dips |= {int(c): float(d + db(peaks[c]) - PEAK_CEILING_DB + SAVED_UNDER_DB) for c, d in zip(near, was)}
-        fits = write_dipped(wav, work / f"fit-{k % 2}.wav", dips, trim)
+        fits = write_dipped(wav, work / f"fit-{k % 2}.wav", dips, trim, cancel)
     return fits
 
 
@@ -489,12 +495,47 @@ def box_for(seq: ExportSequence, spec: Spec, frame: tuple[int, int]) -> tuple[in
     return min(frame[0], 2 * math.ceil(seq.width * k / 2 - 1e-6)), min(frame[1], 2 * math.ceil(seq.height * k / 2 - 1e-6))
 
 
+def room_bytes(spec: Spec, seconds: float) -> int:
+    """What saving takes on the disk at its fullest: the picture on its own and the whole beside it, and the mix (32-bit
+    float), with the two an AAC's peaks are fitted in."""
+    mixes = {"none": 0, "aac": 3}.get(spec.sound, 1)
+    return round(2 * spec.bytes(seconds) + mixes * 48000 * 2 * 4 * seconds)
+
+
+def land(made: Path, dest: Path, over: bool) -> Path:
+    """`made` moved to `dest`, or, unless it may go `over` what is there, to its first free name: something can have
+    taken the name while it was made."""
+    if over:
+        os.replace(made, dest)
+        return dest
+    n = 1
+    while True:
+        to = dest if n == 1 else dest.with_name(f"{dest.stem} ({n}){dest.suffix}")
+        try:
+            os.link(made, to)  # fails where a file is, unlike a move
+        except FileExistsError:
+            n += 1
+            continue
+        except OSError:  # a disk without links (exFAT)
+            if os.path.lexists(to):
+                n += 1
+                continue
+            os.replace(made, to)
+            return to
+        made.unlink()
+        return to
+
+
+BUSY_S = (3.0, 8.0)  # the encoder is tried again after these: another program may have it
+
+
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None = None, *, trim_db: float = 0.0,
                cancel: Callable[[], bool] | None = None, progress: Callable[[float, str], None] | None = None,
-               lut_folder: Path | None = None, software: bool = False, picture_s: float = 1.0, tag: str = "") -> RenderResult:
+               lut_folder: Path | None = None, software: bool = False, picture_s: float = 1.0, tag: str = "", over: bool = True) -> RenderResult:
     """Render `seq` to `dest` (whose suffix is `spec.suffix`) as `spec` says; None: H.264 at the sequence's size.
     `looks(item)`: the item's colour. Writes `dest` only when whole. `picture_s`: how long a second of picture is
-    expected to take, for the bar's shares. `tag`: in its working folder's name, to know whose it was."""
+    expected to take, for the bar's shares. `tag`: in its working folder's name, to know whose it was.
+    `over`: a file that is at `dest` by the end is replaced, else this one takes the next free name."""
     spec = spec or Spec(seq.width, seq.height, mbps=auto_mbps("h264", seq.width, seq.height, seq_fps(seq.rate)))
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
@@ -509,19 +550,26 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
     notes: list[str] = []
     say = progress or (lambda f, m: None)
     length = seq.duration / seq_fps(seq.rate)
-    whole = picture_s + MIX_S + GOES_S + JOIN_S
-    mix_at, goes_at, join_at = picture_s / whole, (picture_s + MIX_S) / whole, (picture_s + MIX_S + GOES_S) / whole
+    # the sound is made while the picture is drawn, on cores that has no use for: the bar goes by the picture, and by
+    # the sound only when that takes longer
+    sound_s = MIX_S + GOES_S
+    drawing_s = max(picture_s, sound_s)
+    mix_at, join_at = min(picture_s, drawing_s) / (drawing_s + JOIN_S), drawing_s / (drawing_s + JOIN_S)
+    stop = threading.Event()
+    pool = ThreadPoolExecutor(1, "boothsync-sound")
+    heard: Future[Path] | None = None
+    drawn_all = False
     fps, frame, size = seq_fps(seq.rate), (spec.w, spec.h), scale_for(seq, spec)
     name, enc = encoder_args(spec, fps, software)
     pix, suffix = spec.pix, spec.suffix
-    part = dest.with_name(f"{dest.name}.part{suffix}")
+    part = work / f"whole{suffix}"
     try:
         picture = work / f"picture{suffix}"
         num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
 
-        def feed(one: OneEncoder, cmd: list[str]) -> None:
+        def feed(one: OneEncoder, *cmd) -> None:
             try:
-                one.feed(cmd)
+                one.feed(*cmd)
             except RenderFailed as exc:
                 _all_there(seq, parts)
                 if isinstance(exc, RecordingLost):
@@ -529,60 +577,137 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                 raise
             _all_there(seq, parts)  # a file that went away is no error to ffmpeg: it holds the last frame it had
 
+        box = box_for(seq, spec, frame)
+        on_chip = color_chip.usable() and not software
+        mark: Path | None = None  # the watermark as the chip lays it over
+
+        def drawing(i: int, chunk: list[_Piece]) -> tuple:
+            """What draws a chunk (OneEncoder.feed)."""
+            nonlocal mark
+            script = work / f"part-{i:04d}.filter"
+            runs = color_chip.tables(chunk, looks, seq, folder, spec.mark is not None) if on_chip else None
+            if runs is None:
+                return (_chunk_cmd(seq, chunk, looks, media, folder, script, size, pix, frame, spec.mark, box),)
+            if mark is None and spec.mark is not None:
+                mark = color_chip.draw_mark(spec.mark, *frame, pix, work)
+            raw = color_chip.DRAWN_IN[pix]
+            return (_chunk_cmd(seq, chunk, lambda _: None, media, folder, script, size, raw, frame, None, box),
+                    color_chip.command(runs, *frame, pix, box, mark), raw)
+
+        def sound() -> Path:
+            """The mix, as it goes beside the picture."""
+            def halt() -> bool:
+                return stop.is_set() or (cancel is not None and cancel())
+
+            def at(f: float, what: str) -> None:
+                if halt():  # listening back to a long set has no other way to stop
+                    raise MixCancelled()
+                if drawn_all:
+                    say(max(mix_at, join_at * f), what)
+
+            _all_there(seq, parts)
+            wav = write_mix(seq, work / "mix.wav", trim_db, cancel=halt, progress=lambda f: at(MIX_S / sound_s * f, "Mixing the sound"))
+            _all_there(seq, parts)  # (the mix has silence for one that is gone)
+            goes = Goes(length, lambda f: at((MIX_S + GOES_S * f) / sound_s, "Mixing the sound"))
+
+            def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
+                out = work / "trial.m4a"
+                run(["-i", str(src), "-map", "0:a:0", *sound_args(spec), str(out)], halt, on_seconds=goes.written)
+                return out
+
+            return fit_peaks(wav, work, trial, halt, goes) if spec.sound == "aac" else wav
+
+        def no_sound() -> bool:
+            return heard is not None and heard.done() and heard.exception() is not None
+
+        begun = 0  # frames of the picture an encoder has taken so far
+        words = "Rendering the picture"
+
+        def drew(n: int) -> None:
+            nonlocal begun
+            begun = max(begun, n)
+            say(mix_at * min(1.0, n / total), words)
+
         def draw(enc: list[str]) -> None:
-            one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, cancel,
-                             lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
+            nonlocal words
+            if begun:
+                words = "Starting the picture again"
+                say(0.0, words)
+            one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, lambda: no_sound() or (cancel is not None and cancel()),
+                             drew)
             try:
                 for i, chunk in enumerate(chunks):
-                    feed(one, _chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame, spec.mark, box_for(seq, spec, frame)))
+                    feed(one, *drawing(i, chunk))
                 one.finish()
             finally:
                 one.stop()
 
-        try:
-            draw(enc)
-        except EncoderFailed as exc:
-            if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
-                raise
-            if f" {encoder_args(spec, fps, True)[0]} " not in _encoders():  # the app's own ffmpeg has none
-                raise JobError("said", "This Mac's video encoder couldn't start. Restart the Mac, then export again.") from exc
-            log.warning("hardware encode failed, using software: %s", exc)
-            notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
-            software = True
-            name, enc = encoder_args(spec, fps, True)
-            draw(enc)
-        wav = None
+        def drawn(enc: list[str]) -> None:
+            nonlocal on_chip
+            try:
+                draw(enc)
+            except ThroughFailed as exc:  # the encoder has part of a piece: only from the start is every frame right
+                log.warning("the graphics chip gave up, starting again without it: %s", exc)
+                color_chip.give_up()
+                on_chip = False
+                draw(enc)
+
+        def encoded() -> None:
+            """The app's own ffmpeg has only the Mac's encoder, which can be busy for a moment."""
+            for wait in BUSY_S if f" {encoder_args(spec, fps, True)[0]} " not in _encoders() else ():
+                try:
+                    return drawn(enc)
+                except EncoderFailed as exc:
+                    if software or begun or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):
+                        raise  # (one that had begun isn't busy)
+                    log.warning("the video encoder didn't start, trying again in %s s: %s", wait, exc)
+                until = time.monotonic() + wait
+                while time.monotonic() < until:
+                    if cancel is not None and cancel():
+                        raise RenderCancelled()
+                    time.sleep(0.1)
+            drawn(enc)
+
         if spec.sound != "none":
-            say(mix_at, "Mixing the sound")
-            _all_there(seq, parts)
-            wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
-                            progress=lambda f: say(mix_at + (goes_at - mix_at) * f, "Mixing the sound"))
-            _all_there(seq, parts)  # (the mix has silence for one that is gone)
-            say(goes_at, "Saving the file")
-            goes = Goes(length, lambda f: say(goes_at + (join_at - goes_at) * f, "Saving the file"))
-
-            def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
-                out = work / "trial.m4a"
-                run(["-i", str(src), "-map", "0:a:0", *sound_args(spec), str(out)], cancel, on_seconds=goes.written)
-                return out
-
-            if spec.sound == "aac":
-                wav = fit_peaks(wav, work, trial, cancel, goes)
+            heard = pool.submit(sound)
+        try:
+            try:
+                encoded()
+            except EncoderFailed as exc:
+                if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
+                    raise
+                if f" {encoder_args(spec, fps, True)[0]} " not in _encoders():  # the app's own ffmpeg has none
+                    raise JobError("said", "This Mac's video encoder couldn't start. Quit other apps that save video, then try again. If it still can't, restart the Mac.") from exc
+                log.warning("hardware encode failed, using software: %s", exc)
+                notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
+                software = True
+                name, enc = encoder_args(spec, fps, True)
+                drawn(enc)
+        except RenderCancelled:
+            if heard is not None and no_sound() and not isinstance(heard.exception(), (RenderCancelled, MixCancelled)):
+                heard.result()  # what stopped the picture
+            raise
+        drawn_all = True
+        wav = heard.result() if heard is not None else None
         say(join_at, "Saving the file")
         run(["-i", str(picture), *(["-i", str(wav), "-map", "0:v:0", "-map", "1:a:0"] if wav else ["-map", "0:v:0"]),
              "-c:v", "copy", *sound_args(spec), "-movflags", "+faststart", str(part)],
             cancel, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
         if spec.codec != "prores" and not software:  # software goes by how it looks, not by a rate
             notes += _too_big(part, spec.mbps)
-        os.replace(part, dest)
+        dest = land(part, dest, over)
     except BaseException as exc:
         if isinstance(exc, Exception) and not isinstance(exc, (RenderCancelled, MixCancelled)) and not dest.parent.is_dir():
             raise JobError("said", "The folder it saves to is gone. Connect its drive, then save again.") from exc
-        part.unlink(missing_ok=True)
+        if isinstance(exc, RuntimeError) and type(exc).__name__ == "LibsndfileError" and shutil.disk_usage(dest.parent).free < 64e6:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)) from exc  # it says only "System error."
         raise
     finally:
+        stop.set()
+        pool.shutdown(wait=True)
         shutil.rmtree(work, ignore_errors=True)
-    say(1.0, "Done")
+    with contextlib.suppress(JobCancelled):  # too late to cancel: it is there
+        say(1.0, "Done")
     return RenderResult(dest, name, round(time.monotonic() - began, 2), seq.duration, notes)
 
 

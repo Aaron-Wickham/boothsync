@@ -11,6 +11,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, videoApi } from "../api/client";
 import { CheckFraming } from "../components/CheckFraming";
+import { SettingStepsContext, type Landed } from "../lib/settingSteps";
 
 const v = vi.mocked(videoApi);
 const a = vi.mocked(api);
@@ -111,5 +112,45 @@ describe("Check framing", () => {
     fireEvent.click(within(screen.getByRole("radiogroup", { name: "Camera" })).getByRole("radio", { name: "Side" }));
     fireEvent.click(screen.getByRole("radio", { name: "Follow the DJ" }));
     expect(await screen.findByTitle("The window follows the DJ.")).toBeInTheDocument();
+  });
+
+  it("what was changed here is one step of the screen's own undo once it is closed", async () => {
+    const landed: Landed[] = [];
+    const change = vi.fn(async (_label: string, run: () => Promise<Landed | null>) => {
+      const got = await run();
+      if (got) landed.push(got);
+      return !!got;
+    });
+    const shown = render(
+      <SettingStepsContext.Provider value={{ save: vi.fn(), change }}>
+        <CheckFraming projectId="p1" onClose={onClose} />
+      </SettingStepsContext.Provider>,
+    );
+    fireEvent.load(await coming());
+    const window = await screen.findByRole("slider", { name: "What shows of Wide" });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await waitFor(() => expect(framing.wide.x).toBeCloseTo(0.51));
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await waitFor(() => expect(framing.wide.x).toBeCloseTo(0.52));
+    await waitFor(() => expect(a.getFraming).toHaveBeenCalled());
+    expect(change).not.toHaveBeenCalled();
+    shown.unmount();
+    await waitFor(() => expect(landed).toHaveLength(1));
+    await landed[0].undo();
+    expect(framing).toEqual({ wide: { mode: "fixed", x: 0.5 }, side: { mode: "fixed", x: 0.4 } });
+    await landed[0].redo();
+    expect(framing.wide.x).toBeCloseTo(0.52);
+  });
+
+  it("nothing changed is no step", async () => {
+    const change = vi.fn();
+    const shown = render(
+      <SettingStepsContext.Provider value={{ save: vi.fn(), change }}>
+        <CheckFraming projectId="p1" onClose={onClose} />
+      </SettingStepsContext.Provider>,
+    );
+    fireEvent.load(await coming());
+    shown.unmount();
+    expect(change).not.toHaveBeenCalled();
   });
 });

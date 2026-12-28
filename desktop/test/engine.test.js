@@ -6,13 +6,14 @@ const assert = require("node:assert");
 const http = require("node:http");
 const os = require("node:os");
 const Module = require("node:module");
+const { spawn } = require("node:child_process");
 
 const load = Module._load;
 Module._load = function (request, ...rest) {
   if (request === "electron") return { app: { getPath: () => os.tmpdir(), isPackaged: false } };
   return load.call(this, request, ...rest);
 };
-const { probe, healthy } = require("../src/engine.js");
+const { Engine, probe, healthy, waitHealthy } = require("../src/engine.js");
 const { engineCommand } = require("../src/config.js");
 
 /** A stand-in engine: /api/health open, everything else needs `key` (null: no key, like BoothSync.command's). */
@@ -21,7 +22,7 @@ function fakeEngine(t, key) {
     const srv = http.createServer((req, res) => {
       const ok = req.url === "/api/health" || key === null || req.headers["x-boothsync-token"] === key;
       res.writeHead(ok ? 200 : 403, { "content-type": "application/json" });
-      res.end(ok ? "{}" : '{"error":"forbidden_token"}');
+      res.end(ok ? (req.url === "/api/health" ? '{"ok":true,"ffmpeg":"ffmpeg version 9"}' : "{}") : '{"error":"forbidden_token"}');
     });
     t.after(() => srv.close());
     srv.listen(0, "127.0.0.1", () => resolve(srv.address().port));
@@ -82,4 +83,35 @@ test("the small installer runs the engine, ffmpeg and models from its runtime pa
   } finally {
     process.resourcesPath = was;
   }
+});
+
+test("another program on the usual port is not taken for the engine", async (t) => {
+  for (const body of ["<!doctype html><title>My site</title>", "{}", "null"]) {
+    const srv = http.createServer((_req, res) => res.end(body)); // answers 200 to everything
+    t.after(() => srv.close());
+    const port = await new Promise((r) => srv.listen(0, "127.0.0.1", () => r(srv.address().port)));
+    assert.equal(await healthy(port), false, body);
+  }
+});
+
+test("an engine ended by a signal while it starts is noticed at once", async () => {
+  const child = spawn("/bin/sh", ["-c", "kill -SEGV $$"]);
+  await new Promise((r) => child.once("exit", r));
+  const at = Date.now();
+  assert.equal(await waitHealthy(1, 5000, child), false);
+  assert.ok(Date.now() - at < 1000);
+});
+
+test("quitting asks the engine to stop and leaves what it started to it", async () => {
+  // an engine that starts another program and says, when asked to stop, whether that one still runs
+  const child = spawn(process.execPath, ["-e", `
+    const kid = require("node:child_process").spawn("/bin/sleep", ["30"]);
+    process.on("SIGTERM", () => setTimeout(() => process.exit(kid.exitCode === null && kid.signalCode === null ? 0 : 9), 200));
+    console.log("up");`], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  await new Promise((r) => child.stdout.once("data", r));
+  const e = new Engine({}, null);
+  e.child = child;
+  await e.stop();
+  assert.equal(child.exitCode, 0);
+  try { process.kill(-child.pid, "SIGKILL"); } catch { /* none left */ }
 });

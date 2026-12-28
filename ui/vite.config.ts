@@ -21,6 +21,8 @@ export default defineConfig(({ mode }) => {
       environment: "jsdom",
       globals: true,
       setupFiles: ["./src/test/setup.ts"],
+      // longer than findBy / waitFor's own 5 s (setup.ts), so one that gives up says what it waited for
+      testTimeout: 15_000,
       // `?raw` CSS imports (the /_design token table) must keep their text under test.
       css: { include: [/tokens\.css/] },
     },

@@ -42,15 +42,16 @@ function Changed({ video, disabled }: { video: ExportVideo; disabled?: boolean }
   );
 }
 
-/** What it is made as and comes to, and anything wrong with that: this Mac can't, the platform won't take it. */
-export function VideoSummary({ video }: { video: ExportVideo }) {
+/** `length`: how long the one shown is, where the settings are for several. What it is made as and comes to, and anything wrong with that: this Mac can't, the platform won't take it. */
+export function VideoSummary({ video, length }: { video: ExportVideo; length?: number }) {
   const { view, waiting, error } = video;
   if (!view) return null;
+  const share = length !== undefined && view.seconds > 0 ? length / view.seconds : 1;
   return (
     <div className="video-summary" aria-busy={waiting || undefined}>
       {view.seconds > 0 && (
         <p className="t-heading" title="An estimate: how long it takes depends on this Mac">
-          {comesTo(view)}
+          {comesTo({ bytes: view.bytes * share, render_s: view.render_s * share })}
         </p>
       )}
       <p className="t-caption">{madeOf(view.made)}</p>
@@ -81,7 +82,7 @@ export const VideoLoadFailed = ({ video }: { video: ExportVideo }) => (
 );
 
 /** The panel's Video section: every preset, what it comes to, and the way into All settings. */
-export function VideoSection({ projectId, video, onAll, tip, disabled }: { projectId: string; video: ExportVideo; onAll: () => void; tip: string; disabled?: boolean }) {
+export function VideoSection({ projectId, video, length, onAll, tip, disabled }: { projectId: string; video: ExportVideo; length?: number; onAll: () => void; tip: string; disabled?: boolean }) {
   const { view, recipe } = video;
   return (
     <Section title="Video" className="export-video" tip={tip}>
@@ -94,7 +95,7 @@ export function VideoSection({ projectId, video, onAll, tip, disabled }: { proje
           <VideoShapeRows projectId={projectId} video={video} disabled={disabled} />
           <Tiles video={video} label="Video preset" options={view.presets.filter((p) => p.mine || !recipe || p.shapes.includes(recipe.shape)).map(tile)} disabled={disabled} />
           <Changed video={video} disabled={disabled} />
-          <VideoSummary video={video} />
+          <VideoSummary video={video} length={length} />
           <WatermarkSwitch video={video} disabled={disabled} />
           <Button className="all-settings-open" disabled={disabled} onClick={onAll}>
             All settings

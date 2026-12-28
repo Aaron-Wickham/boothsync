@@ -32,6 +32,7 @@ function makePack(t, { withEngine = true } = {}) {
   fs.writeFileSync(path.join(src, "models", ".complete"), "");
   fs.writeFileSync(path.join(src, "models", "weights.bin"), crypto.randomBytes(8000)); // several chunks of download
   fs.writeFileSync(path.join(src, "bin", "ffmpeg"), "ff");
+  fs.writeFileSync(path.join(src, "bin", "boothsync-color"), "color");
   const out = path.join(tmp(t, "packout"), "pack.tar.gz");
   const r = spawnSync("/usr/bin/tar", ["-czf", out, "-C", src, "engine", "models", "bin"]);
   assert.equal(r.status, 0, String(r.stderr));
@@ -162,7 +163,7 @@ test("the key: build-engine.sh's engine key plus the models and ffmpeg scripts, 
 
 function fakeBuild(t) {
   const build = tmp(t, "build");
-  for (const [f, body] of [["engine/boothsync-engine", "#!/bin/sh\n"], ["models/.complete", ""], ["bin/ffmpeg", "ff"]]) {
+  for (const [f, body] of [["engine/boothsync-engine", "#!/bin/sh\n"], ["models/.complete", ""], ["bin/ffmpeg", "ff"], ["bin/boothsync-color", "color"]]) {
     fs.mkdirSync(path.dirname(path.join(build, f)), { recursive: true });
     fs.writeFileSync(path.join(build, f), body);
   }

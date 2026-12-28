@@ -29,7 +29,8 @@ export function setSize(r: Recipe, size: VideoSize, made: Pick<MadeVideo, "w" | 
 }
 
 export function setSound(r: Recipe, sound: VideoSound): Recipe {
-  return { ...r, sound, container: raw(sound) ? "mov" : r.container };
+  const back = raw(r.sound) && r.codec !== "prores"; // the MOV came with the uncompressed sound
+  return { ...r, sound, container: raw(sound) ? "mov" : back ? "mp4" : r.container };
 }
 
 export function qualityOf(r: Recipe): Quality {
@@ -50,6 +51,9 @@ export function setQuality(r: Recipe, q: Quality, made: Pick<MadeVideo, "mbps" |
 
 /** "45", "7.5" */
 export const plainNumber = (n: number) => String(Number(n.toFixed(n < 1 ? 2 : 1)));
+
+/** As a field shows it, to two decimals: "1.25" */
+export const fieldNumber = (n: number) => String(Number(n.toFixed(2)));
 
 /** "3840 × 2160 · 29.97 · H.264 · 45 Mbps · MP4" */
 export function madeOf(m: MadeVideo): string {

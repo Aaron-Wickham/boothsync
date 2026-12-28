@@ -1,8 +1,8 @@
 # Color on the graphics chip: Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
-**Not started.** Written 2026-12-28, after a throwaway test. Waits for Aaron's go-ahead.
+**Done 2026-12-28**, in 1.0.25. A full 4K save takes about half the time, against the three quarters it had to beat. The numbers: [verification.md](../../verification.md#color-on-the-graphics-chip).
 
 **Goal:** A 4K save takes about a third less time, and the picture stays the same to the eye.
 
@@ -62,18 +62,18 @@ A watermark is on every frame, so the program draws that itself, after the color
 
 **Interfaces:** Produces `boothsync-color --size WxH --out yuv420p|yuv420p10|yuv422p10 [--box WxH+X+Y] [--mark file.png --mark-opacity 0..1] <frames>:<cube or -> ...`. It reads yuv420p10 from stdin and writes to stdout. `boothsync-color --check` exits 0 when it can run here.
 
-- [ ] Write the test: ramps and a color chart through `lut3d` and through the program, for each output format. Average under 0.5 of 255, 99.9% within 4. Skipped when `CI` is set or the program isn't built.
-- [ ] Run it: it fails, there is no program.
-- [ ] Write the program: tetrahedral lookup as `lut3d` does it, chroma on the left column, four frames in flight. A short read ends it with an error; a closed output ends it quietly.
-- [ ] Write the build script: `swiftc -O`, minimum macOS 13, into `build/bin`, signed ad hoc.
-- [ ] Run the test: it passes. Commit.
+- [x] Write the test: ramps and a color chart through `lut3d` and through the program, for each output format. Average under 0.5 of 255, 99.9% within 4. Skipped when `CI` is set or the program isn't built.
+- [x] Run it: it fails, there is no program.
+- [x] Write the program: tetrahedral lookup as `lut3d` does it, chroma on the left column, four frames in flight. A short read ends it with an error; a closed output ends it quietly.
+- [x] Write the build script: `swiftc -O`, minimum macOS 13, into `build/bin`, signed ad hoc.
+- [x] Run the test: it passes. Commit.
 
 ### Task 2: Watermark and black bars
 
 **Files:** Modify `desktop/native/color/main.swift`. Test: same file.
 
-- [ ] Write the tests: a half-transparent mark against `mark_graph`'s own output, within the same limits; a boxed picture whose black stays exactly 16, with a table that lifts black.
-- [ ] Run them: they fail. Implement both. Run them: they pass. Commit.
+- [x] Write the tests: a half-transparent mark against `mark_graph`'s own output, within the same limits; a boxed picture whose black stays exactly 16, with a table that lifts black.
+- [x] Run them: they fail. Implement both. Run them: they pass. Commit.
 
 ### Task 3: Which pieces qualify
 
@@ -81,30 +81,30 @@ A watermark is on every frame, so the program draws that itself, after the color
 
 **Interfaces:** Produces `tables(chunk, looks, seq, folder) -> list[tuple[int, Path | None]] | None` (frames and table for each cut; None when the piece must go the old way) and `available() -> bool` (kept for the run of the engine).
 
-- [ ] Write a test for each rule above, one cut at a time: a table, no color, areas, color that changes, detail, a fade, a flash that began in the cut before.
-- [ ] Run them: they fail. Implement. Run them: they pass. Commit.
+- [x] Write a test for each rule above, one cut at a time: a table, no color, areas, color that changes, detail, a fade, a flash that began in the cut before.
+- [x] Run them: they fail. Implement. Run them: they pass. Commit.
 
 ### Task 4: Into the save
 
 **Files:** Modify `engine/src/boothsync/export/encode.py` (`OneEncoder.feed(cmd, through=None)`), `engine/src/boothsync/export/render.py` (`draw`). Test: `engine/tests/test_export_render.py`
 
-- [ ] Write the tests for Review Focus 1 to 4, with a stand-in program in Python so they run on GitHub too. For 2, a piece that failed partway can't be drawn again into the same encoder: the whole picture starts over the old way, as it does when the encoder fails today.
-- [ ] Run them: they fail. Implement. Run the engine suite: it passes. Commit.
+- [x] Write the tests for Review Focus 1 to 4, with a stand-in program in Python so they run on GitHub too. For 2, a piece that failed partway can't be drawn again into the same encoder: the whole picture starts over the old way, as it does when the encoder fails today.
+- [x] Run them: they fail. Implement. Run the engine suite: it passes. Commit.
 
 ### Task 5: Ship it
 
 **Files:** Modify `desktop/package.json` (`dist`), `desktop/scripts/runtime-pack.js` (`EXTRA_INPUTS`), `desktop/scripts/smoke-engine.sh`, `desktop/README.md`. Test: `desktop/test/`
 
-- [ ] The smoke test runs `boothsync-color --check` from the packed app.
-- [ ] Repo mode finds the program too, and works without it.
-- [ ] `npm test` passes. Commit.
+- [x] The smoke test runs `boothsync-color --check` from the packed app.
+- [x] Repo mode finds the program too, and works without it.
+- [x] `npm test` passes. Commit.
 
 ### Task 6: Measure, and decide
 
-- [ ] The full #014 at 4K, H.264, both ways, with the watermark. Then HEVC and ProRes, 60 seconds each.
-- [ ] Keep it if the full save takes at most three quarters of today's time and the picture limits hold on all three formats. If not, draw three pieces at once with ffmpeg only, and say so.
-- [ ] Write the numbers in `docs/verification.md` and `docs/STATE.md`.
+- [x] The full #014 at 4K, H.264, both ways, with the watermark. Then HEVC and ProRes, 60 seconds each.
+- [x] Keep it if the full save takes at most three quarters of today's time and the picture limits hold on all three formats. If not, draw three pieces at once with ffmpeg only, and say so.
+- [x] Write the numbers in `docs/verification.md` and `docs/STATE.md`.
 
 ## Not in this plan
 
-Making the sound while the picture is drawn would save up to 3 more minutes on a set like #014. It is a change of its own.
+Making the sound while the picture is drawn. It was done right after, in the same release.

@@ -87,17 +87,17 @@ function runningWork(jobs) {
   return [...byProject.values()].map((p) => `${p.name || "A project"}: ${p.kinds.join(", ")}`);
 }
 
-/** The question to ask before quitting (from GET /api/jobs), or null: nothing is running, just quit. */
+/** The question to ask before quitting (from GET /api/jobs), or null: nothing is running, just quit. `jobs` null: a busy engine didn't answer. */
 function quitQuestion(jobs) {
+  const buttons = { buttons: ["Keep working", "Quit anyway"], defaultId: 0, cancelId: 0 };
+  if (!jobs) return { type: "warning", message: "BoothSync may still be working", detail: "It's too busy to say. Quitting now stops any work under way.", ...buttons };
   const lines = runningWork(jobs);
   if (!lines.length) return null;
   return {
     type: "warning",
     message: "BoothSync is still working",
     detail: `${lines.map((l) => `• ${l}`).join("\n")}\n\nQuitting now stops this work.${jobs.some((j) => j && j.export && ACTIVE.has(j.status)) ? " Exports wait in Jobs, and start again from the beginning." : ""}`,
-    buttons: ["Keep working", "Quit anyway"],
-    defaultId: 0,
-    cancelId: 0,
+    ...buttons,
   };
 }
 
@@ -231,4 +231,13 @@ function nearestThere(p, exists) {
   return at;
 }
 
-module.exports = { pageOf, clipsPage, exportsFolder, nearestThere, PICK, pickerOptions, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };
+const NEWS_SHOWN = 8;
+
+/** What's New's text: it is a plain Mac dialog, which grows with its text, so a long list ends with how many more there are. */
+function whatsNewText(items) {
+  const shown = items.length > NEWS_SHOWN + 1 ? items.slice(0, NEWS_SHOWN) : items;
+  const rest = items.length - shown.length;
+  return [...shown.map((x) => `• ${x}`), ...(rest ? [`${rest} more under All Releases.`] : [])].join("\n\n");
+}
+
+module.exports = { pageOf, clipsPage, exportsFolder, nearestThere, PICK, pickerOptions, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl, whatsNewText };

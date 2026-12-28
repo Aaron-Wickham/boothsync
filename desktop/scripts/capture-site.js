@@ -108,7 +108,7 @@ async function settle(win) {
   await sleep(800);
 }
 
-/** The job badge ("Jobs done") is hidden on every page this window opens. */
+/** The job badge ("Jobs done") and the folder an export goes in are hidden on every page this window opens. */
 const hideJobs = (win) => win.webContents.on("dom-ready", () => win.webContents.insertCSS(HIDE_JOBS_CSS).catch((e) => console.error("the job badge wasn't hidden:", e.message)));
 
 async function press(win, key) {

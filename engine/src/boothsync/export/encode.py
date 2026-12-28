@@ -15,6 +15,7 @@ FFMPEG = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
 COLOUR_TAGS = ["-color_range", "tv", "-colorspace", "bt709"]
 # raw frames carry no such note, so the encoder is told what they are (and converts nothing)
 RAW_IS_709 = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,setsar=1"
+CUT_SHORT = 3  # how a program between the two ends when its input did, before it should have
 LAST_WORDS_S = 2.0  # how long a broken encoder may take to say why, once a piece can't write to it
 
 
@@ -44,6 +45,10 @@ def _said(err: IO[bytes]) -> str:
     return err.read().decode(errors="replace").strip()
 
 
+class ThroughFailed(RenderFailed):
+    """The program between a piece and the encoder stopped, not the drawing of the piece."""
+
+
 class OneEncoder:
     """`feed` each piece in order, then `finish`; `stop` in a `finally`. `on_frame(frames encoded so far)` is called
     from the thread that feeds."""
@@ -53,6 +58,7 @@ class OneEncoder:
         self.pix, self.cancel, self.on_frame = pix, cancel, on_frame
         self._frames = self._told = 0
         self._piece: subprocess.Popen | None = None
+        self._through: subprocess.Popen | None = None
         self._err = tempfile.TemporaryFile()
         self._proc = subprocess.Popen(
             [*FFMPEG, "-progress", "pipe:1", "-nostats", "-f", "rawvideo", "-pixel_format", pix, "-video_size", f"{w}x{h}",
@@ -65,7 +71,7 @@ class OneEncoder:
     @property
     def running(self) -> int:
         """How many of its programs still run."""
-        return sum(p is not None and p.poll() is None for p in (self._proc, self._piece))
+        return sum(p is not None and p.poll() is None for p in (self._proc, self._through, self._piece))
 
     def _count(self) -> None:
         for line in self._proc.stdout:
@@ -88,19 +94,32 @@ class OneEncoder:
             except subprocess.TimeoutExpired:
                 self._tell()
 
-    def feed(self, cmd: list[str]) -> None:
-        """Draw one piece: ffmpeg's arguments up to its output."""
-        with tempfile.TemporaryFile() as err:
-            self._piece = subprocess.Popen([*FFMPEG, *cmd, "-an", "-pix_fmt", self.pix, *COLOUR_TAGS, "-f", "rawvideo", "pipe:1"],
-                                           stdout=self._proc.stdin, stderr=err)
-            if self._wait(self._piece) == 0:
+    def feed(self, cmd: list[str], through: list[str] | None = None, pix: str | None = None) -> None:
+        """Draw one piece: ffmpeg's arguments up to its output. `through`: a program its frames go through on their way,
+        given them in `pix`."""
+        with tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as said:
+            self._piece = subprocess.Popen([*FFMPEG, *cmd, "-an", "-pix_fmt", pix or self.pix, *COLOUR_TAGS, "-f", "rawvideo", "pipe:1"],
+                                           stdout=self._proc.stdin if through is None else subprocess.PIPE, stderr=err)
+            if through is not None:
+                try:
+                    self._through = subprocess.Popen(through, stdin=self._piece.stdout, stdout=self._proc.stdin, stderr=said)
+                except OSError as exc:
+                    raise ThroughFailed(str(exc)) from exc
+                finally:
+                    self._piece.stdout.close()  # its own now: the piece hears when that program ends
+            drawn = self._wait(self._piece)
+            passed = self._wait(self._through) if through is not None else 0
+            if drawn == 0:
                 if any(x in _said(err).lower() for x in LOST):
                     raise RecordingLost(_said(err))
-                return
+                if passed == 0:
+                    return
             # the encoder first: when it ends, all the piece knows is that nobody listens any more
             try:
                 self._proc.wait(timeout=LAST_WORDS_S)
             except subprocess.TimeoutExpired:
+                if passed not in (0, CUT_SHORT) or drawn == 0:
+                    raise ThroughFailed(_said(said) or f"it ended with {passed}") from None
                 raise RenderFailed(_said(err)) from None
             raise EncoderFailed(_said(self._err))
 
@@ -115,7 +134,7 @@ class OneEncoder:
 
     def stop(self) -> None:
         """End whatever still runs. Safe to call again, and after `finish`."""
-        for p in (self._piece, self._proc):
+        for p in (self._piece, self._through, self._proc):
             if p is not None and p.poll() is None:
                 p.kill()
                 p.wait()
