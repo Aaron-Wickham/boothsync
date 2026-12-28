@@ -20,7 +20,7 @@ describe("live color", () => {
   it("gives each recording the address of what its picture still needs", () => {
     const view = { cameras: [{ camera_id: "c", live: { r1: { preview: "a1", original: "b2" }, r2: { preview: null, original: null } } }, { camera_id: "old engine" }] } as unknown as ColourSettings;
     expect(liveColours("p 1", view)).toEqual({
-      r1: { preview: "/api/projects/p%201/colour/cube/r1?of=preview&v=a1", original: "/api/projects/p%201/colour/cube/r1?of=original&v=b2" },
+      r1: { preview: "/api/projects/p%201/colour/cube/r1?of=preview&v=a1&as=2", original: "/api/projects/p%201/colour/cube/r1?of=original&v=b2&as=2" },
       r2: { preview: null, original: null },
     });
     expect(liveColours("p", null)).toEqual({});

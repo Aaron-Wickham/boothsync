@@ -357,6 +357,34 @@ describe("the Color panel: grading", () => {
       expect(screen.queryByText("Looking for the DJ on GOPRO 2…")).toBeNull();
     });
 
+    it("never lands on another area picked while it looks", async () => {
+      view.grade!.all = { ...NEW_GRADE, areas: [newArea("oval"), newArea("rectangle")] };
+      const dj = vi.spyOn(api, "djAt").mockRejectedValue(missing("no_people"));
+      vi.spyOn(api, "findPeople").mockResolvedValue({ jobs: [], no_proxy: [] });
+      vi.spyOn(api, "getFraming").mockResolvedValue({ framing: {}, people: { c2: "running" } } as never);
+      show();
+      await tool("Areas");
+      fireEvent.click(await screen.findByRole("switch", { name: "Follow the DJ" }));
+      await screen.findByText("Looking for the DJ on GOPRO 2…");
+      fireEvent.click(within(screen.getByRole("radiogroup", { name: "Area" })).getByRole("radio", { name: "Rectangle" }));
+      expect(screen.queryByText("Looking for the DJ on GOPRO 2…")).toBeNull();
+      expect(screen.getByRole("switch", { name: "Follow the DJ" })).toBeEnabled();
+      dj.mockResolvedValue({ x: 0.4, y: 0.3 });
+      await new Promise((r) => setTimeout(r, 1700));
+      expect(setGrade).not.toHaveBeenCalled();
+    });
+
+    it("stops waiting when the search was canceled", async () => {
+      vi.spyOn(api, "djAt").mockRejectedValue(missing("no_people"));
+      vi.spyOn(api, "findPeople").mockResolvedValue({ jobs: [], no_proxy: [] });
+      vi.spyOn(api, "getFraming").mockResolvedValue({ framing: {}, people: { c2: "none" } } as never);
+      show();
+      await tool("Areas");
+      fireEvent.click(await screen.findByRole("switch", { name: "Follow the DJ" }));
+      expect(await screen.findByText("Couldn't look for the DJ on GOPRO 2. Try again.")).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Follow the DJ" })).toBeEnabled();
+    });
+
     it("says when they are never on that camera, and when looking failed", async () => {
       const dj = vi.spyOn(api, "djAt").mockRejectedValue(missing("no_dj"));
       show();

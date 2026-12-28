@@ -174,18 +174,24 @@ export default function SetFolderDrop({
       await steps.change(picked.length === 1 ? `Add ${picked[0].label}` : `Add ${picked.length} cameras`, async () => {
         await addCameras();
         if (!cams.length) return null;
-        let held: { cam: (typeof cams)[number]; removed: Removed }[] = [];
+        // `back`: it is there again, but its files are still to be sent
+        let held: { cam: (typeof cams)[number]; removed: Removed; back?: boolean }[] = [];
         const changed = () => onChanged().then(() => true, () => true);
         return {
           undo: async () => {
+            held = held.filter((h) => !h.back);
             for (const cam of [...cams].reverse()) if (!held.some((h) => h.cam === cam)) held.push({ cam, removed: (await api.deleteCamera(project.id, cam.id)).removed });
             return changed();
           },
           redo: async () => {
-            await api.putBack(project.id, held.map((h) => h.removed));
-            const empty = held.filter((h) => !h.removed.recs.length); // taken back before its files were read
-            held = [];
-            await Promise.all(empty.map((h) => h.cam.send()));
+            const out = held.filter((h) => !h.back);
+            if (out.length) await api.putBack(project.id, out.map((h) => h.removed));
+            // those taken back before their files were read: sent again, and still to do when that fails
+            held = held.filter((h) => !h.removed.recs.length).map((h) => ({ ...h, back: true }));
+            for (const h of [...held]) {
+              await h.cam.send();
+              held = held.filter((x) => x !== h);
+            }
             return changed();
           },
         };

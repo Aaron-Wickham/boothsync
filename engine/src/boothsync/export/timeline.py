@@ -38,6 +38,8 @@ class Media(BaseModel):
     matrix: str | None = Field(default=None, exclude_if=lambda v: v is None)  # to read it with, when it names none
     stored_size: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)  # squeezed pixels: MediaInfo's
     interlaced: Literal["top", "bottom"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # the time of its recording its first frame is from (a later file of a long one, a held frame): where the DJ is then
+    starts: float = Field(default=0.0, exclude_if=lambda v: v == 0.0)
 
 
 class Keyframe(BaseModel):

@@ -42,11 +42,14 @@ export const LiveColourContext = createContext<Record<string, LiveColour>>({});
 export type ColourClock = Pick<PlayheadStore, "get" | "subscribe">;
 export const ColourClockContext = createContext<ColourClock | null>(null);
 
+/** How the tables are written (`grade.packed`). The app keeps an answer for good under its address: raise it when that changes. */
+const PACKED = "2";
+
 /** `stage`: for the Colour step, every picture has an address (`AS_IS` where nothing changes it), and `before` its own. */
 export function liveColours(projectId: string, view: ColourSettings | null, stage = false): Record<string, LiveColour> {
   const none = stage ? AS_IS : null;
   const url = (rec: string, of: "preview" | "original", tag: string | null, before = false) =>
-    tag ? `/api/projects/${encodeURIComponent(projectId)}/colour/cube/${encodeURIComponent(rec)}?${new URLSearchParams({ of, v: tag, ...(before && { before: "true" }) })}` : none;
+    tag ? `/api/projects/${encodeURIComponent(projectId)}/colour/cube/${encodeURIComponent(rec)}?${new URLSearchParams({ of, v: tag, as: PACKED, ...(before && { before: "true" }) })}` : none;
   const both = (rec: string, t: { preview: string | null; original: string | null }, before = false) => ({ preview: url(rec, "preview", t.preview, before), original: url(rec, "original", t.original, before) });
   const out: Record<string, LiveColour> = {};
   for (const c of view?.cameras ?? [])

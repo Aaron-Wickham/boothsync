@@ -67,7 +67,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - `ColourMatch.version`: 1 is the match from before, kept as it was in projects that have it on; 2 is what turning it on gives now. On #014, scored on moments it wasn't fitted to (lower is closer), Pocket 3 to GOPRO 1: 25.9 with version 1, 17.4 with version 2.
 - D-Log 2's curve isn't published by DJI and hasn't been checked on a real clip.
 - Samsung Log goes through the five points in Samsung's paper. I-Log and OM-Log have no open formula, so they use the general conversion. All three say "Approximate".
-- AV1 is read by the Mac's own decoder only (M3 and later): `read_args` in `engine/src/boothsync/media/ffmpeg.py` goes before `-i` for any original. A Mac without it is told to convert the file. Adding dav1d to `desktop/scripts/build-ffmpeg.sh` would cover the others.
+- AV1: the Mac's own decoder where the chip has one (M3 and later), else dav1d inside the app's ffmpeg (`desktop/scripts/build-ffmpeg.sh`). `read_args` in `engine/src/boothsync/media/ffmpeg.py` goes before `-i` for any original. `BOOTHSYNC_AV1_IN_SOFTWARE=1` tries it as an M1 would.
 - `MediaInfo.width` is the width a file is shown at; `Media.stored_size` is what it holds. For an editor, squeezed shapes other than 1440, 1280 and 960 wide HD leave the shape out, and that hasn't been opened in Premiere.
 - DJI's parts are joined when they are numbered in a row, filmed the same way, the first is 3.5 GB or more and the next begins within 2 s of its end. Projects made before keep theirs apart.
 
@@ -87,7 +87,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 **Areas, and a cut that changes**
 - An area is a share of the camera's whole picture, not of the frame (`engine/src/boothsync/areas.py`, `ui/src/lib/areas.ts`: change both). Each has a whole table of its own, made with the area's light added, so it has the log's full light. They are laid over each other in order. Adding their changes up instead left the opposite colour where two crossed.
-- An area that follows the DJ (`Area.follow`: where their head was when it was put there) is shifted by how far they have gone since (`engine/src/boothsync/follow.py`, `goneBy` in `ui/src/lib/areas.ts`). The way is sent to the app after the tables (`grade.packed`, `parseCube`). A long recording's own files each start at 0, so a player's time goes through `recordingTime`. Where nobody has been looked for, the area stands still; turning it on looks on every camera it is drawn on.
+- An area that follows the DJ (`Area.follow`: where their head was when it was put there) is shifted by how far they have gone since (`engine/src/boothsync/follow.py`, `goneBy` in `ui/src/lib/areas.ts`). The way is sent to the app after the tables (`grade.packed`, `parseCube`). A long recording's own files each start at 0, so a player's time goes through `recordingTime` and a save's through `Media.starts`. On a held frame it stands still (`drawn_on` in `render.py`). When the way the tables are sent changes, raise `PACKED` in `liveColour.ts`: the app keeps them for good. Where nobody has been looked for, the area stands still; turning it on looks on every camera it is drawn on.
 - Each area makes a 4K save slower: 8 s of a zooming shot took 10 s graded, 17 s with one area and 24 s with two (M5). The time the panel gives counts areas on the whole set and on cameras (`render_cost`), not those on a section or a cut. Its mask is sized as one grey layer: a change of format after a per-frame `scale` would hold it at its first size.
 - Anything that moves clips on a timeline has to move `CutColour.over` with them (`slice_sequence`).
 - A vignette isn't in graded clips, but areas are: they belong to the camera's picture.
@@ -156,7 +156,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - The limiter works on nearly every kick of #014's master (2 s held by more than 1 dB). Nobody has listened to it.
 - Not pressed in the Mac app: Hide Others, Show All, Services, quitting while a job runs.
 - For later in Color: Blackmagic RAW read directly (needs Blackmagic's SDK and a real clip; until then the app says how to export it first).
-- AV1 on Macs before M3 needs dav1d in `desktop/scripts/build-ffmpeg.sh`; I-Log has only a general conversion until Insta360's paper is read.
+- I-Log has only a general conversion until Insta360's paper is read.
 - Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
 
 ## Waiting on Aaron
@@ -171,6 +171,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 ## Not verified yet
 - Exports opened in Resolve or Final Cut (FCPXML, drop-frame timecode, dip to white, position keys). The file passes Apple's FCPXML 1.8 rules as a translated copy; ours is 1.10.
 - The pack's download from GitHub on somebody else's Mac. A first launch, a failed download, a new pack and a relaunch were tried from a server on this Mac.
+- AV1 on a real M1 or M2. This M5 was told to decode without its chip.
 - HDR on an HDR screen, and from a real HDR camera (HLG or PQ). #014's GoPro log was checked by numbers.
 - Detection was tuned on #013 only: score the next finished set with `cd engine && uv run python -m boothsync.score "<project folder>"`.
 

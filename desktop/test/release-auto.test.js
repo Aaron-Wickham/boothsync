@@ -267,3 +267,27 @@ test("versions: 0.1.<commits> up to the 1.0 base, then 1.0.<merges since>, the f
   assert.equal(of(first), "1.0.0", "a merge of many commits is one step");
   assert.equal(of("HEAD"), "1.0.1");
 });
+
+/** The two runtime pack steps with a GitHub that answers `gh`. */
+function packSteps(gh, body) {
+  return sh(`BUILD="$HOME/b"; RUNTIME_KEY=k1; dir="$BUILD/desktop/build/runtime/k1"; mkdir -p "$dir"
+    give() { local d; while [[ $# -gt 0 ]]; do [[ "$1" == --dir ]] && d="$2"; shift; done; mkdir -p "$d"; echo '{"sha256":"theirs"}' >"$d/runtime.json"; }
+    gh() { ${gh}; }
+    ours() { echo '{"runtime":{"sha256":"'"$1"'"}}' >"$BUILD/desktop/build/engine.json"; echo '{"sha256":"'"$1"'"}' >"$dir/runtime.json"; }
+    ${body}`);
+}
+
+test("a GitHub that can't be asked is never taken for a pack that isn't published", () => {
+  const away = "echo 'error connecting to api.github.com' >&2; return 1";
+  assert.equal(packSteps(away, "fetch_runtime_manifest").code, 1);
+  assert.equal(packSteps(away, `ours ours; upload_runtime`).code, 1);
+  assert.equal(packSteps("echo 'release not found' >&2; return 1", "fetch_runtime_manifest").code, 0);
+});
+
+test("an installer is never published naming another pack than the one people download", () => {
+  const there = `[[ "$2" == view ]] || give "$@"`;
+  const other = packSteps(there, `ours ours; upload_runtime; upload_runtime; code=$?; cat "$dir/runtime.json"; exit $code`);
+  assert.equal(other.code, 1);
+  assert.match(other.out, /"theirs"\}\s*$/);
+  assert.equal(packSteps(there, `ours theirs; upload_runtime`).code, 0);
+});

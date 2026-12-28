@@ -245,5 +245,13 @@ describe("SetFolderDrop", () => {
     await landed[0].undo();
     await landed[0].redo();
     expect(a.importFiles).toHaveBeenCalledTimes(2);
+    // and when that fails, another redo sends them, without putting the camera back twice
+    await landed[0].undo();
+    a.putBack.mockClear();
+    a.importFiles.mockRejectedValueOnce(new Error("away"));
+    await expect(landed[0].redo()).rejects.toThrow("away");
+    await landed[0].redo();
+    expect(a.putBack).toHaveBeenCalledTimes(1);
+    expect(a.importFiles).toHaveBeenCalledTimes(4);
   });
 });

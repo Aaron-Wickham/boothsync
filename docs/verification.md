@@ -205,4 +205,6 @@ Measured 2026-12-28 on the same M5.
 
 **Areas that follow the DJ**: every checked frame of a saved cut is the still's, zoomed and not. On GOPRO 1 of #014 the oval stayed on the same part of the DJ through a walk of 20% of the picture.
 
+**AV1 without the chip's decoder**: the app's own ffmpeg, with dav1d 1.6.0 in it, read all 180 frames of a 4K 10-bit AV1 file on this M5. No M1 or M2 was at hand.
+
 - **Not verified:** the pack's real download from GitHub before the release. HDR seen on an HDR screen. An HDR camera's real clip.

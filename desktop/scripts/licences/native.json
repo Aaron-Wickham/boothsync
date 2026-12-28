@@ -4,9 +4,15 @@
     {
       "name": "FFmpeg {ffmpeg}",
       "licence": "LGPL-2.1-or-later",
-      "note": "ffmpeg and ffprobe, built by BoothSync from FFmpeg's own release, unchanged, with no GPL or non-free parts and no outside libraries. Its license ships beside them in the app: BoothSync.app/Contents/Resources/bin/FFMPEG-LICENSE.txt.",
+      "note": "ffmpeg and ffprobe, built by BoothSync from FFmpeg's own release, unchanged, with no GPL or non-free parts. One library from outside is built in: dav1d, below. Its license is beside them, in the engine BoothSync downloads: FFMPEG-LICENSE.txt in the bin folder.",
       "flags": "ffmpeg",
       "source": "https://ffmpeg.org/releases/ffmpeg-{ffmpeg}.tar.xz"
+    },
+    {
+      "name": "dav1d {dav1d}",
+      "licence": "BSD-2-Clause",
+      "note": "Copyright VideoLAN and dav1d authors. Reads AV1 video, built into ffmpeg and ffprobe, unchanged. Its license is beside them: DAV1D-LICENSE.txt.",
+      "source": "https://downloads.videolan.org/pub/videolan/dav1d/{dav1d}/dav1d-{dav1d}.tar.xz"
     },
     {
       "name": "libsndfile",
@@ -95,7 +101,7 @@
   "offer": {
     "title": "LGPL parts: your rights and their source",
     "text": [
-      "FFmpeg, libsndfile, LAME, mpg123 and libsoxr are free software under the GNU Lesser General Public License (text below). BoothSync uses them unchanged. You may study them, change them and use your own versions in your copy of BoothSync: ffmpeg and ffprobe are separate programs in BoothSync.app/Contents/Resources/bin, and libsndfile is a separate library in the engine's folder.",
+      "FFmpeg, libsndfile, LAME, mpg123 and libsoxr are free software under the GNU Lesser General Public License (text below). BoothSync uses them unchanged. You may study them, change them and use your own versions in your copy of BoothSync: ffmpeg and ffprobe are separate programs in the bin folder of the engine BoothSync downloads (in ~/Library/Application Support/BoothSync/runtime), and libsndfile is a separate library in the engine's folder.",
       "Their complete source code is at the addresses listed with each. If you would rather get it from us, ask at {issues} within three years of downloading BoothSync: we will send the source code of the exact versions in your copy, for no more than the cost of sending it."
     ]
   },

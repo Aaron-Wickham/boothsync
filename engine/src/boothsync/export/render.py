@@ -176,6 +176,11 @@ def is_still(media: Media) -> bool:
     return media.path.lower().endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff"))
 
 
+def drawn_on(look: Look | None, media: Media) -> Look | None:
+    """The look as this file has it: on a held frame an area that follows the DJ stands still with them."""
+    return look.at(media.starts) if look is not None and is_still(media) else look
+
+
 def scaled_size(seq: ExportSequence, k: float = 1.0) -> tuple[int, int]:
     """The sequence's frame size times `k`, in even pixels."""
     if k == 1.0:
@@ -199,6 +204,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry), in `pix`. `frame`: another size to
     lay that picture in the middle of (another shape: its sides cut off, or black beside it).
     `within`: a bigger frame still, black around that. `hdr`: with the light over white given back (media/hdr.py)."""
+    look = drawn_on(look, media)
     fps = seq_fps(seq.rate)
     tag = out.strip("[]")
     # the seek leaves each frame its distance from the time asked for: counting from the first frame instead
@@ -229,7 +235,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     # how far it is into its cut, for a colour that changes over it
     ease = (f"(N+{item.start + off - look.over[0]})/{look.over[1] - look.over[0]}", frames) if look is not None and look.over is not None else None
     post = look_filters(look, folder, w, h, rate_str(seq), tag, ease=ease, picture=(media.width or w, media.height or h), place=place,
-                        since=(item.src_in + off) / fps, frames=frames)
+                        since=media.starts + (item.src_in + off) / fps, frames=frames)
     if hdr:
         white = white_of(look.profile or look.was, look.full_range) if look is not None else 1.0
         # 16 bits between the tables: the last one stretches the steps near white

@@ -13,7 +13,11 @@ What changed for people using BoothSync, newest first. The same notes are on eac
 
 - Updates are smaller. BoothSync downloads its engine once (about 335 MB) the first time you open this version. After that, most updates are about 120 MB instead of 420.
 - Undo covers adding and removing cameras, files and room sound on Import. Removing one no longer asks first: it says what it removed, with Undo beside it.
-- Following the DJ holds on through deep bends and fast moves that used to lose them, and finds them sooner when they walk in.
+- Following the DJ holds on through deep bends and fast moves that used to lose them, and finds them sooner when they walk in. A vertical clip that follows the DJ may say it changed since you saved it.
+
+**Fixed**
+
+- AV1 videos open on M1 and M2 Macs.
 
 ## 1.0.26 (2026-12-28)
 

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from boothsync.export.mixdown import seq_fps
 from boothsync.export.render import (
-    Looks, RenderCancelled, RenderFailed, _encoders, _param, is_still, item_input, rate_str, run,
+    Looks, RenderCancelled, RenderFailed, _encoders, _param, drawn_on, is_still, item_input, rate_str, run,
 )
 from boothsync.export.recipe import PRORES, Spec, encoder_args
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
@@ -106,6 +106,7 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
             if m is None or look is None or not m.width or not m.height:
                 out.append(item)
                 continue
+            look = drawn_on(look, m)
             still = is_still(m)
             first = 0 if still else max(0, item.src_in - handle)
             last = 1 if still else max(item.src_out, min(m.duration, item.src_out + handle))
@@ -141,7 +142,7 @@ def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out
         pre += [f"fps={rate_str(seq)}:start_time=0", f"tpad=stop_mode=clone:stop={c.frames}", f"trim=end_frame={c.frames}", "setpts=PTS-STARTPTS"]
     size = f"scale=w={c.w}:h={c.h}:flags=bicubic:out_range=tv"  # a full-range camera's too
     look = look_filters(c.look, luts, c.w, c.h, rate_str(seq), "g", grain=not still, ease=(f"(N+{c.ease[0]})/{c.ease[1]}", c.frames) if c.ease else None,
-                        since=c.first / seq_fps(seq.rate), frames=c.frames)
+                        since=c.media.starts + c.first / seq_fps(seq.rate), frames=c.frames)
     end = ["format=rgb24"] if still else ["format=yuv422p10", SAY_709]
     graph = ",".join([*pre, size, "format=gbrp10", *look, *end, "setsar=1"])
     if still:

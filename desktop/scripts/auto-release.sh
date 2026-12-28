@@ -234,11 +234,24 @@ upload_release() {
     "$BUILD/desktop/dist/BoothSync-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"
 }
 
+# Whether runtime-$RUNTIME_KEY is a release: 0 yes, 1 no, 2 GitHub couldn't be asked. "Couldn't ask" is never
+# "no": the installer would name a pack made again here, whose SHA-256 isn't the published one's, and no
+# download of it would ever pass.
+runtime_published() {
+  local said
+  said=$(gh release view "runtime-$RUNTIME_KEY" --repo "$RELEASES" 2>&1) && return 0
+  if grep -qi "release not found" <<<"$said"; then return 1; fi
+  say "couldn't ask GitHub about runtime pack $RUNTIME_KEY: $said"
+  return 2
+}
+
 # The runtime pack: when runtime-$RUNTIME_KEY is already a release, its
 # runtime.json goes where `runtime-pack.js pack` looks, so this build points at that archive and makes none.
 fetch_runtime_manifest() {
-  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY"
-  if gh release view "runtime-$RUNTIME_KEY" --repo "$RELEASES" >/dev/null 2>&1; then
+  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" there=0
+  runtime_published || there=$?
+  if [[ $there -eq 2 ]]; then return 1; fi
+  if [[ $there -eq 0 ]]; then
     mkdir -p "$dir" && rm -f "$dir/runtime.json" \
       && gh release download "runtime-$RUNTIME_KEY" --repo "$RELEASES" --pattern runtime.json --dir "$dir" || return 1
     say "runtime pack $RUNTIME_KEY is already published: reused"
@@ -248,9 +261,18 @@ fetch_runtime_manifest() {
 # A runtime pack that isn't published yet, before the installer that needs it.
 upload_runtime() {
   [[ -n "${RUNTIME_KEY:-}" ]] || return 0
-  gh release view "runtime-$RUNTIME_KEY" --repo "$RELEASES" >/dev/null 2>&1 && return 0  # the engine didn't change
-  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" sha
-  sha=$(node -e 'console.log(require(process.argv[1]).sha256)' "$dir/runtime.json") || return 1
+  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" sha there=0 theirs
+  sha=$(node -e 'console.log(require(process.argv[1]).runtime.sha256)' "$BUILD/desktop/build/engine.json") || return 1  # the one in the installer
+  runtime_published || there=$?
+  if [[ $there -eq 2 ]]; then return 1; fi
+  if [[ $there -eq 0 ]]; then  # the engine didn't change: the installer must name that very pack
+    rm -rf "$dir/published" && gh release download "runtime-$RUNTIME_KEY" --repo "$RELEASES" --pattern runtime.json --dir "$dir/published" || return 1
+    theirs=$(node -e 'console.log(require(process.argv[1]).sha256)' "$dir/published/runtime.json") || return 1
+    if [[ "$theirs" == "$sha" ]]; then return 0; fi
+    say "runtime pack $RUNTIME_KEY is published with another SHA-256 ($theirs) than this build's ($sha)"
+    cp "$dir/published/runtime.json" "$dir/runtime.json"  # the next try builds on the published one
+    return 1
+  fi
   gh release create "runtime-$RUNTIME_KEY" --repo "$RELEASES" --latest=false --title "BoothSync runtime $RUNTIME_KEY" \
     --notes "BoothSync's engine, ffmpeg and analysis models, downloaded once by the app itself (not an installer). SHA-256: \`$sha\`" \
     "$dir/boothsync-runtime-$RUNTIME_KEY.tar.gz" "$dir/runtime.json" || return 1

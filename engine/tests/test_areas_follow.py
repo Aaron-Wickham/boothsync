@@ -100,3 +100,54 @@ def test_its_name_changes_when_the_dj_is_found_elsewhere():
     assert grade.key(_look(SPOT)) != grade.key(_look(SPOT, way=other))
     still = SPOT.model_copy(update={"follow": None})
     assert grade.key(_look(still)) == grade.key(_look(still, way=other))
+
+
+def test_a_file_that_starts_later_in_its_recording_has_it_where_the_dj_is_then(tmp_path):
+    img, n = _colours(270, 480), 6
+    seq = ExportSequence(id="s", name="s", duration=60, rate=Rate(timebase=30, ntsc=False), width=480, height=270, video=[], audio=[], media=[], markers=[])
+    item = ClipItem(name="c", media_id="m", start=0, end=45, src_in=0, src_out=45)
+    src = f"[0:v]{read_as('bt709')},format=yuv444p10,"
+
+    def cut(media, look, frames=n):
+        return _ffmpeg(img, item_graph(item, media, seq, look, frames, tmp_path, src, "[out]", pix="yuv444p10"), frames).reshape(frames, *img.shape)
+
+    second = Media(id="m", path="x2.mov", duration=60, width=480, height=270, starts=1.0)
+    first = Media(id="m", path="x1.mov", duration=60, width=480, height=270)
+    want = cut(first, _look(SPOT.model_copy(update={"x": 0.5, "y": 0.48, "follow": None}), way=None))
+    assert np.abs(cut(second, _look(SPOT))[0] - want[0]).mean() < 0.002
+    # a held frame: the picture stands still, and so does the area
+    held = cut(second.model_copy(update={"path": "x2.png"}), _look(SPOT))
+    assert np.abs(held[0] - want[0]).mean() < 0.002 and np.abs(held[0] - held[-1]).max() < 0.02
+
+
+def test_a_graded_file_starts_where_its_file_does_in_the_recording(tmp_path, monkeypatch):
+    from boothsync.export import graded_clips
+
+    asked = {}
+    monkeypatch.setattr(graded_clips, "look_filters", lambda look, *a, **k: asked.update(k, look=look) or [])
+    seq = ExportSequence(id="s", name="s", duration=60, rate=Rate(timebase=30, ntsc=False), width=480, height=270, video=[], audio=[], media=[], markers=[])
+    media = Media(id="m", path="x2.mov", duration=60, width=480, height=270, starts=100.0)
+    clip = graded_clips.GradedClip(tmp_path / "a.mov", media, _look(SPOT), 15, 30, 480, 270)
+    graded_clips._command(clip, seq, tmp_path, [], tmp_path / "o.mov")
+    assert asked["since"] == pytest.approx(100.5)
+
+
+def test_the_files_of_a_recording_know_when_they_start():
+    from boothsync.export.common import MediaTable
+    from boothsync.project.models import Fps, MediaInfo, Recording
+
+    files = [MediaInfo(path=f"/v/{i}.mp4", duration_s=20.0, width=1920, height=1080, fps=Fps(num=30, den=1), video_codec="h264", bit_depth=8,
+                       aspect_label="16:9", color_profile="standard", color_confidence=1.0, has_audio=True, audio_sample_rate=48000, creation_time=None,
+                       camera_model=None, variable_fps=False, is_gopro=False) for i in range(3)]
+    table = MediaTable(30.0)
+    rec = Recording(id="r1", files=[m.path for m in files], media=files, duration_s=60.0)
+    for i in (2, 0):
+        table.recording(rec, i)
+    assert [m.starts for m in table.all()] == [40.0, 0.0]
+    assert "starts" not in table.all()[1].model_dump()
+
+
+def test_an_area_that_follows_nobody_is_named_as_before_there_was_that():
+    still = SPOT.model_copy(update={"follow": None})
+    assert "follow" not in still.model_dump() and "follow" not in still.model_dump_json()
+    assert "follow" in SPOT.model_dump()

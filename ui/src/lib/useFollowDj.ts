@@ -16,14 +16,21 @@ export interface FollowDj {
   toggle: () => void;
 }
 
-/** `area`: the one being changed; `put`: saves it with what changed; `everywhere`: it is drawn on every camera, not only the one on screen. */
-export function useFollowDj(project: Project, area: Area | undefined, put: (label: string, a: Area) => void, everywhere: boolean): FollowDj {
+/** `area`: the one being changed, `which` one it is (another: what was asked for the last one is dropped); `put`: saves it with what changed; `everywhere`: it is drawn on every camera, not only the one on screen. */
+export function useFollowDj(project: Project, area: Area | undefined, which: string, put: (label: string, a: Area) => void, everywhere: boolean): FollowDj {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const live = useRef({ area, put });
   live.current = { area, put };
   const run = useRef(0);
-  useEffect(() => () => void run.current++, []);
+  useEffect(
+    () => () => {
+      run.current++;
+      setNote(null);
+      setBusy(false);
+    },
+    [which],
+  );
 
   const toggle = useCallback(async () => {
     const mine = ++run.current;
@@ -79,7 +86,8 @@ export function useFollowDj(project: Project, area: Area | undefined, put: (labe
         }
         say(`Looking for the DJ on ${cam.label}…`, true);
         const { people } = await api.getFraming(project.id);
-        if (people[cam.id] === "failed") return say(`Couldn't look for the DJ on ${cam.label}. Try again.`);
+        // not being looked for any more, and not found: it failed, or was canceled
+        if (people[cam.id] !== "done" && people[cam.id] !== "running") return say(`Couldn't look for the DJ on ${cam.label}. Try again.`);
         if (people[cam.id] !== "done") await new Promise((r) => setTimeout(r, AGAIN_MS));
         if (over()) return;
       }
