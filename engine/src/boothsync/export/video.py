@@ -4,11 +4,14 @@ from __future__ import annotations
 import dataclasses
 import time
 from collections.abc import Callable
+from pathlib import Path
 
+from boothsync import watermarks
 from boothsync.export import recipe as rc
 from boothsync.export.can_encode import can_encode
 from boothsync.export.rate import CHOICES, camera_rates, fps_choice, plain, source_fps
 from boothsync.export.recipe import Spec
+from boothsync.export.watermark import drawn, shape_of
 from boothsync.project.models import Fps, Project, Recipe
 
 CLIP_FRAME = (1080, 1920)
@@ -55,19 +58,29 @@ def at_video_rate(project: Project, which: str) -> Project:
 
 
 def spec_of(project: Project, which: str, seconds: float) -> Spec:
-    return rc.resolve(recipe_of(project, which), frame_of(project, which), rate_of(project, which), seconds)
+    r = recipe_of(project, which)
+    s = rc.resolve(r, frame_of(project, which), rate_of(project, which), seconds)
+    return dataclasses.replace(s, mark=drawn(r.watermark, s.w, s.h))
 
 
 def mark(project: Project) -> str:
     """What only the set's video follows, for its fingerprint. An older project's recipe reads as it did then, so a
     video saved before there were recipes still reads as saved."""
     r = recipe_of(project, "set")
+    if r.watermark is None or not r.watermark.on:  # (switched off: the video is the one without)
+        r = r.model_copy(update={"watermark": None})
     for quality, times in (("small", 0.5), ("standard", 1.0), ("best", 1.8)):
         if r.old_times == times and r.size in ("project", "1080", "2160"):
             was = Recipe(codec=r.codec, size=r.size, fps=r.fps, old_times=times)
             if r == (was if r.codec != "prores" else was.model_copy(update={"container": "mov", "sound": "pcm24"})):
                 return f"{r.size}:{quality}:{r.codec}"
-    return r.model_dump_json(exclude={"preset"})
+    return r.model_dump_json(exclude={"preset"} | ({"watermark"} if r.watermark is None else set()))
+
+
+def clip_mark(project: Project) -> str:
+    """The same for a clip: the watermark on it. A clip saved without one reads as it always did."""
+    m = recipe_of(project, "clip").watermark
+    return f":{m.model_dump_json()}" if m is not None and m.on else ""
 
 
 def _enlarged(project: Project, spec: Spec) -> str | None:
@@ -96,6 +109,8 @@ def why_off(project: Project, which: str) -> str | None:
     """Why this Mac can't make the video its recipe asks for, in words; None when it can."""
     r, fps = recipe_of(project, which), rate_of(project, which)
     s = spec_of(project, which, 60)
+    if s.mark is not None and not Path(s.mark.path).is_file():
+        return "Your watermark's image is gone. Add it again."
     if able(r.codec, s.w, s.h, fps.value) or not able(r.codec, 1280, 720, 30.0):  # (or it has no encoder at all: software)
         return None
     size = rc.SIZES.get(r.size) or f"{s.w} × {s.h}"
@@ -114,8 +129,11 @@ def video_view(project: Project, which: str, seconds: list[float], pace: Callabl
     uneven = any(abs(c.value / fps.value - round(c.value / fps.value)) > 0.01 for c in camera_rates(project))
     return {
         "for": which, "recipe": r.model_dump(mode="json"), "preset": {"id": named.id, "name": named.name, "mine": named in mine} if named else None,
-        "changed": named is not None and r != named.recipe,
-        "made": {k: v for k, v in dataclasses.asdict(s).items() if k != "old_times"} | {"suffix": s.suffix, "fps": plain(fps)},
+        # a built-in one has no say in the watermark
+        "changed": named is not None and (r if named in mine else r.model_copy(update={"watermark": None})) != named.recipe,
+        "made": {k: v for k, v in dataclasses.asdict(s).items() if k not in ("old_times", "mark")} | {"suffix": s.suffix, "fps": plain(fps)},
+        "shape": shape_of(s.w, s.h), "watermark": {"x": s.mark.x, "y": s.mark.y, "w": s.mark.w, "h": s.mark.h, "percent": s.mark.percent, "enlarged": s.mark.enlarged} if s.mark else None,
+        "last_watermark": was.model_dump(mode="json") if r.watermark is None and (was := watermarks.last()) is not None else None,
         "seconds": sum(seconds), "bytes": s.bytes(sum(seconds)), "render_s": round(pace(s.w, s.h) * sum(seconds)),
         "options": opts, "off": why_off(project, which), "notes": [x for x in (small, f"Motion can stutter at {plain(fps)}." if uneven else None) if x],
         "warnings": list(dict.fromkeys(w for x in (min(seconds), max(seconds)) for w in rc.limits(named, s, fps, x))) if seconds else [],

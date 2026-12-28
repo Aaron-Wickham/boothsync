@@ -183,6 +183,7 @@ const PICK = {
     filters: [{ name: "DJ history (rekordbox, Serato, Traktor, CUE)", extensions: ["xml", "txt", "csv", "nml", "cue"] }],
   },
   colour: { properties: ["openFile"], title: "Choose the color file", filters: [{ name: "Color file", extensions: LOOK_FILES }] },
+  image: { properties: ["openFile"], title: "Choose the watermark", filters: [{ name: "PNG or JPEG", extensions: ["png", "jpg", "jpeg"] }] },
   looks: { properties: ["openFile", "openDirectory", "multiSelections"], title: "Add color files, or a folder of them", filters: [{ name: "Color file", extensions: LOOK_FILES }] },
 };
 

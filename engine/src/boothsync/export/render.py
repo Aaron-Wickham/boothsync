@@ -9,6 +9,7 @@ What the XML tells Premiere is what is drawn here, item by item from the same `E
   preview draws with too (boothsync.grade), over a 10-bit picture where log footage is stretched out;
 - picture fades (Opacity keys) as fades from black;
 - Motion's lights (the flash into a drop, a flash or strobe on it, the colour split), over the finished picture;
+- the watermark, last, on every frame with a picture (export/watermark.py);
 - the sound: the sequence's own mix (export/mixdown.py), with the loudness trim when one is set.
 
 The picture is drawn in chunks of a few items (one ffmpeg each: a two-hour set never opens hundreds of
@@ -41,6 +42,7 @@ from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, Rend
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.recipe import Spec, auto_mbps, encoder_args, sound_args
+from boothsync.export.watermark import MarkDraw, mark_graph, scaled
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
 from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
@@ -411,7 +413,7 @@ Looks = Callable[[ClipItem], Look | None]
 
 
 def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
-               script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None) -> list[str]:
+               script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None, mark: MarkDraw | None = None) -> list[str]:
     """ffmpeg's arguments to draw `chunk`, up to its output; the filtergraph goes in `script`."""
     w, h = frame or scaled_size(seq, size)
     inputs: list[str] = []
@@ -426,10 +428,15 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
         else:
             m = media[p.item.media_id]
             inputs += item_input(p.item, m, seq, n)
-            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", f"[p{j}]", k=size, pix=pix, frame=(w, h),
+            bare = f"[p{j}]" if mark is None else f"[b{j}]"
+            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", bare, k=size, pix=pix, frame=(w, h),
                                     lights=[x.model_copy(update={"frame": x.frame - p.start}) for x in seq.lights
                                             if x.frame < p.end and x.frame + x.frames > p.start]))
             k += 1
+            if mark is not None:
+                inputs += ["-i", mark.path]
+                graph.append(mark_graph(mark, f"[{k}:v]", bare, f"[p{j}]", pix, rate_str(seq), n, fades(p.item, seq_fps(seq.rate))))
+                k += 1
         labels.append(f"[p{j}]")
     graph.append(f"{''.join(labels)}concat=n={len(chunk)}:v=1:a=0[out]")
     script.write_text(";\n".join(graph))
@@ -458,6 +465,10 @@ def _all_there(seq: ExportSequence, parts: list[_Piece]) -> None:
         raise JobError("said", f"Can't find {gone[0]} and {len(gone) - 1} more. Connect their drive, then save again.")
 
 
+def _reads(image: str) -> bool:
+    return subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", image, "-frames:v", "1", "-f", "null", "-"], capture_output=True).returncode == 0
+
+
 def scale_for(seq: ExportSequence, spec: Spec) -> float:
     """What the sequence's picture is multiplied by to fill the export's frame."""
     return max(spec.w / seq.width, spec.h / seq.height)
@@ -474,6 +485,8 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
     media = {m.id: m for m in seq.media}
     parts = pieces(seq)
     _all_there(seq, parts)
+    if spec.mark is not None and not _reads(spec.mark.path):
+        raise JobError("said", "Can't read your watermark's image. Add it again, then save.")
     chunks = [parts[i: i + CHUNK_ITEMS] for i in range(0, len(parts), CHUNK_ITEMS)]
     total = max(1, seq.duration)
     work = Path(tempfile.mkdtemp(prefix="boothsync-render-", dir=str(dest.parent)))
@@ -496,7 +509,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                              lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
             try:
                 for i, chunk in enumerate(chunks):
-                    one.feed(_chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame))
+                    one.feed(_chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame, spec.mark))
                 one.finish()
             finally:
                 one.stop()
@@ -649,10 +662,15 @@ def frame_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path, o
     full = spec or Spec(seq.width, seq.height)
     small = width / full.w if width and width < full.w else 1.0
     size = (2 * round(full.w * small / 2), 2 * round(full.h * small / 2))
-    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]", off, scale_for(seq, full) * small, frame=size)
+    mark = scaled(full.mark, small) if full.mark is not None else None
+    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]" if mark is None else "[bare]", off, scale_for(seq, full) * small, frame=size)
+    if mark is not None:
+        graph += ";" + mark_graph(mark, "[1:v]", "[bare]", "[out]", "yuv420p", rate_str(seq), 1, [])
     if out.suffix == ".jpg":
         graph = f"{graph[:-len('[out]')]},{AS_JPEG}[out]"
     args = item_input(item, m, seq, 1, 0 if is_still(m) else off)
+    if mark is not None:
+        args += ["-i", mark.path]
     return [*args, "-filter_complex", graph, "-map", "[out]", "-frames:v", "1", "-q:v", "2", str(out)]
 
 

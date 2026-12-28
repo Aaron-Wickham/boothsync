@@ -159,7 +159,7 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
       // typing in a popover or dialog (a project's new name): Undo is that field's, and nothing closes
       if (undo && topLayerOpen() && isTyping(document.activeElement)) return void document.execCommand(id === "edit.undo" ? "undo" : "redo");
       // a dialog is answered first (the menu greys these out; this is for a choice made as one opens)
-      if (dialogOpen()) return;
+      if (dialogOpen()) return undo ? handlerFor(`dialog.${id}`)?.() : undefined; // (All settings has its own history)
       // a menu, popover or tour card closes, as a click on the page would; the screens' keys only act with none open.
       // Show Jobs folds the jobs popover itself, so with that open it is left for the key
       if (!topLayerOpen() || (id === "view.jobs" && document.querySelector('.jobs-btn[aria-expanded="true"]'))) return run(id, arg);

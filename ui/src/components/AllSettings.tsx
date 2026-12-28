@@ -9,6 +9,8 @@ import type { VideoFor } from "../api/types";
 import { useDialogFocus } from "../lib/dialog";
 import { clock } from "../lib/exportPanel";
 import type { ExportVideo } from "../lib/useExportVideo";
+import { useRecipeHistory } from "../lib/useRecipeHistory";
+import { withBox } from "../lib/watermark";
 import { TEST, type Renders } from "../lib/useRenders";
 import { useVideoFrame } from "../lib/useVideoFrame";
 import "../styles/all-settings.css";
@@ -18,6 +20,7 @@ import { Segmented } from "../ui/Segmented";
 import { Skeleton } from "../ui/Skeleton";
 import { Slider } from "../ui/Slider";
 import { RenderStatus } from "./ExportPanelOut";
+import { MarkPlacer } from "./MarkPlacer";
 import { PresetLibrary, VideoLoadFailed, VideoSummary } from "./VideoPresets";
 import { VideoSettings } from "./VideoSettings";
 
@@ -49,6 +52,7 @@ export function AllSettings({ projectId, which, name, clipId, length, start, vid
   useDialogFocus(root);
   useLayer(true, onClose, true);
   const { view, recipe } = video;
+  useRecipeHistory(video);
   return createPortal(
     <div ref={root} className="all-settings" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <header className="all-head">
@@ -93,6 +97,8 @@ export function AllSettings({ projectId, which, name, clipId, length, start, vid
 
 function Stage({ projectId, which, clipId, length, start, video, renders, onReveal, disabled }: Omit<AllSettingsProps, "name" | "onClose" | "file">) {
   const { made } = video.view!;
+  const view = video.view!;
+  const mark = video.recipe?.watermark?.on ? video.recipe.watermark : null;
   const stage = useRef<HTMLDivElement>(null);
   const [t, setT] = useState(() => Math.min(Math.max(0, start ?? length / 3), Math.max(0, length - 0.1)));
   const [zoom, setZoom] = useState<Zoom>("fit");
@@ -107,9 +113,10 @@ function Stage({ projectId, which, clipId, length, start, video, renders, onReve
   }, []);
   // small enough to come quickly, sharp enough for this screen; in steps, so a resize doesn't draw it again and again
   const w = Math.min(made.w, Math.max(320, Math.ceil(((wide || 960) * dots) / 320) * 320));
-  // only what changes the picture draws it again: its size and format's shape, not its bitrate or sound
-  const key = length > 0 ? `${made.w}x${made.h}@${made.fps}` : null;
-  const frame = useVideoFrame(projectId, { which, clipId, t, w: zoom === "fit" ? w : undefined }, key);
+  // only what changes the picture draws it again: its size and format's shape, not its bitrate or sound. To fit, the
+  // watermark is laid over here, where it can be dragged; at 100% it is in the picture, as it is saved
+  const key = length > 0 ? `${made.w}x${made.h}@${made.fps}${zoom === "full" && mark ? JSON.stringify([view.watermark, mark.opacity, mark.image]) : ""}` : null;
+  const frame = useVideoFrame(projectId, { which, clipId, t, w: zoom === "fit" ? w : undefined, mark: zoom === "full" }, key);
   useEffect(() => {
     const el = stage.current;
     if (el && zoom === "full") el.scrollTo?.((el.scrollWidth - el.clientWidth) / 2, (el.scrollHeight - el.clientHeight) / 2);
@@ -130,10 +137,15 @@ function Stage({ projectId, which, clipId, length, start, video, renders, onReve
               </p>
             )}
             {!frame.shown && !(frame.failed && !frame.next) && <span className="skeleton all-frame-wait" style={fit} role="status" aria-label="Drawing the frame" />}
-            {/* the same element from loading to showing: a picture the engine marks no-store is never asked for twice */}
-            {[frame.shown, frame.next].map(
-              (src, i) => src && <img key={src} src={src} hidden={i === 1} alt={`The video at ${clock(t)}`} style={zoom === "fit" ? fit : { width: made.w / dots }} onLoad={() => frame.loaded(src)} onError={() => frame.broken(src)} />,
-            )}
+            <div className="all-frame" hidden={!frame.shown} style={zoom === "fit" ? fit : { width: made.w / dots }}>
+              {/* the same element from loading to showing: a picture the engine marks no-store is never asked for twice */}
+              {[frame.shown, frame.next].map(
+                (src, i) => src && <img key={src} src={src} hidden={i === 1} alt={`The video at ${clock(t)}`} onLoad={() => frame.loaded(src)} onError={() => frame.broken(src)} />,
+              )}
+              {zoom === "fit" && mark && frame.shown && (
+                <MarkPlacer mark={mark} view={view} disabled={disabled} onPlace={(b) => video.change((r) => (r.watermark ? { ...r, watermark: withBox(r.watermark, b, made, view.shape) } : r))} />
+              )}
+            </div>
           </>
         )}
       </div>

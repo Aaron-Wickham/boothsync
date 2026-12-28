@@ -1,9 +1,10 @@
 /** The presets a video can be made as: the platforms', then the user's own, with what the pick comes to under them. */
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { videoApi } from "../api/client";
 import type { VideoPreset } from "../api/types";
 import { describeError } from "../lib/errors";
-import type { ExportVideo } from "../lib/useExportVideo";
+import { sameRecipe, type ExportVideo } from "../lib/useExportVideo";
+import { asPicked } from "../lib/watermark";
 import { comesTo, madeOf } from "../lib/videoRecipe";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -14,6 +15,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { TileGrid, type TileChoice } from "../ui/Tile";
 import { useToast } from "../ui/Toast";
 import { NameForm } from "./NameForm";
+import { WatermarkSwitch } from "./WatermarkSettings";
 
 const tile = (p: VideoPreset): TileChoice<string> => ({ value: p.id, name: p.name, caption: p.what });
 
@@ -21,19 +23,19 @@ const tile = (p: VideoPreset): TileChoice<string> => ({ value: p.id, name: p.nam
 function Tiles({ video, options, label, min, disabled }: { video: ExportVideo; options: TileChoice<string>[]; label: string; min?: number; disabled?: boolean }) {
   const { view, recipe, change } = video;
   const from = view?.presets.find((p) => p.id === recipe?.preset);
-  const as = from && JSON.stringify(from.recipe) === JSON.stringify(recipe) ? from.id : null;
-  return <TileGrid<string> label={label} min={min} disabled={disabled} options={options} value={as} onChange={(id) => change((r) => view?.presets.find((p) => p.id === id)?.recipe ?? r)} />;
+  const as = from && sameRecipe(asPicked(from, recipe), recipe) ? from.id : null;
+  return <TileGrid<string> label={label} min={min} disabled={disabled} options={options} value={as} onChange={(id) => change((r) => ((p) => (p ? asPicked(p, r) : r))(view?.presets.find((p) => p.id === id)))} />;
 }
 
 /** "YouTube 4K, changed" and the way back. */
 function Changed({ video, disabled }: { video: ExportVideo; disabled?: boolean }) {
   const { view, recipe, change } = video;
   const from = view?.presets.find((p) => p.id === recipe?.preset);
-  if (!from || JSON.stringify(from.recipe) === JSON.stringify(recipe)) return null;
+  if (!from || sameRecipe(asPicked(from, recipe), recipe)) return null;
   return (
     <div className="row video-changed">
       <span className="t-label grow">{`${from.name}, changed`}</span>
-      <Button variant="ghost" size="sm" disabled={disabled} title={`Back to ${from.name}`} onClick={() => change(() => from.recipe)}>
+      <Button variant="ghost" size="sm" disabled={disabled} title={`Back to ${from.name}`} onClick={() => change((r) => asPicked(from, r))}>
         Reset
       </Button>
     </div>
@@ -79,7 +81,7 @@ export const VideoLoadFailed = ({ video }: { video: ExportVideo }) => (
 );
 
 /** The panel's Video section: every preset, what it comes to, and the way into All settings. */
-export function VideoSection({ video, onAll, tip, disabled, children }: { video: ExportVideo; onAll: () => void; tip: string; disabled?: boolean; children?: ReactNode }) {
+export function VideoSection({ video, onAll, tip, disabled }: { video: ExportVideo; onAll: () => void; tip: string; disabled?: boolean }) {
   const { view } = video;
   return (
     <Section title="Video" className="export-video" tip={tip}>
@@ -92,7 +94,7 @@ export function VideoSection({ video, onAll, tip, disabled, children }: { video:
           <Tiles video={video} label="Video preset" options={view.presets.map(tile)} disabled={disabled} />
           <Changed video={video} disabled={disabled} />
           <VideoSummary video={video} />
-          {children}
+          <WatermarkSwitch video={video} disabled={disabled} />
           <Button className="all-settings-open" disabled={disabled} onClick={onAll}>
             All settings
           </Button>
