@@ -34,7 +34,8 @@ export function AreasTool({ project, grading, disabled: locked, stage }: ToolPro
   const disabled = locked || off;
   const put = (a: Area) => ({ ...grade, areas: areas.map((x, i) => (i === at ? a : x)) });
 
-  const follow = useFollowDj(project, area, (label, a) => save(label, put(a)));
+  const { camera_id, cut_t } = grading.now().level;
+  const follow = useFollowDj(project, area, (label, a) => save(label, put(a)), camera_id == null && cut_t === undefined);
 
   // its shape is on the picture while this tool is open
   const live = useRef({ put, drag, save });

@@ -16,8 +16,8 @@ export interface FollowDj {
   toggle: () => void;
 }
 
-/** `area`: the one being changed; `put`: saves it with what changed. */
-export function useFollowDj(project: Project, area: Area | undefined, put: (label: string, a: Area) => void): FollowDj {
+/** `area`: the one being changed; `put`: saves it with what changed; `everywhere`: it is drawn on every camera, not only the one on screen. */
+export function useFollowDj(project: Project, area: Area | undefined, put: (label: string, a: Area) => void, everywhere: boolean): FollowDj {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const live = useRef({ area, put });
@@ -53,8 +53,15 @@ export function useFollowDj(project: Project, area: Area | undefined, put: (labe
             const [gx, gy] = goneBy(now, [x, y]);
             const at = (v: number) => Math.round(Math.min(1.5, Math.max(-0.5, v)) * 1e4) / 1e4;
             live.current.put("Stop an area following the DJ", { ...now, x: at(now.x + gx), y: at(now.y + gy), follow: null });
-          } else live.current.put("Make an area follow the DJ", { ...now, follow: [x, y] });
-          return say(null);
+            return say(null);
+          }
+          live.current.put("Make an area follow the DJ", { ...now, follow: [x, y] });
+          say(null);
+          // the area is on the other cameras too, and stands still there until the DJ has been found
+          const others = !everywhere ? [] : project.cameras.filter((c) => c.id !== cam.id && c.recordings.length);
+          const asked = await Promise.allSettled(others.map((c) => api.findPeople(project.id, c.id)));
+          const not = others.filter((_, i) => asked[i].status === "rejected").map((c) => c.label);
+          return say(not.length ? `Couldn't look for the DJ on ${not.join(", ")}. Turn it off and on to try again.` : null);
         } catch (e) {
           const why = e instanceof ApiError ? e.code : "";
           if (following && live.current.area && !over()) {
@@ -79,6 +86,6 @@ export function useFollowDj(project: Project, area: Area | undefined, put: (labe
     } catch (e) {
       say(describeError(e, "Couldn't find where the DJ is. Try again."));
     }
-  }, [project]);
+  }, [project, everywhere]);
   return { note, busy, toggle: () => void toggle() };
 }

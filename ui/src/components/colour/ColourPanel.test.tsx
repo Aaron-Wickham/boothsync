@@ -372,6 +372,16 @@ describe("the Color panel: grading", () => {
       expect(setGrade).not.toHaveBeenCalled();
     });
 
+    it("on every camera it is drawn on: the others are looked at too", async () => {
+      vi.spyOn(api, "djAt").mockResolvedValue({ x: 0.4, y: 0.3 });
+      const find = vi.spyOn(api, "findPeople").mockResolvedValue({ jobs: [], no_proxy: [] });
+      show();
+      await tool("Areas");
+      fireEvent.click(await screen.findByRole("switch", { name: "Follow the DJ" }));
+      await waitFor(() => expect(find).toHaveBeenCalledWith("p1", "c1"));
+      expect(find).not.toHaveBeenCalledWith("p1", "c2"); // found there already
+    });
+
     it("not a gradient: it has no spot to be on somebody", async () => {
       view.grade!.all = { ...NEW_GRADE, areas: [newArea("gradient")] };
       show();
