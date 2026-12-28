@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { chapterAt, chaptersOf, OriginalPlayer, playsOriginal } from "./originalPlayer";
+import { chapterAt, chaptersOf, OriginalPlayer, playsOriginal, recordingTime } from "./originalPlayer";
 
 const media = (duration_s: number, video_codec: string | null = "hevc") => ({ duration_s, video_codec });
 const rec = (over: object = {}) => ({ files: ["a", "b", "c"], media: [media(100), media(100), media(40)], offline: false, ...over }) as never;
 const fake = () => {
-  const v = { src: "", currentTime: 0, playbackRate: 1, paused: true, seeking: false, readyState: 1, play: vi.fn(), pause: vi.fn() };
+  const v = { src: "", currentTime: 0, playbackRate: 1, paused: true, seeking: false, readyState: 1, dataset: {} as DOMStringMap, play: vi.fn(), pause: vi.fn() };
   v.play.mockImplementation(() => ((v.paused = false), Promise.resolve()));
   v.pause.mockImplementation(() => (v.paused = true));
   return v;
@@ -33,6 +33,7 @@ describe("playing the original files", () => {
     p.currentTime = 150;
     expect(shown).toHaveBeenLastCalledWith(1);
     expect([els[1].src, els[1].currentTime, p.currentTime]).toEqual(["/1", 50, 150]);
+    expect([recordingTime(els[1] as never), recordingTime(els[1] as never, 50.5), recordingTime({ ...els[1], dataset: {} } as never)]).toEqual([150, 150.5, 50]);
     p.play();
     p.currentTime = 210;
     expect([els[0].src, els[0].currentTime, els[0].paused, els[1].paused]).toEqual(["/2", 10, false, true]);

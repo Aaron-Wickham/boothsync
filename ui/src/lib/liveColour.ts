@@ -8,6 +8,7 @@ import type { ColourSettings, ColourTables, Shot } from "../api/types";
 import { DRAWN_MOST, howOf, MASK, samePlace, wayAt, whereOf, type Place, type Way } from "./areas";
 import { compile, DetailPasses, viewOf, WHOLE, type DetailAmounts, type View } from "./detail";
 import { runOf } from "./editSelection";
+import { recordingTime } from "./originalPlayer";
 import type { PlayheadStore } from "./playhead";
 
 /** From `start` to `end` of the music, a recording has other tables. */
@@ -342,7 +343,7 @@ class Painter {
   }
 
   /** `toward`: what the colour is on its way to. `view`: where the picture is in its frame, for a vignette. `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. `t`: the time of the recording the picture is from. */
-  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false, view = WHOLE, toward, t = video.currentTime }: { left?: Cube | null; warn?: boolean; view?: View; toward?: Toward | null; t?: number } = {}) {
+  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false, view = WHOLE, toward, t = recordingTime(video) }: { left?: Cube | null; warn?: boolean; view?: View; toward?: Toward | null; t?: number } = {}) {
     const { gl } = this;
     const { width: w, height: h } = onto.canvas;
     // only ever grown: another size each time would remake its memory for every picture in turn
@@ -426,7 +427,7 @@ export function djNow(canvas: HTMLCanvasElement): [number, number] | null {
   const now = tables.get(canvas)?.();
   const way = now?.cube.way ?? now?.toward?.cube.way;
   const video = canvas.previousElementSibling;
-  return way && video instanceof HTMLVideoElement ? wayAt(way, video.currentTime) : null;
+  return way && video instanceof HTMLVideoElement ? wayAt(way, recordingTime(video)) : null;
 }
 
 /** The canvas's picture as graded, without the stripes or the split: a copy no larger than `onto`. False when there is none. */
@@ -533,7 +534,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
   const next = () => {
     if (!on || !follows) return;
     frame = video.requestVideoFrameCallback((_, shown) => {
-      drawAt(shown?.mediaTime);
+      drawAt(shown && recordingTime(video, shown.mediaTime));
       next();
     });
   };
