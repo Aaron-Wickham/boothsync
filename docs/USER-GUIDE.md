@@ -118,7 +118,7 @@ What it sets are ordinary settings, so you can change any of them by hand. To gr
 
 ## 7. Export
 
-Press **Save as MP4** for the finished video. That is all most sets need.
+Pick where the video is going, such as **YouTube 4K**, and press **Save as MP4**. That is all most sets need.
 
 Settings worth knowing, in the panel above the button:
 
@@ -131,8 +131,19 @@ Settings worth knowing, in the panel above the button:
 | Loudness | Off keeps your music's own level. YouTube sets it for YouTube |
 | YouTube chapters, YouTube description | Text ready to copy |
 | Poster | Saves the picture at the playhead as a thumbnail |
-| Video | Size, quality and format. ProRes is for more editing, and takes a lot of space |
+| Preset | Sets the size, quality and format for where the video is going. ProRes is for more editing, and takes a lot of space |
+| Shape | The full set as filmed, or 9:16, 4:5 or 1:1. The cuts stay the same |
 | Sound only | Saves a WAV, M4A or MP3 of the same mix |
+
+**All settings** opens every setting beside a real frame of your video: format, size, frame rate, bitrate or file size, sound and more. Save what you made as your own preset. **Test 10 seconds** saves a short piece from the moment on screen, so you can judge the quality before you save the whole set.
+
+**Watermark** is in there too. Add an image, then drag it on the picture, drag a corner to size it, or type its size, place and opacity. A 1080p overlay on a 4K video fills the picture at 200%.
+
+**Another shape.** When you save the full set as 9:16, 4:5 or 1:1, open **Check framing** to see what each camera shows in every song. Let it follow the DJ, or choose **Fixed** and drag it. **Fit** keeps the whole picture, with black around it. Clips use the same framing.
+
+**Add to queue** lines up videos from any project and saves them one after another. Each one is saved as your set was when you added it, so you can keep editing. The list is in **Jobs**: drag to change the order, cancel, or try one again. If you quit, the rest wait for **Continue** next time.
+
+Keep the drives with your recordings connected while a video is being saved. If one goes away, the save stops and says which file is missing.
 
 To keep editing somewhere else, use **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them.
 
@@ -149,6 +160,7 @@ Clips are upright videos for Reels, TikTok and Shorts. The first time you open t
 - **Save all clips** saves the lot. To save one, use **Save** in its card's ⋯ menu, or open it and press **Save clip**.
 - **Add a clip** makes one from another drop, or from any part of 15 to 60 seconds.
 - Click a card to open the clip. Drag either end to change its length.
+- Clips are 9:16 unless you pick 4:5 or 1:1. They have their own presets: Shorts, Reels and TikTok.
 - **Framing** is **Follow the DJ** or **Fixed**. If it follows someone else, press **Wrong person? Pick the DJ** and click the right one.
 
 Changes to a clip's cuts and length never touch your full set. Framing counts for that camera in every clip.
