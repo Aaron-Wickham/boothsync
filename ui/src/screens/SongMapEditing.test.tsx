@@ -20,6 +20,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
+import { speech } from "../lib/announce";
 
 const a = vi.mocked(api);
 let emit: (e: EngineEvent) => void = () => {};
@@ -72,6 +73,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  speech.gapMs = 20;
   seeStepTours(); // the Cuts, Motion and Clips tours hold the keys while open (TimelineScreen.test)
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
@@ -86,6 +88,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(TRACK_W);
 });
 afterEach(() => {
+  speech.gapMs = 1000;
   vi.useRealTimers();
   vi.restoreAllMocks();
 });

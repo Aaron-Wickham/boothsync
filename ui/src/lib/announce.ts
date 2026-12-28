@@ -19,7 +19,9 @@ function cameraLabel(project: Project | null, job: Job): string | null {
  * A finished sync waits for the refetched project so the message can name the result
  * ("Sync done for Cam 2: Needs review.").
  */
-const SPEAK_GAP_MS = 1000;
+/** `gapMs`: how long each message is up before the next. A test of what is said shortens it: three messages were two of its
+ * five seconds gone, and the one Undo test that says three ran out of time on a busy Mac. */
+export const speech = { gapMs: 1000 };
 
 /**
  * Job kinds whose done / failed announcements a mounted screen speaks itself, with the result
@@ -56,7 +58,7 @@ export function useSpeechQueue(): [string, (text: string) => void] {
     timer.current = setTimeout(() => {
       timer.current = null;
       pump.current();
-    }, SPEAK_GAP_MS);
+    }, speech.gapMs);
   };
   useEffect(
     () => () => {
