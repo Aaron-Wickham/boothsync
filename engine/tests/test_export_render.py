@@ -358,8 +358,8 @@ def test_a_camera_that_goes_away_while_saving_fails_the_save(src, tmp_path, monk
     seq = _clip(mine, [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
     feed = rendering.OneEncoder.feed
 
-    def then_gone(self, cmd):
-        feed(self, cmd)
+    def then_gone(self, *a):
+        feed(self, *a)
         mine.unlink()
 
     monkeypatch.setattr(rendering.OneEncoder, "feed", then_gone)
@@ -385,7 +385,7 @@ def test_the_drive_it_saves_to_going_away_is_said(src, tmp_path, monkeypatch):
     dest.parent.mkdir()
     seq = _clip(src[1], [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
 
-    def gone(self, cmd):
+    def gone(self, *_a):
         shutil.rmtree(dest.parent)
         raise encode.EncoderFailed("Input/output error")
 

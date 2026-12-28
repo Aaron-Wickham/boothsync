@@ -13,7 +13,8 @@ What the XML tells Premiere is what is drawn here, item by item from the same `E
 - the sound: the sequence's own mix (export/mixdown.py), with the loudness trim when one is set.
 
 The picture is drawn in chunks of a few items (one ffmpeg each: a two-hour set never opens hundreds of
-4K decoders at once), all sent to one encoder (export/encode.py), then muxed with the sound. VideoToolbox
+4K decoders at once), all sent to one encoder (export/encode.py), then muxed with the sound. A chunk whose colour is
+tables only has it put on by the graphics chip, on the way there (export/color_chip.py). VideoToolbox
 encodes (H.264 in 8 bits, HEVC and ProRes in 10); when it can't, the picture is made again in software. The
 render can be stopped between and inside chunks; nothing half-made is left behind.
 """
@@ -38,8 +39,9 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.areas import in_all
+from boothsync.export import color_chip
 from boothsync.export.bitrate import over_target, read_settled
-from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed
+from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed, ThroughFailed
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, MixCancelled, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.recipe import Spec, auto_mbps, encoder_args, sound_args
@@ -519,9 +521,9 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         picture = work / f"picture{suffix}"
         num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
 
-        def feed(one: OneEncoder, cmd: list[str]) -> None:
+        def feed(one: OneEncoder, *cmd) -> None:
             try:
-                one.feed(cmd)
+                one.feed(*cmd)
             except RenderFailed as exc:
                 _all_there(seq, parts)
                 if isinstance(exc, RecordingLost):
@@ -529,18 +531,45 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                 raise
             _all_there(seq, parts)  # a file that went away is no error to ffmpeg: it holds the last frame it had
 
+        box = box_for(seq, spec, frame)
+        on_chip = color_chip.usable() and not software
+        over: Path | None = None
+
+        def drawing(i: int, chunk: list[_Piece]) -> tuple:
+            """What draws a chunk (OneEncoder.feed)."""
+            nonlocal over
+            script = work / f"part-{i:04d}.filter"
+            runs = color_chip.tables(chunk, looks, seq, folder) if on_chip else None
+            if runs is None:
+                return (_chunk_cmd(seq, chunk, looks, media, folder, script, size, pix, frame, spec.mark, box),)
+            if over is None and spec.mark is not None:
+                over = color_chip.draw_mark(spec.mark, *frame, pix, work)
+            raw = color_chip.DRAWN_IN[pix]
+            return (_chunk_cmd(seq, chunk, lambda _: None, media, folder, script, size, raw, frame, None, box),
+                    color_chip.command(runs, *frame, pix, box, over), raw)
+
         def draw(enc: list[str]) -> None:
             one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, cancel,
                              lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
             try:
                 for i, chunk in enumerate(chunks):
-                    feed(one, _chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame, spec.mark, box_for(seq, spec, frame)))
+                    feed(one, *drawing(i, chunk))
                 one.finish()
             finally:
                 one.stop()
 
+        def drawn(enc: list[str]) -> None:
+            nonlocal on_chip
+            try:
+                draw(enc)
+            except ThroughFailed as exc:  # the encoder has part of a piece: only from the start is every frame right
+                log.warning("the graphics chip gave up, starting again without it: %s", exc)
+                color_chip.give_up()
+                on_chip = False
+                draw(enc)
+
         try:
-            draw(enc)
+            drawn(enc)
         except EncoderFailed as exc:
             if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
                 raise

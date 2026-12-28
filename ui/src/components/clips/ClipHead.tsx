@@ -25,7 +25,9 @@ export function ClipHead({ projectId, clip, hook, blocked, say, onOpen }: Props)
   const before = at > 0 ? order[at - 1] : null;
   const after = at >= 0 ? (order[at + 1] ?? null) : null;
 
-  const [renaming, setRenaming] = useState(false);
+  // which clip's name is open: another clip's page starts closed. (Closing it in an effect undid a click that came first.)
+  const [renamed, setRenamed] = useState<string | null>(null);
+  const renaming = !!clip && renamed === clip.id;
   const pencil = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
   useEffect(() => {
@@ -33,8 +35,6 @@ export function ClipHead({ projectId, clip, hook, blocked, say, onOpen }: Props)
     refocus.current = false;
     pencil.current?.focus();
   }, [renaming]);
-  const id = clip?.id;
-  useEffect(() => setRenaming(false), [id]);
 
   return (
     <div className="clip-head">
@@ -50,7 +50,7 @@ export function ClipHead({ projectId, clip, hook, blocked, say, onOpen }: Props)
             hook={hook}
             say={say}
             onDone={() => {
-              setRenaming(false);
+              setRenamed(null);
               refocus.current = true;
             }}
           />
@@ -60,7 +60,7 @@ export function ClipHead({ projectId, clip, hook, blocked, say, onOpen }: Props)
               <h2 className="t-title" title={clip.name}>
                 {clip.name}
               </h2>
-              <IconButton ref={pencil} label="Rename this clip" disabled={!!blocked} onClick={() => setRenaming(true)}>
+              <IconButton ref={pencil} label="Rename this clip" disabled={!!blocked} onClick={() => clip && setRenamed(clip.id)}>
                 <Icon name="rename" />
               </IconButton>
             </>
