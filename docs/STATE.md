@@ -166,11 +166,10 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - [ ] A short D-Log M clip from the Pocket 3.
 - [ ] Open a Resolve / Final Cut export in one of those apps, if you can get one.
 - [ ] Bluetooth clap test, so audio-delay compensation can be turned on.
-- [ ] Repository settings the GitHub token can't change (see the end of `docs/audit-2026-11-22.md`).
 
 ## Not verified yet
 - Exports opened in Resolve or Final Cut (FCPXML, drop-frame timecode, dip to white, position keys). The file passes Apple's FCPXML 1.8 rules as a translated copy; ours is 1.10.
-- The pack's download from GitHub on somebody else's Mac. A first launch, a failed download, a new pack and a relaunch were tried from a server on this Mac.
+- The engine's download on somebody else's Mac. On this one, the public 1.0.27 installer, opened with nothing set up, fetched it from GitHub and was ready in 24 s.
 - AV1 on a real M1 or M2. This M5 was told to decode without its chip.
 - HDR on an HDR screen, and from a real HDR camera (HLG or PQ). #014's GoPro log was checked by numbers.
 - Detection was tuned on #013 only: score the next finished set with `cd engine && uv run python -m boothsync.score "<project folder>"`.

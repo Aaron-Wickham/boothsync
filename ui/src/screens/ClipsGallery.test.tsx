@@ -418,6 +418,7 @@ describe("Clips page: nothing to show yet", () => {
     a.getClips.mockImplementationOnce(() => new Promise((_, no) => (fail = no))).mockResolvedValue({ clips: [clip("c", 600)] });
     renderAt("/p/p1/clips");
     expect(await screen.findByTestId("clips-loading")).toHaveAttribute("aria-busy", "true");
+    await waitFor(() => expect(a.getClips).toHaveBeenCalled()); // the cards can show before the clips are asked for
     act(() => fail(new ApiError(0, "network", "down")));
     const p = await panel();
     expect(await p.findByText("Couldn't load your clips.")).toBeInTheDocument();

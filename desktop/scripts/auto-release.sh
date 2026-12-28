@@ -130,7 +130,7 @@ try_later() {
 # rotate_log <file> <max bytes>: a log past its size becomes <file>.1
 rotate_log() {
   local log="$1" max="$2" size
-  size=$(stat -f %z "$log" 2>/dev/null || echo 0)
+  size=$({ wc -c <"$log"; } 2>/dev/null || echo 0)
   if (( size > max )); then mv -f "$log" "$log.1"; fi
 }
 

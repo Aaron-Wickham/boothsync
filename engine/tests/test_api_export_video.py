@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -198,6 +199,8 @@ def test_the_editors_files_keep_their_own_frame_rate(client, rig):
 
 
 def logo(client, tmp_path, w=64, h=32):
+    if shutil.which("sips") is None:
+        pytest.skip("needs sips, the image tool in macOS")
     f = tmp_path / "logo.png"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=white:s={w}x{h},format=rgba", "-frames:v", "1", str(f)], check=True)
     r = client.post("/api/watermarks", json={"path": str(f)})

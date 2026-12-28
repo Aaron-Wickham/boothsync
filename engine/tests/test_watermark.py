@@ -1,6 +1,7 @@
 """The watermark: its copy, its place in every shape, and what is drawn (read back from real pixels)."""
 from __future__ import annotations
 
+import shutil
 import subprocess
 
 import numpy as np
@@ -14,6 +15,7 @@ from boothsync.export.watermark import MarkDraw, drawn, shape_of
 from boothsync.jobs.failure import JobError
 from boothsync.project.models import Watermark, WatermarkPlace
 
+needs_sips = pytest.mark.skipif(shutil.which("sips") is None, reason="needs sips, the image tool in macOS")
 SOFT = ["-c:v", "libx264", "-preset", "ultrafast", "-qp", "4", "-pix_fmt", "yuv420p"]
 
 
@@ -79,6 +81,7 @@ def test_off_is_none():
 # -- its copy --------------------------------------------------------------------
 
 
+@needs_sips
 def test_the_copy_outlives_the_original_and_the_same_image_is_kept_once(tmp_path):
     src = image(tmp_path / "My logo.png", 64, 32, "red", 0.5)
     got = watermarks.add(src)
@@ -89,6 +92,7 @@ def test_the_copy_outlives_the_original_and_the_same_image_is_kept_once(tmp_path
     assert len(raw) == 64 * 32 * 4 and abs(raw[3] - 128) <= 1 and raw[0] >= 250
 
 
+@needs_sips
 def test_a_turned_photo_is_stood_up(tmp_path):
     flat = tmp_path / "flat.jpg"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=64x32", "-frames:v", "1", str(flat)], check=True)
@@ -102,7 +106,7 @@ def test_a_turned_photo_is_stood_up(tmp_path):
 
 @pytest.mark.parametrize("name,body,why", [
     ("logo.svg", b"<svg/>", "Use a PNG or a JPEG."), ("logo.png", b"GIF89a....", "Use a PNG or a JPEG."),
-    ("cut.png", b"\x89PNG\r\n\x1a\n1234", "That image can't be read. Save it again as a PNG."),
+    pytest.param("cut.png", b"\x89PNG\r\n\x1a\n1234", "That image can't be read. Save it again as a PNG.", marks=needs_sips),
 ])
 def test_other_files_are_refused_in_words(tmp_path, name, body, why):
     f = tmp_path / name
@@ -116,6 +120,7 @@ def test_a_file_that_is_gone_says_so(tmp_path):
         watermarks.add(tmp_path / "no.png")
 
 
+@needs_sips
 def test_the_last_one_is_offered_switched_off(tmp_path):
     assert watermarks.last() is None
     got = watermarks.add(image(tmp_path / "logo.png"))

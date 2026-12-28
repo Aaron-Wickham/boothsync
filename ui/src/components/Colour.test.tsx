@@ -88,6 +88,8 @@ describe("how a camera was filmed", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add color and match" }));
     expect(await screen.findByRole("button", { name: "Matching…" })).toBeDisabled();
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", null, { match: true }));
+    // the answer comes back before the test ends: one still on its way would land in a closed window
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Matching…" })).toBeNull());
   });
 
   it("asks when the files don't say how they were filmed, and one press answers", async () => {

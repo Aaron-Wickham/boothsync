@@ -25,8 +25,8 @@ jobs:
       run:
         working-directory: ui
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: npm
@@ -40,43 +40,63 @@ jobs:
         run: npx vitest run
 
   engine:
-    name: Engine (pytest)
-    # the engine is Apple-silicon macOS only (engine/pyproject.toml: tool.uv.environments)
-    runs-on: macos-latest
-    timeout-minutes: 45
+    name: Engine (pytest ${{ matrix.part }} of 6)
+    # BoothSync is a Mac app, but GitHub is often out of Macs: a job then waits 15 minutes and fails without
+    # running a test. Linux starts at once. The release runs every test on a Mac before it builds
+    # (desktop/scripts/auto-release.sh), Apple's own parts included (Vision, the video chip).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: engine
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ffmpeg
-        run: brew install ffmpeg
-      - uses: astral-sh/setup-uv@v5
+        run: |
+          /home/linuxbrew/.linuxbrew/bin/brew install --quiet ffmpeg
+          echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: engine/uv.lock
-      - run: uv sync --locked
+      # uv.lock is for Macs only (pyproject.toml: tool.uv.environments), so the same versions are installed from
+      # it by hand, without Apple's libraries. torch is the build without a graphics card.
+      - name: Libraries
+        run: |
+          uv export --frozen --no-hashes --no-emit-project --group dev | sed -e '/^ *#/d' -e 's/ ;.*//' -e '/^pyobjc/d' > "$RUNNER_TEMP/libraries.txt"
+          uv venv --python 3.12
+          uv pip install --torch-backend cpu -r "$RUNNER_TEMP/libraries.txt"
+          uv pip install --no-deps -e .
       # the real-model tests stay off (BOOTHSYNC_SLOW_TESTS): they need the 170 MB of models
       - name: Tests
-        # side by side, a file at a time: one after another they take longer than the job may
-        run: uv run pytest -q -n auto --dist loadfile
+        # every sixth file, largest first, so the parts take about as long as each other
+        run: |
+          files=$(ls -S tests/test_*.py | awk 'NR % 6 == ${{ matrix.part }} % 6')
+          .venv/bin/python -m pytest -q -rs -n auto --dist loadfile $files
         env:
           BOOTHSYNC_HOME: ${{ runner.temp }}/boothsync-home
 
   desktop:
     name: Desktop (node tests)
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: npm
           cache-dependency-path: desktop/package-lock.json
+      - uses: astral-sh/setup-uv@v10.4.2 # test/runtime.test.js reads the engine's imports with Python
+        with:
+          enable-cache: false
       # no package's install script (the auto-release installs the same way); the tests stub Electron out
       - run: npm ci --ignore-scripts
       - name: Tests

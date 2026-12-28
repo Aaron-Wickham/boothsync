@@ -155,7 +155,7 @@ Measured 2026-12-27 and 28 on the same M5, on copies of #014 (two 5.3K GoPros an
 | A camera's drive unplugged mid-save (a disk image) | Was: about 4 s of frozen picture and "done". Now: fails, names the file, leaves nothing behind |
 | The drive it saves to unplugged, or full | Fails and says which. With room again, it saves |
 
-- **GitHub's Macs are virtual, and Apple's encoder can hang there.** So can reading a video with it. With `CI` set, the tests do all of it in software (`engine/tests/conftest.py`), and the bitrate test is skipped.
+- **GitHub runs the tests on Linux** (since 2026-12-28: it was often out of Macs, and a check then failed after 15 minutes without running a test). What needs a Mac is skipped there: Apple Vision, the graphics chip, `sips`. The release runs every test on a real Mac before it builds. With `CI` set, the tests save and read video in software (`engine/tests/conftest.py`), and the bitrate test is skipped.
 - **Not verified:** uploading to the platforms. The Mac's own file picker for the watermark image. Macs other than this M5.
 
 ## Color on the graphics chip

@@ -228,7 +228,8 @@ def test_a_clip_starts_on_the_frame_nearest_its_time_at_another_frame_rate(tmp_p
     shown = np.median(np.frombuffer(raw, np.uint8).reshape(60, -1), axis=1) - 30
     wanted = np.array([(s + n) / 25 * FPS for s in starts for n in range(10)])
     off = shown - wanted  # in the camera's frames; the encoder may blur a level or so
-    assert abs(off.mean()) < 0.3 and np.abs(off).max() < 1.2
+    # the next frame instead of the nearest moves the average; one frame alone may be a level out (half a frame + 1)
+    assert abs(off.mean()) < 0.3 and np.abs(off).max() < 1.5
 
 
 @pytest.mark.parametrize(("listed", "used"), [(" A....D aac  AAC\n A....D aac_at  aac (AudioToolbox)\n", "aac_at"), (" A....D aac  AAC\n", "aac")])
