@@ -9,6 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
+from boothsync.media.hdr import SAY as HDR_SAY, TAGS as HDR_TAGS
+
 FFMPEG = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
 # every file says it is normal video colour in the usual range, whatever the first camera's file was: a GoPro's
 # full range went through as it was, and a site that ignores that note shows it too dark or too contrasty
@@ -54,16 +56,17 @@ class OneEncoder:
     from the thread that feeds."""
 
     def __init__(self, dest: Path, w: int, h: int, rate: str, timescale: int, pix: str, args: list[str],
-                 cancel: Callable[[], bool] | None = None, on_frame: Callable[[int], None] | None = None):
+                 cancel: Callable[[], bool] | None = None, on_frame: Callable[[int], None] | None = None, hdr: bool = False):
         self.pix, self.cancel, self.on_frame = pix, cancel, on_frame
+        self._tags = HDR_TAGS if hdr else COLOUR_TAGS
         self._frames = self._told = 0
         self._piece: subprocess.Popen | None = None
         self._through: subprocess.Popen | None = None
         self._err = tempfile.TemporaryFile()
         self._proc = subprocess.Popen(
             [*FFMPEG, "-progress", "pipe:1", "-nostats", "-f", "rawvideo", "-pixel_format", pix, "-video_size", f"{w}x{h}",
-             "-framerate", rate, "-i", "pipe:0", "-vf", RAW_IS_709, "-an", "-r", rate, "-video_track_timescale", str(timescale),
-             *args, *COLOUR_TAGS, str(dest)],
+             "-framerate", rate, "-i", "pipe:0", "-vf", f"{HDR_SAY},setsar=1" if hdr else RAW_IS_709, "-an", "-r", rate, "-video_track_timescale", str(timescale),
+             *args, *self._tags, str(dest)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._err)
         self._reader = threading.Thread(target=self._count, daemon=True)
         self._reader.start()
@@ -98,7 +101,7 @@ class OneEncoder:
         """Draw one piece: ffmpeg's arguments up to its output. `through`: a program its frames go through on their way,
         given them in `pix`."""
         with tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as said:
-            self._piece = subprocess.Popen([*FFMPEG, *cmd, "-an", "-pix_fmt", pix or self.pix, *COLOUR_TAGS, "-f", "rawvideo", "pipe:1"],
+            self._piece = subprocess.Popen([*FFMPEG, *cmd, "-an", "-pix_fmt", pix or self.pix, *self._tags, "-f", "rawvideo", "pipe:1"],
                                            stdout=self._proc.stdin if through is None else subprocess.PIPE, stderr=err)
             if through is not None:
                 try:

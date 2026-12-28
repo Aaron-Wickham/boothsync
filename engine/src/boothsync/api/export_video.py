@@ -63,7 +63,7 @@ def _lengths(es: EditService, c: Ctx, which: str) -> list[float]:
 
 def _view(es: EditService, pid: str, which: str) -> dict:
     c = es.context(pid)
-    v = video_view(c.project, which, _lengths(es, c, which), lambda w, h: ex.render_seconds(c.project, w, h, 1.0), export_presets.mine())
+    v = video_view(c.project, which, _lengths(es, c, which), lambda s: ex.render_seconds(c.project, s.w, s.h, 1.0, s.hdr), export_presets.mine())
     if which == "set" and v["crops"]:
         found = es.svc.people_status(c.project)
         still = [x.label for x in c.project.cameras if framing_for(c.project, x.id).mode == "follow" and found.get(x.id) != "done"]
@@ -180,7 +180,7 @@ def test(project_id: str, body: Test, es: EditService = Depends(ex.get_edit_serv
         try:
             res = render_mp4(slice_sequence(seq, a, a + n, f"{seq.name} test"), dest, project_looks(ctx.project, ctx.project_dir), spec,
                              cancel=cancelled, progress=progress, lut_folder=ex.looks_folder(ctx.project_dir),
-                             picture_s=ex.render_seconds(ctx.project, spec.w, spec.h, 1.0))
+                             picture_s=ex.render_seconds(ctx.project, spec.w, spec.h, 1.0, spec.hdr))
         except (RenderCancelled, MixCancelled):
             raise JobCancelled() from None
         saving.remember(project_id, dest)

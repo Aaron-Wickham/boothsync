@@ -3,10 +3,10 @@ import type { MadeVideo, Recipe, VideoPreset, VideoShape, VideoView } from "../a
 
 export const RECIPE: Recipe = {
   preset: "youtube-4k", shape: "own", fit: false, codec: "h264", prores: "hq", container: "mp4", size: "2160", width: null, height: null, fps: "source", mbps: null, max_mbps: null,
-  fit_gb: null, old_times: null, profile: "high", level: "auto", keyframe_s: 0.5, b_frames: true, sound: "aac", aac_kbps: 320, hz: 48000, mono: false, watermark: null,
+  fit_gb: null, old_times: null, profile: "high", level: "auto", keyframe_s: 0.5, b_frames: true, hdr: false, sound: "aac", aac_kbps: 320, hz: 48000, mono: false, watermark: null,
 };
 export const MADE: MadeVideo = {
-  w: 3840, h: 2160, codec: "h264", prores: "hq", mbps: 45, max_mbps: 68, profile: "high", level: "auto", keyframe_s: 0.5, b_frames: true, sound: "aac",
+  w: 3840, h: 2160, codec: "h264", prores: "hq", mbps: 45, max_mbps: 68, profile: "high", level: "auto", keyframe_s: 0.5, b_frames: true, hdr: false, sound: "aac",
   aac_kbps: 320, hz: 48000, mono: false, container: "mp4", suffix: ".mp4", fps: "29.97",
 };
 const preset = (id: string, name: string, what: string, recipe: Partial<Recipe>, mine = false, shapes: VideoShape[] = ["own"]): VideoPreset => ({ id, name, what, mine, shapes, recipe: { ...RECIPE, ...recipe, preset: id } });
@@ -27,7 +27,7 @@ export function videoView(recipe: Partial<Recipe> = {}, over: Partial<VideoView>
   const [w, h] = [r.width ?? size?.[2] ?? 1920, r.height ?? size?.[3] ?? 1080];
   return {
     for: "set", recipe: r, preset: p ? { id: p.id, name: p.name, mine: p.mine } : null, changed: !!p && JSON.stringify({ ...p.recipe, watermark: r.watermark, shape: r.shape, fit: r.fit }) !== JSON.stringify(r),
-    made: { ...MADE, w, h, codec: r.codec, prores: r.prores, container: r.container, sound: r.sound },
+    made: { ...MADE, w, h, codec: r.codec, prores: r.prores, container: r.container, sound: r.sound, hdr: r.hdr },
     seconds: 2695, bytes: 15.2e9, render_s: 1500,
     options: {
       size: sizes.map(([id, label, w, h]) => ({ id, label, w, h, off: id === "4320" && r.codec === "h264" ? "8K needs HEVC or ProRes on this Mac" : null })),
@@ -36,6 +36,6 @@ export function videoView(recipe: Partial<Recipe> = {}, over: Partial<VideoView>
     },
     shapes: [{ id: "own", label: "16:9" }, { id: "9:16", label: "9:16" }, { id: "4:5", label: "4:5" }, { id: "1:1", label: "1:1" }],
     crops: r.shape !== "own" && !r.fit, framed: null,
-    shape: (w / h).toFixed(2), watermark: null, last_watermark: null, off: null, notes: [], warnings: [], presets, ...over,
+    shape: (w / h).toFixed(2), watermark: null, last_watermark: null, no_hdr: r.codec === "h264" ? "HDR needs HEVC or ProRes" : null, off: null, notes: [], warnings: [], presets, ...over,
   };
 }

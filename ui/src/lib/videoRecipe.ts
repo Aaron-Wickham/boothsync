@@ -19,8 +19,8 @@ export function setCodec(r: Recipe, codec: VideoCodec): Recipe {
   if (codec === r.codec) return r;
   const next: Recipe = { ...r, codec, level: "auto" };
   if (codec === "prores") return { ...next, ...NO_RATE, container: "mov", sound: r.sound === "aac" ? "pcm24" : r.sound };
-  if (r.codec === "prores") return { ...next, container: "mp4", sound: raw(r.sound) ? "aac" : r.sound };
-  return codec === "hevc" ? { ...next, max_mbps: null } : next;
+  if (r.codec === "prores") return { ...next, container: "mp4", sound: raw(r.sound) ? "aac" : r.sound, hdr: r.hdr && codec === "hevc" };
+  return codec === "hevc" ? { ...next, max_mbps: null } : { ...next, hdr: false };
 }
 
 export function setSize(r: Recipe, size: VideoSize, made: Pick<MadeVideo, "w" | "h">): Recipe {
@@ -57,8 +57,9 @@ export const fieldNumber = (n: number) => String(Number(n.toFixed(2)));
 
 /** "3840 × 2160 · 29.97 · H.264 · 45 Mbps · MP4" */
 export function madeOf(m: MadeVideo): string {
+  const hdr = m.hdr ? ["HDR"] : [];
   const how = m.codec === "prores" ? [`ProRes ${PRORES_FULL[m.prores]}`] : [CODEC_WORD[m.codec], `${plainNumber(m.mbps)} Mbps`];
-  return [`${m.w} × ${m.h}`, m.fps, ...how, m.container.toUpperCase()].join(" · ");
+  return [`${m.w} × ${m.h}`, m.fps, ...how, ...hdr, m.container.toUpperCase()].join(" · ");
 }
 
 export const comesTo = (v: Pick<VideoView, "bytes" | "render_s">) => `About ${fileSize(v.bytes)}, ${saveTime(v.render_s)} to save`;

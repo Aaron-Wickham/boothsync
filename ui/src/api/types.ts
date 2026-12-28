@@ -2221,6 +2221,8 @@ export interface Recipe {
   /** seconds between whole pictures */
   keyframe_s: number;
   b_frames: boolean;
+  /** the bright parts as they were, for an HDR screen: HEVC and ProRes only */
+  hdr: boolean;
   sound: VideoSound;
   aac_kbps: 128 | 192 | 256 | 320;
   hz: 48000 | 44100;
@@ -2240,6 +2242,8 @@ export interface MadeVideo {
   level: string;
   keyframe_s: number;
   b_frames: boolean;
+  /** the bright parts as they were, for an HDR screen: HEVC and ProRes only */
+  hdr: boolean;
   sound: VideoSound;
   aac_kbps: number;
   hz: number;
@@ -2284,6 +2288,8 @@ export interface VideoView {
   bytes: number;
   render_s: number;
   options: { size: (VideoChoice & { w: number; h: number })[]; fps: VideoChoice[]; level: VideoChoice[] };
+  /** why HDR can't be picked; null: it can */
+  no_hdr: string | null;
   /** why this Mac can't make it; null: it can */
   off: string | null;
   notes: string[];

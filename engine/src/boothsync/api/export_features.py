@@ -447,11 +447,11 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
     ex.room_for(room_bytes(spec, seq.duration / seq_fps(seq.rate)), dest.parent)
     looks = ex.looks_folder(copy)
     res = render_mp4(seq, dest, project_looks(ctx.project, copy), spec, cancel=cancelled, progress=progress, lut_folder=looks,
-                     picture_s=ex.render_seconds(ctx.project, spec.w, spec.h, 1.0), tag=f"{item.id}-", over=over)
+                     picture_s=ex.render_seconds(ctx.project, spec.w, spec.h, 1.0, spec.hdr), tag=f"{item.id}-", over=over)
     dest = res.path
     length = res.frames / seq_fps(seq.rate)
     if clip_id is None and length > 60:  # the next estimate goes by this Mac's own pace
-        ex.learn_pace(res.seconds / length / ex.render_cost(ctx.project, spec.w, spec.h))
+        ex.learn_pace(res.seconds / length / ex.render_cost(ctx.project, spec.w, spec.h, spec.hdr))
     saving.remember(pid, dest)
     poster, said = None, files_gone(ctx.project, copy, set_shots(es, pid))
     if clip_id is None:

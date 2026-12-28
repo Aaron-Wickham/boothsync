@@ -10,12 +10,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 from boothsync import watermarks
+from boothsync.camera_colour import full_range, profile_of
 from boothsync.export import recipe as rc
 from boothsync.export.can_encode import can_encode
 from boothsync.export.rate import CHOICES, camera_rates, fps_choice, plain, source_fps
 from boothsync.export.recipe import Spec
 from boothsync.export.watermark import drawn, shape_of
 from boothsync.media.probe import aspect_label
+from boothsync.media.working import white_of
 from boothsync.project.models import Fps, Project, Recipe
 
 CLIP_FRAME = (1080, 1920)
@@ -134,7 +136,7 @@ def mark(project: Project) -> str:
             was = Recipe(codec=r.codec, size=r.size, fps=r.fps, old_times=times)
             if r == (was if r.codec != "prores" else was.model_copy(update={"container": "mov", "sound": "pcm24"})):
                 return f"{r.size}:{quality}:{r.codec}"
-    said = r.model_dump_json(exclude={"preset"} | ({"watermark"} if r.watermark is None else set()) | ({"shape"} if r.shape == "own" else set()) | (set() if r.fit else {"fit"}))
+    said = r.model_dump_json(exclude={"preset"} | ({"watermark"} if r.watermark is None else set()) | ({"shape"} if r.shape == "own" else set()) | (set() if r.fit else {"fit"}) | (set() if r.hdr else {"hdr"}))
     return said + (framing_said(project) if crops(project, "set") else "")
 
 
@@ -149,7 +151,7 @@ def clip_mark(project: Project) -> str:
         r = r.model_copy(update={"watermark": None})
     if r.old_times is not None and r == Recipe(codec=r.codec, fps=r.fps, old_times=r.old_times):
         return ""
-    return ":" + r.model_dump_json(exclude={"preset"})
+    return ":" + r.model_dump_json(exclude={"preset"} | (set() if r.hdr else {"hdr"}))
 
 
 def _enlarged(project: Project, spec: Spec, which: str) -> str | None:
@@ -195,6 +197,15 @@ def made_of(s: Spec, fps: Rate) -> dict:
     return {k: v for k, v in dataclasses.asdict(s).items() if k not in ("old_times", "mark")} | {"suffix": s.suffix, "fps": plain(fps)}
 
 
+def no_hdr(project: Project, r: Recipe) -> str | None:
+    """Why HDR can't be picked, in words; None when it can."""
+    if r.codec == "h264":
+        return "HDR needs HEVC or ProRes"
+    if not any(white_of(profile_of(x), full_range(x)) > 1 for c in project.cameras for x in c.recordings if x.media):
+        return "No camera filmed in log or HDR"
+    return None
+
+
 def preset_name(project: Project, which: str, mine: list[rc.Preset]) -> str | None:
     """The preset it is made as, when nothing was changed since it was picked."""
     r = recipe_of(project, which)
@@ -204,9 +215,9 @@ def preset_name(project: Project, which: str, mine: list[rc.Preset]) -> str | No
     return named.name
 
 
-def video_view(project: Project, which: str, seconds: list[float], pace: Callable[[int, int], float], mine: list[rc.Preset]) -> dict:
+def video_view(project: Project, which: str, seconds: list[float], pace: Callable[[Spec], float], mine: list[rc.Preset]) -> dict:
     """What the Export screen shows of a recipe. `seconds`: how long each video it makes is (one for the set);
-    `pace(w, h)`: how many seconds a second of picture that big is expected to take."""
+    `pace(spec)`: how many seconds a second of such a picture is expected to take."""
     r, source, fps = recipe_of(project, which), source_fps(project), rate_of(project, which)
     s = spec_of(project, which, max(seconds, default=0.0))
     mine = [dataclasses.replace(p, recipe=said_once(project, which, p.recipe)) for p in mine]
@@ -227,8 +238,8 @@ def video_view(project: Project, which: str, seconds: list[float], pace: Callabl
         "framed": hashlib.sha1(framing_said(project).encode()).hexdigest()[:12] if crops(project, which) else None,
         "shape": shape_of(s.w, s.h), "watermark": {"x": s.mark.x, "y": s.mark.y, "w": s.mark.w, "h": s.mark.h, "percent": s.mark.percent, "enlarged": s.mark.enlarged} if s.mark else None,
         "last_watermark": was.model_dump(mode="json") if r.watermark is None and (was := watermarks.last()) is not None else None,
-        "seconds": sum(seconds), "bytes": s.bytes(sum(seconds)), "render_s": round(pace(s.w, s.h) * sum(seconds)),
-        "options": opts, "off": why_off(project, which), "notes": [x for x in (small, f"Motion can stutter at {plain(fps)}." if uneven else None) if x],
+        "seconds": sum(seconds), "bytes": s.bytes(sum(seconds)), "render_s": round(pace(s) * sum(seconds)),
+        "options": opts, "no_hdr": no_hdr(project, r), "off": why_off(project, which), "notes": [x for x in (small, f"Motion can stutter at {plain(fps)}." if uneven else None) if x],
         "warnings": list(dict.fromkeys(w for x in (min(seconds), max(seconds)) for w in rc.limits(named, s, fps, x))) if seconds else [],
         "presets": [{"id": p.id, "name": p.name, "what": p.what, "mine": p in mine, "recipe": p.recipe.model_dump(mode="json"),
                      "shapes": [i for i, ids in suits.items() if p.id in ids]} for p in [*kinds, *mine]],

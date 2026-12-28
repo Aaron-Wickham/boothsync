@@ -794,14 +794,14 @@ def learn_pace(times: float) -> None:
         log.warning("could not keep how fast this Mac saves", exc_info=True)
 
 
-def render_cost(project: Project, w: int, h: int) -> float:
+def render_cost(project: Project, w: int, h: int, hdr: bool = False) -> float:
     """Seconds of rendering per second of video (measured on one long cut from 5.3K, M5): reading the
     footage, then so much per megapixel, and more than that again where colour changes (a log or HDR camera,
-    a match, a look), and again for each area on the whole set or a camera. The graphics chip does color almost for nothing."""
+    a match, a look), and again for each area on the whole set or a camera. The graphics chip does color almost for nothing, but not HDR."""
     colour = (project.colour_match.on or bool(saved_state(project))
               or any(rec_lut(r) for c in project.cameras for r in c.recordings if r.media))
     areas = len(project.grade.all.live.areas) + sum(len(g.live.areas) for g in project.grade.cameras.values()) / max(1, len(project.cameras))
-    per = 0.0 if not colour else 0.01 if not areas and color_chip.usable() else 0.08
+    per = (0.0 if not colour else 0.01 if not areas and not hdr and color_chip.usable() else 0.08) + (0.08 if hdr else 0.0)
     return 0.18 + w * h / 1e6 * (0.032 + per + 0.075 * areas)
 
 
@@ -811,12 +811,12 @@ def mp4_view(project: Project, eff) -> dict:
     seconds = max(0.0, eff.end - eff.start)
     s = spec_of(project, "set", seconds)
     return {"width": s.w, "height": s.h, "project_height": min(project.settings.width, project.settings.height), "seconds": seconds,
-            "bytes": s.bytes(seconds), "render_s": round(render_seconds(project, s.w, s.h, seconds))}
+            "bytes": s.bytes(seconds), "render_s": round(render_seconds(project, s.w, s.h, seconds, s.hdr))}
 
 
-def render_seconds(project: Project, w: int, h: int, seconds: float) -> float:
+def render_seconds(project: Project, w: int, h: int, seconds: float, hdr: bool = False) -> float:
     """How long this Mac is expected to take."""
-    return render_pace() * render_cost(project, w, h) * seconds
+    return render_pace() * render_cost(project, w, h, hdr) * seconds
 
 
 YOUTUBE_MAX = 5000  # characters YouTube takes in a description

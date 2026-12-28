@@ -703,6 +703,7 @@ class Recipe(BaseModel):
     level: Literal["auto", "3.0", "3.1", "3.2", "4.0", "4.1", "4.2", "5.0", "5.1", "5.2"] = "auto"
     keyframe_s: float = Field(default=0.5, ge=0.1, le=10, allow_inf_nan=False)  # half a second, as YouTube asks
     b_frames: bool = True
+    hdr: bool = False  # HEVC and ProRes only
     sound: Literal["aac", "pcm16", "pcm24", "none"] = "aac"
     aac_kbps: Literal[128, 192, 256, 320] = 320
     hz: Literal[48000, 44100] = 48000

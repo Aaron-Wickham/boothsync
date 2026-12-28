@@ -213,6 +213,20 @@ describe("All settings", () => {
     expect(within(screen.getByRole("radiogroup", { name: "Video format" })).getByRole("radio", { name: "H.264" })).toBeChecked();
   });
 
+  it("HDR: off for H.264 and says why, on for HEVC, and gone again with it", async () => {
+    await mount();
+    const hdr = () => screen.getByRole("switch", { name: "HDR" });
+    expect(hdr()).toBeDisabled();
+    expect(screen.getByText("HDR needs HEVC or ProRes")).toBeInTheDocument();
+    pick("Video format", "HEVC");
+    await waitFor(() => expect(hdr()).toBeEnabled());
+    fireEvent.click(hdr());
+    await waitFor(() => expect(sent()).toMatchObject({ codec: "hevc", hdr: true }));
+    expect(await screen.findByText("The preview shows the normal picture")).toBeInTheDocument();
+    pick("Video format", "H.264");
+    await waitFor(() => expect(sent()).toMatchObject({ codec: "h264", hdr: false }));
+  });
+
   it("what can't be picked is off and says why; ProRes keeps an MP4 out", async () => {
     await mount();
     const size = within(screen.getByRole("radiogroup", { name: "Video size" }));
