@@ -2,7 +2,7 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
-## 1.0.25 (2026-12-28)
+## 1.0.26 (2026-12-28)
 
 **Better**
 

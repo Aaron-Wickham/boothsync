@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
-**Done 2026-12-28**, in 1.0.25. A full 4K save takes about half the time, against the three quarters it had to beat. The numbers: [verification.md](../../verification.md#color-on-the-graphics-chip).
+**Done 2026-12-28**, in 1.0.26. A full 4K save takes about half the time, against the three quarters it had to beat. The numbers: [verification.md](../../verification.md#color-on-the-graphics-chip).
 
 **Goal:** A 4K save takes about a third less time, and the picture stays the same to the eye.
 
