@@ -73,6 +73,7 @@ import {
   X,
   Zap,
   ZoomIn,
+  GripVertical,
 } from "lucide-react";
 
 const ICONS = {
@@ -108,6 +109,7 @@ const ICONS = {
   delete: Trash2,
   add: Plus,
   close: X,
+  grip: GripVertical,
   copy: Copy,
   fit: Maximize2,
   fitWidth: MoveHorizontal,

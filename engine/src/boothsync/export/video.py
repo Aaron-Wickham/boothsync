@@ -127,6 +127,20 @@ def why_off(project: Project, which: str) -> str | None:
     return f"{size} needs HEVC or ProRes on this Mac" if r.codec == "h264" else f"This Mac can't make {size} in {rc.FORMATS[r.codec]}"
 
 
+def made_of(s: Spec, fps: Rate) -> dict:
+    """What a video is made as, for the screens."""
+    return {k: v for k, v in dataclasses.asdict(s).items() if k not in ("old_times", "mark")} | {"suffix": s.suffix, "fps": plain(fps)}
+
+
+def preset_name(project: Project, which: str, mine: list[rc.Preset]) -> str | None:
+    """The preset it is made as, when nothing was changed since it was picked."""
+    r = recipe_of(project, which)
+    named = next((p for p in [*rc.PRESETS, *mine] if p.id == r.preset), None)
+    if named is None or (r if named in mine else r.model_copy(update={"watermark": None})) != named.recipe:
+        return None
+    return named.name
+
+
 def video_view(project: Project, which: str, seconds: list[float], pace: Callable[[int, int], float], mine: list[rc.Preset]) -> dict:
     """What the Export screen shows of a recipe. `seconds`: how long each video it makes is (one for the set);
     `pace(w, h)`: how many seconds a second of picture that big is expected to take."""
@@ -141,7 +155,7 @@ def video_view(project: Project, which: str, seconds: list[float], pace: Callabl
         "for": which, "recipe": r.model_dump(mode="json"), "preset": {"id": named.id, "name": named.name, "mine": named in mine} if named else None,
         # a built-in one has no say in the watermark
         "changed": named is not None and (r if named in mine else r.model_copy(update={"watermark": None})) != named.recipe,
-        "made": {k: v for k, v in dataclasses.asdict(s).items() if k not in ("old_times", "mark")} | {"suffix": s.suffix, "fps": plain(fps)},
+        "made": made_of(s, fps),
         "shape": shape_of(s.w, s.h), "watermark": {"x": s.mark.x, "y": s.mark.y, "w": s.mark.w, "h": s.mark.h, "percent": s.mark.percent, "enlarged": s.mark.enlarged} if s.mark else None,
         "last_watermark": was.model_dump(mode="json") if r.watermark is None and (was := watermarks.last()) is not None else None,
         "seconds": sum(seconds), "bytes": s.bytes(sum(seconds)), "render_s": round(pace(s.w, s.h) * sum(seconds)),

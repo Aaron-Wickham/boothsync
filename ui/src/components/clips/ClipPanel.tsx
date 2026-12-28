@@ -176,6 +176,7 @@ export function ClipPanel(p: Props) {
   const uid = useId();
   const [open, setOpen] = useState<"cuts" | "motion" | null>(null);
   const exp = useClipsExport(p.projectId, p.hook);
+  const toast = useToast();
   const renders = useRenders(p.projectId);
   const reveal = useRevealExport(p.projectId);
   useRefetchWhenSaved(renders, p.clip ? [p.clip.id] : [], p.hook.refetch);
@@ -303,6 +304,7 @@ export function ClipPanel(p: Props) {
           {thisWhy && <Why id={`${uid}-this`}>{thisWhy}</Why>}
           {waitWhy === `${uid}-loading` && <Why id={waitWhy}>Loading this clip's cuts…</Why>}
         </div>
+        <div className="btn-row export-save">
         <Button
           variant={p.quiet ? "secondary" : "primary"}
           size="lg"
@@ -315,6 +317,10 @@ export function ClipPanel(p: Props) {
         >
           Save clip
         </Button>
+        <Button size="lg" busy={renders.state(clip.id).adding} busyLabel="Adding…" disabled={!!reason || !edit || !!p.blocked} aria-describedby={thisIds} title="Saves the clip as it is now, after the videos already in line" onClick={() => void renders.queue(clip.id).then((ok) => ok === true && toast("Added to the queue. It's in Jobs."))}>
+          Add to queue
+        </Button>
+        </div>
         <Button
           busy={exp.exporting === "some"}
           busyLabel="Exporting…"

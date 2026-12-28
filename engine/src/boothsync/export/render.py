@@ -476,10 +476,10 @@ def scale_for(seq: ExportSequence, spec: Spec) -> float:
 
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None = None, *, trim_db: float = 0.0,
                cancel: Callable[[], bool] | None = None, progress: Callable[[float, str], None] | None = None,
-               lut_folder: Path | None = None, software: bool = False, picture_s: float = 1.0) -> RenderResult:
+               lut_folder: Path | None = None, software: bool = False, picture_s: float = 1.0, tag: str = "") -> RenderResult:
     """Render `seq` to `dest` (whose suffix is `spec.suffix`) as `spec` says; None: H.264 at the sequence's size.
     `looks(item)`: the item's colour. Writes `dest` only when whole. `picture_s`: how long a second of picture is
-    expected to take, for the bar's shares."""
+    expected to take, for the bar's shares. `tag`: in its working folder's name, to know whose it was."""
     spec = spec or Spec(seq.width, seq.height, mbps=auto_mbps("h264", seq.width, seq.height, seq_fps(seq.rate)))
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
@@ -489,7 +489,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         raise JobError("said", "Can't read your watermark's image. Add it again, then save.")
     chunks = [parts[i: i + CHUNK_ITEMS] for i in range(0, len(parts), CHUNK_ITEMS)]
     total = max(1, seq.duration)
-    work = Path(tempfile.mkdtemp(prefix="boothsync-render-", dir=str(dest.parent)))
+    work = Path(tempfile.mkdtemp(prefix=f"boothsync-render-{tag}", dir=str(dest.parent)))
     folder = lut_folder or work
     notes: list[str] = []
     say = progress or (lambda f, m: None)

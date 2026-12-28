@@ -13,6 +13,8 @@ from boothsync.analysis import models
 from boothsync.api import analysis, clip_edit as clip_edit_api, clips as clips_api, defaults as defaults_api, edit, export as export_api, framing as framing_api, jobs as jobs_api, media, projects, soundcloud_api, sync, system, ws
 from boothsync.api import music_features, rooms
 from boothsync.api.edit_service import EditService
+from boothsync.api import export_features, export_queue
+from boothsync.api.export_queue import ExportQueue
 from boothsync.api.export_watch import ExportRegistry, ExportWatch
 from boothsync.api.services import ApiError, Services
 from boothsync.api.tighten import Tightener
@@ -138,6 +140,7 @@ def create_app(
         yield
         app.state.services.learner.stop()
         app.state.tighten.stop()
+        app.state.export_queue.close()  # first: what is left in line comes back after a restart
         jobs.shutdown()
         aside.stop()
 
@@ -158,6 +161,7 @@ def create_app(
     app.state.store = ProjectStore(data_dir if data_dir is not None else paths.app_dir() / "projects")
     app.state.services = Services(app.state.store, jobs)
     app.state.edit = EditService(app.state.services)
+    app.state.export_queue = ExportQueue(app.state.services, export_features.save_queued(app.state.services))
     app.state.tighten = Tightener(app.state.services, app.state.edit, app.state.exports)
 
     @app.exception_handler(KeyError)
@@ -189,6 +193,7 @@ def create_app(
     app.include_router(edit.router)
     app.include_router(export_api.router)
     app.include_router(__import__("boothsync.api.export_features", fromlist=["router"]).router)
+    app.include_router(export_queue.router)
     app.include_router(__import__("boothsync.api.export_publish", fromlist=["router"]).router)
     app.include_router(__import__("boothsync.api.export_video", fromlist=["router"]).router)
     app.include_router(__import__("boothsync.api.export_video", fromlist=["presets"]).presets)

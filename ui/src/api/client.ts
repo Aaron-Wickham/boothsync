@@ -591,7 +591,18 @@ export const savePoster = (id: string, exists: Exists, clipId?: string) => reque
 export const saveDescription = (id: string, exists: Exists) => request<{ path: string }>("POST", `${base(id)}/export/description`, { exists }, LONG);
 
 /** Start a render (a job, kind "render"): one clip or the full set as MP4, or the full set's sound. */
-export const startRender = (id: string, what: { clip_id: string } | { full_set: true; exists?: Exists } | { graded: true } | { audio: SoundFile; exists?: Exists }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
+import type { ExportQueue } from "./types";
+/** `later`: at the end of the line. With the line paused, one added to it has no job yet. */
+export const startRender = (id: string, what: { clip_id: string; later?: true } | { full_set: true; exists?: Exists; later?: true } | { graded: true } | { audio: SoundFile; exists?: Exists }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
+/** The videos in line, from every project. Each change answers the list after it. */
+export const exportsApi = {
+  list: () => request<ExportQueue>("GET", "/api/exports"),
+  goOn: () => request<ExportQueue>("POST", "/api/exports/continue"),
+  order: (ids: string[]) => request<ExportQueue>("POST", "/api/exports/order", { ids }),
+  retry: (id: string) => request<ExportQueue>("POST", `/api/exports/${id}/retry`),
+  remove: (id: string) => request<ExportQueue>("DELETE", `/api/exports/${id}`),
+  reveal: (id: string) => request<void>("POST", `/api/exports/${id}/reveal`),
+};
 
 /** The finished render's file; 404 not_ready before it is done. */
 export const renderResult = (id: string, jobId: string) => request<RenderResult>("GET", `${base(id)}/export/render/${seg(jobId)}`);

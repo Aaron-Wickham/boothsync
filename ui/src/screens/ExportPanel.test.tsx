@@ -338,8 +338,8 @@ describe("Export panel: export", () => {
     const accent = panel().querySelectorAll(".btn.primary");
     expect(accent).toHaveLength(1);
     expect(accent[0]).toHaveTextContent("Save as MP4");
-    const foot = [...panel().querySelectorAll<HTMLElement>(".export-go, .export-go ~ .btn")].map((b) => b.textContent);
-    expect(foot).toEqual(["Save as MP4", "Export to Premiere", "Resolve / Final Cut"]);
+    const foot = [...panel().querySelectorAll<HTMLElement>(".export-save .btn, .export-save ~ .btn")].map((b) => b.textContent);
+    expect(foot).toEqual(["Save as MP4", "Add to queue", "Export to Premiere", "Resolve / Final Cut"]);
   });
 
   const ANSWER = {
@@ -955,6 +955,20 @@ describe("Export panel: extras and other outputs", () => {
     expect(await within(panel()).findByRole("alert")).toHaveTextContent("4K needs HEVC or ProRes on this Mac");
     expect(within(panel()).getByText("Facebook takes 4 GB at most.")).toBeInTheDocument();
     expect(within(panel()).getByText("Motion can stutter at 24.")).toBeInTheDocument();
+  });
+
+  it("Add to queue leaves Save as it is, and asks about a name another one has", async () => {
+    await mount();
+    const added = { id: "q1", kind: "render", project_id: "p1", target: "full_set", status: "queued", later: true, export: "e1", progress: 0, message: "", error: null } as Job;
+    vi.mocked(startRender).mockRejectedValueOnce(new ApiError(409, "file_exists", "", undefined, { name: "Set.mp4", original: true, queued: true })).mockResolvedValue(added);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Add to queue" }));
+    expect(await within(panel()).findByText("A video in the queue has this name.")).toBeInTheDocument();
+    expect(startRender).toHaveBeenLastCalledWith("p1", { full_set: true, exists: "ask", later: true });
+    expect(within(panel()).queryByRole("button", { name: "Replace it" })).toBeNull();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Keep both" }));
+    expect(await screen.findByText("Added to the queue. It's in Jobs.")).toBeInTheDocument();
+    expect(startRender).toHaveBeenLastCalledWith("p1", { full_set: true, exists: "both", later: true });
+    expect(within(panel()).getByRole("button", { name: "Save as MP4" })).toBeEnabled();
   });
 
   it("the sound on its own", async () => {

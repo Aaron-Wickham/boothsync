@@ -26,6 +26,8 @@ export interface RenderState {
   result: RenderResult | null;
   /** asking the engine to start it */
   starting: boolean;
+  /** asking the engine to put it in line */
+  adding: boolean;
   /** the start was refused: a plain line, the engine's words under Details */
   error: ErrorWords | null;
 }
@@ -37,6 +39,8 @@ export interface Renders {
   /** `sound`: the kind of file, for SOUND. `exists`: what to do when the full set's file is there; resolves to the
    * engine's refusal when it asks (file_exists), for the panel to ask with. */
   start: (key: string, sound?: SoundFile, exists?: Exists) => Promise<ApiError | null>;
+  /** Put the set or a clip at the end of the line, as it is now. True once it is there; as `start` when refused. */
+  queue: (key: string, exists?: Exists) => Promise<ApiError | boolean>;
   /** save the 10 seconds from `t` (TEST) */
   test: (what: { for: VideoFor; clip_id?: string; t: number }) => Promise<void>;
   cancel: (key: string) => void;
@@ -53,6 +57,7 @@ export function useRenders(projectId: string): Renders {
   const [started, setStarted] = useState<Record<string, Job>>({});
   const [results, setResults] = useState<Record<string, RenderResult>>({});
   const [starting, setStarting] = useState<Record<string, boolean>>({});
+  const [adding, setAdding] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, ErrorWords>>({});
   const toast = useToast();
   const asked = useRef(new Set<string>());
@@ -61,7 +66,7 @@ export function useRenders(projectId: string): Renders {
     (key: string): Job | null => {
       const own = started[key];
       if (own) return live.find((j) => j.id === own.id) ?? own;
-      for (let i = live.length - 1; i >= 0; i--) if (live[i].kind === "render" && live[i].target === key) return live[i];
+      for (let i = live.length - 1; i >= 0; i--) if (live[i].kind === "render" && live[i].target === key && !(live[i].later && live[i].status === "queued")) return live[i];
       return null;
     },
     [live, started],
@@ -100,6 +105,24 @@ export function useRenders(projectId: string): Renders {
     [projectId],
   );
 
+  const queue = useCallback(
+    async (key: string, exists: Exists = "ask") => {
+      setAdding((s) => ({ ...s, [key]: true }));
+      setErrors(({ [key]: _gone, ...rest }) => rest);
+      try {
+        await startRender(projectId, key === FULL_SET ? { full_set: true, exists, later: true } : { clip_id: key, later: true });
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "file_exists") return e;
+        setErrors((cur) => ({ ...cur, [key]: exportErrorText(e) }));
+        return false;
+      } finally {
+        setAdding(({ [key]: _gone, ...rest }) => rest);
+      }
+    },
+    [projectId],
+  );
+
   const test = useCallback(
     async (what: { for: VideoFor; clip_id?: string; t: number }) => {
       setStarting((s) => ({ ...s, [TEST]: true }));
@@ -132,12 +155,12 @@ export function useRenders(projectId: string): Renders {
   const state = useCallback(
     (key: string): RenderState => {
       const job = jobFor(key);
-      return { job, result: job ? (results[job.id] ?? null) : null, starting: !!starting[key], error: errors[key] ?? null };
+      return { job, result: job ? (results[job.id] ?? null) : null, starting: !!starting[key], adding: !!adding[key], error: errors[key] ?? null };
     },
-    [jobFor, results, starting, errors],
+    [jobFor, results, starting, adding, errors],
   );
   const active = useCallback((key: string) => isActive(jobFor(key)), [jobFor]);
-  return { state, active, start, test, cancel, forget };
+  return { state, active, start, queue, test, cancel, forget };
 }
 
 /** Read the clips again as each of these finishes saving: the engine marks a saved clip as saved. */

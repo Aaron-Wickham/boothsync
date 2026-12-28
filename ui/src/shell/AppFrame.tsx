@@ -11,6 +11,7 @@ import { HelpContext, type HelpContextValue, type HelpTour } from "../lib/help";
 import { STEP_PATHS } from "../lib/steps";
 import { useDocumentTitle } from "../lib/title";
 import { useNoSwipeBack } from "../lib/useNoSwipeBack";
+import { useExports } from "../lib/useExports";
 import { useAppMenu } from "../lib/useAppMenu";
 import type { ProjectState } from "../lib/useProject";
 import HelpMenu from "./HelpMenu";
@@ -24,6 +25,7 @@ import Logo from "../ui/Logo";
 import { layerCount } from "../ui/layers";
 
 const NO_JOBS: Job[] = [];
+const noop = () => {};
 
 interface Props {
   /** Set on /p/:id/* routes. */
@@ -42,7 +44,10 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const project = state?.project ?? null;
   const jobs = state?.jobs ?? NO_JOBS;
   // the bar and the tab title: a percent that never runs backwards, an ETA only once it can be trusted
-  const stats = useSteadyStats(useJobStats(jobs, project));
+  // the videos in line are listed once, from every project; the rest are this project's jobs
+  const exports = useExports();
+  const listed = useMemo(() => (jobs.some((j) => j.export) || exports.jobs.length ? [...jobs.filter((j) => !j.export), ...exports.jobs] : jobs), [jobs, exports.jobs]);
+  const stats = useSteadyStats(useJobStats(listed, project));
   const announcement = useAnnouncements(jobs, project);
   useDocumentTitle(pathname, project, jobs, stats, project ? attentionCount(project, jobs) : 0);
 
@@ -89,7 +94,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       // ⇧J by the held Shift and the physical key: Caps Lock alone never fires it
-      if (e.shiftKey && e.code === "KeyJ" && projectId) setJobsOpen((o) => !o);
+      if (e.shiftKey && e.code === "KeyJ" && (projectId || jobsBtn.current)) setJobsOpen((o) => !o);
       else if (e.key === "?") openHelp();
     };
     window.addEventListener("keydown", onKey);
@@ -124,15 +129,16 @@ export default function AppFrame({ projectId, state, children }: Props) {
         {projectId && project && <StepNav projectId={projectId} project={project} jobs={jobs} />}
         <div className="app-bar-right">
           {projectId && <div ref={setNextSlot} className="app-bar-next" />}
-          {projectId && project && state && (
+          {((projectId && project && state) || (!projectId && exports.items.length > 0)) && (
             <JobsButton
+              exports={exports}
               stats={stats}
               project={project}
               open={jobsOpen}
               onToggle={() => (jobsOpen ? closeJobs() : setJobsOpen(true))}
               onClose={() => setJobsOpen(false)}
               buttonRef={jobsBtn}
-              onJobChanged={state.upsertJob}
+              onJobChanged={state?.upsertJob ?? noop}
               readOnly={lost}
             />
           )}

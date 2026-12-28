@@ -49,6 +49,8 @@ export interface Taken {
   name: string;
   /** one of the project's own recordings (or a folder): it can't be replaced */
   original: boolean;
+  /** a video in the queue has the name */
+  queued?: boolean;
   again: (exists: "replace" | "both") => void;
 }
 
@@ -60,7 +62,7 @@ export function NameTaken({ taken, onDone }: { taken: Taken; onDone: () => void 
   return (
     <div className="notice warning name-taken" role="alert">
       <div className="grow group">
-        <p>{taken.original ? "One of your recordings has this name." : "A file with this name is already there."}</p>
+        <p>{taken.queued ? "A video in the queue has this name." : taken.original ? "One of your recordings has this name." : "A file with this name is already there."}</p>
         <p className="t-caption file-name" title={taken.name}>
           {truncateMiddle(taken.name, 60)}
         </p>
