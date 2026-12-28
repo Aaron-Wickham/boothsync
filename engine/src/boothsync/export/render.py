@@ -33,6 +33,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
@@ -549,8 +550,15 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
     notes: list[str] = []
     say = progress or (lambda f, m: None)
     length = seq.duration / seq_fps(seq.rate)
-    whole = picture_s + MIX_S + GOES_S + JOIN_S
-    mix_at, goes_at, join_at = picture_s / whole, (picture_s + MIX_S) / whole, (picture_s + MIX_S + GOES_S) / whole
+    # the sound is made while the picture is drawn, on cores that has no use for: the bar goes by the picture, and by
+    # the sound only when that takes longer
+    sound_s = MIX_S + GOES_S
+    drawing_s = max(picture_s, sound_s)
+    mix_at, join_at = min(picture_s, drawing_s) / (drawing_s + JOIN_S), drawing_s / (drawing_s + JOIN_S)
+    stop = threading.Event()
+    pool = ThreadPoolExecutor(1, "boothsync-sound")
+    heard: Future[Path] | None = None
+    drawn_all = False
     fps, frame, size = seq_fps(seq.rate), (spec.w, spec.h), scale_for(seq, spec)
     name, enc = encoder_args(spec, fps, software)
     pix, suffix = spec.pix, spec.suffix
@@ -586,8 +594,32 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             return (_chunk_cmd(seq, chunk, lambda _: None, media, folder, script, size, raw, frame, None, box),
                     color_chip.command(runs, *frame, pix, box, mark), raw)
 
+        def sound() -> Path:
+            """The mix, as it goes beside the picture."""
+            def halt() -> bool:
+                return stop.is_set() or (cancel is not None and cancel())
+
+            def at(f: float, what: str) -> None:
+                if drawn_all:
+                    say(max(mix_at, join_at * f), what)
+
+            _all_there(seq, parts)
+            wav = write_mix(seq, work / "mix.wav", trim_db, cancel=halt, progress=lambda f: at(MIX_S / sound_s * f, "Mixing the sound"))
+            _all_there(seq, parts)  # (the mix has silence for one that is gone)
+            goes = Goes(length, lambda f: at((MIX_S + GOES_S * f) / sound_s, "Mixing the sound"))
+
+            def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
+                out = work / "trial.m4a"
+                run(["-i", str(src), "-map", "0:a:0", *sound_args(spec), str(out)], halt, on_seconds=goes.written)
+                return out
+
+            return fit_peaks(wav, work, trial, halt, goes) if spec.sound == "aac" else wav
+
+        def no_sound() -> bool:
+            return heard is not None and heard.done() and heard.exception() is not None
+
         def draw(enc: list[str]) -> None:
-            one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, cancel,
+            one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, lambda: no_sound() or (cancel is not None and cancel()),
                              lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
             try:
                 for i, chunk in enumerate(chunks):
@@ -622,8 +654,14 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                     time.sleep(0.1)
             drawn(enc)
 
+        if spec.sound != "none":
+            heard = pool.submit(sound)
         try:
             encoded()
+        except RenderCancelled:
+            if heard is not None and no_sound() and not isinstance(heard.exception(), (RenderCancelled, MixCancelled)):
+                heard.result()  # what stopped the picture
+            raise
         except EncoderFailed as exc:
             if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
                 raise
@@ -634,23 +672,8 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             software = True
             name, enc = encoder_args(spec, fps, True)
             draw(enc)
-        wav = None
-        if spec.sound != "none":
-            say(mix_at, "Mixing the sound")
-            _all_there(seq, parts)
-            wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
-                            progress=lambda f: say(mix_at + (goes_at - mix_at) * f, "Mixing the sound"))
-            _all_there(seq, parts)  # (the mix has silence for one that is gone)
-            say(goes_at, "Saving the file")
-            goes = Goes(length, lambda f: say(goes_at + (join_at - goes_at) * f, "Saving the file"))
-
-            def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
-                out = work / "trial.m4a"
-                run(["-i", str(src), "-map", "0:a:0", *sound_args(spec), str(out)], cancel, on_seconds=goes.written)
-                return out
-
-            if spec.sound == "aac":
-                wav = fit_peaks(wav, work, trial, cancel, goes)
+        drawn_all = True
+        wav = heard.result() if heard is not None else None
         say(join_at, "Saving the file")
         run(["-i", str(picture), *(["-i", str(wav), "-map", "0:v:0", "-map", "1:a:0"] if wav else ["-map", "0:v:0"]),
              "-c:v", "copy", *sound_args(spec), "-movflags", "+faststart", str(part)],
@@ -665,6 +688,8 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)) from exc  # it says only "System error."
         raise
     finally:
+        stop.set()
+        pool.shutdown(wait=True)
         shutil.rmtree(work, ignore_errors=True)
     with contextlib.suppress(JobCancelled):  # too late to cancel: it is there
         say(1.0, "Done")

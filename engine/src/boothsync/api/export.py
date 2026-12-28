@@ -47,6 +47,7 @@ from boothsync.colour_match import CameraMatch, apply as apply_lumetri, at_stren
 from boothsync.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, sequence_fingerprint, unfollowed_cameras
 from boothsync.export.common import drop_names, not_carried, not_carried_notes
 from boothsync.export.crowd_ride import Ride, crowd_ride
+from boothsync.export import color_chip
 from boothsync.export.crowd_stem import Bed, Stem, Stretch, bed_stretches, edge_gain, ensure_stem
 from boothsync.export.lufs import Loudness, plan_trim, target_lufs
 from boothsync.export.mixdown import apply_trim, measure_sequence
@@ -796,11 +797,12 @@ def learn_pace(times: float) -> None:
 def render_cost(project: Project, w: int, h: int) -> float:
     """Seconds of rendering per second of video (measured on one long cut from 5.3K, M5): reading the
     footage, then so much per megapixel, and more than that again where colour changes (a log or HDR camera,
-    a match, a look), and again for each area on the whole set or a camera."""
+    a match, a look), and again for each area on the whole set or a camera. The graphics chip does color almost for nothing."""
     colour = (project.colour_match.on or bool(saved_state(project))
               or any(rec_lut(r) for c in project.cameras for r in c.recordings if r.media))
     areas = len(project.grade.all.live.areas) + sum(len(g.live.areas) for g in project.grade.cameras.values()) / max(1, len(project.cameras))
-    return 0.18 + w * h / 1e6 * (0.032 + (0.08 if colour else 0.0) + 0.075 * areas)
+    per = 0.0 if not colour else 0.01 if not areas and color_chip.usable() else 0.08
+    return 0.18 + w * h / 1e6 * (0.032 + per + 0.075 * areas)
 
 
 def mp4_view(project: Project, eff) -> dict:

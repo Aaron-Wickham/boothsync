@@ -7,6 +7,8 @@ import json
 import os
 import shutil
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -457,3 +459,43 @@ def test_the_room_a_save_needs_counts_its_sound():
     assert room_bytes(s, 100) == round(2 * s.bytes(100)) + 3 * 384_000 * 100
     assert room_bytes(but(s, sound="pcm24"), 100) == round(2 * but(s, sound="pcm24").bytes(100)) + 384_000 * 100
     assert room_bytes(but(s, sound="none"), 100) == round(2 * but(s, sound="none").bytes(100))
+
+
+@pytest.mark.parametrize("fails", [None, "sound", "picture"])
+def test_the_sound_is_made_while_the_picture_is_drawn_and_either_stops_the_other(tmp_path, monkeypatch, fails):
+    from boothsync.export import render
+
+    drawing, mixing, stopped = threading.Event(), threading.Event(), []
+    mix, feed = render.write_mix, render.OneEncoder.feed
+
+    def slow_mix(*a, cancel, **k):
+        mixing.set()
+        assert drawing.wait(20)
+        if fails == "sound":
+            raise ValueError("no sound")
+        if fails == "picture":
+            while not cancel():
+                time.sleep(0.01)
+            stopped.append("sound")
+            raise render.MixCancelled()
+        return mix(*a, cancel=cancel, **k)
+
+    def slow_feed(self, *a):
+        drawing.set()
+        assert mixing.wait(20)
+        if fails == "picture":
+            raise render.RenderFailed("no picture")
+        while fails == "sound" and not self.cancel():
+            time.sleep(0.01)
+        return feed(self, *a)
+
+    monkeypatch.setattr(render, "write_mix", slow_mix)
+    monkeypatch.setattr(render.OneEncoder, "feed", slow_feed)
+    seq, out = _still(tmp_path), tmp_path / "o.mp4"
+    if fails is None:
+        assert _streams(render_mp4(seq, out, lambda _: None).path)[1]["codec_name"] == "aac"
+        return
+    with pytest.raises(ValueError if fails == "sound" else render.RenderFailed, match=f"no {fails}"):
+        render_mp4(seq, out, lambda _: None)
+    assert stopped == (["sound"] if fails == "picture" else [])
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["cam.mp4"]
