@@ -69,6 +69,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+/** Waits until the screen has stopped rendering: on a busy Mac a last load can still be on its way, and it isn't the playhead's. */
+async function settled() {
+  for (let quiet = 0, n = renders.n; quiet < 3; ) {
+    await act(() => new Promise<void>((r) => setTimeout(r, 20)));
+    quiet = renders.n === n ? quiet + 1 : 0;
+    n = renders.n;
+  }
+}
+
 const ruler = () => screen.getByRole("slider", { name: "Playhead" });
 
 describe("Timeline: the playhead renders only what reads it (audit U1)", () => {
@@ -79,10 +88,10 @@ describe("Timeline: the playhead renders only what reads it (audit U1)", () => {
       </MemoryRouter>,
     );
     await screen.findByTestId("playhead");
-    await act(async () => {}); // settle the loads
+    await settled();
     // one step off where it opened (the music's start, a song's edge: crossing that may render the screen)
     fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight", shiftKey: true });
-    await act(async () => {});
+    await settled();
     const before = renders.n;
     expect(before).toBeGreaterThan(0); // the counter sees the screen's renders
     const line = screen.getByTestId("playhead");
@@ -103,7 +112,7 @@ describe("Timeline: the playhead renders only what reads it (audit U1)", () => {
       </MemoryRouter>,
     );
     await screen.findByTestId("playhead");
-    await act(async () => {});
+    await settled();
     const tracks = screen.getByTestId("tracks");
     tracks.getBoundingClientRect = () => ({ left: 0, top: 0, width: TRACK_W, height: 100, right: TRACK_W, bottom: 100 }) as DOMRect;
     const before = renders.n;
