@@ -2,7 +2,7 @@
  * Placing a watermark, in the export's own pixels. What is kept is its share of the picture (`WatermarkPlace`), so it
  * looks the same at every size; the engine works out the place in a shape that has none yet (export/watermark.py).
  */
-import type { Recipe, VideoPreset, VideoView, Watermark, WatermarkImage } from "../api/types";
+import type { VideoView, Watermark, WatermarkImage } from "../api/types";
 
 export interface Box {
   x: number;
@@ -126,6 +126,3 @@ export function dragged(b: Box, c: Corner, dx: number, dy: number, mark: Waterma
   const h = Math.max(1, Math.round((w * mark.height) / mark.width));
   return { x: right > 0 ? b.x : b.x + b.w - w, y: down > 0 ? b.y : b.y + b.h - h, w, h };
 }
-
-/** A preset's recipe as it would be used now: a built-in one has no say in the watermark, one of your own remembers it. */
-export const asPicked = (p: VideoPreset, now: Recipe | null): Recipe => (p.mine || !now ? p.recipe : { ...p.recipe, watermark: now.watermark });

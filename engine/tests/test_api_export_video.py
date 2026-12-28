@@ -57,6 +57,11 @@ def view(client, pid, which="set"):
     return r.json()
 
 
+def own_presets(v):
+    """The ones for the shape the video has of its own."""
+    return [p["id"] for p in v["presets"] if "own" in p["shapes"]]
+
+
 def put(client, pid, which="set", **recipe):
     return client.put(url(pid, "/video"), json={"for": which, "recipe": recipe})
 
@@ -69,7 +74,7 @@ def test_a_new_project_starts_on_youtube_and_says_what_it_comes_to(client, rig):
     assert (v["made"]["w"], v["made"]["h"], v["made"]["mbps"], v["made"]["suffix"]) == (3840, 2160, 45, ".mp4")
     assert v["seconds"] == 270 and v["bytes"] == pytest.approx(45.32e6 / 8 * 270, rel=0.01) and v["render_s"] > 0
     assert [p["id"] for p in v["presets"]][:3] == ["youtube-4k", "youtube-1440p", "youtube-1080p"]
-    assert "youtube-shorts" not in [p["id"] for p in v["presets"]]
+    assert "youtube-shorts" not in own_presets(v)
 
 
 def test_the_set_and_the_clips_have_their_own(client, rig):
@@ -80,7 +85,7 @@ def test_the_set_and_the_clips_have_their_own(client, rig):
     s, c = view(client, pid), view(client, pid, "clip")
     assert (s["made"]["codec"], s["made"]["h"]) == ("hevc", 1080)
     assert (c["preset"]["id"], c["made"]["w"], c["made"]["h"]) == ("tiktok", 1080, 1920)
-    assert "youtube-shorts" in [p["id"] for p in c["presets"]] and "youtube-4k" not in [p["id"] for p in c["presets"]]
+    assert "youtube-shorts" in own_presets(c) and "youtube-4k" not in [p["id"] for p in c["presets"]]
 
 
 @pytest.mark.parametrize("bad", [{"size": "640"}, {"mbps": 0}, {"mbps": 1e9}, {"size": "custom", "width": 1920}, {"nope": 1}, {"fps": "31"}])
@@ -283,3 +288,78 @@ def test_a_watermark_makes_a_saved_set_read_as_changed_and_an_off_one_doesnt(cli
     assert fingerprint(load()) == before
     put(client, pid, watermark=marked(got)).json()
     assert fingerprint(load()) != before
+
+
+# -- other shapes ------------------------------------------------------------------
+
+
+def test_the_shapes_a_set_and_a_clip_can_have(client, rig):
+    pid, *_ = rig
+    gen(client, pid)
+    v = view(client, pid)
+    assert [(x["id"], x["label"]) for x in v["shapes"]] == [("own", "16:9"), ("9:16", "9:16"), ("4:5", "4:5"), ("1:1", "1:1")] and v["crops"] is False
+    tall = put(client, pid, shape="9:16", size="1080", preset="tiktok").json()
+    assert (tall["made"]["w"], tall["made"]["h"], tall["crops"], tall["shape"]) == (1080, 1920, True, "0.56")
+    assert "TikTok takes 10 min at most." not in tall["warnings"]  # 270 s
+    assert next(p for p in tall["presets"] if p["id"] == "tiktok")["shapes"][0] == "9:16"
+    assert put(client, pid, shape="9:16", size="1080", fit=True).json()["crops"] is False
+    c = view(client, pid, "clip")
+    assert [x["id"] for x in c["shapes"]] == ["own", "4:5", "1:1"] and c["shapes"][0]["label"] == "9:16" and c["crops"] is True
+
+
+def test_a_shape_does_not_count_as_a_change_to_a_built_in_preset(client, rig):
+    v = put(client, rig[0], shape="1:1", size="1080", preset="facebook", aac_kbps=256).json()
+    assert v["changed"] is False
+
+
+def test_a_frame_comes_in_the_shape_and_a_cameras_whole_picture_beside_it(client, filmed):
+    put(client, filmed, shape="9:16", size="1080")
+    ask = {"for": "set", "t": 30, "w": 270}
+    assert size_of(client.get(url(filmed, "/video/frame"), params=ask).content) == (270, 480)
+    assert size_of(client.get(url(filmed, "/video/frame"), params=ask | {"whole": True, "w": 320}).content) == (320, 180)
+    put(client, filmed, shape="9:16", size="1080", fit=True)
+    assert size_of(client.get(url(filmed, "/video/frame"), params=ask).content) == (270, 480)
+
+
+def test_the_framing_check_has_a_moment_of_every_camera_in_every_song(client, rig):
+    pid, *_ = rig
+    gen(client, pid)
+    assert client.get(url(pid, "/framing")).json()["cameras"] == []  # 16:9: nothing is cut off
+    put(client, pid, shape="9:16", size="1080")
+    got = client.get(url(pid, "/framing")).json()
+    assert got["width"] / got["height"] == pytest.approx(9 / 16)
+    assert {c["id"] for c in got["cameras"]} == {s["camera_id"] for s in client.get(f"/api/projects/{pid}/edit").json()["edit"]["shots"] if s["camera_id"]}
+    for c in got["cameras"]:
+        assert c["moments"] and len({m["song"] for m in c["moments"]}) == len(c["moments"])
+        for m in c["moments"]:
+            assert 0 <= m["t"] < 270 and m["half"] <= m["x"] <= 1 - m["half"] and m["src_w"] > 0
+    cam = got["cameras"][0]
+    client.patch(f"/api/projects/{pid}/framing", json={cam["id"]: {"mode": "fixed", "x": 0.3}})
+    moved = next(c for c in client.get(url(pid, "/framing")).json()["cameras"] if c["id"] == cam["id"])
+    assert moved["framing"]["x"] == 0.3 and all(m["x"] == pytest.approx(0.3, abs=0.02) for m in moved["moments"])
+
+
+def test_a_vertical_set_saves_beside_the_wide_one(client, filmed):
+    def save():
+        job = client.post(url(filmed, "/render"), json={"full_set": True}).json()
+        done = _wait(client, filmed, job["id"], 90)
+        assert done["status"] == "done", done
+        return Path(client.get(url(filmed, f"/render/{job['id']}")).json()["path"])
+
+    put(client, filmed, size="480")
+    wide = save()
+    put(client, filmed, shape="9:16", size="480")
+    tall = save()
+    assert tall.name == f"{wide.stem} 9x16.mp4" and wide.is_file()
+    assert (_probe(tall)["video"]["width"], _probe(tall)["video"]["height"]) == (480, 854)
+    assert _probe(tall)["video"]["nb_frames"] == _probe(wide)["video"]["nb_frames"]
+
+
+def test_a_camera_that_cannot_follow_yet_is_said(client, rig):
+    pid, *_ = rig
+    gen(client, pid)
+    cam = client.get(f"/api/projects/{pid}").json()["cameras"][0]
+    client.patch(f"/api/projects/{pid}/framing", json={cam["id"]: {"mode": "follow"}})
+    said = f"{cam['label']} can't follow the DJ yet, so it holds still."
+    assert said not in view(client, pid)["notes"]
+    assert said in put(client, pid, shape="9:16", size="1080").json()["notes"]

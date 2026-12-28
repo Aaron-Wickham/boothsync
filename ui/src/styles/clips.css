@@ -105,7 +105,7 @@
 .tl-screen[data-page="clip"] .video-grid:not(.program) { width: 100cqw; }
 .tl-screen[data-page="clip"] .video-grid.program {
   --l: var(--crop-l, 0.342); --w: var(--crop-w, 0.316);
-  width: calc(100cqh * 16 / 9); max-width: none;
+  width: min(calc(100cqh * 16 / 9), calc(100cqw / var(--w))); max-width: none;
   clip-path: inset(0 calc((1 - var(--l) - var(--w)) * 100%) 0 calc(var(--l) * 100%) round var(--r-lg));
   transform: translateX(calc((0.5 - var(--l) - var(--w) / 2) * 100%));
 }

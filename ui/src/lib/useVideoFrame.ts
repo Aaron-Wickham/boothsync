@@ -20,10 +20,10 @@ export interface VideoFrame {
 }
 
 /** `key`: what the picture is made from besides the moment (the recipe); null: nothing to draw yet. */
-export function useVideoFrame(projectId: string, q: { which: VideoFor; clipId?: string; t: number; w?: number; mark?: boolean }, key: string | null): VideoFrame {
+export function useVideoFrame(projectId: string, q: { which: VideoFor; clipId?: string; t: number; w?: number; mark?: boolean; whole?: boolean }, key: string | null): VideoFrame {
   const [s, setS] = useState<Pick<VideoFrame, "shown" | "next" | "failed">>({ shown: null, next: null, failed: null });
-  const { which, clipId, t, w, mark } = q;
-  const url = key === null ? null : videoApi.frameUrl(projectId, { which, clipId, t, w, mark, v: key });
+  const { which, clipId, t, w, mark, whole } = q;
+  const url = key === null ? null : videoApi.frameUrl(projectId, { which, clipId, t, w, mark, whole, v: key });
   useEffect(() => {
     if (url === null) return;
     const timer = window.setTimeout(() => setS((was) => (was.shown === url ? { ...was, next: null } : { ...was, next: url })), SETTLE_MS);

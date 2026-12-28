@@ -23,7 +23,7 @@ from boothsync.export.full_set import full_set_sequence, sequence_window
 from boothsync.export.posters import picked_frame
 from boothsync.export.render import project_looks
 from boothsync.export.timeline import ExportSequence
-from boothsync.export.video import at_video_rate
+from boothsync.export.video import at_video_rate, cut_frame
 
 router = APIRouter(prefix="/api/projects/{project_id}/export")
 
@@ -47,7 +47,7 @@ def picture_cut(es: EditService, pid: str, clip_id: str | None, video: bool = Fa
         s = project.export_settings
         colour = ex.colour_lumetri(project, edit.shots, c.a.music_span)
         try:
-            seq = full_set_sequence(project, edit.shots, c.a, s, colour=colour, stills=stills)
+            seq = full_set_sequence(project, edit.shots, c.a, s, colour=colour, stills=stills, framed=ex.framed_for(project, c.project_dir))
             start = sequence_window(project, s, c.a.music_span)[0]
         except ValueError as exc:
             raise ex._too_short(exc) from None
@@ -59,7 +59,8 @@ def picture_cut(es: EditService, pid: str, clip_id: str | None, video: bool = Fa
             set_shots = []
         clip = next(x for x in project.clips if x.id == clip_id)
         extras = ClipExtras(colour=ex.colour_lumetri(project, set_shots, c.a.music_span))
-        seq = clip_sequence(project, clip, edit, c.a, ex.people_of(project, c.project_dir), extras=extras, stills=stills, set_shots=set_shots)
+        seq = clip_sequence(project, clip, edit, c.a, ex.people_of(project, c.project_dir), extras=extras, stills=stills, set_shots=set_shots,
+                            frame=cut_frame(project, "clip"))
         start = clip_window(project, clip)[0]
         name = clip_views([clip], c.a)[0].name
     return seq, c, name, start

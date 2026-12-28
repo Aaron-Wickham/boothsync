@@ -47,6 +47,7 @@ def test_framing_defaults_then_patch_merges(client):
     assert _framing(client, pid) == {
         "framing": {a: {"mode": "fixed", "x": 0.5}, b: {"mode": "fixed", "x": 0.5}},
         "people": {a: "none", b: "none"},
+        "frame": [1080, 1920],
     }
     r = client.patch(f"/api/projects/{pid}/framing", json={a: {"x": 0.3}})
     assert r.status_code == 200, r.text

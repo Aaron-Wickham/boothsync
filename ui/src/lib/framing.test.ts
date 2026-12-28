@@ -33,7 +33,7 @@ describe("the fit, the clamp and the offset", () => {
 
 describe("followPath", () => {
   it.each(paths)("draws the engine's path: $name", (c) => {
-    const got = followPath(track(c.heads), RATE, c.t0, c.t1, c.startX, W, H, (t) => c.zoom[0] + c.zoom[1] * t);
+    const got = followPath(track(c.heads), RATE, c.t0, c.t1, c.startX, W, H, (t) => c.zoom[0] + c.zoom[1] * t, "frame" in c ? (c.frame as [number, number]) : undefined);
     expect(got).toHaveLength(c.path.length);
     got.forEach(([t, x], i) => {
       expect(t).toBeCloseTo(c.path[i][0], 6);

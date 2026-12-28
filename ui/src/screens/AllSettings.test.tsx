@@ -21,15 +21,23 @@ let recipe: Recipe;
 let presets: VideoPreset[];
 const onClose = vi.fn();
 
-function Harness() {
-  const video = useExportVideo("p1", "clip");
+function Harness({ which = "clip" }: { which?: "set" | "clip" }) {
+  const video = useExportVideo("p1", which);
   const renders = useRenders("p1");
-  return <AllSettings projectId="p1" which="clip" name="All your clips" clipId="k1" length={60} start={12} video={video} renders={renders} onReveal={vi.fn()} onClose={onClose} />;
+  return <AllSettings projectId="p1" which={which} name="All your clips" clipId="k1" length={60} start={12} video={video} renders={renders} onReveal={vi.fn()} onClose={onClose} />;
 }
 const mount = async () => {
   render(
     <ToastProvider>
       <Harness />
+    </ToastProvider>,
+  );
+  await screen.findByRole("radiogroup", { name: "Video format" });
+};
+const mountSet = async () => {
+  render(
+    <ToastProvider>
+      <Harness which="set" />
     </ToastProvider>,
   );
   await screen.findByRole("radiogroup", { name: "Video format" });
@@ -88,6 +96,26 @@ describe("All settings", () => {
     await mount();
     fireEvent.error(await coming());
     expect(await screen.findByText("There's no picture at that moment. Is the camera's drive connected?")).toBeInTheDocument();
+  });
+
+  it("another shape brings the first preset made for it, and keeps the watermark; Fill or Fit comes with it", async () => {
+    await mountSet();
+    expect(screen.queryByRole("radiogroup", { name: "Picture in the shape" })).toBeNull();
+    pick("Video shape", "9:16");
+    await waitFor(() => expect(sent()).toMatchObject({ shape: "9:16", preset: "tiktok", size: "1080", fit: false }));
+    pick("Picture in the shape", "Fit");
+    await waitFor(() => expect(sent()).toMatchObject({ shape: "9:16", fit: true }));
+    // every preset is offered here: one that isn't made for the shape sets its own
+    pick("Preset", "YouTube 1080p");
+    await waitFor(() => expect(sent()).toMatchObject({ shape: "own", preset: "youtube-1080p", fit: false }));
+  });
+
+  it("a preset made for any shape stays, and a shape is no change to a preset", async () => {
+    await mountSet();
+    pick("Preset", "ProRes master");
+    pick("Video shape", "1:1");
+    await waitFor(() => expect(sent()).toMatchObject({ shape: "1:1", preset: "prores-master" }));
+    expect(screen.queryByText("ProRes master, changed")).toBeNull();
   });
 
   const LOGO = { id: "a".repeat(16), name: "My logo.png", width: 400, height: 100 };

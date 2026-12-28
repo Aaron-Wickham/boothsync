@@ -686,6 +686,8 @@ class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     preset: str | None = Field(default=None, max_length=60)  # the one it came from, also once something was changed
+    shape: Literal["own", "9:16", "4:5", "1:1"] = "own"  # "own": the project's for the set, 9:16 for a clip
+    fit: bool = False  # in another shape: the whole picture with black around it, not a part of it filling the frame
     codec: Literal["h264", "hevc", "prores"] = "h264"
     prores: Literal["proxy", "lt", "422", "hq", "4444", "xq"] = "hq"
     container: Literal["mp4", "mov"] = "mp4"

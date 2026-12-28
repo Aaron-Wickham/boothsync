@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -12,9 +14,11 @@ from boothsync.export.can_encode import can_encode
 from boothsync.export.rate import CHOICES, camera_rates, fps_choice, plain, source_fps
 from boothsync.export.recipe import Spec
 from boothsync.export.watermark import drawn, shape_of
+from boothsync.media.probe import aspect_label
 from boothsync.project.models import Fps, Project, Recipe
 
 CLIP_FRAME = (1080, 1920)
+CUTS = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080)}  # what the cuts are laid in; the saved size is the recipe's
 WHICH = ("set", "clip")
 ASK_AGAIN_S = 600.0  # a format this Mac refused isn't tried again for this long
 _refused: dict[tuple, float] = {}
@@ -36,11 +40,57 @@ def _media(project: Project):
 
 def recipe_of(project: Project, which: str) -> Recipe:
     own = project.export_settings.video if which == "set" else project.clip_video
-    return own or rc.default_recipe(which, max((min(m.width, m.height) for _, m in _media(project)), default=None))
+    if own is not None:
+        return said_once(project, which, own)
+    return rc.default_recipe(which, max((min(m.width, m.height) for _, m in _media(project)), default=None))
 
 
-def frame_of(project: Project, which: str) -> tuple[int, int]:
+def own_frame(project: Project, which: str) -> tuple[int, int]:
     return (project.settings.width, project.settings.height) if which == "set" else CLIP_FRAME
+
+
+def said_once(project: Project, which: str, r: Recipe) -> Recipe:
+    """The recipe with its shape as "own" when that is the one it names, and no Fit where there is nothing to fit."""
+    if r.shape != "own":
+        w, h = own_frame(project, which)
+        if abs(w / h - rc.SHAPES[r.shape]) < 0.01:
+            r = r.model_copy(update={"shape": "own"})
+    return r.model_copy(update={"fit": False}) if r.fit and r.shape == "own" and which == "set" else r
+
+
+def frame_of(project: Project, which: str) -> tuple[float, float]:
+    """The video's shape, at its full size."""
+    return rc.frame_for(recipe_of(project, which).shape, own_frame(project, which))
+
+
+def cut_frame(project: Project, which: str) -> tuple[int, int] | None:
+    """The size the cuts are laid in with each camera framed for it; None: the project's own, nothing to frame."""
+    r = recipe_of(project, which)
+    if r.fit:
+        return None if which == "set" else (project.settings.width, project.settings.height)
+    if r.shape == "own":
+        return None if which == "set" else CLIP_FRAME
+    return CUTS[r.shape]
+
+
+def crops(project: Project, which: str) -> bool:
+    """Whether the framing decides what the video shows."""
+    return not recipe_of(project, which).fit and cut_frame(project, which) is not None
+
+
+def shape_name(w: float, h: float) -> str:
+    return next((n for n, v in rc.SHAPES.items() if abs(v - w / h) < 0.01), None) or aspect_label(round(w), round(h))
+
+
+def shape_word(project: Project) -> str:
+    """What a set in another shape has after its name, so it lies beside the wide one."""
+    shape = recipe_of(project, "set").shape
+    return "" if shape == "own" else f" {shape.replace(':', 'x')}"
+
+
+def own_say(r: Recipe) -> Recipe:
+    """What a built-in preset has a say in: not the shape or the watermark."""
+    return r.model_copy(update={"watermark": None, "shape": "own", "fit": False})
 
 
 def rate_of(project: Project, which: str) -> Fps:
@@ -60,7 +110,7 @@ def at_video_rate(project: Project, which: str) -> Project:
 def spec_of(project: Project, which: str, seconds: float) -> Spec:
     r = recipe_of(project, which)
     s = rc.resolve(r, frame_of(project, which), rate_of(project, which), seconds)
-    return dataclasses.replace(s, mark=drawn(r.watermark, s.w, s.h))
+    return dataclasses.replace(s, fit=r.fit, mark=drawn(r.watermark, s.w, s.h))
 
 
 def mark(project: Project) -> str:
@@ -74,22 +124,33 @@ def mark(project: Project) -> str:
             was = Recipe(codec=r.codec, size=r.size, fps=r.fps, old_times=times)
             if r == (was if r.codec != "prores" else was.model_copy(update={"container": "mov", "sound": "pcm24"})):
                 return f"{r.size}:{quality}:{r.codec}"
-    return r.model_dump_json(exclude={"preset"} | ({"watermark"} if r.watermark is None else set()))
+    said = r.model_dump_json(exclude={"preset"} | ({"watermark"} if r.watermark is None else set()) | ({"shape"} if r.shape == "own" else set()) | (set() if r.fit else {"fit"}))
+    return said + (framing_said(project) if crops(project, "set") else "")
+
+
+def framing_said(project: Project) -> str:
+    return json.dumps({k: v.model_dump(mode="json") for k, v in sorted(project.vertical_framing.items())})
 
 
 def clip_mark(project: Project) -> str:
     """The same for a clip: the watermark on it. A clip saved without one reads as it always did."""
-    m = recipe_of(project, "clip").watermark
-    return f":{m.model_dump_json()}" if m is not None and m.on else ""
+    r = recipe_of(project, "clip")
+    m = r.watermark
+    shape = f":{r.shape}{' whole' if r.fit else ''}" if r.shape != "own" or r.fit else ""
+    return shape + (f":{m.model_dump_json()}" if m is not None and m.on else "")
 
 
-def _enlarged(project: Project, spec: Spec) -> str | None:
+def _enlarged(project: Project, spec: Spec, which: str) -> str | None:
     """One line on the cameras whose picture is smaller than the export."""
+    w, h = spec.w, spec.h
+    if spec.fit:  # the part of it the picture has
+        k = min(w / project.settings.width, h / project.settings.height)
+        w, h = project.settings.width * k, project.settings.height * k
     small: dict[str, int] = {}
     seen = set()
     for cam, m in _media(project):
         seen.add(cam.id)
-        if max(spec.w / m.width, spec.h / m.height) > 1.01:
+        if max(w / m.width, h / m.height) > 1.01:
             small[cam.label] = min(small.get(cam.label, 10**6), min(m.width, m.height))
     if not small:
         return None
@@ -126,7 +187,7 @@ def preset_name(project: Project, which: str, mine: list[rc.Preset]) -> str | No
     """The preset it is made as, when nothing was changed since it was picked."""
     r = recipe_of(project, which)
     named = next((p for p in [*rc.PRESETS, *mine] if p.id == r.preset), None)
-    if named is None or (r if named in mine else r.model_copy(update={"watermark": None})) != named.recipe:
+    if named is None or (r if named in mine else own_say(r)) != (said_once(project, which, named.recipe) if named in mine else named.recipe):
         return None
     return named.name
 
@@ -136,20 +197,27 @@ def video_view(project: Project, which: str, seconds: list[float], pace: Callabl
     `pace(w, h)`: how many seconds a second of picture that big is expected to take."""
     r, source, fps = recipe_of(project, which), source_fps(project), rate_of(project, which)
     s = spec_of(project, which, max(seconds, default=0.0))
-    kinds = [*rc.presets_for(which == "clip"), *mine]
+    mine = [dataclasses.replace(p, recipe=said_once(project, which, p.recipe)) for p in mine]
+    own = own_frame(project, which)
+    shapes = [{"id": "own", "label": shape_name(*own)}, *({"id": n, "label": n} for n, v in rc.SHAPES.items() if abs(own[0] / own[1] - v) >= 0.01)]
+    suits = {x["id"]: {p.id for p in rc.presets_for(*rc.frame_for(x["id"], own))} for x in shapes}
+    kinds = [p for p in rc.PRESETS if any(p.id in s for s in suits.values())]
     named = next((p for p in [*rc.PRESETS, *mine] if p.id == r.preset), None)
     opts = rc.options(r, frame_of(project, which), source, camera_rates(project), able)
-    small = _enlarged(project, s)
+    small = _enlarged(project, s, which)
     uneven = any(abs(c.value / fps.value - round(c.value / fps.value)) > 0.01 for c in camera_rates(project))
     return {
         "for": which, "recipe": r.model_dump(mode="json"), "preset": {"id": named.id, "name": named.name, "mine": named in mine} if named else None,
-        # a built-in one has no say in the watermark
-        "changed": named is not None and (r if named in mine else r.model_copy(update={"watermark": None})) != named.recipe,
+        # a built-in one has no say in the shape or the watermark
+        "changed": named is not None and (r if named in mine else own_say(r)) != named.recipe,
         "made": made_of(s, fps),
+        "shapes": shapes, "crops": crops(project, which),
+        "framed": hashlib.sha1(framing_said(project).encode()).hexdigest()[:12] if crops(project, which) else None,
         "shape": shape_of(s.w, s.h), "watermark": {"x": s.mark.x, "y": s.mark.y, "w": s.mark.w, "h": s.mark.h, "percent": s.mark.percent, "enlarged": s.mark.enlarged} if s.mark else None,
         "last_watermark": was.model_dump(mode="json") if r.watermark is None and (was := watermarks.last()) is not None else None,
         "seconds": sum(seconds), "bytes": s.bytes(sum(seconds)), "render_s": round(pace(s.w, s.h) * sum(seconds)),
         "options": opts, "off": why_off(project, which), "notes": [x for x in (small, f"Motion can stutter at {plain(fps)}." if uneven else None) if x],
         "warnings": list(dict.fromkeys(w for x in (min(seconds), max(seconds)) for w in rc.limits(named, s, fps, x))) if seconds else [],
-        "presets": [{"id": p.id, "name": p.name, "what": p.what, "mine": p in mine, "recipe": p.recipe.model_dump(mode="json")} for p in kinds],
+        "presets": [{"id": p.id, "name": p.name, "what": p.what, "mine": p in mine, "recipe": p.recipe.model_dump(mode="json"),
+                     "shapes": [i for i, ids in suits.items() if p.id in ids]} for p in [*kinds, *mine]],
     }

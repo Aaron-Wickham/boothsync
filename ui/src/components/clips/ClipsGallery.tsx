@@ -478,7 +478,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
               busy={anySaving}
               busyLabel="Saving…"
               disabled={!goes.length || !!blocked}
-              title={goes.length ? "One upright video per clip, from your original files" : NOTHING_TO_SAVE}
+              title={goes.length ? "One video per clip, from your original files" : NOTHING_TO_SAVE}
               onClick={() => save((todo.length ? todo : goes).map((c) => c.id))}
             >
               {!todo.length && goes.length ? "Save all again" : todo.length === clips.length || !todo.length ? "Save all clips" : `Save ${plural(todo.length, "clip")}`}

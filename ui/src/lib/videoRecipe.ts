@@ -1,5 +1,5 @@
 /** Changing what a saved video is made as (its Recipe), and saying it. The numbers themselves are the engine's (export/recipe.py). */
-import type { MadeVideo, ProresKind, Recipe, VideoCodec, VideoSize, VideoSound, VideoView } from "../api/types";
+import type { MadeVideo, ProresKind, Recipe, VideoCodec, VideoPreset, VideoShape, VideoSize, VideoSound, VideoView } from "../api/types";
 import { fileSize, saveTime } from "./exportVideo";
 
 export const CODEC_WORD: Record<VideoCodec, string> = { h264: "H.264", hevc: "HEVC", prores: "ProRes" };
@@ -61,3 +61,30 @@ export const comesTo = (v: Pick<VideoView, "bytes" | "render_s">) => `About ${fi
 
 /** What "Save as" says. */
 export const videoWord = (r: Pick<Recipe, "codec" | "container">) => (r.codec === "prores" ? "ProRes" : r.container.toUpperCase());
+
+/**
+ * A preset's recipe as it would be used now. One of your own remembers its watermark and its shape; a built-in one has
+ * no say in the watermark, and keeps the shape there is unless it isn't made for it (Shorts is upright).
+ */
+export function asPicked(p: VideoPreset, now: Recipe | null): Recipe {
+  if (p.mine || !now) return p.recipe;
+  const shape = p.shapes.includes(now.shape) ? now.shape : (p.shapes[0] ?? now.shape);
+  return { ...p.recipe, watermark: now.watermark, shape, fit: shape === now.shape && now.fit };
+}
+
+/** The recipe in another shape. The settings that go with the old one go with it, to the first preset made for the new. */
+export function withShape(r: Recipe, shape: VideoShape, view: VideoView): Recipe {
+  if (r.shape === shape) return r;
+  const next = { ...r, shape, fit: r.fit && (view.for === "clip" || shape !== "own") };
+  const from = view.presets.find((p) => p.id === r.preset);
+  if (from?.mine || from?.shapes.includes(shape)) return next;
+  const fits = view.presets.filter((p) => !p.mine && p.shapes.includes(shape));
+  const to = fits.find((p) => p.shapes.length < view.shapes.length) ?? fits[0]; // a platform's before a master for any shape
+  return to ? asPicked(to, next) : next;
+}
+
+/** As kept in a preset, for any project: a shape by its name, for "own" is another one in the clips than in the set. */
+export function toKeep(r: Recipe, view: VideoView): Recipe {
+  const own = view.shapes.find((s) => s.id === "own")?.label;
+  return r.shape === "own" && (own === "9:16" || own === "4:5" || own === "1:1") ? { ...r, shape: own } : r;
+}

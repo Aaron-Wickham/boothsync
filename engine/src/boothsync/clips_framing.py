@@ -1,7 +1,8 @@
-"""Vertical framing maths: where the 1080-wide 9:16 window sits on a wider camera picture.
+"""Framing maths: where a narrower window sits on a wider camera picture. The window is 1080 x 1920 (a vertical
+clip's) unless another `frame` is given: a clip or a full set saved 9:16, 4:5 or 1:1.
 
-The picture is scaled by `fit` (it covers 1080 x 1920) times the clip's zoom; the window is the
-middle 1080 sequence px of the frame. `x` is the window's centre across the picture (0 = left
+The picture is scaled by `fit` (it covers the frame) times the cut's zoom; the window is the middle of it, the
+frame's own width. `x` is the window's centre across the picture (0 = left
 edge, 1 = right edge). Pure functions: the export and the UI's TypeScript twin (ui/src/lib/framing.ts)
 use the same constants and steps, so the preview and the render agree.
 
@@ -61,27 +62,27 @@ _EPS = 1e-9
 Track = Sequence[Seen | None]
 
 
-def fit(src_w: float, src_h: float) -> float:
-    """Scale that makes the picture cover the 1080 x 1920 frame."""
-    return max(WINDOW_W / src_w, WINDOW_H / src_h)
+def fit(src_w: float, src_h: float, frame: tuple[int, int] = (WINDOW_W, WINDOW_H)) -> float:
+    """Scale that makes the picture cover `frame`: a clip's, or another shape's."""
+    return max(frame[0] / src_w, frame[1] / src_h)
 
 
-def _half_window(src_w: float, src_h: float, zoom: float) -> float:
+def _half_window(src_w: float, src_h: float, zoom: float, frame: tuple[int, int] = (WINDOW_W, WINDOW_H)) -> float:
     """Half the window's width as a fraction of the (scaled, zoomed) picture's width."""
-    return 0.5 * WINDOW_W / (src_w * fit(src_w, src_h) * zoom)
+    return 0.5 * frame[0] / (src_w * fit(src_w, src_h, frame) * zoom)
 
 
-def clamp_x(x: float, src_w: float, src_h: float, zoom: float) -> float:
-    """The window centre, kept so the 1080-wide window stays inside the picture."""
-    half = _half_window(src_w, src_h, zoom)
+def clamp_x(x: float, src_w: float, src_h: float, zoom: float, frame: tuple[int, int] = (WINDOW_W, WINDOW_H)) -> float:
+    """The window centre, kept so the window stays inside the picture."""
+    half = _half_window(src_w, src_h, zoom, frame)
     if half >= 0.5:
         return 0.5
     return min(max(x, half), 1.0 - half)
 
 
-def offset_px(x: float, src_w: float, src_h: float, zoom: float) -> float:
+def offset_px(x: float, src_w: float, src_h: float, zoom: float, frame: tuple[int, int] = (WINDOW_W, WINDOW_H)) -> float:
     """The picture's horizontal Position offset in sequence px (dy is always 0)."""
-    return (0.5 - clamp_x(x, src_w, src_h, zoom)) * src_w * fit(src_w, src_h) * zoom
+    return (0.5 - clamp_x(x, src_w, src_h, zoom, frame)) * src_w * fit(src_w, src_h, frame) * zoom
 
 
 def default_framing(tracks: Sequence[Track], role: str) -> Framing:
@@ -131,19 +132,20 @@ def follow_x(track: Track, rate: float, t: float, start_x: float) -> float:
 
 
 def follow_path(track: Track, rate: float, t0: float, t1: float, start_x: float,
-                src_w: float, src_h: float, zooms: Callable[[float], float]) -> list[tuple[float, float]]:
+                src_w: float, src_h: float, zooms: Callable[[float], float],
+                frame: tuple[int, int] = (WINDOW_W, WINDOW_H)) -> list[tuple[float, float]]:
     """(time, x) points of the window following the DJ from t0 to t1. `track[i]` is the DJ at time i / rate
     over the whole recording (dj_track); `zooms(t)` is the clip's zoom at t."""
-    return _compress(*_plan(track, rate, t0, t1, start_x, src_w, src_h, zooms))
+    return _compress(*_plan(track, rate, t0, t1, start_x, src_w, src_h, zooms, frame))
 
 
 def _plan(track: Track, rate: float, t0: float, t1: float, start_x: float,
-          src_w: float, src_h: float, zooms: Callable[[float], float]) -> tuple[list[float], list[float]]:
+          src_w: float, src_h: float, zooms: Callable[[float], float], frame: tuple[int, int]) -> tuple[list[float], list[float]]:
     """The window's x at every step from t0 to t1."""
     n = max(1, math.ceil((t1 - t0) / STEP_S - _EPS))
     dt = (t1 - t0) / n
     times = [t0 + k * dt for k in range(n)] + [t1]
-    halves = [min(0.5, _half_window(src_w, src_h, zooms(t))) for t in times]
+    halves = [min(0.5, _half_window(src_w, src_h, zooms(t), frame)) for t in times]
     heads = [head_at(track, rate, t) for t in times]
 
     def keep(x: float, k: int) -> float:  # inside the picture

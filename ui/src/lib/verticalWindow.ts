@@ -1,5 +1,5 @@
 /**
- * The vertical monitor's geometry (spec §5.2–5.3): where the lit 1080-wide window sits on the 16:9
+ * The vertical monitor's geometry (spec §5.2–5.3): where the lit window (1080 wide, or another shape's `frame`) sits on the 16:9
  * program tile, and how the picture moves under it, from the same maths as the export (lib/framing.ts,
  * export/clip.py).
  *
@@ -11,7 +11,7 @@
  * `offset`, which puts that same point of the picture at the window's centre.
  */
 import type { DjSeen, Framing, PeopleBox, PeopleSamples, Shot, SyncResult } from "../api/types";
-import { clampX, djAt, fit, followPath, WINDOW_W, type PathPoint } from "./framing";
+import { CLIP_FRAME, clampX, djAt, fit, followPath, type FrameSize, type PathPoint } from "./framing";
 import { toMaster, toRecording } from "./syncMap";
 
 export const TILE_ASPECT = 16 / 9;
@@ -47,11 +47,11 @@ export interface WindowGeometry {
 }
 
 /** The window for framing x at Motion zoom `zoom` on a srcW × srcH picture. */
-export function windowAt(x: number, zoom: number, srcW: number, srcH: number, tileAspect = TILE_ASPECT): WindowGeometry {
+export function windowAt(x: number, zoom: number, srcW: number, srcH: number, tileAspect = TILE_ASPECT, frame = CLIP_FRAME): WindowGeometry {
   const pic = pictureSpan(srcW, srcH, tileAspect);
-  const c1 = clampX(x, srcW, srcH, 1);
-  const cz = clampX(x, srcW, srcH, zoom);
-  const width = pic.width * Math.min(1, WINDOW_W / (srcW * fit(srcW, srcH)));
+  const c1 = clampX(x, srcW, srcH, 1, frame);
+  const cz = clampX(x, srcW, srcH, zoom, frame);
+  const width = pic.width * Math.min(1, frame[0] / (srcW * fit(srcW, srcH, frame)));
   const centre = pic.left + c1 * pic.width;
   return { left: centre - width / 2, width, centre, offset: zoom * pic.width * (c1 - cz), x: cz };
 }
@@ -68,14 +68,17 @@ export function framingOf(shot: Pick<Shot, "framing" | "camera_id"> | null, came
 }
 
 /** One ◀ or ▶ press: FRAMING_STEP across, kept where the window can go at zoom 1. */
-export function stepX(x: number, dir: -1 | 1, srcW: number, srcH: number): number {
-  return roundX(clampX(clampX(x, srcW, srcH, 1) + dir * FRAMING_STEP, srcW, srcH, 1));
+export function stepX(x: number, dir: -1 | 1, srcW: number, srcH: number, frame = CLIP_FRAME): number {
+  return roundX(clampX(clampX(x, srcW, srcH, 1, frame) + dir * FRAMING_STEP, srcW, srcH, 1, frame));
 }
 
 /** A dragged x, kept where the window can go at zoom 1 (the slider never holds a place it can't show). */
-export function dragX(x: number, srcW: number, srcH: number): number {
-  return roundX(clampX(Math.min(1, Math.max(0, x)), srcW, srcH, 1));
+export function dragX(x: number, srcW: number, srcH: number, frame = CLIP_FRAME): number {
+  return roundX(clampX(Math.min(1, Math.max(0, x)), srcW, srcH, 1, frame));
 }
+
+/** "9:16", as the shape is picked by; a wide one: the whole picture, with black around it. */
+export const shapeWord = ([w, h]: FrameSize) => (w > h ? "The whole picture" : ([["9:16", 9 / 16], ["4:5", 4 / 5]] as const).find(([, r]) => Math.abs(w / h - r) < 0.01)?.[0] ?? "1:1");
 
 const roundX = (x: number) => Math.round(x * 1e4) / 1e4;
 
@@ -115,6 +118,7 @@ export interface CutPathArgs {
   startX: number;
   srcW: number;
   srcH: number;
+  frame?: FrameSize;
 }
 
 /**
@@ -122,7 +126,7 @@ export interface CutPathArgs {
  * `_follow`, from the cut's first sequence frame to its last, with the Motion zoom ramped linearly
  * over the cut's frames.
  */
-export function cutFollowPath({ shot, clip, fps, sync, people, startX, srcW, srcH }: CutPathArgs): PathPoint[] {
+export function cutFollowPath({ shot, clip, fps, sync, people, startX, srcW, srcH, frame: size = CLIP_FRAME }: CutPathArgs): PathPoint[] {
   const frame = (t: number) => Math.round((t - clip.start) * fps);
   const time = (f: number) => clip.start + f / fps;
   const fa = frame(Math.max(shot.start, clip.start));
@@ -131,7 +135,7 @@ export function cutFollowPath({ shot, clip, fps, sync, people, startX, srcW, src
   const motion = motionOf(shot, fa, fb, frame);
   const zoomAt = (f: number) => zoomAtFrame(motion, f);
   const zooms = (recT: number) => zoomAt(Math.min(Math.max((toMaster(sync, recT) - clip.start) * fps, fa), last));
-  return followPath(people.track, people.rate, toRecording(sync, time(fa)), toRecording(sync, time(last)), startX, srcW, srcH, zooms);
+  return followPath(people.track, people.rate, toRecording(sync, time(fa)), toRecording(sync, time(last)), startX, srcW, srcH, zooms, size);
 }
 
 /** The path's x at recording time t: straight between its points, held before the first and after the last. */

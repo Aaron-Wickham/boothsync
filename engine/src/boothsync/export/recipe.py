@@ -41,6 +41,7 @@ class Spec:
     mono: bool = False
     container: str = "mp4"
     old_times: float | None = None
+    fit: bool = False  # the whole picture, with black around it
     mark: MarkDraw | None = None  # drawn over it
 
     @property
@@ -75,7 +76,18 @@ def auto_mbps(codec: str, w: int, h: int, fps: float) -> float:
     return round(v) if v >= 10 else max(0.5, round(v, 1))
 
 
-def size_of(r: Recipe, frame: tuple[int, int]) -> tuple[int, int]:
+SHAPES = {"9:16": 9 / 16, "4:5": 4 / 5, "1:1": 1.0}
+
+
+def frame_for(shape: str, own: tuple[int, int]) -> tuple[float, float]:
+    """The frame of `shape`: the largest that fits in the one the video has of its own."""
+    w, h = own
+    if shape == "own":
+        return w, h
+    return min(w, h * SHAPES[shape]), min(h, w / SHAPES[shape])
+
+
+def size_of(r: Recipe, frame: tuple[float, float]) -> tuple[int, int]:
     """The picture's size, in even pixels. A named size is the short side of the frame's own shape."""
     if r.size == "custom" and r.width and r.height:
         w, h = r.width, r.height
@@ -89,7 +101,7 @@ def fps_of_recipe(r: Recipe, source: Fps) -> Fps:
     return source if r.fps == "source" else Fps(num=RATES[r.fps][0], den=RATES[r.fps][1])
 
 
-def resolve(r: Recipe, frame: tuple[int, int], fps: Fps, seconds: float) -> Spec:
+def resolve(r: Recipe, frame: tuple[float, float], fps: Fps, seconds: float) -> Spec:
     """`frame`: the sequence's own size; `seconds`: how long it is, for a typed file size."""
     w, h = size_of(r, frame)
     s = Spec(w=w, h=h, codec=r.codec, prores=r.prores, profile=r.profile, level=r.level, keyframe_s=r.keyframe_s, b_frames=r.b_frames,
@@ -145,6 +157,7 @@ PRESETS = [
     _made("client-review", "Client review", "720p · H.264", "720", ((5, 8), (7, 11)), aac_kbps=192),
 ]
 ANY_SHAPE = ("prores-master", "prores-small", "client-review")
+POSTS = ("facebook", "x")  # take a square or slightly tall post as well as a wide one
 _BY_ID = {p.id: p for p in PRESETS}
 
 
@@ -152,8 +165,9 @@ def preset(pid: str | None) -> Preset | None:
     return _BY_ID.get(pid or "")
 
 
-def presets_for(vertical: bool) -> list[Preset]:
-    return [p for p in PRESETS if p.id in ANY_SHAPE or p.vertical == vertical]
+def presets_for(w: float, h: float) -> list[Preset]:
+    """The built-in presets for a frame of this shape."""
+    return [p for p in PRESETS if p.id in ANY_SHAPE or p.vertical == (w <= h) or (p.id in POSTS and h / w < 1.5)]
 
 
 def _rates(r: Recipe, fps: Fps) -> tuple[float, float | None] | None:
@@ -179,7 +193,7 @@ Able = Callable[[str, int, int, float], bool]
 FORMATS = {"h264": "H.264", "hevc": "HEVC", "prores": "ProRes"}
 
 
-def options(r: Recipe, frame: tuple[int, int], source: Fps, cameras: list[Fps], able: Able) -> dict[str, list[dict]]:
+def options(r: Recipe, frame: tuple[float, float], source: Fps, cameras: list[Fps], able: Able) -> dict[str, list[dict]]:
     """Each choice of the settings that can be off: {id, label, off: why it can't be picked, or None}."""
     fps = fps_of_recipe(r, source)
     trust = able(r.codec, 1280, 720, 30.0)  # an encoder that can't do even this isn't asked: the software one is used

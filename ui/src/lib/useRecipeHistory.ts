@@ -1,8 +1,7 @@
 /** Undo inside All settings (⌘Z, ⇧⌘Z and the menu bar's): the recipes picked while it is open. The screen's own history waits behind it. */
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { Recipe } from "../api/types";
-import { useMenuHandler } from "./appMenu";
-import { isTyping } from "./shortcuts";
+import { useDialogUndo } from "./useDialogUndo";
 import { sameRecipe, type ExportVideo } from "./useExportVideo";
 
 /** moves this close together are one step (a held arrow key) */
@@ -36,18 +35,5 @@ export function useRecipeHistory({ recipe, change }: ExportVideo) {
     s.at = 0;
     change(() => to);
   };
-  const live = useRef(go);
-  live.current = go;
-  useMenuHandler("dialog.edit.undo", () => go(true));
-  useMenuHandler("dialog.edit.redo", () => go(false));
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.code !== "KeyZ" || isTyping(e.target as Element)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      live.current(!e.shiftKey);
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, []);
+  useDialogUndo(go);
 }

@@ -2,7 +2,7 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Framing, PeopleSamples, Project, Shot } from "../../api/types";
-import { clampX, fit } from "../../lib/framing";
+import { CLIP_FRAME, clampX, fit } from "../../lib/framing";
 import { ProgramFx } from "../../lib/useProgramEffects";
 import type { FramingHook } from "../../lib/useFraming";
 import { CHANGE_FAILED, CUT_FRAMING_LABEL, FIND_FAILED, NOBODY_TEXT, PICK_LABEL, UNPICK_LABEL, useVerticalMonitor as useMonitorHook, type MonitorView } from "../../lib/useVerticalMonitor";
@@ -79,6 +79,7 @@ describe("ProgramFx with a clip's frame", () => {
 });
 
 const VIEW: MonitorView = {
+  shape: "9:16",
   window: windowAt(0.4, 1, W, H),
   pic: pictureSpan(W, H),
   zoom: 1,
@@ -240,7 +241,7 @@ const shot = (start: number, end: number, over: Partial<Shot> = {}): Shot =>
 const SHOTS = [shot(100, 110), shot(110, 120)];
 
 function fakeFraming(framing: Record<string, Framing> = { c1: { mode: "fixed", x: 0.5 } }, people: FramingHook["people"] = { c1: "none" }): FramingHook {
-  return { framing, people, noProxy: {}, set: vi.fn().mockResolvedValue(true), findPeople: vi.fn().mockResolvedValue(true) } as unknown as FramingHook;
+  return { framing, people, frame: CLIP_FRAME, noProxy: {}, set: vi.fn().mockResolvedValue(true), findPeople: vi.fn().mockResolvedValue(true) } as unknown as FramingHook;
 }
 
 /** the hook as the tests call it: at playhead time `t`, with the monitor drawn there at zoom `zoom` */
@@ -361,6 +362,17 @@ describe("useVerticalMonitor", () => {
     close(hook.result.current.monitor!.window.x, pathX(path, 108));
     expect(pathX(path, 108)).toBeGreaterThan(0.3); // on its way to the DJ at 0.7
     expect(hook.result.current.monitor!.followed).not.toBeNull();
+  });
+
+  it("a clip that shows the whole picture follows nobody, and a drag changes nothing", async () => {
+    vi.mocked(api.peopleSamples).mockResolvedValue(seen(() => 0.7));
+    const framing = { ...fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" }), frame: [3840, 2160] } as unknown as FramingHook;
+    const { hook } = mount({ kind: "set" }, framing, 108);
+    await vi.waitFor(() => expect(api.peopleSamples).toHaveBeenCalled());
+    expect(hook.result.current.whole).toBe(true);
+    expect(hook.result.current.monitor).toMatchObject({ followed: null, holding: false, window: { left: 0, width: 1 } });
+    await act(async () => expect(await hook.result.current.setX(0.8)).toBe(false));
+    expect(framing.set).not.toHaveBeenCalled();
   });
 
   it("a Follow drag draws the window at the dragged x, and follows again from there on release", async () => {

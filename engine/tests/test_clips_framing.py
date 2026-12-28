@@ -183,7 +183,7 @@ def test_the_apps_typescript_twin_is_checked_against_these_paths():
     assert len(cases) >= 5
     for c in cases:
         a, b = c["zoom"]
-        got = follow_path(track(c["heads"]), RATE, c["t0"], c["t1"], c["startX"], W, H, lambda t: a + b * t)
+        got = follow_path(track(c["heads"]), RATE, c["t0"], c["t1"], c["startX"], W, H, lambda t: a + b * t, tuple(c.get("frame", (1080, 1920))))
         assert [list(p) for p in got] == [pytest.approx(p) for p in c["path"]], c["name"]
 
 

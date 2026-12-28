@@ -8,7 +8,7 @@
 .video-note { display: flex; gap: var(--sp-2); align-items: flex-start; }
 .video-note > .icon, .video-note > svg { flex: none; }
 .export-video .ui-section-body { display: flex; flex-direction: column; gap: var(--sp-3); }
-.export-video .all-settings-open { align-self: flex-start; }
+.export-video .all-settings-open, .check-framing-open { align-self: flex-start; }
 
 .number-input { display: flex; align-items: center; gap: var(--sp-2); }
 .number-input .input { width: 88px; }
@@ -81,3 +81,10 @@ html.is-app .all-settings button { -webkit-app-region: no-drag; }
 .spot[class*="top"]::after { top: 0; }
 .spot[class*="bottom"]::after { top: auto; bottom: 0; }
 .mark-fill { align-self: flex-start; }
+
+/* Check framing (components/CheckFraming.tsx): the cameras, and the picture over the songs */
+.all-settings.check-framing { grid-template-columns: 232px minmax(0, 1fr); }
+.framing-window { position: absolute; inset: 0; overflow: hidden; border-radius: var(--r-lg); cursor: ew-resize; touch-action: none; }
+.framing-window.off { cursor: default; }
+.framing-songs { flex: none; max-height: 34%; overflow-y: auto; }
+.framing-songs .ui-tile-picture { position: relative; }

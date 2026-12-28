@@ -265,6 +265,8 @@ function release(el: HTMLMediaElement) {
 
 /** P with a clip open: the monitor stays vertical */
 export const CLIP_VIEW_NOTE = "With a clip open the picture stays upright. Go to Cuts to see every camera.";
+/** Fit: the clip shows all of the picture */
+const NOTHING_TO_FRAME = "All of the picture shows, so there's nothing to frame.";
 /** the Framing section's note while the monitor shows no picture to drag */
 const FRAMING_HINT = "Drag the picture, or use the arrows. Set once per camera; nudge single cuts from the cut.";
 
@@ -1904,7 +1906,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       level={cuts.level}
       data={mapData ?? null}
       framing={
-        vertical.target && (
+        vertical.target && !vertical.whole && (
           <FramingSection
             target={vertical.target}
             chip={chips?.[vertical.target.cameraId] ?? null}
@@ -2089,7 +2091,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           xAfterDrag={vertical.xAfterDrag}
           onPreview={vertical.preview}
           onCommit={vertical.setX}
-          blocked={clipActions.blocked}
+          blocked={clipActions.blocked ?? (vertical.whole ? NOTHING_TO_FRAME : null)}
           picking={vertical.picking}
           onPick={(at) => void pickDj(playhead.get(), at)}
           onPickEnd={() => setPicking(false)}
@@ -2097,7 +2099,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       ) : lookStage ? (
         <LookPreview project={project} shots={shots} drops={foundDrops} playhead={playhead} end={masterDuration} playing={playing} onPause={pause} music={master === "ok"} motion={fxPreview.on} />
       ) : null,
-    [onColour, stageAir, stageCameras, colourStage, onDrops, mapData, playing, masterBuffering, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, vertical.picking, pickDj, setPicking, clipActions.blocked, lookStage, project, shots, foundDrops, masterDuration, pause, master],
+    [onColour, stageAir, stageCameras, colourStage, onDrops, mapData, playing, masterBuffering, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, vertical.picking, pickDj, setPicking, clipActions.blocked, vertical.whole, lookStage, project, shots, foundDrops, masterDuration, pause, master],
   );
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx, project.master_audio ? `${project.master_audio.path} ${project.master_audio.duration_s}` : "");
   const roomRow = useRoomRow(project, room, view, widthPx, !isFolded(laneSizes.sizes, "room"));

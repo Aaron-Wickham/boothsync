@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Watermark } from "../api/types";
 import { OWN, RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";
-import { added, asPicked, atSpot, boxOf, dragged, filled, inSight, percentOf, replaced, sized, snapped, spotOf, withBox } from "./watermark";
+import { asPicked } from "./videoRecipe";
+import { added, atSpot, boxOf, dragged, filled, inSight, percentOf, replaced, sized, snapped, spotOf, withBox } from "./watermark";
 
 const F = { w: 3840, h: 2160 };
 const image = (width: number, height: number) => ({ id: "a".repeat(16), name: "logo.png", width, height });

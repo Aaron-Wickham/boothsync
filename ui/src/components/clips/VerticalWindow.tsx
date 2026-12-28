@@ -1,5 +1,5 @@
 /**
- * The upright picture of an open clip: the 16:9 picture under it is cut down to the 9:16 window (styles/clips.css,
+ * The upright picture of an open clip: the 16:9 picture under it is cut down to the clip's window, 9:16 or its other shape (styles/clips.css,
  * by the two numbers set here), so only what the clip shows is seen. A left / right drag moves the window (sent on
  * release); while it lasts, and while the DJ is being picked, the whole picture shows, dimmed around the window.
  * Positions come from lib/useVerticalMonitor; nothing here is accent.
@@ -142,7 +142,7 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
       // the wider dimmed side: the camera's name sits there, clear of the window
       data-room={w.left > 1 - w.left - w.width ? "left" : "right"}
       role="img"
-      aria-label={`9:16. ${blocked ?? dragNote}`}
+      aria-label={`${view.shape}. ${blocked ?? dragNote}`}
       aria-keyshortcuts="ArrowLeft ArrowRight"
       // the window moves with ← → too (a twentieth of the picture), so framing needs no buttons
       tabIndex={blocked ? -1 : 0}
@@ -172,7 +172,7 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
       <div className="vw-dim" style={{ left: 0, width: pct(Math.max(0, w.left)) }} />
       <div className="vw-dim" style={{ left: pct(w.left + w.width), right: 0 }} />
       <div className="vw-window" data-testid="vw-window" style={{ left: pct(w.left), width: pct(w.width) }}>
-        {phone && (
+        {phone && view.shape === "9:16" && (
           <>
             <span className="vw-phone top" data-testid="vw-phone-top" style={{ height: pct(PHONE_TOP) }} />
             <span className="vw-phone bottom" data-testid="vw-phone-bottom" style={{ height: pct(PHONE_BOTTOM) }} />

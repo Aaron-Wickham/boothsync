@@ -45,7 +45,7 @@ from boothsync.export.mic_delay import estimate_delay
 from boothsync.export.mixdown import MixCancelled, seq_fps
 from boothsync.export.graded_clips import make as make_graded
 from boothsync.export.render import RenderCancelled, Tags, project_looks, render_mp4, save_sound
-from boothsync.export.video import at_video_rate, made_of, preset_name, rate_of, spec_of, why_off
+from boothsync.export.video import CLIP_FRAME, at_video_rate, cut_frame, made_of, preset_name, rate_of, shape_word, spec_of, why_off
 from boothsync.jobs.failure import JobError
 from boothsync.jobs.queue import Job, JobCancelled, cancel_check
 from boothsync.media.probe import audio_channels
@@ -187,7 +187,8 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, vid
                                    clean=clean, master=master)
                 mine = dataclasses.replace(extras, crowd_stem=stem, crowd_db=extras.crowd_db if stem else None)
         seq = clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=mine,
-                            stills=c.project_dir / "exports" / "stills", problems=notes, set_shots=set_shots)
+                            stills=c.project_dir / "exports" / "stills", problems=notes, set_shots=set_shots,
+                            frame=cut_frame(project, "clip") if video else CLIP_FRAME)
         _, said = ex.land_loudness(seq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs)
         notes += said
         seqs.append(seq)
@@ -317,7 +318,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         eff = ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span)
         seconds = max(0.0, eff.end - eff.start)
         spec = spec_of(c.project, which, seconds)
-        name = f"{saving.stem_of(c.project)}{spec.suffix}"
+        name = f"{saving.stem_of(c.project)}{shape_word(c.project)}{spec.suffix}"
         dest = folder / name
         saving.check_name(c.project, folder, name, exists)
         if (other := queue.claimed(dest)) is not None and exists != "both":

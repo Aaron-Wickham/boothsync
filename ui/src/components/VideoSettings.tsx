@@ -9,6 +9,7 @@ import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { TileGrid } from "../ui/Tile";
 import { NumberInput } from "./NumberInput";
+import { VideoShapeRows } from "./VideoShape";
 import { WatermarkSettings } from "./WatermarkSettings";
 
 /** A long list of short choices: tiles in as many columns as fit, under their name. */
@@ -38,10 +39,11 @@ const PRORES_TITLE: Record<ProresKind, string> = {
 const ORDER: ProresKind[] = ["proxy", "lt", "422", "hq", "4444", "xq"];
 const KEYS = [0.5, 1, 2, 5];
 
-export function VideoSettings({ video, view, recipe: r, oneFile, disabled, file }: {
+export function VideoSettings({ projectId, video, view, recipe: r, oneFile, disabled, file }: {
   video: ExportVideo;
   view: VideoView;
   recipe: Recipe;
+  projectId: string;
   /** what one file comes to now, in bytes */
   oneFile: number;
   disabled?: boolean;
@@ -62,6 +64,7 @@ export function VideoSettings({ video, view, recipe: r, oneFile, disabled, file 
   return (
     <>
       <Section title="Video">
+        <VideoShapeRows projectId={projectId} video={video} disabled={disabled} />
         <Row label="Format" aligned>
           <Segmented<VideoCodec>
             label="Video format"

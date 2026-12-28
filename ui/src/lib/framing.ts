@@ -25,6 +25,9 @@ import type { DjSeen } from "../api/types";
 
 export const WINDOW_W = 1080;
 export const WINDOW_H = 1920;
+/** width, height: a vertical clip's, unless its shape is another (the engine's `cut_frame`) */
+export type FrameSize = readonly [number, number];
+export const CLIP_FRAME: FrameSize = [WINDOW_W, WINDOW_H];
 /** middle fraction of the window the head may move in without the window following: the narrowest that keeps it under MAX_SPEED */
 export const ZONES = [0.3, 0.4, 0.5];
 /** the head never leaves this middle fraction of the window */
@@ -53,26 +56,26 @@ const EPS = 1e-9;
 export type PathPoint = [number, number];
 export type Track = (DjSeen | null)[];
 
-/** Scale that makes the picture cover the 1080 x 1920 frame. */
-export function fit(srcW: number, srcH: number): number {
-  return Math.max(WINDOW_W / srcW, WINDOW_H / srcH);
+/** Scale that makes the picture cover the frame. */
+export function fit(srcW: number, srcH: number, frame = CLIP_FRAME): number {
+  return Math.max(frame[0] / srcW, frame[1] / srcH);
 }
 
 /** Half the window's width as a fraction of the (scaled, zoomed) picture's width. */
-function halfWindow(srcW: number, srcH: number, zoom: number): number {
-  return (0.5 * WINDOW_W) / (srcW * fit(srcW, srcH) * zoom);
+export function halfWindow(srcW: number, srcH: number, zoom: number, frame = CLIP_FRAME): number {
+  return (0.5 * frame[0]) / (srcW * fit(srcW, srcH, frame) * zoom);
 }
 
-/** The window centre, kept so the 1080-wide window stays inside the picture. */
-export function clampX(x: number, srcW: number, srcH: number, zoom: number): number {
-  const half = halfWindow(srcW, srcH, zoom);
+/** The window centre, kept so the window stays inside the picture. */
+export function clampX(x: number, srcW: number, srcH: number, zoom: number, frame = CLIP_FRAME): number {
+  const half = halfWindow(srcW, srcH, zoom, frame);
   if (half >= 0.5) return 0.5;
   return Math.min(Math.max(x, half), 1.0 - half);
 }
 
 /** The picture's horizontal Position offset in sequence px (dy is always 0). */
-export function offsetPx(x: number, srcW: number, srcH: number, zoom: number): number {
-  return (0.5 - clampX(x, srcW, srcH, zoom)) * srcW * fit(srcW, srcH) * zoom;
+export function offsetPx(x: number, srcW: number, srcH: number, zoom: number, frame = CLIP_FRAME): number {
+  return (0.5 - clampX(x, srcW, srcH, zoom, frame)) * srcW * fit(srcW, srcH, frame) * zoom;
 }
 
 /** The DJ at recording time t (their head and box, straight between the samples around it), or null while they aren't seen. */
@@ -90,21 +93,21 @@ export function djAt(track: Track, rate: number, t: number): DjSeen | null {
 /** (time, x) points of the window following the DJ from t0 to t1. `track[i]` is the DJ at i / rate; `zooms(t)` the clip's zoom at t. */
 export function followPath(
   track: Track, rate: number, t0: number, t1: number, startX: number,
-  srcW: number, srcH: number, zooms: (t: number) => number,
+  srcW: number, srcH: number, zooms: (t: number) => number, frame = CLIP_FRAME,
 ): PathPoint[] {
-  const [times, xs] = plan(track, rate, t0, t1, startX, srcW, srcH, zooms);
+  const [times, xs] = plan(track, rate, t0, t1, startX, srcW, srcH, zooms, frame);
   return compress(times, xs);
 }
 
 /** The window's x at every step from t0 to t1. */
 function plan(
   track: Track, rate: number, t0: number, t1: number, startX: number,
-  srcW: number, srcH: number, zooms: (t: number) => number,
+  srcW: number, srcH: number, zooms: (t: number) => number, frame = CLIP_FRAME,
 ): [number[], number[]] {
   const n = Math.max(1, Math.ceil((t1 - t0) / STEP_S - EPS));
   const dt = (t1 - t0) / n;
   const times = Array.from({ length: n + 1 }, (_, k) => (k === n ? t1 : t0 + k * dt));
-  const halves = times.map((t) => Math.min(0.5, halfWindow(srcW, srcH, zooms(t))));
+  const halves = times.map((t) => Math.min(0.5, halfWindow(srcW, srcH, zooms(t), frame)));
   const heads = times.map((t) => djAt(track, rate, t)?.[0] ?? null);
   const keep = (x: number, k: number) => Math.min(Math.max(x, halves[k]), 1.0 - halves[k]); // inside the picture
   const bounds = (zone: number, rooms: number[]): [number[], number[]] => [

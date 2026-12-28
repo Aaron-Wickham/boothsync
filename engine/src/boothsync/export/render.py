@@ -20,6 +20,7 @@ render can be stopped between and inside chunks; nothing half-made is left behin
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import shutil
@@ -209,10 +210,11 @@ def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, o
 
 def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | None, frames: int, folder: Path,
                src: str, out: str, off: int = 0, k: float = 1.0, lights: list[Light] = (), pix: str = "yuv420p",
-               frame: tuple[int, int] | None = None) -> str:
+               frame: tuple[int, int] | None = None, within: tuple[int, int] | None = None) -> str:
     """Filtergraph lines from the item's decoded input `[src]` to `[out]`: `frames` frames of finished
     picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry), in `pix`. `frame`: another size to
-    lay that picture in the middle of (another shape: its sides cut off, or black beside it)."""
+    lay that picture in the middle of (another shape: its sides cut off, or black beside it).
+    `within`: a bigger frame still, black around that."""
     fps = seq_fps(seq.rate)
     tag = out.strip("[]")
     # the seek leaves each frame its distance from the time asked for: counting from the first frame instead
@@ -245,6 +247,9 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     if off == 0:
         post += fades(item, fps)
     post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix)]
+    if within is not None and within != (w, h):
+        W, H = within
+        post.append(f"pad=w={W}:h={H}:x={2 * ((W - w) // 4)}:y={2 * ((H - h) // 4)}:color=black")
     return (f"{src}{','.join(pre)},{sc}[{tag}s];"
             f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={frames}[{tag}b];"
             f"[{tag}b][{tag}s]{ov},{','.join(post)}{out}")
@@ -413,9 +418,11 @@ Looks = Callable[[ClipItem], Look | None]
 
 
 def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
-               script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None, mark: MarkDraw | None = None) -> list[str]:
-    """ffmpeg's arguments to draw `chunk`, up to its output; the filtergraph goes in `script`."""
+               script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None, mark: MarkDraw | None = None, box: tuple[int, int] | None = None) -> list[str]:
+    """ffmpeg's arguments to draw `chunk`, up to its output; the filtergraph goes in `script`. `box`: the part of `frame` the
+    picture has (box_for)."""
     w, h = frame or scaled_size(seq, size)
+    box = box or (w, h)
     inputs: list[str] = []
     graph: list[str] = []
     labels: list[str] = []
@@ -429,7 +436,7 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
             m = media[p.item.media_id]
             inputs += item_input(p.item, m, seq, n)
             bare = f"[p{j}]" if mark is None else f"[b{j}]"
-            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", bare, k=size, pix=pix, frame=(w, h),
+            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", bare, k=size, pix=pix, frame=box, within=(w, h),
                                     lights=[x.model_copy(update={"frame": x.frame - p.start}) for x in seq.lights
                                             if x.frame < p.end and x.frame + x.frames > p.start]))
             k += 1
@@ -470,8 +477,16 @@ def _reads(image: str) -> bool:
 
 
 def scale_for(seq: ExportSequence, spec: Spec) -> float:
-    """What the sequence's picture is multiplied by to fill the export's frame."""
-    return max(spec.w / seq.width, spec.h / seq.height)
+    """What the sequence's picture is multiplied by to fill the export's frame, or to be whole in it."""
+    return (min if spec.fit else max)(spec.w / seq.width, spec.h / seq.height)
+
+
+def box_for(seq: ExportSequence, spec: Spec, frame: tuple[int, int]) -> tuple[int, int]:
+    """The part of `frame` the picture has: all of it, unless it is whole with black around it."""
+    if not spec.fit:
+        return frame
+    k = min(frame[0] / seq.width, frame[1] / seq.height)
+    return min(frame[0], 2 * math.ceil(seq.width * k / 2 - 1e-6)), min(frame[1], 2 * math.ceil(seq.height * k / 2 - 1e-6))
 
 
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None = None, *, trim_db: float = 0.0,
@@ -509,7 +524,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                              lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
             try:
                 for i, chunk in enumerate(chunks):
-                    one.feed(_chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame, spec.mark))
+                    one.feed(_chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame, spec.mark, box_for(seq, spec, frame)))
                 one.finish()
             finally:
                 one.stop()
@@ -663,7 +678,7 @@ def frame_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path, o
     small = width / full.w if width and width < full.w else 1.0
     size = (2 * round(full.w * small / 2), 2 * round(full.h * small / 2))
     mark = scaled(full.mark, small) if full.mark is not None else None
-    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]" if mark is None else "[bare]", off, scale_for(seq, full) * small, frame=size)
+    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]" if mark is None else "[bare]", off, scale_for(seq, full) * small, frame=box_for(seq, full, size), within=size)
     if mark is not None:
         graph += ";" + mark_graph(mark, "[1:v]", "[bare]", "[out]", "yuv420p", rate_str(seq), 1, [])
     if out.suffix == ".jpg":

@@ -37,8 +37,8 @@
 .folder-line { overflow-wrap: anywhere; min-width: 0; }
 .folder-path { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; }
 .name-taken { flex: none; }
-.poster-picture { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--bg); border-radius: var(--r-md); }
-.poster-picture.upright { width: auto; height: 200px; aspect-ratio: 9 / 16; margin-inline: auto; }
+.poster-picture { display: block; width: 100%; aspect-ratio: auto 16 / 9; max-height: 320px; object-fit: contain; background: var(--bg); border-radius: var(--r-md); }
+.poster-picture.upright { width: auto; height: 200px; aspect-ratio: auto 9 / 16; margin-inline: auto; }
 textarea.description-text, textarea.description-note { display: block; width: 100%; height: auto; padding: var(--sp-2); resize: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* at the panel's narrowest the foot's buttons go one above the other */
 .side-panel.export-panel > .panel-foot > .btn { min-width: max-content; }

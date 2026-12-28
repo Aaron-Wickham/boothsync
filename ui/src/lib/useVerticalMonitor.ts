@@ -9,7 +9,7 @@ import { usePlayheadSelect, type PlayheadStore } from "./playhead";
 import { api, ApiError } from "../api/client";
 import type { DjPick, Framing, PeopleBox, PeopleSamples, PeopleState, Project, Shot, ShotOp } from "../api/types";
 import { shotAt } from "./edit";
-import { WINDOW_W, fit, clampX, type PathPoint } from "./framing";
+import { clampX, halfWindow, type PathPoint } from "./framing";
 import type { Level } from "./ladder";
 import { readPeople } from "./peopleData";
 import { headsOf, whoAt } from "./pickDj";
@@ -17,7 +17,7 @@ import type { FrameFn } from "./useProgramEffects";
 import type { FramingHook } from "./useFraming";
 import { toRecording } from "./syncMap";
 import {
-  cutFollowPath, djSeen, downToTile, dragX, framingOf, pathX, peopleAt, pictureHeight, pictureSpan, pictureToTile, stepX, tileToPicture, windowAt,
+  cutFollowPath, djSeen, downToTile, dragX, framingOf, pathX, peopleAt, pictureHeight, pictureSpan, pictureToTile, shapeWord, stepX, tileToPicture, windowAt,
   type Span, type WindowGeometry,
 } from "./verticalWindow";
 
@@ -70,6 +70,8 @@ function sourceOf(project: Pick<Project, "cameras" | "sync">, shot: Shot | null,
 }
 
 export interface MonitorView {
+  /** the clip\'s shape: "9:16" */
+  shape: string;
   window: WindowGeometry;
   pic: Span;
   zoom: number;
@@ -126,6 +128,8 @@ export const LOAD_FAILED = "Couldn't load the framing.";
 
 export interface VerticalMonitor {
   frame: FrameFn | null;
+  /** the clip shows the whole picture: there is nothing to frame */
+  whole: boolean;
   /** the last framing request failed (cleared by the next success) */
   problem: FramingProblem | null;
   /**
@@ -188,6 +192,9 @@ type Samples = Record<string, PeopleSamples | "missing">;
 export function useVerticalMonitor(a: Args): VerticalMonitor {
   const { projectId, on, project, clip, fps, shot, playhead, clipShots, level, framing } = a;
   const cams = framing.framing;
+  const size = framing.frame;
+  /** nothing is cut off, so there is nothing to frame */
+  const whole = size[0] > size[1];
 
   // ---- people samples, per recording, read when a Follow shot needs them (as the export: each recording that
   // has its own people data is followed, whatever the camera's other recordings have; a 404 frames that one Fixed) ----
@@ -254,17 +261,17 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       // while dragging, the window sits at the dragged x (no path per pointer move); the path follows on release
       const p = f.mode === "follow" && own === null ? peopleFor(s) : null;
       if (!p || !sync || !clip) return { x, follow: null, recT: 0 };
-      const key = [s.start, s.end, src.recId, src.srcW, src.srcH, sync.offset_s, sync.nudge_s, sync.drift_ppm, x, effectsKey(s), clip.start, clip.end, fps].join("|");
+      const key = [s.start, s.end, src.recId, src.srcW, src.srcH, sync.offset_s, sync.nudge_s, sync.drift_ppm, x, effectsKey(s), clip.start, clip.end, fps, size].join("|");
       let path = paths.current.map.get(key);
       if (!path) {
-        path = cutFollowPath({ shot: s, clip, fps, sync, people: p, startX: x, srcW: src.srcW, srcH: src.srcH });
+        path = cutFollowPath({ shot: s, clip, fps, sync, people: p, startX: x, srcW: src.srcW, srcH: src.srcH, frame: size });
         if (paths.current.map.size >= 64) paths.current.map.clear();
         paths.current.map.set(key, path);
       }
       const recT = toRecording(sync, at);
       return { x: pathX(path, recT), follow: p, recT };
     },
-    [cams, project.sync, peopleFor, clip, fps],
+    [cams, project.sync, peopleFor, clip, fps, size],
   );
 
   // a drag draws on the shot it changes: the on-air one when it is that cut or that camera's
@@ -278,12 +285,12 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       const src = sourceOf(project, s, at);
       if (!src) return null;
       const own = live.current.dragsOnAir ? live.current.dragging : null;
-      const g = windowAt(xAt(s, at, src, own).x, scale, src.srcW, src.srcH);
+      const g = windowAt(xAt(s, at, src, own).x, scale, src.srcW, src.srcH, undefined, size);
       return { offset: g.offset, centre: g.centre };
     };
     // dragging is read live but must also re-apply the paused frame
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, project, xAt, dragging]);
+  }, [on, project, xAt, dragging, size]);
 
   // ---- the target of the Framing section and of a drag ----
   const camId = targetShot?.camera_id ?? null;
@@ -308,8 +315,8 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     const recId = targetShot.recording_id;
     const got = recId ? samples[recId] : "missing";
     const bare = !!recId && (framing.noProxy[cam.id] ?? []).includes(recId);
-    const half = targetSrc ? Math.min(0.5, (0.5 * WINDOW_W) / (targetSrc.srcW * fit(targetSrc.srcW, targetSrc.srcH))) : 0.5;
-    const c = targetSrc ? clampX(x, targetSrc.srcW, targetSrc.srcH, 1) : 0.5;
+    const half = targetSrc ? Math.min(0.5, halfWindow(targetSrc.srcW, targetSrc.srcH, 1, size)) : 0.5;
+    const c = targetSrc ? clampX(x, targetSrc.srcW, targetSrc.srcH, 1, size) : 0.5;
     target = {
       cameraId: cam.id,
       cameraLabel: cam.label,
@@ -357,7 +364,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       if (!on || !shot || !src) return null;
       const own = dragsOnAir ? dragging : null;
       const r = xAt(shot, t, src, own);
-      const g = windowAt(r.x, zoom, src.srcW, src.srcH);
+      const g = windowAt(r.x, zoom, src.srcW, src.srcH, undefined, size);
       const pic = pictureSpan(src.srcW, src.srcH);
       let followed: MonitorView["followed"] = null;
       let holding = false;
@@ -370,7 +377,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
         const top = downToTile(y - h / 2, zoom, picH);
         return { left, top, width: pictureToTile(x + w / 2, g, zoom, pic) - left, height: downToTile(y + h / 2, zoom, picH) - top };
       };
-      if (r.follow) {
+      if (r.follow && !whole) {
         const dj = djSeen(r.follow, r.recT);
         holding = dj === null;
         if (dj) followed = drawn(dj[2], dj[3], dj[4], dj[5]);
@@ -384,9 +391,9 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
         }
       }
       const pointAt = (left: number, top: number) => tileToPicture(left, top, g, zoom, pic, picH);
-      return { window: g, pic, zoom, followed, people, pointAt, whoAt: (at) => whoAt(boxes, at).map((i) => people[i]), holding, dragNote: dragNote ?? "", dragTip };
+      return { shape: shapeWord(size), window: g, pic, zoom, followed, people, pointAt, whoAt: (at) => whoAt(boxes, at).map((i) => people[i]), holding, dragNote: dragNote ?? "", dragTip };
     },
-    [on, shot, project, dragsOnAir, dragging, xAt, dragNote, dragTip, picking],
+    [on, shot, project, dragsOnAir, dragging, xAt, dragNote, dragTip, picking, size, whole],
   );
 
   // ---- changes ----
@@ -406,7 +413,8 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
 
   const send = useCallback((patch: Partial<Framing> | null): Promise<boolean> => {
     const k = live2.current;
-    if (!k.target || !k.camId) return Promise.resolve(false);
+    const [w, h] = k.framing.frame;
+    if (!k.target || !k.camId || w > h) return Promise.resolve(false); // all of it shows: a drag means nothing
     if (k.atCut) {
       const framing = patch === null ? null : { ...k.target.framing, ...patch };
       return k.applyOps([{ op: "set_framing", t: k.atCut.start, framing }], patch === null ? CUT_FRAMING_BACK_LABEL : CUT_FRAMING_LABEL);
@@ -423,7 +431,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     (x: number) => {
       const s = live2.current.targetSrc;
       setDragging(null);
-      return send({ x: s ? dragX(x, s.srcW, s.srcH) : Math.min(1, Math.max(0, x)) });
+      return send({ x: s ? dragX(x, s.srcW, s.srcH, live2.current.framing.frame) : Math.min(1, Math.max(0, x)) });
     },
     [send],
   );
@@ -432,7 +440,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     (dir: -1 | 1) => {
       const k = live2.current;
       if (!k.target || !k.targetSrc) return Promise.resolve(false);
-      return send({ x: stepX(k.target.framing.x, dir, k.targetSrc.srcW, k.targetSrc.srcH) });
+      return send({ x: stepX(k.target.framing.x, dir, k.targetSrc.srcW, k.targetSrc.srcH, k.framing.frame) });
     },
     [send],
   );
@@ -472,8 +480,8 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     const s = k.targetSrc;
     if (!s) return fromX;
     const pic = pictureSpan(s.srcW, s.srcH);
-    return dragX(fromX + dx / pic.width, s.srcW, s.srcH);
+    return dragX(fromX + dx / pic.width, s.srcW, s.srcH, live2.current.framing.frame);
   }, []);
 
-  return { frame, problem, monitorAt, dragNote, target, preview, setX, setMode, step, back, picking, setPicking, pickDj, unpickDj, findPeople, xAfterDrag };
+  return { frame, whole, problem, monitorAt, dragNote, target, preview, setX, setMode, step, back, picking, setPicking, pickDj, unpickDj, findPeople, xAfterDrag };
 }

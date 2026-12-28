@@ -287,7 +287,7 @@ export function ClipPanel(p: Props) {
             </p>
           )}
         </Section>
-        <VideoSection video={video} onAll={() => setAll(true)} tip="All your clips are saved this way." disabled={!!p.blocked} />
+        <VideoSection projectId={p.projectId} video={video} onAll={() => setAll(true)} tip="All your clips are saved this way." disabled={!!p.blocked} />
         {all && <AllSettings projectId={p.projectId} which="clip" name={clip.name} clipId={clip.id} length={span.end - span.start} start={p.now ? p.now() - span.start : undefined} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!p.blocked} />}
         <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
         {view && edit && !stale && p.now && <ClipPoster projectId={p.projectId} clip={clip} span={span} hook={p.hook} view={view} now={p.now} off={!!p.blocked} />}
@@ -312,7 +312,7 @@ export function ClipPanel(p: Props) {
           busyLabel="Saving…"
           disabled={!!reason || !edit || !!p.blocked}
           aria-describedby={thisIds}
-          title={`An upright ${video.view ? `${video.view.made.w}×${video.view.made.h} ` : ""}video, from your original files`}
+          title={`A ${video.view ? `${video.view.made.w}×${video.view.made.h} ` : ""}video, from your original files`}
           onClick={() => void renders.start(clip.id)}
         >
           Save clip

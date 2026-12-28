@@ -4,7 +4,8 @@ Routes under /api/projects/{project_id}/export:
 - GET  /video?for=set|clip      -> the recipe, what it comes to, what can't be picked here and why (export/video.py)
 - PUT  /video                   {for, recipe} -> the same; `recipe` null: back to the one a new project starts with
 - GET  /video/frame?for=&clip_id=&t=&w=&mark=   one finished frame, `t` seconds into the video, at its size (or `w` px
-                                wide); `mark=false`: without its watermark
+                                wide); `mark=false`: without its watermark;
+                                `whole=true`: all the camera filmed, in its own shape
 - POST /video/test              {for, clip_id?, t} -> a job: the 10 seconds from there, saved with the same settings
 
 And the user's own presets, for every project, under /api/export-presets: POST {name, recipe}, PATCH and DELETE /{id}.
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from boothsync import export_presets, watermarks
 from boothsync.api import export as ex, export_features as features, export_saving as saving
 from boothsync.api.edit_service import Ctx, EditService
+from boothsync.api.export_framing import whole_picture
 from boothsync.api.export_publish import picture_cut
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.api.steps import _stamp
@@ -31,9 +33,9 @@ from boothsync.export.extras import slice_sequence
 from boothsync.export.mixdown import MixCancelled, seq_fps
 from boothsync.export.posters import picked_frame
 from boothsync.export.render import RenderCancelled, project_looks, render_mp4
-from boothsync.export.video import spec_of, video_view
+from boothsync.export.video import shape_word, spec_of, video_view
 from boothsync.jobs.queue import JobCancelled
-from boothsync.project.models import Project, Recipe
+from boothsync.project.models import Project, Recipe, framing_for
 
 router = APIRouter(prefix="/api/projects/{project_id}/export/video")
 presets = APIRouter(prefix="/api/export-presets")
@@ -60,7 +62,13 @@ def _lengths(es: EditService, c: Ctx, which: str) -> list[float]:
 
 def _view(es: EditService, pid: str, which: str) -> dict:
     c = es.context(pid)
-    return video_view(c.project, which, _lengths(es, c, which), lambda w, h: ex.render_seconds(c.project, w, h, 1.0), export_presets.mine())
+    v = video_view(c.project, which, _lengths(es, c, which), lambda w, h: ex.render_seconds(c.project, w, h, 1.0), export_presets.mine())
+    if which == "set" and v["crops"]:
+        found = es.svc.people_status(c.project)
+        still = [x.label for x in c.project.cameras if framing_for(c.project, x.id).mode == "follow" and found.get(x.id) != "done"]
+        if still:
+            v["notes"].append(f"{still[0]} can't follow the DJ yet, so it holds still." if len(still) == 1 else f"{len(still)} cameras can't follow the DJ yet, so they hold still.")
+    return v
 
 
 @router.get("")
@@ -98,7 +106,7 @@ def put_video(project_id: str, body: Any = Body(None), es: EditService = Depends
 _CUTS: dict[tuple, tuple] = {}  # the last cut drawn from, for the next frame of it
 
 
-def _cut(es: EditService, pid: str, clip_id: str | None) -> tuple:
+def cut_for(es: EditService, pid: str, clip_id: str | None) -> tuple:
     key = (pid, clip_id, _stamp(es.svc.store.project_dir(pid)))
     if key not in _CUTS:
         made = picture_cut(es, pid, clip_id, video=True)
@@ -110,13 +118,18 @@ def _cut(es: EditService, pid: str, clip_id: str | None) -> tuple:
 
 @router.get("/frame")
 def frame(project_id: str, t: float = Query(ge=0, allow_inf_nan=False), which: Which = Query("set", alias="for"), clip_id: str | None = Query(None),
-          w: int | None = Query(None, ge=64, le=8192), mark: bool = Query(True), es: EditService = Depends(ex.get_edit_service)) -> Response:
-    seq, c, *_ = _cut(es, project_id, clip_id if which == "clip" else None)
+          w: int | None = Query(None, ge=64, le=8192), mark: bool = Query(True), whole: bool = Query(False),
+          es: EditService = Depends(ex.get_edit_service)) -> Response:
+    seq, c, *_ = cut_for(es, project_id, clip_id if which == "clip" else None)
     n = min(round(t * seq_fps(seq.rate)), seq.duration - 1 if t <= seq.duration / seq_fps(seq.rate) + 0.5 else seq.duration)
     if n >= seq.duration:
         raise ApiError(400, {"error": "outside_video", "detail": "That moment isn't in the video."})
-    spec = spec_of(c.project, which, seq.duration / seq_fps(seq.rate))
-    if not mark:  # the window lays it over by itself while it is placed
+    if whole:  # all the camera filmed, for the framing to be set on
+        seq = whole_picture(seq, n)
+        spec = None
+    else:
+        spec = spec_of(c.project, which, seq.duration / seq_fps(seq.rate))
+    if spec is not None and not mark:  # the window lays it over by itself while it is placed
         spec = dataclasses.replace(spec, mark=None)
     img = picked_frame(seq, n, project_looks(c.project, c.project_dir), ex.looks_folder(c.project_dir), w, spec)
     if img is None:
@@ -160,7 +173,7 @@ def test(project_id: str, body: Test, es: EditService = Depends(ex.get_edit_serv
         n = min(round(TEST_S * fps), seq.duration)
         a = min(round(body.t * fps), seq.duration - n)
         spec = spec_of(ctx.project, body.which, seq.duration / fps)  # as the whole video would be: a typed file size is the whole one's
-        dest = saving.free(folder / f"{saving.stem_of(ctx.project)} test{spec.suffix}")
+        dest = saving.free(folder / f"{saving.stem_of(ctx.project)}{shape_word(ctx.project) if body.which == 'set' else ''} test{spec.suffix}")
         try:
             res = render_mp4(slice_sequence(seq, a, a + n, f"{seq.name} test"), dest, project_looks(ctx.project, ctx.project_dir), spec,
                              cancel=cancelled, progress=progress, lut_folder=ex.looks_folder(ctx.project_dir),
