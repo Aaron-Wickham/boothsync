@@ -91,7 +91,7 @@ def resolve(r: Recipe, frame: tuple[int, int], fps: Fps, seconds: float) -> Spec
     """`frame`: the sequence's own size; `seconds`: how long it is, for a typed file size."""
     w, h = size_of(r, frame)
     s = Spec(w=w, h=h, codec=r.codec, prores=r.prores, profile=r.profile, level=r.level, keyframe_s=r.keyframe_s, b_frames=r.b_frames,
-             sound=r.sound, aac_kbps=r.aac_kbps, hz=r.hz, mono=r.mono, container=r.container, old_times=r.old_times)
+             sound=r.sound, aac_kbps=r.aac_kbps, hz=r.hz, mono=r.mono, container="mov" if r.codec == "prores" else r.container, old_times=r.old_times)
     most: float | None = None
     if r.codec == "prores":
         mbps: float = round(w * h * fps.value * PRORES[r.prores][1] / 1e6)

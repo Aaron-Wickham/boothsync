@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, colourApi } from "../api/client";
 import type { CameraColour, ColourSettings } from "../api/types";
 import { useColour } from "../lib/colour";
-import { fileSize, saveTime, sizeOptions } from "../lib/exportVideo";
+import { fileSize, saveTime } from "../lib/exportVideo";
 import { ToastProvider } from "../ui/Toast";
 import { CameraColourSetting } from "./CameraColour";
 
@@ -122,12 +122,6 @@ describe("how a camera was filmed", () => {
 });
 
 describe("the MP4's words", () => {
-  it("offers the project's size first and never the same size twice", () => {
-    expect(sizeOptions(1080, "project").map((o) => [o.value, o.label])).toEqual([["project", "1080p"], ["2160", "4K"]]);
-    expect(sizeOptions(2160, "project").map((o) => o.label)).toEqual(["4K", "1080p"]);
-    expect(sizeOptions(1440, "project").map((o) => o.label)).toEqual(["1440p", "1080p", "4K"]);
-    expect(sizeOptions(1080, "1080").map((o) => o.value)).toEqual(["1080", "2160"]);
-  });
   it("says size and time plainly", () => {
     expect([fileSize(4.42e9), fileSize(12.6e9), fileSize(8.5e8)]).toEqual(["4.4 GB", "13 GB", "850 MB"]);
     expect([saveTime(20), saveTime(1500), saveTime(4200), saveTime(3600)]).toEqual(["1 min", "25 min", "1 h 10 min", "1 h"]);

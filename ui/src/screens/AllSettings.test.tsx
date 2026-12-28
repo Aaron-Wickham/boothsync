@@ -1,0 +1,203 @@
+/** All settings: presets, the frame and every setting, against a small engine that answers with the recipe it was given. */
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Recipe, VideoPreset } from "../api/types";
+
+vi.mock("../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => false }));
+vi.mock("../api/client", async (orig) => {
+  const real = await orig<typeof import("../api/client")>();
+  return { ...real, videoApi: { get: vi.fn(), put: vi.fn(), frameUrl: vi.fn(real.videoApi.frameUrl), frameWhy: vi.fn(), test: vi.fn(), addPreset: vi.fn(), changePreset: vi.fn(), removePreset: vi.fn() } };
+});
+
+import { ApiError, videoApi } from "../api/client";
+import { AllSettings } from "../components/AllSettings";
+import { useExportVideo } from "../lib/useExportVideo";
+import { useRenders } from "../lib/useRenders";
+import { OWN, RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";
+import { ToastProvider } from "../ui/Toast";
+
+const v = vi.mocked(videoApi);
+let recipe: Recipe;
+let presets: VideoPreset[];
+const onClose = vi.fn();
+
+function Harness() {
+  const video = useExportVideo("p1", "clip");
+  const renders = useRenders("p1");
+  return <AllSettings projectId="p1" which="clip" name="All your clips" clipId="k1" length={60} start={12} video={video} renders={renders} onReveal={vi.fn()} onClose={onClose} />;
+}
+const mount = async () => {
+  render(
+    <ToastProvider>
+      <Harness />
+    </ToastProvider>,
+  );
+  await screen.findByRole("radiogroup", { name: "Video format" });
+};
+const pick = (group: string, name: string) => fireEvent.click(within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", { name }));
+const sent = () => v.put.mock.lastCall?.[2];
+const type = (name: string, value: string) => {
+  const field = screen.getByRole("textbox", { name });
+  fireEvent.change(field, { target: { value } });
+  fireEvent.blur(field);
+};
+
+/** the frame on its way, as it is asked for; `arrives` is the browser having it */
+const coming = () => waitFor(() => document.querySelector<HTMLImageElement>(".all-stage img[hidden]") ?? Promise.reject(new Error("no frame asked for")));
+const asks = (img: HTMLImageElement) => JSON.parse(img.getAttribute("src")!.slice(7)) as { which: string; clipId: string; t: number; w?: number };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  recipe = RECIPE;
+  presets = SET_PRESETS;
+  v.get.mockImplementation(async () => videoView(recipe, { presets }));
+  v.put.mockImplementation(async (_p, _w, r) => {
+    recipe = r!;
+    return videoView(recipe, { presets });
+  });
+  v.frameUrl.mockImplementation((_p, q) => `/frame?${JSON.stringify(q)}`);
+});
+
+describe("All settings", () => {
+  it("starts at the playhead's frame, and only a change to the picture draws it again, the last one up meanwhile", async () => {
+    await mount();
+    const first = await coming();
+    expect(asks(first)).toMatchObject({ which: "clip", clipId: "k1", t: 12 });
+    fireEvent.load(first);
+    expect(screen.getByRole("img", { name: "The video at 0:12" })).toBe(first);
+    pick("Channels", "Mono");
+    await waitFor(() => expect(sent()).toMatchObject({ mono: true }));
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+    expect(document.querySelectorAll(".all-stage img")).toHaveLength(1);
+    pick("Video size", "1080p");
+    const second = await coming();
+    expect(screen.getByRole("img")).toBe(first);
+    fireEvent.load(second);
+    expect(screen.getByRole("img")).toBe(second);
+  });
+
+  it("100% asks for every pixel", async () => {
+    await mount();
+    fireEvent.load(await coming());
+    pick("Zoom", "100%");
+    expect(asks(await coming()).w).toBeUndefined();
+  });
+
+  it("a frame there is no picture for says why", async () => {
+    v.frameWhy.mockRejectedValue(new ApiError(409, "no_picture", "There's no picture at that moment. Is the camera's drive connected?"));
+    await mount();
+    fireEvent.error(await coming());
+    expect(await screen.findByText("There's no picture at that moment. Is the camera's drive connected?")).toBeInTheDocument();
+  });
+
+  it("quick changes add up: none is lost while another saves", async () => {
+    let free: () => void = () => {};
+    v.put.mockImplementationOnce((_p, _w, r) => new Promise((done) => (free = () => ((recipe = r!), done(videoView(r!, { presets }))))));
+    await mount();
+    pick("Video format", "HEVC");
+    pick("Frame rate", "24");
+    pick("Video size", "1440p");
+    await act(async () => free());
+    await waitFor(() => expect(sent()).toMatchObject({ codec: "hevc", fps: "24", size: "1440" }));
+    expect(v.put).toHaveBeenCalledTimes(2);
+  });
+
+  it("a change the engine refuses goes back, and says so", async () => {
+    v.put.mockRejectedValue(new ApiError(500, "boom", ""));
+    await mount();
+    pick("Video format", "HEVC");
+    expect(await screen.findByText("Couldn't save that change. Try again.")).toBeInTheDocument();
+    expect(within(screen.getByRole("radiogroup", { name: "Video format" })).getByRole("radio", { name: "H.264" })).toBeChecked();
+  });
+
+  it("what can't be picked is off and says why; ProRes keeps an MP4 out", async () => {
+    await mount();
+    const size = within(screen.getByRole("radiogroup", { name: "Video size" }));
+    expect(size.getByRole("radio", { name: "8K" })).toBeDisabled();
+    expect(size.getByRole("radio", { name: "8K" })).toHaveAttribute("title", "8K needs HEVC or ProRes on this Mac");
+    expect(within(screen.getByRole("radiogroup", { name: "Frame rate" })).getByRole("radio", { name: "60" })).toHaveAttribute("title", "No camera films this fast");
+    pick("Video format", "ProRes");
+    await waitFor(() => expect(sent()).toMatchObject({ codec: "prores", container: "mov", sound: "pcm24" }));
+    expect(within(screen.getByRole("radiogroup", { name: "File type" })).getByRole("radio", { name: "MP4" })).toBeDisabled();
+    expect(within(screen.getByRole("radiogroup", { name: "ProRes type" })).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Proxy", "LT", "422", "HQ", "4444", "XQ"]);
+    expect(screen.queryByRole("radiogroup", { name: "Video quality" })).toBeNull();
+  });
+
+  it("a bitrate, a file size and a size of your own are typed; nonsense says the range and is not sent", async () => {
+    await mount();
+    pick("Video quality", "Bitrate");
+    type("Average bitrate", "80");
+    await waitFor(() => expect(sent()).toMatchObject({ mbps: 80, max_mbps: 80 }));
+    const calls = v.put.mock.calls.length;
+    type("Average bitrate", "lots");
+    expect(screen.getByRole("alert")).toHaveTextContent("Use a number from 0.2 to 2000.");
+    expect(v.put).toHaveBeenCalledTimes(calls);
+    pick("Video quality", "File size");
+    type("Largest file", "3,5");
+    await waitFor(() => expect(sent()).toMatchObject({ fit_gb: 3.5, mbps: null }));
+    pick("Video size", "Custom");
+    type("Width", "1000");
+    type("Height", "1000");
+    await waitFor(() => expect(sent()).toMatchObject({ size: "custom", width: 1000, height: 1000 }));
+  });
+
+  it("Esc closes it, and a number still in its field is kept", async () => {
+    await mount();
+    pick("Video quality", "Bitrate");
+    fireEvent.change(screen.getByRole("textbox", { name: "Average bitrate" }), { target: { value: "30" } });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("Test 10 seconds saves from the moment shown, with its own line", async () => {
+    v.test.mockResolvedValue({ id: "j", kind: "render", project_id: "p1", target: "test", status: "running", progress: 0.2, message: "", error: null });
+    await mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Test 10 seconds" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Test 10 seconds" }));
+    await waitFor(() => expect(v.test).toHaveBeenCalledWith("p1", { for: "clip", clip_id: "k1", t: 12 }));
+    expect(await screen.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  it("keeps the settings under a name of your own, and uses it", async () => {
+    await mount();
+    pick("Video format", "HEVC");
+    const kept = { id: "mine-1", name: "Warehouse", recipe: { ...RECIPE, codec: "hevc" as const, preset: "mine-1" } };
+    v.addPreset.mockImplementation(async () => {
+      presets = [...SET_PRESETS, { ...OWN, recipe: kept.recipe }];
+      return kept;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save as a preset" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "Warehouse" } });
+    fireEvent.submit(screen.getByRole("textbox", { name: "Preset name" }).closest("form")!);
+    const own = await screen.findByRole("radiogroup", { name: "Your presets" });
+    await waitFor(() => expect(within(own).getByRole("radio", { name: "Warehouse" })).toBeChecked());
+    expect(v.addPreset.mock.calls[0]).toEqual(["Warehouse", expect.objectContaining({ codec: "hevc" })]);
+    await waitFor(() => expect(sent()).toMatchObject({ preset: "mine-1" }));
+  });
+
+  it("removing one of your presets asks first", async () => {
+    presets = [...SET_PRESETS, OWN];
+    v.removePreset.mockImplementation(async () => {
+      presets = SET_PRESETS;
+      return { ok: true };
+    });
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Warehouse" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+    expect(v.removePreset).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("group", { name: "Before this is removed" })).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(v.removePreset).toHaveBeenCalledWith("mine-1"));
+    await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "Your presets" })).toBeNull());
+  });
+
+  it("settings that can't be read say so, with Try again", async () => {
+    v.get.mockRejectedValueOnce(new ApiError(500, "boom", ""));
+    render(
+      <ToastProvider>
+        <Harness />
+      </ToastProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("radiogroup", { name: "Video format" })).toBeInTheDocument();
+  });
+});

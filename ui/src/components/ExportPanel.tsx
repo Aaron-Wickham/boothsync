@@ -14,6 +14,8 @@ import { api, ApiError, exportFcpxml, exportPreviewUrl, getExportProgress, getLo
 import type { ColourSettings, Exists, ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, LoudnessInfo, PremiereInfo, Project, SoundFile } from "../api/types";
 import { loweredTarget, savedFiles, soundSettings } from "../lib/exportExtras";
 import { Progress } from "../ui/Progress";
+import { useExportVideo } from "../lib/useExportVideo";
+import { videoWord } from "../lib/videoRecipe";
 import { FULL_SET, GRADED, SOUND, useRenders } from "../lib/useRenders";
 import { ChannelPick } from "./RoomCard";
 import { useStopKeys } from "../lib/useStopKeys";
@@ -41,7 +43,9 @@ import { useColour } from "../lib/colour";
 import { SlowNote } from "../ui/SlowNote";
 import { useExportSteps } from "../lib/exportSteps";
 import { colourSummary } from "../lib/grading";
-import { ExportVideoFile } from "./ExportVideoFile";
+import { AllSettings } from "./AllSettings";
+import { ExportSoundFile } from "./ExportVideoFile";
+import { VideoSection } from "./VideoPresets";
 import { useEngineLost } from "../lib/engine";
 import { ENGINE_WAIT } from "../lib/useEditActions";
 import { ExportFile, NameTaken, type Taken } from "./ExportFile";
@@ -513,9 +517,15 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const [measure, setMeasure] = useState<{ info: LoudnessInfo | null; busy: boolean; failed: boolean; key: string }>({ info: null, busy: false, failed: false, key: "" });
   const { view, status, patch } = exp;
   const colour = useColour(project.id, view);
+  // what the video comes to follows its settings, and how long the set is
+  const setVideo = useExportVideo(project.id, "set", {
+    from: view ? JSON.stringify([view.settings.video, view.settings.fps, view.effective?.start, view.effective?.end]) : undefined,
+    save: (r) => patch({ video: r }),
+  });
+  const [all, setAll] = useState(false);
   const { channelsPicked } = useExportSteps(project, exp, colour);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
-  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, graded_clips: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
+  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, graded_clips: null, song_sequences: null, multicam_sequence: null, posters: null, video: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
   const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look, colour.view?.grade, colour.view?.files]) : "";
   const measured = measure.key === mixKey ? measure.info : null;
   const measureNow = () => {
@@ -638,8 +648,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
 
   // "needs 566 GB free" is about the video as it was set then
   const { forget } = renders;
-  const videoSet = view ? soundSettings(view.settings) : null;
-  const asSet = videoSet ? `${videoSet.codec} ${videoSet.size} ${videoSet.quality} ${videoSet.fps}` : "";
+  const asSet = view ? JSON.stringify(view.settings.video ?? null) : "";
   useEffect(() => forget(FULL_SET), [forget, asSet]);
   const clips = renders.state(GRADED);
   const making = clips.starting || renders.active(GRADED);
@@ -756,7 +765,8 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           />
         )}
         <ExportExtras graded={sound.graded} toMake={view.graded} songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
-        <ExportVideoFile projectId={project.id} mp4={view.mp4 ?? null} rate={view.rate} fps={sound.fps} mp3={sound.mp3} artist={view.artist} onSound={(kind) => void startRender(SOUND, kind)} size={sound.size} quality={sound.quality} codec={sound.codec} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />
+        <VideoSection video={setVideo} onAll={() => setAll(true)} tip="The whole set as one video, ready to upload." disabled={lost} />
+        <ExportSoundFile projectId={project.id} rate={view.rate} fps={sound.fps} mp3={sound.mp3} artist={view.artist} onSound={(kind) => void startRender(SOUND, kind)} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
       </>
     );
@@ -821,7 +831,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           title="The whole set as one finished video, from your original files"
           onClick={() => void startRender(FULL_SET)}
         >
-          {`${video ? "Save" : "Save as"} ${sound.codec === "prores" ? "ProRes" : "MP4"}${video ? " again" : ""}`}
+          {`${video ? "Save" : "Save as"} ${setVideo.recipe ? videoWord(setVideo.recipe) : "MP4"}${video ? " again" : ""}`}
         </Button>
         <Button
           busy={exporting || (making && after?.to !== "fcp")}
@@ -853,6 +863,21 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       foot={foot}
     >
       {body}
+      {all && view?.effective && (
+        <AllSettings
+          projectId={project.id}
+          which="set"
+          name={project.name}
+          length={Math.max(0, view.effective.end - view.effective.start)}
+          start={now() - view.effective.start}
+          video={setVideo}
+          renders={renders}
+          onReveal={reveal}
+          onClose={() => setAll(false)}
+          disabled={lost}
+          file={view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
+        />
+      )}
     </Panel>
   );
 }

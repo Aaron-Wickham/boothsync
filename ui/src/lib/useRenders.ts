@@ -5,9 +5,9 @@
  * started before the panel opened is picked up too.
  */
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, ApiError, renderResult, startRender } from "../api/client";
+import { api, ApiError, renderResult, startRender, videoApi } from "../api/client";
 import { exportErrorText, type ErrorWords } from "./exportPanel";
-import type { Exists, Job, RenderResult, SoundFile } from "../api/types";
+import type { Exists, Job, RenderResult, SoundFile, VideoFor } from "../api/types";
 import { useToast } from "../ui/Toast";
 import { JobsContext } from "./useProject";
 
@@ -16,6 +16,8 @@ export const FULL_SET = "full_set";
 export const SOUND = "audio";
 /** the clips an editors' file points at when they are to be graded already */
 export const GRADED = "graded";
+/** ten seconds of a video, to judge its settings by */
+export const TEST = "test";
 
 export interface RenderState {
   /** the newest render job for this key, live */
@@ -35,6 +37,8 @@ export interface Renders {
   /** `sound`: the kind of file, for SOUND. `exists`: what to do when the full set's file is there; resolves to the
    * engine's refusal when it asks (file_exists), for the panel to ask with. */
   start: (key: string, sound?: SoundFile, exists?: Exists) => Promise<ApiError | null>;
+  /** save the 10 seconds from `t` (TEST) */
+  test: (what: { for: VideoFor; clip_id?: string; t: number }) => Promise<void>;
   cancel: (key: string) => void;
   /** take a refused start's line away: what it was about has changed */
   forget: (key: string) => void;
@@ -96,6 +100,22 @@ export function useRenders(projectId: string): Renders {
     [projectId],
   );
 
+  const test = useCallback(
+    async (what: { for: VideoFor; clip_id?: string; t: number }) => {
+      setStarting((s) => ({ ...s, [TEST]: true }));
+      setErrors(({ [TEST]: _gone, ...rest }) => rest);
+      try {
+        const job = await videoApi.test(projectId, what);
+        setStarted((s) => ({ ...s, [TEST]: job }));
+      } catch (e) {
+        setErrors((cur) => ({ ...cur, [TEST]: exportErrorText(e) }));
+      } finally {
+        setStarting(({ [TEST]: _gone, ...rest }) => rest);
+      }
+    },
+    [projectId],
+  );
+
   const cancel = useCallback(
     (key: string) => {
       const job = jobFor(key);
@@ -117,7 +137,7 @@ export function useRenders(projectId: string): Renders {
     [jobFor, results, starting, errors],
   );
   const active = useCallback((key: string) => isActive(jobFor(key)), [jobFor]);
-  return { state, active, start, cancel, forget };
+  return { state, active, start, test, cancel, forget };
 }
 
 /** Read the clips again as each of these finishes saving: the engine marks a saved clip as saved. */

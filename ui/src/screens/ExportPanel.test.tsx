@@ -8,15 +8,16 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapters, ChapterLine, ColourView, ExportResult, ExportSettings, ExportView, Job, RoomCamera, RoomMic } from "../api/types";
 import { cam, project, rec, sync } from "../test/fixtures";
+import { RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";
 
 const engine = vi.hoisted(() => ({ lost: false }));
 vi.mock("../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => engine.lost }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, colourApi: { ...real.colourApi, get: async () => null }, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), savePoster: vi.fn(), saveDescription: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, pick: vi.fn(), cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
+  return { ...real, colourApi: { ...real.colourApi, get: async () => null }, videoApi: { get: vi.fn(), test: vi.fn() }, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), savePoster: vi.fn(), saveDescription: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, pick: vi.fn(), cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
 });
 
-import { api, ApiError, exportFcpxml, getExportProgress, getLoudness, getMicDelay, patchCameraMic, renderResult, saveDescription, savePoster, startRender } from "../api/client";
+import { api, ApiError, exportFcpxml, getExportProgress, getLoudness, getMicDelay, patchCameraMic, renderResult, saveDescription, savePoster, startRender, videoApi } from "../api/client";
 import { ExportPanel } from "../components/ExportPanel";
 import type { AuditionPlayer } from "../lib/audition";
 import { useExport } from "../lib/useExport";
@@ -41,7 +42,6 @@ let state: ExportSettings;
 let exported: { path: string; at: string; fingerprint: string } | null;
 let blocked: ExportView["blocked_reason"];
 let chapters: Chapters | null;
-let mp4: ExportView["mp4"] = null;
 /** what a newer engine adds: where it saves, the frame rate, the description */
 let extra: Partial<ExportView> = {};
 /** the playhead */
@@ -72,7 +72,6 @@ function viewOf(s: ExportSettings): ExportView {
     chapters,
     crowd: { at: M0 + 30, drop_name: "Drop 1" },
     colour,
-    mp4,
     ...extra,
   };
 }
@@ -126,6 +125,7 @@ beforeEach(() => {
     state = { ...state, ...body };
     return viewOf(state);
   });
+  vi.mocked(videoApi.get).mockImplementation(async () => videoView(state.video ?? {}));
   a.revealExport.mockResolvedValue(undefined);
   a.getPremiere.mockResolvedValue({ installed: true, name: "Adobe Premiere Pro 2026" });
   a.openInPremiere.mockResolvedValue(undefined);
@@ -921,7 +921,7 @@ describe("Export panel: progress and the clipping fix", () => {
 });
 
 describe("Export panel: extras and other outputs", () => {
-  it("Sequence per song, Multicam sequence and Poster frames are switches; the video is H.264, HEVC or ProRes", async () => {
+  it("Sequence per song, Multicam sequence and Poster frames are switches", async () => {
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "Extras" }));
     expect(within(panel()).getByRole("switch", { name: "Poster frames" })).toHaveAttribute("aria-checked", "true");
@@ -929,29 +929,39 @@ describe("Export panel: extras and other outputs", () => {
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { song_sequences: true }));
     fireEvent.click(within(panel()).getByRole("switch", { name: "Multicam sequence" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { multicam_sequence: true }));
-    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Video format" })).getByRole("radio", { name: "HEVC" }));
-    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_codec: "hevc" }));
   });
 
-  it("the MP4's size and quality, what they come to, and the sound on its own", async () => {
-    mp4 = { width: 1920, height: 1080, project_height: 1080, seconds: 2640, bytes: 5.3e9, render_s: 940 };
+  it("the video is a preset, with what it comes to; the button says what it saves; one changed can go back", async () => {
+    await mount();
+    const presets = await within(panel()).findByRole("radiogroup", { name: "Video preset" });
+    expect(within(presets).getAllByRole("radio").map((r) => r.textContent)).toEqual(["YouTube 4K4K · H.264", "YouTube 1080p1080p · H.264", "ProRes masterFull size · 422 HQ"]);
+    expect(within(presets).getByRole("radio", { name: "YouTube 4K" })).toBeChecked();
+    expect(within(panel()).getByText("About 15 GB, 25 min to save")).toBeInTheDocument();
+    expect(within(panel()).getByText("3840 × 2160 · 29.97 · H.264 · 45 Mbps · MP4")).toBeInTheDocument();
+    fireEvent.click(within(presets).getByRole("radio", { name: "ProRes master" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { video: SET_PRESETS[2].recipe }));
+    expect(await within(panel()).findByRole("button", { name: "Save as ProRes" })).toBeInTheDocument();
+    cleanup();
+    await mount({ video: { ...RECIPE, fps: "24" } });
+    expect(await within(panel()).findByText("YouTube 4K, changed")).toBeInTheDocument();
+    expect(within(within(panel()).getByRole("radiogroup", { name: "Video preset" })).queryByRole("radio", { checked: true })).toBeNull();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { video: RECIPE }));
+  });
+
+  it("what this Mac can't make and what the platform won't take are said beside it", async () => {
+    vi.mocked(videoApi.get).mockImplementation(async () => videoView({}, { off: "4K needs HEVC or ProRes on this Mac", warnings: ["Facebook takes 4 GB at most."], notes: ["Motion can stutter at 24."] }));
+    await mount();
+    expect(await within(panel()).findByRole("alert")).toHaveTextContent("4K needs HEVC or ProRes on this Mac");
+    expect(within(panel()).getByText("Facebook takes 4 GB at most.")).toBeInTheDocument();
+    expect(within(panel()).getByText("Motion can stutter at 24.")).toBeInTheDocument();
+  });
+
+  it("the sound on its own", async () => {
     vi.mocked(startRender).mockResolvedValue({ id: "s1", kind: "render", project_id: "p1", target: "audio", status: "queued", progress: 0, message: "", error: null } as Job);
     await mount();
-    const size = within(panel()).getByRole("radiogroup", { name: "Video size" });
-    expect(within(size).getAllByRole("radio").map((r) => r.textContent)).toEqual(["1080p", "4K"]);
-    expect(within(size).getByRole("radio", { name: "1080p" })).toBeChecked();
-    expect(within(panel()).getByText("5.3 GB, 16 min to save")).toBeInTheDocument();
-    fireEvent.click(within(size).getByRole("radio", { name: "4K" }));
-    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_size: "2160" }));
-    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Video quality" })).getByRole("radio", { name: "Best" }));
-    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_quality: "best" }));
     fireEvent.click(within(panel()).getByRole("button", { name: "Save M4A" }));
     await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { audio: "m4a", exists: "ask" }));
-    // ProRes has one quality, and the button says what it saves
-    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Video format" })).getByRole("radio", { name: "ProRes" }));
-    expect(await within(panel()).findByRole("button", { name: "Save as ProRes" })).toBeInTheDocument();
-    expect(within(panel()).queryByRole("radiogroup", { name: "Video quality" })).toBeNull();
-    mp4 = null;
   });
 
   it("after an export: the written files fold under Also saved, each with Show in Finder; the crowd line only with the crowd on", async () => {
@@ -1175,7 +1185,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
   it("frame rates the cameras can't fill are off; mixed cameras are said", async () => {
     extra.rate = { ...extra.rate!, mixed: true, cameras: ["29.97", "59.94"] };
     await mount();
-    const group = within(panel()).getByRole("radiogroup", { name: "Frame rate" });
+    const group = within(panel()).getByRole("radiogroup", { name: "Editor's frame rate" });
     expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Same", "24", "25", "30", "50", "60"]);
     expect(within(group).getByRole("radio", { name: "Same" })).toBeChecked();
     expect(within(group).getByRole("radio", { name: "60" })).toBeDisabled();

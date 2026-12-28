@@ -70,9 +70,7 @@ export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
   song_sequences: "Change Sequence per song",
   multicam_sequence: "Change Multicam sequence",
   posters: "Change Poster frames",
-  render_codec: "Change the video format",
-  render_size: "Change the video size",
-  render_quality: "Change the video quality",
+  video: "Change the video",
   folder: "Change where it saves",
   file_name: "Change the file name",
   poster_t: "Change the poster",
@@ -83,8 +81,10 @@ export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
 };
 
 const KEYS = Object.keys(EXPORT_LABELS) as (keyof ExportSettings)[];
+/** The video is a group of settings: a new copy of the same one is no change. */
+const differs = (a: unknown, b: unknown) => a !== b && JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
 const labelOf = (partial: Partial<ExportSettings>, prev: ExportSettings) => {
-  const changed = KEYS.filter((k) => k in partial && partial[k] !== prev[k]);
+  const changed = KEYS.filter((k) => k in partial && differs(partial[k], prev[k]));
   return changed.length === 1 ? EXPORT_LABELS[changed[0]] : "Change the export settings";
 };
 
@@ -246,7 +246,7 @@ export function useExport(projectId: string, active = true): ExportHook {
           const prev = viewRef.current?.settings;
           const r = await send(id, partial);
           if (!r) return false;
-          if (prev && KEYS.some((k) => r.settings[k] !== prev[k])) {
+          if (prev && KEYS.some((k) => differs(r.settings[k], prev[k]))) {
             const entry: ExportHistoryEntry = { label: labelOf(partial, prev), at, snap: prev };
             setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
           }
@@ -256,7 +256,7 @@ export function useExport(projectId: string, active = true): ExportHook {
       const now = viewRef.current?.settings;
       const scope = idRef.current;
       const waiting = queuedNow().some((q) => q.scope === scope);
-      if (!now || (!waiting && !KEYS.some((k) => k in partial && partial[k] !== now[k]))) return send1();
+      if (!now || (!waiting && !KEYS.some((k) => k in partial && differs(partial[k], now[k])))) return send1();
       return hold({ kind: "change", label: labelOf(partial, now), at, scope }, send1);
     },
     [queue, send, setStacks, hold, queuedNow],

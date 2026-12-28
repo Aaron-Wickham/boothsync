@@ -176,3 +176,9 @@ def test_every_sound_setting_reaches_the_encoder():
 def test_a_platforms_limits_are_said_before_the_export(pid, frame, seconds, words):
     said = limits(preset(pid), resolve(preset(pid).recipe, frame, P30, seconds), P30, seconds)
     assert (not said) if words is None else any(words in s for s in said), said
+
+
+def test_prores_is_always_a_mov():
+    """An MP4 can't hold ProRes: ffmpeg refuses it, at the end of the queue rather than when it was picked."""
+    s = resolve(Recipe(codec="prores", container="mp4"), (1920, 1080), Fps(num=30, den=1), 10)
+    assert (s.container, s.suffix) == ("mov", ".mov")

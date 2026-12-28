@@ -14,6 +14,7 @@ import { readStored, writeNow } from "../../lib/storage";
 import type { ClipsHook } from "../../lib/useClips";
 import { usePreviewCuts } from "../../lib/usePreviewCuts";
 import { useRecut } from "../../lib/useRecut";
+import { useExportVideo } from "../../lib/useExportVideo";
 import { useRefetchWhenSaved, useRenders } from "../../lib/useRenders";
 import { Button } from "../../ui/Button";
 import { SlowNote } from "../../ui/SlowNote";
@@ -27,6 +28,7 @@ import { PageHeader } from "../../ui/PageHeader";
 import { Segmented } from "../../ui/Segmented";
 import { useToast } from "../../ui/Toast";
 import { Why } from "../EditControls";
+import { AllSettings } from "../AllSettings";
 import { useRevealExport } from "../ExportPanel";
 import { ProgressBar } from "../JobProgress";
 import type { MenuItem } from "../SongMapActions";
@@ -67,6 +69,8 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   const exp = useClipsExport(projectId, hook);
   const renders = useRenders(projectId);
   const reveal = useRevealExport(projectId);
+  const video = useExportVideo(projectId, "clip", { from: hook.clips.map((c) => `${c.start}-${c.end}`).join() });
+  const [all, setAll] = useState(false);
   const { refetch } = hook;
   const recut = useRecut(projectId, refetch);
   const root = useRef<HTMLDivElement>(null);
@@ -450,6 +454,9 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
             <Button variant="ghost" onClick={() => setPicked([])}>
               Select
             </Button>
+            <Button disabled={!!blocked} title="What every clip is saved as" onClick={() => setAll(true)}>
+              Video settings
+            </Button>
             {addButton(false)}
             <MenuButton
               label="More for your clips"
@@ -553,6 +560,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
       {head}
       {body}
       {adding && data && <AddClipDialog projectId={projectId} data={data} clips={clips} blocked={blocked} onAdd={addOne} onClose={() => onAdding(false)} />}
+      {all && <AllSettings projectId={projectId} which="clip" name="All your clips" clipId={sorted[0]?.id} length={sorted[0] ? sorted[0].end - sorted[0].start : 0} start={0} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!blocked} />}
       {asking && (
         <Dialog
           title={asking.length === 1 ? "Delete this clip?" : `Delete ${asking.length} clips?`}

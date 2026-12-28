@@ -1,0 +1,203 @@
+/** The presets a video can be made as: the platforms', then the user's own, with what the pick comes to under them. */
+import { useState, type ReactNode } from "react";
+import { videoApi } from "../api/client";
+import type { VideoPreset } from "../api/types";
+import { describeError } from "../lib/errors";
+import type { ExportVideo } from "../lib/useExportVideo";
+import { comesTo, madeOf } from "../lib/videoRecipe";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { MenuButton } from "../ui/Menu";
+import { Notice } from "../ui/Notice";
+import { Section } from "../ui/Section";
+import { Skeleton } from "../ui/Skeleton";
+import { TileGrid, type TileChoice } from "../ui/Tile";
+import { useToast } from "../ui/Toast";
+import { NameForm } from "./NameForm";
+
+const tile = (p: VideoPreset): TileChoice<string> => ({ value: p.id, name: p.name, caption: p.what });
+
+/** Picks one; with something changed since, none is lit. */
+function Tiles({ video, options, label, min, disabled }: { video: ExportVideo; options: TileChoice<string>[]; label: string; min?: number; disabled?: boolean }) {
+  const { view, recipe, change } = video;
+  const from = view?.presets.find((p) => p.id === recipe?.preset);
+  const as = from && JSON.stringify(from.recipe) === JSON.stringify(recipe) ? from.id : null;
+  return <TileGrid<string> label={label} min={min} disabled={disabled} options={options} value={as} onChange={(id) => change((r) => view?.presets.find((p) => p.id === id)?.recipe ?? r)} />;
+}
+
+/** "YouTube 4K, changed" and the way back. */
+function Changed({ video, disabled }: { video: ExportVideo; disabled?: boolean }) {
+  const { view, recipe, change } = video;
+  const from = view?.presets.find((p) => p.id === recipe?.preset);
+  if (!from || JSON.stringify(from.recipe) === JSON.stringify(recipe)) return null;
+  return (
+    <div className="row video-changed">
+      <span className="t-label grow">{`${from.name}, changed`}</span>
+      <Button variant="ghost" size="sm" disabled={disabled} title={`Back to ${from.name}`} onClick={() => change(() => from.recipe)}>
+        Reset
+      </Button>
+    </div>
+  );
+}
+
+/** What it is made as and comes to, and anything wrong with that: this Mac can't, the platform won't take it. */
+export function VideoSummary({ video }: { video: ExportVideo }) {
+  const { view, waiting, error } = video;
+  if (!view) return null;
+  return (
+    <div className="video-summary" aria-busy={waiting || undefined}>
+      {view.seconds > 0 && (
+        <p className="t-heading" title="An estimate: how long it takes depends on this Mac">
+          {comesTo(view)}
+        </p>
+      )}
+      <p className="t-caption">{madeOf(view.made)}</p>
+      {view.off && (
+        <p className="field-error" role="alert">
+          {view.off}
+        </p>
+      )}
+      {[...view.warnings, ...view.notes].map((x) => (
+        <p key={x} className="t-caption video-note" role="status">
+          <Icon name="warning" />
+          <span>{x}</span>
+        </p>
+      ))}
+      {error && (
+        <p className="field-error" role="alert" title={error.raw ?? undefined}>
+          {error.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export const VideoLoadFailed = ({ video }: { video: ExportVideo }) => (
+  <Notice tone="error" action={{ label: "Try again", onClick: () => void video.refetch() }}>
+    Couldn't load the video settings.
+  </Notice>
+);
+
+/** The panel's Video section: every preset, what it comes to, and the way into All settings. */
+export function VideoSection({ video, onAll, tip, disabled, children }: { video: ExportVideo; onAll: () => void; tip: string; disabled?: boolean; children?: ReactNode }) {
+  const { view } = video;
+  return (
+    <Section title="Video" className="export-video" tip={tip}>
+      {video.failed ? (
+        <VideoLoadFailed video={video} />
+      ) : !view ? (
+        <Skeleton height={120} />
+      ) : (
+        <>
+          <Tiles video={video} label="Video preset" options={view.presets.map(tile)} disabled={disabled} />
+          <Changed video={video} disabled={disabled} />
+          <VideoSummary video={video} />
+          {children}
+          <Button className="all-settings-open" disabled={disabled} onClick={onAll}>
+            All settings
+          </Button>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/** All settings' left side: the platforms, then the user's own with Save, Rename, Update and Remove. */
+export function PresetLibrary({ video, disabled }: { video: ExportVideo; disabled?: boolean }) {
+  const toast = useToast();
+  const { view, recipe, change } = video;
+  const [open, setOpen] = useState<{ what: "save" } | { what: "rename" | "remove"; id: string } | null>(null);
+  if (!view || !recipe) return null;
+  const mine = view.presets.filter((p) => p.mine);
+  const chosen = open && open.what !== "save" ? mine.find((p) => p.id === open.id) : undefined;
+  const said = async (run: () => Promise<unknown>, done: string, failed: string) => {
+    try {
+      await run();
+      toast(done);
+    } catch (e) {
+      toast(describeError(e, failed));
+    }
+    setOpen(null);
+    await video.refetch();
+  };
+  return (
+    <>
+      <Section title="Presets">
+        <Tiles video={video} label="Preset" min={180} options={view.presets.filter((p) => !p.mine).map(tile)} disabled={disabled} />
+        <Changed video={video} disabled={disabled} />
+      </Section>
+      <Section title="Your presets">
+        {mine.length > 0 && (
+          <Tiles
+            video={video}
+            label="Your presets"
+            min={180}
+            disabled={disabled}
+            options={mine.map((p) => ({
+              ...tile(p),
+              className: "with-menu",
+              tools: (
+                <MenuButton
+                  label={`Actions for ${p.name}`}
+                  trigger="more"
+                  align="end"
+                  disabled={disabled}
+                  items={[
+                    { label: "Use these settings for it", disabled: JSON.stringify({ ...p.recipe, preset: null }) === JSON.stringify({ ...recipe, preset: null }), onSelect: () => void said(async () => {
+                      const kept = await videoApi.changePreset(p.id, { recipe });
+                      change(() => kept.recipe);
+                    }, `${p.name} updated`, "Couldn't update it. Try again.") },
+                    { label: "Rename", onSelect: () => setOpen({ what: "rename", id: p.id }) },
+                    { label: "Remove", danger: true, onSelect: () => setOpen({ what: "remove", id: p.id }) },
+                  ]}
+                />
+              ),
+            }))}
+          />
+        )}
+        {chosen && open?.what === "rename" && (
+          <NameForm
+            key={chosen.id}
+            label="Preset name"
+            initial={chosen.name}
+            onSave={async (name) => {
+              await videoApi.changePreset(chosen.id, { name });
+              await video.refetch();
+            }}
+            onClose={() => setOpen(null)}
+          />
+        )}
+        {chosen && open?.what === "remove" && (
+          <div className="ask group" role="group" aria-label="Before this is removed">
+            <p aria-live="polite">{`Remove ${chosen.name}? Your videos keep their settings.`}</p>
+            <div className="btn-row">
+              <Button variant="danger" onClick={() => void said(() => videoApi.removePreset(chosen.id), `${chosen.name} removed`, "Couldn't remove it. Try again.")}>
+                Remove
+              </Button>
+              <Button onClick={() => setOpen(null)}>Keep</Button>
+            </div>
+          </div>
+        )}
+        {open?.what === "save" ? (
+          <NameForm
+            label="Preset name"
+            onSave={async (name) => {
+              const kept = await videoApi.addPreset(name, recipe);
+              await video.refetch();
+              change(() => kept.recipe);
+              toast(`Saved as ${kept.name}`);
+            }}
+            onClose={() => setOpen(null)}
+          />
+        ) : (
+          !chosen && (
+            <Button size="sm" disabled={disabled} title="These settings under a name, for any project" onClick={() => setOpen({ what: "save" })}>
+              <Icon name="add" />
+              Save as a preset
+            </Button>
+          )
+        )}
+      </Section>
+    </>
+  );
+}
