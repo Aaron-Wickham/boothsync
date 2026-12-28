@@ -101,8 +101,9 @@ function ffmpegBuild(script) {
   const configure = (/\.\/configure \\\n([\s\S]*?)\nmake /.exec(script) || [])[1] || "";
   const flags = [...configure.matchAll(/--[a-z][\w-]*(?:=(?:"[^"]*"|\S+))?/g)]
     .map((m) => m[0])
-    .filter((f) => !/^--(prefix|extra-cflags|extra-ldflags)=/.test(f));
-  return { version, flags };
+    .filter((f) => !/^--(prefix|pkg-config|extra-cflags|extra-ldflags)=/.test(f));
+  const dav1d = (/^DAV1D_VERSION=(\S+)$/m.exec(script) || [])[1] || "";
+  return { version, flags, dav1d };
 }
 
 /** Everything the pages list, from the lock files and the hand-kept table. Throws on a library with no licence on record. */
@@ -117,6 +118,7 @@ function collect(repo = REPO) {
     electron: ((desktopLock.packages || {})["node_modules/electron"] || {}).version || "",
     python: (/^requires-python = "==?([\d.]+?)(?:\.\*)?"$/m.exec(read(repo, "engine", "uv.lock")) || [])[1] || "",
   };
+  versions.dav1d = versions.ffmpeg.dav1d;
   const pythonAll = shippedPython(parseUvLock(read(repo, "engine", "uv.lock")));
   const python = pythonAll.filter((p) => !leftOut.has(p.name));
   const npm = shippedNpm(readJson(repo, "ui", "package-lock.json"));
@@ -167,7 +169,7 @@ function body(model, links) {
   for (const p of model.parts) {
     let note = esc(p.note);
     if (p.flags === "ffmpeg") note += ` Built with: <code>${esc(versions.ffmpeg.flags.join(" "))}</code>.`;
-    if (p.source) note += ` Source: ${link(p.source.replace("{ffmpeg}", versions.ffmpeg.version))}`;
+    if (p.source) note += ` Source: ${link(p.source.replace("{ffmpeg}", versions.ffmpeg.version).replaceAll("{dav1d}", versions.dav1d))}`;
     out.push(row(p.name, p.licence, note, links));
   }
   out.push("  </ul>");

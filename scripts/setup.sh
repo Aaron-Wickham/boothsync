@@ -30,6 +30,6 @@ if ! (cd "$ROOT/engine" && uv run python -m boothsync.analysis.models --download
   echo "Model download failed; analysis will retry on first use. Re-run: cd engine && uv run python -m boothsync.analysis.models --download" >&2
 fi
 
-# the app folder (~/.boothsync, or BOOTHSYNC_HOME): ~/.setcut from before the rename is copied there first
+# the app folder (~/.boothsync, or BOOTHSYNC_HOME)
 mkdir -p "$(cd "$ROOT/engine" && uv run python -m boothsync.paths | tail -n 1)/luts"
 echo "Setup complete."

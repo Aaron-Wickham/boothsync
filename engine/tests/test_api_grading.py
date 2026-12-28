@@ -200,7 +200,7 @@ def test_a_removed_camera_takes_its_grade_with_it(client, rig):
     pid, loud, _ = rig
     client.put(f"{_base(pid)}/grade", json={"camera_id": loud, "grade": {"exposure": 1}})
     client.patch(f"{_base(pid)}/look", json={"camera_id": loud, "name": "mono"})
-    client.app.state.services.remove_camera(pid, loud)
+    client.app.state.services.take_out(pid, row_id=loud)
     v = client.get(_base(pid)).json()
     assert v["grade"]["cameras"] == {} and v["grade"]["looks"] == {}
 

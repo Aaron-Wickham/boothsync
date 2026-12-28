@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, field_validator
 
+from boothsync.api.removed import Removed
 from boothsync.api.services import (
     ApiError, Services, find_camera, get_services, project_view, require_path,
 )
@@ -396,8 +397,8 @@ def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services 
 
 @router.delete("/{project_id}/cameras/{cam_id}")
 def delete_camera(project_id: str, cam_id: str, svc: Services = Depends(get_services)) -> dict:
-    svc.remove_camera(project_id, cam_id)
-    return {"ok": True}
+    find_camera(svc.load(project_id), cam_id)
+    return {"ok": True, "removed": svc.take_out(project_id, row_id=cam_id)}
 
 
 @router.post("/{project_id}/cameras/{cam_id}/files")
@@ -427,8 +428,23 @@ def set_color(project_id: str, rec_id: str, body: ColorBody, svc: Services = Dep
 
 @router.delete("/{project_id}/recordings/{rec_id}")
 def delete_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> dict:
-    svc.remove_recording(project_id, rec_id)
-    return {"ok": True}
+    return {"ok": True, "removed": svc.take_out(project_id, rec_id=rec_id)}
+
+
+class PutBackBody(BaseModel):
+    removed: list[Removed]
+
+
+@router.post("/{project_id}/put-back")
+def put_back(project_id: str, body: PutBackBody, svc: Services = Depends(get_services)) -> dict:
+    """Put cameras, room sounds and recordings back exactly as their DELETE handed them over (Undo on Import)."""
+    return {"ok": True, "recordings": svc.put_back(project_id, body.removed)}
+
+
+@router.post("/{project_id}/imports/{job_id}/undo")
+def undo_import(project_id: str, job_id: str, svc: Services = Depends(get_services)) -> dict:
+    """Take back what an import added (or stop it): `removed` is what put-back takes to add it again."""
+    return {"ok": True, "removed": svc.undo_import(project_id, job_id)}
 
 
 class MoveBody(BaseModel):

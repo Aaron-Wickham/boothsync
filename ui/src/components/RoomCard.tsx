@@ -9,12 +9,12 @@ import { describeError } from "../lib/errors";
 import { lengthLabel } from "../lib/mediaWarnings";
 import { soundRows } from "../lib/roomSound";
 import { useSettingSteps } from "../lib/settingSteps";
+import { outAndBack, takeRecordings } from "../lib/takeOut";
 import { Icon } from "../ui/Icon";
 import { MenuButton } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
 import { StatusDot } from "../ui/StatusDot";
 import { cameraStatus, TONE_DOT } from "./CameraCard";
-import ConfirmDialog from "./ConfirmDialog";
 import RecordingRow from "./RecordingRow";
 import RoomTracks from "./RoomTracks";
 import RoomWave from "./RoomWave";
@@ -89,8 +89,6 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
   const label = saved ?? room.label;
   const row = soundRows(project).find((c) => c.id === room.id)!;
   const status = cameraStatus(project, row, jobs, false, true);
@@ -138,8 +136,13 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
     try {
       const { paths } = await api.pick("sounds");
       if (paths.length) {
-        await api.addSounds(project.id, paths, room.id);
-        await onChanged();
+        await steps.change(`Add files to ${label}`, async () => {
+          const { added } = await api.addSounds(project.id, paths, room.id);
+          await onChanged();
+          if (!added.length) return null; // they joined a take that was here: not a step
+          const { out, back } = outAndBack(project.id, takeRecordings(project.id, added), onChanged);
+          return { undo: out, redo: back };
+        });
       }
     } catch (e) {
       setError(describeError(e, "Couldn't add those files. Try again."));
@@ -149,14 +152,15 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
   }
 
   async function remove() {
-    setBusy(true);
-    setRemoveError(null);
+    setRemoving(true);
+    setError(null);
+    const { out, back } = outAndBack(project.id, async () => [(await api.deleteRoom(project.id, room.id)).removed], onChanged);
     try {
-      await api.deleteRoom(project.id, room.id);
-      await onChanged();
+      await steps.change(`Remove ${label}`, async () => ((await out()) ? { undo: back, redo: out, said: `Removed ${label}` } : null));
     } catch (e) {
-      setRemoveError(describeError(e, "Couldn't remove it. Try again."));
-      setBusy(false);
+      setError(describeError(e, "Couldn't remove it. Try again."));
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -225,7 +229,7 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
             disabled={readOnly}
             items={[
               { label: "Add files…", disabled: picking, onSelect: () => void addFiles() },
-              { label: "Remove room sound", danger: true, divider: true, onSelect: () => setRemoving(true) },
+              { label: "Remove room sound", danger: true, divider: true, disabled: removing, onSelect: () => void remove() },
             ]}
           />
         </div>
@@ -266,22 +270,6 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
           />
         ))}
       </ul>
-      {removing && (
-        <ConfirmDialog
-          title={`Remove ${label}?`}
-          confirmLabel="Remove room sound"
-          busyLabel="Removing…"
-          busy={busy}
-          error={removeError}
-          onConfirm={() => void remove()}
-          onCancel={() => {
-            setRemoving(false);
-            setRemoveError(null);
-          }}
-        >
-          {`Takes ${label} out of this project. Your files on disk are not touched.`}
-        </ConfirmDialog>
-      )}
     </section>
   );
 }

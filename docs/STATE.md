@@ -3,7 +3,7 @@
 Updated 2026-12-28. Read this first in any new session; update it when something below changes.
 
 ## Now
-- Latest release: **v1.0.26** (2026-12-28), sent with `auto-release.sh --force`: 4K saves in about half the time, and fixes from a hunt through export, saving, quitting and releasing. 1.0.25 was never sent: it stopped at its own checks. Before it, v1.0.24 (the same day): full export settings (#96 to #102). What users were told is in [CHANGELOG.md](../CHANGELOG.md).
+- Latest release: **v1.0.27** (2026-12-28): HDR saves, color areas that follow the DJ, the small installer for everyone, undo for files and cameras on Import, and a steadier Follow the DJ. Before it, the same day, v1.0.26 (4K saves in about half the time) and v1.0.24 (full export settings); 1.0.25 was never sent. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
 - **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
 - **Full export settings are out** ([the design](superpowers/specs/2026-12-27-export-design.md)): one encoder for the whole video, presets, All settings, watermark, queue, shapes. Rounds 2 and 3 went out together, because presets without their window would have taken settings away. What was measured: [round 1](verification.md#export-round-1-one-encoder-for-the-whole-video), [rounds 2 to 6](verification.md#export-rounds-2-to-6-presets-watermark-queue-and-shapes).
@@ -15,7 +15,7 @@ Updated 2026-12-28. Read this first in any new session; update it when something
 - **Auto grade is on for everyone** from 1.0.17 (`BOOTHSYNC_AUTO_GRADE=0` takes it away). Aaron left the blind ranking to Claude: 18 of 20 for Auto grade, 1 for the original, 1 the same (it needed 15). It never turned club light white, but colors came out 10 to 25% less strong: if people call it washed out, look there first. It was never compared with Premiere's Auto.
 - Everything people read uses **American spelling** ("color", "analyzing", "canceled"); code names, routes and saved keys keep `colour`. `ui/src/styles/language.test.ts` and `engine/tests/test_language.py` check it.
 - The website (`site/`) is on the Synced Up brand kit: booth/sync lockup, #111 / white / grays, one REC red, Geist Mono camera labels, the hero headline in Anton. It lists eight steps, Color included.
-- The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
+- The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). The old `MULTICUT_*` names of the release settings still work.
 
 ## How 1.0.0 works, and what was decided
 The screen rules are in `DESIGN.md`. What was measured is in [verification.md](verification.md#version-100). These are the parts that are easy to break or forget.
@@ -54,7 +54,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 **Import**
 - Files from two identical cameras stay two cameras: by serial number, else overlapping files, file numbers, then what the camera sees (`engine/src/boothsync/media/view.py`). Move to in a camera's Details fixes a wrong one.
-- Import's undo lasts while the project is open. A song-map undo survives a restart (`edit/before` in the project, last 8).
+- Import's undo lasts while the project is open, and covers cameras, files, room sounds and a whole set folder. The music has none. A song-map undo survives a restart (`edit/before` in the project, last 8).
 
 **Previews**
 - Log previews hold the picture as filmed. Every place that reads a frame of one with ffmpeg must add `preview_lut(rec)` (`engine/src/boothsync/camera_colour.py`), and every player a `ColourCanvas`. HDR and wide-colour previews are as filmed too, and are tagged as normal video, or the browser converts them a second time (`marked`). Ones made before that are made again by themselves when the project opens. `engine/tests/test_preview_is_export.py` holds the app and the MP4 together: a new kind of file goes in there.
@@ -67,7 +67,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - `ColourMatch.version`: 1 is the match from before, kept as it was in projects that have it on; 2 is what turning it on gives now. On #014, scored on moments it wasn't fitted to (lower is closer), Pocket 3 to GOPRO 1: 25.9 with version 1, 17.4 with version 2.
 - D-Log 2's curve isn't published by DJI and hasn't been checked on a real clip.
 - Samsung Log goes through the five points in Samsung's paper. I-Log and OM-Log have no open formula, so they use the general conversion. All three say "Approximate".
-- AV1 is read by the Mac's own decoder only (M3 and later): `read_args` in `engine/src/boothsync/media/ffmpeg.py` goes before `-i` for any original. A Mac without it is told to convert the file. Adding dav1d to `desktop/scripts/build-ffmpeg.sh` would cover the others.
+- AV1: the Mac's own decoder where the chip has one (M3 and later), else dav1d inside the app's ffmpeg (`desktop/scripts/build-ffmpeg.sh`). `read_args` in `engine/src/boothsync/media/ffmpeg.py` goes before `-i` for any original. `BOOTHSYNC_AV1_IN_SOFTWARE=1` tries it as an M1 would.
 - `MediaInfo.width` is the width a file is shown at; `Media.stored_size` is what it holds. For an editor, squeezed shapes other than 1440, 1280 and 960 wide HD leave the shape out, and that hasn't been opened in Premiere.
 - DJI's parts are joined when they are numbered in a row, filmed the same way, the first is 3.5 GB or more and the next begins within 2 s of its end. Projects made before keep theirs apart.
 
@@ -78,7 +78,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - `engine/src/boothsync/media/working.py` is the wide space grades are made in (`grade_tools.py`).
 
 **Colour out**
-- HDR isn't offered. The first step of the colour (`_input` in `engine/src/boothsync/grade.py`) already brings all light under white, and every grade, look and preview is made on that. An HDR file would be the normal picture with an HDR label. It needs a second path through the whole table, a preview that shows HDR, and real HDR clips to check.
+- HDR (`engine/src/boothsync/media/hdr.py`): each cut is drawn as the normal picture, then one more table undoes the roll-off of its bright parts (`working.from_picture`) and writes HLG in BT.2020, normal white at 75%. So every grade, curve and look counts, and it can't differ from the preview below white. It goes through ffmpeg, never the graphics chip, so it is slower. Fades, flashes and the watermark come after it. The preview stays normal.
 - Graded clips (`engine/src/boothsync/export/graded_clips.py`) hold their cut and half a second each side, no bigger than the set shows them. The name holds everything that changes the picture, so only changed clips are made again. Older ones are named in the export's warnings and never deleted. Raise its `VERSION` when what is written changes.
 - A vignette is left out of graded clips and the export says so: it belongs to the frame, and there it would be cropped and zoomed with the camera's picture.
 - Graded clips need the cameras' files to be there. Clips made before still serve while a drive is away (`graded.json` in the project).
@@ -87,6 +87,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 **Areas, and a cut that changes**
 - An area is a share of the camera's whole picture, not of the frame (`engine/src/boothsync/areas.py`, `ui/src/lib/areas.ts`: change both). Each has a whole table of its own, made with the area's light added, so it has the log's full light. They are laid over each other in order. Adding their changes up instead left the opposite colour where two crossed.
+- An area that follows the DJ (`Area.follow`: where their head was when it was put there) is shifted by how far they have gone since (`engine/src/boothsync/follow.py`, `goneBy` in `ui/src/lib/areas.ts`). The way is sent to the app after the tables (`grade.packed`, `parseCube`). A long recording's own files each start at 0, so a player's time goes through `recordingTime` and a save's through `Media.starts`. On a held frame it stands still (`drawn_on` in `render.py`). When the way the tables are sent changes, raise `PACKED` in `liveColour.ts`: the app keeps them for good. Where nobody has been looked for, the area stands still; turning it on looks on every camera it is drawn on.
 - Each area makes a 4K save slower: 8 s of a zooming shot took 10 s graded, 17 s with one area and 24 s with two (M5). The time the panel gives counts areas on the whole set and on cameras (`render_cost`), not those on a section or a cut. Its mask is sized as one grey layer: a change of format after a per-frame `scale` would hold it at its first size.
 - Anything that moves clips on a timeline has to move `CutColour.over` with them (`slice_sequence`).
 - A vignette isn't in graded clips, but areas are: they belong to the camera's picture.
@@ -146,18 +147,16 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 ## Still open
 - **Website extras**: each release also saves a 30-second finished vertical clip (`result.mp4`) and one clean still per camera (`cam-N.jpg`), adds the normal colour to log footage in the demo copy (the copy has its own preview files, cloned, so the source project is never written), and hides the job badge in pictures. `npm run downloads` (in `desktop/`) prints installer downloads per release; `npm run og` re-renders the link preview card `site/og.jpg`. The page's buttons use the `boothsync-releases` address; the update feed keeps `multicut-releases` on purpose (older copies accept only that).
 - **Website demo set**: the pictures come from a copy of a three-camera set shown as "Friday Night Set" (`desktop/scripts/make-demo.py`, installed in `~/.boothsync-release/demo`). The source project must stay on this Mac: a release refuses to take pictures when any file is offline. A venue's "BPM614" banners are readable in the footage; swap the demo set if that matters. The page's camera-grid and phone crops are pixel positions in `site/site.css` (`.crop`): re-measure them if the Clips or Cameras screens move. The hero headline is the brand's one loud line, set in Anton (`site/fonts/Anton-Regular.woff2`, a Latin subset from Google Fonts, SIL OFL); everything else is Geist.
-- One Undo test in the song map ran out of time once in a full run. Tests now have 15 s, and a failure names its step. It hasn't come back; the cause isn't known.
 - #013's section labels: Aaron to listen (`.scratch/sections-013/listen.html`).
 - A real D-Log M clip from the Pocket 3 (club light and a face). Both log colours stay "Approximate".
 - Resolve and Final Cut aren't installed: that export has never been opened in either.
-- Follow the DJ: bent right down with the face hidden (about 1 s of guessing), a very fast lean close to the camera, the first half second walking in from the edge.
+- Follow the DJ: a dive close to the camera in flashing light and one very fast bend are still a guess (GOPRO 1 on #014 at 2:30, 25:23 and 25:30 of the recording).
 - Identical cameras: two files with following numbers from two different spots stay one camera (it could be one camera that was moved). Fixed by hand on Import.
 - Short clips: tested in two rooms only. A clip over a silent part of the music file can't be placed by sound. An echo about 3 dB louder than the direct sound still wins.
 - The limiter works on nearly every kick of #014's master (2 s held by more than 1 dB). Nobody has listened to it.
-- Import undo doesn't cover Music / Room sound (asked first), added or removed files and cameras.
 - Not pressed in the Mac app: Hide Others, Show All, Services, quitting while a job runs.
-- For later in Color: HDR export (see "Colour out"), areas that follow a moving subject, and Blackmagic RAW read directly (needs its SDK; until then the app says how to export it first).
-- AV1 on Macs before M3 needs dav1d in `desktop/scripts/build-ffmpeg.sh`; I-Log has only a general conversion until Insta360's paper is read.
+- For later in Color: Blackmagic RAW read directly (needs Blackmagic's SDK and a real clip; until then the app says how to export it first).
+- I-Log has only a general conversion until Insta360's paper is read.
 - Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
 
 ## Waiting on Aaron
@@ -171,7 +170,9 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 ## Not verified yet
 - Exports opened in Resolve or Final Cut (FCPXML, drop-frame timecode, dip to white, position keys). The file passes Apple's FCPXML 1.8 rules as a translated copy; ours is 1.10.
-- The small installer with the runtime pack, end to end. Until it is, releases ship the full installer.
+- The pack's download from GitHub on somebody else's Mac. A first launch, a failed download, a new pack and a relaunch were tried from a server on this Mac.
+- AV1 on a real M1 or M2. This M5 was told to decode without its chip.
+- HDR on an HDR screen, and from a real HDR camera (HLG or PQ). #014's GoPro log was checked by numbers.
 - Detection was tuned on #013 only: score the next finished set with `cd engine && uv run python -m boothsync.score "<project folder>"`.
 
 ## Skipped on purpose
@@ -179,7 +180,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Mixed-tempo sets (no test set yet).
 
 ## Where to look
-- `CLAUDE.md`: rules, checks, never touch `~/.boothsync` or `~/.setcut`.
+- `CLAUDE.md`: rules, checks, never touch `~/.boothsync` or a real project.
 - `DESIGN.md`: the screen rulebook.
 - `docs/README.md`: every doc, with the user guide, the changelog and what was measured.
 - `docs/audit-2026-11-22.md`: the last full audit, from before 1.0.

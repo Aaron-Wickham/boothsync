@@ -16,6 +16,8 @@ export interface Landed {
   undo: Ask;
   redo: Ask;
   label?: string;
+  /** Words for a toast with an Undo of its own, on a screen that shows one: something was removed. */
+  said?: string;
 }
 
 interface Entry extends Landed {
@@ -54,13 +56,15 @@ export const useSettingSteps = () => useContext(SettingStepsContext);
 
 /** `onFail`: an undo or redo the engine refused. The step stays where it was, unless what it changed is `gone` (a removed
  * camera): then it is dropped, so the steps before it can still be taken back. */
-export function useSettingHistory(projectId: string, onFail: (dir: "undo" | "redo", label: string, gone: boolean) => void): SettingHistory {
+export function useSettingHistory(projectId: string, onFail: (dir: "undo" | "redo", label: string, gone: boolean) => void, onSaid?: (words: string, at: number) => void): SettingHistory {
   const [stacks, setState] = useState<{ undo: Entry[]; redo: Entry[] }>({ undo: [], redo: [] });
   const ref = useRef(stacks);
   const idRef = useRef(projectId);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const fail = useRef(onFail);
   fail.current = onFail;
+  const say = useRef(onSaid);
+  say.current = onSaid;
   const { queue, now, hold } = useStepQueue();
 
   const setStacks = useCallback((s: { undo: Entry[]; redo: Entry[] }) => {
@@ -89,6 +93,7 @@ export function useSettingHistory(projectId: string, onFail: (dir: "undo" | "red
           const landed = await run();
           if (!landed) return false;
           if (id === idRef.current) setStacks({ undo: [...ref.current.undo, { label, ...landed, at }].slice(-UNDO_MAX), redo: [] });
+          if (landed.said && id === idRef.current) say.current?.(landed.said, at);
           return true;
         }),
       );

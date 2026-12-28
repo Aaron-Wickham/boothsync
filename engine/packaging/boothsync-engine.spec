@@ -1,6 +1,8 @@
 # PyInstaller spec for the shared app's engine: one folder, Apple silicon.
 # Build: cd engine && uv run --group bundle pyinstaller --noconfirm packaging/boothsync-engine.spec
 # (desktop/scripts/build-engine.sh does this and copies the result where electron-builder looks).
+import os
+
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas, binaries, hiddenimports = [], [], []
@@ -88,6 +90,9 @@ a = Analysis(
 a.pure = [m for m in a.pure if not _unused_module(m[0])]
 a.datas = [d for d in a.datas if not _unused_file(d[0])]
 a.binaries = [b for b in a.binaries if not _unused_file(b[0])]
+# the small installer's engine is the libraries alone: BoothSync's code is in the app (BOOTHSYNC_CODE, boothsync_engine.py)
+if os.environ.get("BOOTHSYNC_CODE_APART") == "1":
+    a.pure = [m for m in a.pure if m[0].split(".")[0] != "boothsync"]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,

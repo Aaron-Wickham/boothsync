@@ -6,6 +6,17 @@ leaves when the app does.
 """
 import argparse
 import multiprocessing
+import os
+import sys
+
+# The small installer: this is the libraries alone, and BoothSync's code is in the app. First of all, since a helper process
+# (boothsync.aside) starts here too. The app is signed, so nothing is written into it: what Python compiles goes elsewhere.
+if getattr(sys, "frozen", False) and os.environ.get("BOOTHSYNC_CODE"):
+    if os.environ.get("BOOTHSYNC_CODE_CACHE"):
+        sys.pycache_prefix, sys.dont_write_bytecode = os.environ["BOOTHSYNC_CODE_CACHE"], False  # a frozen Python keeps none
+    else:
+        sys.dont_write_bytecode = True
+    sys.path.insert(0, os.environ["BOOTHSYNC_CODE"])
 
 
 def trust_macos_certificates() -> None:
@@ -58,7 +69,7 @@ def _default_models_dir():
     import sys
     from pathlib import Path
 
-    env = os.environ.get("BOOTHSYNC_BUNDLED_MODELS") or os.environ.get("SETCUT_BUNDLED_MODELS")
+    env = os.environ.get("BOOTHSYNC_BUNDLED_MODELS")
     if env:
         return Path(env)
     beside = Path(sys.executable).resolve().parent.parent / "models"

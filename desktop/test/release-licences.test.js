@@ -90,6 +90,8 @@ test("FFmpeg's version and configure flags come from the script that builds it",
   assert.match(build.version, /^\d+\.\d+/);
   assert.ok(build.flags.includes("--disable-autodetect") && build.flags.includes("--enable-videotoolbox"), build.flags.join(" "));
   assert.ok(!build.flags.some((f) => /gpl|nonfree|prefix/.test(f)), "no GPL or non-free flag, and no build paths");
+  assert.ok(build.flags.includes("--enable-libdav1d") && !build.flags.some((f) => f.includes("pkg-config")), build.flags.join(" "));
+  assert.match(build.dav1d, /^\d+\.\d+\.\d+$/);
 });
 
 test("copyright holders are read from a licence file, not the licence's own sentences", () => {
@@ -125,6 +127,8 @@ test("every library built into the screens, and Electron and FFmpeg at their ver
     for (const { name, version } of npm) assert.ok(html.includes(what(`${name} ${version}`)), `${name} ${version} is missing from the ${page} page`);
     assert.ok(html.includes(what(`Electron ${electron}`)), `Electron ${electron} is missing from the ${page} page`);
     assert.ok(html.includes(what(`FFmpeg ${ffmpeg}`)), `FFmpeg ${ffmpeg} is missing from the ${page} page`);
+    const { dav1d } = ffmpegBuild(read("desktop", "scripts", "build-ffmpeg.sh"));
+    assert.ok(html.includes(what(`dav1d ${dav1d}`)), `dav1d ${dav1d} is missing from the ${page} page`);
   }
 });
 

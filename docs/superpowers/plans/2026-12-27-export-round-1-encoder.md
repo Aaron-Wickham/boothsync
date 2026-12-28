@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Never read from, write to or test against `~/.boothsync` or `~/.setcut`. Real footage is used only as copies in a scratch folder. Original recordings are never changed.
+- Never read from, write to or test against `~/.boothsync`. Real footage is used only as copies in a scratch folder. Original recordings are never changed.
 - No real people's pictures or footage in the repo. Only numbers go in the docs.
 - The shipped ffmpeg is LGPL and has no libx264 or libx265. Nothing in the app may need them. Tests may use Homebrew's.
 - One encoding path. No switch back to separately encoded pieces.

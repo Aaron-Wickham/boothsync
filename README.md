@@ -29,7 +29,7 @@ General video editors treat a DJ set like any long recording. BoothSync is built
 
 ## Download
 
-**[Download the latest BoothSync](https://aaron-wickham.github.io/boothsync-releases/)** (a `.dmg`, about 420 MB; [every release](https://github.com/Aaron-Wickham/boothsync-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
+**[Download the latest BoothSync](https://aaron-wickham.github.io/boothsync-releases/)** (a `.dmg`, about 120 MB, which downloads its engine the first time it opens, about 335 MB; [every release](https://github.com/Aaron-Wickham/boothsync-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
 
 Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later. Premiere Pro, Resolve and Final Cut are optional.
 
@@ -98,8 +98,6 @@ Test against copies, never your real projects: set `BOOTHSYNC_HOME` to a scratch
 | `BOOTHSYNC_UI_DIST` | `ui/dist` | The built UI the engine serves |
 | `BOOTHSYNC_AUTO_GRADE` | `1` | `0` takes Auto grade out of the Color step |
 | `BOOTHSYNC_ENGINE` | `127.0.0.1:8765` | The engine the UI's dev server (Vite) talks to |
-
-BoothSync was called SetCut. The older `SETCUT_*` names of these variables still work. On its first run, the engine copies the old data folder `~/.setcut` into `~/.boothsync` (settings, the project registry, models, LUTs) and never changes `~/.setcut`; project folders aren't copied, so projects made before the rename stay in `~/.setcut/projects/`, where the registry points. Browser-storage keys move from `setcut:` and `multicut:` to `boothsync:` the same way.
 
 ### Where data lives
 

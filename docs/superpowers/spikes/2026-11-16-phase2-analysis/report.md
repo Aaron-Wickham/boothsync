@@ -1,6 +1,6 @@
-# SetCut P2 spike — music-analysis approach C (beat_this + Demucs + rules)
+# BoothSync P2 spike — music-analysis approach C (beat_this + Demucs + rules)
 
-Throwaway spike. Nothing here touches the setcut repo or its venv. Inputs were read-only.
+Throwaway spike. Nothing here touches the boothsync repo or its venv. Inputs were read-only.
 Scripts: `beats.py` (beat_this), `run_demucs.sh`, `grid.py` (beat-grid cleanup + local tempo), `analyze.py` (per-bar features, drops, breakdowns, boundaries), `plot.py`, `tables.py`.
 Outputs: `out/` (`*_results.json`, `*_overview.png` per master, stems in `out/demucs/htdemucs/`).
 

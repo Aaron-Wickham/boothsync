@@ -38,6 +38,9 @@ export function chapterAt(chapters: Chapter[], t: number): number {
   return i < 0 ? chapters.length - 1 : i;
 }
 
+/** The recording's time a picture of it is from: a chapter's own clock starts at 0. `t`: its frame's, where the browser says. */
+export const recordingTime = (video: HTMLVideoElement, t = video.currentTime) => Number(video.dataset.from ?? 0) + t;
+
 /** the next chapter is made ready this long before it is needed (s) */
 const AHEAD_S = 10;
 
@@ -82,6 +85,7 @@ export class OriginalPlayer implements FollowerVideo {
   private load(i: 0 | 1, n: number): 0 | 1 {
     this.loaded[i] = n;
     this.els[i].src = this.chapters[n].src;
+    this.els[i].dataset.from = String(this.chapters[n].start);
     return i;
   }
 

@@ -210,6 +210,7 @@ class MediaTable:
                 width=m.width, height=m.height, audio_channels=self.count(m.path) if m.has_audio else 0,
                 hdr={"hdr_hlg": "hlg", "hdr_pq": "pq"}.get(profile_of(rec)),
                 matrix=assumed_matrix(m), stored_size=m.stored_size, interlaced=m.interlaced,
+                starts=sum(x.duration_s for x in rec.media[:i]),
             )
         return self.by_path[m.path].id
 
@@ -219,11 +220,11 @@ class MediaTable:
             audio_channels=self.count(info.path),
         ))
 
-    def still(self, path: str, width: int | None, height: int | None) -> str:
-        """The id of a still image (a held frame), with picture only."""
+    def still(self, path: str, width: int | None, height: int | None, t: float = 0.0) -> str:
+        """The id of a still image (a held frame), with picture only. `t`: the time of the recording it is."""
         if path not in self.by_path:
             self.by_path[path] = Media(id=f"file-{len(self.by_path) + 1}", path=path, duration=STILL_FRAMES,
-                                       width=width, height=height, audio_channels=0)
+                                       width=width, height=height, audio_channels=0, starts=t)
         return self.by_path[path].id
 
     def stem(self, stem: Stem, frames: int) -> str:
@@ -601,7 +602,7 @@ def still_item(b: Builder, media: "MediaTable", shot: Shot, fa: int, fb: int, sc
     if got is None:
         return None
     path, m = got
-    return ClipItem(name=PurePath(path).name, media_id=media.still(path, m.width, m.height), start=fa, end=fb,
+    return ClipItem(name=PurePath(path).name, media_id=media.still(path, m.width, m.height, max(0.0, (shot.hold or 0.0) - b.delay.get(rec.id, 0.0))), start=fa, end=fb,
                     src_in=0, src_out=fb - fa, params=[Param(name="scale", value=scale)], rec_id=rec.id)
 
 

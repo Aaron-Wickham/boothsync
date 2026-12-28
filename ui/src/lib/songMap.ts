@@ -1,6 +1,6 @@
 /**
  * Song map: pure helpers for the strip, the side panel and the keys (spec:
- * docs/superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md). Everything here is computed from the
+ * docs/superpowers/specs/2026-11-16-boothsync-ui-phase2a-ux.md). Everything here is computed from the
  * engine's effective analysis; nothing keeps the engine's ids (they change after every edit).
  */
 import type {

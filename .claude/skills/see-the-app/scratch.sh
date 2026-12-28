@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A scratch engine on a copy of a project. The real project, ~/.boothsync and ~/.setcut are only read.
+# A scratch engine on a copy of a project. The real project and ~/.boothsync are only read.
 #   scratch.sh start "<project folder>" [port]   copy the project (if not copied yet), build the UI if stale, start the engine
 #   scratch.sh stop [port]                       stop that engine
 #   scratch.sh reset "<project folder>" [port]   stop, throw the copy away, copy again, start

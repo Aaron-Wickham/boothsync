@@ -9,7 +9,7 @@
  * can be missing or throw (private window, cleared data): every write is guarded.
  *
  * Keys: `boothsync:` for what the app remembers on this Mac (layouts, lane sizes, dismissed jobs, tours,
- * a project's last step); the older `setcut:` and `multicut:` keys are renamed once (renameKeys.ts).
+ * a project's last step); the older `multicut:` keys are renamed once (renameKeys.ts).
  * Per-project keys end in the project id and are listed in `PROJECT_KEYS` so removing a project
  * removes them.
  */

@@ -81,6 +81,8 @@ export function VideoSettings({ projectId, video, view, recipe: r, oneFile, disa
         {r.codec === "prores" && (
           <Many<ProresKind> label="ProRes" name="ProRes type" value={r.prores} disabled={disabled} options={ORDER.map((id) => ({ id, label: PRORES_WORD[id], title: PRORES_TITLE[id] }))} onChange={(prores) => set({ prores })} />
         )}
+        <Switch label="HDR" title={view.no_hdr ?? "Brighter lights on an HDR screen. This preview shows the normal picture."} checked={r.hdr} disabled={disabled || (!!view.no_hdr && !r.hdr)} onChange={() => set({ hdr: !r.hdr })} />
+        {(view.no_hdr || r.hdr) && <p className="t-caption">{view.no_hdr ?? "The preview shows the normal picture"}</p>}
         <Many<VideoSize>
           label="Size"
           name="Video size"

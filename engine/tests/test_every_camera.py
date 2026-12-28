@@ -4,11 +4,13 @@ from __future__ import annotations
 import os
 import subprocess
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from boothsync.export.timeline import Media
+from boothsync.export.timeline import Media, Rate
+from boothsync.media import ffmpeg, proxy
 from boothsync.media.ffmpeg import read_args
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import CantUse, _refuse, probe_file
@@ -120,12 +122,52 @@ def _has(encoder):
     return f" {encoder} " in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
 
 
+def _decodes(name):
+    return f" {name} " in subprocess.run(["ffmpeg", "-hide_banner", "-decoders"], capture_output=True, text=True).stdout
+
+
 @pytest.mark.skipif(not _has("libsvtav1"), reason="no AV1 encoder here")
-def test_av1_is_read_by_the_macs_own_decoder(tmp_path):
+def test_av1_is_read_by_the_macs_own_decoder(tmp_path, monkeypatch):
+    monkeypatch.setattr(ffmpeg, "chip_reads_av1", lambda: True)
     p = tmp_path / "a.mp4"
     _ff(*_src("640x360", 30), "-c:v", "libsvtav1", "-preset", "12", "-c:a", "aac", p)
     assert read_args(p) == ["-hwaccel", "videotoolbox"]
     assert read_args(make_video(tmp_path, "h.mp4", seconds=0.5)) == [] and read_args(tmp_path / "gone.mp4") == []
+
+
+@pytest.mark.skipif(not (_has("libsvtav1") and _decodes("libdav1d")), reason="no AV1 encoder or software decoder here")
+def test_av1_on_a_mac_before_m3_is_read_in_software_all_the_way(tmp_path, monkeypatch):
+    from boothsync.export.render import item_input
+    from boothsync.media.cut_off import can_decode, picture_until
+    from boothsync.media.proxy import hw_decodable
+    from boothsync.media.view import _frame
+
+    p, h = tmp_path / "a.mp4", make_video(tmp_path, "h.mp4", seconds=0.5)
+    _ff(*_src("640x360", 30), "-c:v", "libsvtav1", "-preset", "12", "-c:a", "aac", p)
+    monkeypatch.setattr(ffmpeg, "chip_reads_av1", lambda: False)
+    monkeypatch.setattr(proxy, "chip_reads_av1", lambda: False)
+    asked = []
+    real = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **k: (asked.append(cmd), real(cmd, *a, **k))[1])
+    assert read_args(p) == [] and ffmpeg.chip_args(p) == []
+    assert ffmpeg.chip_args(h) == ["-hwaccel", "videotoolbox"]  # everything else as before
+    assert can_decode(p) and picture_until(p) is None and _frame(str(p), 0.0) is not None
+    rec = _rec(p)
+    assert not hw_decodable(rec)
+    assert probe_file(make_proxy(rec, tmp_path / "set", lambda f, w: None)).video_codec == "h264"
+    assert not any("-hwaccel" in c for c in asked)
+    seq = SimpleNamespace(rate=Rate(timebase=30, ntsc=False))
+    assert "-hwaccel" not in item_input(SimpleNamespace(src_in=0), SimpleNamespace(path=str(p)), seq, 10)
+    assert "-hwaccel" in item_input(SimpleNamespace(src_in=0), SimpleNamespace(path=str(h)), seq, 10)
+
+
+def test_what_the_chip_reads_is_asked_once(monkeypatch):
+    ffmpeg.chip_reads_av1.cache_clear()
+    monkeypatch.setenv("BOOTHSYNC_AV1_IN_SOFTWARE", "1")  # to try what an M1 does on a newer Mac
+    assert ffmpeg.chip_reads_av1() is False
+    ffmpeg.chip_reads_av1.cache_clear()
+    monkeypatch.delenv("BOOTHSYNC_AV1_IN_SOFTWARE")
+    assert isinstance(ffmpeg.chip_reads_av1(), bool)
 
 
 def test_av1_on_a_mac_without_it_says_what_to_do(client, tmp_path, monkeypatch):

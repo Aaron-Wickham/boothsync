@@ -8,11 +8,11 @@ import { latestJob, runAgain } from "../lib/jobs";
 import { baseName, colourText, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
 import { audioWarningLine } from "../lib/exportExtras";
 import { useSettingSteps } from "../lib/settingSteps";
+import { outAndBack } from "../lib/takeOut";
 import { leftText } from "../lib/timeLeft";
 import { statusLabel } from "../lib/status";
 import ErrorDetails from "./ErrorDetails";
 import JobProgress from "./JobProgress";
-import ConfirmDialog from "./ConfirmDialog";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { StatusDot } from "../ui/StatusDot";
@@ -73,8 +73,6 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
   const [colorError, setColorError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
-  const [removeBusy, setRemoveBusy] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
   /** Set after a colour choice: the proxy is being rebuilt, whatever the job list says until a newer job shows up. */
   const [requeuedAfter, setRequeuedAfter] = useState<{ jobId: string | null } | null>(null);
   const name = baseName(rec.files[0] ?? rec.id);
@@ -143,24 +141,17 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
   }
 
   async function remove() {
-    setRemoveBusy(true);
-    setRemoveError(null);
+    setRemoving(true);
+    setMoveError(null);
+    const { out, back } = outAndBack(project.id, async () => [(await api.deleteRecording(project.id, rec.id)).removed], onChanged);
     try {
-      await api.deleteRecording(project.id, rec.id);
+      await steps.change(`Remove ${shortName}`, async () => ((await out()) ? { undo: back, redo: out, said: `Removed ${shortName}` } : null));
+      onRemoved?.();
     } catch (e) {
-      setRemoveError(describeError(e, "Couldn't remove the recording. Try again.", { plainOnly: true }));
-      setRemoveBusy(false);
-      return;
+      setMoveError(describeError(e, "Couldn't remove the recording. Try again.", { plainOnly: true }));
+    } finally {
+      setRemoving(false);
     }
-    // removed: the dialog's work is done even if the refetch below fails
-    setRemoving(false);
-    setRemoveBusy(false);
-    try {
-      await onChanged();
-    } catch {
-      /* the jobs stream and the next refetch catch up */
-    }
-    onRemoved?.();
   }
 
   const pj = latestJob(jobs, "proxy", rec.id);
@@ -345,27 +336,11 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
               )}
             </div>
           )}
-          <Button variant="ghost" size="sm" className="rec-remove" disabled={readOnly} aria-label={`Remove ${shortName}…`} onClick={() => setRemoving(true)}>
+          <Button variant="ghost" size="sm" className="rec-remove" disabled={readOnly || removing} aria-label={`Remove ${shortName}`} onClick={() => void remove()}>
             <Icon name="delete" />
             {several ? "Remove this recording" : "Remove recording"}
           </Button>
         </div>
-      )}
-      {removing && (
-        <ConfirmDialog
-          title={`Remove ${shortName}${owner ? ` from ${owner.label}` : ""}?`}
-          confirmLabel="Remove recording"
-          busyLabel="Removing…"
-          busy={removeBusy}
-          error={removeError}
-          onConfirm={() => void remove()}
-          onCancel={() => {
-            setRemoving(false);
-            setRemoveError(null);
-          }}
-        >
-          BoothSync forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later.
-        </ConfirmDialog>
       )}
     </li>
   );

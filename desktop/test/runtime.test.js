@@ -148,17 +148,34 @@ test("the starting window's words", () => {
 
 // ---- the build side --------------------------------------------------------------------------------------
 
-test("the key: build-engine.sh's engine key plus the models and ffmpeg scripts, 16 hex characters", () => {
-  const revs = "1111\n2222\n3333\n4444\n";
-  // the same as `git rev-parse … | shasum` in build-engine.sh
-  assert.equal(packer.engineKey(revs), crypto.createHash("sha1").update(revs).digest("hex"));
-  const k = packer.packKey(revs, "5555\n6666\n");
+test("the key: the libraries, what the code imports of them, the models and the tools; not the code itself", () => {
+  const revs = "1111\n2222\n3333\n";
+  const imports = "numpy\ntorch\n";
+  const k = packer.packKey(revs, "5555\n6666\n", imports);
   assert.match(k, /^[0-9a-f]{16}$/);
-  assert.equal(packer.packKey(revs, "5555\n6666\n"), k, "the same inputs, the same key");
-  assert.notEqual(packer.packKey("1111\n2222\n3333\n9999\n", "5555\n6666\n"), k, "an engine change is a new key");
-  assert.notEqual(packer.packKey(revs, "5555\n7777\n"), k, "new weights or ffmpeg too");
+  assert.equal(packer.packKey(revs, "5555\n6666\n", imports), k, "the same inputs, the same key");
+  assert.notEqual(packer.packKey("1111\n2222\n9999\n", "5555\n6666\n", imports), k, "another lock file is a new key");
+  assert.notEqual(packer.packKey(revs, "5555\n7777\n", imports), k, "new weights or ffmpeg too");
+  assert.notEqual(packer.packKey(revs, "5555\n6666\n", imports + "yaml\n"), k, "a library the frozen engine may not hold too");
+  assert.ok(!packer.ENGINE_INPUTS.includes("engine/src"));
   assert.equal(packer.assetUrl(k), URL_OF(k));
   assert.doesNotThrow(() => rt.checkManifest(packer.manifestFor({ key: k, sha256: "c".repeat(64), size: 1 })));
+});
+
+test("what the code imports: modules from elsewhere, wherever they are asked for, none of its own", (t) => {
+  const dir = tmp(t, "src");
+  fs.mkdirSync(path.join(dir, "boothsync"));
+  fs.writeFileSync(path.join(dir, "boothsync", "a.py"), "import os.path, numpy as np\nfrom boothsync import b\nfrom . import c\ndef f():\n    from scipy import (\n        signal,\n    )\n");
+  assert.equal(packer.importsOf([dir]), "numpy\nos.path\nscipy\nscipy.signal\n");
+});
+
+test("a small installer has the engine's code in the app", () => {
+  const { extraResources } = require("../electron-builder.runtime.js");
+  const code = extraResources.find((r) => r.to === "code");
+  assert.equal(code.from, "../engine/src");
+  assert.ok(code.filter.includes("!**/__pycache__/**"));
+  assert.ok(!extraResources.some((r) => ["engine", "bin", "models"].includes(r.to)));
+  assert.ok(!require("../electron-builder.bundled.js").extraResources.some((r) => r.to === "code"));
 });
 
 function fakeBuild(t) {

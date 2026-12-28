@@ -32,13 +32,13 @@
 # own state (state/source-released, state/site-published): one that didn't go through is tried again on
 # every run until it does, without building anything again.
 #
-# The small installer (not yet the default). With BOOTHSYNC_RUNTIME_PACK=1 the release is built with
-# `npm run dist:runtime`: an installer of the app and its screens only, whose engine, ffmpeg and models are
-# the runtime pack (scripts/runtime-pack.js, src/runtime.js), published once per engine key as its own
-# release here (tag runtime-<key>, never marked latest). A release whose engine key is already published
-# doesn't pack or upload it again. Without the variable, the full installer (`npm run dist`), as before.
+# The small installer. The release is built with `npm run dist:runtime`: an installer of the app, its screens
+# and BoothSync's own code, whose libraries, ffmpeg and models are the runtime pack (scripts/runtime-pack.js,
+# src/runtime.js), published once per key as its own release here (tag runtime-<key>, never marked latest). A
+# release whose key is already published doesn't pack or upload it again. BOOTHSYNC_RUNTIME_PACK=0 makes the
+# full installer instead (`npm run dist`), with everything in it.
 #
-# Nothing here touches ~/.boothsync or ~/.setcut (your projects) or the folder you work in.
+# Nothing here touches ~/.boothsync, your projects or the folder you work in.
 #
 # No `set -e` here, on purpose: every step's failure is handled where it happens (a release that fails
 # must still write its state and send its notification, and part 2 must still run).
@@ -234,11 +234,24 @@ upload_release() {
     "$BUILD/desktop/dist/BoothSync-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"
 }
 
-# The runtime pack (BOOTHSYNC_RUNTIME_PACK=1): when runtime-$RUNTIME_KEY is already a release, its
+# Whether runtime-$RUNTIME_KEY is a release: 0 yes, 1 no, 2 GitHub couldn't be asked. "Couldn't ask" is never
+# "no": the installer would name a pack made again here, whose SHA-256 isn't the published one's, and no
+# download of it would ever pass.
+runtime_published() {
+  local said
+  said=$(gh release view "runtime-$RUNTIME_KEY" --repo "$RELEASES" 2>&1) && return 0
+  if grep -qi "release not found" <<<"$said"; then return 1; fi
+  say "couldn't ask GitHub about runtime pack $RUNTIME_KEY: $said"
+  return 2
+}
+
+# The runtime pack: when runtime-$RUNTIME_KEY is already a release, its
 # runtime.json goes where `runtime-pack.js pack` looks, so this build points at that archive and makes none.
 fetch_runtime_manifest() {
-  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY"
-  if gh release view "runtime-$RUNTIME_KEY" --repo "$RELEASES" >/dev/null 2>&1; then
+  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" there=0
+  runtime_published || there=$?
+  if [[ $there -eq 2 ]]; then return 1; fi
+  if [[ $there -eq 0 ]]; then
     mkdir -p "$dir" && rm -f "$dir/runtime.json" \
       && gh release download "runtime-$RUNTIME_KEY" --repo "$RELEASES" --pattern runtime.json --dir "$dir" || return 1
     say "runtime pack $RUNTIME_KEY is already published: reused"
@@ -248,9 +261,17 @@ fetch_runtime_manifest() {
 # A runtime pack that isn't published yet, before the installer that needs it.
 upload_runtime() {
   [[ -n "${RUNTIME_KEY:-}" ]] || return 0
-  gh release view "runtime-$RUNTIME_KEY" --repo "$RELEASES" >/dev/null 2>&1 && return 0  # the engine didn't change
-  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" sha
-  sha=$(node -e 'console.log(require(process.argv[1]).sha256)' "$dir/runtime.json") || return 1
+  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" sha="$RUNTIME_SHA" there=0 theirs
+  runtime_published || there=$?
+  if [[ $there -eq 2 ]]; then return 1; fi
+  if [[ $there -eq 0 ]]; then  # the engine didn't change: the installer must name that very pack
+    rm -rf "$dir/published" && gh release download "runtime-$RUNTIME_KEY" --repo "$RELEASES" --pattern runtime.json --dir "$dir/published" || return 1
+    theirs=$(node -e 'console.log(require(process.argv[1]).sha256)' "$dir/published/runtime.json") || return 1
+    if [[ "$theirs" == "$sha" ]]; then return 0; fi
+    say "runtime pack $RUNTIME_KEY is published with another SHA-256 ($theirs) than this build's ($sha)"
+    cp "$dir/published/runtime.json" "$dir/runtime.json"  # the next try builds on the published one
+    return 1
+  fi
   gh release create "runtime-$RUNTIME_KEY" --repo "$RELEASES" --latest=false --title "BoothSync runtime $RUNTIME_KEY" \
     --notes "BoothSync's engine, ffmpeg and analysis models, downloaded once by the app itself (not an installer). SHA-256: \`$sha\`" \
     "$dir/boothsync-runtime-$RUNTIME_KEY.tar.gz" "$dir/runtime.json" || return 1
@@ -262,7 +283,7 @@ upload_runtime() {
 # the world was (fetching main or its dependencies, the upload, both after their retries).
 build_release() {
   local notes_json="$STATE/notes/$VERSION.json" notes_line dist_cmd="dist" dmg_sha
-  RUNTIME_KEY=""
+  RUNTIME_KEY="" RUNTIME_SHA=""
   STEP="getting main and its dependencies"
   checkout "$BUILD" || return 2
   run_tests || return 1
@@ -271,7 +292,7 @@ build_release() {
   cp "$notes_json" "$BUILD/desktop/src/whatsnew.json" || return 1
   notes_line=$(node -e 'const { summaryOf } = require(process.argv[2]); console.log(summaryOf(require(process.argv[1]).items))' "$notes_json" "$BUILD/desktop/scripts/release-notes.js") || return 1
   NOTES_MD=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$notes_json") || return 1
-  if [[ "${BOOTHSYNC_RUNTIME_PACK:-}" == "1" ]]; then
+  if [[ "${BOOTHSYNC_RUNTIME_PACK:-1}" != "0" ]]; then
     STEP="the runtime pack's key"
     RUNTIME_KEY=$(cd "$BUILD/desktop" && node scripts/runtime-pack.js key) || return 1
     STEP="looking for runtime pack $RUNTIME_KEY"
@@ -280,6 +301,9 @@ build_release() {
   fi
   STEP="the build (npm run $dist_cmd: the installer, and the frozen engine's smoke test)"
   (cd "$BUILD/desktop" && BOOTHSYNC_VERSION="$VERSION" npm run "$dist_cmd") || return 1
+  if [[ -n "$RUNTIME_KEY" ]]; then  # what the installer just built names, kept: upload_runtime may replace runtime.json
+    RUNTIME_SHA=$(node -e 'console.log(require(process.argv[1]).sha256)' "$BUILD/desktop/build/runtime/$RUNTIME_KEY/runtime.json") || return 1
+  fi
   STEP="latest.json"
   (cd "$BUILD/desktop" && BOOTHSYNC_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$FEED_DOWNLOADS/releases/download/v$VERSION/" "$notes_line") || return 1
   node -e 'const fs=require("fs"); const f=process.argv[1]; const j=JSON.parse(fs.readFileSync(f)); j.items=require(process.argv[2]).items; fs.writeFileSync(f, JSON.stringify(j, null, 2)+"\n")' "$BUILD/desktop/dist/latest.json" "$notes_json" || return 1

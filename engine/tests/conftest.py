@@ -187,10 +187,10 @@ def video_factory(tmp_path):
     return _make
 
 
-# The user's real app dirs (~/.setcut before the rename). Tests must never write there (the project
+# The user's real app dir. Tests must never write there (the project
 # registry lives at app_dir()/projects.json); see _isolated_home and the session guard.
 _REAL_HOME = Path.home() / ".boothsync"
-_REAL_HOMES = (_REAL_HOME, Path.home() / ".setcut")
+_REAL_HOMES = (_REAL_HOME,)
 
 
 def _registry_stamp():

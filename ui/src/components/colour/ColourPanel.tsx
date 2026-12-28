@@ -184,7 +184,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
             {tab === "wheels" && <WheelsTool {...props} />}
             {tab === "curves" && <CurvesTool {...props} />}
             {tab === "colours" && <ColoursTool projectId={project.id} stage={stage} state={pick} setState={setPick} {...props} />}
-            {tab === "areas" && <AreasTool stage={stage} {...props} />}
+            {tab === "areas" && <AreasTool project={project} stage={stage} {...props} />}
             {tab === "detail" && <DetailTool {...props} />}
           </div>
           <Filmed project={project} colour={saveColour} readOnly={!!blocked || busy} />

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from boothsync.edit.dj_track import _Boxes, _clicked, _same, dj_track
+from boothsync.edit.dj_track import _Boxes, _clicked, _same, dj_gaps, dj_track
 from boothsync.edit.people import Box
 
 RATE = 4.0
@@ -113,6 +113,25 @@ def test_late_samples_are_put_on_their_own_time():
     # walking 0.04 a sample, each seen 0.125 s (half a sample) late
     xs = heads(dj_track([[dj(0.2 + 0.02 * i)] for i in range(20)], RATE, lag=0.125))
     assert xs[10] == pytest.approx(0.2 + 0.02 * 9.5, abs=1e-3)
+
+
+def test_the_first_sample_of_someone_walking_in_is_put_on_its_own_time_too():
+    # nobody was there before them, so it is their pace from here on that says where they were
+    xs = heads(dj_track([[]] * 8 + [[dj(0.9 - 0.04 * i)] for i in range(12)] + [[dj(0.46)]] * 8, RATE, lag=0.125))
+    assert xs[8] == pytest.approx(0.92, abs=1e-3)
+
+
+def test_the_first_sample_is_never_put_outside_the_picture():
+    xs = heads(dj_track([[]] * 8 + [[dj(0.99 - 0.06 * i)] for i in range(8)] + [[dj(0.57)]] * 8, RATE, lag=0.125))
+    assert xs[8] <= 1.0
+
+
+def test_the_gaps_between_two_sightings_of_the_dj():
+    # missed for 1 s: from the last sample they are seen in to the next. One sample is left out, so is a long absence
+    samples = [[dj(0.4)]] * 10 + [[]] * 4 + [[dj(0.5)]] * 10 + [[]] + [[dj(0.5)]] * 10 + [[]] * 40 + [[dj(0.5)]] * 10
+    (a, b, s, e), = dj_gaps(samples, RATE)
+    assert (a, b) == (9, 14) and s.hx == 0.4 and e.hx == 0.5
+    assert dj_gaps([[]] * 5, RATE) == [] and dj_gaps([], RATE) == []
 
 
 def test_a_friends_face_behind_the_dj_is_not_the_djs_head():

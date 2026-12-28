@@ -103,9 +103,9 @@ def test_what_the_app_is_sent():
     size = 9
     got = grade.packed(_look(ONE, TWO), size)
     one = size ** 3 * 8
-    assert len(got) == 20 + one + 2 * (32 + one)
+    assert len(got) == 20 + one + 2 * (40 + one)
     assert struct.unpack("<8f", got[20 + one:52 + one]) == pytest.approx((0, 0.35, 0.4, 0.5, 0.6, 20, 50, 0))
-    assert struct.unpack("<8f", got[52 + 2 * one:84 + 2 * one])[0] == 1
+    assert struct.unpack("<8f", got[60 + 2 * one:92 + 2 * one])[0] == 1
     assert got[20:20 + one] == grade.packed(grade.Look(), size)[20:]  # around them nothing changes
 
 

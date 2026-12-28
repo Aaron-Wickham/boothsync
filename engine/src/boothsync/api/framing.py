@@ -11,13 +11,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Query
 from pydantic import ValidationError
 
 from boothsync.api.edit_service import cached_people
 from boothsync.api.services import ApiError, Services, find_recording, get_services
 from boothsync.clips_framing import dj_of
 from boothsync.edit.people import LAG_S
+from boothsync.follow import way_of
 from boothsync.export.video import cut_frame
 from boothsync.project.models import Framing, Project, framing_for
 
@@ -75,6 +76,21 @@ def find_people(project_id: str, camera_id: str, svc: Services = Depends(get_ser
     unknown_camera (a path parameter)."""
     jobs, no_proxy = svc.find_people(project_id, camera_id)
     return {"jobs": [j.model_dump(mode="json") for j in jobs], "no_proxy": no_proxy}
+
+
+@router.get("/people/{rec_id}/dj")
+def get_dj(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=86400.0), svc: Services = Depends(get_services)) -> dict:
+    """{x, y}: where the DJ's head is (shares of the picture) at recording time `t`, for an area that is to follow them
+    (boothsync.follow). 404 no_people while nobody has been looked for in it, no_dj when they are never seen."""
+    project = svc.load(project_id)
+    rec = find_recording(project, rec_id)
+    folder = svc.store.project_dir(project_id)
+    way = way_of(project, folder, rec)
+    if way is None:
+        looked = rec.proxy_path and cached_people(folder, rec_id, Path(rec.proxy_path)) is not None
+        raise ApiError(404, {"error": "no_dj" if looked else "no_people", "rec_id": rec_id})
+    x, y = way.at(t)
+    return {"x": round(x, 4), "y": round(y, 4)}
 
 
 @router.get("/people/{rec_id}")

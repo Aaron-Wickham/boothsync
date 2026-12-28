@@ -27,6 +27,7 @@ from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.audio_clip import clip_samples
 from boothsync.media.probe import probe_file
 from boothsync.project.models import Project, Recording, RoomSound
+from boothsync.api.removed import drop_room
 from boothsync.project.store import NotFound
 from boothsync.room import (
     RoomFile, add_tracks, channel_choices, find_room, group_takes, heard_key, home_of, join_parts, new_room, read_room_file,
@@ -213,7 +214,8 @@ def add_sounds(project_id: str, body: SoundsBody, svc: Services = Depends(get_se
     _start(svc, project_id, recs)
     _listen(svc, project_id, more, redo)
     return {"project": project_view(svc.load(project_id)), "music": music is not None,
-            "rooms": list(dict.fromkeys(rooms)), "unreadable": bad}
+            "rooms": list(dict.fromkeys(rooms)), "unreadable": bad,
+            "added": [] if music is not None or more else recs}  # what an undo takes out: only when that is all it did
 
 
 def _same_choice(room: RoomSound, rec: Recording) -> None:
@@ -273,7 +275,7 @@ def set_kind(project_id: str, body: KindBody, svc: Services = Depends(get_servic
             room = _room(p, rise_id)
             for r in room.recordings:
                 p.sync.pop(r.id, None)
-            svc._drop_room(p, room)
+            drop_room(p, room)
         use_master(p, music)
         if down is None:
             return [], [], []
@@ -361,5 +363,4 @@ def patch_room(project_id: str, room_id: str, body: RoomPatch, svc: Services = D
 @router.delete("/rooms/{room_id}")
 def delete_room(project_id: str, room_id: str, svc: Services = Depends(get_services)) -> dict:
     _room(svc.load(project_id), room_id)
-    svc.remove_camera(project_id, room_id)
-    return {"ok": True}
+    return {"ok": True, "removed": svc.take_out(project_id, row_id=room_id)}

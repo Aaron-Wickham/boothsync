@@ -87,6 +87,15 @@ class Area(LightMoves):
     angle: float = Field(default=0.0, ge=-180, le=180, allow_inf_nan=False)  # degrees, with the clock
     soft: Share = 50.0
     outside: bool = False  # everything but the shape
+    # where the DJ's head was with the area here: it goes as far as they do (boothsync.follow). Left out when it doesn't:
+    # what was saved with an area before there was this must not read as changed
+    follow: tuple[Unit, Unit] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def _goes(self):
+        if self.shape == "gradient":  # it has no spot to be on somebody
+            self.follow = None
+        return self
 
     @property
     def grade(self) -> Grade:

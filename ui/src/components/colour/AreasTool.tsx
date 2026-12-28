@@ -1,8 +1,9 @@
 /** Areas: a part of the camera's picture with light of its own. The shape is moved on the picture (AreaShape), its light here. */
 import { useEffect, useRef, useState } from "react";
-import type { Area, AreaShape } from "../../api/types";
+import type { Area, AreaShape, Project } from "../../api/types";
 import { AREAS_MOST, newArea, SHAPES } from "../../lib/areas";
 import type { ColourStage } from "../../lib/useColourStage";
+import { useFollowDj } from "../../lib/useFollowDj";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
@@ -23,7 +24,7 @@ const nameOf = (all: Area[], i: number) => {
   return `${NAMES[all[i].shape]}${n > 1 ? ` ${n}` : ""}`;
 };
 
-export function AreasTool({ grading, disabled: locked, stage }: ToolProps & { stage: ColourStage }) {
+export function AreasTool({ project, grading, disabled: locked, stage }: ToolProps & { project: Project; stage: ColourStage }) {
   const { grade, drag, save } = grading;
   const { areas } = grade;
   const [picked, setPicked] = useState(0);
@@ -32,6 +33,9 @@ export function AreasTool({ grading, disabled: locked, stage }: ToolProps & { st
   const off = grade.off.includes("areas");
   const disabled = locked || off;
   const put = (a: Area) => ({ ...grade, areas: areas.map((x, i) => (i === at ? a : x)) });
+
+  const { camera_id, cut_t } = grading.now().level;
+  const follow = useFollowDj(project, area, `${at} of ${areas.length}`, (label, a) => save(label, put(a)), camera_id == null && cut_t === undefined);
 
   // its shape is on the picture while this tool is open
   const live = useRef({ put, drag, save });
@@ -78,6 +82,12 @@ export function AreasTool({ grading, disabled: locked, stage }: ToolProps & { st
             <LightRows of="light" value={area} disabled={disabled} onDrag={(a) => drag(put(a))} onCommit={(label, a) => save(`${label} of an area`, put(a))} />
             <LightRows of="colour" value={area} disabled={disabled} onDrag={(a) => drag(put(a))} onCommit={(label, a) => save(`${label} of an area`, put(a))} />
           </Section>
+          {area.shape !== "gradient" && (
+            <Section title="Where it is">
+              <Switch label="Follow the DJ" title="It moves on the picture as the DJ does" checked={!!area.follow} disabled={disabled || follow.busy} onChange={follow.toggle} />
+              {follow.note && <p className="t-caption" role="status">{follow.note}</p>}
+            </Section>
+          )}
           {area.shape !== "gradient" && (
             <Section title="Edge">
               <div className="grade-rows">

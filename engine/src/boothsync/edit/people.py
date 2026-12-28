@@ -29,7 +29,7 @@ import numpy as np
 from pydantic import BaseModel, PrivateAttr, ValidationError, model_serializer
 
 from boothsync import aside, kept
-from boothsync.edit.dj_track import TRACK_VERSION, Pin, Seen, dj_track
+from boothsync.edit.dj_track import TRACK_VERSION, Pin, Seen, dj_gaps, dj_track
 from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffprobe
 
 log = logging.getLogger(__name__)
@@ -40,6 +40,10 @@ BODY_CONF = 0.1  # ... and one at least this sure for `poses`, where who it can 
 NECK_CONF = 0.3  # without both shoulders, the neck has to be this sure to tell how big someone is
 NECK_MAX = 0.15  # picture widths from head to neck: more is a pose gone wrong
 LAG_S = 0.11  # sample i is taken this long after i / RATE: ffmpeg's fps filter hands over the newest frame (measured)
+TRACE_RATE = 16  # frames a second a gap is traced at: a multiple of RATE
+TRACE_W = 960  # ... and how wide
+TRACE_SURE = 0.2  # a trace less sure than this has lost them ...
+TRACE_AGREE = 0.25  # ... and so have two, on from before the gap and back from after it, this many box widths apart
 W = 640  # decode width in px; the height keeps the proxy's aspect
 
 ASIDE_FROM = 1200  # samples (5 minutes): following the DJ through more than this is done beside the engine (aside.run)
@@ -123,6 +127,7 @@ class PeopleAnalysis(BaseModel):
     rate: float = RATE
     samples: list[list[Box]]
     poses: list[list[Box]] | None = None  # the people each sample's body poses found (None: found before they were kept)
+    traced: bool = False  # the gaps were traced (`trace_gaps`); what that found is among the poses
     _tracks: dict = PrivateAttr(default_factory=dict)
     _file: tuple[Path, Path] | None = PrivateAttr(default=None)  # (the check's file, its proxy) it was read from
     _mark: tuple | None = PrivateAttr(default=None)  # the check's file as it was read (kept.file_mark)
@@ -244,21 +249,51 @@ def detect(frame_rgba: np.ndarray) -> list[Box]:
     return out
 
 
-def _detect(frame_rgba: np.ndarray) -> list[Box]:
+def _image(frame_rgba: np.ndarray):
     global _colour_space
-    import objc
     import Quartz
-    import Vision
     from Foundation import NSData
 
     h, w = frame_rgba.shape[:2]
     buf = np.ascontiguousarray(frame_rgba, dtype=np.uint8).tobytes()
+    if _colour_space is None:
+        _colour_space = Quartz.CGColorSpaceCreateDeviceRGB()
+    provider = Quartz.CGDataProviderCreateWithCFData(NSData.dataWithBytes_length_(buf, len(buf)))
+    return Quartz.CGImageCreate(w, h, 8, 32, w * 4, _colour_space, Quartz.kCGImageAlphaNoneSkipLast,
+                                provider, None, False, Quartz.kCGRenderingIntentDefault)
+
+
+def track_head(frames: Sequence[np.ndarray], head: tuple[float, float, float, float]) -> list[tuple[float, float, float]]:
+    """(across, down, how sure) of what is at `head` (its centre, width and height) in the first frame, in every
+    frame, followed from picture to picture by Apple Vision (macOS only). Shorter than `frames` when it is lost."""
+    import objc
+    import Quartz
+    import Vision
+
+    x, y, w, h = head
+    seen = Vision.VNDetectedObjectObservation.observationWithBoundingBox_(Quartz.CGRectMake(x - w / 2, 1 - y - h / 2, w, h))
+    handler = Vision.VNSequenceRequestHandler.alloc().init()
+    out: list[tuple[float, float, float]] = []
+    for frame in frames:
+        with objc.autorelease_pool():
+            req = Vision.VNTrackObjectRequest.alloc().initWithDetectedObjectObservation_(seen)
+            req.setTrackingLevel_(Vision.VNRequestTrackingLevelAccurate)
+            ok, _err = handler.performRequests_onCGImage_error_([req], _image(frame), None)
+            if not ok or not req.results():
+                break
+            seen = req.results()[0]
+            bb = seen.boundingBox()
+            out.append((bb.origin.x + bb.size.width / 2, 1.0 - (bb.origin.y + bb.size.height / 2), float(seen.confidence())))
+    return out
+
+
+def _detect(frame_rgba: np.ndarray) -> list[Box]:
+    import objc
+    import Vision
+
+    h, w = frame_rgba.shape[:2]
     with objc.autorelease_pool():  # job threads have no pool of their own
-        if _colour_space is None:
-            _colour_space = Quartz.CGColorSpaceCreateDeviceRGB()
-        provider = Quartz.CGDataProviderCreateWithCFData(NSData.dataWithBytes_length_(buf, len(buf)))
-        img = Quartz.CGImageCreate(w, h, 8, 32, w * 4, _colour_space, Quartz.kCGImageAlphaNoneSkipLast,
-                                   provider, None, False, Quartz.kCGRenderingIntentDefault)
+        img = _image(frame_rgba)
         req = Vision.VNDetectHumanRectanglesRequest.alloc().init()
         req.setUpperBodyOnly_(True)
         faces = Vision.VNDetectFaceRectanglesRequest.alloc().init()
@@ -365,3 +400,61 @@ def analyze_people(proxy: Path, rec_id: str, on_progress: ProgressFn, lut: Path 
         raise FFmpegError("no video frames decoded")
     on_progress(1.0, "People found")
     return PeopleAnalysis(rec_id=rec_id, proxy_mtime_ns=mtime, samples=samples, poses=poses)
+
+
+def _trace(proxy: Path, size: tuple[int, int], gap: tuple[int, int, Seen, Seen], rate: float, lut: Path | None) -> dict[int, Box]:
+    """{sample: the DJ} through a gap, where there is telling. Their head is followed on from the last sighting and
+    back from the next: a trace that slips off them (onto a friend behind, or the wall) does so in one of the two,
+    so only where both say the same is it them."""
+    a, b, s, e = gap
+    w, h = size
+    step = round(TRACE_RATE / rate)
+    n = (b - a) * step + 1
+    got = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{a / rate + LAG_S:.3f}", "-i", str(proxy), "-an",
+         "-vf", f"fps={TRACE_RATE},scale={w}:{h}{f',{lut_filter(lut)}' if lut else ''}", "-frames:v", str(n),
+         "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"], capture_output=True, check=True).stdout
+    frames = np.frombuffer(got, np.uint8).reshape(-1, h, w, 4)
+    if len(frames) < n:
+        return {}
+
+    def head(p: Seen) -> tuple[float, float, float, float]:
+        wide = max(0.05, 0.42 * p.w)
+        return p.hx, p.hy, wide, 1.15 * wide * w / h
+
+    on = dict(enumerate(track_head(frames, head(s))))
+    back = {n - 1 - k: p for k, p in enumerate(track_head(frames[::-1], head(e)))}
+    out = {}
+    for i in range(1, b - a):
+        if i * step not in on or i * step not in back:
+            continue
+        (x, y, sure), (x2, y2, sure2) = on[i * step], back[i * step]
+        u = i / (b - a)
+        bw, bh, drop = (p + (q - p) * u for p, q in ((s.w, e.w), (s.h, e.h), (s.y - s.hy, e.y - e.hy)))
+        if min(sure, sure2) < TRACE_SURE or abs(x - x2) > TRACE_AGREE * bw or abs(y - y2) > 2 * TRACE_AGREE * bw:
+            continue
+        x, y = (x + x2) / 2, (y + y2) / 2
+        out[a + i] = Box(x=round(x, 4), w=round(bw, 4), h=round(bh, 4), conf=round(min(sure, sure2), 3), y=round(y + drop, 4),
+                         fx=round(x, 4), fy=round(y, 4))
+    return out
+
+
+def trace_gaps(pa: PeopleAnalysis, proxy: Path, role: str, on_progress: ProgressFn, lut: Path | None = None) -> PeopleAnalysis:
+    """`pa` with the DJ traced through the moments nothing was found of them, kept as one more body pose: `dj_track`
+    takes it when it could be them. A gap that can't be traced stays as it was (bridged straight)."""
+    out = PeopleAnalysis(rec_id=pa.rec_id, proxy_mtime_ns=pa.proxy_mtime_ns, rate=pa.rate, samples=pa.samples,
+                         poses=[list(p) for p in pa.poses or [[] for _ in pa.samples]], traced=True)
+    gaps = dj_gaps(pa.samples, pa.rate, role, pa.poses)
+    if not gaps:
+        return out
+    h = max(2, round(_size(Path(proxy))[0] * TRACE_W / W / 2) * 2)
+    for k, gap in enumerate(gaps):
+        on_progress(k / len(gaps), "Finding people")
+        try:
+            found = _trace(Path(proxy), (TRACE_W, h), gap, pa.rate, lut)
+        except Exception:  # noqa: BLE001 - a gap left as it was is no failed job
+            log.info("could not trace a gap of %s", pa.rec_id, exc_info=True)
+            continue
+        for i, box in found.items():
+            out.poses[i].append(box)
+    return out

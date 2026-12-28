@@ -107,7 +107,13 @@ export interface AddedSounds {
   music: boolean;
   rooms: string[];
   unreadable: string[];
+  /** the recordings it made, when that is all it did: what an undo takes out ([]: it can't be taken back) */
+  added: string[];
 }
+
+/** A camera, a room sound or a recording taken out of the project, with all the project knew about it (api/removed.py).
+ * The app reads none of it: it goes back to `putBack` as it came. */
+export type Removed = { recs: string[]; at: number; row_too?: boolean; camera?: Camera | null; room?: RoomSound | null } & Record<string, unknown>;
 
 export type Role = string;
 export type Motion = "fixed" | "mobile" | "gimbal";
@@ -1861,6 +1867,8 @@ export interface Area extends GradeLight {
   soft: number;
   /** everything but the shape */
   outside: boolean;
+  /** where the DJ's head was with the area here: it goes as far as they do. Absent or null: it stays */
+  follow?: [number, number] | null;
 }
 /** Drawn on the finished picture (engine: boothsync.detail). Sharpen -100 to 100, the rest 0 to 100. */
 export interface GradeDetail {
@@ -2213,6 +2221,8 @@ export interface Recipe {
   /** seconds between whole pictures */
   keyframe_s: number;
   b_frames: boolean;
+  /** the bright parts as they were, for an HDR screen: HEVC and ProRes only */
+  hdr: boolean;
   sound: VideoSound;
   aac_kbps: 128 | 192 | 256 | 320;
   hz: 48000 | 44100;
@@ -2232,6 +2242,8 @@ export interface MadeVideo {
   level: string;
   keyframe_s: number;
   b_frames: boolean;
+  /** the bright parts as they were, for an HDR screen: HEVC and ProRes only */
+  hdr: boolean;
   sound: VideoSound;
   aac_kbps: number;
   hz: number;
@@ -2276,6 +2288,8 @@ export interface VideoView {
   bytes: number;
   render_s: number;
   options: { size: (VideoChoice & { w: number; h: number })[]; fps: VideoChoice[]; level: VideoChoice[] };
+  /** why HDR can't be picked; null: it can */
+  no_hdr: string | null;
   /** why this Mac can't make it; null: it can */
   off: string | null;
   notes: string[];

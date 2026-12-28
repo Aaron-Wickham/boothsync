@@ -176,3 +176,35 @@ Measured 2026-12-28 on the same M5, on the copy of #014, 4K with a watermark. "B
 - 154 of the set's 156 pieces went through the chip.
 - **Quitting** during a save with a video still loading: 5.0 s and killed before, 1.4 s now, with both saves still in line.
 - **Not verified:** Macs other than this M5.
+
+## Version 1.0.27: the known gaps
+
+Measured 2026-12-28 on the same M5.
+
+**Follow the DJ.** Boxes hidden for 1.25 s on purpose, and how often the guess was off by more than 6% of the picture:
+
+| Moments | Before | Now |
+|---|---|---|
+| Fast moves | 50.6% | 7.9% |
+| Ordinary ones | 6.4% | 0.2% |
+| Hand labels, #014: outside the frame / cut off / wrong / lost | 0.0 / 5.0 / 1.1 / 1.3% | the same |
+| The harder second set of labels | 0.4 / 2.1 / 0.8 / 1.3% | 0.0 / 1.3 / 0.8 / 0.4% |
+
+**The small installer**, built in a clean clone and opened from its .dmg with a server on this Mac standing in for GitHub:
+
+| What | Result |
+|---|---|
+| Installer, pack | 119 MB, 335 MB |
+| First launch, download included (from this Mac, so no internet time) | 14 s to a working engine |
+| Next launches | 1.3 s, nothing downloaded |
+| The server off | No engine is started, the pack that was there stays |
+| An app update with a new pack | One download, the old pack removed |
+| The signed app afterwards | Unchanged (`codesign --verify`), compiled code beside the pack |
+
+**HDR**, 10 seconds of #014 in 4K HEVC with an area on: 31.5 s to save, 22.9 s without HDR. Tagged BT.2020 / HLG, 10-bit. Where the picture isn't bright, 0.5 to 0.7% from the normal save (both compressed); 3 to 9% of the picture goes over normal white, up to about 890 nits.
+
+**Areas that follow the DJ**: every checked frame of a saved cut is the still's, zoomed and not. On GOPRO 1 of #014 the oval stayed on the same part of the DJ through a walk of 20% of the picture.
+
+**AV1 without the chip's decoder**: the app's own ffmpeg, with dav1d 1.6.0 in it, read all 180 frames of a 4K 10-bit AV1 file on this M5. No M1 or M2 was at hand.
+
+- **Not verified:** the pack's real download from GitHub before the release. HDR seen on an HDR screen. An HDR camera's real clip.

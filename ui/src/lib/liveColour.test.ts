@@ -1,3 +1,4 @@
+import { wayAt, whereOf } from "./areas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ColourSettings, Shot } from "../api/types";
 import { AS_IS, canvasSize, colourAt, colourName, liveColours, loadCube, parseCube, placeColours } from "./liveColour";
@@ -19,7 +20,7 @@ describe("live color", () => {
   it("gives each recording the address of what its picture still needs", () => {
     const view = { cameras: [{ camera_id: "c", live: { r1: { preview: "a1", original: "b2" }, r2: { preview: null, original: null } } }, { camera_id: "old engine" }] } as unknown as ColourSettings;
     expect(liveColours("p 1", view)).toEqual({
-      r1: { preview: "/api/projects/p%201/colour/cube/r1?of=preview&v=a1", original: "/api/projects/p%201/colour/cube/r1?of=original&v=b2" },
+      r1: { preview: "/api/projects/p%201/colour/cube/r1?of=preview&v=a1&as=2", original: "/api/projects/p%201/colour/cube/r1?of=original&v=b2&as=2" },
       r2: { preview: null, original: null },
     });
     expect(liveColours("p", null)).toEqual({});
@@ -102,16 +103,25 @@ describe("live color", () => {
 
   it("reads each area: where it is, and a table under the picture's", () => {
     const table = 8 * 8;
-    const buf = new ArrayBuffer(20 + table + 2 * (32 + table));
+    const buf = new ArrayBuffer(20 + table + 2 * (40 + table) + 8 + 3 * 8);
     const v = new DataView(buf);
-    v.setUint32(0, 2, true);
+    v.setUint16(0, 2, true);
+    v.setUint16(2, 2, true);
     [0, 1].forEach((i) => {
-      const at = 20 + table + i * (32 + table);
-      [i, 0.25, 0.5, 0.5, 0.5, 30, 50, 1].forEach((x, k) => v.setFloat32(at + 4 * k, x, true));
-      v.setUint16(at + 32, 100 + i, true);
+      const at = 20 + table + i * (40 + table);
+      [i, 0.25, 0.5, 0.5, 0.5, 30, 50, 1, i ? 0.5 : NaN, i ? 0.25 : NaN].forEach((x, k) => v.setFloat32(at + 4 * k, x, true));
+      v.setUint16(at + 40, 100 + i, true);
     });
+    // where the DJ is, for the second: twice a second
+    const way = 20 + table + 2 * (40 + table);
+    v.setFloat32(way, 2, true);
+    v.setUint32(way + 4, 3, true);
+    [0.5, 0.25, 0.75, 0.25, 0.75, 0.5].forEach((x, k) => v.setFloat32(way + 8 + 4 * k, x, true));
     const cube = parseCube(buf);
-    expect(cube.areas).toEqual([[0, 0.25, 0.5, 0.5, 0.5, 30, 50, 1], [1, 0.25, 0.5, 0.5, 0.5, 30, 50, 1]]);
+    expect(cube.areas).toEqual([[0, 0.25, 0.5, 0.5, 0.5, 30, 50, 1, NaN, NaN], [1, 0.25, 0.5, 0.5, 0.5, 30, 50, 1, 0.5, 0.25]]);
+    expect([wayAt(cube.way!, 0.25), wayAt(cube.way!, 0.75), wayAt(cube.way!, 99), wayAt(cube.way!, -1)]).toEqual([[0.625, 0.25], [0.75, 0.375], [0.75, 0.5], [0.5, 0.25]]);
+    // the one that follows is as far from them as it was put; the other stays
+    expect([...whereOf(cube.areas!, wayAt(cube.way!, 0.5))]).toEqual([0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
     expect([cube.rgba.length, cube.rgba[32], cube.rgba[64]]).toEqual([96, 100, 101]);
     expect(() => parseCube(buf.slice(0, -2))).toThrow();
   });

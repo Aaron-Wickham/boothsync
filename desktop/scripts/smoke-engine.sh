@@ -34,6 +34,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# an engine without BoothSync's own code (the small installer's) is given it, as the app does
+if [[ -e "$(dirname "$ENGINE")/.apart" ]]; then
+  export BOOTHSYNC_CODE="$HERE/../engine/src" BOOTHSYNC_CODE_CACHE="$SCRATCH/code-cache"
+fi
+
 # the libraries and the weights, before anything is served
 MODELS="${BOOTHSYNC_SMOKE_MODELS:-$HERE/build/models}"
 MODEL_ARGS=()

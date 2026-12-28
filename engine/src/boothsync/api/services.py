@@ -32,6 +32,7 @@ import math
 import re
 import threading
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -65,6 +66,7 @@ from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
 from boothsync.media import waveform
 from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, RoomSound, SyncResult
+from boothsync.api.removed import Removed, put_back, take_out
 from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.project.sync_state import current_result, current_sync, master_stamp
 from boothsync.sync.audio import cancel_with, load_audio
@@ -151,6 +153,15 @@ def find_recording(project: Project, rec_id: str) -> Recording:
             if rec.id == rec_id:
                 return rec
     raise NotFound(f"unknown recording: {rec_id}")
+
+
+@dataclass
+class _Import:
+    """What an import added, for its undo (Services.undo_import)."""
+
+    project_id: str
+    recs: list[str] = field(default_factory=list)
+    undone: bool = False
 
 
 def review_camera_of(p: Project, rec_id: str) -> None:
@@ -240,6 +251,7 @@ class Services:
         self._effective_making: dict[str, threading.Lock] = {}  # held while one is being worked out
         # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
         self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
+        self._imports: dict[str, _Import] = {}  # by job id, for as long as the engine runs
         self._people_refreshed: set[str] = set()  # projects whose older people were looked at (refresh_people)
         self._home_cache: dict[str, tuple[tuple, dict]] = {}  # project -> (files' mtimes, home overview)
         # learns from the drop answers again, in the background, when they change (boothsync.analysis.learning)
@@ -433,9 +445,9 @@ class Services:
         return self.submit_people(project_id, rec_id)
 
     def refresh_people(self, project: Project) -> None:
-        """People found by an older BoothSync carry no body poses, which Follow the DJ now uses to hold
-        the DJ through a lean or a bend. Once per project and run of the engine, in the background,
-        such a recording is looked through again; the boxes it has stay in use until the new ones are
+        """People found by an older BoothSync carry no body poses, or weren't traced through the moments nothing was
+        found of the DJ: Follow the DJ uses both to hold them through a lean or a bend. Once per project and run of
+        the engine, in the background, such a recording is looked through again (only the trace, when that is all it lacks); the boxes it has stay in use until the new ones are
         saved (the save replaces the file in one step). Off with BOOTHSYNC_AUTO_PEOPLE=0."""
         if env("AUTO_PEOPLE", "1") == "0":
             return
@@ -452,8 +464,8 @@ class Services:
             for rec in recs:
                 try:
                     pa = people_mod.load_people(project_dir, rec.id, Path(rec.proxy_path or ""))
-                    if pa is None or pa.poses is not None:
-                        continue  # none yet (found when asked for), or already with poses
+                    if pa is None or pa.poses is not None and pa.traced:
+                        continue  # none yet (found when asked for), or already with all of it
                     with self._people_submit:
                         if any(j.kind == "people" and j.target == rec.id and j.status in ("queued", "running", "failed")
                                for j in self.jobs.list(project_id)):
@@ -545,7 +557,13 @@ class Services:
                 except FileNotFoundError:
                     raise JobError("no_preview", "the proxy is gone") from None
                 try:
-                    result = people_mod.analyze_people(proxy, rec_id, progress, **_still_needs(rec))
+                    # people found before the gaps were traced only need that
+                    result = people_mod.load_people(project_dir, rec_id, proxy)
+                    if result is None or result.poses is None or result.traced:
+                        result = people_mod.analyze_people(proxy, rec_id, lambda f, msg: progress(0.95 * f, msg), **_still_needs(rec))
+                    if not result.traced:
+                        role = next((c.role for c in self.store.load(project_id).cameras if any(r.id == rec_id for r in c.recordings)), "")
+                        result = people_mod.trace_gaps(result, proxy, role, lambda f, msg: progress(0.95 + 0.05 * f, msg), **_still_needs(rec))
                 except JobCancelled:
                     raise
                 except Exception:
@@ -1117,33 +1135,61 @@ class Services:
                     self.jobs.cancel(job.id)
         return jobs
 
-    def remove_recording(self, project_id: str, rec_id: str) -> None:
-        """Remove a recording from the project. Its files and proxy stay on disk; jobs still
-        working on it are cancelled (a running one's result is dropped by its own checks)."""
+    def take_out(self, project_id: str, row_id: str | None = None, rec_id: str | None = None) -> Removed:
+        """Remove a camera or a room sound (`row_id`), or one recording, from the project; the answer is what `put_back`
+        takes. Files stay on disk; jobs still working on what goes are cancelled (a running one's result is dropped by
+        its own checks)."""
 
-        def apply(p: Project) -> None:
-            for cam in sound_rows(p):
-                rec = next((r for r in cam.recordings if r.id == rec_id), None)
-                if rec is None:
-                    continue
-                cam.recordings.remove(rec)
-                p.sync.pop(rec_id, None)
-                for res in p.sync.values():
-                    for reason in res.reasons:
-                        if reason.ref_recording_id == rec_id:
-                            reason.ref_recording_id = None
-                if cam.recordings:
-                    review_camera_of(p, cam.recordings[0].id)
-                elif (room := find_room(p, cam.id)) is not None:
-                    self._drop_room(p, room)  # a room sound is its recordings: no empty row is left
-                return
-            raise NotFound(f"unknown recording: {rec_id}")
+        def apply(p: Project) -> Removed:
+            row = row_id or next((c.id for c in sound_rows(p) if any(r.id == rec_id for r in c.recordings)), None)
+            if row is None:
+                raise NotFound(f"unknown recording: {rec_id}")
+            return take_out(p, row, rec_id, review_camera_of)
 
-        self.mutate(project_id, apply)
+        out = self.mutate(project_id, apply)
+        self._cancel_for(project_id, {*out.recs, *([row_id] if row_id else [])})
+        return out
+
+    def _cancel_for(self, project_id: str, targets: set[str]) -> None:
         with self._proxy_submit:
             for job in self.jobs.list(project_id):
-                if job.target == rec_id and job.status in ("queued", "running"):
+                if job.target in targets and job.status in ("queued", "running"):
                     self.jobs.cancel(job.id)
+
+    def put_back(self, project_id: str, removed: list[Removed]) -> list[str]:
+        """Undo of `take_out`: the last one taken out goes back first. What was being made of them then starts again."""
+
+        def apply(p: Project) -> list[str]:
+            back = [rid for r in reversed(removed) for rid in put_back(p, r, review_camera_of)]
+            for cam in sound_rows(p):
+                for rec in cam.recordings:
+                    if rec.id in back and rec.proxy_path and not Path(rec.proxy_path).is_file():
+                        rec.proxy_path = None
+            return back
+
+        back = self.mutate(project_id, apply)
+        for rid in back:
+            try:
+                self.process_recording(project_id, rid)
+            except (ApiError, NotFound, OSError):
+                pass  # it is back; what can't start now is offered on its row
+        return back
+
+    def undo_import(self, project_id: str, job_id: str) -> list[Removed]:
+        """Take back what an import added, or stop it before it adds anything."""
+        batch = self._imports.get(job_id)
+        if batch is None or batch.project_id != project_id:
+            raise NotFound(f"unknown import: {job_id}")
+        self.jobs.cancel(job_id)
+
+        def apply(p: Project) -> list[Removed]:
+            batch.undone = True
+            here = [(c.id, r.id) for c in sound_rows(p) for r in c.recordings if r.id in batch.recs]
+            return [take_out(p, row, rid, review_camera_of) for row, rid in here]
+
+        out = self.mutate(project_id, apply)
+        self._cancel_for(project_id, {rid for r in out for rid in r.recs})
+        return out
 
     def move_recording(self, project_id: str, rec_id: str, camera_id: str | None = None, camera: Camera | None = None,
                        at: int | None = None, camera_at: int | None = None) -> Camera:
@@ -1200,49 +1246,6 @@ class Services:
             if project.master_audio is not None and not project.master_offline:
                 self.sync_recordings(project, [rec_id])
         return dst
-
-    def remove_camera(self, project_id: str, cam_id: str) -> None:
-        """Remove a camera (or a room sound) and its recordings from the project. Files stay on disk; jobs still
-        working on the camera or any of its recordings are cancelled (a running one's result is
-        dropped by its own checks)."""
-
-        def apply(p: Project) -> set[str]:
-            room = find_room(p, cam_id)
-            cam = room or find_camera(p, cam_id)
-            rec_ids = {r.id for r in cam.recordings}
-            for rid in rec_ids:
-                p.sync.pop(rid, None)
-            for res in p.sync.values():
-                for reason in res.reasons:
-                    if reason.ref_recording_id in rec_ids:
-                        reason.ref_recording_id = None
-            if room is not None:
-                self._drop_room(p, room)
-            else:
-                p.cameras.remove(cam)
-                p.grade.cameras.pop(cam.id, None)
-                p.grade.looks.pop(cam.id, None)
-                for light in p.grade.lights:
-                    light.cameras.pop(cam.id, None)
-                p.grade.unlit = [i for i in p.grade.unlit if i != cam.id]
-                if p.grade.auto:
-                    p.grade.auto.cameras.pop(cam.id, None)
-            return rec_ids
-
-        targets = self.mutate(project_id, apply) | {cam_id}
-        with self._proxy_submit:
-            for job in self.jobs.list(project_id):
-                if job.target in targets and job.status in ("queued", "running"):
-                    self.jobs.cancel(job.id)
-
-    @staticmethod
-    def _drop_room(p: Project, room: RoomSound) -> None:
-        """Take a room sound's row off; an export or clip setting that named it goes back to automatic."""
-        p.room_sounds.remove(room)
-        if p.export_settings.room_camera_id == room.id:
-            p.export_settings.room_camera_id = None
-        if p.clip_crowd.camera_id == room.id:
-            p.clip_crowd.camera_id = None
 
     def process_recording(self, project_id: str, rec_id: str) -> list[Job]:
         """Queue whatever a recording is missing (its proxy, its sync, or both: neither waits for
@@ -1305,12 +1308,16 @@ class Services:
 
     # -- import pipeline -----------------------------------------------------
     def submit_import(self, project_id: str, cam_id: str, paths: list[Path]) -> Job:
+        batch = _Import(project_id)
+
         def run(progress: ProgressFn) -> None:
-            self._run_import(project_id, cam_id, paths, progress)
+            self._run_import(project_id, cam_id, paths, progress, batch)
 
-        return self.jobs.submit("import", project_id, cam_id, run, lane="import")
+        job = self.jobs.submit("import", project_id, cam_id, run, lane="import")
+        self._imports[job.id] = batch
+        return job
 
-    def _run_import(self, project_id: str, cam_id: str, paths: list[Path], progress: ProgressFn) -> None:
+    def _run_import(self, project_id: str, cam_id: str, paths: list[Path], progress: ProgressFn, batch: _Import) -> None:
         files = collect_media_files(paths)
         failures = [f"{f.name} {why}." for f, why in left_out(paths)]
         if not files:
@@ -1347,6 +1354,8 @@ class Services:
             rec.warnings += [cut[f] for f in rec.files if f in cut]
 
         def add(p: Project) -> list[Recording]:
+            if batch.undone:
+                raise JobCancelled()
             cam = find_camera(p, cam_id)
             known = {r.id for c in sound_rows(p) for r in c.recordings}
             new = [r for r in recordings if r.id not in known]
@@ -1358,6 +1367,7 @@ class Services:
                     raise JobError("said", _not_added(failures))
                 (new or cam.recordings)[0].warnings.append(_not_added(failures))
             rate_lines(p)
+            batch.recs = [r.id for r in new]
             return new
 
         progress(0.95, "Saving project")

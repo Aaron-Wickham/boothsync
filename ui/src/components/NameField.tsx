@@ -45,6 +45,7 @@ export function NameField({ name, placeholder, onSave, focus, label = "Name", ar
   latest.current = { value, name, onSave };
   const saved = useRef(name ?? "");
   useEffect(() => {
+    if (saved.current === (name ?? "")) return; // as it was drawn: something may have been typed since
     saved.current = name ?? "";
     setValue(name ?? "");
   }, [name]);

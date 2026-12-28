@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from boothsync.media.hdr import IN_YUV
 from boothsync.project.models import Watermark, WatermarkPlace
 
 SEEN_PX = 8  # at least this much of it, or a tenth, stays in the picture
@@ -96,16 +97,19 @@ def scaled(m: MarkDraw, k: float) -> MarkDraw:
 OVER = {"yuv420p": "yuv420", "yuv420p10": "yuv420p10", "yuv422p10": "yuv422p10"}  # the picture's format, by the overlay filter's name
 
 
-def mark_graph(m: MarkDraw, src: str, base: str, out: str, pix: str, rate: str, frames: int, fades: list[str]) -> str:
+def mark_graph(m: MarkDraw, src: str, base: str, out: str, pix: str, rate: str, frames: int, fades: list[str], hdr: str | None = None) -> str:
     """Filtergraph lines laying the image's decoded input `[src]` over `[base]` (finished picture in `pix`) to `[out]`.
-    `fades`: the picture's own, put on the mark as well, so the two go to black as one."""
+    `fades`: the picture's own, put on the mark as well, so the two go to black as one. `hdr`: the filter that makes a
+    normal picture HDR, for one laid over an HDR picture."""
     tag = out.strip("[]")
     # sized with its colors multiplied by its transparency: the see-through pixels beside an edge have a color too, often
     # black, which would mix into the edge. In 16 bits, so a soft shadow keeps its steps
     chain = ["format=gbrap16le", "premultiply=inplace=1", f"scale={m.w}:{m.h}:flags=lanczos", "unpremultiply=inplace=1"]
+    if hdr is not None:
+        chain.append(hdr)
     if m.opacity < 100:
         chain.append(f"colorchannelmixer=aa={m.opacity / 100:.4f}")
     if fades:  # (a still one is drawn once and stays.) In RGB: with transparency, ffmpeg's fade takes video's black for 0
         chain += ["format=rgba", "loop=loop=-1:size=1", "settb=AVTB", f"setpts=N/({rate})/TB", f"trim=end_frame={frames}", *fades]
-    chain += ["scale=out_color_matrix=bt709:out_range=tv", f"format=yuva{pix[3:]}"]
+    chain += [IN_YUV if hdr is not None else "scale=out_color_matrix=bt709:out_range=tv", f"format=yuva{pix[3:]}"]
     return f"{src}{','.join(chain)}[{tag}w];{base}[{tag}w]overlay=x={m.x}:y={m.y}:format={OVER[pix]}:eof_action=repeat,format={pix}{out}"

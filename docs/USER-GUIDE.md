@@ -9,7 +9,7 @@ Most of the work is done for you. The shortest route is: add your files, check t
 - A Mac with Apple silicon (M1 or newer) on macOS 13 or later.
 - The recording from your mixer, for the whole set: WAV, AIFF, FLAC or MP3.
 - The files from each camera, ideally one folder per camera.
-- An internet connection the first time a set is analyzed. BoothSync downloads one file (84 MB), once.
+- An internet connection the first time you open BoothSync, to download its engine (about 335 MB), and the first time a set is analyzed (84 MB). Each is downloaded once; a few updates bring a new engine.
 
 [Download BoothSync](https://aaron-wickham.github.io/boothsync-releases/), drag it to Applications and open it. macOS will say it can't check the app, because it isn't signed with Apple yet. Go to System Settings › Privacy & Security and choose **Open Anyway**. You do this once for each version you install.
 
@@ -106,7 +106,7 @@ What it sets are ordinary settings, so you can change any of them by hand. To gr
 | Areas | Gives one part of the picture its own light |
 | Detail | Sharpen, noise, grain, fade and vignette |
 
-**Areas:** add an oval, a rectangle or a gradient, then drag it on the picture. Its knobs size and turn it. Where two overlap, the later one is on top.
+**Areas:** add an oval, a rectangle or a gradient, then drag it on the picture. Its knobs size and turn it. Where two overlap, the later one is on top. Turn on **Follow the DJ** and an oval or a rectangle moves with them. If nobody has looked for the DJ on that camera yet, BoothSync does it first, which takes a few minutes.
 
 **Change over the cut:** choose **This cut**, turn it on, and give the start and the end their own grade. The color goes smoothly from one to the other.
 
@@ -143,6 +143,8 @@ Settings worth knowing, in the panel above the button:
 
 **Add to queue** lines up videos from any project and saves them one after another. Each one is saved as your set was when you added it, so you can keep editing. The list is in **Jobs**: drag to change the order, cancel, or try one again. If you quit, the rest wait for **Continue** next time.
 
+**HDR:** in All settings, pick HEVC or ProRes and turn on **HDR**. Lights that were filmed in log or HDR come out brighter on an HDR screen, and everything else looks as it did. The preview shows the normal picture, so save a **Test 10 seconds** and open it on an HDR screen. HDR takes longer to save.
+
 A graded 4K video of a 43-minute set takes about 20 minutes to save on an M5 Mac. Areas, detail and colors that change over a cut take longer.
 
 Keep the drives with your recordings connected while a video is being saved. If one goes away, the save stops and says which file is missing.
@@ -169,7 +171,7 @@ Changes to a clip's cuts and length never touch your full set. Framing counts fo
 
 ## Good to know
 
-- **Undo** is `⌘Z`, and redo is `⇧⌘Z`.
+- **Undo** is `⌘Z`, and redo is `⇧⌘Z`. On Import it also brings back a camera, a file or a room sound you removed. The music file has no undo.
 - **Keyboard shortcuts**: press `?` to see the ones for the screen you are on.
 - **Tours**: the Help button replays the short tour of each step.
 - **Panels and rows**: drag the side panel by its title to move it left or right. Drag a row's bottom edge to resize it, and use its arrow to fold it.

@@ -9,7 +9,6 @@ import { MOTIONS, roleOptions } from "../lib/cameraOptions";
 import { latestJob } from "../lib/jobs";
 import { specShort } from "../lib/mediaWarnings";
 import { cameraNameFromPaths, isDefaultCameraName } from "./cameraName";
-import ConfirmDialog from "./ConfirmDialog";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { ChoiceTiles } from "../ui/ChoiceTiles";
 import { Icon, type IconName } from "../ui/Icon";
@@ -23,6 +22,7 @@ import { StatusDot, type DotKind } from "../ui/StatusDot";
 import { CameraColourSetting } from "./CameraColour";
 import type { ColourHook } from "../lib/colour";
 import { useSettingSteps } from "../lib/settingSteps";
+import { outAndBack } from "../lib/takeOut";
 import RecordingRow from "./RecordingRow";
 
 
@@ -155,7 +155,6 @@ interface Props {
   upsertJob: (job: Job) => void;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export default function CameraCard({ project, camera, jobs, jobEta, colour, readOnly, autoEdit, onEditStarted, onChanged, upsertJob }: Props) {
   const labelId = useId();
@@ -196,8 +195,6 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
   const lastPaths = useRef<string[]>([]);
 
   const [removing, setRemoving] = useState(false);
-  const [removeBusy, setRemoveBusy] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const startEdit = () => {
     if (readOnly) return;
@@ -294,10 +291,24 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
 
   async function startImport(paths: string[]) {
     lastPaths.current = paths;
-    upsertJob(await api.importFiles(project.id, camera.id, paths));
     // a camera nobody named yet takes its footage's folder name ("GOPRO 2"), not "Cam 1"
     const name = isDefaultCameraName(view.label) && camera.recordings.length === 0 && !editing ? cameraNameFromPaths(paths) : null;
-    if (name && name !== view.label) void save({ label: name }, "name");
+    const plain = view.label;
+    const rename = async (label: string) => {
+      if (name && name !== plain) await api.patchCamera(project.id, camera.id, { label }).catch(() => undefined);
+    };
+    await steps.change(`Add files to ${name ?? plain}`, async () => {
+      let job = "";
+      const send = async () => {
+        const started = await api.importFiles(project.id, camera.id, paths);
+        job = started.id;
+        upsertJob(started);
+      };
+      await send();
+      const step = outAndBack(project.id, async () => (await api.undoImport(project.id, job)).removed, onChanged, { again: send });
+      return { undo: () => rename(plain).then(step.out), redo: () => rename(name ?? plain).then(step.back) };
+    });
+    if (name && name !== plain) void save({ label: name }, "name");
   }
 
   async function pickAndImport(kind: PickKind) {
@@ -323,14 +334,20 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
   }
 
   async function remove() {
-    setRemoveBusy(true);
-    setRemoveError(null);
+    setRemoving(true);
+    setSaveError(null);
+    // its row goes with it: the keyboard goes on from the next one's ⋯
+    const cards = [...document.querySelectorAll<HTMLElement>(".cam-card")];
+    const at = cards.indexOf(cardRef.current!);
+    const next = cards[at + 1] ?? cards[at - 1];
+    const { out, back } = outAndBack(project.id, async () => [(await api.deleteCamera(project.id, camera.id)).removed], onChanged);
     try {
-      await api.deleteCamera(project.id, camera.id);
-      await onChanged();
+      await steps.change(`Remove ${view.label}`, async () => ((await out()) ? { undo: back, redo: out, said: `Removed ${view.label}` } : null));
+      next?.querySelector<HTMLElement>('[aria-label^="Actions for"]')?.focus();
     } catch (e) {
-      setRemoveError(describeError(e, "Couldn't remove the camera. Try again."));
-      setRemoveBusy(false);
+      setSaveError(describeError(e, "Couldn't remove the camera. Try again."));
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -339,8 +356,6 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
   const recs = camera.recordings;
   const importJob = latestJob(jobs, "import", camera.id);
   const importing = importJob?.status === "queued" || importJob?.status === "running";
-  const liveIds = new Set([camera.id, ...recs.map((r) => r.id)]);
-  const liveJobs = jobs.filter((j) => (j.status === "queued" || j.status === "running") && j.target !== null && liveIds.has(j.target)).length;
   const importFailed = importJob?.status === "failed" ? importJob : null;
   // the camera's only import failed: one short line and its ways forward, not the whole add form
   const brokenOnly = !!importFailed && recs.length === 0 && !importing;
@@ -355,7 +370,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
     { label: "Add files…", disabled: picking !== null, onSelect: () => void pickAndImport("files") },
     { label: "Add folder…", disabled: picking !== null, onSelect: () => void pickAndImport("folder") },
     { label: "Paste a path…", onSelect: () => setPathOpen(true) },
-    { label: "Remove camera", danger: true, divider: true, onSelect: () => setRemoving(true) },
+    { label: "Remove camera", danger: true, divider: true, disabled: removing, onSelect: () => void remove() },
   ];
 
   return (
@@ -560,19 +575,6 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
             <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} readOnly={readOnly} open={open} onChanged={onChanged} upsertJob={upsertJob} onRemoved={focusActions} />
           ))}
         </ul>
-      )}
-      {removing && (
-        <ConfirmDialog
-          title={`Remove ${view.label}?`}
-          confirmLabel="Remove camera"
-          busyLabel="Removing…"
-          busy={removeBusy}
-          error={removeError}
-          onConfirm={() => void remove()}
-          onCancel={() => setRemoving(false)}
-        >
-          {`Removes ${view.label}${recs.length ? ` and its ${plural(recs.length, "recording", "recordings")}` : ""} from this project. Your footage files on disk are not touched.${liveJobs ? ` Its ${liveJobs === 1 ? "1 running job stops." : `${liveJobs} running jobs stop.`}` : ""}`}
-        </ConfirmDialog>
       )}
     </section>
   );

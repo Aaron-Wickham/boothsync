@@ -4,7 +4,7 @@
 
 **Pull requests, each on top of the one before:** #96 encoder → `feat/export-recipe` (rounds 2 and 3 together: a recipe without its window would take settings away) → `feat/export-watermark` → `feat/export-queue` → `feat/export-shapes`.
 
-**Rules for every task:** a failing test first; engine models and `ui/src/api/types.ts` in one commit; nothing touches `~/.boothsync` or `~/.setcut`; no pictures of real people committed; no dropdowns, steppers or sliders; American spelling on screen.
+**Rules for every task:** a failing test first; engine models and `ui/src/api/types.ts` in one commit; nothing touches `~/.boothsync`; no pictures of real people committed; no dropdowns, steppers or sliders; American spelling on screen.
 
 ## Rounds 2 and 3: recipe, presets, window
 - `project/models.py`: `Recipe` (preset, codec, prores, container, size or typed width and height, fps, mbps, max_mbps, fit_gb, old_times, profile, level, keyframe_s, b_frames, sound, aac_kbps, hz, mono). `ExportSettings.video` for the set, `Project.clip_video` for all clips; None is "not chosen yet": the YouTube preset the cameras fill, and YouTube Shorts.

@@ -44,6 +44,7 @@ class Spec:
     old_times: float | None = None
     fit: bool = False  # the whole picture, with black around it
     mark: MarkDraw | None = None  # drawn over it
+    hdr: bool = False  # the bright parts as they were (media/hdr.py), in HLG
 
     @property
     def suffix(self) -> str:
@@ -70,10 +71,10 @@ def old_mbps(codec: str, w: int, h: int, fps: float, times: float = 1.0) -> int:
     return max(4, round(w * h * fps * (0.25 if codec == "h264" else 0.15) * times / 1e6))
 
 
-def auto_mbps(codec: str, w: int, h: int, fps: float) -> float:
+def auto_mbps(codec: str, w: int, h: int, fps: float, hdr: bool = False) -> float:
     """A rate for any size: YouTube's presets (45 at 4K30, 24 at 1440p30, 16 at 1080p30, half as much again at 60)
-    lie on this curve. HEVC needs about two thirds of it."""
-    v = 45 * (w * h / (3840 * 2160)) ** 0.75 * (fps / 30) ** 0.585 * (1.0 if codec == "h264" else 0.65)
+    lie on this curve. HEVC needs about two thirds of it, and HDR a quarter more (YouTube's too)."""
+    v = 45 * (w * h / (3840 * 2160)) ** 0.75 * (fps / 30) ** 0.585 * (1.0 if codec == "h264" else 0.65) * (1.25 if hdr else 1.0)
     return round(v) if v >= 10 else max(0.5, round(v, 1))
 
 
@@ -115,7 +116,8 @@ def resolve(r: Recipe, frame: tuple[float, float], fps: Fps, seconds: float) -> 
     """`frame`: the sequence's own size; `seconds`: how long it is, for a typed file size."""
     w, h = size_of(r, frame)
     s = Spec(w=w, h=h, codec=r.codec, prores=r.prores, profile=r.profile, level=r.level, keyframe_s=r.keyframe_s, b_frames=r.b_frames,
-             sound=r.sound, aac_kbps=r.aac_kbps, hz=r.hz, mono=r.mono, container="mov" if r.codec == "prores" else r.container, old_times=r.old_times)
+             sound=r.sound, aac_kbps=r.aac_kbps, hz=r.hz, mono=r.mono, container="mov" if r.codec == "prores" else r.container, old_times=r.old_times,
+             hdr=r.hdr and r.codec != "h264")
     most: float | None = None
     if r.codec == "prores":
         mbps: float = round(w * h * fps.value * PRORES[r.prores][1] / 1e6)
@@ -127,7 +129,7 @@ def resolve(r: Recipe, frame: tuple[float, float], fps: Fps, seconds: float) -> 
         mbps = old_mbps(r.codec, w, h, fps.value, r.old_times)
     else:
         own = _rates(r, fps)
-        mbps, most = own if own is not None else (auto_mbps(r.codec, w, h, fps.value), r.max_mbps)
+        mbps, most = own if own is not None else (auto_mbps(r.codec, w, h, fps.value, s.hdr), r.max_mbps)
     most = None if r.codec != "h264" else max(mbps, most) if most is not None else round(1.5 * mbps, 0 if mbps >= 10 else 1)
     if most is not None:
         most = min(most, MOST)

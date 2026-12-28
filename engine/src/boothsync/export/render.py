@@ -53,8 +53,11 @@ from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Pa
 from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
 from boothsync.jobs.queue import JobCancelled
+from boothsync.media import hdr as hlg
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
-from boothsync.media.ffmpeg import AS_JPEG
+from boothsync.media.expr import num, piecewise
+from boothsync.media.ffmpeg import AS_JPEG, chip_args, lut_filter
+from boothsync.media.working import white_of
 
 log = logging.getLogger(__name__)
 
@@ -90,31 +93,6 @@ def _points(item: ClipItem, p: Param | None, default, point: bool = False) -> li
     return [(k.frame - item.start, k.point if point else k.value) for k in p.keys]
 
 
-def _num(v: float) -> str:
-    return f"{v:.6f}".rstrip("0").rstrip(".") if "." in f"{v:.6f}" else f"{v}"
-
-
-def piecewise(points: list[tuple[int, float]], off: int = 0, frame: str = "n") -> str:
-    """An ffmpeg expression of the frame number `frame` (plus `off`): straight between the points, held
-    before the first and after the last."""
-    var = f"({frame}+{off})" if off else frame
-    if len(points) == 1:
-        return _num(points[0][1])
-    # (from which frame, what to draw): halved again and again, so hundreds of keys nest a few ifs deep
-    # (ffmpeg gives up on an expression nested about a hundred deep: a long shake, a pulse on every beat)
-    lines = [(f0, f"{_num(v0)}+({_num(v1 - v0)})*({var}-{f0})/{f1 - f0}")
-             for (f0, v0), (f1, v1) in zip(points, points[1:]) if f1 > f0]
-    lines.append((points[-1][0], _num(points[-1][1])))
-
-    def tree(a: int, b: int) -> str:
-        if b - a == 1:
-            return lines[a][1]
-        mid = (a + b) // 2
-        return f"if(lt({var},{lines[mid][0]}),{tree(a, mid)},{tree(mid, b)})"
-
-    return f"if(lt({var},{points[0][0]}),{_num(points[0][1])},{tree(0, len(lines))})"
-
-
 def value_at(points: list[tuple[int, float]], n: float) -> float:
     """The same straight-line reading in Python (tests, posters)."""
     fs = [f for f, _ in points]
@@ -137,8 +115,8 @@ def geometry(item: ClipItem, media: Media, w: int, h: int, off: int = 0, k: floa
     dy = piecewise([(f, (v or (0.0, 0.0))[1]) for f, v in pos], off, now)
     sw, sh = media.width or w, media.height or h
     if k != 1.0:
-        sw, sh = _num((media.width or w / k) * k), _num((media.height or h / k) * k)
-        dx, dy = f"{_num(k)}*({dx})", f"{_num(k)}*({dy})"
+        sw, sh = num((media.width or w / k) * k), num((media.height or h / k) * k)
+        dx, dy = f"{num(k)}*({dx})", f"{num(k)}*({dy})"
     s = piecewise(scale, off, now)
     width = f"2*trunc({sw}*({s})/200+0.5)"
     height = f"2*trunc({sh}*({s})/200+0.5)"
@@ -168,10 +146,10 @@ SPLIT_WIDTH = 0.011  # a full colour split pulls red and blue this share of the 
 SPLIT_STEPS = 6
 
 
-def light_filters(lights: list[Light], width: int, frames: int, pix: str = "yuv420p") -> list[str]:
+def light_filters(lights: list[Light], width: int, frames: int, pix: str = "yuv420p", hdr: bool = False) -> list[str]:
     """`lights` (frames counted from the picture's first; one may have begun before it) drawn over `frames` frames of
     `pix`. A flash is mixed with white frame by frame, already on its way down when it is weaker than full white: ffmpeg's
-    own fade from white works in 8-bit RGB, which shifts the whole cut."""
+    own fade from white works in 8-bit RGB, which shifts the whole cut. `hdr`: normal white is less than the most there is."""
     out, white = [], []
     k8 = 1 if pix == "yuv420p" else 4
     for x in lights:
@@ -189,13 +167,18 @@ def light_filters(lights: list[Light], width: int, frames: int, pix: str = "yuv4
         whole = x.frames / min(1.0, x.amount)  # how long it would take from full white
         for n in range(a, b + 1):
             w = min(1.0, (x.frame + x.frames - n) / whole)
-            y, c = (f"val*{1 - w:.5f}+{v * k8 * w:.3f}" for v in (235, 128))
+            y, c = (f"val*{1 - w:.5f}+{v * k8 * w:.3f}" for v in (16 + 219 * (hlg.WHITE if hdr else 1), 128))
             white.append(f"lutyuv=y='{y}':u='{c}':v='{c}':enable='eq(n,{n})'")
     return out + white
 
 
 def is_still(media: Media) -> bool:
     return media.path.lower().endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff"))
+
+
+def drawn_on(look: Look | None, media: Media) -> Look | None:
+    """The look as this file has it: on a held frame an area that follows the DJ stands still with them."""
+    return look.at(media.starts) if look is not None and is_still(media) else look
 
 
 def scaled_size(seq: ExportSequence, k: float = 1.0) -> tuple[int, int]:
@@ -211,16 +194,17 @@ def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, o
     if is_still(media):
         return ["-loop", "1", "-framerate", rate_str(seq), "-t", f"{frames / fps + 0.5:.6f}", "-i", media.path]
     start = (item.src_in + off) / fps
-    return ["-hwaccel", "videotoolbox", "-ss", f"{start:.6f}", "-t", f"{frames / fps + 1.0:.6f}", "-i", media.path]
+    return [*chip_args(media.path), "-ss", f"{start:.6f}", "-t", f"{frames / fps + 1.0:.6f}", "-i", media.path]
 
 
 def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | None, frames: int, folder: Path,
                src: str, out: str, off: int = 0, k: float = 1.0, lights: list[Light] = (), pix: str = "yuv420p",
-               frame: tuple[int, int] | None = None, within: tuple[int, int] | None = None) -> str:
+               frame: tuple[int, int] | None = None, within: tuple[int, int] | None = None, hdr: bool = False) -> str:
     """Filtergraph lines from the item's decoded input `[src]` to `[out]`: `frames` frames of finished
     picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry), in `pix`. `frame`: another size to
     lay that picture in the middle of (another shape: its sides cut off, or black beside it).
-    `within`: a bigger frame still, black around that."""
+    `within`: a bigger frame still, black around that. `hdr`: with the light over white given back (media/hdr.py)."""
+    look = drawn_on(look, media)
     fps = seq_fps(seq.rate)
     tag = out.strip("[]")
     # the seek leaves each frame its distance from the time asked for: counting from the first frame instead
@@ -234,12 +218,13 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     laid = ov
     moves = any(len(_points(item, _param(item, name), None)) > 1 for name in ("scale", "position"))
-    n = frames if moves else 1  # a picture that stands still needs its areas drawn once
 
-    def place(t: str) -> str:
-        """An area's mask, where the picture is in the frame on every frame."""
+    def place(t: str, goes: bool) -> str:
+        """An area's mask, where the picture is in the frame on every frame. `goes`: it has as many pictures as the cut."""
+        n = frames if moves or goes else 1  # a picture that stands still needs its areas drawn once
+        again = "" if goes else f"loop=loop=-1:size=1,settb=AVTB,setpts=N/({rate_str(seq)})/TB,"
         # made brightness (16 to 235) before it is sized: a change of format after that would hold it at its first size
-        return (f"format=gray,scale=out_range=tv,format=yuv420p,loop=loop=-1:size=1,settb=AVTB,setpts=N/({rate_str(seq)})/TB,trim=end_frame={n},{sc}[{t}s];"
+        return (f"format=gray,scale=out_range=tv,format=yuv420p,{again}trim=end_frame={n},{sc}[{t}s];"
                 f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={n}[{t}b];[{t}b][{t}s]{laid}:format=yuv420,"
                 f"extractplanes=y,lut=c0='clip((val-16)*255/219,0,255)',{in_all()}")
 
@@ -249,10 +234,15 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
         ov += ":format=yuv420p10"  # stretching a picture out of 8 bits leaves bands in a dark wall
     # how far it is into its cut, for a colour that changes over it
     ease = (f"(N+{item.start + off - look.over[0]})/{look.over[1] - look.over[0]}", frames) if look is not None and look.over is not None else None
-    post = look_filters(look, folder, w, h, rate_str(seq), tag, ease=ease, picture=(media.width or w, media.height or h), place=place)
+    post = look_filters(look, folder, w, h, rate_str(seq), tag, ease=ease, picture=(media.width or w, media.height or h), place=place,
+                        since=media.starts + (item.src_in + off) / fps, frames=frames)
+    if hdr:
+        white = white_of(look.profile or look.was, look.full_range) if look is not None else 1.0
+        # 16 bits between the tables: the last one stretches the steps near white
+        post = ["format=gbrp16le", *post, lut_filter(hlg.cube_file(folder, white)), hlg.IN_YUV, f"format={pix}", hlg.SAY]
     if off == 0:
         post += fades(item, fps)
-    post += [f"format={pix}", SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix)]
+    post += [f"format={pix}", hlg.SAY if hdr else SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix, hdr)]
     if within is not None and within != (w, h):
         W, H = within
         post.append(f"pad=w={W}:h={H}:x={2 * ((W - w) // 4)}:y={2 * ((H - h) // 4)}:color=black")
@@ -424,7 +414,8 @@ Looks = Callable[[ClipItem], Look | None]
 
 
 def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
-               script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None, mark: MarkDraw | None = None, box: tuple[int, int] | None = None) -> list[str]:
+               script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None, mark: MarkDraw | None = None, box: tuple[int, int] | None = None,
+               hdr: bool = False) -> list[str]:
     """ffmpeg's arguments to draw `chunk`, up to its output; the filtergraph goes in `script`. `box`: the part of `frame` the
     picture has (box_for)."""
     w, h = frame or scaled_size(seq, size)
@@ -437,18 +428,19 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
         n = p.end - p.start
         if p.item is None or p.item.media_id not in media:
             graph.append(f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={n},"
-                         f"setpts=PTS-STARTPTS,format={pix},{SAY_709},setsar=1[p{j}]")
+                         f"setpts=PTS-STARTPTS,format={pix},{hlg.SAY if hdr else SAY_709},setsar=1[p{j}]")
         else:
             m = media[p.item.media_id]
             inputs += item_input(p.item, m, seq, n)
             bare = f"[p{j}]" if mark is None else f"[b{j}]"
-            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", bare, k=size, pix=pix, frame=box, within=(w, h),
+            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", bare, k=size, pix=pix, frame=box, within=(w, h), hdr=hdr,
                                     lights=[x.model_copy(update={"frame": x.frame - p.start}) for x in seq.lights
                                             if x.frame < p.end and x.frame + x.frames > p.start]))
             k += 1
             if mark is not None:
                 inputs += ["-i", mark.path]
-                graph.append(mark_graph(mark, f"[{k}:v]", bare, f"[p{j}]", pix, rate_str(seq), n, fades(p.item, seq_fps(seq.rate))))
+                graph.append(mark_graph(mark, f"[{k}:v]", bare, f"[p{j}]", pix, rate_str(seq), n, fades(p.item, seq_fps(seq.rate)),
+                                        lut_filter(hlg.cube_file(folder, 1.0)) if hdr else None))
                 k += 1
         labels.append(f"[p{j}]")
     graph.append(f"{''.join(labels)}concat=n={len(chunk)}:v=1:a=0[out]")
@@ -578,7 +570,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             _all_there(seq, parts)  # a file that went away is no error to ffmpeg: it holds the last frame it had
 
         box = box_for(seq, spec, frame)
-        on_chip = color_chip.usable() and not software
+        on_chip = color_chip.usable() and not software and not spec.hdr
         mark: Path | None = None  # the watermark as the chip lays it over
 
         def drawing(i: int, chunk: list[_Piece]) -> tuple:
@@ -587,7 +579,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             script = work / f"part-{i:04d}.filter"
             runs = color_chip.tables(chunk, looks, seq, folder, spec.mark is not None) if on_chip else None
             if runs is None:
-                return (_chunk_cmd(seq, chunk, looks, media, folder, script, size, pix, frame, spec.mark, box),)
+                return (_chunk_cmd(seq, chunk, looks, media, folder, script, size, pix, frame, spec.mark, box, spec.hdr),)
             if mark is None and spec.mark is not None:
                 mark = color_chip.draw_mark(spec.mark, *frame, pix, work)
             raw = color_chip.DRAWN_IN[pix]
@@ -634,7 +626,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                 words = "Starting the picture again"
                 say(0.0, words)
             one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, lambda: no_sound() or (cancel is not None and cancel()),
-                             drew)
+                             drew, spec.hdr)
             try:
                 for i, chunk in enumerate(chunks):
                     feed(one, *drawing(i, chunk))

@@ -3,8 +3,8 @@
 Date: 2026-11-18. Status: approved by the user. Their answers: crowd sound is Off by default; one crowd setting covers every clip; colour is matched to a camera they pick; matching is Off by default.
 
 Builds on these specs:
-- `2026-11-18-setcut-premiere-export-design.md`: the Export step, room sound on A3/A4, matched room loudness, fades as keys.
-- `2026-11-18-setcut-clips-design.md`: vertical clip sequences, the master's fade out.
+- `2026-11-18-boothsync-premiere-export-design.md`: the Export step, room sound on A3/A4, matched room loudness, fades as keys.
+- `2026-11-18-boothsync-clips-design.md`: vertical clip sequences, the master's fade out.
 
 The look follows the mockup row "Crowd sound and matched camera colour" on the Design canvas (P9Export, P9Colour, P9Clip).
 

@@ -83,6 +83,7 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
         tmp = out.with_suffix(".part.jpg")
         try:
             with tempfile.TemporaryDirectory(prefix="boothsync-still-") as made:
+                look = look and look.at(t)
                 size = probe_file(src) if look and (any(look.detail.drawn) or look.areas) else None
                 colour = look_filters(look, Path(made), size.width or 1920, size.height or 1080, grain=False) if size else look_filters(look, Path(made), 1920, 1080)
                 subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),
