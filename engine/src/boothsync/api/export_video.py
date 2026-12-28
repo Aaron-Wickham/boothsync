@@ -3,20 +3,24 @@
 Routes under /api/projects/{project_id}/export:
 - GET  /video?for=set|clip      -> the recipe, what it comes to, what can't be picked here and why (export/video.py)
 - PUT  /video                   {for, recipe} -> the same; `recipe` null: back to the one a new project starts with
-- GET  /video/frame?for=&clip_id=&t=&w=   one finished frame, `t` seconds into the video, at its size (or `w` px wide)
+- GET  /video/frame?for=&clip_id=&t=&w=&mark=   one finished frame, `t` seconds into the video, at its size (or `w` px
+                                wide); `mark=false`: without its watermark
 - POST /video/test              {for, clip_id?, t} -> a job: the 10 seconds from there, saved with the same settings
 
 And the user's own presets, for every project, under /api/export-presets: POST {name, recipe}, PATCH and DELETE /{id}.
+A watermark's images: POST /api/watermarks {path} -> {id, name, width, height}, GET /api/watermarks/{id} -> the PNG.
 """
 from __future__ import annotations
 
+import dataclasses
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Query
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from boothsync import export_presets
+from boothsync import export_presets, watermarks
 from boothsync.api import export as ex, export_features as features, export_saving as saving
 from boothsync.api.edit_service import Ctx, EditService
 from boothsync.api.export_publish import picture_cut
@@ -33,6 +37,7 @@ from boothsync.project.models import Project, Recipe
 
 router = APIRouter(prefix="/api/projects/{project_id}/export/video")
 presets = APIRouter(prefix="/api/export-presets")
+images = APIRouter(prefix="/api/watermarks")
 
 TEST_S = 10.0
 Which = Literal["set", "clip"]
@@ -86,6 +91,7 @@ def put_video(project_id: str, body: Any = Body(None), es: EditService = Depends
             p.clip_video = recipe
 
     svc.mutate(project_id, store)
+    watermarks.remember(recipe and recipe.watermark)
     return _view(es, project_id, body["for"])
 
 
@@ -104,12 +110,14 @@ def _cut(es: EditService, pid: str, clip_id: str | None) -> tuple:
 
 @router.get("/frame")
 def frame(project_id: str, t: float = Query(ge=0, allow_inf_nan=False), which: Which = Query("set", alias="for"), clip_id: str | None = Query(None),
-          w: int | None = Query(None, ge=64, le=8192), es: EditService = Depends(ex.get_edit_service)) -> Response:
+          w: int | None = Query(None, ge=64, le=8192), mark: bool = Query(True), es: EditService = Depends(ex.get_edit_service)) -> Response:
     seq, c, *_ = _cut(es, project_id, clip_id if which == "clip" else None)
     n = min(round(t * seq_fps(seq.rate)), seq.duration - 1 if t <= seq.duration / seq_fps(seq.rate) + 0.5 else seq.duration)
     if n >= seq.duration:
         raise ApiError(400, {"error": "outside_video", "detail": "That moment isn't in the video."})
     spec = spec_of(c.project, which, seq.duration / seq_fps(seq.rate))
+    if not mark:  # the window lays it over by itself while it is placed
+        spec = dataclasses.replace(spec, mark=None)
     img = picked_frame(seq, n, project_looks(c.project, c.project_dir), ex.looks_folder(c.project_dir), w, spec)
     if img is None:
         raise ApiError(409, {"error": "no_picture", "detail": "There's no picture at that moment. Is the camera's drive connected?"})
@@ -199,3 +207,27 @@ def remove_preset(preset_id: str) -> dict:
     if not export_presets.remove(preset_id):
         raise ApiError(404, _GONE)
     return {"ok": True}
+
+
+# -- the watermark's images --------------------------------------------------------
+
+
+@images.post("")
+def add_image(body: dict = Body()) -> dict:
+    if set(body) != {"path"} or not isinstance(body["path"], str):
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send {path}."})
+    try:
+        return watermarks.add(Path(body["path"]).expanduser())
+    except ValueError as exc:
+        raise ApiError(400, {"error": "bad_image", "detail": str(exc)}) from None
+
+
+@images.get("/{image}")
+def get_image(image: str) -> FileResponse:
+    try:
+        path = watermarks.path_of(image)
+    except ValueError:
+        path = None
+    if path is None or not path.is_file():
+        raise ApiError(404, {"error": "image_gone", "detail": "That image is gone. Add it again."})
+    return FileResponse(path, media_type="image/png")

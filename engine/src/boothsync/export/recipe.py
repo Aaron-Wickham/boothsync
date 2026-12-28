@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from boothsync.export.watermark import MarkDraw
 from boothsync.project.models import Fps, Recipe
 
 SIZES = {"4320": "8K", "2160": "4K", "1440": "1440p", "1080": "1080p", "720": "720p", "480": "480p"}
@@ -40,6 +41,7 @@ class Spec:
     mono: bool = False
     container: str = "mp4"
     old_times: float | None = None
+    mark: MarkDraw | None = None  # drawn over it
 
     @property
     def suffix(self) -> str:

@@ -9,6 +9,7 @@ import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { TileGrid } from "../ui/Tile";
 import { NumberInput } from "./NumberInput";
+import { WatermarkSettings } from "./WatermarkSettings";
 
 /** A long list of short choices: tiles in as many columns as fit, under their name. */
 function Many<T extends string>({ label, name = label, value, options, disabled, onChange }: {
@@ -139,6 +140,7 @@ export function VideoSettings({ video, view, recipe: r, oneFile, disabled, file 
           </>
         )}
       </Section>
+      <WatermarkSettings video={video} view={view} mark={r.watermark} disabled={disabled} />
       <Section title="File type">
         <Segmented<Recipe["container"]>
           label="File type"

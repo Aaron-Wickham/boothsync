@@ -322,7 +322,7 @@ export interface Job {
   retryable?: boolean;
 }
 
-export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour" | "looks";
+export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour" | "looks" | "image";
 
 export interface PickResult {
   /** Empty when the user cancelled the picker. */
@@ -2093,6 +2093,32 @@ export type VideoRate = "source" | "23.976" | "24" | "25" | "29.97" | "30" | "48
 export type H264Profile = "high" | "main" | "baseline";
 export type VideoSound = "aac" | "pcm16" | "pcm24" | "none";
 
+/** Where a watermark is on one shape of frame, in shares: its center across and down, its width of the shorter side. */
+export interface WatermarkPlace {
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** An image over a saved video; `places` by shape of frame (width / height, two decimals), the one set last at the end. */
+export interface Watermark {
+  image: string;
+  name: string;
+  width: number;
+  height: number;
+  on: boolean;
+  opacity: number;
+  places: Record<string, WatermarkPlace>;
+}
+
+/** POST /api/watermarks: BoothSync's own copy of an image. */
+export interface WatermarkImage {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+}
+
 /** What was picked. A rate left null follows the preset, or the size, frame rate and format. */
 export interface Recipe {
   /** the preset it came from, also once something was changed */
@@ -2122,6 +2148,7 @@ export interface Recipe {
   aac_kbps: 128 | 192 | 256 | 320;
   hz: 48000 | 44100;
   mono: boolean;
+  watermark: Watermark | null;
 }
 
 /** The recipe with every number known. */
@@ -2184,6 +2211,12 @@ export interface VideoView {
   /** what the platform would refuse */
   warnings: string[];
   presets: VideoPreset[];
+  /** the shape of its frame, as a watermark's places are kept by */
+  shape: string;
+  /** where the watermark is, in the export's pixels; null: none, or switched off */
+  watermark: { x: number; y: number; w: number; h: number; percent: number; enlarged: boolean } | null;
+  /** the one used last, to offer where there is none (switched off) */
+  last_watermark: Watermark | null;
 }
 
 export interface OwnVideoPreset {

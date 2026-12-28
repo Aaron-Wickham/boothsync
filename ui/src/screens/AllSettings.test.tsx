@@ -6,10 +6,10 @@ import type { Recipe, VideoPreset } from "../api/types";
 vi.mock("../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => false }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, videoApi: { get: vi.fn(), put: vi.fn(), frameUrl: vi.fn(real.videoApi.frameUrl), frameWhy: vi.fn(), test: vi.fn(), addPreset: vi.fn(), changePreset: vi.fn(), removePreset: vi.fn() } };
+  return { ...real, videoApi: { get: vi.fn(), put: vi.fn(), frameUrl: vi.fn(real.videoApi.frameUrl), frameWhy: vi.fn(), test: vi.fn(), addPreset: vi.fn(), changePreset: vi.fn(), removePreset: vi.fn(), addImage: vi.fn() }, api: { ...real.api, pick: vi.fn() } };
 });
 
-import { ApiError, videoApi } from "../api/client";
+import { api, ApiError, videoApi } from "../api/client";
 import { AllSettings } from "../components/AllSettings";
 import { useExportVideo } from "../lib/useExportVideo";
 import { useRenders } from "../lib/useRenders";
@@ -88,6 +88,80 @@ describe("All settings", () => {
     await mount();
     fireEvent.error(await coming());
     expect(await screen.findByText("There's no picture at that moment. Is the camera's drive connected?")).toBeInTheDocument();
+  });
+
+  const LOGO = { id: "a".repeat(16), name: "My logo.png", width: 400, height: 100 };
+  const withLogo = async () => {
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/x/My logo.png"] });
+    v.addImage.mockResolvedValue(LOGO);
+    await mount();
+    fireEvent.click(screen.getByRole("switch", { name: "Watermark" }));
+    await waitFor(() => expect(sent()?.watermark?.image).toBe(LOGO.id));
+    fireEvent.load(await coming());
+    return screen.findByRole("group", { name: /^Watermark, 100%/ });
+  };
+  const x = () => (screen.getByRole("textbox", { name: "Watermark, pixels from the left" }) as HTMLInputElement).value;
+
+  it("a watermark is switched on with an image, and lies over the frame where it can be moved", async () => {
+    const box = await withLogo();
+    expect(v.addImage).toHaveBeenCalledWith("/x/My logo.png");
+    expect(asks(document.querySelector(".all-frame > img")!)).toMatchObject({ mark: false });
+    expect(x()).toBe("3354");
+    fireEvent.keyDown(box, { key: "ArrowLeft", shiftKey: true });
+    fireEvent.keyDown(box, { key: "ArrowRight" });
+    await waitFor(() => expect(x()).toBe("3345"));
+    fireEvent.click(screen.getByRole("radio", { name: "Top left" }));
+    await waitFor(() => expect(x()).toBe("86"));
+    type("Watermark size", "200");
+    expect(await screen.findByText("Enlarged. Use an image 800 wide for a sharp one.")).toBeInTheDocument();
+    type("Watermark opacity", "60");
+    await waitFor(() => expect(sent()?.watermark?.opacity).toBe(60));
+  });
+
+  it("a drag is saved once, when let go", async () => {
+    const box = await withLogo();
+    await waitFor(() => expect(v.put).toHaveBeenCalledTimes(1));
+    fireEvent.pointerDown(box, { button: 0, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(box, { clientX: 300, clientY: 400 });
+    fireEvent.pointerMove(box, { clientX: 100, clientY: 300 });
+    expect(v.put).toHaveBeenCalledTimes(1);
+    fireEvent.pointerUp(box);
+    await waitFor(() => expect(v.put).toHaveBeenCalledTimes(2));
+    expect(Number(x())).toBeLessThan(3354);
+  });
+
+  it("⌘Z takes back what was changed here, ⇧⌘Z brings it again", async () => {
+    await withLogo();
+    fireEvent.click(screen.getByRole("radio", { name: "Center" }));
+    await waitFor(() => expect(x()).toBe("1720"));
+    fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true });
+    await waitFor(() => expect(x()).toBe("3354"));
+    fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(x()).toBe("1720"));
+  });
+
+  it("the one used last is offered: on takes it, off keeps it for later", async () => {
+    const last = { image: LOGO.id, name: LOGO.name, width: 400, height: 100, on: false, opacity: 80, places: { "1.78": { x: 0.5, y: 0.5, size: 0.2 } } };
+    v.get.mockImplementation(async () => videoView(recipe, { presets, last_watermark: recipe.watermark ? null : last }));
+    await mount();
+    const flip = screen.getByRole("switch", { name: "Watermark" });
+    fireEvent.click(flip);
+    await waitFor(() => expect(sent()?.watermark).toEqual({ ...last, on: true }));
+    expect(api.pick).not.toHaveBeenCalled();
+    fireEvent.click(flip);
+    await waitFor(() => expect(sent()?.watermark).toEqual(last));
+    expect(screen.queryByRole("textbox", { name: "Watermark size" })).toBeNull();
+  });
+
+  it("an image it can't use says so, and a path can be pasted where no picker opens", async () => {
+    vi.mocked(api.pick).mockRejectedValue(new Error("no picker"));
+    v.addImage.mockRejectedValue(new ApiError(400, "bad_image", "Use a PNG or a JPEG."));
+    await mount();
+    fireEvent.click(screen.getByRole("switch", { name: "Watermark" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "The image's path" }), { target: { value: "/x/logo.svg" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use" }));
+    expect(await screen.findByText("Use a PNG or a JPEG.")).toBeInTheDocument();
+    expect(v.put).not.toHaveBeenCalled();
   });
 
   it("quick changes add up: none is lost while another saves", async () => {

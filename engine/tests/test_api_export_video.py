@@ -187,3 +187,99 @@ def test_the_editors_files_keep_their_own_frame_rate(client, rig):
     before = rate()
     put(client, pid, fps="60")
     assert rate() == before != 60
+
+
+# -- the watermark ---------------------------------------------------------------
+
+
+def logo(client, tmp_path, w=64, h=32):
+    f = tmp_path / "logo.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=white:s={w}x{h},format=rgba", "-frames:v", "1", str(f)], check=True)
+    r = client.post("/api/watermarks", json={"path": str(f)})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def marked(got, **more):
+    return {"image": got["id"], "name": got["name"], "width": got["width"], "height": got["height"], "on": True, "opacity": 100,
+            "places": {"1.78": {"x": 0.5, "y": 0.5, "size": 0.5}}, **more}
+
+
+def test_a_watermark_is_added_seen_and_worked_out_for_the_export(client, live, tmp_path):
+    pid, *_ = live
+    got = logo(client, tmp_path)
+    r = client.get(f"/api/watermarks/{got['id']}")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    v = put(client, pid, size="1080", watermark=marked(got)).json()
+    assert v["watermark"] == {"x": 690, "y": 405, "w": 540, "h": 270, "percent": 843.75, "enlarged": True}
+    assert put(client, pid, size="2160", watermark=marked(got)).json()["watermark"]["percent"] == 1687.5
+    assert "path" not in json.dumps(v["made"])
+
+
+def test_a_bad_image_is_refused_and_a_strange_id_is_not_a_file(client, live, tmp_path):
+    f = tmp_path / "x.gif"
+    f.write_bytes(b"GIF89a")
+    r = client.post("/api/watermarks", json={"path": str(f)})
+    assert r.status_code == 400 and r.json()["detail"] == "Use a PNG or a JPEG."
+    assert client.get("/api/watermarks/..%2f..%2fsettings").status_code == 404
+    assert client.get(f"/api/watermarks/{'0' * 16}").status_code == 404
+
+
+def test_one_whose_image_is_gone_stops_the_save_in_words(client, live, tmp_path):
+    from boothsync import watermarks
+    pid, *_ = live
+    got = logo(client, tmp_path)
+    watermarks.path_of(got["id"]).unlink()
+    assert put(client, pid, watermark=marked(got)).json()["off"] == "Your watermark's image is gone. Add it again."
+    assert put(client, pid, watermark=marked(got, on=False)).json()["off"] is None
+
+
+def test_a_built_in_preset_has_no_say_in_the_watermark_and_yours_remembers_it(client, live, tmp_path):
+    pid, *_ = live
+    got = logo(client, tmp_path)
+    yt = next(p for p in view(client, pid)["presets"] if p["id"] == "youtube-1080p")["recipe"]
+    v = put(client, pid, **{**yt, "watermark": marked(got)}).json()
+    assert v["preset"]["id"] == "youtube-1080p" and v["changed"] is False
+    own = client.post("/api/export-presets", json={"name": "Club", "recipe": v["recipe"]}).json()
+    assert own["recipe"]["watermark"]["image"] == got["id"]
+    assert put(client, pid, **own["recipe"]).json()["changed"] is False
+    assert put(client, pid, **{**own["recipe"], "watermark": marked(got, opacity=50)}).json()["changed"] is True
+
+
+def test_the_last_one_is_offered_elsewhere_switched_off(client, live, tmp_path):
+    pid, *_ = live
+    assert view(client, pid, "clip")["last_watermark"] is None
+    got = logo(client, tmp_path)
+    r = client.patch(url(pid, "/settings"), json={"video": {"watermark": marked(got)}})  # the set's own way of saving
+    assert r.status_code == 200, r.text
+    v = view(client, pid, "clip")
+    assert v["recipe"]["watermark"] is None and v["watermark"] is None
+    assert v["last_watermark"]["image"] == got["id"] and v["last_watermark"]["on"] is False
+
+
+def test_the_frame_has_it_and_can_be_drawn_without(client, filmed, tmp_path):
+    got = logo(client, tmp_path)
+    put(client, filmed, size="1080", watermark=marked(got))
+    ask = {"for": "set", "t": 20, "w": 640}
+    with_it = client.get(url(filmed, "/video/frame"), params=ask)
+    without = client.get(url(filmed, "/video/frame"), params={**ask, "mark": "false"})
+    assert with_it.status_code == without.status_code == 200, with_it.text
+
+    def middle(jpeg):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "image2pipe", "-i", "-", "-vf", "crop=20:20,scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], input=jpeg, capture_output=True).stdout
+        return raw[0]
+
+    assert middle(with_it.content) >= 250 and middle(without.content) < 245
+
+
+def test_a_watermark_makes_a_saved_set_read_as_changed_and_an_off_one_doesnt(client, live, tmp_path):
+    from boothsync.export.video import mark as fingerprint
+    pid, *_ = live
+    got = logo(client, tmp_path)
+    load = lambda: client.app.state.services.load(pid)  # noqa: E731
+    put(client, pid).json()
+    before = fingerprint(load())
+    put(client, pid, watermark=marked(got, on=False)).json()
+    assert fingerprint(load()) == before
+    put(client, pid, watermark=marked(got)).json()
+    assert fingerprint(load()) != before

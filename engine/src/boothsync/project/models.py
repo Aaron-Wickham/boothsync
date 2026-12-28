@@ -655,6 +655,30 @@ def crowd_offset(level: str, custom_db: int) -> float | None:
     return float(custom_db) if level == "custom" else CROWD_DB[level]
 
 
+class WatermarkPlace(BaseModel):
+    """Where a watermark is on one shape of frame, in shares, so it covers the same part of it at every size."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    x: float = Field(ge=-3, le=4, allow_inf_nan=False)  # its center, across the frame
+    y: float = Field(ge=-3, le=4, allow_inf_nan=False)
+    size: float = Field(ge=0.001, le=8, allow_inf_nan=False)  # its width, of the frame's shorter side
+
+
+class Watermark(BaseModel):
+    """An image over a saved video (export/watermark.py). `image`: BoothSync's own copy (boothsync.watermarks)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    image: str = Field(pattern="^[0-9a-f]{16}$")
+    name: str = Field(max_length=300)
+    width: int = Field(ge=1, le=8192)  # the image's own pixels
+    height: int = Field(ge=1, le=8192)
+    on: bool = True
+    opacity: int = Field(default=100, ge=1, le=100)
+    places: dict[Annotated[str, Field(pattern=r"^[0-9]{1,4}\.[0-9]{2}$")], WatermarkPlace] = Field(min_length=1, max_length=50)  # by shape (width / height), the last one set last
+
+
 class Recipe(BaseModel):
     """What a saved video is made as (export/recipe.py works out the numbers). A rate left None follows the preset, or
     the size, frame rate and format."""
@@ -681,6 +705,7 @@ class Recipe(BaseModel):
     aac_kbps: Literal[128, 192, 256, 320] = 320
     hz: Literal[48000, 44100] = 48000
     mono: bool = False
+    watermark: Watermark | None = None
 
     @model_validator(mode="after")
     def _whole(self) -> Recipe:

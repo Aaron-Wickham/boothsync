@@ -30,6 +30,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import ValidationError
 
+from boothsync import watermarks
 from boothsync.api import system as system_api
 from boothsync.api.edit_service import Ctx, EditService, GenerateBody, cached_people
 from boothsync.api import export_saving as saving
@@ -57,7 +58,7 @@ from boothsync.export.rate import export_fps, rate_view
 from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
 from boothsync.export.render import is_still, project_looks
-from boothsync.export.video import at_video_rate, mark, rate_of, spec_of
+from boothsync.export.video import at_video_rate, clip_mark, mark, rate_of, spec_of
 from boothsync.export.text_outputs import text_outputs
 from boothsync.paths import app_dir
 from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
@@ -987,6 +988,9 @@ def patch_settings(project_id: str, body: Any = Body(None), es: EditService = De
         p.export_settings = new
 
     svc.mutate(project_id, apply)
+    if "video" in body:
+        video = svc.load(project_id).export_settings.video
+        watermarks.remember(video and video.watermark)
     # what the next project starts with, too: the same links and name go under every set
     last = {k: body[k] for k in ("description_note", "artist") if isinstance(body.get(k), str)}
     if last:
@@ -1282,7 +1286,7 @@ def clip_fingerprints(es: EditService, pid: str, project: Project, ids: list[str
             except ApiError:
                 set_shots = []
         # channels are not in it; the crowd and colour are, by their settings
-        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people, set_shots=set_shots) + settings_fingerprint(drawn, set_shots)
+        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people, set_shots=set_shots) + settings_fingerprint(drawn, set_shots) + clip_mark(c.project)
     return out
 
 

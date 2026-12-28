@@ -694,15 +694,19 @@ export const proxyPart = async (id: string, recId: string, start: number, end: n
   return { src: `${at}/part?${new URLSearchParams({ start: t.toFixed(6), end: end.toFixed(3) })}`, start: t };
 };
 
-import type { OwnVideoPreset, Recipe, VideoFor, VideoView } from "./types";
+import type { OwnVideoPreset, Recipe, VideoFor, VideoView, WatermarkImage } from "./types";
 
 /** What the saved videos are made as (engine api/export_video.py), and the user's own presets. */
+export const watermarkUrl = (image: string) => `/api/watermarks/${encodeURIComponent(image)}`;
+
 export const videoApi = {
   get: (id: string, which: VideoFor) => request<VideoView>("GET", `${base(id)}/export/video?for=${which}`, undefined, { timeout: "change" }),
   put: (id: string, which: VideoFor, recipe: Recipe | null) => request<VideoView>("PUT", `${base(id)}/export/video`, { for: which, recipe }),
   /** One finished frame, `t` seconds into the video; `w` px wide, or its own size. `v`: what it is made from. */
-  frameUrl: (id: string, q: { which: VideoFor; clipId?: string; t: number; w?: number; v: string }) =>
-    `${base(id)}/export/video/frame?${new URLSearchParams({ for: q.which, t: q.t.toFixed(3), ...(q.clipId && { clip_id: q.clipId }), ...(q.w && { w: String(q.w) }), v: q.v })}`,
+  frameUrl: (id: string, q: { which: VideoFor; clipId?: string; t: number; w?: number; mark?: boolean; v: string }) =>
+    `${base(id)}/export/video/frame?${new URLSearchParams({ for: q.which, t: q.t.toFixed(3), ...(q.clipId && { clip_id: q.clipId }), ...(q.w && { w: String(q.w) }), ...(q.mark === false && { mark: "false" }), v: q.v })}`,
+  /** An image copied in for the watermark. */
+  addImage: (path: string) => request<WatermarkImage>("POST", "/api/watermarks", { path }),
   /** Why a frame didn't come: rejects with the engine's words (409 no_picture). */
   frameWhy: async (url: string): Promise<void> => void (await send("GET", url, undefined, LONG)),
   /** Save the 10 seconds from `t` with the same settings (a job, kind "render", target "test"). */
