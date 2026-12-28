@@ -479,6 +479,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 ### Layers and the keyboard (`ui/src/ui/layers.ts`)
 Every menu, popover, dialog and tour registers as a layer while open.
 - **One Esc closes one layer**: the top one. The Esc stops there, so nothing behind it also reacts (a busy dialog takes the Esc and stays open).
+- **A panel that shows only while something is picked has a Close button**, last in its header (`Panel` `onClose`): a song, a section, a drop, a cut. It lets the pick go, as Esc does. On Drops the panel takes the place of the step's own, so it has "Back to Drops" instead. A long name in a panel's header wraps beside the header's buttons; it never pushes them onto a line of their own.
 - **`topLayerOpen()` is the single gate.** Screen shortcuts (Space, ⌫, ⌘Z and the rest) return early while it is true. There is no `modalOpen()`; do not add a second gate.
 - **⇧J** toggles the jobs popover.
 - **⌥1–8** switch steps. The app bar lets ⇧J and ⌥1–8 through beside its own jobs popover only (the route change closes it), never behind a menu, dialog or tour.
@@ -805,7 +806,7 @@ One screen with six steps, each its own route, over one mounted timeline (see Pa
 - While dragging: `.drag-origin` (dashed line where the drag began), `.downbeat-tick` marks, `.drag-readout` (mono bar and time under the flag).
 - **Markers are edited on the map** (`styles/markers.css`). Every drag snaps to bar lines; holding ⌥ snaps a section edge or a music edge to any beat (drops and song starts stay on bar lines: the engine keeps them there). Each drag is one song map edit with an Undo step; a read-only map (out of date, engine lost, no beats) has no grips.
   - **Section edges** (`.part-edge`): a `--hit-min` grip between two adjacent sections, shown on hover, focus or beside the selected section; dragging moves the edge (`move_part_edge`, each section keeps a bar). An edge where a drop starts its drop section has no grip: drag the drop. Named "Edge between Groove and Build, {time}. Drag to move."; focused, ← → move it a bar, ⌥ ← → a beat. Right-click (and the panel's ⋯) on a section: **Type** (Intro, Verse, Hook, Groove, Build, Drop, Breakdown, Outro, Mix), **Split here** (the pointer, else the playhead), **Rename**, **Delete section** (joins the one before).
-  - **Songs** stay back to back. A selected song shows grips on its edges and a floating bar under the strip (`.song-bar`): Rename · Split here (at the playhead, in this song) · Delete song (joins the song before; the first joins the next).
+  - **Songs** stay back to back. A selected song shows grips on its edges and, on the steps that light the song rows, a floating bar under the strip (`.song-bar`): Rename · Split here (at the playhead, in this song) · Delete song (joins the song before; the first joins the next).
   - **Music starts / ends** (`.music-edge`): a 2px `--text-muted` line on the songs row at the music's start and end, the first song's left and the last song's right edge; editable, a grip (`set_music_start` / `set_music_end`). Before the first beat or after the last it moves in tenths of a second.
   - ⌫ / Delete removes the selected drop, song (joins the one before), section (joins the one before) or song boundary (merge).
 

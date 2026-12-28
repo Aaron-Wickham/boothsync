@@ -115,6 +115,8 @@ describe("ProjectsHome", () => {
     expect(within(cont).getAllByRole("link")).toEqual([go]);
     expect(go).toHaveClass("project-link");
     const steps = within(within(cont).getByRole("list", { name: "Steps" })).getAllByRole("listitem");
+    // every step says its name
+    expect(steps.map((li) => li.textContent?.replace(", done", ""))).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Color", "Export", "Clips"]);
     expect(steps.map((s) => s.textContent)).toHaveLength(8);
     // it is not a tile as well
     expect(within(screen.getByRole("region", { name: "Other projects" })).getAllByRole("link").map((l) => l.getAttribute("aria-label"))).toEqual(["Basement"]);

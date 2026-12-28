@@ -68,6 +68,8 @@ interface Props {
   partExtras?: (part: EffectivePart) => ReactNode;
   /** Drops step: a song or section is shown here instead of the Drops panel; this goes back to it */
   onBack?: () => void;
+  /** the other steps: puts away what is picked, and this panel with it */
+  onClose?: () => void;
   /** possible song changes in the summary: hear one, start a song there, or say it isn't one (null: read-only) */
   songMaybe?: SongMaybeActions | null;
   /** the step panel beside it holds the screen's one accent: Re-run analysis is a plain button then */
@@ -416,7 +418,7 @@ export function sidePrimary(state: MapState, job: Job | null, selection: Resolve
 
 /** The docked panel beside the timeline: summary and To check, or the selected item's facts; analysis states. */
 function TimelineSide(props: Props) {
-  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras, onBack, songMaybe, quiet } = props;
+  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras, onBack, onClose, songMaybe, quiet } = props;
   const a = state.data;
   const sel = a ? selection : null;
   // the disabled reason is plain text beside the control, never only a tooltip
@@ -497,7 +499,7 @@ function TimelineSide(props: Props) {
   else if (a) body = <Summary a={a} onSelect={onSelect} onCheckNext={state.dim ? null : onCheckNext} editsAction={editsAction} songMaybe={state.dim || state.readOnly ? null : songMaybe} />;
 
   return (
-    <Panel className="tl-side edit-panel" title={title(a, sel)} label="Song map details" icon="songMap" actions={headerMenu}>
+    <Panel className="tl-side edit-panel" title={title(a, sel)} label="Song map details" icon="songMap" actions={headerMenu} onClose={sel ? onClose : undefined}>
       {onBack && (
         <Button variant="ghost" size="sm" className="panel-back" onClick={onBack}>
           <Icon name="chevronLeft" />

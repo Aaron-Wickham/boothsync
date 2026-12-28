@@ -1,5 +1,6 @@
 import { createContext, useContext, useId, useState, type ReactNode, type Ref } from "react";
 import { Icon, type IconName } from "./Icon";
+import { IconButton } from "./Button";
 
 interface PanelProps {
   title: string;
@@ -10,6 +11,8 @@ interface PanelProps {
   count?: ReactNode;
   /** At the header's right: icon buttons, a More menu. */
   actions?: ReactNode;
+  /** A panel that is only here while something is picked: a Close button, last in the header. */
+  onClose?: () => void;
   /** The panel's buttons, under a rule and always in view: the primary one full width, the others in equal columns under it. */
   foot?: ReactNode;
   children: ReactNode;
@@ -43,7 +46,7 @@ export function StepNote({ status, detail, links }: StepNoteProps) {
 }
 
 /** A side panel: a 48px header (the layout drags by it), a body that scrolls, and a foot for its buttons. */
-export function Panel({ title, label, icon, count, actions, foot, children, className, titleRef }: PanelProps) {
+export function Panel({ title, label, icon, count, actions, onClose, foot, children, className, titleRef }: PanelProps) {
   const note = useContext(PanelNote);
   return (
     <section className={className ? `panel side-panel ${className}` : "panel side-panel"} aria-label={label ?? title}>
@@ -55,6 +58,11 @@ export function Panel({ title, label, icon, count, actions, foot, children, clas
         {count != null && <span className="panel-count t-data">{count}</span>}
         <span className="grow" />
         {actions}
+        {onClose && (
+          <IconButton label="Close" onClick={onClose}>
+            <Icon name="close" />
+          </IconButton>
+        )}
       </div>
       <div className="panel-body">
         {note}

@@ -11,7 +11,7 @@ import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
 import { normalizePath, projectFolder, truncateMiddle } from "../lib/path";
 import { isTyping } from "../lib/shortcuts";
-import { STEP_PATHS } from "../lib/steps";
+import { STEP_LABEL, STEP_PATHS } from "../lib/steps";
 import { topLayerOpen } from "../ui/layers";
 import HomeRail from "../shell/HomeRail";
 import { Badge } from "../ui/Badge";
@@ -31,8 +31,6 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** Above this many projects the grid gets a name filter. */
 const SEARCH_FROM = 9;
 const PATH_CHARS = 44;
-
-const STEP_NAME: Record<string, string> = { import: "Import", sync: "Sync", drops: "Drops", cuts: "Cuts", motion: "Motion", export: "Export", clips: "Clips" };
 
 /** "just now", "12 min ago", "3 h ago", "yesterday", "5 days ago", else the date. */
 export function ago(iso: string, now = Date.now()): string {
@@ -83,7 +81,7 @@ function StepsDone({ home }: { home: ProjectHome }) {
       {STEP_PATHS.map((step, i) => (
         <li key={step} className={[done(step, i) && "done", i === at && "at"].filter(Boolean).join(" ") || undefined} aria-current={i === at ? "step" : undefined}>
           <Icon name={done(step, i) ? "check" : (step as IconName)} />
-          {STEP_NAME[step]}
+          {STEP_LABEL[step]}
           {done(step, i) && <span className="sr-only">, done</span>}
         </li>
       ))}
@@ -344,7 +342,7 @@ export default function ProjectsHome() {
                   </span>
                 )}
                 <Link className="btn primary lg project-link" to={openPath(newest)}>
-                  Continue to {STEP_NAME[newest.home.stage.step] ?? "the project"}
+                  Continue to {STEP_LABEL[newest.home.stage.step] ?? "the project"}
                 </Link>
               </div>
             </div>

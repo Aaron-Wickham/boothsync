@@ -317,6 +317,12 @@ describe("Shot inspector: the effects line", () => {
     fireEvent.pointerUp(window, { clientX: 250, pointerId: 1 });
     return screen.findByRole("region", { name: "Cut details" });
   };
+  it("has a Close button, which lets the cut go", async () => {
+    renderScreen("/p/p1/export");
+    fireEvent.click(within(await selectShot()).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Cut details" })).toBeNull());
+  });
+
   const withMany = (dir: "in" | "out" = "in") => BASE.map((s) => (s.start === 410 ? { ...s, effects: [motionEv(410, 700, dir)] } : s));
 
   it("names Motion with its direction", async () => {

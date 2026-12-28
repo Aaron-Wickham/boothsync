@@ -19,6 +19,9 @@ const STEPS = [
 /** Each step's path under /p/:id/, in order: ⌥1–8 go to them. */
 export const STEP_PATHS: string[] = STEPS.map((s) => s.path);
 
+/** Each step's name on screen, by its id. */
+export const STEP_LABEL: Record<string, string> = Object.fromEntries(STEPS.map((s) => [s.id, s.label]));
+
 /** The name of the step an address (/p/:id/…) is on. */
 export function stepLabel(pathname: string): string | undefined {
   return STEPS.find((s) => s.path === pathname.split("/")[3])?.label;

@@ -102,6 +102,8 @@ interface StripProps {
   /** the master's length: the strip is veiled outside 0..masterDuration */
   masterDuration: number;
   editor?: StripEditor;
+  /** a picked song's floating bar: not on a step that dims the song rows, where it can't be read */
+  songBar?: boolean;
   /** "Show suggested drops" is off: possible drops are not drawn (the Maybe list still has them) */
   hidePossible?: boolean;
   /** "Show beat warnings" is off: no Beat unsure / Bar start unsure marks */
@@ -659,7 +661,7 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
         </>
       )}
       <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
-      {!drag && editable && data && props.selection?.kind === "song" && editor && (
+      {!drag && editable && data && props.songBar !== false && props.selection?.kind === "song" && editor && (
         <SongBar data={data} index={props.selection.index} view={view} widthPx={widthPx} editor={editor} />
       )}
       {drag && readout && (
