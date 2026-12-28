@@ -12,7 +12,7 @@ const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
 const { openProject, openRecent, recentOf } = require("./openproject");
 const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
-const { PICK, allowPermission, clipsPage, exportsFolder, menuTarget, nearestThere, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, windowBounds } = require("./rules");
+const { PICK, allowPermission, clipsPage, exportsFolder, menuTarget, nearestThere, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, whatsNewText, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const { carryOver } = require("./carryover");
 const { watchWindow } = require("./crash");
@@ -296,7 +296,7 @@ async function whatsNew(parent = win) {
   const w = JSON.parse(fs.readFileSync(path.join(__dirname, "whatsnew.json"), "utf8"));
   const { response } = await dialog.showMessageBox(parent ?? undefined, {
     message: `What's new in BoothSync ${app.getVersion()}`,
-    detail: w.items.map((x) => `• ${x}`).join("\n\n"),
+    detail: whatsNewText(w.items),
     buttons: ["OK", "All Releases"],
     defaultId: 0,
     cancelId: 0,

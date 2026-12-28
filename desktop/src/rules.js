@@ -231,4 +231,13 @@ function nearestThere(p, exists) {
   return at;
 }
 
-module.exports = { pageOf, clipsPage, exportsFolder, nearestThere, PICK, pickerOptions, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };
+const NEWS_SHOWN = 8;
+
+/** What's New's text: it is a plain Mac dialog, which grows with its text, so a long list ends with how many more there are. */
+function whatsNewText(items) {
+  const shown = items.length > NEWS_SHOWN + 1 ? items.slice(0, NEWS_SHOWN) : items;
+  const rest = items.length - shown.length;
+  return [...shown.map((x) => `• ${x}`), ...(rest ? [`${rest} more under All Releases.`] : [])].join("\n\n");
+}
+
+module.exports = { pageOf, clipsPage, exportsFolder, nearestThere, PICK, pickerOptions, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl, whatsNewText };

@@ -192,3 +192,12 @@ test("Show in Finder on a folder that isn't made yet shows the nearest one above
   assert.equal(nearestThere("not/absolute", () => true), null);
   assert.equal(nearestThere(undefined, () => true), null);
 });
+
+test("What's New stays shorter than the screen, and says how many more there are", () => {
+  const { whatsNewText } = require("../src/rules");
+  assert.equal(whatsNewText(["One.", "Two."]), "• One.\n\n• Two.");
+  const long = whatsNewText(Array.from({ length: 18 }, (_, i) => `Change ${i + 1}.`));
+  assert.equal(long.split("\n\n").length, 9);
+  assert.match(long, /• Change 8\.\n\n10 more under All Releases\.$/);
+  assert.match(whatsNewText(Array.from({ length: 9 }, (_, i) => `Change ${i + 1}.`)), /• Change 9\.$/); // never "1 more"
+});
