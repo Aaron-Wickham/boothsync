@@ -68,8 +68,8 @@ No dropdowns, steppers or sliders (house rule). Short choices are segmented rows
 | Size | 8K, 4K, 1440p, 1080p, 720p, 480p, or a typed width and height (16:9 only for sets until round 6) |
 | When the shape differs | Fill (crop, following the DJ) or Fit (black bars); arrives in round 6 |
 | Frame rate | Same as the cameras, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60 |
-| Bitrate | Target and Maximum in Mbps, Constant, or "Fit a file size" |
-| Advanced (folded) | Profile, level, keyframe spacing, B-frames, MP4 or MOV |
+| Bitrate | Target in Mbps, Maximum in Mbps (H.264 only), or "Fit a file size" |
+| Advanced (folded) | Profile, level (H.264 only), keyframe spacing, B-frames on or off, MP4 or MOV |
 
 **Sound:** AAC at 128, 192, 256 or 320 kbps; uncompressed 16 or 24-bit in MOV; 48 or 44.1 kHz; stereo or mono; or no sound. Loudness stays where it is. Peaks stay at −1 dB or under.
 
@@ -82,7 +82,11 @@ Honest limits, each said in one line on screen:
 - AAC stops at 320 kbps. YouTube suggests 384, but Apple's encoder turns that into 320, and ffmpeg's own let loud hits go over the peak limit.
 - There is no "2-pass" and no "maximum depth" switch. The first isn't possible with Apple's encoder; the second is always on.
 
-**Constant** ships only if round 1 shows it holds. The same goes for each Advanced setting: one that changes nothing in the file is left out.
+A setting that changes nothing in the file is left out. Round 1 measured each one (2026-12-27, M5, the app's own ffmpeg, #014):
+- **Constant is left out.** In H.264 its seconds ran from 14.9 to 21.9 Mbps at a target of 16, less even than the normal setting (15.1 to 17.6). In HEVC it made almost no difference.
+- **HEVC has no maximum and no level.** A maximum starved the seconds after the first, and the level is ignored.
+- **B-frames are on or off.** Apple's H.264 encoder ignores the number.
+- **H.264 stops at 4096 × 2304** on this Mac, at 60 fps. 5K and 8K need HEVC or ProRes.
 
 **Test 10 seconds** (my call) saves a short file from the playhead with the same settings, to check before a long export. It runs at once, beside anything in the queue.
 
@@ -99,7 +103,7 @@ A preset is a named recipe. Bitrates are target / maximum, for up to 30 fps, the
 | TikTok | H.264 1080 × 1920 | 12 / 20, then 16 / 24 | AAC 256 |
 | Facebook | H.264 1080p | 12 / 20, then 16 / 24 | AAC 256 |
 | X | H.264 1080p | 10 / 20, then 10 / 20 | AAC 128 |
-| Vimeo | HEVC 10-bit, 2160p | 50 / 60, then 60 / 75 | AAC 320 |
+| Vimeo | HEVC 10-bit, 2160p | 50, then 60 (no maximum) | AAC 320 |
 | ProRes master | 422 HQ, the project's size | set by ProRes | 24-bit |
 | ProRes small | 422 LT, the project's size | set by ProRes | 24-bit |
 | Client review | H.264 720p | 5 / 8, then 7 / 11 | AAC 192 |
