@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.export.mixdown import seq_fps
+from boothsync.export.recipe import Spec
 from boothsync.export.render import Looks, frame_command, is_still, item_at, item_graph, item_input, scaled_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
 
@@ -108,13 +109,13 @@ def best_frame(seq: ExportSequence, around: int, looks: Looks, folder: Path,
     return best
 
 
-def picked_frame(seq: ExportSequence, frame: int, looks: Looks, folder: Path, width: int | None = None) -> bytes | None:
-    """Sequence frame `frame` as a JPEG, full size (or `width` px wide); None where there is no picture."""
+def picked_frame(seq: ExportSequence, frame: int, looks: Looks, folder: Path, width: int | None = None, spec: Spec | None = None) -> bytes | None:
+    """Sequence frame `frame` as a JPEG, full size (or `width` px wide), as the export `spec` has it; None where there is no picture."""
     if not 0 <= frame < seq.duration or item_at(seq, frame) is None:
         return None
     with tempfile.TemporaryDirectory(prefix="boothsync-poster-") as tmp:
         out = Path(tmp) / "poster.jpg"
-        cmd = frame_command(seq, frame, looks, folder, out, width)
+        cmd = frame_command(seq, frame, looks, folder, out, width, spec)
         if cmd is None:
             return None
         proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd], capture_output=True)

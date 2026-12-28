@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, field_validator, model_serializer, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator, model_serializer, model_validator
 
 from boothsync.project.grading import AutoGrade, ColourFile, Grade, Strict
 
@@ -655,6 +655,58 @@ def crowd_offset(level: str, custom_db: int) -> float | None:
     return float(custom_db) if level == "custom" else CROWD_DB[level]
 
 
+class Recipe(BaseModel):
+    """What a saved video is made as (export/recipe.py works out the numbers). A rate left None follows the preset, or
+    the size, frame rate and format."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preset: str | None = Field(default=None, max_length=60)  # the one it came from, also once something was changed
+    codec: Literal["h264", "hevc", "prores"] = "h264"
+    prores: Literal["proxy", "lt", "422", "hq", "4444", "xq"] = "hq"
+    container: Literal["mp4", "mov"] = "mp4"
+    size: Literal["project", "4320", "2160", "1440", "1080", "720", "480", "custom"] = "project"  # the short side; "project": as cut
+    width: int | None = Field(default=None, ge=64, le=8192)  # with "custom"
+    height: int | None = Field(default=None, ge=64, le=8192)
+    fps: Literal["source", "23.976", "24", "25", "29.97", "30", "48", "50", "59.94", "60"] = "source"
+    mbps: float | None = Field(default=None, ge=0.2, le=2000, allow_inf_nan=False)
+    max_mbps: float | None = Field(default=None, ge=0.2, le=3000, allow_inf_nan=False)  # H.264 only
+    fit_gb: float | None = Field(default=None, ge=0.01, le=2000, allow_inf_nan=False)  # the whole file; sets the rate
+    old_times: float | None = Field(default=None, gt=0, le=4)  # from before recipes: that rate, times this
+    profile: Literal["high", "main", "baseline"] = "high"  # H.264 only, as `level`
+    level: Literal["auto", "3.0", "3.1", "3.2", "4.0", "4.1", "4.2", "5.0", "5.1", "5.2"] = "auto"
+    keyframe_s: float = Field(default=0.5, ge=0.1, le=10, allow_inf_nan=False)  # half a second, as YouTube asks
+    b_frames: bool = True
+    sound: Literal["aac", "pcm16", "pcm24", "none"] = "aac"
+    aac_kbps: Literal[128, 192, 256, 320] = 320
+    hz: Literal[48000, 44100] = 48000
+    mono: bool = False
+
+    @model_validator(mode="after")
+    def _whole(self) -> Recipe:
+        if self.size == "custom" and not (self.width and self.height):
+            raise ValueError("a size of your own needs a width and a height")
+        return self
+
+
+def _recipes_from_before(raw: dict) -> tuple[dict, dict]:
+    """The set's and the clips' recipe of a project saved before there were any, from its export settings."""
+    was = raw.get("export_settings") or {}
+    codec = was.get("render_codec", "h264")
+    times = {"small": 0.5, "best": 1.8}.get(was.get("render_quality"), 1.0)
+    fps = was.get("fps", "source")
+    if fps in ("24", "30", "60"):  # an editor's "24" was 23.976 for cameras that film so
+        own = (raw.get("settings") or {}).get("fps")
+        rates = [own] if own else [m.get("fps") for c in raw.get("cameras") or [] for r in c.get("recordings") or [] for m in r.get("media") or []]
+        if any((x.get("den") if isinstance(x, dict) else getattr(x, "den", 1)) == 1001 for x in rates if x):
+            fps = {"24": "23.976", "30": "29.97", "60": "59.94"}[fps]
+    both = {"fps": fps, "old_times": times}
+    of_set = both | {"codec": codec, "size": was.get("render_size", "project")}
+    if codec == "prores":
+        of_set |= {"container": "mov", "sound": "pcm24"}
+    return of_set, both | {"codec": "h264" if codec == "prores" else codec}
+
+
 class ExportSettings(BaseModel):
     lead_s: int = Field(default=15, ge=0, le=600)
     tail_s: int = Field(default=15, ge=0, le=600)
@@ -682,15 +734,14 @@ class ExportSettings(BaseModel):
     multicam_sequence: bool = False  # one more sequence: every camera on its own track over the master
     graded_clips: bool = False  # the editors' files point at ProRes files that have their colour already
     posters: bool = True  # a JPEG per chapter (and per clip) beside the export
-    render_codec: Literal["h264", "hevc", "prores"] = "h264"  # the saved video's picture; "prores" is a .mov, and a clip is H.264 then
-    render_size: Literal["project", "1080", "2160"] = "project"  # the full set MP4's short side; "project": as cut
-    render_quality: Literal["small", "standard", "best"] = "standard"
+    video: Recipe | None = None  # the full set's saved video; None: not chosen yet (export/recipe.py: default_recipe)
     folder: str | None = None  # where exports are saved; None: the default folder in Settings, else the project's own
     file_name: str | None = Field(default=None, max_length=400)  # without extension; None: the project's name
     poster_t: float | None = Field(default=None, allow_inf_nan=False)  # the poster picked (master seconds)
     # the end of the YouTube description (links, credits); None: what was last written in any project
     description_note: str | None = Field(default=None, max_length=4000)
-    fps: Literal["source", "24", "25", "30", "50", "60"] = "source"  # "source": as the cameras (export/rate.py)
+    # the editors' files; the video has its own, in its recipe. "source": as the cameras (export/rate.py)
+    fps: Literal["source", "24", "25", "30", "50", "60"] = "source"
     mp3_quality: Literal["standard", "high"] = "high"
     artist: str | None = Field(default=None, max_length=200)  # in the sound files' tags; None: as last written
 
@@ -893,6 +944,7 @@ class Project(BaseModel):
     clips: list[Clip] = Field(default_factory=list)
     vertical_framing: dict[str, Framing] = Field(default_factory=dict)  # per camera id
     clip_crowd: ClipCrowd = Field(default_factory=ClipCrowd)
+    clip_video: Recipe | None = None  # every clip's saved video; None: not chosen yet
     colour_match: ColourMatch = Field(default_factory=ColourMatch)
     colour_look: ColourLook = Field(default_factory=ColourLook, exclude_if=lambda v: v.name == "natural")
     grade: ProjectGrade = Field(default_factory=ProjectGrade, exclude_if=lambda v: v.plain)
@@ -900,6 +952,17 @@ class Project(BaseModel):
     tracklist: Tracklist | None = None
     # sound recorded in the room with its own recorder (none in projects from before it could be added)
     room_sounds: list[RoomSound] = Field(default_factory=list, exclude_if=lambda v: not v)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _recipes(cls, raw):
+        """A project saved before there were recipes gets its two, once: what it exported stays what it exports."""
+        was = raw.get("export_settings") if isinstance(raw, dict) else None
+        if not isinstance(was, dict) or "video" in was:
+            return raw
+        of_set, of_clips = _recipes_from_before(raw)
+        kept = {k: v for k, v in was.items() if not k.startswith("render_")}
+        return raw | {"export_settings": kept | {"video": of_set}, "clip_video": of_clips}
 
 
 def framing_for(project: Project, camera_id: str) -> Framing:

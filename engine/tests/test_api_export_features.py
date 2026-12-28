@@ -200,16 +200,16 @@ def test_a_saved_full_set_video_finishes_the_export_step_until_something_in_it_c
     assert v["last_export"] is None and not v["done"]  # no file for an editor was written
     assert "last_video" not in v["settings"]
     # what only the MP4 follows counts too; back as it was, the video is still the one
-    client.patch(url(pid, "/settings"), json={"render_quality": "best"})
+    client.patch(url(pid, "/settings"), json={"video": {"mbps": 90}})
     assert not view()["video_done"] and "export" not in steps()
-    client.patch(url(pid, "/settings"), json={"render_quality": "standard"})
+    client.patch(url(pid, "/settings"), json={"video": None})
     assert view()["video_done"]
     client.patch(url(pid, "/settings"), json={"lead_s": 5})
     assert not view()["video_done"]
     assert client.patch(url(pid, "/settings"), json={"last_video": None}).status_code == 400
     # ProRes is a .mov beside it, and says so before it starts when the disk can't hold it
     small = view()["mp4"]["bytes"]
-    client.patch(url(pid, "/settings"), json={"render_codec": "prores"})
+    client.patch(url(pid, "/settings"), json={"video": {"codec": "prores"}})
     assert view()["mp4"]["bytes"] > 5 * small
     real = export_api.shutil.disk_usage
     monkeypatch.setattr(export_api.shutil, "disk_usage", lambda p: real(p)._replace(free=view_bytes))

@@ -40,6 +40,7 @@ from boothsync.export.bitrate import over_target, read_settled
 from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RenderCancelled, RenderFailed
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
+from boothsync.export.recipe import Spec, auto_mbps, encoder_args, sound_args
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
 from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
@@ -205,9 +206,11 @@ def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, o
 
 
 def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | None, frames: int, folder: Path,
-               src: str, out: str, off: int = 0, k: float = 1.0, lights: list[Light] = (), pix: str = "yuv420p") -> str:
+               src: str, out: str, off: int = 0, k: float = 1.0, lights: list[Light] = (), pix: str = "yuv420p",
+               frame: tuple[int, int] | None = None) -> str:
     """Filtergraph lines from the item's decoded input `[src]` to `[out]`: `frames` frames of finished
-    picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry), in `pix`."""
+    picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry), in `pix`. `frame`: another size to
+    lay that picture in the middle of (another shape: its sides cut off, or black beside it)."""
     fps = seq_fps(seq.rate)
     tag = out.strip("[]")
     # the seek leaves each frame its distance from the time asked for: counting from the first frame instead
@@ -217,7 +220,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     if media.matrix is not None:
         pre.insert(0, read_as(media.matrix))
     pre = as_whole(media) + pre
-    w, h = scaled_size(seq, k)
+    w, h = frame or scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     laid = ov
     moves = any(len(_points(item, _param(item, name), None)) > 1 for name in ("scale", "position"))
@@ -277,53 +280,6 @@ def pieces(seq: ExportSequence) -> list[_Piece]:
 # -- encoders and running ffmpeg ------------------------------------------------
 
 
-# How much picture data each quality keeps, against "standard"; and what software encoding aims for instead (CRF)
-QUALITY = {"small": (0.5, 4), "standard": (1.0, 0), "best": (1.8, -3)}
-
-
-# The pixels each format holds: 8 bits leave bands in a graded dark wall, so only H.264, which has to play everywhere, has them
-# ProRes 422 HQ for the finished video; the graded clips of an edit are plain 422, a third smaller: (profile, bits a pixel)
-PRORES = {"prores": ("hq", 3.55), "prores_422": ("standard", 2.37)}
-PIXELS = {"h264": "yuv420p", "hevc": "yuv420p10", "prores": "yuv422p10"}
-SUFFIX = {"h264": ".mp4", "hevc": ".mp4", "prores": ".mov"}
-
-
-def video_mbps(codec: str, w: int, h: int, fps: float, quality: str = "standard") -> int:
-    """The picture's data rate in Mbit/s. ProRes has one of its own, whatever the quality (Apple's table: 220 at 1080p30)."""
-    if codec in PRORES:
-        return round(w * h * fps * PRORES[codec][1] / 1e6)
-    return max(4, round(w * h * fps * (0.25 if codec == "h264" else 0.15) * QUALITY[quality][0] / 1e6))
-
-
-def max_mbps(codec: str, target: int) -> int | None:
-    """The most any second should hold. ProRes keeps a rate of its own."""
-    return None if codec in PRORES else round(1.5 * target)
-
-
-def encoder_args(codec: str, software: bool, seq: ExportSequence, k: float = 1.0,
-                 quality: str = "standard") -> tuple[str, list[str]]:
-    fps = seq_fps(seq.rate)
-    target = video_mbps(codec, *scaled_size(seq, k), fps, quality)
-    # a whole picture every half second, as YouTube asks: it is also how finely a player can jump
-    kept = ["-b:v", f"{target}M", "-g", str(round(fps / 2))]
-    if codec == "h264":  # not HEVC: Apple's encoder pays its first second back with six very lean ones
-        kept += ["-maxrate", f"{max_mbps(codec, target)}M", "-bufsize", f"{max_mbps(codec, target)}M"]
-    crf = QUALITY[quality][1]
-    if codec in PRORES:
-        profile = PRORES[codec][0]
-        if software:
-            return "prores_ks", ["-c:v", "prores_ks", "-profile:v", profile, "-vendor", "apl0", "-pix_fmt", "yuv422p10le"]
-        # allow_sw: a Mac whose chip has no ProRes encoder makes it with Apple's own code
-        return "prores_videotoolbox", ["-c:v", "prores_videotoolbox", "-profile:v", profile, "-allow_sw", "1", "-pix_fmt", "p210le"]
-    if codec == "hevc":
-        if software:
-            return "libx265", ["-c:v", "libx265", "-preset", "medium", "-crf", str(20 + crf), "-tag:v", "hvc1", "-pix_fmt", "yuv420p10le"]
-        return "hevc_videotoolbox", ["-c:v", "hevc_videotoolbox", "-profile:v", "main10", *kept, "-tag:v", "hvc1", "-pix_fmt", "p010le"]
-    if software:
-        return "libx264", ["-c:v", "libx264", "-preset", "medium", "-crf", str(18 + crf), "-profile:v", "high", "-pix_fmt", "yuv420p"]
-    return "h264_videotoolbox", ["-c:v", "h264_videotoolbox", *kept, "-bf", "2", "-profile:v", "high", "-pix_fmt", "yuv420p"]
-
-
 def _encoders() -> str:
     try:
         return subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, check=False).stdout
@@ -332,10 +288,10 @@ def _encoders() -> str:
 
 
 @cache
-def aac_args() -> list[str]:
-    """The sound of an MP4 or M4A at 320k: Apple's encoder where ffmpeg has it (the app's own does). ffmpeg's
+def aac_args(kbps: int = 320) -> list[str]:
+    """The sound of an MP4 or M4A: Apple's encoder where ffmpeg has it (the app's own does). ffmpeg's
     encoder misses loud hits now and then: the 42-minute #014 went from a -1.1 dB peak to +1.7 dB."""
-    return ["-c:a", "aac_at" if " aac_at " in _encoders() else "aac", "-b:a", "320k"]
+    return ["-c:a", "aac_at" if " aac_at " in _encoders() else "aac", "-b:a", f"{kbps}k"]
 
 
 SAVED_TRIES = 8  # a 45-minute set has settled in 4 or 5
@@ -455,9 +411,9 @@ Looks = Callable[[ClipItem], Look | None]
 
 
 def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
-               script: Path, size: float = 1.0, pix: str = "yuv420p") -> list[str]:
+               script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None) -> list[str]:
     """ffmpeg's arguments to draw `chunk`, up to its output; the filtergraph goes in `script`."""
-    w, h = scaled_size(seq, size)
+    w, h = frame or scaled_size(seq, size)
     inputs: list[str] = []
     graph: list[str] = []
     labels: list[str] = []
@@ -470,7 +426,7 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
         else:
             m = media[p.item.media_id]
             inputs += item_input(p.item, m, seq, n)
-            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", f"[p{j}]", k=size, pix=pix,
+            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", f"[p{j}]", k=size, pix=pix, frame=(w, h),
                                     lights=[x.model_copy(update={"frame": x.frame - p.start}) for x in seq.lights
                                             if x.frame < p.end and x.frame + x.frames > p.start]))
             k += 1
@@ -481,7 +437,7 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
     return [*inputs, "-/filter_complex", str(script), "-map", "[out]", "-frames:v", str(total), "-r", rate_str(seq)]
 
 
-def _too_big(path: Path, target: int) -> list[str]:
+def _too_big(path: Path, target: float) -> list[str]:
     try:
         said = over_target(read_settled(path), target)
     except (OSError, ValueError) as exc:  # the video itself is fine
@@ -502,12 +458,18 @@ def _all_there(seq: ExportSequence, parts: list[_Piece]) -> None:
         raise JobError("said", f"Can't find {gone[0]} and {len(gone) - 1} more. Connect their drive, then save again.")
 
 
-def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h264", trim_db: float = 0.0,
+def scale_for(seq: ExportSequence, spec: Spec) -> float:
+    """What the sequence's picture is multiplied by to fill the export's frame."""
+    return max(spec.w / seq.width, spec.h / seq.height)
+
+
+def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None = None, *, trim_db: float = 0.0,
                cancel: Callable[[], bool] | None = None, progress: Callable[[float, str], None] | None = None,
-               lut_folder: Path | None = None, software: bool = False, size: float = 1.0,
-               quality: str = "standard", picture_s: float = 1.0) -> RenderResult:
-    """Render `seq` to `dest` (.mp4; a ProRes .mov has the sound uncompressed), `size` times its frame size. `looks(item)`: the item's colour. Writes
-    `dest` only when whole. `picture_s`: how long a second of picture is expected to take, for the bar's shares."""
+               lut_folder: Path | None = None, software: bool = False, picture_s: float = 1.0) -> RenderResult:
+    """Render `seq` to `dest` (whose suffix is `spec.suffix`) as `spec` says; None: H.264 at the sequence's size.
+    `looks(item)`: the item's colour. Writes `dest` only when whole. `picture_s`: how long a second of picture is
+    expected to take, for the bar's shares."""
+    spec = spec or Spec(seq.width, seq.height, mbps=auto_mbps("h264", seq.width, seq.height, seq_fps(seq.rate)))
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
     parts = pieces(seq)
@@ -521,19 +483,20 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
     length = seq.duration / seq_fps(seq.rate)
     whole = picture_s + MIX_S + GOES_S + JOIN_S
     mix_at, goes_at, join_at = picture_s / whole, (picture_s + MIX_S) / whole, (picture_s + MIX_S + GOES_S) / whole
-    name, enc = encoder_args(codec, software, seq, size, quality)
-    pix, suffix = PIXELS[codec], SUFFIX[codec]
+    fps, frame, size = seq_fps(seq.rate), (spec.w, spec.h), scale_for(seq, spec)
+    name, enc = encoder_args(spec, fps, software)
+    pix, suffix = spec.pix, spec.suffix
     part = dest.with_name(f"{dest.name}.part{suffix}")
     try:
         picture = work / f"picture{suffix}"
         num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
 
         def draw(enc: list[str]) -> None:
-            one = OneEncoder(picture, *scaled_size(seq, size), rate_str(seq), num, pix, enc, cancel,
+            one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, cancel,
                              lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
             try:
                 for i, chunk in enumerate(chunks):
-                    one.feed(_chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix))
+                    one.feed(_chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame))
                 one.finish()
             finally:
                 one.stop()
@@ -543,32 +506,34 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
         except EncoderFailed as exc:
             if software or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
                 raise
-            if f" {encoder_args(codec, True, seq, size, quality)[0]} " not in _encoders():  # the app's own ffmpeg has none
+            if f" {encoder_args(spec, fps, True)[0]} " not in _encoders():  # the app's own ffmpeg has none
                 raise JobError("said", "This Mac's video encoder couldn't start. Restart the Mac, then export again.") from exc
             log.warning("hardware encode failed, using software: %s", exc)
             notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
             software = True
-            name, enc = encoder_args(codec, True, seq, size, quality)
+            name, enc = encoder_args(spec, fps, True)
             draw(enc)
-        say(mix_at, "Mixing the sound")
-        wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
-                        progress=lambda f: say(mix_at + (goes_at - mix_at) * f, "Mixing the sound"))
-        say(goes_at, "Saving the file")
-        goes = Goes(length, lambda f: say(goes_at + (join_at - goes_at) * f, "Saving the file"))
+        wav = None
+        if spec.sound != "none":
+            say(mix_at, "Mixing the sound")
+            wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
+                            progress=lambda f: say(mix_at + (goes_at - mix_at) * f, "Mixing the sound"))
+            say(goes_at, "Saving the file")
+            goes = Goes(length, lambda f: say(goes_at + (join_at - goes_at) * f, "Saving the file"))
 
-        def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
-            out = work / "trial.m4a"
-            run(["-i", str(src), "-map", "0:a:0", *aac_args(), "-ar", "48000", str(out)], cancel, on_seconds=goes.written)
-            return out
+            def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
+                out = work / "trial.m4a"
+                run(["-i", str(src), "-map", "0:a:0", *sound_args(spec), str(out)], cancel, on_seconds=goes.written)
+                return out
 
-        if codec != "prores":
-            wav = fit_peaks(wav, work, trial, cancel, goes)
+            if spec.sound == "aac":
+                wav = fit_peaks(wav, work, trial, cancel, goes)
         say(join_at, "Saving the file")
-        run(["-i", str(picture), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
-             "-c:v", "copy", *(["-c:a", "pcm_s24le"] if codec == "prores" else aac_args()), "-ar", "48000", "-movflags", "+faststart", str(part)],
+        run(["-i", str(picture), *(["-i", str(wav), "-map", "0:v:0", "-map", "1:a:0"] if wav else ["-map", "0:v:0"]),
+             "-c:v", "copy", *sound_args(spec), "-movflags", "+faststart", str(part)],
             cancel, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
-        if codec not in PRORES and not software:  # software goes by how it looks, not by a rate
-            notes += _too_big(part, video_mbps(codec, *scaled_size(seq, size), seq_fps(seq.rate), quality))
+        if spec.codec != "prores" and not software:  # software goes by how it looks, not by a rate
+            notes += _too_big(part, spec.mbps)
         os.replace(part, dest)
     except BaseException:
         part.unlink(missing_ok=True)
@@ -672,17 +637,19 @@ def item_at(seq: ExportSequence, frame: int) -> ClipItem | None:
 
 
 def frame_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path, out: Path,
-                  width: int | None = None) -> list[str] | None:
+                  width: int | None = None, spec: Spec | None = None) -> list[str] | None:
     """ffmpeg arguments writing sequence frame `frame` as an image to `out` (drawn `width` px wide:
-    composed at that size, not drawn full size and shrunk); None where V1 is empty."""
+    composed at that size, not drawn full size and shrunk), as the export `spec` has it; None where V1 is empty."""
     item = item_at(seq, frame)
     media = {m.id: m for m in seq.media}
     if item is None or item.media_id not in media:
         return None
     m = media[item.media_id]
     off = frame - item.start
-    k = width / seq.width if width and width < seq.width else 1.0
-    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]", off, k)
+    full = spec or Spec(seq.width, seq.height)
+    small = width / full.w if width and width < full.w else 1.0
+    size = (2 * round(full.w * small / 2), 2 * round(full.h * small / 2))
+    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]", off, scale_for(seq, full) * small, frame=size)
     if out.suffix == ".jpg":
         graph = f"{graph[:-len('[out]')]},{AS_JPEG}[out]"
     args = item_input(item, m, seq, 1, 0 if is_still(m) else off)

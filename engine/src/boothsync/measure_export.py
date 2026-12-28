@@ -15,8 +15,8 @@ import time
 from pathlib import Path
 
 from boothsync.export.bitrate import Bitrate, read_bitrate
-from boothsync.export.render import PIXELS, encoder_args, max_mbps, run, video_mbps
-from boothsync.export.timeline import ExportSequence, Rate
+from boothsync.export.recipe import Spec, auto_mbps, encoder_args
+from boothsync.export.render import run
 from boothsync.media.probe import probe_file
 
 SIZES = [(1920, 1080), (3840, 2160)]
@@ -46,10 +46,9 @@ def _drawn(src: Path, w: int, h: int, pix: str) -> list[str]:
             f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=bicubic,crop={w}:{h},format={pix}"]
 
 
-def _seq(src: Path, w: int, h: int) -> ExportSequence:
+def _fps(src: Path) -> float:
     fps = probe_file(src).fps
-    real = fps.num / fps.den if fps else 30.0
-    return ExportSequence(name="m", width=w, height=h, rate=Rate(timebase=round(real), ntsc=abs(real - round(real)) > 0.005), duration=1)
+    return fps.num / fps.den if fps else 30.0
 
 
 def rates(folder: Path) -> None:
@@ -58,11 +57,12 @@ def rates(folder: Path) -> None:
         for src in _films(folder):
             for codec in ("h264", "hevc"):
                 for w, h in SIZES:
-                    seq, out = _seq(src, w, h), Path(work) / "o.mp4"
-                    run([*_drawn(src, w, h, PIXELS[codec]), *encoder_args(codec, False, seq)[1], str(out)])
-                    target = video_mbps(codec, w, h, seq.rate.timebase)
+                    fps, out = _fps(src), Path(work) / "o.mp4"
+                    target = auto_mbps(codec, w, h, fps)
+                    spec = Spec(w, h, codec, mbps=target)
+                    run([*_drawn(src, w, h, spec.pix), *encoder_args(spec, fps, False)[1], str(out)])
                     b = read_bitrate(out)
-                    ok = passes(b, target, max_mbps(codec, target))
+                    ok = passes(b, target, 1.5 * target)
                     print(f"| {src.stem} | {codec} | {h}p | {target} | {b.average:.1f} | {b.peak:.1f} | {b.seconds[0]:.1f} | {'pass' if ok else 'FAIL'} |", flush=True)
 
 
@@ -74,10 +74,7 @@ def pairs(folder: Path, out: Path) -> None:
             for i, src in enumerate(_films(folder)[:MOMENTS], 1):
                 draw = _drawn(src, w, h, "yuv420p")
                 apple, other = Path(work) / "apple.mp4", Path(work) / "x264.mp4"
-                args = list(encoder_args("h264", False, _seq(src, w, h))[1])
-                for flag, value in (("-b:v", mbps), ("-maxrate", round(mbps * 1.5)), ("-bufsize", round(mbps * 1.5))):
-                    if flag in args:
-                        args[args.index(flag) + 1] = f"{value}M"
+                args = encoder_args(Spec(w, h, mbps=mbps), _fps(src), False)[1]
                 began = time.monotonic()
                 run([*draw, *args, str(apple)])
                 spent["Apple"] += time.monotonic() - began

@@ -15,21 +15,24 @@ from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import Response
 
 from boothsync.api import export as ex, export_saving as saving
-from boothsync.api.edit_service import EditService, GenerateBody
+from boothsync.api.edit_service import Ctx, EditService, GenerateBody
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.clips import clip_views
 from boothsync.export.clip import ClipExtras, clip_sequence, clip_window
 from boothsync.export.full_set import full_set_sequence, sequence_window
 from boothsync.export.posters import picked_frame
 from boothsync.export.render import project_looks
+from boothsync.export.timeline import ExportSequence
+from boothsync.export.video import at_video_rate
 
 router = APIRouter(prefix="/api/projects/{project_id}/export")
 
 PREVIEW_W = 640  # px, the longer side
 
 
-def _picture(es: EditService, pid: str, t: float, clip_id: str | None, small: bool) -> tuple[bytes, Any, str]:
-    """(the JPEG, the edit's context, what it is of). The sequence without its sound: only the picture is read."""
+def picture_cut(es: EditService, pid: str, clip_id: str | None, video: bool = False) -> tuple[ExportSequence, Ctx, str, float]:
+    """(the sequence without its sound, the edit's context, what it is of, the master time of its frame 0). `video`: at
+    the saved video's frame rate."""
     try:
         edit, c = es.current(pid, clip_id)
     except ApiError as exc:
@@ -38,7 +41,8 @@ def _picture(es: EditService, pid: str, t: float, clip_id: str | None, small: bo
         # a clip with no cuts of its own yet: made from the set's, as saving its video does
         es.generate(pid, GenerateBody.model_validate({"copy": True}), clip_id)
         edit, c = es.current(pid, clip_id)
-    project, stills = c.project, saving.own_exports(c.project_dir) / "stills"
+    project = at_video_rate(c.project, "set" if clip_id is None else "clip") if video else c.project
+    stills = saving.own_exports(c.project_dir) / "stills"
     if clip_id is None:
         s = project.export_settings
         colour = ex.colour_lumetri(project, edit.shots, c.a.music_span)
@@ -58,6 +62,13 @@ def _picture(es: EditService, pid: str, t: float, clip_id: str | None, small: bo
         seq = clip_sequence(project, clip, edit, c.a, ex.people_of(project, c.project_dir), extras=extras, stills=stills, set_shots=set_shots)
         start = clip_window(project, clip)[0]
         name = clip_views([clip], c.a)[0].name
+    return seq, c, name, start
+
+
+def _picture(es: EditService, pid: str, t: float, clip_id: str | None, small: bool) -> tuple[bytes, Any, str]:
+    """(the JPEG, the edit's context, what it is of)."""
+    seq, c, name, start = picture_cut(es, pid, clip_id)
+    project = c.project
     frame = round((t - start) * ex.fps_of(project))
     if not 0 <= frame < seq.duration:
         raise ApiError(400, {"error": "outside_video", "detail": "That moment isn't in the video."})

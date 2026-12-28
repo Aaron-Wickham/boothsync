@@ -102,6 +102,8 @@ class JobQueue:
             # music library index, DJ history, online lookup (boothsync.api.music_features): an hour-long
             # library read never holds up a proxy, a sync or the analysis
             "music": ThreadPoolExecutor(max_workers=1, thread_name_prefix="boothsync-music"),
+            # a 10 s test of an export: beside whatever else is being saved
+            "quick": ThreadPoolExecutor(max_workers=1, thread_name_prefix="boothsync-quick"),
         }
         self._lock = threading.RLock()
         self._jobs: dict[str, Job] = {}
