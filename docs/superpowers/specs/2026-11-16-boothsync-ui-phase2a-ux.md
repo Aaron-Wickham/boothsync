@@ -1,4 +1,4 @@
-# SetCut Phase 2a design: Song map on the Timeline
+# BoothSync Phase 2a design: Song map on the Timeline
 
 Before writing this I read `DESIGN.md`, the Phase 1 UX spec §4 (Timeline), Phase 2 design §5.1–5.8, the 2a plan (Tasks 7–9), `ui/src/screens/TimelineScreen.tsx`, `ui/src/components/Timeline.tsx`, `Lane.tsx`, `ui/src/lib/shortcuts.ts`, `ui/src/styles/tokens.css` and `app.css`. On the engine side I read `api/analysis.py`, `api/services.py` (`analysis_view`, `patch_overrides`), `analysis/store.py`, `analysis/effective.py`, `analysis/structure.py` and `analysis/grid.py`.
 
@@ -50,7 +50,7 @@ Everything below uses existing tokens and classes. It needs five new tokens and 
 ### A. Timeline with the song map (about 6 min in view, Drop 2 selected)
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ SetCut / #012 Warehouse   [Import] [Sync review] [Timeline]                                  [No jobs ▾] [?]     │
+│ BoothSync / #012 Warehouse   [Import] [Sync review] [Timeline]                                  [No jobs ▾] [?]     │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
 │  video grid (unchanged, ≤ --grid-max-h)                                                                          │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
@@ -126,7 +126,7 @@ Part                                     Bar start unsure (span)
 │ Drop · Song 1                  [⋯] │   │ Bar start unsure                   │
 │ Name                               │   │ 0:28:15.040 – 0:28:46.310 · 18 bars│
 │ [Drop                           ]  │   │                                    │
-│ 0:22:41.380 – 0:23:36.230          │   │ SetCut isn't sure which beat is    │
+│ 0:22:41.380 – 0:23:36.230          │   │ BoothSync isn't sure which beat is    │
 │ Bars 97–128 · 32 bars              │   │ beat 1 here. Listen from 2 bars    │
 │ Energy: high                       │   │ before (A) and check the lines.    │
 │                                    │   │                                    │
@@ -305,7 +305,7 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
   - the panel shows `.notice`: "The master changed since this analysis. Showing the previous analysis, read-only. Your edits are kept and re-applied." Plus `<JobProgress>` if a job is running, otherwise `[Re-run analysis]` (`.btn.primary`).
 - [ ] **Stale, different master path:** no data. Treated as running or queued (the engine auto-queues), with the copy "Analysing the new master."
 - [ ] **Failed, no usable analysis:** lane-note "Music analysis failed. [Retry]". The panel shows `.notice.error` with the engine `detail` in a "Why" disclosure and `[Retry]`.
-- [ ] **Failed, `model_unavailable`:** "Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then retry." `[Retry]` and the "Why" disclosure.
+- [ ] **Failed, `model_unavailable`:** "Couldn't load the analysis models. Connect to the internet once so BoothSync can download them, then retry." `[Retry]` and the "Why" disclosure.
 - [ ] **Failed, `unreadable_analysis`:** "The saved analysis couldn't be read. Re-run it to rebuild the map." `[Re-run analysis]`.
 - [ ] **Failed while a previous analysis of this master exists:** that analysis is shown at 45%, read-only, labelled as for stale, with the failure notice above it.
 - [ ] **Master offline:**
@@ -395,14 +395,14 @@ Notes for the implementer:
 | Drop, bass only | Only the bass comes back. |
 | Drop, kick only | Only the kick comes back. |
 | Confidence | Confidence: high / medium / low. |
-| Provenance | Found by SetCut. / Added by you. / Moved by you. / Made a drop by you. |
+| Provenance | Found by BoothSync. / Added by you. / Moved by you. / Made a drop by you. |
 | ▲ untimed | Time not confirmed. The auto-cut will hold through it instead of cutting here. |
 | ▲ off downbeat | Not on beat 1 after your bar shift. Move it onto a bar line. |
 | ▲ contested | Bar start is unsure here. Check that this is beat 1. |
 | ⓘ beat unsure, timed | Timed from its own kick; the beat around it is unsure. |
 | Possible drop consequence | Not used for cuts until you make it a drop. |
 | Beat unsure explanation | The beat couldn't be tracked here. The auto-cut holds the shot through this stretch instead of cutting. |
-| Bar start unsure explanation | SetCut isn't sure which beat is beat 1 here. Listen from 2 bars before (A) and check the lines. |
+| Bar start unsure explanation | BoothSync isn't sure which beat is beat 1 here. Listen from 2 bars before (A) and check the lines. |
 | Move beat 1 label | Move beat 1 in this part / in these parts / in this stretch |
 | Move beat 1 help | Use when the bar lines are a beat off from where the phrase starts. |
 | Buttons | Make it a drop · Remove drop · Split at playhead · Merge with next · Merge with previous · Split song at the end of this mix · One beat earlier · One beat later · Bar lines are right · Check next · Re-run analysis · Retry · Reset edits… · Free stem cache |
@@ -418,7 +418,7 @@ Notes for the implementer:
 | Summary, orphans | {n} of your edits no longer match the new analysis and have no effect. |
 | Summary, footer | Analysed {d Mon}, {HH:MM} · took {m:ss} |
 | Stale notice | The master changed since this analysis. Showing the previous analysis, read-only. Your edits are kept and re-applied. |
-| Model unavailable | Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then retry. |
+| Model unavailable | Couldn't load the analysis models. Connect to the internet once so BoothSync can download them, then retry. |
 | Unreadable | The saved analysis couldn't be read. Re-run it to rebuild the map. |
 | Rejected: drop clash | Not saved: there's already a drop at bar {n}. |
 | Rejected: no downbeat | Not saved: there's no bar line near {time}. |

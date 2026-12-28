@@ -1,4 +1,4 @@
-# SetCut redesign Phase 4c (Motion: the ladder; Flash removed) Implementation Plan
+# BoothSync redesign Phase 4c (Motion: the ladder; Flash removed) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,17 +8,17 @@
 
 **Tech Stack:** React 19 + TS + Vite, vitest + Testing Library (ui); FastAPI + pydantic + numpy + pytest via uv (engine).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-setcut-redesign-phase4-design.md` (calls 3 "Motion", 5, 9 and the 4c engine line) on the parent `docs/superpowers/specs/2026-11-17-setcut-redesign-design.md` §5.2 (the ladder, incl. "Motion: the per-kind factors become visible 'All drops: strength 50' style values … nothing changes on screen until the user edits"; "Motion: zoom in 6% · from all drops"), §5.3 Motion row, §8 Phase 4 ("Flash removed everywhere … with migration").
+**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-redesign-phase4-design.md` (calls 3 "Motion", 5, 9 and the 4c engine line) on the parent `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` §5.2 (the ladder, incl. "Motion: the per-kind factors become visible 'All drops: strength 50' style values … nothing changes on screen until the user edits"; "Motion: zoom in 6% · from all drops"), §5.3 Motion row, §8 Phase 4 ("Flash removed everywhere … with migration").
 
 Facts this plan relies on (current code):
-- `EffectKind = Literal["motion","flash"]`, `EFFECT_KINDS`, `EffectSetting {on, intensity 0–100}`, `PartEffects {t, effects}`, `EffectSettings {motion, flash, parts}` with removed-kind validators (`engine/src/setcut/project/models.py:267-313`).
-- Placement `engine/src/setcut/edit/effects.py`: motion z = intensity/100 × `MOTION_MAX` (0.12) × `PART_FACTOR` {drop 1.0, build 0.85, groove 0.6, mix 0.5, calm 0.4}, `OUTSIDE_FACTOR` 0.5; a section override (`fx.parts`) replaces the project setting but is still multiplied by the part factor; `flash()`; `effects_hash` salt `"effects-v4|"`. `ShotEffect.decay_s` is flash-only.
+- `EffectKind = Literal["motion","flash"]`, `EFFECT_KINDS`, `EffectSetting {on, intensity 0–100}`, `PartEffects {t, effects}`, `EffectSettings {motion, flash, parts}` with removed-kind validators (`engine/src/boothsync/project/models.py:267-313`).
+- Placement `engine/src/boothsync/edit/effects.py`: motion z = intensity/100 × `MOTION_MAX` (0.12) × `PART_FACTOR` {drop 1.0, build 0.85, groove 0.6, mix 0.5, calm 0.4}, `OUTSIDE_FACTOR` 0.5; a section override (`fx.parts`) replaces the project setting but is still multiplied by the part factor; `flash()`; `effects_hash` salt `"effects-v4|"`. `ShotEffect.decay_s` is flash-only.
 - UI: `ui/src/lib/effectsPanel.ts` (FX_ORDER, Flash reasons), `ui/src/components/EffectsSection.tsx` (whole-set + "Effects here" part panel), `ui/src/lib/effects.ts` (shape evaluation), `useProgramEffects.ts`, `VideoGrid.tsx` (flash overlay), `motionRow.ts` (wedges), token `--fx-flash`, DESIGN.md lines 18 and 144.
 - 4b ladder: `ui/src/lib/ladder.ts` (Level, crumbs, effectiveRate/Mix, overridesBeneath, customMarks), `ui/src/lib/cutsEdit.ts` (withKeyed — midpoint keys, Ask copy), `ui/src/components/cuts/*` (levels.tsx, CutLevel.tsx, controls.tsx, Ask.tsx), `useCutsLevel`, shot ops via `useEditActions` `opRun`/`opTick`, `handCuts`.
 
 ## Global Constraints
 - `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`. All pass at the end of every task that touches that side.
-- Tests never touch `~/.setcut`. Old-copy tests are updated in the same commit as the copy, never deleted to pass. Saved projects, settings and edits from before this phase load (flash dropped, new fields default empty).
+- Tests never touch `~/.boothsync`. Old-copy tests are updated in the same commit as the copy, never deleted to pass. Saved projects, settings and edits from before this phase load (flash dropped, new fields default empty).
 - After this phase **no UI, copy, token, DESIGN.md text or test mentions Flash** (a test fixture asserting that a saved `flash` is dropped on load is the one exception, engine side).
 - Every key in `TIMELINE_SHORTCUTS` keeps working; one undo history (song map, edit, clips); keys gate on `topLayerOpen()`.
 - Primitives from `ui/src/ui/`; 4b's ladder components reused, not copied. One `.btn.primary` per screen state. Voice: plain words, "Try again", "cut" not "shot" in visible copy, no jargon outside Details.
@@ -35,7 +35,7 @@ Facts this plan relies on (current code):
 
 ### Task 1: Engine — remove Flash, with migration
 
-**Files:** `engine/src/setcut/project/models.py`, `engine/src/setcut/edit/effects.py`, `engine/src/setcut/edit/models.py` (ShotEffect), `engine/src/setcut/api/edit.py` and any API/defaults code naming flash (grep `flash` under `engine/src`). Tests: `engine/tests/` files that mention flash.
+**Files:** `engine/src/boothsync/project/models.py`, `engine/src/boothsync/edit/effects.py`, `engine/src/boothsync/edit/models.py` (ShotEffect), `engine/src/boothsync/api/edit.py` and any API/defaults code naming flash (grep `flash` under `engine/src`). Tests: `engine/tests/` files that mention flash.
 
 - [ ] `EffectKind = Literal["motion"]`, `EFFECT_KINDS = ("motion",)`; `EffectSettings` drops the `flash` field (a saved `flash` key is ignored on load — keep the 2c untouched-defaults validator working, it must still map an untouched 2c dict to `{}`); `PartEffects` drops `flash` via the existing validator (and a part left empty is dropped). `ShotEffect` loses `decay_s`; saved flash events are dropped on load (existing `_drop_removed_kinds`). `place_effects` no longer places Flash; module docstring and the Motion comment stop mentioning Flash ("pulls back under the Flash" → "pulls back on the drop"). Salt `"effects-v5|"` (comment: v5 Flash removed).
 - [ ] Tests: Review Focus 5 (settings with flash on/off + part override `{motion, flash}` + edit with flash events load; placement yields motion only; hash differs from v4); motion events identical to before for a fixture (Review Focus 1, motion part). Update/remove flash placement tests deliberately (they test a removed feature).
@@ -43,7 +43,7 @@ Facts this plan relies on (current code):
 
 ### Task 2: Engine — Motion ladder (kind, song, cut)
 
-**Files:** `engine/src/setcut/project/models.py`, `engine/src/setcut/edit/effects.py`, `engine/src/setcut/edit/models.py` (Shot), `engine/src/setcut/api/edit_service.py` (ShotOp, PATCH /effects validation), `engine/src/setcut/edit/store.py` if settings are cleaned there; `ui/src/api/types.ts`. Tests: `engine/tests/test_edit_effects.py` (or the existing effects test file), `test_api_edit.py`.
+**Files:** `engine/src/boothsync/project/models.py`, `engine/src/boothsync/edit/effects.py`, `engine/src/boothsync/edit/models.py` (Shot), `engine/src/boothsync/api/edit_service.py` (ShotOp, PATCH /effects validation), `engine/src/boothsync/edit/store.py` if settings are cleaned there; `ui/src/api/types.ts`. Tests: `engine/tests/test_edit_effects.py` (or the existing effects test file), `test_api_edit.py`.
 
 **Interfaces — Produces:**
 - `EffectSettings.kinds: dict[PartKind, EffectSetting]` (default `{}`) and `EffectSettings.songs: list[SongEffects]` with `SongEffects {t: float, motion: EffectSetting}` (default `[]`; `t` is a time inside the song, resolved to the containing song, like `SongOverride`).

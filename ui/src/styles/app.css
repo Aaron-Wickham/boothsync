@@ -521,7 +521,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .reason-why p { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: var(--fs-sm); }
 .tile-reason { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* ---- Song map (Phase 2a; spec docs/superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md) ---- */
+/* ---- Song map (Phase 2a; spec docs/superpowers/specs/2026-11-16-boothsync-ui-phase2a-ux.md) ---- */
 /* The timeline steps' workspace (audit U14): the picture, the transport and the timeline in one column; the step's
    panel (stacked over the song map's or the cut's when one shows) in the other, the window's height, so its settings
    never squeeze into a box beside the picture. The panel column sticks under the app bar while the page scrolls. */

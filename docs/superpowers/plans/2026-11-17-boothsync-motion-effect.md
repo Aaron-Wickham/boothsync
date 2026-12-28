@@ -1,4 +1,4 @@
-# SetCut Motion Effect Implementation Plan
+# BoothSync Motion Effect Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax. Per-task review = spec + code quality; UX review is folded into the final whole-branch review on the most capable model.
 
@@ -13,7 +13,7 @@
 - "the zoom in and out needs to be aware of cutting in between clips as well, so when there's a cut the clips align right."
 - "i want this to feel more smooth and add a bit of 'movement' / 'energy' to the video."
 
-Also binding: Phase 2c plan `docs/superpowers/plans/2026-11-17-setcut-phase2c-effects-clips.md` (Global Constraints) where not changed here, and `DESIGN.md`.
+Also binding: Phase 2c plan `docs/superpowers/plans/2026-11-17-boothsync-phase2c-effects-clips.md` (Global Constraints) where not changed here, and `DESIGN.md`.
 
 ## Global Constraints
 - **Effect kinds become `EffectKind = Literal["motion", "flash"]`.** `punch_in`, `pulse`, `stutter` and `push_in` are removed from the engine, the UI and the copy. Their code and tests are deleted, not hidden.
@@ -50,7 +50,7 @@ Also binding: Phase 2c plan `docs/superpowers/plans/2026-11-17-setcut-phase2c-ef
 - **Performance:**
   - Placing effects takes ≤ 50 ms on a 35-min set.
   - The preview sets no React state per frame (unchanged).
-- Tests never touch `~/.setcut`. UI uses tokens only.
+- Tests never touch `~/.boothsync`. UI uses tokens only.
 
 ## Review Focus
 1. **Old data loads.** A `project.json`, `defaults.json` or `edit.json` written by 2c (with `punch_in`, `pulse`, `stutter`, `push_in` in settings, part overrides and shot events) loads without errors. The edit keeps its cut, and its effects become Motion and Flash on the next view. Test: Task 1.
@@ -70,11 +70,11 @@ Also binding: Phase 2c plan `docs/superpowers/plans/2026-11-17-setcut-phase2c-ef
 
 ### Task 1: Engine: Motion placement and migration
 **Files:**
-- Modify `engine/src/setcut/project/models.py`: `EffectKind`, `EffectSettings` (fields `motion` and `flash` only), and a `PartEffects` validator that drops unknown kinds. `EffectSettings` ignores unknown top-level keys, which is already the pydantic default; keep it.
-- Modify `engine/src/setcut/edit/models.py`: `ShotEffect` gains `scale_from: float | None = None` and `scale_to: float | None = None`, and drops `ramp` and `slice_s`. `decay_s` stays for Flash.
+- Modify `engine/src/boothsync/project/models.py`: `EffectKind`, `EffectSettings` (fields `motion` and `flash` only), and a `PartEffects` validator that drops unknown kinds. `EffectSettings` ignores unknown top-level keys, which is already the pydantic default; keep it.
+- Modify `engine/src/boothsync/edit/models.py`: `ShotEffect` gains `scale_from: float | None = None` and `scale_to: float | None = None`, and drops `ramp` and `slice_s`. `decay_s` stays for Flash.
   - Shot-level validation drops effects whose `kind` is unknown before validating them, for example with a `field_validator("effects", mode="before")` on `Shot`.
-- Modify `engine/src/setcut/edit/effects.py`: remove the punch-in, pulse, stutter and push-in placement. Add Motion per the Global Constraints. Change the hash salt.
-- Modify `engine/src/setcut/defaults.py` if it needs explicit migration.
+- Modify `engine/src/boothsync/edit/effects.py`: remove the punch-in, pulse, stutter and push-in placement. Add Motion per the Global Constraints. Change the hash salt.
+- Modify `engine/src/boothsync/defaults.py` if it needs explicit migration.
 - Tests: rewrite `engine/tests/test_edit_effects.py` for Motion and Flash; extend `test_api_edit.py` and `test_defaults.py` with old-data migration cases.
 
 **Interfaces:**

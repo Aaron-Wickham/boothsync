@@ -15,7 +15,7 @@ Updated 2026-12-28. Read this first in any new session; update it when something
 - **Auto grade is on for everyone** from 1.0.17 (`BOOTHSYNC_AUTO_GRADE=0` takes it away). Aaron left the blind ranking to Claude: 18 of 20 for Auto grade, 1 for the original, 1 the same (it needed 15). It never turned club light white, but colors came out 10 to 25% less strong: if people call it washed out, look there first. It was never compared with Premiere's Auto.
 - Everything people read uses **American spelling** ("color", "analyzing", "canceled"); code names, routes and saved keys keep `colour`. `ui/src/styles/language.test.ts` and `engine/tests/test_language.py` check it.
 - The website (`site/`) is on the Synced Up brand kit: booth/sync lockup, #111 / white / grays, one REC red, Geist Mono camera labels, the hero headline in Anton. It lists eight steps, Color included.
-- The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). Old `SETCUT_*` and `MULTICUT_*` names still work, and `~/.setcut` is copied into `~/.boothsync` once on first run.
+- The app, the Python package and the repos are all named BoothSync (PRs #71 to #75). The old `MULTICUT_*` names of the release settings still work.
 
 ## How 1.0.0 works, and what was decided
 The screen rules are in `DESIGN.md`. What was measured is in [verification.md](verification.md#version-100). These are the parts that are easy to break or forget.
@@ -180,7 +180,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Mixed-tempo sets (no test set yet).
 
 ## Where to look
-- `CLAUDE.md`: rules, checks, never touch `~/.boothsync` or `~/.setcut`.
+- `CLAUDE.md`: rules, checks, never touch `~/.boothsync` or a real project.
 - `DESIGN.md`: the screen rulebook.
 - `docs/README.md`: every doc, with the user guide, the changelog and what was measured.
 - `docs/audit-2026-11-22.md`: the last full audit, from before 1.0.

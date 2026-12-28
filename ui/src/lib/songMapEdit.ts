@@ -1,7 +1,7 @@
 /**
  * Song map edits: pure helpers for snapping, the drag, the PATCH ops of each gesture (one gesture =
  * one PATCH = one undo step), optimistic drawing, rejection copy and the undo stack (spec:
- * docs/superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md, "useAnalysis" and Copy). Display and
+ * docs/superpowers/specs/2026-11-16-boothsync-ui-phase2a-ux.md, "useAnalysis" and Copy). Display and
  * state helpers stay in ./songMap.
  */
 import type { AnalysisData, EffectiveDrop, EffectivePart, Grid, GridBeat, OverrideOp, OverridesSnapshot, PartKind } from "../api/types";

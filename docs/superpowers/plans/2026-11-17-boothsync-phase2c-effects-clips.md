@@ -1,14 +1,14 @@
-# SetCut Phase 2c — Effects + Clip Bank Implementation Plan
+# BoothSync Phase 2c — Effects + Clip Bank Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax. Per-task review = spec + code quality only; UX review is folded into the final whole-branch review on the most capable model (user ruling 2026-11-17).
 
 **Goal:** The generated edit gains five beat-locked effects that are set per part (on/off and intensity): a punch-in zoom and a white flash on each drop's first downbeat, a beat pulse on the kicks in drops, a stutter just before the drop, and a slow push-in through builds. They play back live in the program monitor. Next to the edit, a clip bank lets the DJ save any drop (one click), part or selected range as a named clip to collect for social posts later.
 
-**Architecture:** One new pure engine module, `setcut.edit.effects`, places effect events on the shots of an existing edit from the effective analysis, the stored per-bar kick features and the effect settings. It never changes cameras, so changing an effect never re-rolls the cut. Effects are re-placed after every generate or shot op, and also whenever the song map changes (tracked by `Edit.effects_hash`). That keeps them on the current drops even while the edit itself is stale. Clips live in `project.json`, keyed by time like the 2a overrides, and have their own small API. The UI applies effects in the program monitor with CSS transforms, a flash overlay and a canvas for the stutter. It adds effect controls to the edit panel and part inspector, "Add as clip" actions, and a Clips list.
+**Architecture:** One new pure engine module, `boothsync.edit.effects`, places effect events on the shots of an existing edit from the effective analysis, the stored per-bar kick features and the effect settings. It never changes cameras, so changing an effect never re-rolls the cut. Effects are re-placed after every generate or shot op, and also whenever the song map changes (tracked by `Edit.effects_hash`). That keeps them on the current drops even while the edit itself is stale. Clips live in `project.json`, keyed by time like the 2a overrides, and have their own small API. The UI applies effects in the program monitor with CSS transforms, a flash overlay and a canvas for the stutter. It adds effect controls to the edit panel and part inspector, "Add as clip" actions, and a Clips list.
 
 **Tech Stack:** existing only (FastAPI, numpy; React 19 + TS + Vite + Vitest). No WebGL and no new dependencies.
 
-**Spec:** `docs/superpowers/specs/2026-11-16-setcut-phase2-design.md` (§5.5, §5.7, §5.8, §6 line 2c, §7). The Phase 1/1.1/2a/2b specs, `docs/superpowers/specs/2026-11-17-setcut-ui-phase2b-ux.md` (its rulings 1–20 included) and `DESIGN.md` stay binding. The 2b plan's Global Constraints carry over unchanged.
+**Spec:** `docs/superpowers/specs/2026-11-16-boothsync-phase2-design.md` (§5.5, §5.7, §5.8, §6 line 2c, §7). The Phase 1/1.1/2a/2b specs, `docs/superpowers/specs/2026-11-17-boothsync-ui-phase2b-ux.md` (its rulings 1–20 included) and `DESIGN.md` stay binding. The 2b plan's Global Constraints carry over unchanged.
 
 ## Global Constraints
 - All earlier constraints hold:
@@ -17,7 +17,7 @@
   - Atomic writes.
   - Tokens-only UI.
   - Everything is keyed by id or by master time, never by label or file name.
-  - Tests isolate `SETCUT_HOME` with the autouse fixture in `engine/tests/conftest.py`. No test touches `~/.setcut`.
+  - Tests isolate `BOOTHSYNC_HOME` with the autouse fixture in `engine/tests/conftest.py`. No test touches `~/.boothsync`.
 - **Effects never change the cut.** Placing effects is pure. Its inputs are `(shots, effective analysis, bar features, effect settings)` and its output is the same shots with `effects` filled in. Camera, start, end, lock and flags are byte-for-byte unchanged. Effect settings are not part of `inputs_hash`, so changing them never makes an edit stale.
 - **Effects sit on the beat.** Each effect has an anchor:
   - Punch-in and flash start exactly at a drop's `t`. Only drops that would force a cut get them: visible, `timed` and not `off_downbeat`. No effect is placed at an untimed, off-downbeat or possible drop.
@@ -87,7 +87,7 @@
 - **Drop clips keep an automatic name ("{Song} · Drop {n}") until renamed.** Renaming a song renames its clips. Range and part clips get a fixed name when they're made: "{Song} · {part name}" or "{Song} · 12:04–12:36". Cost: renumbering a drop (adding an earlier drop) renumbers its clip.
 - **"Add as clip" is on visible drops only.** Promote a possible drop first. A range or part clip snaps each end to the nearest confident downbeat within 1 bar and must be at least 4 beats long. Cost: one extra click for possible drops.
 - **Deleting a clip has no confirmation.** It's undoable through the shared undo history (2b ruling 7). Cost: none.
-- **"Use these settings for new projects" (§5.8) saves Energy and effects only**, to `SETCUT_HOME/defaults.json`. Camera ratios stay per project because camera ids differ between sets. Cost: ratios are set for each project.
+- **"Use these settings for new projects" (§5.8) saves Energy and effects only**, to `BOOTHSYNC_HOME/defaults.json`. Camera ratios stay per project because camera ids differ between sets. Cost: ratios are set for each project.
 - **Not in 2c:**
   - the Clips dial-in workflow: trims, the clip's own cuts and effects, formats (Phase 4)
   - Premiere keyframes (Phase 3)
@@ -106,7 +106,7 @@
   - (f) **Clips list** beside the Timeline. The designer chooses its home, for example a `.tl-side` tab or the edit panel. Each row shows the name, song, length in bars and time. Actions: rename inline, delete, jump to (seeks the playhead and selects the range). Also covers the empty state, the "Its drop is gone from the song map" note, and clip marks on the ruler or song map.
   - (g) **Keyboard**: free keys only. Check them against `TIMELINE_SHORTCUTS` and 2b rulings 1–3 and 15. Suggested: `C` add a clip from the selection, `⇧E` effects in preview.
   - (h) **States**: no edit yet (effects disabled with the reason), no visible drops, preview effects off, save failed, and an empty clip bank.
-- [ ] Save the output to `docs/superpowers/specs/2026-11-17-setcut-ui-phase2c-ux.md`.
+- [ ] Save the output to `docs/superpowers/specs/2026-11-17-boothsync-ui-phase2c-ux.md`.
 - [ ] DESIGN.md additions:
   - `--fx-flash` (white, preview only)
   - the clip mark token(s)
@@ -116,7 +116,7 @@
 - [ ] Open questions are answered with designer defaults and listed as rulings. Commit.
 
 ### Task 1: Effect placement (pure)
-**Files:** create `engine/src/setcut/edit/effects.py`. Modify:
+**Files:** create `engine/src/boothsync/edit/effects.py`. Modify:
 - `edit/models.py`: add `ShotEffect`; add `Shot.effects: list[ShotEffect] = []` and `Edit.effects_hash: str = ""`. Old edits still load.
 - `project/models.py`: add `EffectSetting`, `EffectSettings`, `PartEffects`, and `Project.effect_settings: EffectSettings = EffectSettings()`.
 
@@ -169,7 +169,7 @@ Tests: `engine/tests/test_edit_effects.py`.
 - `edit/store.py`: keep effect settings out of `inputs_hash`.
 - `project/store.py`: `create` applies the defaults.
 
-Create `engine/src/setcut/defaults.py`. Tests: extend `engine/tests/test_api_edit.py`; create `test_defaults.py`.
+Create `engine/src/boothsync/defaults.py`. Tests: extend `engine/tests/test_api_edit.py`; create `test_defaults.py`.
 
 **Interfaces:**
 - `PATCH /api/projects/{id}/edit/effects` takes a partial `EffectSettings` body: any of the five kinds, plus `parts` as a full replacement list. It saves to `project.effect_settings`, re-places the effects on the current edit (if there is one) without regenerating, and returns the edit view.
@@ -186,11 +186,11 @@ Create `engine/src/setcut/defaults.py`. Tests: extend `engine/tests/test_api_edi
   - Locks and `set_camera` keep their effects placement.
   - An invalid intensity (101, -1) → 400.
   - A foreign Origin is refused.
-  - Defaults: saved Energy and effects reach a new project; part overrides and ratios don't carry; an unreadable `defaults.json` → built-ins; the test writes only inside the fixture's `SETCUT_HOME`.
+  - Defaults: saved Energy and effects reach a new project; part overrides and ratios don't carry; an unreadable `defaults.json` → built-ins; the test writes only inside the fixture's `BOOTHSYNC_HOME`.
 - [ ] Implement and commit.
 
 ### Task 3: Clip bank engine and API
-**Files:** create `engine/src/setcut/clips.py` and `api/clips.py`. Modify:
+**Files:** create `engine/src/boothsync/clips.py` and `api/clips.py`. Modify:
 - `project/models.py`: `Clip`, and `Project.clips: list[Clip] = []`
 - `app.py`: the router
 

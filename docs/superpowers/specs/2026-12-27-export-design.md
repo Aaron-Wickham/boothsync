@@ -217,7 +217,7 @@ The way there: all pieces feed one continuous encode. The first second can still
 - The queue is tested by quitting mid-export, filling the disk, unplugging the drive and editing the project while it waits.
 - Long and joined files are played through for sync at the start, middle and end.
 - The usual checks pass, and each screen is looked at in the real app at both window sizes.
-- Everything runs on copies in a scratch folder, never `~/.boothsync` or `~/.setcut`.
+- Everything runs on copies in a scratch folder, never `~/.boothsync`.
 
 ## 11. Edge cases
 **Cameras that don't match.** A set's frame is 3840 × 2160 unless the project was given another size. Whatever it is, the export can be any size: each camera is sized to fill it on its own, straight from its original file to the export's size, so nothing is resized twice.

@@ -1,7 +1,7 @@
-# SetCut Phase 2 — Music analysis and auto-edit (design)
+# BoothSync Phase 2 — Music analysis and auto-edit (design)
 
 Date: 2026-11-16 · Status: approved by the user 2026-11-16 (with faster default cut rates)
-Builds on: Phase 1 spec (`2026-11-16-setcut-design.md` §6.4–6.7, §11), Phase 1 UX spec, Phase 1.1 spec, `DESIGN.md`.
+Builds on: Phase 1 spec (`2026-11-16-boothsync-design.md` §6.4–6.7, §11), Phase 1 UX spec, Phase 1.1 spec, `DESIGN.md`.
 
 ## 1. Intent
 

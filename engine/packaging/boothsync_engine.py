@@ -69,7 +69,7 @@ def _default_models_dir():
     import sys
     from pathlib import Path
 
-    env = os.environ.get("BOOTHSYNC_BUNDLED_MODELS") or os.environ.get("SETCUT_BUNDLED_MODELS")
+    env = os.environ.get("BOOTHSYNC_BUNDLED_MODELS")
     if env:
         return Path(env)
     beside = Path(sys.executable).resolve().parent.parent / "models"

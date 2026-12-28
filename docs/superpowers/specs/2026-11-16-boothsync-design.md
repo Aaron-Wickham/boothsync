@@ -1,4 +1,4 @@
-# SetCut — Design (working name)
+# BoothSync — Design
 
 Date: 2026-11-16
 Status: Draft for review (rev 2: personal-use focus)

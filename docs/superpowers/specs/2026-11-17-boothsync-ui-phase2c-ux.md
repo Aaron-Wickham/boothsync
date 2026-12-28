@@ -1,4 +1,4 @@
-# SetCut Phase 2c design: effects and the clip bank (Timeline)
+# BoothSync Phase 2c design: effects and the clip bank (Timeline)
 
 Before writing this I read: plan Task 0, the plan header, Global Constraints, Review Focus and "Calls made"; the Phase 2b UX spec (its rulings 1–20 stay binding); `DESIGN.md`; `lib/shortcuts.ts` (`TIMELINE_SHORTCUTS`); and `EditControls.tsx`, `TimelineSide.tsx`, `ShotInspector.tsx`, `EditLane.tsx`, `SongMapActions.tsx` (`DropActions`, `PartActions`, `itemMenu`), `ProgramMonitor.tsx` and the `.tl-top`, `.tl-side`, `.edit-panel`, `.drop-line` and `.tile-cap` rules in `app.css`.
 
@@ -180,7 +180,7 @@ Clips                                  Empty                                  Re
 - Active tab: `--text`, 600, a 2px `--text` underline. Inactive: `--text-muted`, 500. Hover moves the text to `--text`. No accent (accent is reserved).
 - The "Out of date" badge sits after the tabs and shows on either tab. The `⋯` Edit actions menu shows on the Edit tab only.
 - Each tab panel is `role="tabpanel"` with `aria-labelledby`. Both stay mounted; the hidden one gets `hidden`.
-- The chosen tab is per project in `localStorage` key `setcut:edit-tab:{projectId}` (try/catch; default Edit).
+- The chosen tab is per project in `localStorage` key `boothsync:edit-tab:{projectId}` (try/catch; default Edit).
 - With no edit yet, the Clips tab still works. With the master unset there is no panel at all (2b), so no clips either.
 
 ### Effects section (Edit tab, after Camera mix, before the stats)
@@ -188,7 +188,7 @@ Clips                                  Empty                                  Re
 - **Preview switch:** a `.switch` "Show in preview" with the key hint "⇧E" (muted mono `--fs-xs`, `aria-hidden`).
   - Off because of `prefers-reduced-motion` (and never switched by them): help line "Off because your Mac is set to reduce motion. Effects are still in the edit."
   - Off by their choice: help line "Effects are in the edit but not shown here."
-  - Stored app-wide in `localStorage` key `setcut:fx-preview` (try/catch), `"on"|"off"`. With no stored value it follows `prefers-reduced-motion` (off when reduce). Not a project setting and not undoable.
+  - Stored app-wide in `localStorage` key `boothsync:fx-preview` (try/catch), `"on"|"off"`. With no stored value it follows `prefers-reduced-motion` (off when reduce). Not a project setting and not undoable.
 - **`.fx-row`** (five, in this order: Push-in, Stutter, Punch-in, Flash, Beat pulse). Two lines in the edit panel:
   - Line 1: `.switch` labelled by the name; name (`--fs-sm`, 500); `.fx-where` muted `--fs-xs`: the place word, then " · {n}" with the number of places it was put in the current edit, when on. Places count drops for Punch-in and Flash, builds for Push-in, stutter windows for Stutter, drop parts with kicks for Beat pulse.
   - Line 2: `<input type="range">` 0–100, step 5, full width; the value in mono, right, width `--pct-input-w`.

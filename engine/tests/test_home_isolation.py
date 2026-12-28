@@ -7,7 +7,6 @@ from boothsync.project.store import ProjectStore
 
 def test_app_dir_is_not_the_real_home_in_tests():
     assert paths.app_dir() != _REAL_HOME
-    assert Path.home() / ".setcut" != paths.app_dir()
     assert Path.home() / ".boothsync" != paths.app_dir()
 
 

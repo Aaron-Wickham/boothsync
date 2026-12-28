@@ -1,4 +1,4 @@
-# SetCut redesign Phase 2 (shell, Projects home, Import) Implementation Plan
+# BoothSync redesign Phase 2 (shell, Projects home, Import) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,11 +8,11 @@
 
 **Tech Stack:** React 19 + TS + Vite, vitest + Testing Library (ui); FastAPI + pydantic + pytest via uv (engine).
 
-**Spec:** `docs/superpowers/specs/2026-11-17-setcut-redesign-phase2-design.md` (numbered "calls" referenced as §call N) on top of `docs/superpowers/specs/2026-11-17-setcut-redesign-design.md`. Audit IDs (A1…C11) are in `/Users/aaronwickham/Documents/GitHub/setcut/.design-steward/2026-11-17-ds-audit/ux-audit-shell-projects-import.md`. Mockups: row "Phase 2" of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (copy below is authoritative where it differs).
+**Spec:** `docs/superpowers/specs/2026-11-17-boothsync-redesign-phase2-design.md` (numbered "calls" referenced as §call N) on top of `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md`. Audit IDs (A1…C11) are in `/Users/aaronwickham/Documents/GitHub/boothsync/.design-steward/2026-11-17-ds-audit/ux-audit-shell-projects-import.md`. Mockups: row "Phase 2" of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (copy below is authoritative where it differs).
 
 ## Global Constraints
 - Test commands: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`. All must pass at the end of every task that touches that side.
-- Tests never touch `~/.setcut`.
+- Tests never touch `~/.boothsync`.
 - A test asserting old copy is updated in the same commit as the copy, never deleted to pass.
 - Use the primitives in `ui/src/ui/` (Button, MenuButton, Popover, Dialog, NextStepStrip, StepTrail, EmptyState, Disclosure, InfoTip, Tour/useTour, Notice, Badge). No new dependencies.
 - Voice: verbs on buttons; one retry wording "Try again" (drives and the offline notice keep "Check again"); no raw engine text on screen except inside a "Details" disclosure; status "Needs a listen" not "Needs review" on these screens.
@@ -33,10 +33,10 @@
 ### Task 1: Engine — remove recording, restart a stuck recording, Role/Motion options
 
 **Files:**
-- Modify: `engine/src/setcut/project/models.py:51-59` (Role, Motion)
-- Modify: `engine/src/setcut/api/projects.py` (two routes, CameraPatch validation)
-- Modify: `engine/src/setcut/api/services.py` (`remove_recording`, `process_recording`)
-- Modify: `engine/src/setcut/edit/generate.py:50` (ROLE_ORDER), `engine/src/setcut/edit/footage.py:22,87` (shake weights)
+- Modify: `engine/src/boothsync/project/models.py:51-59` (Role, Motion)
+- Modify: `engine/src/boothsync/api/projects.py` (two routes, CameraPatch validation)
+- Modify: `engine/src/boothsync/api/services.py` (`remove_recording`, `process_recording`)
+- Modify: `engine/src/boothsync/edit/generate.py:50` (ROLE_ORDER), `engine/src/boothsync/edit/footage.py:22,87` (shake weights)
 - Test: `engine/tests/test_api.py`, `engine/tests/test_edit_footage.py`, `engine/tests/test_edit_generate.py`
 
 **Interfaces:**
@@ -183,7 +183,7 @@
   - "Start them" calls `processRecording` for each stuck id; if one rejects, the others are still called and an alert reads "Couldn't start {name}. Try again." (plain text via `describeError`).
   - only one `.btn.primary` in the document in every branch (assert `querySelectorAll(".btn.primary").length === 1`).
   - Project format is inside a closed Disclosure titled "Project format" whose summary shows "3840×2160 · 29.97 fps"; opening it shows the selects; "Retry sync" now reads "Try again".
-  - first visit shows the tour card "Master audio" (1 of 4); "Skip tour" stores `setcut:tour:import`; Help → "Show the Import tour" reopens it; while it is open ⇧A and ⌘↵ do nothing.
+  - first visit shows the tour card "Master audio" (1 of 4); "Skip tour" stores `boothsync:tour:import`; Help → "Show the Import tour" reopens it; while it is open ⇧A and ⌘↵ do nothing.
   - ⇧A, ⇧M, ⌘↵ still work with no layer open.
 - [ ] **Step 2:** run → FAIL.
 - [ ] **Step 3:** implement. The strip is `position: sticky; top: 0` inside `.workspace`, the counts line under it. Primary action handlers: master → `handle.current.choose()`, camera → existing `addCamera`, restart → `Promise.allSettled` over `stuckIds`, continue → navigate `/p/:id/sync`. ⌘↵ unchanged (only when ready).
@@ -198,12 +198,12 @@
 
 **Interfaces:**
 - Consumes: `api.deleteRecording` (Task 2), `MenuButton`, `ConfirmDialog`.
-- Produces: `plainJobError(kind: "proxy" | "sync", raw: string | null): string` in `errors.ts`. Map (case-insensitive substring of `raw`): `moov atom not found` → "the file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording."; `No space left` → "the disk is full. Free some space, then Try again."; `No such file` / `does not exist` → "the file isn't where it was. Connect its drive, then Try again."; `Invalid data found` / `could not find codec` / `Unsupported codec` → "SetCut can't read this file. Remove it, or convert it and add it again."; `no master audio` → "there's no master audio yet."; anything else → "something went wrong. Try again; if it keeps failing, remove this recording." Full line: `${kind === "proxy" ? "Couldn't make the proxy" : "Couldn't sync it"}: ${mapped}`.
+- Produces: `plainJobError(kind: "proxy" | "sync", raw: string | null): string` in `errors.ts`. Map (case-insensitive substring of `raw`): `moov atom not found` → "the file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording."; `No space left` → "the disk is full. Free some space, then Try again."; `No such file` / `does not exist` → "the file isn't where it was. Connect its drive, then Try again."; `Invalid data found` / `could not find codec` / `Unsupported codec` → "BoothSync can't read this file. Remove it, or convert it and add it again."; `no master audio` → "there's no master audio yet."; anything else → "something went wrong. Try again; if it keeps failing, remove this recording." Full line: `${kind === "proxy" ? "Couldn't make the proxy" : "Couldn't sync it"}: ${mapped}`.
 
 - [ ] **Step 1:** tests:
   - `errors.test.ts`: each mapping above, and a null raw.
   - `mediaWarnings.test.ts`: low-confidence GP-Log warning text "Looks like GP-Log, the flat, grey-looking GoPro picture. Is it?"; a recording with `color_override` set yields an info line `{ level: "info", text: "Colour: GP-Log, set by you.", action: "change-color" }` (Normal colour: "Colour: Normal colour, set by you.").
-  - `ImportScreen.test.tsx`: GP-Log buttons "Yes, it's GP-Log" / "No, normal colour" and hint "Your answer rebuilds this proxy (a few minutes)."; computed height of `.warnings .btn` uses `var(--hit-min)` (assert the class/CSS rule exists in `app.css` via a CSS-text check like existing token tests); Change menu items "GP-Log", "Normal colour", "Let SetCut decide" call `setColor` with `gp_log`, `standard`, `null`; failed proxy row shows badge "Proxy failed", button "Try again", the full-width line from `plainJobError`, and "Details" revealing the raw text; sync cell shows "91% sure" for confidence 0.91; row ⋯ (`Actions for GX010044`) → "Remove recording…" → dialog "Remove GX010044 from Cam 2?" with body "SetCut forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later." and buttons Cancel (focused) / "Remove recording"; confirming calls `deleteRecording` then refetch; failure keeps the dialog open with the plain error.
+  - `ImportScreen.test.tsx`: GP-Log buttons "Yes, it's GP-Log" / "No, normal colour" and hint "Your answer rebuilds this proxy (a few minutes)."; computed height of `.warnings .btn` uses `var(--hit-min)` (assert the class/CSS rule exists in `app.css` via a CSS-text check like existing token tests); Change menu items "GP-Log", "Normal colour", "Let BoothSync decide" call `setColor` with `gp_log`, `standard`, `null`; failed proxy row shows badge "Proxy failed", button "Try again", the full-width line from `plainJobError`, and "Details" revealing the raw text; sync cell shows "91% sure" for confidence 0.91; row ⋯ (`Actions for GX010044`) → "Remove recording…" → dialog "Remove GX010044 from Cam 2?" with body "BoothSync forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later." and buttons Cancel (focused) / "Remove recording"; confirming calls `deleteRecording` then refetch; failure keeps the dialog open with the plain error.
 - [ ] **Step 2:** run the three files → FAIL.
 - [ ] **Step 3:** implement. CSS: `.warnings li { align-items: center; gap: var(--sp-2) }`, `.warnings .btn { height: var(--hit-min); padding: 0 var(--sp-2) }`; the failure line uses the `.warnings` list with level error; Details is a `<details>`/`Disclosure` holding `<pre class="mono">`.
 - [ ] **Step 4:** `npx vitest run && npx tsc -b` → PASS.
@@ -220,7 +220,7 @@
 
 - [ ] **Step 1:** tests:
   - Role select lists the seven presets, then this project's custom roles, then "New role…"; choosing "New role…" shows an input "Role name" (autofocus); ↵ saves `{ role: typed }`, Esc cancels back to the previous value; a blank ↵ cancels; the input has `maxLength=40`.
-  - Motion select options "Fixed (tripod or stand)", "Handheld or moving", "Gimbal or stabilised"; an InfoTip "About Motion" opens "How steady this camera is. SetCut uses it to judge shaky footage; it isn't the Motion effect."
+  - Motion select options "Fixed (tripod or stand)", "Handheld or moving", "Gimbal or stabilised"; an InfoTip "About Motion" opens "How steady this camera is. BoothSync uses it to judge shaky footage; it isn't the Motion effect."
   - The camera name `h2` has no tabindex or click handler; the ✎ button ("Rename {label}") is the one target (C8); shortcut sheet line "↵ Edit the focused camera name" becomes "✎ Rename a camera" (update `IMPORT_SHORTCUTS`) — keep ↵ working on the focused ✎ button (native button).
   - PathInput error has `role="alert"` (C9).
   - With recordings, the path field is hidden behind a ghost "Paste a path…" button; label is `Path for {camera label}` (C10); with no recordings it shows as today.

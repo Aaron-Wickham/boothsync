@@ -52,8 +52,8 @@ if [[ -f "$HERE/build/models/.complete" ]] && verify "$HERE/build/models" quiet;
 fi
 
 mkdir -p "$OUT/models/torch"
-# this Mac's app folder (~/.boothsync; ~/.setcut on a Mac whose app hasn't run since the rename)
-MINE="$HOME/.boothsync"; [[ -d "$MINE" ]] || MINE="$HOME/.setcut"
+# this Mac's app folder (~/.boothsync)
+MINE="$HOME/.boothsync"
 if [[ -d "$MINE/models/torch" && ! -f "$OUT/models/.beat_this.ready" ]]; then
   cp -R "$MINE/models/torch/." "$OUT/models/torch/"   # read only: the beat tracker's copy
 fi

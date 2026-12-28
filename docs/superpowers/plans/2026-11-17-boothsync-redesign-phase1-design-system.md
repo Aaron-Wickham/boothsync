@@ -1,8 +1,8 @@
-# SetCut Redesign Phase 1: Design System and Brand Implementation Plan
+# BoothSync Redesign Phase 1: Design System and Brand Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give SetCut a real design system:
+**Goal:** Give BoothSync a real design system:
 - the "Booth" look as tokens, Inter bundled, and the Offset Cut logo;
 - shared React primitives in `ui/src/ui/`;
 - a dev-only `/_design` showcase;
@@ -17,20 +17,20 @@ Today's screens then wear the new look, and their hand-built menus, dialogs, tog
 
 **Tech Stack:** React 19, TypeScript, Vite, Vitest + Testing Library, plain CSS. No new runtime dependencies.
 
-**Spec:** `docs/superpowers/specs/2026-11-17-setcut-redesign-design.md` (§3, §6, §7, §8 Phase 1). Inputs:
+**Spec:** `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` (§3, §6, §7, §8 Phase 1). Inputs:
 - `.design-steward/2026-11-17-ds-audit/canon-report.md` (the conflicts to settle);
 - `.design-steward/2026-11-17-ds-audit/logo/kit/` (logo files).
 
-These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/setcut/.design-steward/`, outside this worktree. Copy what a task names from there.
+These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/boothsync/.design-steward/`, outside this worktree. Copy what a task names from there.
 
 ## Global Constraints
-- Work in the worktree `/Users/aaronwickham/Documents/GitHub/setcut/.claude/worktrees/redesign` on branch `redesign/design-system`. Never touch the main checkout's files except to read `.design-steward/`.
+- Work in the worktree `/Users/aaronwickham/Documents/GitHub/boothsync/.claude/worktrees/redesign` on branch `redesign/design-system`. Never touch the main checkout's files except to read `.design-steward/`.
 - **No new runtime dependencies. Offline:** no `http(s)://` URL in any CSS or HTML the app ships.
 - **Tests must pass at every commit:**
   - `cd ui && npx vitest run && npx tsc -b && npm run build`
   - `cd engine && uv run pytest -q`
-  - Tests never touch `~/.setcut`.
-- **Do not change visible copy or accessible names in this phase.** Labels, roles, `aria-label`s, test ids and the classes tests assert on stay the same. Copy changes (Voice) land with each screen's own phase. Exception: Task 2 adds the logo's accessible name inside the existing "SetCut" brand link.
+  - Tests never touch `~/.boothsync`.
+- **Do not change visible copy or accessible names in this phase.** Labels, roles, `aria-label`s, test ids and the classes tests assert on stay the same. Copy changes (Voice) land with each screen's own phase. Exception: Task 2 adds the logo's accessible name inside the existing "BoothSync" brand link.
 - **Behaviour is unchanged:** every keyboard shortcut, undo and redo, every state.
 - **Colours come only from tokens.** No hex, `rgb()` or named colour outside `tokens.css`. The existing exception is `--fx-flash`'s white, which stays until Flash is removed in Phase 4.
 - **Booth tokens (exact values):**
@@ -101,7 +101,7 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/setcut/.
   - Brand: `Logo.tsx`.
   - `index.ts`: the barrel.
 - `ui/src/screens/DesignShowcase.tsx`, the `/_design` route (dev builds only).
-- `ui/public/brand/`: the favicon set, `site.webmanifest`, `setcut-app-icon.svg`, `lockup-horizontal-amber-on-black.svg`.
+- `ui/public/brand/`: the favicon set, `site.webmanifest`, `boothsync-app-icon.svg`, `lockup-horizontal-amber-on-black.svg`.
 - `docs/brand/`: master SVGs, `USAGE.md`, `kit.py`.
 
 **Modify**
@@ -111,7 +111,7 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/setcut/.
   - `ui/src/screens/ProjectsHome.tsx`;
   - `ui/src/components/ConfirmDialog.tsx`, `SongMapActions.tsx`, `SongMap.tsx`, `ShotInspector.tsx`, `CameraCard.tsx`;
   - `ui/src/components/EditControls.tsx` (Segmented, tabs), `EffectsSection.tsx` (Switch), `Transport.tsx`, `SyncInspector.tsx` (segmented).
-- Docs and housekeeping: `DESIGN.md`, `docs/superpowers/specs/2026-11-16-setcut-ui-phase1-ux.md` (a superseded note at the top), `.gitignore` (add `.design-steward/`).
+- Docs and housekeeping: `DESIGN.md`, `docs/superpowers/specs/2026-11-16-boothsync-ui-phase1-ux.md` (a superseded note at the top), `.gitignore` (add `.design-steward/`).
 
 ---
 
@@ -170,12 +170,12 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/setcut/.
 - Modify: `ui/index.html`, `ui/src/shell/AppFrame.tsx`, `.gitignore`
 
 **Interfaces:**
-- Produces: `Logo({ variant = "lockup", height = 22 }: { variant?: "lockup" | "mark"; height?: number })`. It renders an inline `<svg role="img" aria-label="SetCut">` with the mark in `var(--accent)` and the wordmark in `var(--text)`.
+- Produces: `Logo({ variant = "lockup", height = 22 }: { variant?: "lockup" | "mark"; height?: number })`. It renders an inline `<svg role="img" aria-label="BoothSync">` with the mark in `var(--accent)` and the wordmark in `var(--text)`.
 
 - [ ] **Step 1: Failing test**
 
   `Logo.test.tsx`:
-  - `getByRole("img", { name: "SetCut" })` exists.
+  - `getByRole("img", { name: "BoothSync" })` exists.
   - Its `height` attribute is `"22"`.
   - The mark paths use `fill="var(--accent)"`.
   - With `variant="mark"` there is one `<g>` of paths and no wordmark group.
@@ -185,8 +185,8 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/setcut/.
 - [ ] **Step 3: Implement**
 
   - **Logo paths:** copy the path data from `.design-steward/2026-11-17-ds-audit/logo/kit/lockup-horizontal-amber-on-black.svg` (main checkout). Keep its viewBox, drop the background rect, and replace the fills with the `var()` values.
-  - **Brand link:** in `AppFrame.tsx`, the brand `Link` keeps its accessible name "SetCut". It renders `<Logo />`, and the visible text "SetCut" is removed because the SVG carries the name.
-  - **Files:** copy into `ui/public/brand/`: `favicon.svg`, `favicon.ico`, `favicon-16/32/48.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `maskable-512.png`, `site.webmanifest`, `setcut-app-icon.svg`. Rewrite the manifest's icon paths to `/brand/…`.
+  - **Brand link:** in `AppFrame.tsx`, the brand `Link` keeps its accessible name "BoothSync". It renders `<Logo />`, and the visible text "BoothSync" is removed because the SVG carries the name.
+  - **Files:** copy into `ui/public/brand/`: `favicon.svg`, `favicon.ico`, `favicon-16/32/48.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `maskable-512.png`, `site.webmanifest`, `boothsync-app-icon.svg`. Rewrite the manifest's icon paths to `/brand/…`.
   - **`index.html`:** add the `<link>` lines from `kit/head-snippet.html` with `/brand/` paths, plus `<meta name="theme-color" content="#070708">`.
   - **`docs/brand/`:** copy `kit/*.svg`, `USAGE.md` and `logo/kit.py`. Change `kit.py`'s `FONT` constant to a note that the outlines are already in the SVGs.
   - **`.gitignore`:** add `.design-steward/`.
@@ -195,7 +195,7 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/setcut/.
 
   `cd ui && npx vitest run && npx tsc -b && npm run build`. Expected: PASS. Also check that `ui/dist/brand/favicon.svg` exists.
 
-  The shell tests find the brand link by name "SetCut", and the name is kept.
+  The shell tests find the brand link by name "BoothSync", and the name is kept.
 
 - [ ] **Step 5: Commit**: `"Brand: Offset Cut logo in the app bar, favicon set, brand masters"`
 
@@ -343,7 +343,7 @@ Navigation and guidance:
 - `Tour({ id, steps: { target: string /* CSS selector */; title; body }[], open?, onClose })`:
   - A card anchored next to the target, with "1 of n", Skip tour and Next/Done.
   - It never blocks clicks elsewhere.
-  - The seen-state lives in `localStorage` key `setcut:tour:{id}`, with every access wrapped in try/catch.
+  - The seen-state lives in `localStorage` key `boothsync:tour:{id}`, with every access wrapped in try/catch.
   - `useTour(id)` returns `{ open, start }` and auto-opens once when unseen.
 
 Steps:
@@ -355,7 +355,7 @@ Steps:
   - InfoTip: opens on click and Esc closes it.
   - Tour:
     - auto-opens when unseen;
-    - Skip sets `setcut:tour:{id}` and closes;
+    - Skip sets `boothsync:tour:{id}` and closes;
     - it does not open again on remount;
     - when `localStorage.getItem` throws, it still renders and closes (stub it to throw).
   - Progress: `aria-valuenow`.
@@ -450,7 +450,7 @@ Steps:
 ### Task 9: `DESIGN.md` rewritten around the system
 
 **Files:**
-- Modify: `DESIGN.md`, `docs/superpowers/specs/2026-11-16-setcut-ui-phase1-ux.md`
+- Modify: `DESIGN.md`, `docs/superpowers/specs/2026-11-16-boothsync-ui-phase1-ux.md`
 
 **Content** (keep each section short; lists, not long paragraphs):
 
@@ -482,7 +482,7 @@ Steps:
   ```
 
   Each class must be found in `ui/src/styles/*.css`. Each `--token` must be in `tokens.css`.
-- [ ] **Step 2: Commit**: `"DESIGN.md: the SetCut design system (Booth)"`
+- [ ] **Step 2: Commit**: `"DESIGN.md: the BoothSync design system (Booth)"`
 
 ### Task 10: Verify in the running app, then open the PR
 
@@ -494,10 +494,10 @@ Steps:
 - [ ] **Step 2: Start this worktree's engine on a spare port**
 
   ```bash
-  cd engine && SETCUT_PORT=8766 SETCUT_NO_OPEN=1 ../scripts/start.sh
+  cd engine && BOOTHSYNC_PORT=8766 BOOTHSYNC_NO_OPEN=1 ../scripts/start.sh
   ```
 
-  It reads `~/.setcut`. Open projects; change nothing.
+  It reads `~/.boothsync`. Open projects; change nothing.
 - [ ] **Step 3: Check every screen and overlay**
 
   Open each at 1440x900 in the browser pane:

@@ -118,6 +118,7 @@ function collect(repo = REPO) {
     electron: ((desktopLock.packages || {})["node_modules/electron"] || {}).version || "",
     python: (/^requires-python = "==?([\d.]+?)(?:\.\*)?"$/m.exec(read(repo, "engine", "uv.lock")) || [])[1] || "",
   };
+  versions.dav1d = versions.ffmpeg.dav1d;
   const pythonAll = shippedPython(parseUvLock(read(repo, "engine", "uv.lock")));
   const python = pythonAll.filter((p) => !leftOut.has(p.name));
   const npm = shippedNpm(readJson(repo, "ui", "package-lock.json"));
@@ -168,7 +169,7 @@ function body(model, links) {
   for (const p of model.parts) {
     let note = esc(p.note);
     if (p.flags === "ffmpeg") note += ` Built with: <code>${esc(versions.ffmpeg.flags.join(" "))}</code>.`;
-    if (p.source) note += ` Source: ${link(p.source.replace("{ffmpeg}", versions.ffmpeg.version).replaceAll("{dav1d}", versions.ffmpeg.dav1d))}`;
+    if (p.source) note += ` Source: ${link(p.source.replace("{ffmpeg}", versions.ffmpeg.version).replaceAll("{dav1d}", versions.dav1d))}`;
     out.push(row(p.name, p.licence, note, links));
   }
   out.push("  </ul>");

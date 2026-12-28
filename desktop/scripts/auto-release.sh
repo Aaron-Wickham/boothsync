@@ -38,7 +38,7 @@
 # release whose key is already published doesn't pack or upload it again. BOOTHSYNC_RUNTIME_PACK=0 makes the
 # full installer instead (`npm run dist`), with everything in it.
 #
-# Nothing here touches ~/.boothsync or ~/.setcut (your projects) or the folder you work in.
+# Nothing here touches ~/.boothsync, your projects or the folder you work in.
 #
 # No `set -e` here, on purpose: every step's failure is handled where it happens (a release that fails
 # must still write its state and send its notification, and part 2 must still run).

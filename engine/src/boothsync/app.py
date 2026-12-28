@@ -127,8 +127,6 @@ def create_app(
     """`allowed_hosts` defaults to the loopback names; tests add TestClient's "testserver"."""
     configure_logging()
     ensure_tool_path()  # ffmpeg/ffprobe, even when the app was opened from the Dock with the bare system PATH
-    if data_dir is None:
-        paths.carry_over()  # ~/.setcut (from before the rename) copied into ~/.boothsync, once
     jobs = JobQueue()
 
     @asynccontextmanager

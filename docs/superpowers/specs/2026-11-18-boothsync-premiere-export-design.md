@@ -1,15 +1,15 @@
-# SetCut: full-set Premiere export, with the intro/outro fades
+# BoothSync: full-set Premiere export, with the intro/outro fades
 
 Date: 2026-11-18. Status: approved by the user ("Approve, build it", 2026-11-18).
 
-Builds on: `2026-11-16-setcut-design.md` §6.8 (fade preset) and §6.10 (export target 1), and `2026-11-17-setcut-redesign-design.md` (steps, Booth look, voice, `DESIGN.md`). Where this doc and §6.10 differ, this doc wins.
+Builds on: `2026-11-16-boothsync-design.md` §6.8 (fade preset) and §6.10 (export target 1), and `2026-11-17-boothsync-redesign-design.md` (steps, Booth look, voice, `DESIGN.md`). Where this doc and §6.10 differ, this doc wins.
 
 ## 1. Intent
 
-Today SetCut can sync, find drops, cut and add Motion, but nothing leaves the app. The user finishes every set in Premiere Pro (logo, intro/outro, colour, small fixes) and does not re-cut angles there. This phase gets the finished cut into Premiere in one step, with the user's signature intro and outro already built in, so Premiere is only for touch-ups.
+Today BoothSync can sync, find drops, cut and add Motion, but nothing leaves the app. The user finishes every set in Premiere Pro (logo, intro/outro, colour, small fixes) and does not re-cut angles there. This phase gets the finished cut into Premiere in one step, with the user's signature intro and outro already built in, so Premiere is only for touch-ups.
 
 The user's words:
-- "if adding the apps own export is too much, we can just rely on the xml to premiere" — so no rendering in SetCut this phase.
+- "if adding the apps own export is too much, we can just rely on the xml to premiere" — so no rendering in BoothSync this phase.
 - "yes build the fades in, let me pick the camera".
 - "the beginning and end of the video will have too much length" — so the start and end are theirs to set.
 - "The ramp up of the fade should be smooth and the same" — in and out, picture and sound.
@@ -25,7 +25,7 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
 - The user sets where the video starts and ends on the timeline, and picks the room-sound camera.
 
 **Non-goals**
-- Rendering video in SetCut (§6.10 target 2), YouTube chapters (target 3), social clips.
+- Rendering video in BoothSync (§6.10 target 2), YouTube chapters (target 3), social clips.
 - Colour grading or baking LUTs. The user grades in Premiere.
 - A Premiere multicam sequence, or re-cutting angles in Premiere.
 - Writing `.prproj`, FCPXML (Premiere can't import it) or AAF.
@@ -102,11 +102,11 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
 ## 6. The export (engine)
 
 ### 6.1 Shape of the code
-- `setcut/export/` (new package):
+- `boothsync/export/` (new package):
   - `timeline.py`: the neutral description. `ExportSequence{name, width, height, fps, duration_frames, video_tracks, audio_tracks, markers}`; `ClipItem{file, source_in, source_out, start, end, keyframes, enabled_channels}`; `Keyframes{param, points[(frame, value)]}`; `Marker{frame, name, comment}`. All times in sequence frames (integers).
   - `full_set.py`: `full_set_sequence(project, view_edit, analysis, export_settings) -> ExportSequence`. Pure.
   - `fades.py`: the curves (§6.3) and the keyframes they produce. Pure. Also used to mix the "Hear the intro" preview, so app and Premiere share one curve.
-  - `xmeml.py`: `write_xmeml(sequences: list[ExportSequence]) -> str`. Pure; knows nothing about SetCut.
+  - `xmeml.py`: `write_xmeml(sequences: list[ExportSequence]) -> str`. Pure; knows nothing about BoothSync.
 - The Clips export later adds `clip_sequence(...)` and calls `write_xmeml` with one sequence per clip.
 
 ### 6.2 Time, sync and drift
@@ -182,7 +182,7 @@ The user agreed (2026-11-18) to the builder controlling Premiere on their Mac fo
 - All existing tests keep passing: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`.
 
 ### 7.3 Check by eye
-On a **copy** of #012 (never the original), with the engine on port 8766 and `SETCUT_HOME` in a scratch folder: set the handles, pick the room camera, hear the intro and outro, export, and import the file into Premiere. Check: cuts and Motion match the app at three drops; sync holds at the start, middle and end; the fades look and sound as specified; markers present; nothing offline.
+On a **copy** of #012 (never the original), with the engine on port 8766 and `BOOTHSYNC_HOME` in a scratch folder: set the handles, pick the room camera, hear the intro and outro, export, and import the file into Premiere. Check: cuts and Motion match the app at three drops; sync holds at the start, middle and end; the fades look and sound as specified; markers present; nothing offline.
 
 ### 7.4 What the Premiere import check found (2026-11-18)
 Done on Premiere Pro 2026 with #012's real files, in a scratch project that was then thrown away.
@@ -194,7 +194,7 @@ Done on Premiere Pro 2026 with #012's real files, in a scratch project that was 
 ## 8. Constraints
 - Personal tool, offline, Apple Silicon Mac. Originals are never copied or changed.
 - Stack unchanged: FastAPI + pydantic engine, React 19 + TS UI, plain CSS on the Booth tokens, `DESIGN.md` voice and one amber per screen.
-- Tests never touch `~/.setcut`.
+- Tests never touch `~/.boothsync`.
 
 ## 9. Calls made in this design (for the user to check)
 - **Export is its own step, between Motion and Clips.** Cost: a seventh step.
@@ -208,7 +208,7 @@ Done on Premiere Pro 2026 with #012's real files, in a scratch project that was 
 - **The crossfade curve is picked by measuring #012** (equal-power or the equal-gain S-curve, whichever stays flatter), so there is no dip and no bump.
 - **Fades never overlap**: the lead and tail are at least as long as the fades, and the fades at most as long as the lead and tail.
 - **Motion is two keyframes per cut** even if Premiere straightens the easing on import. Cost: the zoom's speed through the middle may be even rather than eased; Premiere's Ease In/Out fixes it for all cuts at once.
-- **"Hear the intro / outro" is included** so the fades can be judged in SetCut. Cost: one preview endpoint and a little player work.
+- **"Hear the intro / outro" is included** so the fades can be judged in BoothSync. Cost: one preview endpoint and a little player work.
 - **Cuts without footage export as black with a marker.**
 
 ## 10. Left to the builder

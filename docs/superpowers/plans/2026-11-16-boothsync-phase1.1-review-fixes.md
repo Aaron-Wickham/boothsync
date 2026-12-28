@@ -1,4 +1,4 @@
-# SetCut Phase 1.1 — Review Fixes Implementation Plan
+# BoothSync Phase 1.1 — Review Fixes Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax.
 
@@ -8,10 +8,10 @@
 
 **Tech Stack:** existing (Python 3.12 FastAPI engine, React 19 + TS UI, Vitest, pytest).
 
-**Spec:** `docs/superpowers/specs/2026-11-16-setcut-phase1.1-design.md` (plus Phase 1 spec, UX spec and DESIGN.md, which stay binding).
+**Spec:** `docs/superpowers/specs/2026-11-16-boothsync-phase1.1-design.md` (plus Phase 1 spec, UX spec and DESIGN.md, which stay binding).
 
 ## Global Constraints
-- All Phase 1 Global Constraints (plan `2026-11-16-setcut-phase1-ingest-sync.md`) still hold: mapping formula, never write to source media, atomic writes, 127.0.0.1 + Host/Origin guards, tokens-only UI, UX copy per DESIGN.md Voice.
+- All Phase 1 Global Constraints (plan `2026-11-16-boothsync-phase1-ingest-sync.md`) still hold: mapping formula, never write to source media, atomic writes, 127.0.0.1 + Host/Origin guards, tokens-only UI, UX copy per DESIGN.md Voice.
 - Recording identity = hash of resolved absolute path. Never key anything by file name.
 - Reason copy: `short` ≤ 6 words, sentence case, no jargon; `detail` one sentence with the numbers.
 - Clock placement trusts only recordings of the **same camera**; tolerance: clock prediction vs audio within 0.5 s counts as agreeing (creation_time has 1 s resolution).
@@ -27,13 +27,13 @@
 ---
 
 ### Task 1: File naming conventions and duplicate-safe grouping
-**Files:** Modify `engine/src/setcut/media/gopro.py`, `engine/src/setcut/media/probe.py` (GoPro filename detection uses the shared parser). Test: `engine/tests/test_gopro.py`.
+**Files:** Modify `engine/src/boothsync/media/gopro.py`, `engine/src/boothsync/media/probe.py` (GoPro filename detection uses the shared parser). Test: `engine/tests/test_gopro.py`.
 **Interfaces:** `parse_gopro_name(filename) -> GoProName | None` now also recognises `GS` and legacy (`GOPR####` = chapter 1, `GP######` = chapter N+1… exactly: `GOPR0024` → chapter 1 file 24; `GP010024` → chapter 2 file 24; `GP020024` → chapter 3). `GoProName.prefix` for legacy is `"GOPR"` for both forms so they group together. `collect_media_files` accepts `.mp4 .mov .m4v .mkv .mts .m2ts .avi` (any case) and ignores `.lrv .thm`, `._*`, `.DS_Store`, hidden files. Non-GoPro ordering: creation_time, then natural sort of file name.
 - [ ] Tests first: legacy chain `GOPR0024.MP4, GP010024.MP4, GP020024.MP4` → 1 recording, 3 files in order; `GS010005.360`-style ignored (not a video ext) but `GS010005.MP4` parsed; mixed case `gx010024.mp4`; natural order `clip2.mov` before `clip10.mov` when creation times equal/missing; `IMG_1234.MOV`, `DJI_0001.MP4`, `C0001.MP4`, `MVI_0042.MOV` each single recordings; `.MTS` accepted; same `GX010024.MP4` in `GOPRO 1/` and `GOPRO 2/` given to two cameras → distinct ids (already true; keep a test); `Card A/GX010001.MP4` + `Card B/GX010001.MP4` for one camera → 2 recordings.
 - [ ] Implement; run `cd engine && uv run pytest tests/test_gopro.py tests/test_probe.py -q`; full suite; commit.
 
 ### Task 2: Review reasons, short-clip rule, same-camera overlap
-**Files:** `engine/src/setcut/project/models.py` (add `SyncReason`, `SyncResult.reasons: list[SyncReason] = []`), `engine/src/setcut/sync/service.py` (status + reasons), new `engine/src/setcut/sync/review.py`. Tests: `engine/tests/test_sync_review.py`.
+**Files:** `engine/src/boothsync/project/models.py` (add `SyncReason`, `SyncResult.reasons: list[SyncReason] = []`), `engine/src/boothsync/sync/service.py` (status + reasons), new `engine/src/boothsync/sync/review.py`. Tests: `engine/tests/test_sync_review.py`.
 **Interfaces:**
 - `SyncReason(code: Literal["few_check_points","low_agreement","ambiguous_match","overlaps_recording","clock_disagrees","no_audio","placed_by_clock","clock_estimate_only"], short: str, detail: str, level: Literal["info","warn"])`.
 - `sync_recording` attaches reasons for each failed rule: confidence < 0.6 → `low_agreement` ("Check points disagree" / "{inliers} of {n} check points agree."); peak_ratio < 2.0 → `ambiguous_match` ("Music repeats; match unsure" / "The best match is only {r:.1f}× stronger than the next."); inliers < 5 → `few_check_points` ("Short clip, few check points" / "Only {n} check points in a {dur} clip."); no audio → `no_audio` ("No camera audio").
@@ -42,7 +42,7 @@
 - [ ] Tests first (statuses + exact copy, overlap detection, manual untouched, JSON round trip, old project.json without `reasons` loads); implement; full suite; commit.
 
 ### Task 3: Same-camera clock placement pass
-**Files:** new `engine/src/setcut/sync/clock_place.py`; modify `engine/src/setcut/api/services.py` (run the pass as a job of kind `"place"` per camera after all sync jobs of a batch for that camera are terminal — chained with `on_done`, never blocking a worker), `jobs/queue.py` (add kind), `ui/src/api/types.ts` kind union. Tests: `engine/tests/test_clock_place.py`, `engine/tests/test_api_place.py`.
+**Files:** new `engine/src/boothsync/sync/clock_place.py`; modify `engine/src/boothsync/api/services.py` (run the pass as a job of kind `"place"` per camera after all sync jobs of a batch for that camera are terminal — chained with `on_done`, never blocking a worker), `jobs/queue.py` (add kind), `ui/src/api/types.ts` kind union. Tests: `engine/tests/test_clock_place.py`, `engine/tests/test_api_place.py`.
 **Interfaces:**
 - `clock_starts(camera, sync, fps) -> ClockModel | None`: anchors = this camera's recordings with status ok/manual, ≥ 5 inlier windows, confidence ≥ 0.9, and media[0].creation_time. Test conventions "start" (master_start = offset) and "end" (master_end = offset + duration) — pick the one whose anchor residuals (pred − actual) have spread ≤ 1.0 s; else None. Model = median residual correction; `predict(rec) -> float` master start.
 - `place_camera(project, camera, master_audio, rec_audio_loader, on_progress) -> dict[str, SyncResult]` for every non-manual, non-anchor recording of the camera:
@@ -56,7 +56,7 @@
 - [ ] Implement; full suite; commit.
 
 ### Task 4: Beat envelope endpoint
-**Files:** `engine/src/setcut/api/media.py`, `engine/src/setcut/media/waveform.py` (or new `envelope.py`). Tests: `engine/tests/test_envelope.py`.
+**Files:** `engine/src/boothsync/api/media.py`, `engine/src/boothsync/media/waveform.py` (or new `envelope.py`). Tests: `engine/tests/test_envelope.py`.
 **Interfaces:** `GET /api/projects/{id}/envelope?source=master|<rec_id>&start=&end=&points=` → `{values: number[]}` length `points`, each 0..1 = onset envelope (same as `sync.audio.envelope` band/rectify/log-diff) max-pooled per point, normalised by the window's 99th percentile; start/end in master time for master, recording time for recordings (same convention as /waveform); ≤ 60 s span; same containment/404 rules.
 - [ ] Tests: impulse train → peaks at the impulse times (±1 point); normalisation; span limit 400; unknown rec 404. Implement; commit.
 

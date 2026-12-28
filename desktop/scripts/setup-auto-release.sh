@@ -7,7 +7,7 @@
 # see auto-release.sh). Safe to run again.
 #   --demo "<project name or folder>": also copy that project to ~/.boothsync-release/demo, the set the website's
 #   product images are taken from on each release (scripts/make-demo.py: its previews are copies of its own;
-#   ~/.boothsync and ~/.setcut are never touched). The website shows it as "Friday Night Set", or the
+#   ~/.boothsync is never touched). The website shows it as "Friday Night Set", or the
 #   --demo-title "<title>" given, and its music file as "Mixer recording". Its footage and music must be
 #   on this Mac at each release: with any of it offline the images are not retaken (the last ones stand).
 #   Run it again to refresh the copy from the project as it is now.
@@ -80,7 +80,7 @@ if [[ -n "$DEMO" ]]; then
   if [[ -f "$DEMO/project.json" ]]; then
     SRC="$DEMO"
   else
-    FIND='import json,os,sys; h=os.path.expanduser("~/.boothsync"); h=h if os.path.isdir(h) else os.path.expanduser("~/.setcut"); r=json.load(open(h+"/projects.json")); m=[v["folder"] for v in r.values() if v["name"]==os.environ["DEMO"]]; m or sys.exit(1); print(m[0])'
+    FIND='import json,os,sys; h=os.path.expanduser("~/.boothsync"); r=json.load(open(h+"/projects.json")); m=[v["folder"] for v in r.values() if v["name"]==os.environ["DEMO"]]; m or sys.exit(1); print(m[0])'
     SRC="$(DEMO="$DEMO" python3 -c "$FIND")" || { echo "no project folder at $DEMO, and no project of that name in the projects list (~/.boothsync/projects.json)"; exit 1; }
   fi
   python3 "$HERE/scripts/make-demo.py" "$SRC" "$ROOT" "$DEMO_TITLE"

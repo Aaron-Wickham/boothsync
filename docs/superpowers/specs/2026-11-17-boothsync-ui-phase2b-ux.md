@@ -1,4 +1,4 @@
-# SetCut Phase 2b design: the cut on the Timeline (EDIT lane, program monitor, generator controls)
+# BoothSync Phase 2b design: the cut on the Timeline (EDIT lane, program monitor, generator controls)
 
 Before writing this I read: plan Task 0, "Calls made" and Global Constraints, plus Tasks 5, 6, 8 and 9 (`Shot`, `CameraShare`, `EditStats`, `EditNote`, `GET /edit` view, the ops); `DESIGN.md`; the Phase 2a UX spec; `TimelineScreen.tsx`, `VideoGrid.tsx`, `lib/shortcuts.ts`, `tokens.css` and `app.css` (`.block`, `.segmented`, `.tl-body`, `.tl-side`, `.lane-head-note`).
 
@@ -48,7 +48,7 @@ Everything uses existing tokens and classes, except the additions listed in "DES
 ### A. Timeline, Program mode, edit ready (1440×900, Drop 2 in view, a shot selected)
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ SetCut / #012 Warehouse   [Import] [Sync review] [Timeline]                                        [No jobs ▾] [?] │
+│ BoothSync / #012 Warehouse   [Import] [Sync review] [Timeline]                                        [No jobs ▾] [?] │
 ├──────────────────────────────────────────────────────────────────────────────┬─────────────────────────────────────┤
 │                                                                              │ Edit                            [⋯] │ ← .edit-panel
 │          ┌──────────────────────────────────────────────────────┐            │ [Re-roll selection]  [Re-roll all]  │
@@ -165,7 +165,7 @@ Range of shots                         Part (2a panel + 2b section)
 - **Crop guide:** kept, because it shows the output frame.
 - **Toggle:** a `.segmented` in the transport after the timecode, `role="radiogroup"` `aria-label="Video view"`, items "Program" and "Cameras", key `P`.
   - Not rendered until an edit exists.
-  - The first successful generate switches to Program once. After that the choice is per project in `localStorage` key `setcut:view:{projectId}` (try/catch).
+  - The first successful generate switches to Program once. After that the choice is per project in `localStorage` key `boothsync:view:{projectId}` (try/catch).
 
 ### `<EditPanel>` (`.panel.edit-panel`, `--side-w`, scrolls inside, `contain: size` like `.tl-side`)
 - **`.panel-head`:**
@@ -326,7 +326,7 @@ Use `e.code` (`Comma`, `Period`, `KeyL`, `KeyR`, `KeyP`, `Digit1`…). `⇧L`, `
 ---
 
 ## DESIGN.md additions
-1. **Camera palette** (one theme: SetCut is dark-only, `color-scheme: dark`). Ratios are against `--surface` #161A20 (WCAG). The order is by distinctness: most sets use 2–4 cameras, so 1–4 sit furthest from every status hue and from `--accent`.
+1. **Camera palette** (one theme: BoothSync is dark-only, `color-scheme: dark`). Ratios are against `--surface` #161A20 (WCAG). The order is by distinctness: most sets use 2–4 cameras, so 1–4 sit furthest from every status hue and from `--accent`.
    - `--cam-1` #7AA2FF (blue, 7.0:1)
    - `--cam-2` #F08BD6 (pink, 7.8:1)
    - `--cam-3` #BFD95E (lime, 11.1:1)

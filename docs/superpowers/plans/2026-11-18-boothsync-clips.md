@@ -1,4 +1,4 @@
-# SetCut Clips step Implementation Plan
+# BoothSync Clips step Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,12 +8,12 @@
 
 **Tech Stack:** Python 3.15, FastAPI, pydantic 2, numpy, `pyobjc-framework-Vision` (new); React 19 + TypeScript, Vite, vitest; plain CSS on the Booth tokens.
 
-**Spec:** `docs/superpowers/specs/2026-11-18-setcut-clips-design.md` (approved 2026-11-18). Also read `docs/superpowers/specs/2026-11-18-setcut-premiere-export-design.md` §6 and §7.4, and `DESIGN.md` (voice, one amber per screen).
+**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-clips-design.md` (approved 2026-11-18). Also read `docs/superpowers/specs/2026-11-18-boothsync-premiere-export-design.md` §6 and §7.4, and `DESIGN.md` (voice, one amber per screen).
 
 ## Global Constraints
 
 - Tests: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`. All pass at the end of every task.
-- Tests never touch `~/.setcut`; real-data checks only on a **copy** of #012 with `SETCUT_HOME` in a scratch folder, engine on a free port (8766 may be held by another session: use 8767).
+- Tests never touch `~/.boothsync`; real-data checks only on a **copy** of #012 with `BOOTHSYNC_HOME` in a scratch folder, engine on a free port (8766 may be held by another session: use 8767).
 - Premiere facts: linear keys only (curves traced every 0.1 s); stereo master as dual-mono L/R pair on A1/A2 panned −100/+100; no marker colours; keyframe `<when>` in source frames (writer handles it); mixed frame rates work.
 - Clip sequence: 1080×1920, project frame rate, speed always 100%, each cut edge rounded once and shared.
 - Clip length 15–60 s (inclusive) to edit or export; making a clip is unchanged.
@@ -38,7 +38,7 @@
 ### Task 1: Position and document-wide media ids in the export model and writer
 
 **Files:**
-- Modify: `engine/src/setcut/export/timeline.py`, `engine/src/setcut/export/xmeml.py`
+- Modify: `engine/src/boothsync/export/timeline.py`, `engine/src/boothsync/export/xmeml.py`
 - Test: `engine/tests/test_export_xmeml.py` (extend; it holds the golden-file test)
 
 **Interfaces:**
@@ -70,8 +70,8 @@
 ### Task 2: Premiere import check and Vision spike (controller runs this, not a subagent)
 
 **Files:**
-- Create: `.superpowers/sdd/2026-11-18-setcut-clips/premiere-findings.md` (findings), scratch XML and spike script in the scratchpad only.
-- Modify (only if findings require): `engine/src/setcut/export/xmeml.py` units, Task 1's test values; spec §8.4.
+- Create: `.superpowers/sdd/2026-11-18-boothsync-clips/premiere-findings.md` (findings), scratch XML and spike script in the scratchpad only.
+- Modify (only if findings require): `engine/src/boothsync/export/xmeml.py` units, Task 1's test values; spec §8.4.
 
 **Interfaces:**
 - Produces: the decided `center` units; `POSITION_MODE = "keys" | "anchor"` (whether keyed Position or a moved anchor point keeps the window still while zooming); measured Vision speed (seconds per minute of proxy) and the `VNDetectHumanRectanglesRequest` call shape that works from the engine's Python.
@@ -87,7 +87,7 @@
 ### Task 3: Clip, framing and people data models
 
 **Files:**
-- Modify: `engine/src/setcut/project/models.py`, `engine/src/setcut/edit/models.py`, `engine/src/setcut/clips.py`, `engine/src/setcut/jobs/queue.py`
+- Modify: `engine/src/boothsync/project/models.py`, `engine/src/boothsync/edit/models.py`, `engine/src/boothsync/clips.py`, `engine/src/boothsync/jobs/queue.py`
 - Test: `engine/tests/test_store.py` (project load defaults), `engine/tests/test_clips.py`
 
 **Interfaces:**
@@ -111,8 +111,8 @@
 ### Task 4: Span-aware edit core: clip storage, generate over a span, copy from the set, clip hash
 
 **Files:**
-- Modify: `engine/src/setcut/edit/store.py`, `engine/src/setcut/edit/generate.py`
-- Create: `engine/src/setcut/edit/clip_edit.py`
+- Modify: `engine/src/boothsync/edit/store.py`, `engine/src/boothsync/edit/generate.py`
+- Create: `engine/src/boothsync/edit/clip_edit.py`
 - Test: `engine/tests/test_clip_edit.py`
 
 **Interfaces:**
@@ -141,9 +141,9 @@
 ### Task 5: EditService on a clip: routes, span ops, framing op
 
 **Files:**
-- Modify: `engine/src/setcut/api/edit_service.py`, `engine/src/setcut/api/edit.py`
-- Create: `engine/src/setcut/api/clip_edit.py` (router `/api/projects/{project_id}/clips/{clip_id}/edit`)
-- Modify: `engine/src/setcut/app.py` (include router)
+- Modify: `engine/src/boothsync/api/edit_service.py`, `engine/src/boothsync/api/edit.py`
+- Create: `engine/src/boothsync/api/clip_edit.py` (router `/api/projects/{project_id}/clips/{clip_id}/edit`)
+- Modify: `engine/src/boothsync/app.py` (include router)
 - Test: `engine/tests/test_api_clip_edit.py`
 
 **Interfaces:**
@@ -174,7 +174,7 @@
 ### Task 6: Clip bank ops and list view for the Clips step
 
 **Files:**
-- Modify: `engine/src/setcut/clips.py`, `engine/src/setcut/api/clips.py`
+- Modify: `engine/src/boothsync/clips.py`, `engine/src/boothsync/api/clips.py`
 - Test: `engine/tests/test_clips.py`, `engine/tests/test_api_clips.py`
 
 **Interfaces:**
@@ -194,8 +194,8 @@
 ### Task 7: Finding people and the framing path
 
 **Files:**
-- Create: `engine/src/setcut/edit/people.py` (job + storage), `engine/src/setcut/clips_framing.py` (pure maths), `engine/src/setcut/api/framing.py` (routes)
-- Modify: `engine/src/setcut/api/services.py` (queue the people job like `video`), `engine/src/setcut/app.py`
+- Create: `engine/src/boothsync/edit/people.py` (job + storage), `engine/src/boothsync/clips_framing.py` (pure maths), `engine/src/boothsync/api/framing.py` (routes)
+- Modify: `engine/src/boothsync/api/services.py` (queue the people job like `video`), `engine/src/boothsync/app.py`
 - Test: `engine/tests/test_clips_framing.py`, `engine/tests/test_api_framing.py`, `engine/tests/test_people.py`
 
 **Interfaces:**
@@ -227,8 +227,8 @@
 ### Task 8: The clip sequence and the clips export route
 
 **Files:**
-- Create: `engine/src/setcut/export/clip.py`
-- Modify: `engine/src/setcut/export/full_set.py` (move shared helpers it and `clip.py` both need — `_Builder`, `_Piece`, `_name`, `_merge`, markers' drop naming, the colour comment — to `engine/src/setcut/export/common.py`; full-set behaviour unchanged), `engine/src/setcut/api/export.py`, `engine/src/setcut/clips.py` (wire `export_state`)
+- Create: `engine/src/boothsync/export/clip.py`
+- Modify: `engine/src/boothsync/export/full_set.py` (move shared helpers it and `clip.py` both need — `_Builder`, `_Piece`, `_name`, `_merge`, markers' drop naming, the colour comment — to `engine/src/boothsync/export/common.py`; full-set behaviour unchanged), `engine/src/boothsync/api/export.py`, `engine/src/boothsync/clips.py` (wire `export_state`)
 - Test: `engine/tests/test_export_clip.py`, `engine/tests/test_api_export_clips.py`
 
 **Interfaces:**
@@ -353,7 +353,7 @@
 
 ### Task 14: Check by eye and in Premiere (controller)
 
-- [ ] **Step 1:** Copy #012 into a scratch `SETCUT_HOME`; engine on 8767; UI against it.
+- [ ] **Step 1:** Copy #012 into a scratch `BOOTHSYNC_HOME`; engine on 8767; UI against it.
 - [ ] **Step 2:** Add a clip for every drop; open two; change one's length (shorten, undo), cuts (split, camera) and Motion; frame one camera Fixed and set another to Follow the DJ (run find-people; time it); watch the drop in the vertical monitor; hear the fade out and the loop.
 - [ ] **Step 3:** Export one clip, then all; confirm the full-set export file is unchanged from before the clip work (same fingerprint with the same settings).
 - [ ] **Step 4:** Import the all-clips XML into Premiere Pro 2026 in a scratch project (say when starting): one 1080×1920 sequence per clip; cuts, framing (Fixed and Follow) and Motion match the app at the drop; sync holds; fade out; nothing offline. Trash the scratch project.

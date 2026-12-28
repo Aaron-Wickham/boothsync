@@ -1,4 +1,4 @@
-# SetCut redesign: one design system, a guided step-by-step app
+# BoothSync redesign: one design system, a guided step-by-step app
 
 Date: 2026-11-17. Status: approved directions (layout, look, logo); ladder levels and Flash removal decided by the user; this document awaits the user's sign-off.
 
@@ -23,12 +23,12 @@ The user, a DJ who isn't technical, said of the Timeline: "this screen is quite 
 
 **Who it's for.** The user first; other DJs later. So first-run guidance and a real brand matter now, not later.
 
-**What SetCut is for**, in the user's words: "identifying / selecting every drop and then the cuts and effect, those are the 3 main focuses, and we need to do this super well and intuitively". After that, "a next/separate process for identifying/selecting the clips and their effects edits and cuts". Clips are "instagram reels and tiktok, vertical, 15-60 seconds around a drop".
+**What BoothSync is for**, in the user's words: "identifying / selecting every drop and then the cuts and effect, those are the 3 main focuses, and we need to do this super well and intuitively". After that, "a next/separate process for identifying/selecting the clips and their effects edits and cuts". Clips are "instagram reels and tiktok, vertical, 15-60 seconds around a drop".
 
 **Timeline goal**, in the user's words: "super clean and clear and intuitive… right now it is confusing what all is happening and how the cuts and effects are being applied and how we can edit them in bulk or edit them really specifically by section or by cut".
 
 **Success**
-- A DJ who has never seen SetCut can tell, on every screen and without reading docs:
+- A DJ who has never seen BoothSync can tell, on every screen and without reading docs:
   - what each thing is;
   - what to do next;
   - for any cut or effect, where its setting comes from and how to change it for the whole set, a kind of section, one section, or one cut.
@@ -45,15 +45,15 @@ The user, a DJ who isn't technical, said of the Timeline: "this screen is quite 
 - Every screen, panel, menu, popover, dialog, toast, and empty, loading and error state rebuilt on that system.
 - The app restructured into guided steps: **Import → Sync → Drops → Cuts → Motion → Clips**.
 - One clear model for editing cuts and effects at every level (§5).
-- The new SetCut brand: the Booth look and the Offset Cut logo.
+- The new BoothSync brand: the Booth look and the Offset Cut logo.
 - Fix the bugs the audits found:
   - Sync review "Undo" after accept re-runs sync and loses nudges (P0);
   - Import has no way to remove a broken recording (P1).
 
 **Non-goals (this redesign)**
-- The Clips step's working features: beat-snapped trims, per-clip cuts and effects, vertical auto-reframe, and rendering. These are Phase 4 product work (see `2026-11-16-setcut-phase2-design.md`). This redesign designs the Clips step and reserves its place, but does not build it.
+- The Clips step's working features: beat-snapped trims, per-clip cuts and effects, vertical auto-reframe, and rendering. These are Phase 4 product work (see `2026-11-16-boothsync-phase2-design.md`). This redesign designs the Clips step and reserves its place, but does not build it.
 - Premiere export and rendering (Phase 3).
-- A phone or tablet layout. SetCut is a desktop Mac app with a 1280px minimum window.
+- A phone or tablet layout. BoothSync is a desktop Mac app with a 1280px minimum window.
 - A light theme.
 
 **Anti-goals** (failure even if it "works")
@@ -71,9 +71,9 @@ The user, a DJ who isn't technical, said of the Timeline: "this screen is quite 
   - `cd ui && npx vitest run && npx tsc -b && npm run build`
   - `cd engine && uv run pytest -q`
   - Tests that assert old labels are updated deliberately in the same change as the label, never deleted to make the suite pass.
-- Tests never touch `~/.setcut`.
+- Tests never touch `~/.boothsync`.
 - Real-data verification uses #012 "SET 012 PHASE 2B VERIFY" (`10f749c159e9`, first drop at 3:25) and #013 "TEST PHASE 1", or copies of them.
-- Effects: after PR Aaron-Wickham/setcut#1 there are only **Motion** (every shot) and **Flash** (on drops). The user has since said: "i am actually ok with just removing flash and just having 'movement'". **Flash is removed** in Phase 4 (engine, UI, copy, tests, with migration that drops `flash` from saved settings and edits, as PR #1 did for the old kinds). Motion is the only effect.
+- Effects: after PR Aaron-Wickham/boothsync#1 there are only **Motion** (every shot) and **Flash** (on drops). The user has since said: "i am actually ok with just removing flash and just having 'movement'". **Flash is removed** in Phase 4 (engine, UI, copy, tests, with migration that drops `flash` from saved settings and edits, as PR #1 did for the old kinds). Motion is the only effect.
 
 ## 4. Approaches considered
 

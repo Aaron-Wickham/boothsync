@@ -1,4 +1,4 @@
-# SetCut redesign Phase 3 (Sync review) Implementation Plan
+# BoothSync redesign Phase 3 (Sync review) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,11 +8,11 @@
 
 **Tech Stack:** React 19 + TS + Vite, vitest + Testing Library (ui); FastAPI + pydantic + pytest via uv (engine).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-setcut-redesign-phase3-design.md` (calls 1–11) on the parent `docs/superpowers/specs/2026-11-17-setcut-redesign-design.md` §8 Phase 3. Audit issue numbers (#1–#12) are in `/Users/aaronwickham/Documents/GitHub/setcut/.design-steward/2026-11-17-ds-audit/ux-audit-sync-review.md`. Mockups: the "Phase 3" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (approved). Copy below is authoritative.
+**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-redesign-phase3-design.md` (calls 1–11) on the parent `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` §8 Phase 3. Audit issue numbers (#1–#12) are in `/Users/aaronwickham/Documents/GitHub/boothsync/.design-steward/2026-11-17-ds-audit/ux-audit-sync-review.md`. Mockups: the "Phase 3" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (approved). Copy below is authoritative.
 
 ## Global Constraints
 - `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`. All pass at the end of every task that touches that side.
-- Tests never touch `~/.setcut`. Old-copy tests are updated in the same commit as the copy, never deleted to pass.
+- Tests never touch `~/.boothsync`. Old-copy tests are updated in the same commit as the copy, never deleted to pass.
 - Use the primitives in `ui/src/ui/` (NextStepStrip, Disclosure, Segmented, Button, Dialog, Notice, Badge, Tour/useTour) and Phase 2 helpers (`useHelpTour` in `ui/src/lib/help.tsx`, `plainJobError`/`describeError(…, { plainOnly })` in `ui/src/lib/errors.ts`, the failure-line + Details pattern from `RecordingRow.tsx`). No new dependencies.
 - Exactly one `.btn.primary` visible per screen state (the open tour's Next is the accepted exception).
 - Voice: "Needs a listen", "Line up by hand", "Sync" (never "Sync review"), "Try again" as the one retry wording, no raw engine text outside Details, no ppm/drift/conf/residual/window outside Details.
@@ -31,7 +31,7 @@
 
 ### Task 1: Engine — Undo accept
 
-**Files:** Modify `engine/src/setcut/project/models.py` (SyncResult), `engine/src/setcut/api/services.py` (`accept_sync`, new `unaccept_sync`), `engine/src/setcut/api/sync.py` (route), `engine/src/setcut/sync/service.py` (`apply_nudge`, `set_manual_offset` clear `pre_accept`); `ui/src/api/client.ts`, `ui/src/api/types.ts`. Test: `engine/tests/test_api.py` (or the sync API test file that holds accept tests), `ui/src/api/client.test.ts`.
+**Files:** Modify `engine/src/boothsync/project/models.py` (SyncResult), `engine/src/boothsync/api/services.py` (`accept_sync`, new `unaccept_sync`), `engine/src/boothsync/api/sync.py` (route), `engine/src/boothsync/sync/service.py` (`apply_nudge`, `set_manual_offset` clear `pre_accept`); `ui/src/api/client.ts`, `ui/src/api/types.ts`. Test: `engine/tests/test_api.py` (or the sync API test file that holds accept tests), `ui/src/api/client.test.ts`.
 
 **Interfaces — Produces:** `SyncResult.pre_accept: PreAccept | None` where `PreAccept = {status: SyncStatus, accepted_overlaps: list[str]}`. `POST /api/projects/{pid}/sync/{rec}/unaccept` → `SyncResult` (status restored, `accepted_overlaps` restored, `pre_accept=None`, `decision_rev+1`, offset/nudge unchanged); 409 `{"error": "not_undoable"}` when `pre_accept is None`; 404 unknown recording. `api.unacceptSync(id, recId): Promise<SyncResult>`; TS `SyncResult.pre_accept?: { status: SyncStatus; accepted_overlaps: string[] } | null`.
 

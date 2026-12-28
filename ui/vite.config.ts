@@ -4,9 +4,8 @@ import react from "@vitejs/plugin-react";
 
 // BOOTHSYNC_ENGINE points the dev server at another engine (a copy of a project on its own port).
 export default defineConfig(({ mode }) => {
-  // SETCUT_ENGINE, its name before the rename, still works: a scratch engine is never swapped for the real one
-  const env = loadEnv(mode, ".", ["BOOTHSYNC_", "SETCUT_"]);
-  const ENGINE = env.BOOTHSYNC_ENGINE ?? env.SETCUT_ENGINE ?? "127.0.0.1:8765";
+  const env = loadEnv(mode, ".", ["BOOTHSYNC_"]);
+  const ENGINE = env.BOOTHSYNC_ENGINE ?? "127.0.0.1:8765";
   return {
     plugins: [react()],
     server: {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # BoothSync launcher: rebuilds the UI if stale, starts the engine, opens the browser.
-# Env: BOOTHSYNC_PORT (default 8765), BOOTHSYNC_HOME (default ~/.boothsync; ~/.setcut from before the rename is copied there once), BOOTHSYNC_NO_OPEN=1 (skip opening the browser).
+# Env: BOOTHSYNC_PORT (default 8765), BOOTHSYNC_HOME (default ~/.boothsync), BOOTHSYNC_NO_OPEN=1 (skip opening the browser).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

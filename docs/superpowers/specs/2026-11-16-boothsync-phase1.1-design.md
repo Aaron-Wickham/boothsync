@@ -1,4 +1,4 @@
-# SetCut Phase 1.1 — Review fixes from real-set testing (design)
+# BoothSync Phase 1.1 — Review fixes from real-set testing (design)
 
 Date: 2026-11-16 · Status: approved by the user ("yes do all the fixes")
 

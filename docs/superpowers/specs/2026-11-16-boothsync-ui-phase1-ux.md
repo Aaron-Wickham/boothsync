@@ -1,6 +1,6 @@
 Superseded for the design system by DESIGN.md (2026-11-17 redesign); kept for history.
 
-# SetCut Phase 1 design: Projects, Import, Sync review, Timeline
+# BoothSync Phase 1 design: Projects, Import, Sync review, Timeline
 
 I read `DESIGN.md`, the scaffold (`App.tsx`, `ProjectsHome.tsx`, `JobProgress.tsx`, `api/client.ts`, `api/types.ts`, `lib/syncMap.ts`, `styles/*.css`), spec §1, §6.1–6.3 and §7, and plan Tasks 10–14. Everything below uses the existing tokens and classes. Six small additions to the design system are needed; they are listed as **DS+** and must go into `DESIGN.md` first, as its own rule requires.
 
@@ -26,7 +26,7 @@ I read `DESIGN.md`, the scaffold (`App.tsx`, `ProjectsHome.tsx`, `JobProgress.ts
 ### Wireframe
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
-│ SetCut  /  #012 Warehouse     [Import]  [Sync review ⚠2]  [Timeline]     [▮▮▮▯ 3 jobs · 41% · ~6 min ▾]  [?] │ ← app-bar 40px
+│ BoothSync  /  #012 Warehouse     [Import]  [Sync review ⚠2]  [Timeline]     [▮▮▮▯ 3 jobs · 41% · ~6 min ▾]  [?] │ ← app-bar 40px
 ├──────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ▲ 3 recordings are offline. Connect the drive with /Volumes/T7/Sets/#012, then [Check again] │ ← offline notice (only when offline)
 ├──────────────────────────────────────────────────────────────────────────────────────────────┤
@@ -83,11 +83,11 @@ Jobs popover (opens from the jobs button, anchored right, 360px wide, --shadow-p
 
 **`<LiveAnnouncer>`**: a visually hidden `aria-live="polite"` region (see A11y).
 
-**`document.title`**: "{pct}% · {project} · SetCut" while jobs run, "Ready to review · {project} · SetCut" when the last sync job finishes, otherwise "{screen} · {project} · SetCut".
+**`document.title`**: "{pct}% · {project} · BoothSync" while jobs run, "Ready to review · {project} · BoothSync" when the last sync job finishes, otherwise "{screen} · {project} · BoothSync".
 
 ### States
 - [ ] Project loading: app bar shows the brand and a 120px skeleton for the name; step nav is hidden.
-- [ ] Project not found (404): "This project isn't in SetCut anymore." with a "Back to projects" link.
+- [ ] Project not found (404): "This project isn't in BoothSync anymore." with a "Back to projects" link.
 - [ ] Engine unreachable: `<EngineLostNotice>`. Keep the last known data on screen, read-only. Mutating controls are disabled.
 - [ ] Jobs idle / running / some failed: button text as listed above.
 - [ ] Offline: the master and/or some recordings are offline (`<OfflineNotice>`).
@@ -123,7 +123,7 @@ All single-key shortcuts are ignored while focus is in an input, select or texta
 ### Wireframe
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ SetCut                                                          [No jobs] [?]│
+│ BoothSync                                                          [No jobs] [?]│
 ├──────────────────────────────────────────────────────────────────────────────┤
 │                                                                              │
 │  Projects                                                  [New project]     │ ← .screen-head, primary
@@ -131,7 +131,7 @@ All single-key shortcuts are ignored while focus is in an input, select or texta
 │  ┌────────────────────────────────────────────────────────────────────────┐  │
 │  │ #012 Warehouse         2 cameras   16 Nov 2026   /Volumes/T7/Sets/#012  [Open]          │
 │  │ #011 Rooftop  ⊘Offline 3 cameras   02 Nov 2026   /Volumes/T7/Sets/#011  Connect drive   │
-│  │ #010 Basement          2 cameras   19 Oct 2026   ~/SetCut/#010          [Open]          │
+│  │ #010 Basement          2 cameras   19 Oct 2026   ~/BoothSync/#010          [Open]          │
 │  └────────────────────────────────────────────────────────────────────────┘  │
 └──────────────────────────────────────────────────────────────────────────────┘
 
@@ -141,7 +141,7 @@ New project dialog (.dialog, 440px)
 │ Name                                     │
 │ [#013 Panorama Bar                    ]  │
 │ Folder                                   │
-│ ~/SetCut/projects/#013-panorama-bar  [Choose folder] │ ← .mono .path
+│ ~/BoothSync/projects/#013-panorama-bar  [Choose folder] │ ← .mono .path
 │ Put it on the drive with your footage    │ ← muted --fs-sm hint
 │                    [Cancel] [Create project] │
 └──────────────────────────────────────────┘
@@ -171,7 +171,7 @@ New project dialog (.dialog, 440px)
 - [ ] Empty: panel with "No projects yet. Create one to start syncing footage." and a **primary** "New project" button inside the panel; the header button becomes secondary.
 - [ ] List, all online.
 - [ ] Some rows offline: "Connect drive" text, refetch on window focus.
-- [ ] Dialog: idle / picker open / creating (submit disabled, label "Creating…") / error. Errors appear under the fields, e.g. "That folder already has a SetCut project. Choose another." or the engine detail.
+- [ ] Dialog: idle / picker open / creating (submit disabled, label "Creating…") / error. Errors appear under the fields, e.g. "That folder already has a BoothSync project. Choose another." or the engine detail.
 
 ### A11y
 - Use a `<ul>` of rows with real buttons and links, not a table; the meta columns are not sortable.
@@ -200,7 +200,7 @@ New project dialog (.dialog, 440px)
 ### Wireframe
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
-│ SetCut / #012 Warehouse   [Import] [Sync review] [Timeline]        [▮▮▯ 3 jobs · 41% · ~6 min ▾] [?]│
+│ BoothSync / #012 Warehouse   [Import] [Sync review] [Timeline]        [▮▮▯ 3 jobs · 41% · ~6 min ▾] [?]│
 ├──────────────────────────────────────────────────────────────────────────────────────────────┤
 │ Import                 Proxies 1/3 · Synced 0/3 · ~6 min    Waiting on 2 proxies, 3 syncs  [Continue to sync review] │ ← sticky readiness bar
 ├──────────────────────────────────────────────────────────────────────────────────────────────┤
@@ -220,7 +220,7 @@ New project dialog (.dialog, 440px)
 │ │  5312×4648 · 8:7 · 59.94 fps · 10-bit · GP-Log 72% · 24:51.002 · 3 chapters                ││
 │ │    ▲ 59.94 fps; project is 29.97 fps. Will be conformed.                                    ││
 │ │    ▲ Looks like GP-Log. Confirm.                                                            ││
-│ │    ✕ GP-Log LUT missing. Put it at ~/.setcut/luts/gplog_to_rec709.cube  [Check again]       ││
+│ │    ✕ GP-Log LUT missing. Put it at ~/.boothsync/luts/gplog_to_rec709.cube  [Check again]       ││
 │ │    ⓘ Centre-cropped to 16:9 for the long-form.                                              ││
 │ │  GX040044.MP4                Proxy ready                          Sync  ●Synced        0.91 ││
 │ │  5312×4648 · 8:7 · 59.94 fps · 10-bit · GP-Log 72% · 16:16.330 · 1 chapter                 ││
@@ -303,7 +303,7 @@ New project dialog (.dialog, 440px)
 | fps mismatch | "59.94 fps; project is 29.97 fps. Will be conformed." | warn |
 | variable fps | "Variable frame rate. Will be conformed to 29.97 fps." | warn |
 | GP-Log unconfirmed | "Looks like GP-Log. Confirm." See Open question 4. | warn |
-| LUT missing | "GP-Log LUT missing. Put it at ~/.setcut/luts/gplog_to_rec709.cube" | error |
+| LUT missing | "GP-Log LUT missing. Put it at ~/.boothsync/luts/gplog_to_rec709.cube" | error |
 | below project resolution | "1920×1080 is below the project's 3840×2160. Will be upscaled." | warn |
 | 8:7 or 4:3 | "Centre-cropped to 16:9 for the long-form." | info |
 | no audio | "No audio. Sync must be set by hand." | error |
@@ -374,7 +374,7 @@ New project dialog (.dialog, 440px)
 ### Wireframe
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ SetCut / #012 Warehouse   [Import] [Sync review ⚠2] [Timeline]                    [No jobs ▾] [?]    │
+│ BoothSync / #012 Warehouse   [Import] [Sync review ⚠2] [Timeline]                    [No jobs ▾] [?]    │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ Sync review   1 set manually · 1 needs review · 3 synced          [Re-run sync]  [Continue to timeline]│
 ├───────────────────────────────────────────────┬──────────────────────────────────────────────────────┤
@@ -524,7 +524,7 @@ Inspector for a manual_required recording (no audio):
 ### Wireframe
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ SetCut / #012 Warehouse   [Import] [Sync review ⚠1] [Timeline]                    [No jobs ▾] [?]    │
+│ BoothSync / #012 Warehouse   [Import] [Sync review ⚠1] [Timeline]                    [No jobs ▾] [?]    │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ▲ 1 recording needs review. Spot-check here or [Go to sync review]                                    │ ← soft gate notice
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────┤
@@ -672,12 +672,12 @@ These go into `DESIGN.md`, `tokens.css` and `app.css` before implementation.
    - (b) rename `manual_required` to "Needs offset" and `manual` to "Set by hand".
    
    Recommend (b) for clarity, but it changes a `DESIGN.md` label, so your call.
-9. **Engine-lost copy.** `DESIGN.md` says `scripts/dev.sh`; the plan's launcher is `scripts/start.sh` / `SetCut.command`. Which should the copy name? Recommend "Start it with SetCut.command, then retry."
+9. **Engine-lost copy.** `DESIGN.md` says `scripts/dev.sh`; the plan's launcher is `scripts/start.sh` / `BoothSync.command`. Which should the copy name? Recommend "Start it with BoothSync.command, then retry."
 10. **Timecode at 29.97.** Drop-frame (`00:18:42;09`, Premiere's default for 29.97) or non-drop (`00:18:42:09`, as written in the spec)? Over a 60-minute set non-drop drifts about 3.6 s from wall-clock time. Recommend drop-frame with `;`, matching what he sees in Premiere and what the XML export (phase 3) will carry.
 11. **J/K/L depth.** Reverse playback and 2×/4× with five synced proxy followers is real work. Recommend Phase 1 maps J to "back 5 s" and repeated L to 1× only, with true shuttle in phase 2.
 12. **"Mark matching moment" for no-audio cameras.** This is not in the plan, but it is roughly half a day of UI on top of the existing endpoints, and it is the only practical way to set a no-audio camera precisely. Keep it in Phase 1? Recommend yes.
 
-Key files read: `/Users/aaronwickham/Documents/GitHub/setcut/DESIGN.md`, `/Users/aaronwickham/Documents/GitHub/setcut/ui/src/api/types.ts`, `/Users/aaronwickham/Documents/GitHub/setcut/ui/src/api/client.ts`, `/Users/aaronwickham/Documents/GitHub/setcut/ui/src/screens/ProjectsHome.tsx`, `/Users/aaronwickham/Documents/GitHub/setcut/ui/src/styles/app.css`, `/Users/aaronwickham/Documents/GitHub/setcut/ui/src/styles/tokens.css`, `/Users/aaronwickham/Documents/GitHub/setcut/docs/superpowers/plans/2026-11-16-setcut-phase1-ingest-sync.md`.
+Key files read: `/Users/aaronwickham/Documents/GitHub/boothsync/DESIGN.md`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/api/types.ts`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/api/client.ts`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/screens/ProjectsHome.tsx`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/styles/app.css`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/styles/tokens.css`, `/Users/aaronwickham/Documents/GitHub/boothsync/docs/superpowers/plans/2026-11-16-boothsync-phase1-ingest-sync.md`.
 ---
 
 ## Decisions on the open questions (made 2026-11-16 by Claude in design-and-build mode; the user can change any in one reply)
@@ -689,7 +689,7 @@ Key files read: `/Users/aaronwickham/Documents/GitHub/setcut/DESIGN.md`, `/Users
 6. Accept → **(a)** `POST /api/projects/{id}/sync/{rec}/accept` sets status `ok`, keeps offset/drift/nudge.
 7. Re-run sync skips `manual` recordings and clears nudges only for recordings it re-syncs (confirm dialog states counts); add per-recording `POST /api/projects/{id}/sync/{rec}` re-run.
 8. Labels → **(b)** `manual_required` "Needs offset", `manual` "Set by hand" (ok colour), `pending` "Not synced" (offline colour). DESIGN.md updated accordingly.
-9. Engine-lost copy → "Can't reach the engine. Start it with SetCut.command, then retry."
+9. Engine-lost copy → "Can't reach the engine. Start it with BoothSync.command, then retry."
 10. Timecode at 29.97/59.94 → **drop-frame** `HH:MM:SS;FF` (matches Premiere and the phase-3 XML); non-drop `:` for integer rates.
 11. J/K/L → Phase 1: J = back 5 s, K = pause, L = play 1×; true shuttle later.
 12. "Mark matching moment" for no-audio cameras → **kept in Phase 1**.

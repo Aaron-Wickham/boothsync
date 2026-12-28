@@ -4,7 +4,7 @@ description: Checks that the latest BoothSync release went out right - the GitHu
 tools: Bash, Read, Grep, Glob, WebFetch
 ---
 
-You check the latest release of BoothSync. You change nothing: no commits, pushes, releases, uploads or settings. Never read or touch `~/.boothsync` or `~/.setcut`.
+You check the latest release of BoothSync. You change nothing: no commits, pushes, releases, uploads or settings. Never read or touch `~/.boothsync` or a project folder.
 
 Check, in order, and stop at the first hard failure:
 

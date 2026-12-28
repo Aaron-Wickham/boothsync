@@ -1,6 +1,6 @@
-# SetCut redesign, Phase 4: Drops, Cuts, Motion on one timeline
+# BoothSync redesign, Phase 4: Drops, Cuts, Motion on one timeline
 
-Date: 2026-11-18. Builds on `2026-11-17-setcut-redesign-design.md` (parent spec, binding: §5 product model, §5.2 ladder, §5.3 rows, §8 Phase 4) and Phases 1–3. Records only the calls the parent spec leaves open. Inventory of what must keep working: `.design-steward/2026-11-17-ds-audit/timeline-inventory.md`. Mockups: the "Phase 4" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (built on the approved row-3 Cuts / Effects directions).
+Date: 2026-11-18. Builds on `2026-11-17-boothsync-redesign-design.md` (parent spec, binding: §5 product model, §5.2 ladder, §5.3 rows, §8 Phase 4) and Phases 1–3. Records only the calls the parent spec leaves open. Inventory of what must keep working: `.design-steward/2026-11-17-ds-audit/timeline-inventory.md`. Mockups: the "Phase 4" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (built on the approved row-3 Cuts / Effects directions).
 
 ## Intent
 The Timeline is the screen the user called "busy" and unclear. Split it into three focused steps over one shared timeline — find every drop, then the cuts, then the Motion effect — and make every cut and effect editable at any level, from the whole set down to one cut, always showing where a value comes from.
@@ -15,7 +15,7 @@ The Timeline is the screen the user called "busy" and unclear. Split it into thr
 3. **One side panel per step** replaces today's three (TimelineSide, ShotInspector, Edit/Clips tabs):
    - **Drops — the first job after Sync** (user, after the mockups: "defining and setting up every single drop of the set" comes first, then the rest of the workflow). Three lists to flip through, as tabs at the top of the panel, each with a count:
      - **Found** ("5 of 6 confirmed"): one drop at a time — "Drop 2 of 6", the reason it's unsure if it is, "▶ Hear it, from 2 bars before" (A), **"✓ Yes, it's right — next"** (Y), "◀ 1 bar earlier / 1 bar later ▶", "Not a drop, remove it". ‹ › and [ ] flip.
-     - **Maybe** ("22 of 25 left"): SetCut's unsure guesses (today's possible drops), strongest first — "▶ Hear it", **"＋ Yes, make it a drop — next"** (Y), "No, not a drop — next" (N). "Not a drop" takes it off this list (a new song-map edit, undoable); it stays findable under "Show suggested drops". ⌥[ ⌥] flip.
+     - **Maybe** ("22 of 25 left"): BoothSync's unsure guesses (today's possible drops), strongest first — "▶ Hear it", **"＋ Yes, make it a drop — next"** (Y), "No, not a drop — next" (N). "Not a drop" takes it off this list (a new song-map edit, undoable); it stays findable under "Show suggested drops". ⌥[ ⌥] flip.
      - **Missed one?**: "Where the bass gets big with no drop marked" (a short list of moments, each with ▶), "◀ 8 bars / ▶ Play / 8 bars ▶" to skip through the set, and **"＋ Drop here (D)"** at the playhead, snapped to the nearest bar.
      Below the lists, the found drops with their status. Selecting a song or section shows today's song-map tools (split, merge, rename, move beat 1, boundaries) in the same panel; Re-run analysis and Reset edits stay in the ⋯ menu. "Show suggested drops (n)" and "Show beat warnings" toggles stay in the transport bar.
    - **Cuts:** the ladder (call 5).

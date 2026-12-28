@@ -8,11 +8,11 @@
 
 **Tech Stack:** Python 3 / FastAPI / pydantic (engine, `uv run pytest`), React 19 + TypeScript + vitest (ui).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-setcut-youtube-chapters-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-youtube-chapters-design.md`
 
 ## Global Constraints
 
-- Frame of a song: `Builder(project, fps, eff.start).frame(song.start)`; `fps = project.settings.fps or default_project_fps(project)`; `eff = effective(settings, limits(project, settings, a.music_span), a.music_span)`. Same as `full_set_sequence` (`engine/src/setcut/export/full_set.py`).
+- Frame of a song: `Builder(project, fps, eff.start).frame(song.start)`; `fps = project.settings.fps or default_project_fps(project)`; `eff = effective(settings, limits(project, settings, a.music_span), a.music_span)`. Same as `full_set_sequence` (`engine/src/boothsync/export/full_set.py`).
 - Seconds in the video: `frame * fps.den / fps.num`, floored to whole seconds.
 - Line format: `M:SS Title` under an hour, `H:MM:SS Title` at an hour or more; first line `0:00`.
 - Title: `song.name or f"Song {n}"` (n = 1-based index in time order), one shared helper with `music_markers`.
@@ -33,8 +33,8 @@
 ### Task 1: Engine chapters computation
 
 **Files:**
-- Create: `engine/src/setcut/export/chapters.py`
-- Modify: `engine/src/setcut/export/common.py` (add `song_title`, use it in `music_markers`)
+- Create: `engine/src/boothsync/export/chapters.py`
+- Modify: `engine/src/boothsync/export/common.py` (add `song_title`, use it in `music_markers`)
 - Test: `engine/tests/test_export_chapters.py`
 
 **Interfaces:**
@@ -70,7 +70,7 @@ Algorithm (not determined by the tests alone):
 ### Task 2: Export API — view and `.txt`
 
 **Files:**
-- Modify: `engine/src/setcut/api/export.py`
+- Modify: `engine/src/boothsync/api/export.py`
 - Test: `engine/tests/test_api_export.py` (or the existing export API test file; find it with `grep -l "export/premiere" engine/tests`)
 
 **Interfaces:**

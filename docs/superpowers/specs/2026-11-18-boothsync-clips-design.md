@@ -1,16 +1,16 @@
-# SetCut: the Clips step (vertical Reels and TikToks around a drop)
+# BoothSync: the Clips step (vertical Reels and TikToks around a drop)
 
 Date: 2026-11-18. Status: approved by the user ("Approve, build it", 2026-11-18).
 
 Builds on:
-- `2026-11-18-setcut-premiere-export-design.md` (the export this reuses; §6.1 shape of the code, §7.4 what Premiere import taught us). Where the two differ for clips, this doc wins.
-- `2026-11-17-setcut-redesign-design.md` (steps, the editing ladder, voice, one amber per screen, `DESIGN.md`).
-- `2026-11-16-setcut-design.md` §6.9 (best moments and social clips) and §6.10 (format presets). Where this doc and §6.9 differ, this doc wins.
-- The clip bank (Phase 2c): `engine/src/setcut/clips.py`, `ui/src/lib/useClips.ts`, `ui/src/components/ClipList.tsx`.
+- `2026-11-18-boothsync-premiere-export-design.md` (the export this reuses; §6.1 shape of the code, §7.4 what Premiere import taught us). Where the two differ for clips, this doc wins.
+- `2026-11-17-boothsync-redesign-design.md` (steps, the editing ladder, voice, one amber per screen, `DESIGN.md`).
+- `2026-11-16-boothsync-design.md` §6.9 (best moments and social clips) and §6.10 (format presets). Where this doc and §6.9 differ, this doc wins.
+- The clip bank (Phase 2c): `engine/src/boothsync/clips.py`, `ui/src/lib/useClips.ts`, `ui/src/components/ClipList.tsx`.
 
 ## 1. Intent
 
-The user posts short vertical videos of their sets to Instagram Reels and TikTok: 15 to 60 seconds around a drop. Today SetCut can save such a moment in the clip bank, but a clip is only a time range: it has no picture of its own, and nothing about it leaves the app. The user finishes everything in Premiere Pro.
+The user posts short vertical videos of their sets to Instagram Reels and TikTok: 15 to 60 seconds around a drop. Today BoothSync can save such a moment in the clip bank, but a clip is only a time range: it has no picture of its own, and nothing about it leaves the app. The user finishes everything in Premiere Pro.
 
 This phase makes each clip a small edit of its own, shaped for a phone screen, and gets it into Premiere ready to post after touch-ups, the same way the full set already does.
 
@@ -31,7 +31,7 @@ What the user asked for (settled, not reopened here):
 - Reuse what exists: the clip bank, the edit generator, the Cuts and Motion panels and ladder, the export model and XML writer.
 
 **Non-goals (this phase)**
-- Rendering video inside SetCut (posting-ready MP4s). Premiere stays the finishing tool, as for the full set.
+- Rendering video inside BoothSync (posting-ready MP4s). Premiere stays the finishing tool, as for the full set.
 - Square (1:1) or 4:5 feed formats, YouTube Shorts as a separate preset. Every clip is 1080×1920; the sequence works for Shorts as is.
 - Text overlays, captions, track names, watermark (the user adds these in Premiere).
 - Room sound in clips. A clip carries the master only.
@@ -54,7 +54,7 @@ What the user asked for (settled, not reopened here):
   - marker colours are dropped: markers are told apart by name;
   - keyframe times count from the clip's source in-point (the writer handles it);
   - mixed frame rates work.
-- Tests never touch `~/.setcut`. All suites pass at the end: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`.
+- Tests never touch `~/.boothsync`. All suites pass at the end: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`.
 - Real-data checks on a **copy** of #012, never the original.
 
 ## 4. Approaches considered
@@ -80,7 +80,7 @@ The user asked for both: a frame slider and automatic follow (Q3). So the choice
 - C. Fit the whole 16:9 picture with blurred bars above and below. No framing work, but looks like a repost, not a Reel. Rejected.
 
 **How people are found (chosen: A)**
-- **A. Apple's Vision framework on the Mac (on-device person detection), through `pyobjc-framework-Vision`.** Built into macOS, runs on the Apple Silicon Neural Engine, no model download, offline. Cost: one new Python dependency, Mac-only (SetCut already is).
+- **A. Apple's Vision framework on the Mac (on-device person detection), through `pyobjc-framework-Vision`.** Built into macOS, runs on the Apple Silicon Neural Engine, no model download, offline. Cost: one new Python dependency, Mac-only (BoothSync already is).
 - B. A YOLO or MediaPipe model through PyTorch (already a dependency). Portable, but a model file to download and ship, and slower on the CPU paths.
 - C. Motion-energy only (the existing footage check): no new dependency, but it follows the crowd's movement, not a person.
 
@@ -184,7 +184,7 @@ The user asked for both: a frame slider and automatic follow (Q3). So the choice
 ### 6.6 Finding people (Follow the DJ)
 - **New job kind `people`**, per recording, on its proxy: decode 4 frames a second at 640 px wide, run Vision's human-rectangles request (upper body), store per sample the boxes found (centre x, width, height, confidence) in `analysis/people/<rec_id>.json`, with the proxy's mtime as the footage check does. Roughly 2 minutes per hour of footage on Apple Silicon (to be measured on #012; §8.1).
 - Run on demand when a camera is first set to Follow, never automatically on import (most cameras stay Fixed).
-- **The path** for one cut, from the samples in its time span (pure, in `setcut/clips_framing.py`, mirrored in TS so the app and the export agree):
+- **The path** for one cut, from the samples in its time span (pure, in `boothsync/clips_framing.py`, mirrored in TS so the app and the export agree):
   1. Pick the person: at the cut's start, the box nearest the slider position; then frame to frame the box nearest the last one (by centre and size), so it keeps the same person.
   2. Smooth: the window only moves when the person leaves the middle 40% of the window (a dead zone), then eases toward them at most 15% of the picture's width per second. No jitter on a DJ swaying in place.
   3. Nobody near for over 1 s: hold. Person back: ease to them.
@@ -203,7 +203,7 @@ The user asked for both: a frame slider and automatic follow (Q3). So the choice
 ## 7. The clip export (engine)
 
 ### 7.1 One sequence per clip
-`clip_sequence(project, clip, clip_edit, analysis) -> ExportSequence`, pure, in `setcut/export/clip.py`, sharing `full_set.py`'s frame maths, chapter splits, drift-corrected in-points and media table (moved to a shared module where needed, not copied).
+`clip_sequence(project, clip, clip_edit, analysis) -> ExportSequence`, pure, in `boothsync/export/clip.py`, sharing `full_set.py`'s frame maths, chapter splits, drift-corrected in-points and media table (moved to a shared module where needed, not copied).
 - **Size**: 1080×1920, the project's frame rate (as the full set; mixed source rates work).
 - **Time 0 = the clip's start.** Frames as in the full set: each cut edge rounded once and shared by both neighbours; in-points from the rounded frame's time; speed always 100%.
 - **V1**: the clip's cuts, linked to the original files. No stand-ins, no stretching: the clip is cut exactly at its start and end. A cut without footage stays empty (black) with a "No footage here" marker.
@@ -245,7 +245,7 @@ Findings: §8.1a.
 - All existing tests keep passing.
 
 ### 8.3 Check by eye
-On a **copy** of #012 with `SETCUT_HOME` in a scratch folder: add a clip for every drop, open two, change one's length and cuts and framing, export one, then export all, and import the file into Premiere in a scratch project. Set one camera to Follow the DJ and run the people job. Check: the window keeps the DJ in frame on the moving camera and holds still when they stand still; one 1080×1920 sequence per clip; cuts, framing and Motion match the app at the drop; sync holds; the fade out sounds as in the app; the full set's export is unchanged.
+On a **copy** of #012 with `BOOTHSYNC_HOME` in a scratch folder: add a clip for every drop, open two, change one's length and cuts and framing, export one, then export all, and import the file into Premiere in a scratch project. Set one camera to Follow the DJ and run the people job. Check: the window keeps the DJ in frame on the moving camera and holds still when they stand still; one 1080×1920 sequence per clip; cuts, framing and Motion match the app at the drop; sync holds; the fade out sounds as in the app; the full set's export is unchanged.
 
 ## 9. Calls made in this design (for the user to check)
 - **Clips are edited on the shared timeline**, zoomed to the clip, with the monitor turned vertical. Cost: the full set's cuts aren't visible while a clip is open.

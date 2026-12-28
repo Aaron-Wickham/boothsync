@@ -1,12 +1,12 @@
-# SetCut: YouTube chapters for the full set
+# BoothSync: YouTube chapters for the full set
 
 Date: 2026-11-18. Status: approved by the user (2026-11-18: chapters "A" = one per song; names "your pick" = editable in the list).
 
-Builds on: `2026-11-16-setcut-design.md` §6.10 (export target 3, "YouTube chapters / tracklist text from track boundaries") and `2026-11-18-setcut-premiere-export-design.md` (the Export step, its start and end handles, the sequence's frame grid). Voice, one-amber-per-screen and the Booth look: `DESIGN.md`.
+Builds on: `2026-11-16-boothsync-design.md` §6.10 (export target 3, "YouTube chapters / tracklist text from track boundaries") and `2026-11-18-boothsync-premiere-export-design.md` (the Export step, its start and end handles, the sequence's frame grid). Voice, one-amber-per-screen and the Booth look: `DESIGN.md`.
 
 ## 1. Intent
 
-The user renders the full set from Premiere and uploads it to YouTube. In the video's description they want the chapter list, so viewers can jump between tracks, and YouTube draws the chapter marks on the progress bar. Today they would have to work the times out by hand from Premiere's markers. SetCut already knows where each song starts and where the video starts, so it can write the list, exactly matching the video Premiere renders.
+The user renders the full set from Premiere and uploads it to YouTube. In the video's description they want the chapter list, so viewers can jump between tracks, and YouTube draws the chapter marks on the progress bar. Today they would have to work the times out by hand from Premiere's markers. BoothSync already knows where each song starts and where the video starts, so it can write the list, exactly matching the video Premiere renders.
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -45,7 +45,7 @@ The user renders the full set from Premiere and uploads it to YouTube. In the vi
 **One chapter per song** (the user's choice). Where the song map has the whole set as one song (#012 today), the user splits it into songs on the song map first; §5.3 says so.
 
 - Source: `a.songs` of the effective analysis (the song map after the user's splits, merges and names), in time order.
-- Title: the song's name (`song.name`), else `Song N`, exactly the Premiere marker's name (`music_markers` in `engine/src/setcut/export/common.py`). One rule, used by both.
+- Title: the song's name (`song.name`), else `Song N`, exactly the Premiere marker's name (`music_markers` in `engine/src/boothsync/export/common.py`). One rule, used by both.
 
 ### 5.2 Times (builder's maths, fixed)
 
@@ -83,7 +83,7 @@ A section "YouTube chapters" after "Check the fades", before the export button (
 
 ### 5.6 Engine shape
 
-- New `engine/src/setcut/export/chapters.py`: `chapters(project, a, settings) -> Chapters` (pure, no files): `lines: list[{frame, seconds, time, title, song_t}]` (`song_t`: a time inside the song, for the rename op; `time`: the `M:SS` text), `text: str`, `ok: bool`, `notes: list[str]`. Unit-tested on its own (rounding, 0:00, folding, an hour+ set, a Start after the first song, 29.97 vs 25 fps).
+- New `engine/src/boothsync/export/chapters.py`: `chapters(project, a, settings) -> Chapters` (pure, no files): `lines: list[{frame, seconds, time, title, song_t}]` (`song_t`: a time inside the song, for the rename op; `time`: the `M:SS` text), `text: str`, `ok: bool`, `notes: list[str]`. Unit-tested on its own (rounding, 0:00, folding, an hour+ set, a Start after the first song, 29.97 vs 25 fps).
 - `music_markers` and `chapters` share one `song_title(song, n)` helper in `common.py`.
 - GET `/export`: `chapters` in the view when status is `ready` (null otherwise).
 - UI types: `ExportView.chapters`, `ExportResult.chapters_path`.

@@ -29,7 +29,7 @@
 
 ## Global Constraints
 
-- Never read from, write to or test against `~/.boothsync` or `~/.setcut`. Original recordings are never changed.
+- Never read from, write to or test against `~/.boothsync`. Original recordings are never changed.
 - No real people's pictures in the repo.
 - Today's path stays, whole. It draws whatever the new one can't, and everything when the new one won't start.
 - One encoder for the whole video. Pieces of either kind go into the same one.

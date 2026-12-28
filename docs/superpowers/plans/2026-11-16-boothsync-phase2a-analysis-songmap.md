@@ -1,14 +1,14 @@
-# SetCut Phase 2a — Music Analysis + Song Map Implementation Plan
+# BoothSync Phase 2a — Music Analysis + Song Map Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** After the master is set, the app analyses the music (beat grid that follows tempo changes, drops, energy, builds/calm/mix parts, confident song boundaries) and shows it as an editable song map on the Timeline.
 
-**Architecture:** New engine package `setcut.analysis` (pure functions + one background `analyze` job). Heavy ML runs once per master and is cached; everything downstream is pure and fast. User edits are stored as overrides and merged at read time. UI adds a song-map strip + part inspector to the Timeline.
+**Architecture:** New engine package `boothsync.analysis` (pure functions + one background `analyze` job). Heavy ML runs once per master and is cached; everything downstream is pure and fast. User edits are stored as overrides and merged at read time. UI adds a song-map strip + part inspector to the Timeline.
 
 **Tech Stack:** existing + `torch` (MPS), `beat_this` (git, CPJKU), `demucs` (htdemucs), `librosa` (features). Spike reference (throwaway code, numbers, plots): `docs/superpowers/spikes/2026-11-16-phase2-analysis/`.
 
-**Spec:** `docs/superpowers/specs/2026-11-16-setcut-phase2-design.md` (§5.1, §5.2, §7). Phase 1/1.1 specs and `DESIGN.md` stay binding.
+**Spec:** `docs/superpowers/specs/2026-11-16-boothsync-phase2-design.md` (§5.1, §5.2, §7). Phase 1/1.1 specs and `DESIGN.md` stay binding.
 
 ## Global Constraints
 - All Phase 1/1.1 constraints hold (127.0.0.1 + Host/Origin guards, never write to source media, atomic writes, tokens-only UI, recordings keyed by id).
@@ -18,7 +18,7 @@
 - Auto (visible) drop = kick AND bass return on a downbeat after ≥ 4 bars of low/absent kick or bass, sustained ≥ 4 bars. Bass-only / kick-only → `possible`.
 - Songs: suggested only at confident boundaries (sustained tempo change > 1.5 BPM, or strong novelty coinciding with a mix region).
 - Total analysis time target on the M5: ≤ 4 min for a 35-min master.
-- ML models run on MPS when available, CPU fallback; model weights cached under `~/.setcut/models` (env `SETCUT_HOME`), never inside the repo.
+- ML models run on MPS when available, CPU fallback; model weights cached under `~/.boothsync/models` (env `BOOTHSYNC_HOME`), never inside the repo.
 
 ## Review Focus
 1. A master with a long silent intro/outro or talking → no beats/drops invented there (music start/end detected).
@@ -30,14 +30,14 @@
 ---
 
 ### Task 1: Dependencies, model cache, health
-**Files:** `engine/pyproject.toml` (deps: torch, demucs, librosa, beat_this from git), `scripts/setup.sh`, new `engine/src/setcut/analysis/__init__.py`, `analysis/models.py`, `api/system.py` (health adds `analysis: {ready: bool, device: "mps"|"cpu", detail}`). Tests: `engine/tests/test_analysis_models.py`.
+**Files:** `engine/pyproject.toml` (deps: torch, demucs, librosa, beat_this from git), `scripts/setup.sh`, new `engine/src/boothsync/analysis/__init__.py`, `analysis/models.py`, `api/system.py` (health adds `analysis: {ready: bool, device: "mps"|"cpu", detail}`). Tests: `engine/tests/test_analysis_models.py`.
 **Interfaces:** `models_dir() -> Path` (= app_dir()/models); `device() -> str`; `ensure_beat_model()`, `ensure_demucs_model()` (download once into models_dir; idempotent; raise `ModelUnavailable(detail)`).
 - [ ] Tests (no network: monkeypatch downloaders; device selection; health shape). Implement; `uv sync`; full suite; commit.
 
 ### Task 2: Beats and downbeats (raw)
 **Files:** `analysis/beats.py`; tests `test_analysis_beats.py`; conftest helper `make_drum_loop(bpm_curve, bars, sr, kick_on_1=True, breakdown_bars=[...])` that synthesises kick/snare/hat with a tempo curve (also used by later tasks).
 **Interfaces:** `track_beats(master_path: Path, on_progress) -> RawBeats(beats: list[float], downbeats: list[float])` using beat_this on MPS/CPU; cache to `analysis/beats_raw.json` keyed by master stamp.
-- [ ] Tests: a synthetic 128→132 BPM loop → beats within 20 ms of truth for ≥ 95%, downbeats on the kick-on-1 bars (marked `slow`, skipped unless `SETCUT_SLOW_TESTS=1`; a fast test mocks the model). Implement; commit.
+- [ ] Tests: a synthetic 128→132 BPM loop → beats within 20 ms of truth for ≥ 95%, downbeats on the kick-on-1 bars (marked `slow`, skipped unless `BOOTHSYNC_SLOW_TESTS=1`; a fast test mocks the model). Implement; commit.
 
 ### Task 3: Grid repair (pure)
 **Files:** `analysis/grid.py`; tests `test_analysis_grid.py`.
@@ -64,7 +64,7 @@
 - [ ] Tests: job chaining on master set; stale on master replace; overrides survive re-analysis; each override op; heavy steps mocked. Implement; commit.
 
 ### Task 7: Song map UX design (controller, UX Engine)
-- [ ] Controller runs the UX Engine ux-design flow for the song map strip + part inspector + analysis states on the Timeline (intent: the DJ refines the edit part by part; drops are the anchors; "Add as clip" lands in 2c). Output saved to `docs/superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md`; DESIGN.md additions.
+- [ ] Controller runs the UX Engine ux-design flow for the song map strip + part inspector + analysis states on the Timeline (intent: the DJ refines the edit part by part; drops are the anchors; "Add as clip" lands in 2c). Output saved to `docs/superpowers/specs/2026-11-16-boothsync-ui-phase2a-ux.md`; DESIGN.md additions.
 
 ### Task 8: Song map UI (display + states)
 **Files:** per Task 7 spec; Timeline screen, new components (SongMap, PartInspector), client `getAnalysis`, `reanalyze`, types. Tests.

@@ -1,17 +1,17 @@
-# SetCut full-set Premiere export Implementation Plan
+# BoothSync full-set Premiere export Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A new Export step writes one FCP7 XML file of the whole set (V1 cuts linked to the original camera files with drift-corrected in-points, Motion as Scale keyframes, master on A1, room sound on A2, markers, intro/outro fades as keyframes), with start and end handles on the timeline and a room-sound camera the user picks.
 
-**Architecture:** A new engine package `setcut/export/`: a neutral sequence model (`timeline.py`), a pure `xmeml` writer that knows nothing about SetCut (`xmeml.py`), the fade curves as functions of master time (`fades.py`, shared by keyframes and the preview mix), the full-set builder (`full_set.py`), loudness matching (`loudness.py`), and routes (`api/export.py`). The UI adds a seventh step, `export`, on the one mounted Timeline: an Export panel, start/end handles on the timeline and an "export" side in the one undo history.
+**Architecture:** A new engine package `boothsync/export/`: a neutral sequence model (`timeline.py`), a pure `xmeml` writer that knows nothing about BoothSync (`xmeml.py`), the fade curves as functions of master time (`fades.py`, shared by keyframes and the preview mix), the full-set builder (`full_set.py`), loudness matching (`loudness.py`), and routes (`api/export.py`). The UI adds a seventh step, `export`, on the one mounted Timeline: an Export panel, start/end handles on the timeline and an "export" side in the one undo history.
 
 **Tech Stack:** FastAPI + pydantic + numpy + pytest via uv (engine); React 19 + TS + Vite, vitest + Testing Library (ui).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-setcut-premiere-export-design.md` (approved). Parents: `2026-11-16-setcut-design.md` §6.8/§6.10, `2026-11-17-setcut-redesign-design.md` (steps, voice, one amber per screen). Mockups: Claude Design canvas row "Export to Premiere: the full set" (`P5Export`, `P5Exported`).
+**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-premiere-export-design.md` (approved). Parents: `2026-11-16-boothsync-design.md` §6.8/§6.10, `2026-11-17-boothsync-redesign-design.md` (steps, voice, one amber per screen). Mockups: Claude Design canvas row "Export to Premiere: the full set" (`P5Export`, `P5Exported`).
 
 Facts this plan relies on (current code):
-- Edit as the UI sees it: `EditService.view(pid)` (`engine/src/setcut/api/edit_service.py:234`) returns `{status, edit, …}`; its `_ctx(pid)` gives `project`, `a` (EffectiveAnalysis, `a.music_span`, `a.songs`, `a.parts`, `a.drops`), and effects re-placed (`_with_effects`). `Shot{start,end,camera_id,recording_id,flags,effects[ShotEffect{kind:"motion",scale_from,scale_to}]}` (`edit/models.py`).
+- Edit as the UI sees it: `EditService.view(pid)` (`engine/src/boothsync/api/edit_service.py:234`) returns `{status, edit, …}`; its `_ctx(pid)` gives `project`, `a` (EffectiveAnalysis, `a.music_span`, `a.songs`, `a.parts`, `a.drops`), and effects re-placed (`_with_effects`). `Shot{start,end,camera_id,recording_id,flags,effects[ShotEffect{kind:"motion",scale_from,scale_to}]}` (`edit/models.py`).
 - Sync model: `to_master(sync, rec_t)`, `to_recording(sync, master_t)` (`sync/service.py:44`); placed statuses `PLACED` and `recording_spans(project)` (`edit/footage.py:19,44`).
 - Recording = chapter files played end to end: `Recording.files`, `Recording.media[i].duration_s` (`project/models.py`).
 - Audio windows: `clip_samples(path, start, end, sr=48000)` mono, silence outside the file, `MAX_CLIP_S = 30` (`media/audio_clip.py`); `to_wav`; `/api/projects/{id}/audio?source=` resolves a recording's proxy (`api/media.py:47`).
@@ -21,7 +21,7 @@ Facts this plan relies on (current code):
 
 ## Global Constraints
 - `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`: all pass at the end of every task touching that side.
-- Tests never touch `~/.setcut`. Originals are never written; the only file written is the XML in `<project dir>/exports/`.
+- Tests never touch `~/.boothsync`. Originals are never written; the only file written is the XML in `<project dir>/exports/`.
 - Fade defaults exactly: lead 15 s before the music, tail 15 s after, whole seconds; picture fade 1.0 s, room fade 1.0 s, crossfade 2.0 s; fade steppers in 0.5 s.
 - Lead and tail are counted from `music_span`, not the master file (user confirmed).
 - Clip speed is always 100%. Every time is an integer sequence frame; a shared cut edge is rounded once.
@@ -42,7 +42,7 @@ Facts this plan relies on (current code):
 ### Task 1: Engine — sequence model and the xmeml writer
 
 **Files:**
-- Create: `engine/src/setcut/export/__init__.py`, `engine/src/setcut/export/timeline.py`, `engine/src/setcut/export/xmeml.py`
+- Create: `engine/src/boothsync/export/__init__.py`, `engine/src/boothsync/export/timeline.py`, `engine/src/boothsync/export/xmeml.py`
 - Test: `engine/tests/test_export_xmeml.py`, golden `engine/tests/data/export/two_cuts.xml`
 
 **Interfaces:**
@@ -78,8 +78,8 @@ The user agreed to computer control of Premiere Pro for this. Say so in one line
 ### Task 3: Engine — fade curves and the fade plan
 
 **Files:**
-- Create: `engine/src/setcut/export/fades.py`
-- Modify: `engine/src/setcut/project/models.py` (add `ExportSettings`, `LastExport`, `Project.export_settings`)
+- Create: `engine/src/boothsync/export/fades.py`
+- Modify: `engine/src/boothsync/project/models.py` (add `ExportSettings`, `LastExport`, `Project.export_settings`)
 - Test: `engine/tests/test_export_fades.py`
 
 **Interfaces:**
@@ -96,7 +96,7 @@ The user agreed to computer control of Premiere Pro for this. Say so in one line
 ### Task 4: Engine — the full-set sequence and its limits
 
 **Files:**
-- Create: `engine/src/setcut/export/full_set.py`
+- Create: `engine/src/boothsync/export/full_set.py`
 - Test: `engine/tests/test_export_full_set.py` (synthetic project/edit/analysis fixtures built in the test; no files read)
 
 **Interfaces:**
@@ -123,8 +123,8 @@ The user agreed to computer control of Premiere Pro for this. Say so in one line
 ### Task 5: Engine — loudness, routes, preview mix
 
 **Files:**
-- Create: `engine/src/setcut/export/loudness.py`, `engine/src/setcut/api/export.py`
-- Modify: `engine/src/setcut/app.py` (register router), `engine/src/setcut/api/edit_service.py` only if a public accessor is needed for "the shots and analysis as the view shows them" (add `EditService.current(pid) -> tuple[Edit, Ctx]`, raising the view's blocked/none/stale states as `ApiError(409, …)`)
+- Create: `engine/src/boothsync/export/loudness.py`, `engine/src/boothsync/api/export.py`
+- Modify: `engine/src/boothsync/app.py` (register router), `engine/src/boothsync/api/edit_service.py` only if a public accessor is needed for "the shots and analysis as the view shows them" (add `EditService.current(pid) -> tuple[Edit, Ctx]`, raising the view's blocked/none/stale states as `ApiError(409, …)`)
 - Test: `engine/tests/test_export_loudness.py`, `engine/tests/test_api_export.py`
 
 **Interfaces:**
@@ -177,7 +177,7 @@ The user agreed to computer control of Premiere Pro for this. Say so in one line
 - [ ] Tests first: mirror numbers match Task 3; handle keys move by 1/5 s and clamp; drag end sends one PATCH; greyed regions positioned from `start`/`end`; preview drives the playhead from a fake player's `position()`. Implement; all UI checks PASS; commit `Export step: handles and fade preview`.
 
 ### Task 9 (controller): curve measurement, final review, check on a copy of #012
-- [ ] Copy #012 to a scratch `SETCUT_HOME`, engine on port 8766. Export, then measure the mixed level (room × gain + master) in 50 ms windows across both crossfades for both curves; keep the one within 1 dB of a straight line (if equal_gain, set `CROSSFADE_CURVE` and commit).
+- [ ] Copy #012 to a scratch `BOOTHSYNC_HOME`, engine on port 8766. Export, then measure the mixed level (room × gain + master) in 50 ms windows across both crossfades for both curves; keep the one within 1 dB of a straight line (if equal_gain, set `CROSSFADE_CURVE` and commit).
 - [ ] Whole-branch review; fix wave.
 - [ ] Check by eye in the app (handles, room camera, Hear it, Play the intro/outro, Export, Show in Finder), then import the exported file into Premiere (scratch project): cuts and Motion at three drops match the app, sync at start/middle/end, fades look and sound as specified, markers present, nothing offline.
 - [ ] PR against `main`.

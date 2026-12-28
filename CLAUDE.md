@@ -2,11 +2,11 @@
 
 A Mac app that syncs, cuts and exports multicam DJ sets. `engine/` (Python, FastAPI) does the work, `ui/` (React, TypeScript) is the screens, `desktop/` (Electron) is the app and its releases, `site/` is the public download page. [README.md](README.md) has the full layout.
 
-It was called SetCut, then MultiCut. Inside it is `boothsync` now (the Python package, `BOOTHSYNC_*` variables, `~/.boothsync`, `boothsync:` storage keys). The old `SETCUT_*` variable names still work, and the app copies `~/.setcut` into `~/.boothsync` once on its first run. The auto-release on the Mac lives in ~/.boothsync-release (agent app.boothsync.auto-release, BOOTHSYNC_* settings). The repos were renamed multicut → boothsync and multicut-releases → boothsync-releases. Never create a repo under either old name: GitHub's redirect would end, and copies of the app from before 0.1.510 would stop getting updates.
+It was called MultiCut. Inside it is `boothsync` now (the Python package, `BOOTHSYNC_*` variables, `~/.boothsync`, `boothsync:` storage keys). The auto-release on the Mac lives in ~/.boothsync-release (agent app.boothsync.auto-release, BOOTHSYNC_* settings). The repos were renamed multicut → boothsync and multicut-releases → boothsync-releases. Never create a repo under either old name: GitHub's redirect would end, and copies of the app from before 0.1.510 would stop getting updates.
 
 ## Never touch the real projects
 
-`~/.boothsync` holds real settings and the project list. `~/.setcut`, from before the rename, holds real projects and settings too: project folders made before the rename stay in `~/.setcut/projects`. Never edit, delete or test against either.
+`~/.boothsync` holds real settings and the project list. The real projects are the folders that list names (`~/.boothsync/projects.json`), wherever they are, hidden folders of the home folder included. Never edit, delete or test against any of them.
 
 - To run the engine, set `BOOTHSYNC_HOME` to a scratch folder and `BOOTHSYNC_PORT` to a port other than 8765. Work on a copy of a project.
 - The engine tests already give each test its own `BOOTHSYNC_HOME`.
@@ -52,4 +52,4 @@ Start every pull request description with one or more `Release note:` lines, in 
 
 - `.claude/hooks/check-ui.js`: type check and lint before finishing, when `ui/` has uncommitted changes.
 - `.claude/hooks/release-note.js`: stops a pull request that has no `Release note:` line.
-- File edits under `~/.boothsync` and `~/.setcut` are denied. Shell commands aren't covered, so the rule above still needs following.
+- File edits under `~/.boothsync` are denied. Shell commands aren't covered, so the rule above still needs following.

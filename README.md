@@ -99,8 +99,6 @@ Test against copies, never your real projects: set `BOOTHSYNC_HOME` to a scratch
 | `BOOTHSYNC_AUTO_GRADE` | `1` | `0` takes Auto grade out of the Color step |
 | `BOOTHSYNC_ENGINE` | `127.0.0.1:8765` | The engine the UI's dev server (Vite) talks to |
 
-BoothSync was called SetCut. The older `SETCUT_*` names of these variables still work. On its first run, the engine copies the old data folder `~/.setcut` into `~/.boothsync` (settings, the project registry, models, LUTs) and never changes `~/.setcut`; project folders aren't copied, so projects made before the rename stay in `~/.setcut/projects/`, where the registry points. Browser-storage keys move from `setcut:` and `multicut:` to `boothsync:` the same way.
-
 ### Where data lives
 
 - **App data** (`~/.boothsync/`): `projects.json` (the registry: each project's folder), the analysis models, logs and LUTs.

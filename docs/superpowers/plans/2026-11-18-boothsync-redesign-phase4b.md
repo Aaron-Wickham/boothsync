@@ -1,4 +1,4 @@
-# SetCut redesign Phase 4b (Cuts: the editing ladder) Implementation Plan
+# BoothSync redesign Phase 4b (Cuts: the editing ladder) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,13 +8,13 @@
 
 **Tech Stack:** React 19 + TS + Vite, vitest + Testing Library (ui); FastAPI + pydantic + numpy + pytest via uv (engine).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-setcut-redesign-phase4-design.md` (calls 5, 6, 7 and the 4b engine line) on the parent `docs/superpowers/specs/2026-11-17-setcut-redesign-design.md` §5.2 (the ladder — binding, incl. storage rules) and §8 Phase 4. Mockup (approved): "Phase 4 · Cuts" (P4Steps, cuts) on https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz. Inventory: `/Users/aaronwickham/Documents/GitHub/setcut/.design-steward/2026-11-17-ds-audit/timeline-inventory.md`.
+**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-redesign-phase4-design.md` (calls 5, 6, 7 and the 4b engine line) on the parent `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` §5.2 (the ladder — binding, incl. storage rules) and §8 Phase 4. Mockup (approved): "Phase 4 · Cuts" (P4Steps, cuts) on https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz. Inventory: `/Users/aaronwickham/Documents/GitHub/boothsync/.design-steward/2026-11-17-ds-audit/timeline-inventory.md`.
 
 Facts this plan relies on (current code): `EditSettings {energy: 0.5|1|2, ratios, part_overrides: [{t, rate?: 2|4|8|16|32, ratios?}]}` (`project/models.py:226-245`); per-kind rates `RATE = {drop: 8, groove: 8, build: 16, calm: 16, mix: 16, outside: 16}` and `BUILD_STEPS = (16, 8, 4, 2)` in `edit/cadence.py:24-27` (UI mirror `ui/src/lib/editPanel.ts:14-30`); Energy divides rates (clip 2–32) and part overrides are applied after Energy; shot ops today: lock, unlock, set_camera, restore (`api/edit_service.py:42-65`); undo is client-side snapshots + `restore` (`ui/src/lib/useEdit.ts`); shots carry `cut: start|beat|kick|drop|lock`, `part_id`, flags; `whyCut` in `editPanel.ts:34-41`; PartControls in `EditControls.tsx:586-647`.
 
 ## Global Constraints
 - `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`. All pass at the end of every task that touches that side.
-- Tests never touch `~/.setcut`. Old-copy tests are updated in the same commit as the copy, never deleted to pass. Saved projects and saved edits from before this phase load unchanged (new fields default empty; existing cuts don't move until the user changes something or re-rolls).
+- Tests never touch `~/.boothsync`. Old-copy tests are updated in the same commit as the copy, never deleted to pass. Saved projects and saved edits from before this phase load unchanged (new fields default empty; existing cuts don't move until the user changes something or re-rolls).
 - Every key in `TIMELINE_SHORTCUTS` keeps working; one undo history (song map, edit, clips); keys gate on `topLayerOpen()`.
 - Primitives from `ui/src/ui/` (Ladder, Segmented, Disclosure, Button, InfoTip, Notice). One `.btn.primary` per screen state. Voice: plain words, "Try again", no jargon outside Details.
 - Commit after each task; messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
@@ -30,7 +30,7 @@ Facts this plan relies on (current code): `EditSettings {energy: 0.5|1|2, ratios
 
 ### Task 1: Engine — kind and song levels for cut rate and camera mix
 
-**Files:** `engine/src/setcut/project/models.py` (EditSettings), `engine/src/setcut/edit/cadence.py`, `engine/src/setcut/edit/generate.py`, `engine/src/setcut/edit/store.py` (clean_settings), `engine/src/setcut/api/edit_service.py` (PATCH /settings validation); `ui/src/api/types.ts`. Tests: `engine/tests/test_edit_cadence.py`, `test_edit_generate.py`, `test_api_edit.py`.
+**Files:** `engine/src/boothsync/project/models.py` (EditSettings), `engine/src/boothsync/edit/cadence.py`, `engine/src/boothsync/edit/generate.py`, `engine/src/boothsync/edit/store.py` (clean_settings), `engine/src/boothsync/api/edit_service.py` (PATCH /settings validation); `ui/src/api/types.ts`. Tests: `engine/tests/test_edit_cadence.py`, `test_edit_generate.py`, `test_api_edit.py`.
 
 **Interfaces — Produces:**
 - `KindOverride {rate?: 2|4|8|16|32, ramp?: [start: 2..32, end: 2..32], ratios?: dict[str,int]}` (ramp only meaningful for build); `EditSettings.kind_overrides: dict[PartKind, KindOverride]` (default `{}`); `SongOverride {t: float, rate?, ratios?}`; `EditSettings.song_overrides: list[SongOverride]` (default `[]`, keyed by a time inside the song like `PartOverride`).
@@ -44,7 +44,7 @@ Facts this plan relies on (current code): `EditSettings {energy: 0.5|1|2, ratios
 
 ### Task 2: Engine — shot ops and cut reasons
 
-**Files:** `engine/src/setcut/edit/models.py` (Shot, CutKind), `engine/src/setcut/api/edit_service.py` (ShotOp union, `_apply`), `engine/src/setcut/edit/generate.py` (store reason fields), `engine/src/setcut/edit/cadence.py` (Candidate → reason); `ui/src/api/types.ts`. Tests: `engine/tests/test_api_edit.py`, `test_edit_generate.py`.
+**Files:** `engine/src/boothsync/edit/models.py` (Shot, CutKind), `engine/src/boothsync/api/edit_service.py` (ShotOp union, `_apply`), `engine/src/boothsync/edit/generate.py` (store reason fields), `engine/src/boothsync/edit/cadence.py` (Candidate → reason); `ui/src/api/types.ts`. Tests: `engine/tests/test_api_edit.py`, `test_edit_generate.py`.
 
 **Interfaces — Produces:**
 - `CutKind` gains `"hand"` (an edge the user placed). `Shot` gains `rate: int | None` (the beats-per-shot that placed its start; None for forced/hand/start) and `level: "section" | "kind" | "song" | "set" | None` (where that rate came from). Old edits: both default None.

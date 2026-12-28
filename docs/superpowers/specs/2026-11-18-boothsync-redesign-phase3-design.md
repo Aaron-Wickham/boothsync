@@ -1,6 +1,6 @@
-# SetCut redesign, Phase 3: Sync review
+# BoothSync redesign, Phase 3: Sync review
 
-Date: 2026-11-18. Builds on `2026-11-17-setcut-redesign-design.md` (parent spec, binding, §8 "Phase 3") and Phases 1–2 on `main`. Records only the calls the parent spec leaves open. Audit: `.design-steward/2026-11-17-ds-audit/ux-audit-sync-review.md` (issue numbers #1–#12 below). Mockups: the "Phase 3" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz.
+Date: 2026-11-18. Builds on `2026-11-17-boothsync-redesign-design.md` (parent spec, binding, §8 "Phase 3") and Phases 1–2 on `main`. Records only the calls the parent spec leaves open. Audit: `.design-steward/2026-11-17-ds-audit/ux-audit-sync-review.md` (issue numbers #1–#12 below). Mockups: the "Phase 3" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz.
 
 ## Intent
 For each flagged recording, a DJ listens, nudges if needed, and accepts — without reading a chart. A camera with no audio can be lined up by eye. Nothing done by hand is ever lost by a reflex click (the P0).
