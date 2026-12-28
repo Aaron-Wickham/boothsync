@@ -187,8 +187,9 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   };
 
   // ---- saving ----
-  const save = (ids: string[]) => {
+  const save = async (ids: string[]) => {
     if (blocked) return say(blocked);
+    if (!(await video.settled())) return;
     setSaving(ids);
     ids.forEach((id) => void renders.start(id));
   };

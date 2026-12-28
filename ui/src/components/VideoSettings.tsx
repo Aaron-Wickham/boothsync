@@ -109,7 +109,7 @@ export function VideoSettings({ projectId, video, view, recipe: r, oneFile, disa
               <Segmented<Quality> label="Video quality" value={quality} disabled={disabled} options={ways} onChange={(q) => change((x) => setQuality(x, q, made, oneFile))} />
             </div>
             {quality === "rate" && <NumberInput label="Average" name="Average bitrate" unit="Mbps" value={r.mbps} min={0.2} max={2000} disabled={disabled} onSave={(mbps) => change((x) => ({ ...x, mbps, max_mbps: x.max_mbps === null ? null : Math.max(mbps, x.max_mbps) }))} />}
-            {quality === "rate" && r.codec === "h264" && <NumberInput label="Most" name="Most at once" unit="Mbps" value={made.max_mbps} min={r.mbps ?? 0.2} max={3000} disabled={disabled} onSave={(max_mbps) => set({ max_mbps })} />}
+            {quality === "rate" && r.codec === "h264" && <NumberInput label="Most" name="Most at once" unit="Mbps" value={made.max_mbps} min={r.mbps ?? 0.2} max={2000} disabled={disabled} onSave={(max_mbps) => set({ max_mbps })} />}
             {quality === "size" && <NumberInput label="Up to" name="Largest file" unit="GB" value={r.fit_gb} min={0.01} max={2000} disabled={disabled} onSave={(fit_gb) => set({ fit_gb })} />}
           </>
         )}
@@ -164,7 +164,7 @@ export function VideoSettings({ projectId, video, view, recipe: r, oneFile, disa
               <Row label="Profile" aligned>
                 <Segmented<H264Profile> label="Profile" value={r.profile} disabled={disabled} options={[{ value: "high", label: "High" }, { value: "main", label: "Main" }, { value: "baseline", label: "Baseline", title: "For very old players" }]} onChange={(profile) => set({ profile })} />
               </Row>
-              <Many<string> label="Level" value={r.level} disabled={disabled} options={options.level} onChange={(level) => set({ level })} />
+              <Many<string> label="Level" value={options.level.find((o) => o.id === r.level)?.off ? "auto" : r.level} disabled={disabled} options={options.level} onChange={(level) => set({ level })} />
             </>
           )}
           <Row label="Keyframes" aligned>

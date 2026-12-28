@@ -293,6 +293,7 @@ class ProjectStore:
     def load(self, project_id: str) -> Project:
         folder = self.project_dir(project_id)
         raw = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        raw.setdefault("export_settings", {})  # from before there were any: an old project all the same
         p = Project.model_validate(_migrate(raw))  # an older format is upgraded here; the next save writes today's
         # Offline = a referenced file is missing. References are never removed.
         for cam in [*p.room_sounds, *p.cameras]:

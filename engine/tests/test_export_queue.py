@@ -300,3 +300,36 @@ def test_this_macs_pace_is_kept(tmp_path, monkeypatch):
     assert export_api.render_pace() == 0.91
     (tmp_path / "render-pace.json").write_text("nonsense")
     assert export_api.render_pace() == export_api.USUAL_PACE
+
+
+def test_a_line_that_ran_out_is_not_paused_for_the_next_one(client, pid, renders):
+    called(client, pid, "left")
+    save(client, pid, later=True)
+    until(lambda: renders.began)
+    again(client, renders)
+    left = line(client)["items"][0]["id"]
+    called(client, pid, "now")
+    n = len(renders.began)
+    save(client, pid)
+    until(lambda: len(renders.began) == n + 1)
+    assert client.app.state.export_queue.remove(left) is None
+    renders.go.release()
+    until(lambda: names(client, "done") == ["now.mp4"])
+    assert not line(client)["paused"]
+    called(client, pid, "next")
+    save(client, pid, later=True)
+    until(lambda: len(renders.began) == n + 2)
+
+
+def test_one_that_finished_while_quitting_is_not_saved_again(client, pid, renders):
+    called(client, pid, "a")
+    save(client, pid)
+    until(lambda: renders.began)
+    q = client.app.state.export_queue
+    item, job = q.line[0], client.app.state.services.jobs.active()[0]
+    q._closing = True
+    renders.go.release()
+    client.app.state.services.jobs.wait(job.id, 10)
+    until(lambda: item.status == "done")
+    again(client, renders)
+    assert names(client, "waiting") == [] and not line(client)["paused"]

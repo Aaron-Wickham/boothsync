@@ -101,7 +101,7 @@ export function CheckFraming({ projectId, onClose }: { projectId: string; onClos
             />
           </div>
           <div className="all-middle">
-            <Window key={`${cam.id}@${moment.t}`} projectId={projectId} label={cam.label} moment={moment} follows={now.mode === "follow" && people === "done"} onMove={(x) => void framing.set(cam.id, { x })} />
+            <Window key={`${cam.id}@${moment.t}`} projectId={projectId} label={cam.label} moment={moment} follows={now.mode === "follow" && people === "done"} onMove={(x) => framing.set(cam.id, { x })} />
             <div className="all-bar">
               <Segmented<Framing["mode"]>
                 label={`${cam.label}'s framing`}
@@ -165,12 +165,12 @@ export function CheckFraming({ projectId, onClose }: { projectId: string; onClos
 }
 
 /** All the camera filmed at the moment, with the part that is saved lit. */
-function Window({ projectId, label, moment, follows, onMove }: { projectId: string; label: string; moment: FramingMoment; follows: boolean; onMove: (x: number) => void }) {
+function Window({ projectId, label, moment, follows, onMove }: { projectId: string; label: string; moment: FramingMoment; follows: boolean; onMove: (x: number) => Promise<boolean> }) {
   const frame = useVideoFrame(projectId, { which: "set", t: moment.t, w: Math.min(moment.src_w, 1600), whole: true }, "framing");
   const [moved, setMoved] = useState<number | null>(null);
   const drag = useRef<{ x0: number; width: number; from: number } | null>(null);
-  // let go of once the engine's own place has come
-  useEffect(() => setMoved(null), [moment.x]);
+  // let go of once the engine has said where it is, also when that is where it was
+  useEffect(() => setMoved(null), [moment]);
   const x = moved ?? moment.x;
   const why = moment.own ? "This cut has its own framing." : follows ? "The window follows the DJ." : moment.half >= 0.5 ? "All of it shows." : null;
   const clamp = (v: number) => Math.round(Math.min(1 - moment.half, Math.max(moment.half, v)) * 1e4) / 1e4;
@@ -178,7 +178,7 @@ function Window({ projectId, label, moment, follows, onMove }: { projectId: stri
     const to = clamp(v);
     if (to === clamp(moment.x)) return setMoved(null);
     setMoved(to);
-    onMove(to);
+    void onMove(to).then((ok) => ok || setMoved(null));
   };
   const size = moment.src_w / moment.src_h;
   const style = { aspectRatio: `${moment.src_w} / ${moment.src_h}`, width: `min(100cqw, 100cqh * ${size})` };

@@ -1295,7 +1295,8 @@ def framed_for(project: Project, project_dir: Path) -> Framed | None:
 
 def clip_fingerprints(es: EditService, pid: str, project: Project, ids: list[str] | None = None) -> dict[str, str]:
     """{clip id: export fingerprint} for each clip exported before whose edit is current (the list
-    calls this: the others are "never" or "changed" without building a sequence), or for the clips `ids`."""
+    calls this: the others are "never" or "changed" without building a sequence), or for the clips `ids`, as
+    their videos have it."""
     out: dict[str, str] = {}
     people = people_of(project, es.svc.store.project_dir(pid))  # one read per recording for the whole list
     set_shots: list | None = None
@@ -1314,7 +1315,9 @@ def clip_fingerprints(es: EditService, pid: str, project: Project, ids: list[str
             except ApiError:
                 set_shots = []
         # channels are not in it; the crowd and colour are, by their settings
-        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people, set_shots=set_shots) + settings_fingerprint(drawn, set_shots) + clip_mark(c.project)
+        out[cl.id] = clip_fingerprint(drawn, clip, edit, c.a, people, set_shots=set_shots) + settings_fingerprint(drawn, set_shots)
+        if ids is not None or not cl.last_export.path.endswith(".xml"):  # a file for Premiere has none of the video's settings
+            out[cl.id] += clip_mark(c.project)
     return out
 
 

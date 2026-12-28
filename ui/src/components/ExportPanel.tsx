@@ -585,11 +585,13 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   };
   const startRender = async (key: string, sound?: SoundFile, exists: Exists = "ask") => {
     setTaken(null);
+    if (key === FULL_SET && !(await setVideo.settled())) return;
     const e = await renders.start(key, sound, exists);
     if (e) asks(e, (x) => void startRender(key, sound, x));
   };
   const addToQueue = async (exists: Exists = "ask") => {
     setTaken(null);
+    if (!(await setVideo.settled())) return;
     const got = await renders.queue(FULL_SET, exists);
     if (got === true) toast("Added to the queue. It's in Jobs.");
     else if (got) asks(got, (x) => void addToQueue(x));

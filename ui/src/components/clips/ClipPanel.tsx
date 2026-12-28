@@ -182,6 +182,12 @@ export function ClipPanel(p: Props) {
   useRefetchWhenSaved(renders, p.clip ? [p.clip.id] : [], p.hook.refetch);
   const { clip, view } = p;
   const video = useExportVideo(p.projectId, "clip", { from: clip ? `${clip.start}-${clip.end}` : undefined });
+  const save = async (id: string) => {
+    if (await video.settled()) await renders.start(id);
+  };
+  const addToQueue = async (id: string) => {
+    if ((await video.settled()) && (await renders.queue(id)) === true) toast("Added to the queue. It's in Jobs.");
+  };
   const [all, setAll] = useState(false);
   const motionPreset = useMotionPreset(view);
   let body: ReactNode;
@@ -313,11 +319,11 @@ export function ClipPanel(p: Props) {
           disabled={!!reason || !edit || !!p.blocked}
           aria-describedby={thisIds}
           title={`A ${video.view ? `${video.view.made.w}×${video.view.made.h} ` : ""}video, from your original files`}
-          onClick={() => void renders.start(clip.id)}
+          onClick={() => void save(clip.id)}
         >
           Save clip
         </Button>
-        <Button size="lg" busy={renders.state(clip.id).adding} busyLabel="Adding…" disabled={!!reason || !edit || !!p.blocked} aria-describedby={thisIds} title="Saves the clip as it is now, after the videos already in line" onClick={() => void renders.queue(clip.id).then((ok) => ok === true && toast("Added to the queue. It's in Jobs."))}>
+        <Button size="lg" busy={renders.state(clip.id).adding} busyLabel="Adding…" disabled={!!reason || !edit || !!p.blocked} aria-describedby={thisIds} title="Saves the clip as it is now, after the videos already in line" onClick={() => void addToQueue(clip.id)}>
           Add to queue
         </Button>
         </div>

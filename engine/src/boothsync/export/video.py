@@ -133,11 +133,13 @@ def framing_said(project: Project) -> str:
 
 
 def clip_mark(project: Project) -> str:
-    """The same for a clip: the watermark on it. A clip saved without one reads as it always did."""
+    """The same for a clip's video. One saved before clips had settings of their own still reads as saved."""
     r = recipe_of(project, "clip")
-    m = r.watermark
-    shape = f":{r.shape}{' whole' if r.fit else ''}" if r.shape != "own" or r.fit else ""
-    return shape + (f":{m.model_dump_json()}" if m is not None and m.on else "")
+    if r.watermark is None or not r.watermark.on:
+        r = r.model_copy(update={"watermark": None})
+    if r.old_times is not None and r == Recipe(codec=r.codec, fps=r.fps, old_times=r.old_times):
+        return ""
+    return ":" + r.model_dump_json(exclude={"preset"})
 
 
 def _enlarged(project: Project, spec: Spec, which: str) -> str | None:

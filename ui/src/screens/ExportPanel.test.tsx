@@ -1278,7 +1278,7 @@ describe("Export panel: Save as MP4", () => {
     await screen.findByRole("heading", { name: "Export" });
     const go = within(panel()).getByRole("button", { name: "Save as MP4" });
     fireEvent.click(go);
-    expect(startRender).toHaveBeenCalledWith("p1", { full_set: true, exists: "ask" });
+    await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { full_set: true, exists: "ask" }));
     jobs = [job({ status: "running", progress: 0.4, message: "Rendering 40%" })];
     r.rerender(jobsTree());
     const bar = await within(panel()).findByRole("progressbar", { name: "Saving the video" });

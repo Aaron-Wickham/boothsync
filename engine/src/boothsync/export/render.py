@@ -39,9 +39,9 @@ import numpy as np
 
 from boothsync.areas import in_all
 from boothsync.export.bitrate import over_target, read_settled
-from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RenderCancelled, RenderFailed
+from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed
 from boothsync.export.lufs import PEAK_CEILING_DB
-from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
+from boothsync.export.mixdown import CELL_S, MixCancelled, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.recipe import Spec, auto_mbps, encoder_args, sound_args
 from boothsync.export.watermark import MarkDraw, mark_graph, scaled
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
@@ -519,12 +519,22 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         picture = work / f"picture{suffix}"
         num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
 
+        def feed(one: OneEncoder, cmd: list[str]) -> None:
+            try:
+                one.feed(cmd)
+            except RenderFailed as exc:
+                _all_there(seq, parts)
+                if isinstance(exc, RecordingLost):
+                    raise JobError("said", "A recording stopped being readable partway. Check its drive, then save again.") from exc
+                raise
+            _all_there(seq, parts)  # a file that went away is no error to ffmpeg: it holds the last frame it had
+
         def draw(enc: list[str]) -> None:
             one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, cancel,
                              lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
             try:
                 for i, chunk in enumerate(chunks):
-                    one.feed(_chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame, spec.mark, box_for(seq, spec, frame)))
+                    feed(one, _chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix, frame, spec.mark, box_for(seq, spec, frame)))
                 one.finish()
             finally:
                 one.stop()
@@ -532,7 +542,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         try:
             draw(enc)
         except EncoderFailed as exc:
-            if software or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
+            if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
                 raise
             if f" {encoder_args(spec, fps, True)[0]} " not in _encoders():  # the app's own ffmpeg has none
                 raise JobError("said", "This Mac's video encoder couldn't start. Restart the Mac, then export again.") from exc
@@ -544,8 +554,10 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         wav = None
         if spec.sound != "none":
             say(mix_at, "Mixing the sound")
+            _all_there(seq, parts)
             wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
                             progress=lambda f: say(mix_at + (goes_at - mix_at) * f, "Mixing the sound"))
+            _all_there(seq, parts)  # (the mix has silence for one that is gone)
             say(goes_at, "Saving the file")
             goes = Goes(length, lambda f: say(goes_at + (join_at - goes_at) * f, "Saving the file"))
 
@@ -563,7 +575,9 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         if spec.codec != "prores" and not software:  # software goes by how it looks, not by a rate
             notes += _too_big(part, spec.mbps)
         os.replace(part, dest)
-    except BaseException:
+    except BaseException as exc:
+        if isinstance(exc, Exception) and not isinstance(exc, (RenderCancelled, MixCancelled)) and not dest.parent.is_dir():
+            raise JobError("said", "The folder it saves to is gone. Connect its drive, then save again.") from exc
         part.unlink(missing_ok=True)
         raise
     finally:

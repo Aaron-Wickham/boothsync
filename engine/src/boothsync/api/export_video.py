@@ -14,6 +14,7 @@ A watermark's images: POST /api/watermarks {path} -> {id, name, width, height}, 
 from __future__ import annotations
 
 import dataclasses
+import threading
 from pathlib import Path
 from typing import Any, Literal
 
@@ -104,16 +105,18 @@ def put_video(project_id: str, body: Any = Body(None), es: EditService = Depends
 
 
 _CUTS: dict[tuple, tuple] = {}  # the last cut drawn from, for the next frame of it
+_cuts_lock = threading.Lock()  # many frames are asked for at once: the first makes the cut, the others wait for it
 
 
 def cut_for(es: EditService, pid: str, clip_id: str | None) -> tuple:
-    key = (pid, clip_id, _stamp(es.svc.store.project_dir(pid)))
-    if key not in _CUTS:
-        made = picture_cut(es, pid, clip_id, video=True)
-        _CUTS.clear()
-        _CUTS[(pid, clip_id, _stamp(es.svc.store.project_dir(pid)))] = made  # (a clip's first cuts are made just now)
+    folder = es.svc.store.project_dir(pid)
+    with _cuts_lock:
+        made = _CUTS.get((pid, clip_id, _stamp(folder)))
+        if made is None:
+            made = picture_cut(es, pid, clip_id, video=True)
+            _CUTS.clear()
+            _CUTS[(pid, clip_id, _stamp(folder))] = made  # (a clip's first cuts are made just now)
         return made
-    return _CUTS[key]
 
 
 @router.get("/frame")

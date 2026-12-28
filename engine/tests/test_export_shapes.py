@@ -106,8 +106,9 @@ def test_the_shape_and_the_framing_are_in_the_fingerprint():
 
 def test_a_clips_shape_is_in_its_fingerprint():
     p = _cams()
+    p.clip_video = Recipe(old_times=1.0, fps="29.97")  # from before clips had settings of their own
     assert video.clip_mark(p) == ""
-    p.clip_video = Recipe(shape="1:1")
+    p.clip_video = Recipe(old_times=1.0, fps="29.97", shape="1:1")
     assert video.clip_mark(p) != ""
 
 

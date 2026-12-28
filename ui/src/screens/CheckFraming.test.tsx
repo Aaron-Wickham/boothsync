@@ -76,6 +76,21 @@ describe("Check framing", () => {
     await waitFor(() => expect(framing.wide.x).toBe(0.51));
   });
 
+  it("goes back when the engine's place for the moment is another, or the change wasn't taken", async () => {
+    const window = await mount();
+    const place = () => screen.getByRole("slider", { name: "What shows of Wide" }).getAttribute("aria-valuenow");
+    const stays = check();
+    v.framing.mockImplementation(async () => structuredClone(stays));
+    fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
+    expect(place()).toBe("55");
+    await waitFor(() => expect(place()).toBe("50"));
+    a.patchFraming.mockRejectedValue(new Error("offline"));
+    fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
+    expect(place()).toBe("55");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(place()).toBe("50"));
+  });
+
   it("steps through the songs, and stays on the song when the camera changes", async () => {
     await mount();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();

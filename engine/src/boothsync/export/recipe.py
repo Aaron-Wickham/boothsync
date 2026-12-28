@@ -18,6 +18,7 @@ PIXELS = {"h264": "yuv420p", "hevc": "yuv420p10", "prores": "yuv422p10"}
 # H.264 levels: macroblocks a second, macroblocks a picture, Mbit/s in High (H.264 table A-1)
 LEVELS = {"3.0": (40500, 1620, 12.5), "3.1": (108000, 3600, 17.5), "3.2": (216000, 5120, 25), "4.0": (245760, 8192, 25), "4.1": (245760, 8192, 62.5),
           "4.2": (522240, 8704, 62.5), "5.0": (589824, 22080, 168.75), "5.1": (983040, 36864, 300), "5.2": (2073600, 36864, 300)}
+MOST = 2000  # Mbit/s: ffmpeg can't be told a maximum over 2147
 FULL = 0.97  # of a typed file size is aimed for: an encoder lands within about 2%
 
 
@@ -101,6 +102,15 @@ def fps_of_recipe(r: Recipe, source: Fps) -> Fps:
     return source if r.fps == "source" else Fps(num=RATES[r.fps][0], den=RATES[r.fps][1])
 
 
+def level_fits(level: str, w: int, h: int, fps: float, max_mbps: float) -> bool:
+    """Whether H.264's `level` can hold such a video: an encoder told one that can't doesn't start."""
+    if level == "auto":
+        return True
+    rate, picture, most = LEVELS[level]
+    blocks = -(-w // 16) * -(-h // 16)
+    return blocks * fps <= rate * 1.001 and blocks <= picture and max_mbps <= most
+
+
 def resolve(r: Recipe, frame: tuple[float, float], fps: Fps, seconds: float) -> Spec:
     """`frame`: the sequence's own size; `seconds`: how long it is, for a typed file size."""
     w, h = size_of(r, frame)
@@ -119,7 +129,10 @@ def resolve(r: Recipe, frame: tuple[float, float], fps: Fps, seconds: float) -> 
         own = _rates(r, fps)
         mbps, most = own if own is not None else (auto_mbps(r.codec, w, h, fps.value), r.max_mbps)
     most = None if r.codec != "h264" else max(mbps, most) if most is not None else round(1.5 * mbps, 0 if mbps >= 10 else 1)
-    return Spec(**{**s.__dict__, "mbps": mbps, "max_mbps": most})
+    if most is not None:
+        most = min(most, MOST)
+    level = r.level if level_fits(r.level, w, h, fps.value, most or 0) else "auto"
+    return Spec(**{**s.__dict__, "mbps": mbps, "max_mbps": most, "level": level})
 
 
 # -- presets ------------------------------------------------------------------
@@ -208,10 +221,8 @@ def options(r: Recipe, frame: tuple[float, float], source: Fps, cameras: list[Fp
     rates = [{"id": "source", "label": "Same", "off": None}]
     rates += [{"id": k, "label": k, "off": "No camera films this fast" if n / d > top * 1.002 else None} for k, (n, d) in RATES.items()]
     s = resolve(r, frame, fps, 3600)
-    blocks = -(-s.w // 16) * -(-s.h // 16)
     levels = [{"id": "auto", "label": "Auto", "off": None}]
-    levels += [{"id": k, "label": k, "off": "Too low for this video" if blocks * fps.value > a * 1.001 or blocks > b or (s.max_mbps or 0) > c else None}
-               for k, (a, b, c) in LEVELS.items()]
+    levels += [{"id": k, "label": k, "off": None if level_fits(k, s.w, s.h, fps.value, s.max_mbps or 0) else "Too low for this video"} for k in LEVELS]
     return {"size": sizes, "fps": rates, "level": levels}
 
 

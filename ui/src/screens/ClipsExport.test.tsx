@@ -406,7 +406,7 @@ describe("Clips: MP4 renders and written files", () => {
     const go = await p.findByRole("button", { name: "Save clip" });
     expect(go).toHaveClass("primary");
     fireEvent.click(go);
-    expect(startRender).toHaveBeenCalledWith("p1", { clip_id: "c" });
+    await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { clip_id: "c" }));
     act(() => emit({ type: "job", job: job({ status: "running", progress: 0.5 }) }));
     expect(await p.findByRole("progressbar", { name: "Saving the video" })).toHaveAttribute("aria-valuenow", "50");
     expect(p.getByRole("button", { name: "Cancel" })).toBeInTheDocument();

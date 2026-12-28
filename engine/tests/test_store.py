@@ -63,6 +63,16 @@ def test_roundtrip(store):
     assert store.load(p.id) == p
 
 
+def test_a_project_from_before_export_settings_keeps_its_old_output(store):
+    p = store.create("Gig")
+    file = store.project_dir(p.id) / "project.json"
+    raw = json.loads(file.read_text())
+    del raw["export_settings"]
+    file.write_text(json.dumps(raw))
+    video = store.load(p.id).export_settings.video
+    assert video is not None and (video.size, video.old_times) == ("project", 1.0)
+
+
 def test_atomic_save_leaves_no_temp(store):
     p = store.create("Gig")
     store.save(p)

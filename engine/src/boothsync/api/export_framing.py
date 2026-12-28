@@ -57,7 +57,7 @@ def get_framing(project_id: str, es: EditService = Depends(ex.get_edit_service),
     seq, c, _name, start = cut_for(es, project_id, None)
     fps, media = seq_fps(seq.rate), {m.id: m for m in seq.media}
     songs = [(s.start, s.end, song_title(s, n)) for n, s in enumerate(sorted(c.a.songs, key=lambda s: s.start), start=1)]
-    own = {(round((x.start - start) * fps), x.camera_id) for x in es.current(project_id)[0].shots if x.framing is not None}
+    own = [x for x in es.current(project_id)[0].shots if x.framing is not None]
     best: dict[tuple[str, int], tuple[int, int, ClipItem]] = {}  # (camera, song): the longest stretch of it
     cams = {r.id: cam.id for cam in c.project.cameras for r in cam.recordings}
     for item in seq.video[0]:
@@ -77,7 +77,7 @@ def get_framing(project_id: str, es: EditService = Depends(ex.get_edit_service),
             n, m = (f0 + f1) // 2, media[item.media_id]
             x, half = window_at(item, m, n, seq.width)
             moments.append({"t": round(n / fps, 3), "song": songs[k][2] if songs else c.project.name, "rec_id": item.rec_id, "src_w": m.width, "src_h": m.height,
-                            "x": round(x, 5), "half": round(half, 5), "own": (item.start, cam.id) in own})
+                            "x": round(x, 5), "half": round(half, 5), "own": any(s.camera_id == cam.id and s.start <= start + n / fps < s.end for s in own)})
         if moments:
             out.append({"id": cam.id, "label": cam.label, "framing": framing_for(c.project, cam.id).model_dump(mode="json"), "people": people[cam.id], "moments": moments})
     return {"width": w, "height": h, "cameras": out}

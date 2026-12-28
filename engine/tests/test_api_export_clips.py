@@ -286,3 +286,28 @@ def test_people_are_read_once_per_request(client, bank, clock, monkeypatch):
     calls.clear()
     client.get(f"/api/projects/{pid}/clips")  # both exported: two fingerprints
     assert calls.count("r-loud") == 1
+
+
+def test_a_clips_video_settings_count_for_its_video_only(client, bank, clock):
+    pid, ids = bank
+    assert export(client, pid, [ids["good"]]).status_code == 200
+    video = f"/api/projects/{pid}/export/video"
+    was = client.get(video, params={"for": "clip"}).json()["recipe"]
+
+    def pick(**more):
+        assert client.put(video, json={"for": "clip", "recipe": {**was, **more}}).status_code == 200
+        return clip_list(client, pid)[ids["good"]]["export_state"]
+
+    assert pick(codec="hevc", mbps=50) == "current"  # the Premiere file is the same
+    svc = client.app.state.services
+
+    def saved(p):
+        from boothsync.api.edit_service import EditService  # noqa: F401
+        from boothsync.export.video import clip_mark
+        c = next(x for x in p.clips if x.id == ids["good"])
+        last = c.last_export.model_copy(update={"path": c.last_export.path.replace(".xml", ".mp4"), "fingerprint": c.last_export.fingerprint + clip_mark(p)})
+        p.clips = [x.model_copy(update={"last_export": last}) if x.id == c.id else x for x in p.clips]
+
+    svc.mutate(pid, saved)
+    assert clip_list(client, pid)[ids["good"]]["export_state"] == "current"
+    assert pick(codec="h264", mbps=8) == "changed"
