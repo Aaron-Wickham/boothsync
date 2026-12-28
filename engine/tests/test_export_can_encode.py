@@ -6,7 +6,10 @@ import platform
 import pytest
 
 from boothsync.export import can_encode as mod
+from boothsync.export import video
 from boothsync.export.can_encode import can_encode
+from boothsync.export.recipe import options
+from boothsync.project.models import Fps, Recipe
 from boothsync.export.render import RenderCancelled
 
 
@@ -60,3 +63,14 @@ def test_a_trial_that_hangs_is_a_no(monkeypatch):
     monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(mod, "run", hangs)
     assert not can_encode("h264", 640, 360, 30)
+
+
+def test_an_encoder_that_makes_nothing_is_tried_once(monkeypatch):
+    """Each trial of one that hangs takes 20 s, and a screen asks about every size."""
+    tried = []
+    monkeypatch.setattr(video, "_refused", {})
+    monkeypatch.setattr(video, "can_encode", lambda *a: tried.append(a) or False)
+    r = Recipe()
+    options(r, (3840, 2160), Fps(num=30, den=1), [], video.able)
+    assert not video.able("h264", 3840, 2160, 29.97) and not video.able("h264", 1920, 1080, 25.0)
+    assert tried == [("h264", 1280, 720, 30.0)]
