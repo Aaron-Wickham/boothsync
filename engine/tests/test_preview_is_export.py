@@ -4,6 +4,7 @@ does: the picture decoded by the file's tags (a small untagged one as BT.601), t
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -137,8 +138,10 @@ def test_the_preview_is_the_export(tmp_path, name):
     # the MP4 against the maths itself: 8 bits, and an SD picture's matrix changed on the way
     assert _off(saved, right).mean() < (1.6 if "SD" in name else 1.0)
     # the preview against the MP4: the preview is small, 8-bit and compressed, and bright PQ is where that shows most
+    # (GitHub's previews are made in software, conftest.py: closer on average, but one bright PQ patch rounds the other way)
     off = _off(shown, saved)
-    assert off.mean() < 2.1 and np.quantile(off, 0.99) < (9.0 if name == "PQ" else 6.5), (off.mean(), np.quantile(off, 0.99))
+    pq = 10.0 if os.environ.get("CI") else 9.0
+    assert off.mean() < 2.1 and np.quantile(off, 0.99) < (pq if name == "PQ" else 6.5), (off.mean(), np.quantile(off, 0.99))
 
 
 def test_both_paths_draw_one_frame_the_same(tmp_path):

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import functools
 import os
+import shutil
 import subprocess
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 
@@ -250,6 +252,34 @@ def _no_auto_people(monkeypatch):
     """Finding people is queued after every proxy in the app (services._video_after_proxy); tests that
     count or wait on jobs keep it off. Tests of it set BOOTHSYNC_AUTO_PEOPLE=1 themselves."""
     monkeypatch.setenv("BOOTHSYNC_AUTO_PEOPLE", "0")
+
+
+SOFTWARE_FFMPEG = """#!/bin/bash
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -hwaccel) shift ;;
+    h264_videotoolbox) args+=(libx264 -preset ultrafast) ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+exec "%s" "${args[@]}"
+"""
+
+
+def pytest_configure(config):
+    """GitHub's Macs are virtual, and now and then Apple's video hardware hangs there until the job is stopped. Their
+    ffmpeg reads, and makes previews, in software; a real Mac uses its own."""
+    real = shutil.which("ffmpeg")
+    if not os.environ.get("CI") or not real or os.environ.get("BOOTHSYNC_SOFTWARE_FFMPEG"):  # (set: a worker has its PATH)
+        return
+    folder = Path(tempfile.mkdtemp(prefix="boothsync-ffmpeg-"))
+    config.add_cleanup(lambda: shutil.rmtree(folder, ignore_errors=True))
+    (folder / "ffmpeg").write_text(SOFTWARE_FFMPEG % real)
+    (folder / "ffmpeg").chmod(0o755)
+    os.environ["BOOTHSYNC_SOFTWARE_FFMPEG"] = "1"
+    os.environ["PATH"] = f"{folder}{os.pathsep}{os.environ['PATH']}"
 
 
 def pytest_collection_modifyitems(config, items):
