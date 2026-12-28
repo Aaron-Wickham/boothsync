@@ -15,7 +15,9 @@ export function keepLostJobs(before: Job[], fresh: Job[]): Job[] {
   const ids = new Set(fresh.map((j) => j.id));
   const lost = before
     .filter((j) => !ids.has(j.id) && (isActive(j) || j.error_code === "restarted"))
-    .map((j): Job => (j.error_code === "restarted" ? j : { ...j, status: "failed", error: null, error_code: "restarted", retryable: j.kind === "proxy" || j.kind === "sync" }));
+    // a video in the queue wasn't lost: it is in the list, waiting for Continue
+    .map((j): Job => (j.export ? { ...j, status: "cancelled", error: null } : j))
+    .map((j): Job => j.export ? j : (j.error_code === "restarted" ? j : { ...j, status: "failed", error: null, error_code: "restarted", retryable: j.kind === "proxy" || j.kind === "sync" }));
   return lost.length ? [...lost, ...fresh] : fresh;
 }
 

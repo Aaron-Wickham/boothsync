@@ -56,6 +56,8 @@ class Job(BaseModel):
     work_s: float | None = None
     weight: float = 1.0  # how heavy each of those seconds is: a preview of 5.3K takes about twice one of 4K
     then: list[str] = Field(default_factory=list)  # the kinds of job this one starts for the same recording when it is done
+    export: str | None = None  # the export of the queue it saves (boothsync.api.export_queue)
+    later: bool = False  # it was added to that queue, not saved right away
     retryable: bool = False  # POST /api/jobs/{id}/retry can run it again
 
 
@@ -102,12 +104,15 @@ class JobQueue:
             # music library index, DJ history, online lookup (boothsync.api.music_features): an hour-long
             # library read never holds up a proxy, a sync or the analysis
             "music": ThreadPoolExecutor(max_workers=1, thread_name_prefix="boothsync-music"),
+            # videos and graded clips: one at a time, started in the order boothsync.api.export_queue keeps
+            "export": ThreadPoolExecutor(max_workers=1, thread_name_prefix="boothsync-export"),
             # a 10 s test of an export: beside whatever else is being saved
             "quick": ThreadPoolExecutor(max_workers=1, thread_name_prefix="boothsync-quick"),
         }
         self._lock = threading.RLock()
         self._jobs: dict[str, Job] = {}
         self._order: list[str] = []
+        self._held: dict[str, tuple[ThreadPoolExecutor, Callable[[ProgressFn], Any]]] = {}  # waiting for `start`
         self._cancel_flags: dict[str, threading.Event] = {}
         self._done_events: dict[str, threading.Event] = {}
         self._events: list[dict] = []
@@ -124,10 +129,12 @@ class JobQueue:
     # -- public API -------------------------------------------------------
     def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any],
                lane: str = "default", retryable: bool = False, label: str | None = None,
-               work_s: float | None = None, then: list[str] | None = None, weight: float = 1.0) -> Job:
+               work_s: float | None = None, then: list[str] | None = None, weight: float = 1.0,
+               held: bool = False, export: str | None = None, later: bool = False) -> Job:
+        """`held`: it waits, as queued, until `start`."""
         executor = self._lanes[lane]
         job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target, label=label, retryable=retryable,
-                  created_at=time.time(), work_s=work_s, weight=weight, then=then or [])  # type: ignore[arg-type]
+                  created_at=time.time(), work_s=work_s, weight=weight, then=then or [], export=export, later=later)  # type: ignore[arg-type]
         with self._lock:
             self._jobs[job.id] = job
             self._order.append(job.id)
@@ -136,6 +143,9 @@ class JobQueue:
             self._publish_job(job)
             snapshot = job.model_copy()
             closing = self._closing
+            if held and not closing:
+                self._held[job.id] = (executor, fn)
+                return snapshot
         if not closing:
             try:
                 executor.submit(self._run, job.id, fn)
@@ -143,6 +153,21 @@ class JobQueue:
             except RuntimeError:  # the executor shut down between the check and the submit
                 pass
         return self._cancel_unscheduled(job.id)
+
+    def start(self, job_id: str) -> bool:
+        """Let a held job run. False when it was cancelled meanwhile."""
+        with self._lock:
+            held = self._held.pop(job_id, None)
+            if held is None or self._jobs[job_id].status != "queued":
+                return False
+        try:
+            held[0].submit(self._run, job_id, held[1])
+        except RuntimeError:  # closing
+            self._cancel_unscheduled(job_id)
+        return True
+
+    def announce(self, event: dict) -> None:
+        self._publish(event)
 
     def _cancel_unscheduled(self, job_id: str) -> Job:
         """A job that never ran because BoothSync is closing: cancelled, with its done callbacks fired."""
@@ -192,6 +217,7 @@ class JobQueue:
             if job.status in _TERMINAL:
                 return
             self._cancel_flags[job_id].set()
+            self._held.pop(job_id, None)
             if job.status == "queued":
                 job.status = "cancelled"
                 job.message = "cancelled"

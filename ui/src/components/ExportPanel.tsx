@@ -560,7 +560,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   /** true when `e` is the engine asking (nothing was written): the foot asks, and `again` runs with the answer */
   const asks = (e: unknown, again: Taken["again"]): boolean => {
     if (!(e instanceof ApiError) || e.code !== "file_exists") return false;
-    setTaken({ name: typeof e.data?.name === "string" ? e.data.name : "", original: e.data?.original === true, again });
+    setTaken({ name: typeof e.data?.name === "string" ? e.data.name : "", original: e.data?.original === true, queued: e.data?.queued === true, again });
     return true;
   };
   // the question was about the old name or folder
@@ -587,6 +587,12 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     setTaken(null);
     const e = await renders.start(key, sound, exists);
     if (e) asks(e, (x) => void startRender(key, sound, x));
+  };
+  const addToQueue = async (exists: Exists = "ask") => {
+    setTaken(null);
+    const got = await renders.queue(FULL_SET, exists);
+    if (got === true) toast("Added to the queue. It's in Jobs.");
+    else if (got) asks(got, (x) => void addToQueue(x));
   };
   // an editors' file on graded clips waits for them to be made, then is written; asked again after that, it's an error
   // (kept outside the panel: the wait can be long, and the panel goes when another step is opened)
@@ -820,6 +826,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
         )}
         {taken && !lost && <NameTaken taken={taken} onDone={() => setTaken(null)} />}
         {/* the finished video first: white until it is saved, then its Show in Finder is, until something changes */}
+        <div className="btn-row export-save">
         <Button
           className="export-go"
           variant={videoShown ? "secondary" : "primary"}
@@ -833,6 +840,10 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
         >
           {`${video ? "Save" : "Save as"} ${setVideo.recipe ? videoWord(setVideo.recipe) : "MP4"}${video ? " again" : ""}`}
         </Button>
+        <Button size="lg" busy={render.adding} busyLabel="Adding…" disabled={exp.saving || lost} aria-describedby={lost ? lostId : undefined} title="Saves the set as it is now, after the videos already in line" onClick={() => void addToQueue()}>
+          Add to queue
+        </Button>
+        </div>
         <Button
           busy={exporting || (making && after?.to !== "fcp")}
           busyLabel={making ? "Making clips…" : progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…"}

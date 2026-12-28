@@ -318,8 +318,40 @@ export interface Job {
   weight?: number;
   /** The kinds of job it starts for the same recording when it is done. */
   then?: JobKind[];
+  /** The export it saves, for a video in the queue (ExportItem). */
+  export?: string | null;
+  /** It was added to the queue, not saved right away. */
+  later?: boolean;
   /** The engine can run it again (retryJob). */
   retryable?: boolean;
+}
+
+/** A video in the queue (engine api/export_queue.py): saved from a copy of its project as it was when added. */
+export interface ExportItem {
+  id: string;
+  project_id: string;
+  project_name: string;
+  clip_id: string | null;
+  /** A clip's name; null for the full set. */
+  label: string | null;
+  /** The preset's name, when nothing in it was changed. */
+  preset: string | null;
+  made: { w?: number; h?: number; codec?: "h264" | "hevc" | "prores" };
+  dest: string;
+  file: string;
+  bytes: number;
+  status: "waiting" | "running" | "done" | "failed";
+  error: string | null;
+  error_code: JobErrorCode | null;
+  path: string | null;
+  /** null while the line waits for Continue, and once it is over. */
+  job: Job | null;
+}
+
+export interface ExportQueue {
+  /** Left from before a restart: they wait for Continue. */
+  paused: boolean;
+  items: ExportItem[];
 }
 
 export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour" | "looks" | "image";
@@ -387,6 +419,8 @@ export interface MoveTo {
 export type EngineEvent =
   | { type: "job"; job: Job }
   | { type: "project_changed"; project_id: string }
+  /** The videos in line changed: one was added, began, ended or moved. */
+  | { type: "exports" }
   /** Synthetic, emitted by subscribe() on every (re)connect. Refetch state when you get it. */
   | { type: "reconnected" }
   /** Synthetic, emitted by subscribe() whenever the socket closes without being unsubscribed. */

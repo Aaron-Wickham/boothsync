@@ -64,6 +64,15 @@ test("quitting asks only when work is queued or running, and names it", () => {
   assert.equal(q.defaultId, 0); // Return and Esc both keep working
   assert.equal(q.cancelId, 0);
   assert.match(q.detail, /Friday: Music analysis, Making previews/);
+  assert.doesNotMatch(q.detail, /Exports wait/);
+});
+
+test("videos waiting in line don't hold up quitting; the one being saved does, and is said to start again", () => {
+  const waiting = { kind: "render", status: "queued", export: "e2", project_id: "b", project_name: "Saturday", title: "Saving the video" };
+  assert.equal(quitQuestion([waiting]), null);
+  const q = quitQuestion([{ ...waiting, status: "running", export: "e1", project_id: "a", project_name: "Friday" }, waiting]);
+  assert.match(q.detail, /^• Friday: Saving the video\n\n/);
+  assert.match(q.detail, /Exports wait in Jobs, and start again from the beginning\.$/);
 });
 
 test("pages are refused everything but copying and full screen, and only the app's pages get those", () => {

@@ -154,7 +154,7 @@ export function exportErrorText(e: unknown): ErrorWords {
   if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
   if (e.code === "timeout") return { text: "The export took too long and was stopped. Try again.", raw: null };
   if (e.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };
-  if ((e.code === "no_room" || e.code === "graded_away" || e.code === "cannot_make") && e.detail) return { text: e.detail, raw: null };
+  if ((e.code === "no_room" || e.code === "graded_away" || e.code === "cannot_make" || e.code === "name_queued" || e.code === "cannot_queue") && e.detail) return { text: e.detail, raw: null };
   if (e.code === "graded_first") return { text: "Your edit changed while its clips were made. Export again.", raw: null };
   const known = EXPORT_WORDS[e.code];
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: rawOf(e) };

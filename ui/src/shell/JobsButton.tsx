@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { Job, Project } from "../api/types";
 import ErrorDetails from "../components/ErrorDetails";
 import { ProgressBar } from "../components/JobProgress";
@@ -10,8 +10,12 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Disclosure } from "../ui/Panel";
 import { Popover } from "../ui/Popover";
+import type { Exports } from "../lib/useExports";
+import { ExportsList } from "./ExportsList";
 
 interface Props {
+  /** the videos in line, from every project */
+  exports: Exports;
   stats: JobStats;
   project: Project | null;
   open: boolean;
@@ -23,27 +27,38 @@ interface Props {
   readOnly: boolean;
 }
 
-function label(stats: JobStats): ReactNode {
+function label(stats: JobStats, exports: Exports): ReactNode {
   if (stats.active > 0) {
     return <>{`${stats.active} ${stats.active === 1 ? "job" : "jobs"} `}<span className="jobs-pct">{`· ${stats.pct}%`}</span></>;
   }
+  const waiting = exports.items.filter((i) => i.status === "waiting").length;
+  if (waiting) return waiting === 1 ? "1 export waits" : `${waiting} exports wait`;
   if (stats.failed > 0 || stats.cancelled > 0) return "";
-  return stats.groups.doneCount > 0 ? "Jobs done" : "No jobs";
+  return stats.groups.doneCount > 0 || exports.items.some((i) => i.status === "done") ? "Jobs done" : "No jobs";
 }
 
-export default function JobsButton({ stats, project, open, onToggle, onClose, buttonRef, onJobChanged, readOnly }: Props) {
+export default function JobsButton({ stats: all, exports, project, open, onToggle, onClose, buttonRef, onJobChanged, readOnly }: Props) {
   const popId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const { groups } = stats;
+  const failedExports = exports.items.filter((i) => i.status === "failed").length;
+  const stats = failedExports ? { ...all, failed: all.failed + failedExports } : all;
+  // an export is listed under Exports, not again among the jobs
+  const groups = { ...stats.groups, running: stats.groups.running.filter((j) => !j.export), queued: stats.groups.queued.filter((j) => !j.export) };
+  const busy = stats.active > 0;
   /** Nothing to list: jobs of removed recordings and cameras are already filtered out of the groups. */
-  const empty = !groups.running.length && !groups.queued.length && !groups.failed.length && !groups.cancelled.length && !groups.doneCount;
+  const empty = !exports.items.length && !groups.running.length && !groups.queued.length && !groups.failed.length && !groups.cancelled.length && !groups.doneCount;
   const title = `Jobs${project ? ` · ${project.name}` : ""}`;
 
   // Keyboard users opening with ⇧J land inside the popover; Esc (the Popover) returns focus to the button.
   useEffect(() => {
     if (open) heading.current?.focus();
   }, [open]);
+
+  function actOnExports(change: () => Promise<void>) {
+    setError(null);
+    change().catch((e: unknown) => setError(e instanceof ApiError && (e.code === "copy_gone" || e.code === "not_found" || e.code === "line_changed") && e.detail ? e.detail : describeError(e, "That didn't work. Try again.")));
+  }
 
   async function act(fn: () => Promise<Job[]>) {
     setError(null);
@@ -134,7 +149,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
           </span>
         )}
         {/* one line always: how many and how far; the time left is in the list */}
-        {label(stats) && <span className={stats.active > 0 ? "t-data jobs-label" : "jobs-label"}>{label(stats)}</span>}
+        {label(stats, exports) && <span className={busy ? "t-data jobs-label" : "jobs-label"}>{label(stats, exports)}</span>}
         {stats.failed > 0 && <Badge tone="failed">{`${stats.failed} failed`}</Badge>}
         {stats.cancelled > 0 && <Badge tone="offline">{`${stats.cancelled} canceled`}</Badge>}
       </button>
@@ -144,6 +159,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
         </h2>
         {empty && <p className="muted">Nothing running</p>}
         {stats.active > 1 && stats.etaMin !== null && <p className="t-label jobs-left">{leftText(stats.etaMin)}</p>}
+        <ExportsList exports={exports} eta={stats.jobEta} act={actOnExports} readOnly={readOnly} />
         {group("Running", groups.running)}
         {group(`Queued (${groups.queued.length})`, groups.queued)}
         {group("Failed", groups.failed)}

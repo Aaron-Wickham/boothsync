@@ -76,6 +76,7 @@ function runningWork(jobs) {
   const byProject = new Map(); // project id -> {name, kinds}, in the order the engine listed them
   for (const j of Array.isArray(jobs) ? jobs : []) {
     if (!j || !ACTIVE.has(j.status)) continue;
+    if (j.export && j.status === "queued") continue; // still in line the next time
     const key = j.project_id || j.project_name || "";
     if (!byProject.has(key)) byProject.set(key, { name: j.project_name, kinds: [] });
     const p = byProject.get(key);
@@ -93,7 +94,7 @@ function quitQuestion(jobs) {
   return {
     type: "warning",
     message: "BoothSync is still working",
-    detail: `${lines.map((l) => `• ${l}`).join("\n")}\n\nQuitting now stops this work.`,
+    detail: `${lines.map((l) => `• ${l}`).join("\n")}\n\nQuitting now stops this work.${jobs.some((j) => j && j.export && ACTIVE.has(j.status)) ? " Exports wait in Jobs, and start again from the beginning." : ""}`,
     buttons: ["Keep working", "Quit anyway"],
     defaultId: 0,
     cancelId: 0,

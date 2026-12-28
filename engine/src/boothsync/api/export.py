@@ -651,7 +651,7 @@ def graded_view(project: Project, project_dir: Path, seq: ExportSequence) -> dic
         return None
     fps = seq_fps(seq.rate)
     cost = sum(render_cost(project, c.w, c.h) * c.frames / fps for c in todo)
-    return {"clips": len(todo), "away": sum(x.away for x in todo), "seconds": sum(c.frames for c in todo) / fps, "bytes": graded_size(todo, fps), "render_s": round(RENDER_PACE["times"] * cost)}
+    return {"clips": len(todo), "away": sum(x.away for x in todo), "seconds": sum(c.frames for c in todo) / fps, "bytes": graded_size(todo, fps), "render_s": round(render_pace() * cost)}
 
 
 def graded_ready(built: Built) -> GradedSet:
@@ -767,7 +767,26 @@ def _fingerprint_settings(s: ExportSettings) -> dict:
 
 # how this Mac's renders compare with `render_cost`: from the last full set made here, else as a whole set (many
 # cuts) ran on an Apple Silicon Mac
-RENDER_PACE = {"times": 1.4}
+USUAL_PACE = 1.4
+
+
+def _pace_file() -> Path:
+    return app_dir() / "render-pace.json"
+
+
+def render_pace() -> float:
+    try:
+        got = float(json.loads(_pace_file().read_text("utf-8"))["times"])
+        return got if 0.05 < got < 50 else USUAL_PACE
+    except (OSError, ValueError, KeyError, TypeError):
+        return USUAL_PACE
+
+
+def learn_pace(times: float) -> None:
+    try:
+        saving.write_over(_pace_file(), json.dumps({"times": round(times, 4)}).encode())
+    except OSError:
+        log.warning("could not keep how fast this Mac saves", exc_info=True)
 
 
 def render_cost(project: Project, w: int, h: int) -> float:
@@ -791,7 +810,7 @@ def mp4_view(project: Project, eff) -> dict:
 
 def render_seconds(project: Project, w: int, h: int, seconds: float) -> float:
     """How long this Mac is expected to take."""
-    return RENDER_PACE["times"] * render_cost(project, w, h) * seconds
+    return render_pace() * render_cost(project, w, h) * seconds
 
 
 YOUTUBE_MAX = 5000  # characters YouTube takes in a description

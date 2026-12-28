@@ -1344,3 +1344,15 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 .tl-head-divider .ws-grip { top: calc(var(--ruler-h) / 2); }
 @media (prefers-reduced-motion: reduce) { .lane-grip::before { transition: none; } }
 .panel-head > .panel-icon { color: var(--text-muted); }
+
+/* Jobs: the videos in line */
+.export-line { display: flex; align-items: center; gap: var(--sp-2); }
+.export-line > .progress-bar { flex: 1; }
+.export-words { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.export-line .job-title { flex: none; }
+.export-paused { justify-content: space-between; padding: var(--sp-1) 0; }
+.export-paused > p { margin: 0; }
+.export-grip { display: inline-flex; align-items: center; justify-content: center; width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin-left: calc(-1 * var(--sp-1)); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-muted); cursor: grab; touch-action: none; }
+.export-grip:hover { color: var(--text); }
+.export-row.dragged { background: var(--surface-3); border-radius: var(--r-sm); }
+.export-row.dragged .export-grip { cursor: grabbing; }

@@ -29,10 +29,12 @@ from fastapi import APIRouter, Body, Depends
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
+from boothsync import export_presets
 from boothsync.colour_files import files_gone
 from boothsync.api import export as ex, export_saving as saving
 from boothsync.api.colour import set_shots
 from boothsync.api.edit_service import EditService, GenerateBody
+from boothsync.api.export_queue import LANE, ExportQueue, Item, copy_edits, get_queue
 from boothsync.api.services import ApiError, Services, find_camera, get_services
 from boothsync.clips import clip_views
 from boothsync.export.clip import clip_sequence, clip_window
@@ -43,7 +45,7 @@ from boothsync.export.mic_delay import estimate_delay
 from boothsync.export.mixdown import MixCancelled, seq_fps
 from boothsync.export.graded_clips import make as make_graded
 from boothsync.export.render import RenderCancelled, Tags, project_looks, render_mp4, save_sound
-from boothsync.export.video import at_video_rate, spec_of, why_off
+from boothsync.export.video import at_video_rate, made_of, preset_name, rate_of, spec_of, why_off
 from boothsync.jobs.failure import JobError
 from boothsync.jobs.queue import Job, JobCancelled, cancel_check
 from boothsync.media.probe import audio_channels
@@ -278,110 +280,169 @@ def sound_tags(project: Project, a) -> Tags:
 
 @router.post("/render")
 def start_render(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit),
-                 svc: Services = Depends(get_services)) -> dict:
-    """Body {clip_id} (a vertical clip: `<name> · <clip> <stamp>.mp4`) or {full_set: true} (`<its name>.mp4`, a .mov for ProRes): an
-    MP4 rendered from the original files, saved where exports are (export_saving), with the picked poster beside
+                 svc: Services = Depends(get_services), queue: ExportQueue = Depends(get_queue)) -> dict:
+    """Body {clip_id} (a vertical clip: `<name> · <clip> <stamp>.mp4`) or {full_set: true} (`<its name>.mp4`, a .mov for ProRes): a
+    video rendered from the original files, saved where exports are (export_saving), with the picked poster beside
     it; {audio: "wav" | "m4a" | "mp3"}: the full set's sound on its own (target "audio"), tagged. The full set's
-    two take {exists} as the Premiere export does (409 file_exists before anything is queued). Answers the job (kind "render": progress, cancel through
-    /api/jobs). Checks what the XML export checks before it starts."""
+    two take {exists} as the Premiere export does (409 file_exists before anything is queued). A video is saved from a copy
+    of the project made now (export_queue): next in line, or last with {later: true}. Answers the job (kind "render":
+    progress, cancel through /api/jobs), or {"id"} of the export when the line is paused and it has none yet.
+    Checks what the XML export checks before it starts."""
     pdir = svc.store.project_dir(project_id)
     exists = saving.exists_of(body)
-    asked = {k: v for k, v in body.items() if k != "exists"} if isinstance(body, dict) else {}
+    asked = {k: v for k, v in body.items() if k not in ("exists", "later")} if isinstance(body, dict) else {}
+    later = isinstance(body, dict) and body.get("later", False)
     if not (set(asked) == {"clip_id"} and isinstance(asked["clip_id"], str) or asked in ({"full_set": True}, {"graded": True})
-            or (set(asked) == {"audio"} and asked["audio"] in ("wav", "m4a", "mp3"))):
+            or (set(asked) == {"audio"} and asked["audio"] in ("wav", "m4a", "mp3"))) or not isinstance(later, bool):
         raise ApiError(400, {"error": "invalid_body",
                              "detail": 'Send {clip_id}, {full_set: true}, {graded: true} or {audio: "wav" | "m4a" | "mp3"}.'})
-    audio = body.get("audio")
-    clip_id = body.get("clip_id")
+    audio, clip_id = asked.get("audio"), asked.get("clip_id")
     c = es.context(project_id)
     es.require_ready(c)
     ex._master_path(c.project)
     if clip_id is not None and not any(x.id == clip_id for x in c.project.clips):
         raise ApiError(404, {"error": "unknown_clip", "detail": "That clip is no longer in the bank."})
-    clip_name = next((v.name for v in clip_views(c.project.clips, c.a) if v.id == clip_id), None)
     if clip_id is None:
         es.current(project_id)  # 409 no_edit / edit_stale before a job is queued
     folder = saving.save_folder(c.project, pdir)
     if asked == {"graded": True}:
-        return _make_graded(project_id, svc, es, folder)
+        return _make_graded(project_id, svc, es, folder, queue)
+    if audio is not None:
+        saving.check_name(c.project, folder, f"{saving.stem_of(c.project)}.{audio}", exists)
+        return submit_render(svc, project_id, "audio", _sound(project_id, es, audio, exists)).model_dump(mode="json")
+    which = "set" if clip_id is None else "clip"
+    can_make(c.project, which)
     if clip_id is None:
-        saving.check_name(c.project, folder, f"{saving.stem_of(c.project)}{f'.{audio}' if audio else spec_of(c.project, 'set', 1).suffix}", exists)
-        if audio is None:
-            can_make(c.project, "set")
-            s = c.project.export_settings
-            # its parts and the whole are both there at the end
-            ex.room_for(2 * ex.mp4_view(c.project, ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span))["bytes"], folder)
-
+        s, label = c.project.export_settings, None
+        eff = ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span)
+        seconds = max(0.0, eff.end - eff.start)
+        spec = spec_of(c.project, which, seconds)
+        name = f"{saving.stem_of(c.project)}{spec.suffix}"
+        dest = folder / name
+        saving.check_name(c.project, folder, name, exists)
+        if (other := queue.claimed(dest)) is not None and exists != "both":
+            if exists == "ask":
+                raise ApiError(409, {"error": "file_exists", "name": name, "path": str(dest), "original": True, "queued": True,
+                                     "detail": "An export in line has this name."})
+            raise ApiError(409, {"error": "name_queued", "name": name,
+                                 "detail": f"{other.project_name} is in line with this name. Change the name, or keep both."})
+        if exists != "replace" or saving.target(c.project, folder, name, exists) != dest:
+            dest = queue.free(dest)
     else:
-        can_make(c.project, "clip")
+        # brought up to date now, as the copy is: the full set's cuts too, which its colour goes by
+        for each in (None, clip_id):
+            try:
+                es.current(project_id, each)
+            except ApiError as exc:
+                if each is not None and exc.body["error"] == "no_edit":  # its first cuts: the project's, not only the copy's
+                    es.generate(project_id, GenerateBody.model_validate({"copy": True}), clip_id)
+        label = next((v.name for v in clip_views(c.project.clips, c.a) if v.id == clip_id), "Clip")
+        seconds = clip_window(c.project, next(x for x in c.project.clips if x.id == clip_id))[1]
+        if ex._length_reason(seconds) is not None:
+            raise ApiError(409, {"error": "nothing_to_export", "detail": "This clip can't be saved yet: it is too short or too long."})
+        spec = spec_of(c.project, which, seconds)
+        what = ex._fit(f"· {ex._safe_name(label)}")
+        dest = queue.free(folder / f"{ex._fit(ex._safe_name(c.project.name))} {what} {ex.now():%Y-%m-%d %H%M}{spec.suffix}")
+    # its parts and the whole are both there at the end
+    ex.room_for(2 * spec.bytes(seconds) + queue.owed(folder), folder)
+    item = Item(project_id=project_id, project_name=c.project.name, clip_id=clip_id, label=label, preset=preset_name(c.project, which, export_presets.mine()),
+                made=made_of(spec, rate_of(c.project, which)), dest=str(dest), exists="replace" if clip_id is None and exists == "replace" else "both",
+                bytes=round(spec.bytes(seconds)), now=not later)
+    with es.project_lock(project_id):
+        item, job = queue.add(item, pdir)
+    return job.model_dump(mode="json") if job is not None else {"id": item.id}
 
+
+def _sound(project_id: str, es: EditService, audio: str, exists: str) -> Callable[[Any], dict]:
     def run(progress) -> dict:
-        cancelled = stopped(progress)
         progress(0.0, "Getting ready")
-        if clip_id is None:
-            built = ex._sequence(es, project_id, render=True, video=True)
-            seq, ctx = built.seq, built.ctx
-            made_from = ex.video_fingerprint(ctx.project, built.fingerprint)
-        else:
-            seqs, _notes, ctx = _clip_seqs(es, project_id, [clip_id], video=True)
-            if not seqs:
-                raise JobError("said", "This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
-            seq = seqs[0]
-            # read now: a change made while the video is being written must read as changed since
-            made_from = ex.clip_fingerprints(es, project_id, es.context(project_id).project, [clip_id]).get(clip_id)
-        stamp = ex.now()
-        s = ctx.project.export_settings
+        built = ex._sequence(es, project_id, render=True, video=True)
+        seq, ctx = built.seq, built.ctx
         try:
             into = saving.save_folder(ctx.project, ctx.project_dir)
         except ApiError as exc:  # its drive went away while this waited its turn
             raise JobError("said", exc.body["detail"]) from None
-        if audio is not None:
-            dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}.{audio}", exists)
-            try:
-                save_sound(seq, dest, cancelled, progress, sound_tags(ctx.project, ctx.a), s.mp3_quality)
-            except (RenderCancelled, MixCancelled):
-                raise JobCancelled() from None
-            saving.remember(project_id, dest)
-            return {"path": str(dest), "seconds": seq.duration / seq_fps(seq.rate), "encoder": audio, "frames": seq.duration, "notes": []}
-        spec = spec_of(ctx.project, "set" if clip_id is None else "clip", seq.duration / seq_fps(seq.rate))
-        if clip_id is None:
-            dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}{spec.suffix}", exists)
-        else:
-            what = ex._fit(f"· {ex._safe_name(seq.name)}")
-            dest = saving.free(into / f"{ex._fit(ex._safe_name(ctx.project.name))} {what} {stamp:%Y-%m-%d %H%M}{spec.suffix}")
-        picture_s = ex.render_seconds(ctx.project, spec.w, spec.h, 1.0)
+        dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}.{audio}", exists)
         try:
-            res = render_mp4(seq, dest, project_looks(ctx.project, ctx.project_dir), spec, cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks",
-                             picture_s=picture_s)
-            length = res.frames / seq_fps(seq.rate)
-            if clip_id is None and length > 60:  # the next estimate goes by this Mac's own pace
-                ex.RENDER_PACE["times"] = res.seconds / length / ex.render_cost(ctx.project, spec.w, spec.h)
+            save_sound(seq, dest, stopped(progress), progress, sound_tags(ctx.project, ctx.a), ctx.project.export_settings.mp3_quality)
         except (RenderCancelled, MixCancelled):
             raise JobCancelled() from None
         saving.remember(project_id, dest)
-        poster, said = None, files_gone(ctx.project, ctx.project_dir, set_shots(es, project_id))
-        if clip_id is None:
-            t, start = s.poster_t, ex.sequence_window(ctx.project, s, ctx.a.music_span)[0]
-        else:
-            clip = next(x for x in ctx.project.clips if x.id == clip_id)
-            t, start = clip.poster_t, clip_window(ctx.project, clip)[0]
-        if t is not None:
-            poster, more = ex.poster_beside(ctx.project, seq, t, start, dest, ctx.project_dir, exists == "replace")
-            said += more
-        if made_from is not None:
-            last = LastExport(path=str(res.path), at=stamp, fingerprint=made_from)
+        return {"path": str(dest), "seconds": seq.duration / seq_fps(seq.rate), "encoder": audio, "frames": seq.duration, "notes": []}
 
-            def store(p: Project) -> None:
-                if clip_id is None:
-                    p.export_settings = p.export_settings.model_copy(update={"last_video": last})
-                    return
-                p.clips = [x.model_copy(update={"last_export": last}) if x.id == clip_id else x for x in p.clips]
+    return run
 
-            svc.mutate(project_id, store)
-        return {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder, "frames": res.frames,
-                "notes": [*res.notes, *said], "poster": poster}
 
-    return submit_render(svc, project_id, clip_id or ("audio" if audio else "full_set"), run, label=clip_name).model_dump(mode="json")
+def save_queued(svc: Services) -> Callable[[Item, Path, Any], dict]:
+    """How the queue saves one of its items: from its own copy, then noted in the project it came from."""
+    def run(item: Item, copy: Path, progress) -> dict:
+        try:
+            return _save_video(svc, item, copy, progress)
+        except ApiError as exc:  # refusals are written for the user
+            raise JobError("said", str(exc.body.get("detail") or exc)) from None
+
+    return run
+
+
+def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
+    cancelled = stopped(progress)
+    progress(0.0, "Getting ready")
+    pid, clip_id, dest = item.project_id, item.clip_id, Path(item.dest)
+    if not dest.parent.is_dir():
+        if not (dest.parent.parent / "project.json").is_file():  # a picked folder that isn't there is a drive that is away
+            raise JobError("said", "The folder isn't there. Connect its drive, then try again.")
+        dest.parent.mkdir(exist_ok=True)
+    ex.room_for(2 * item.bytes, dest.parent)
+    es = copy_edits(copy)
+    if clip_id is None:
+        built = ex._sequence(es, pid, render=True, video=True)
+        seq, ctx = built.seq, built.ctx
+        made_from = ex.video_fingerprint(ctx.project, built.fingerprint)
+    else:
+        seqs, _notes, ctx = _clip_seqs(es, pid, [clip_id], video=True)
+        if not seqs:
+            raise JobError("said", "This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
+        seq = seqs[0]
+        made_from = ex.clip_fingerprints(es, pid, es.context(pid).project, [clip_id]).get(clip_id)
+    over = item.exists == "replace" and not saving.is_original(ctx.project, dest)
+    if not over:  # something else may have taken the name while it waited
+        dest = saving.free(dest)
+    spec = spec_of(ctx.project, "set" if clip_id is None else "clip", seq.duration / seq_fps(seq.rate))
+    looks = ex.looks_folder(copy)
+    try:
+        res = render_mp4(seq, dest, project_looks(ctx.project, copy), spec, cancel=cancelled, progress=progress, lut_folder=looks,
+                         picture_s=ex.render_seconds(ctx.project, spec.w, spec.h, 1.0), tag=f"{item.id}-")
+    except (RenderCancelled, MixCancelled):
+        raise JobCancelled() from None
+    length = res.frames / seq_fps(seq.rate)
+    if clip_id is None and length > 60:  # the next estimate goes by this Mac's own pace
+        ex.learn_pace(res.seconds / length / ex.render_cost(ctx.project, spec.w, spec.h))
+    saving.remember(pid, dest)
+    poster, said = None, files_gone(ctx.project, copy, set_shots(es, pid))
+    if clip_id is None:
+        s = ctx.project.export_settings
+        t, start = s.poster_t, ex.sequence_window(ctx.project, s, ctx.a.music_span)[0]
+    else:
+        clip = next(x for x in ctx.project.clips if x.id == clip_id)
+        t, start = clip.poster_t, clip_window(ctx.project, clip)[0]
+    if t is not None:
+        poster, more = ex.poster_beside(ctx.project, seq, t, start, dest, copy, over)
+        said += more
+    if made_from is not None:
+        last = LastExport(path=str(res.path), at=ex.now(), fingerprint=made_from)
+
+        def store(p: Project) -> None:
+            if clip_id is None:
+                p.export_settings = p.export_settings.model_copy(update={"last_video": last})
+                return
+            p.clips = [x.model_copy(update={"last_export": last}) if x.id == clip_id else x for x in p.clips]
+
+        try:
+            svc.mutate(pid, store)
+        except (ApiError, KeyError):  # the project was taken off the list, or its drive is away: the video is saved
+            log.info("saved a video of %s, which can't be noted in it now", pid)
+    return {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder, "frames": res.frames,
+            "notes": [*res.notes, *said], "poster": poster}
 
 
 def can_make(project: Project, which: str) -> None:
@@ -419,7 +480,7 @@ def submit_render(svc: Services, pid: str, target: str, run: Callable[[Any], dic
     return job
 
 
-def _make_graded(project_id: str, svc: Services, es: EditService, folder: Path) -> dict:
+def _make_graded(project_id: str, svc: Services, es: EditService, folder: Path, queue: ExportQueue) -> dict:
     """A job (kind "render", target "graded") that makes the graded clips an editors' file will point at."""
     def cut_now() -> ex.GradedSet:
         built = ex._sequence(es, project_id)
@@ -443,7 +504,9 @@ def _make_graded(project_id: str, svc: Services, es: EditService, folder: Path) 
         except RenderCancelled:
             raise JobCancelled() from None
 
-    return svc.jobs.submit("render", project_id, "graded", run).model_dump(mode="json")
+    job = svc.jobs.submit("render", project_id, "graded", run, lane=LANE, held=True)
+    queue.loose(job)
+    return job.model_dump(mode="json")
 
 
 @router.get("/render/{job_id}")
