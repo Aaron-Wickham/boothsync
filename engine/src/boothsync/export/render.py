@@ -20,6 +20,8 @@ render can be stopped between and inside chunks; nothing half-made is left behin
 """
 from __future__ import annotations
 
+import contextlib
+import errno
 import logging
 import math
 import os
@@ -49,6 +51,7 @@ from boothsync.export.watermark import MarkDraw, mark_graph, scaled
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
 from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
+from boothsync.jobs.queue import JobCancelled
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 from boothsync.media.ffmpeg import AS_JPEG
 
@@ -491,12 +494,47 @@ def box_for(seq: ExportSequence, spec: Spec, frame: tuple[int, int]) -> tuple[in
     return min(frame[0], 2 * math.ceil(seq.width * k / 2 - 1e-6)), min(frame[1], 2 * math.ceil(seq.height * k / 2 - 1e-6))
 
 
+def room_bytes(spec: Spec, seconds: float) -> int:
+    """What saving takes on the disk at its fullest: the picture on its own and the whole beside it, and the mix (32-bit
+    float), with the two an AAC's peaks are fitted in."""
+    mixes = {"none": 0, "aac": 3}.get(spec.sound, 1)
+    return round(2 * spec.bytes(seconds) + mixes * 48000 * 2 * 4 * seconds)
+
+
+def land(made: Path, dest: Path, over: bool) -> Path:
+    """`made` moved to `dest`, or, unless it may go `over` what is there, to its first free name: something can have
+    taken the name while it was made."""
+    if over:
+        os.replace(made, dest)
+        return dest
+    n = 1
+    while True:
+        to = dest if n == 1 else dest.with_name(f"{dest.stem} ({n}){dest.suffix}")
+        try:
+            os.link(made, to)  # fails where a file is, unlike a move
+        except FileExistsError:
+            n += 1
+            continue
+        except OSError:  # a disk without links (exFAT)
+            if os.path.lexists(to):
+                n += 1
+                continue
+            os.replace(made, to)
+            return to
+        made.unlink()
+        return to
+
+
+BUSY_S = (3.0, 8.0)  # the encoder is tried again after these: another program may have it
+
+
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None = None, *, trim_db: float = 0.0,
                cancel: Callable[[], bool] | None = None, progress: Callable[[float, str], None] | None = None,
-               lut_folder: Path | None = None, software: bool = False, picture_s: float = 1.0, tag: str = "") -> RenderResult:
+               lut_folder: Path | None = None, software: bool = False, picture_s: float = 1.0, tag: str = "", over: bool = True) -> RenderResult:
     """Render `seq` to `dest` (whose suffix is `spec.suffix`) as `spec` says; None: H.264 at the sequence's size.
     `looks(item)`: the item's colour. Writes `dest` only when whole. `picture_s`: how long a second of picture is
-    expected to take, for the bar's shares. `tag`: in its working folder's name, to know whose it was."""
+    expected to take, for the bar's shares. `tag`: in its working folder's name, to know whose it was.
+    `over`: a file that is at `dest` by the end is replaced, else this one takes the next free name."""
     spec = spec or Spec(seq.width, seq.height, mbps=auto_mbps("h264", seq.width, seq.height, seq_fps(seq.rate)))
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
@@ -516,7 +554,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
     fps, frame, size = seq_fps(seq.rate), (spec.w, spec.h), scale_for(seq, spec)
     name, enc = encoder_args(spec, fps, software)
     pix, suffix = spec.pix, spec.suffix
-    part = dest.with_name(f"{dest.name}.part{suffix}")
+    part = work / f"whole{suffix}"
     try:
         picture = work / f"picture{suffix}"
         num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
@@ -533,20 +571,20 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
 
         box = box_for(seq, spec, frame)
         on_chip = color_chip.usable() and not software
-        over: Path | None = None
+        mark: Path | None = None  # the watermark as the chip lays it over
 
         def drawing(i: int, chunk: list[_Piece]) -> tuple:
             """What draws a chunk (OneEncoder.feed)."""
-            nonlocal over
+            nonlocal mark
             script = work / f"part-{i:04d}.filter"
             runs = color_chip.tables(chunk, looks, seq, folder) if on_chip else None
             if runs is None:
                 return (_chunk_cmd(seq, chunk, looks, media, folder, script, size, pix, frame, spec.mark, box),)
-            if over is None and spec.mark is not None:
-                over = color_chip.draw_mark(spec.mark, *frame, pix, work)
+            if mark is None and spec.mark is not None:
+                mark = color_chip.draw_mark(spec.mark, *frame, pix, work)
             raw = color_chip.DRAWN_IN[pix]
             return (_chunk_cmd(seq, chunk, lambda _: None, media, folder, script, size, raw, frame, None, box),
-                    color_chip.command(runs, *frame, pix, box, over), raw)
+                    color_chip.command(runs, *frame, pix, box, mark), raw)
 
         def draw(enc: list[str]) -> None:
             one = OneEncoder(picture, *frame, rate_str(seq), num, pix, enc, cancel,
@@ -568,13 +606,29 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                 on_chip = False
                 draw(enc)
 
-        try:
+        def encoded() -> None:
+            """The app's own ffmpeg has only the Mac's encoder, which can be busy for a moment."""
+            for wait in BUSY_S if f" {encoder_args(spec, fps, True)[0]} " not in _encoders() else ():
+                try:
+                    return drawn(enc)
+                except EncoderFailed as exc:
+                    if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):
+                        raise
+                    log.warning("the video encoder didn't start, trying again in %s s: %s", wait, exc)
+                until = time.monotonic() + wait
+                while time.monotonic() < until:
+                    if cancel is not None and cancel():
+                        raise RenderCancelled()
+                    time.sleep(0.1)
             drawn(enc)
+
+        try:
+            encoded()
         except EncoderFailed as exc:
             if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
                 raise
             if f" {encoder_args(spec, fps, True)[0]} " not in _encoders():  # the app's own ffmpeg has none
-                raise JobError("said", "This Mac's video encoder couldn't start. Restart the Mac, then export again.") from exc
+                raise JobError("said", "This Mac's video encoder couldn't start. Quit other apps that save video, then try again. If it still can't, restart the Mac.") from exc
             log.warning("hardware encode failed, using software: %s", exc)
             notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
             software = True
@@ -603,15 +657,17 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             cancel, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
         if spec.codec != "prores" and not software:  # software goes by how it looks, not by a rate
             notes += _too_big(part, spec.mbps)
-        os.replace(part, dest)
+        dest = land(part, dest, over)
     except BaseException as exc:
         if isinstance(exc, Exception) and not isinstance(exc, (RenderCancelled, MixCancelled)) and not dest.parent.is_dir():
             raise JobError("said", "The folder it saves to is gone. Connect its drive, then save again.") from exc
-        part.unlink(missing_ok=True)
+        if isinstance(exc, RuntimeError) and type(exc).__name__ == "LibsndfileError" and shutil.disk_usage(dest.parent).free < 64e6:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)) from exc  # it says only "System error."
         raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    say(1.0, "Done")
+    with contextlib.suppress(JobCancelled):  # too late to cancel: it is there
+        say(1.0, "Done")
     return RenderResult(dest, name, round(time.monotonic() - began, 2), seq.duration, notes)
 
 

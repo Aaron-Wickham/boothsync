@@ -206,21 +206,29 @@ checkout() {
   done
 }
 
-# The three suites, on the clean copy. A failure stops the release.
+# The three suites, on the clean copy, the quick ones first. A failure stops the release.
 run_tests() {
-  STEP="the engine tests"
-  (cd "$BUILD/engine" && uv run --frozen pytest -q) || return 1
-  STEP="the UI checks"
-  (cd "$BUILD/ui" && npx tsc --noEmit && npx vitest run) || return 1
   STEP="the desktop tests"
   (cd "$BUILD/desktop" && npm test) || return 1
+  STEP="the UI checks"
+  (cd "$BUILD/ui" && npx tsc --noEmit && npx vitest run) || return 1
+  STEP="the engine tests"
+  "$BUILD/desktop/scripts/build-color.sh" --optional || return 1  # its tests run where it is
+  (cd "$BUILD/engine" && uv run --frozen pytest -q -n auto --dist loadfile) || return 1
 }
 
-# The installer and its latest.json, as a release of the public repo (a release of the same version from
-# an earlier try is replaced).
+# unfinished <main's sha>: that version is out, but publishing it again (--force) stopped part way: go on.
+unfinished() {
+  [[ "$(state released)" == "$1" && "$(state try-later)" == "$1 "* && "$(state failed)" != "$1" ]]
+}
+
+# The installer and its latest.json, as a release of the public repo. One of the same version that is
+# there already stays up, and gets the new files.
 upload_release() {
   if gh release view "v$VERSION" --repo "$RELEASES" >/dev/null 2>&1; then
-    gh release delete "v$VERSION" --repo "$RELEASES" --yes --cleanup-tag || return 1
+    gh release upload "v$VERSION" --repo "$RELEASES" --clobber "$BUILD/desktop/dist/BoothSync-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json" \
+      && gh release edit "v$VERSION" --repo "$RELEASES" --title "BoothSync $VERSION" --notes "$NOTES_MD" --latest
+    return
   fi
   gh release create "v$VERSION" --repo "$RELEASES" --title "BoothSync $VERSION" --notes "$NOTES_MD" --latest \
     "$BUILD/desktop/dist/BoothSync-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"
@@ -404,7 +412,9 @@ if needs_migration; then
 fi
 
 # ---- 1. the shared installer ---------------------------------------------------------------------------
-WHY=$(release_due "$NEW" "$(state released)" "$(state failed)" "$(state released-at)" "$(date +%s)" "$RELEASE_EVERY_HOURS" "$FORCE")
+AGAIN="$FORCE"
+if unfinished "$NEW"; then AGAIN="--force"; fi
+WHY=$(release_due "$NEW" "$(state released)" "$(state failed)" "$(state released-at)" "$(date +%s)" "$RELEASE_EVERY_HOURS" "$AGAIN")
 if [[ "$WHY" == "due" ]]; then
   say "release $VERSION from $NEW"
   NOTES_MD=""
@@ -456,10 +466,21 @@ fi
 if [[ "$FORCE" == "--force" || ( "$(state app-installed)" != "$NEW" && "$(state app-failed)" != "$NEW" ) ]]; then
   if pgrep -qf "BoothSync.app/Contents/MacOS/BoothSync"; then
     say "BoothSync is open: it moves to $VERSION once it's closed"
-  elif checkout "$APPDIR" \
-       && { [[ ! -f "$STATE/notes/$VERSION.json" ]] || cp "$STATE/notes/$VERSION.json" "$APPDIR/desktop/src/whatsnew.json"; } \
+  elif [[ "$(state failed)" == "$NEW" ]]; then
+    say "this Mac's BoothSync stays as it is: $VERSION didn't pass its checks"
+    echo "$NEW" >"$STATE/app-failed"
+  elif ! checkout "$APPDIR"; then
+    # half moved (new code, old libraries): not left that way for want of a network
+    if try_later "$STATE/app-later" "$NEW" 4; then
+      say "updating this Mac's BoothSync to $VERSION stopped (after its retries); trying again on the next run"
+    else
+      echo "$NEW" >"$STATE/app-failed"
+      say "updating this Mac's BoothSync to $VERSION FAILED"
+      notify "BoothSync didn't update" "See ~/.boothsync-release/auto-release.log"
+    fi
+  elif { [[ ! -f "$STATE/notes/$VERSION.json" ]] || cp "$STATE/notes/$VERSION.json" "$APPDIR/desktop/src/whatsnew.json"; } \
        && (cd "$APPDIR/desktop" && BOOTHSYNC_VERSION="$VERSION" npm run install-local); then
-    echo "$NEW" >"$STATE/app-installed"; rm -f "$STATE/app-failed"
+    echo "$NEW" >"$STATE/app-installed"; rm -f "$STATE/app-failed" "$STATE/app-later"
     say "this Mac's BoothSync is on $VERSION"
     notify "BoothSync updated to $VERSION" "Open it as usual."
   else

@@ -377,22 +377,22 @@ def _audio_key(seq: ExportSequence) -> str:
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def loudness_of(seq: ExportSequence) -> Loudness:
+def loudness_of(seq: ExportSequence, cancel: Callable[[], bool] | None = None) -> Loudness:
     """The sequence's mix measured (integrated LUFS, true peak), kept per mix."""
     key = _audio_key(seq)
     if key not in _LOUD:
-        _LOUD[key] = measure_sequence(seq)
+        _LOUD[key] = measure_sequence(seq, cancel)
     return _LOUD[key]
 
 
-def land_loudness(seq: ExportSequence, mode: str, custom: float) -> tuple[dict | None, list[str]]:
+def land_loudness(seq: ExportSequence, mode: str, custom: float, cancel: Callable[[], bool] | None = None) -> tuple[dict | None, list[str]]:
     """With a loudness target, every sound item gets the master trim that lands the mix on it (never over
     -1 dBTP). Answers ({target, measured_lufs, measured_true_peak_db, trim_db, lufs, true_peak_db,
     peak_limited}, warnings); (None, []) when the target is off."""
     target = target_lufs(mode, custom)
     if target is None:
         return None, []
-    measured = loudness_of(seq)
+    measured = loudness_of(seq, cancel)
     trim = plan_trim(measured, target)
     notes: list[str] = []
     capped = apply_trim(seq, trim.db, LEVEL_MAX)
@@ -474,11 +474,12 @@ def export_steps(settings: ExportSettings) -> list[str]:
 
 
 def _sequence(es: EditService, pid: str, render: bool = False,
-              steps: Callable[[str, float], None] | None = None, to_file: bool = False, video: bool = False) -> Built:
+              steps: Callable[[str, float], None] | None = None, to_file: bool = False, video: bool = False,
+              cancel: Callable[[], bool] | None = None) -> Built:
     """The full set's sequence, its XML and what goes with them (Built).
     `render`: also write what the XML points at (held frames' stills, the crowd stem); without it they
     are only named. `to_file`: for an XML, where a room sound is the recorder's own file (full_set_sequence's
-    `room_file`), not for the MP4 or its loudness. `video`: at the saved video's frame rate, not the editors' files'. `steps`: told the step and its fraction done as the crowd sound renders (Steps)."""
+    `room_file`), not for the MP4 or its loudness. `video`: at the saved video's frame rate, not the editors' files'. `steps`: told the step and its fraction done as the crowd sound renders (Steps). `cancel`: asked meanwhile (StemCancelled, MixCancelled)."""
     step = steps or (lambda _s, _f=0.0: None)
     edit, c = es.current(pid)
     if video:
@@ -508,7 +509,7 @@ def _sequence(es: EditService, pid: str, render: bool = False,
         step("Crowd sound", 0.0)
         return ensure_stem(project, cam, start, seconds, _crowd_folder(c.project_dir),
                            f"{_fit(_safe_name(c.project.name))} full set", clean=clean, master=master,
-                           progress=lambda f: step("Crowd sound", f))
+                           cancel=cancel, progress=lambda f: step("Crowd sound", f))
 
     start, seconds = sequence_window(project, settings, span)
     reached = any(st.b > start and st.a < start + seconds for st in bed_stretches(project, cam))
@@ -549,7 +550,7 @@ def _sequence(es: EditService, pid: str, render: bool = False,
     loud = None
     if render:
         step("Loudness", 0.0)
-        loud, said = land_loudness(seq, settings.loudness, settings.loudness_custom_lufs)
+        loud, said = land_loudness(seq, settings.loudness, settings.loudness_custom_lufs, cancel)
         notes += said
     return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(drawn, edit.shots, c.a), loud)
 

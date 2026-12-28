@@ -392,3 +392,68 @@ def test_the_drive_it_saves_to_going_away_is_said(src, tmp_path, monkeypatch):
     monkeypatch.setattr(rendering.OneEncoder, "feed", gone)
     with pytest.raises(JobError, match="saves to is gone"):
         render_mp4(seq, dest, lambda i: None)
+
+
+# -- the end of a save
+
+def _still(tmp_path, sound=False):
+    src = tmp_path / "cam.mp4"
+    _ffmpeg("-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30:d=1", *(["-f", "lavfi", "-i", "sine=d=1:r=48000", "-shortest"] if sound else []), "-c:v", "libx264", str(src))
+    item = ClipItem(name="a", media_id="m", start=0, end=20, src_in=0, src_out=20, params=[Param(name="scale", value=100)], rec_id="r")
+    return ExportSequence(name="s", width=320, height=180, rate=Rate(timebase=30, ntsc=False), duration=20, video=[[item]], audio=[],
+                          media=[Media(id="m", path=str(src), duration=30, width=320, height=180, audio_channels=0)])
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_a_file_put_there_while_it_saves_is_never_written_over(tmp_path, monkeypatch, links):
+    if not links:  # an exFAT drive
+        monkeypatch.setattr("boothsync.export.render.os.link", lambda *a: (_ for _ in ()).throw(OSError(45, "Operation not supported")))
+    seq, dest, out = _still(tmp_path), tmp_path / "out" / "Set.mp4", tmp_path / "out"
+    out.mkdir()
+    dest.write_bytes(b"theirs")
+    (out / "Set (2).mp4").write_bytes(b"theirs too")
+    res = render_mp4(seq, dest, lambda _: None, over=False)
+    assert res.path == out / "Set (3).mp4" and res.path.stat().st_size > 500
+    assert dest.read_bytes() == b"theirs" and (out / "Set (2).mp4").read_bytes() == b"theirs too"
+    assert render_mp4(seq, dest, lambda _: None, over=True).path == dest and dest.stat().st_size > 500
+    assert sorted(p.name for p in out.iterdir()) == ["Set (2).mp4", "Set (3).mp4", "Set.mp4"]
+
+
+def test_a_cancel_once_the_file_is_there_is_too_late(tmp_path):
+    from boothsync.jobs.queue import JobCancelled
+
+    def progress(f, _m):
+        if f >= 1.0:
+            raise JobCancelled()
+
+    assert render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None, progress=progress).path.is_file()
+
+
+def test_a_disk_that_fills_up_while_the_sound_is_mixed_says_so(tmp_path, monkeypatch):
+    import shutil
+
+    import soundfile as sf
+
+    from boothsync.export import render
+    from boothsync.jobs.failure import classify
+
+    def full(*a, **k):
+        raise sf.LibsndfileError(2)
+
+    monkeypatch.setattr(render, "write_mix", full)
+    usage = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(render.shutil, "disk_usage", lambda p: usage._replace(free=1_000_000))
+    with pytest.raises(OSError) as e:
+        render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None)
+    assert classify(e.value) == "disk_full"
+
+
+def test_the_room_a_save_needs_counts_its_sound():
+    from dataclasses import replace as but
+
+    from boothsync.export.render import room_bytes
+
+    s = _spec("h264")
+    assert room_bytes(s, 100) == round(2 * s.bytes(100)) + 3 * 384_000 * 100
+    assert room_bytes(but(s, sound="pcm24"), 100) == round(2 * but(s, sound="pcm24").bytes(100)) + 384_000 * 100
+    assert room_bytes(but(s, sound="none"), 100) == round(2 * but(s, sound="none").bytes(100))

@@ -333,3 +333,43 @@ def test_one_that_finished_while_quitting_is_not_saved_again(client, pid, render
     until(lambda: item.status == "done")
     again(client, renders)
     assert names(client, "waiting") == [] and not line(client)["paused"]
+
+
+def test_the_crowd_sound_is_made_once_for_every_save(client, live, renders, monkeypatch):
+    from boothsync.export import crowd_stem
+
+    pid = live[0]
+
+    made = []
+    real = crowd_stem.render_stem
+    monkeypatch.setattr(crowd_stem, "render_stem", lambda *a, **k: (made.append(1), real(*a, **k))[1])
+    client.patch(url(pid, "/settings"), json={"crowd_level": "medium"})
+    for n in (1, 2):
+        save(client, pid, exists="both")
+        renders.go.release()
+        until(lambda: sum(i["status"] == "done" for i in line(client)["items"]) == n)
+    assert len(made) == 1
+
+
+def test_a_save_is_cancelled_while_the_crowd_sound_is_made(client, pid, renders, monkeypatch):
+    from boothsync.export import crowd_stem
+
+    asked = threading.Event()
+
+    def slow(*a, **k):
+        cancel = next(x for x in [*a, *k.values()] if callable(x) and getattr(x, "__name__", "") == "cancelled")
+        asked.set()
+        for _ in range(500):
+            if cancel():
+                raise crowd_stem.StemCancelled()
+            time.sleep(0.02)
+        raise AssertionError("never asked to stop")
+
+    monkeypatch.setattr(crowd_stem, "render_stem", slow)
+    client.patch(url(pid, "/settings"), json={"crowd_level": "medium"})
+    save(client, pid)
+    assert asked.wait(20)
+    client.delete(f"/api/exports/{line(client)['items'][0]['id']}")
+    until(lambda: not line(client)["items"], 5)
+    assert not renders.began
+

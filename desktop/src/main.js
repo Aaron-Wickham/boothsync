@@ -218,10 +218,10 @@ function apiPost(pathname, payload, timeoutMs = 10000) {
   });
 }
 
-/** Work under way in every project (GET /api/jobs: jobs and exports), for the question before quitting ([] when the engine doesn't answer). */
+/** Work under way in every project (GET /api/jobs: jobs and exports), for the question before quitting (null when the engine doesn't answer). */
 async function activeJobs() {
   const jobs = await api("/api/jobs", 5000);
-  return Array.isArray(jobs) ? jobs : [];
+  return Array.isArray(jobs) ? jobs : null;
 }
 
 /** File › Open Project…: Finder's folder picker, the engine opens it, the window goes to it (src/openproject.js). */

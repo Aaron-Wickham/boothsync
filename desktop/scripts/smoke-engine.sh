@@ -9,6 +9,7 @@
 #   - the self-test printed OK and exited 0;
 #   - the engine answered within BOOTHSYNC_SMOKE_WAIT seconds (default 120: a cold start imports PyTorch);
 #   - "ok" is true, ffmpeg and ffprobe were found, and the analysis libraries are all there;
+#   - boothsync-color finds the graphics chip and draws with it;
 #   - PyTorch itself imported (the engine logs "torch unavailable" when it didn't: the one sign that a
 #     part the spec leaves out, engine/packaging/boothsync-engine.spec, was needed after all).
 # `npm run dist` runs it right after the freeze, so a broken engine never reaches the installer.
@@ -17,6 +18,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ENGINE="${1:-$HERE/build/engine/boothsync-engine}"
 WAIT="${BOOTHSYNC_SMOKE_WAIT:-120}"
+COLOR="${BOOTHSYNC_SMOKE_COLOR:-$HERE/build/bin/boothsync-color}"
+"$COLOR" --check || { echo "smoke test FAILED: the color program ($COLOR) doesn't run on this Mac" >&2; exit 1; }
 [[ -x "$ENGINE" ]] || { echo "smoke test: no engine at $ENGINE (run scripts/build-engine.sh)" >&2; exit 1; }
 
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/boothsync-smoke.XXXXXX")"

@@ -45,7 +45,7 @@ test("a run on scratch settings keeps clear of the real app; a packaged app is o
 
 test("quitting asks only when work is queued or running, and names it", () => {
   assert.equal(quitQuestion([]), null);
-  assert.equal(quitQuestion(null), null);
+  assert.match(quitQuestion(null).message, /may still be working/); // a busy engine that didn't answer
   assert.equal(quitQuestion([{ kind: "proxy", status: "done" }, { kind: "analyze", status: "failed" }, { kind: "sync", status: "cancelled" }]), null);
   assert.equal(quitQuestion([null]), null);
 

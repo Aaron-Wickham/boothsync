@@ -3,6 +3,7 @@
 // in the app's logs, stopped when the app quits: the engine and everything it started (ffmpeg), as one
 // process group.
 "use strict";
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
@@ -39,8 +40,14 @@ function portFree(port) {
 function healthy(port, timeoutMs = 1500) {
   return new Promise((resolve) => {
     const req = http.get({ host: "127.0.0.1", port, path: "/api/health", timeout: timeoutMs }, (res) => {
-      res.resume();
-      resolve(res.statusCode === 200);
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (d) => {
+        text += d;
+        if (text.length > 100_000) req.destroy(); // not the engine
+      });
+      res.on("end", () => resolve(res.statusCode === 200 && isEngine(text)));
+      res.on("close", () => resolve(false));
     });
     req.on("error", () => resolve(false));
     req.on("timeout", () => {
@@ -51,8 +58,8 @@ function healthy(port, timeoutMs = 1500) {
 }
 
 /**
- * An engine's answer to a request that carries this launch's key: its HTTP status (200 from an engine
- * with no key of its own or with this one, 403 from one started with another key), null when none.
+ * An engine's answer to a request that carries a key: its HTTP status (200 from an engine
+ * with no key of its own or with that one, 403 from one started with another key), null when none.
  */
 function probe(port, token, timeoutMs = 3000) {
   return new Promise((resolve) => {
@@ -68,6 +75,15 @@ function probe(port, token, timeoutMs = 3000) {
   });
 }
 
+/** Only BoothSync's own answer counts: any local server may be on the usual port. */
+const isEngine = (text) => {
+  try {
+    return typeof JSON.parse(text)?.ffmpeg === "string";
+  } catch {
+    return false;
+  }
+};
+
 /** Signal a whole process group (the engine and what it started); false when there is none left. */
 function killGroup(pid, signal) {
   try {
@@ -81,7 +97,7 @@ function killGroup(pid, signal) {
 async function waitHealthy(port, ms, child) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if (child && child.exitCode !== null) return false;
+    if (child && (child.exitCode !== null || child.signalCode !== null)) return false;
     if (await healthy(port)) return true;
     await new Promise((r) => setTimeout(r, 300));
   }
@@ -106,14 +122,14 @@ class Engine {
     this.ready = false;
     this.shared = false;
     this.child = null;
-    // an engine already on the usual port is used only if it takes this launch's key (BoothSync.command's
-    // has none). One that refuses is a leftover or someone else's: ours starts beside it.
+    // an engine already on the usual port is used only if it takes any key (BoothSync.command's has none).
+    // It is asked with a made-up one: this launch's own never goes to a program that isn't its engine. One that refuses is a leftover or someone else's: ours starts beside it.
     // a scratch run never asks: its engine is always its own
     const scratch = scratchRun(app.isPackaged, process.env);
     const up = scratch ? false : await healthy(BROWSER_PORT);
     const plan = scratch ? "other" : enginePlan({
       healthy: up,
-      probe: up ? await probe(BROWSER_PORT, this.cfg.token) : null,
+      probe: up ? await probe(BROWSER_PORT, crypto.randomUUID()) : null,
       free: up ? false : await portFree(BROWSER_PORT),
     });
     if (plan === "adopt") {
@@ -135,7 +151,7 @@ class Engine {
     fs.mkdirSync(path.dirname(this.logPath), { recursive: true });
     rotateLog(this.logPath);
     const log = fs.openSync(this.logPath, "a");
-    fs.writeSync(log, `\n--- ${new Date().toISOString()} starting engine on ${this.port}${up ? " (the usual port's engine refused this launch's key)" : ""}\n`);
+    fs.writeSync(log, `\n--- ${new Date().toISOString()} starting engine on ${this.port}${up ? " (the usual port's engine has a key of its own)" : ""}\n`);
     // its own process group (detached), so stopping it stops the ffmpeg it started too
     const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", log, log], detached: true });
     this.child = child;
@@ -179,7 +195,11 @@ class Engine {
     return tailLog(this.logPath, lines);
   }
 
-  /** Stop the engine this app started, and what it started (gracefully, then for good after 5 s). */
+  /**
+   * Stop the engine this app started. Only the engine is asked: it puts its exports back in line and stops
+   * its own ffmpeg. (Told at the same moment, an ffmpeg would end first, and its export would look failed.)
+   * After 5 s the whole group goes; what is left of it once the engine is gone goes in `ended` above.
+   */
   stop() {
     this.stopping = true;
     const child = this.child;
@@ -190,7 +210,7 @@ class Engine {
         clearTimeout(kill);
         resolve();
       });
-      if (!killGroup(child.pid, "SIGTERM")) child.kill("SIGTERM");
+      child.kill("SIGTERM");
     });
   }
 
@@ -203,4 +223,4 @@ class Engine {
   }
 }
 
-module.exports = { Engine, healthy, probe };
+module.exports = { Engine, healthy, probe, waitHealthy };

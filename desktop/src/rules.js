@@ -87,17 +87,17 @@ function runningWork(jobs) {
   return [...byProject.values()].map((p) => `${p.name || "A project"}: ${p.kinds.join(", ")}`);
 }
 
-/** The question to ask before quitting (from GET /api/jobs), or null: nothing is running, just quit. */
+/** The question to ask before quitting (from GET /api/jobs), or null: nothing is running, just quit. `jobs` null: a busy engine didn't answer. */
 function quitQuestion(jobs) {
+  const buttons = { buttons: ["Keep working", "Quit anyway"], defaultId: 0, cancelId: 0 };
+  if (!jobs) return { type: "warning", message: "BoothSync may still be working", detail: "It's too busy to say. Quitting now stops any work under way.", ...buttons };
   const lines = runningWork(jobs);
   if (!lines.length) return null;
   return {
     type: "warning",
     message: "BoothSync is still working",
     detail: `${lines.map((l) => `• ${l}`).join("\n")}\n\nQuitting now stops this work.${jobs.some((j) => j && j.export && ACTIVE.has(j.status)) ? " Exports wait in Jobs, and start again from the beginning." : ""}`,
-    buttons: ["Keep working", "Quit anyway"],
-    defaultId: 0,
-    cancelId: 0,
+    ...buttons,
   };
 }
 

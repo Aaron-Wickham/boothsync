@@ -61,6 +61,35 @@ test("the first release ever, and one with no record of when the last went out, 
   assert.deepEqual(due({ at: "" }), [0, "due"]);
 });
 
+test("a published version whose files didn't go up again is tried on the next run", () => {
+  const again = (later, failed = "", released = "bbb") => sh(`
+    mkdir -p "$STATE"; echo "${released}" >"$STATE/released"; echo "${failed}" >"$STATE/failed"; ${later ? `echo "${later}" >"$STATE/try-later"` : ":"}
+    unfinished bbb; echo $?`).out;
+  assert.equal(again("bbb 1"), "0");
+  assert.equal(again(""), "1");
+  assert.equal(again("aaa 1"), "1");
+  assert.equal(again("bbb 4", "bbb"), "1", "given up on");
+  assert.equal(again("bbb 1", "", "aaa"), "1", "not out yet: due anyway");
+});
+
+test("publishing a version that is out already never takes it down first", () => {
+  const r = sh(`
+    gh() { echo "gh $*" >>"$HOME/calls"; }
+    VERSION=1.0.9 NOTES_MD=notes; upload_release; cat "$HOME/calls"`);
+  assert.doesNotMatch(r.out, /release delete|release create/);
+  assert.match(r.out, /release upload v1\.0\.9 .*--clobber/);
+  assert.match(r.out, /release edit v1\.0\.9 .*--latest/);
+});
+
+test("the quick checks come first, and the engine's run side by side", () => {
+  const r = sh(`
+    BUILD="$HOME/b"; mkdir -p "$BUILD"/{engine,ui,desktop/scripts}
+    printf '#!/bin/bash\necho color "$@"\n' >"$BUILD/desktop/scripts/build-color.sh"; chmod +x "$BUILD/desktop/scripts/build-color.sh"
+    npm() { echo "npm $*"; }; npx() { echo "npx $*"; }; uv() { echo "uv $*"; }
+    run_tests`);
+  assert.deepEqual(r.out.split("\n"), ["npm test", "npx tsc --noEmit", "npx vitest run", "color --optional", "uv run --frozen pytest -q -n auto --dist loadfile"]);
+});
+
 test("--force releases now, whatever the state", () => {
   assert.deepEqual(due({ force: "--force", at: String(NOW - HOUR) }), [0, "due"]);
   assert.deepEqual(due({ force: "--force", new: "aaa" }), [0, "due"]);

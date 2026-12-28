@@ -146,7 +146,9 @@ def main() -> None:
 
     from boothsync.app import create_app
 
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info")
+    # a video still open in the window must not hold up the shutdown, which puts the exports back in line: the
+    # app waits 5 s for it, then ends everything
+    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info", timeout_graceful_shutdown=1)
 
 
 if __name__ == "__main__":
