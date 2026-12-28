@@ -2,7 +2,15 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
-## 1.0.30
+## 1.0.31
+
+**Fixed**
+
+- Deleting a song keeps the name of the song that stays. The deleted song's name could take its place.
+- The Rename / Split here / Delete song bar stays on the timeline. Near either end it covered the row names or ran off the edge. So does the readout while you drag a drop, a section or a song's start.
+- Video settings on Clips shows a picture when your first clip needs a re-cut. If nothing can be drawn until a re-cut, it says so.
+
+## 1.0.30 (2026-12-28)
 
 **Fixed**
 

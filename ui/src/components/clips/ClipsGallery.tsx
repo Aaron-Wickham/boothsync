@@ -95,6 +95,8 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   const goes = exportableClips(sorted);
   const todo = goes.filter((c) => !isSaved(c));
   const stale = sorted.filter(needsRecut);
+  /** the clip Video settings shows: the best one that can be drawn (a stale one has no picture until it is re-cut) */
+  const sample = sorted.find((c) => !c.stale) ?? sorted[0];
   const waitingRecut = stale.filter((c) => !recut.busy.includes(c.id));
   const unsaved = sorted.filter((c) => !isSaved(c));
   // the filter shows only while it would hide something and leave something
@@ -561,7 +563,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
       {head}
       {body}
       {adding && data && <AddClipDialog projectId={projectId} data={data} clips={clips} blocked={blocked} onAdd={addOne} onClose={() => onAdding(false)} />}
-      {all && <AllSettings projectId={projectId} which="clip" name="All your clips" clipId={sorted[0]?.id} length={sorted[0] ? sorted[0].end - sorted[0].start : 0} start={0} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!blocked} />}
+      {all && <AllSettings projectId={projectId} which="clip" name="All your clips" clipId={sample?.id} length={sample ? sample.end - sample.start : 0} start={0} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!blocked} />}
       {asking && (
         <Dialog
           title={asking.length === 1 ? "Delete this clip?" : `Delete ${asking.length} clips?`}

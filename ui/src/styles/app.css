@@ -684,7 +684,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .drag-origin { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--text-muted); pointer-events: none; z-index: var(--z-1); }
 .downbeat-tick { position: absolute; bottom: 0; width: 1px; height: var(--sp-2); background: var(--border-strong); pointer-events: none; }
 .popover.drag-readout {
-  top: calc(var(--song-row-h) + var(--part-row-h) + var(--sp-1)); right: auto; width: auto; max-height: none; transform: translateX(-50%);
+  position: static; width: auto; max-height: none;
   display: flex; flex-direction: column; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none;
 }
 .menu.context-menu { position: fixed; right: auto; min-width: calc(5 * var(--sp-6)); }

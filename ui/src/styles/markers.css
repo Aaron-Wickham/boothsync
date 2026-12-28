@@ -37,9 +37,13 @@
 
 .part-edge:focus-visible, .music-edge:focus-visible { outline-offset: -2px; z-index: var(--z-3); }
 
-/* the selected song's floating bar, under the strip (where the drag readout shows while dragging) */
+/* under the strip: the selected song's floating bar, or a drag's readout (SongMap.tsx FloatLine keeps them on the timeline) */
+.float-line {
+  position: absolute; top: calc(var(--song-row-h) + var(--part-row-h) + var(--sp-1)); left: 0; right: 0; z-index: var(--z-menu);
+  display: grid; pointer-events: none;
+}
+.float-line > * { grid-column: 2; }
 .popover.song-bar {
-  top: calc(var(--song-row-h) + var(--part-row-h) + var(--sp-1)); right: auto; z-index: var(--z-menu); width: auto; max-height: none;
-  transform: translateX(-50%); display: flex; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-pill); white-space: nowrap;
+  position: static; width: auto; max-height: none; pointer-events: auto; display: flex; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-pill); white-space: nowrap;
 }
 .song-bar .btn { min-height: var(--hit-min); font-size: var(--fs-sm); }

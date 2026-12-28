@@ -35,7 +35,10 @@ export function useVideoFrame(projectId: string, q: { which: VideoFor; clipId?: 
     const say = (failed: string) => setS((was) => (was.next === u || was.shown === u ? { shown: null, next: null, failed } : was));
     void videoApi.frameWhy(u).then(
       () => say("Couldn't draw this frame."),
-      (e: unknown) => say(e instanceof ApiError && e.code === "no_picture" ? e.detail : "Couldn't draw this frame."),
+      (e: unknown) => {
+        const code = e instanceof ApiError ? e.code : "";
+        say(code === "no_picture" ? (e as ApiError).detail : code === "edit_stale" ? "Needs a re-cut first." : "Couldn't draw this frame.");
+      },
     );
   }, []);
   return { ...s, loaded, broken };

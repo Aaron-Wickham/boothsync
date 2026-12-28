@@ -245,6 +245,27 @@ describe("Song map markers: closing a picked song's panel", () => {
   });
 });
 
+describe("Song map markers: what floats stays on the timeline", () => {
+  // jsdom lays nothing out: the columns either side of the float are what keeps it inside
+  it("the song's bar shares out the room either side of it, however near an end the song is", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 1, / }));
+    const line = (await screen.findByRole("toolbar", { name: "Song 1 actions" })).parentElement!;
+    expect(line).toHaveClass("float-line");
+    expect(line.style.gridTemplateColumns).toBe("minmax(0px, 252.5fr) auto minmax(0px, 747.5fr)");
+  });
+
+  it("so does a drag's readout", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.pointerDown(parts(), { clientX: 205, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 260, pointerId: 1 });
+    expect((await within(strip()).findByRole("status")).parentElement).toHaveClass("float-line");
+    fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+  });
+});
+
 describe("Song map markers: read-only", () => {
   it("an out-of-date map has no grips and nothing drags", async () => {
     a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale", current: false, job_id: "a2", progress: 0.4 });
