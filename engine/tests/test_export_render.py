@@ -4,6 +4,7 @@ empty, the sequence's own mix as its sound, stopping cleanly; and poster frames 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -313,6 +314,7 @@ def busy(tmp_path_factory):
     return ExportSequence(name="S", width=1920, height=1080, rate=RATE, duration=720, video=[items], audio=[[]], media=[m])
 
 
+@pytest.mark.skipif(bool(os.environ.get("CI")), reason="about Apple's encoder: GitHub saves with the software one")
 @pytest.mark.parametrize("codec", ["h264", "hevc"])
 def test_the_bitrate_stays_even_after_the_first_second(busy, tmp_path, codec):
     """No jump where pieces meet, and no lean stretch paying the first second back (HEVC held to a maximum fell to a
