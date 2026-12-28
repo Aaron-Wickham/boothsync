@@ -40,7 +40,7 @@ jobs:
         run: npx vitest run
 
   engine:
-    name: Engine (pytest ${{ matrix.part }} of 4)
+    name: Engine (pytest ${{ matrix.part }} of 6)
     # BoothSync is a Mac app, but GitHub is often out of Macs: a job then waits 15 minutes and fails without
     # running a test. Linux starts at once. The release runs every test on a Mac before it builds
     # (desktop/scripts/auto-release.sh), Apple's own parts included (Vision, the video chip).
@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: engine
@@ -73,9 +73,9 @@ jobs:
           uv pip install --no-deps -e .
       # the real-model tests stay off (BOOTHSYNC_SLOW_TESTS): they need the 170 MB of models
       - name: Tests
-        # every fourth file, largest first, so the parts take about as long as each other
+        # every sixth file, largest first, so the parts take about as long as each other
         run: |
-          files=$(ls -S tests/test_*.py | awk 'NR % 4 == ${{ matrix.part }} % 4')
+          files=$(ls -S tests/test_*.py | awk 'NR % 6 == ${{ matrix.part }} % 6')
           .venv/bin/python -m pytest -q -rs -n auto --dist loadfile $files
         env:
           BOOTHSYNC_HOME: ${{ runner.temp }}/boothsync-home

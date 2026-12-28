@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 
 import hashlib
+import re
 
 import pytest
 
@@ -50,8 +51,13 @@ def _rich_full_set() -> str:
     return write_xmeml([seq])
 
 
+def _to_ten_places(xml):
+    """The last digits of a sine differ between processors: 80.90169943749422 on one, …423 on another."""
+    return re.sub(r"-?\d+\.\d{11,}", lambda m: f"{float(m[0]):.10f}", xml)
+
+
 def test_full_set_export_unchanged():
-    assert _rich_full_set() == FULL_SET_GOLDEN.read_text()
+    assert _to_ten_places(_rich_full_set()) == _to_ten_places(FULL_SET_GOLDEN.read_text())
 
 
 # ------------------------------------------------------------------ the clip sequence

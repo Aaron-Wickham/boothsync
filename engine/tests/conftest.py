@@ -230,7 +230,7 @@ def _isolated_home(request, tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _software_encoder_on_github(monkeypatch):
-    """GitHub's Macs are virtual: saving with Apple's encoder can hang there until the test is killed. They save with
+    """GitHub runs these on Linux, without Apple's encoder (and on its virtual Macs that one can hang). They save with
     the software one; a real Mac uses its own."""
     if not os.environ.get("CI"):
         return
@@ -269,8 +269,8 @@ exec "%s" "${args[@]}"
 
 
 def pytest_configure(config):
-    """GitHub's Macs are virtual, and now and then Apple's video hardware hangs there until the job is stopped. Their
-    ffmpeg reads, and makes previews, in software; a real Mac uses its own."""
+    """GitHub runs these on Linux, without Apple's video hardware (and on its virtual Macs that can hang). ffmpeg
+    reads, and makes previews, in software there; a real Mac uses its own."""
     real = shutil.which("ffmpeg")
     if not os.environ.get("CI") or not real or os.environ.get("BOOTHSYNC_SOFTWARE_FFMPEG"):  # (set: a worker has its PATH)
         return
