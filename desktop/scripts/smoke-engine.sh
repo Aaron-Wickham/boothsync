@@ -19,8 +19,8 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ENGINE="${1:-$HERE/build/engine/boothsync-engine}"
 WAIT="${BOOTHSYNC_SMOKE_WAIT:-120}"
 COLOR="${BOOTHSYNC_SMOKE_COLOR:-$HERE/build/bin/boothsync-color}"
-"$COLOR" --check || { echo "smoke test FAILED: the color program ($COLOR) doesn't run on this Mac" >&2; exit 1; }
 [[ -x "$ENGINE" ]] || { echo "smoke test: no engine at $ENGINE (run scripts/build-engine.sh)" >&2; exit 1; }
+"$COLOR" --check || { echo "smoke test FAILED: the color program ($COLOR) doesn't run on this Mac" >&2; exit 1; }
 
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/boothsync-smoke.XXXXXX")"
 LOG="$SCRATCH/engine.log"
