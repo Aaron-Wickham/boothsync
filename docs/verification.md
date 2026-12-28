@@ -115,3 +115,26 @@ Measured 2026-12-24 and 2026-12-25, before the release. #014 is a 42:39 set film
 - **The packaged Mac app**, built as 1.0.0, was run from an empty first launch through a saved clip: its own engine, Finder drag, file pickers, full screen, crash recovery, the menu bar.
 - **Short clips** are reliable from 6 s. They were tested in two rooms only.
 - **Not verified**: the Resolve / Final Cut file opened in either app, a real D-Log M clip, and how the peak limiter sounds. [STATE.md](STATE.md) has the current list.
+
+## Export, round 1: one encoder for the whole video
+
+Measured 2026-12-27 on an M5 with the app's own ffmpeg 9.0.2. Ten 10-second moments from #010 (daylight), #013 (a dim room) and #014 (dark, lights that change color): two 5.3K GoPros in each, and a 4K Pocket 3 in #014. `python -m boothsync.measure_export rates <folder>` repeats it.
+
+| What | Result |
+|---|---|
+| Bitrate, 40 saves (H.264 and HEVC, 1080p and 4K) | 40 pass: averages within 2% of the target, no second after the first over 1.17 × it |
+| The spike at every join, on made-up hard footage | Was 89.8 Mbps against a middle second of 42.2. Gone |
+| The same on two minutes of #014, 4K H.264 | Biggest second 74.0 before, 69.5 now, at a target of 62: this set was fairly even already |
+| Time for those two minutes | 4K H.264 127.7 s before, 126.7 s now. 1080p HEVC 61.4 s before, 60.3 s now |
+| Color against the version before | Under 0.35 of 1023 apart on average, in every format |
+| Cameras of 5.3K, 4K, 1080p, 720p, 4:3 and upright in one set | Every one fills the frame at 4K and 1080p, unstretched and in time (generated pictures) |
+| What this Mac can save | H.264 up to 4096 × 2304 at 60 fps. HEVC and ProRes up to 8K at 60 |
+| A full 4K save canceled partway | Stopped, nothing left behind |
+| The full #014 set through the app, 4K H.264 | 42:39 long, 933 shots, saved in 44:55. All 76,704 frames, 19.9 GB, average 62.0 Mbps, biggest second 76.4, lowest 46.3 |
+| Its cuts | 82 checked near the start, middle and end: every one on its planned frame |
+| Its sound against the master | The same 2 ms offset at 8 places from 1:00 to 41:40: no drift |
+| A 30-second vertical clip through the app | 1080 × 1920, 886 frames, 16.0 Mbps |
+| x264 beside Apple's encoder, same size | 30 pairs made, x264 took 3.7 times as long on a busy Mac. Aaron hasn't judged them yet |
+
+- **HEVC has no maximum bitrate.** With one, the six seconds after the first fell to 1 to 3 Mbps on hard footage.
+- **Not verified:** haze and strobes on real footage. On made-up noise H.264 still ran well over its target. Macs other than this M5. A full-length save at 1080p (two minutes were saved).
