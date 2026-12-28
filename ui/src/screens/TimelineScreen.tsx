@@ -1276,8 +1276,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         if (keys.current.preview.playing) keys.current.preview.stop();
         else if (keys.current.maximised) setMaximised(null);
         // an open menu or popover took this Esc on the layer stack and it never gets here; the
-        // .popover check is for the drag readout (Esc cancels the drag); a field reverts first
-        else if (!document.querySelector(".popover, .menu") && !isTyping(e.target)) {
+        // .popover check is for the drag readout (Esc cancels the drag); a field reverts first. A picked
+        // song's bar is a .popover too, but it is part of the selection this clears
+        else if (!document.querySelector(".popover:not(.song-bar), .menu") && !isTyping(e.target)) {
           const k = keys.current;
           // with a clip open and nothing selected, Esc goes back to the list
           if (k.clipOpen && !k.editSel && !k.mapSelected) return k.backToClips();
@@ -1787,6 +1788,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // a clip's own page has no song rows to pick from, and says itself what it is waiting for
   const showSongMapSide = onDrops ? songSelected || summaryOpen : map.resolved != null && !onClips ? true : mapNeedsSide && ms.phase !== "loading";
   const clearSelection = useCallback(() => setSelection(null), [setSelection]);
+  const closeCut = useCallback(() => selectShots(null), [selectShots]);
   const openSummary = useCallback(() => {
     setSelection(null);
     setSummaryOpen(true);
@@ -2119,6 +2121,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const onLeft = L.side === "left";
   const topName = onClips ? "Clip" : onExport ? "Export" : onColour ? "Color" : step === "motion" ? "Motion" : "Cuts";
   const topShown = lanes.length > 0 && master !== "unset" && !!topPanel;
+  const rows = stepRows(step, clipOpen);
   const timelineEl = (
         <Timeline
           projectId={project.id}
@@ -2143,7 +2146,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onZoomAt={zoomAround}
           onPan={pan}
           edit={editSlot}
-          rows={stepRows(step, clipOpen)}
+          rows={rows}
           light={lightRow}
           cameraUse={cameraUse}
           musicSpan={musicSpan}
@@ -2178,6 +2181,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
                 rerunBlocked={ms.rerunBlocked}
                 masterDuration={masterDuration}
                 editor={mapUi.stripEditor}
+                songBar={rows.sections}
                 hidePossible={!showSuggested}
                 hideWarnings={!showWarnings}
                 marks={marks}
@@ -2194,7 +2198,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     master === "unset"
       ? null
       : shotSide && editSel && editView
-        ? { name: "Cut", el: (<ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} />) }
+        ? { name: "Cut", el: (<ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} onClose={closeCut} />) }
         : !shotSide && onDrops && !showSongMapSide
           ? { name: "Drops", el: (<DropsPanelHere
           playhead={playhead}
@@ -2224,6 +2228,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             ? { name: "Song map", el: (<SongMapSide
           quiet={stepOwnsAmber}
           onBack={onDrops ? backToDrops : undefined}
+          onClose={onDrops ? undefined : clearSelection}
           state={ms}
           selection={map.resolved}
           onSelect={map.select}

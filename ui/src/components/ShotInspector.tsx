@@ -35,6 +35,8 @@ interface Props {
   beatPeriod: number | null;
   actions: EditActions;
   onPlayFrom: (t: number) => void;
+  /** lets the cut go, and this panel with it */
+  onClose?: () => void;
   /** Effects in preview is off: the effects line says so */
   fxOff?: boolean;
   /** the clip bank: Add as clip for a range of shots */
@@ -56,7 +58,7 @@ function rangeShares(shots: Shot[], cameras: Camera[]) {
 }
 
 /** `.tl-side` for a selected shot or a range of shots (UX spec, ShotInspector). */
-function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom, fxOff, clip }: Props) {
+function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom, onClose, fxOff, clip }: Props) {
   const uid = useId();
   const bid = actions.blocked ? `${uid}-blocked` : undefined;
   const picked = useMemo(() => selectedShots(shots, selection), [shots, selection]);
@@ -73,7 +75,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
     { label: "Play from 2 bars before", run: () => onPlayFrom(selection.start) },
   ];
   const frame = (title: string, children: ReactNode) => (
-    <Panel className="tl-side edit-panel" title={title} label="Cut details" icon="cuts" actions={<PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Cut actions" />}>
+    <Panel className="tl-side edit-panel" title={title} label="Cut details" icon="cuts" actions={<PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Cut actions" />} onClose={onClose}>
       {children}
       {blocked && (
         <p id={bid} className="t-caption disabled-reason">

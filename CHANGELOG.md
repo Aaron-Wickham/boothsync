@@ -2,6 +2,15 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.30
+
+**Fixed**
+
+- The panel that opens when you pick a song, section, drop or cut has a Close button, and Esc closes a picked song's panel again.
+- A long song name no longer pushes the panel's ⋯ button onto a second line.
+- On Export and Color, the Rename / Split here / Delete song bar no longer covers the timeline. The same actions are in the song's panel.
+- Color shows its name in the list of steps on Projects.
+
 ## 1.0.27 (2026-12-28)
 
 **New**

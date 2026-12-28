@@ -206,6 +206,45 @@ describe("Song map markers: songs and the music's edges", () => {
   });
 });
 
+describe("Song map markers: closing a picked song's panel", () => {
+  const pickSong = async (path: string) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>,
+    );
+    await loaded();
+    fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 1, / }));
+    return screen.findByRole("region", { name: "Song map details" });
+  };
+  const gone = () => waitFor(() => expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull());
+
+  it.each(["cuts", "motion", "export", "colour"])("on %s it has a Close button, and Esc closes it too", async (step) => {
+    const panel = await pickSong(`/p/p1/${step}`);
+    fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    await gone();
+    fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 1, / }));
+    await screen.findByRole("region", { name: "Song map details" });
+    key("Escape");
+    await gone();
+  });
+
+  it("on Drops it goes back to the drops, so there is no second way to close it", async () => {
+    const panel = await pickSong("/p/p1/drops");
+    expect(within(panel).getByRole("button", { name: "Back to Drops" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Close" })).toBeNull();
+    const tip = screen.queryByRole("button", { name: "Skip tour" }); // a first visit's tip: Esc is its own first
+    if (tip) fireEvent.click(tip);
+    key("Escape");
+    await gone();
+  });
+
+  it("the floating bar stays off the steps that dim the song rows: it can't be read there", async () => {
+    await pickSong("/p/p1/export");
+    expect(screen.queryByRole("toolbar", { name: "Song 1 actions" })).toBeNull();
+  });
+});
+
 describe("Song map markers: read-only", () => {
   it("an out-of-date map has no grips and nothing drags", async () => {
     a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale", current: false, job_id: "a2", progress: 0.4 });
