@@ -657,21 +657,22 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         if spec.sound != "none":
             heard = pool.submit(sound)
         try:
-            encoded()
+            try:
+                encoded()
+            except EncoderFailed as exc:
+                if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
+                    raise
+                if f" {encoder_args(spec, fps, True)[0]} " not in _encoders():  # the app's own ffmpeg has none
+                    raise JobError("said", "This Mac's video encoder couldn't start. Quit other apps that save video, then try again. If it still can't, restart the Mac.") from exc
+                log.warning("hardware encode failed, using software: %s", exc)
+                notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
+                software = True
+                name, enc = encoder_args(spec, fps, True)
+                draw(enc)
         except RenderCancelled:
             if heard is not None and no_sound() and not isinstance(heard.exception(), (RenderCancelled, MixCancelled)):
                 heard.result()  # what stopped the picture
             raise
-        except EncoderFailed as exc:
-            if software or not dest.parent.is_dir() or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
-                raise
-            if f" {encoder_args(spec, fps, True)[0]} " not in _encoders():  # the app's own ffmpeg has none
-                raise JobError("said", "This Mac's video encoder couldn't start. Quit other apps that save video, then try again. If it still can't, restart the Mac.") from exc
-            log.warning("hardware encode failed, using software: %s", exc)
-            notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
-            software = True
-            name, enc = encoder_args(spec, fps, True)
-            draw(enc)
         drawn_all = True
         wav = heard.result() if heard is not None else None
         say(join_at, "Saving the file")

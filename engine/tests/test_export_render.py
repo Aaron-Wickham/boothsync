@@ -499,3 +499,30 @@ def test_the_sound_is_made_while_the_picture_is_drawn_and_either_stops_the_other
         render_mp4(seq, out, lambda _: None)
     assert stopped == (["sound"] if fails == "picture" else [])
     assert sorted(p.name for p in tmp_path.iterdir()) == ["cam.mp4"]
+
+
+def test_sound_that_fails_while_software_draws_says_why(tmp_path, monkeypatch):
+    from boothsync.export import render
+
+    drawing, feed, tries = threading.Event(), render.OneEncoder.feed, []
+
+    def broken_mix(*a, **k):
+        assert drawing.wait(20)
+        raise ValueError("no sound")
+
+    def feed_twice(self, *a):
+        tries.append(1)
+        if len(tries) == 1:
+            raise render.EncoderFailed("Error while opening encoder")
+        drawing.set()
+        while not self.cancel():
+            time.sleep(0.01)
+        return feed(self, *a)
+
+    monkeypatch.setattr(render, "write_mix", broken_mix)
+    monkeypatch.setattr(render.OneEncoder, "feed", feed_twice)
+    monkeypatch.setattr(render, "encoder_args", lambda *a: ("libx264", ["-c:v", "libx264"]))
+    monkeypatch.setattr(render, "_encoders", lambda: " libx264 ")
+    with pytest.raises(ValueError, match="no sound"):
+        render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None)
+    assert len(tries) == 2
