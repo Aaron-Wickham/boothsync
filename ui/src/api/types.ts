@@ -1867,6 +1867,8 @@ export interface Area extends GradeLight {
   soft: number;
   /** everything but the shape */
   outside: boolean;
+  /** where the DJ's head was with the area here: it goes as far as they do. Absent or null: it stays */
+  follow?: [number, number] | null;
 }
 /** Drawn on the finished picture (engine: boothsync.detail). Sharpen -100 to 100, the rest 0 to 100. */
 export interface GradeDetail {

@@ -300,3 +300,27 @@ def test_people_found_before_the_gaps_were_traced_only_get_the_trace(client, tmp
     wait_for(lambda: load_people(pdir, rec["id"], rec["proxy_path"]).traced, "the trace")
     wait_for(lambda: _settled(client, pid), "the job")
     assert load_people(pdir, rec["id"], rec["proxy_path"]).samples == old.samples
+
+
+def test_where_the_dj_is_now(client, tmp_path, fake_vision, monkeypatch):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [make_video(tmp_path, "a.mp4", seconds=1.0)])
+    rec = all_recs(project(client, pid))[0]["id"]
+    at = lambda: client.get(f"/api/projects/{pid}/people/{rec}/dj", params={"t": 0.5})  # noqa: E731
+    assert at().status_code == 404 and at().json()["error"] == "no_people"
+    client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    wait_for(lambda: _settled(client, pid) and _framing(client, pid)["people"][cam] == "done", "people jobs")
+    assert at().status_code == 200 and at().json()["x"] == pytest.approx(0.45, abs=0.01)
+
+
+def test_where_a_dj_who_is_never_seen_is(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(people, "detect", lambda frame: [])
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [make_video(tmp_path, "a.mp4", seconds=1.0)])
+    rec = all_recs(project(client, pid))[0]["id"]
+    client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    wait_for(lambda: _settled(client, pid) and _framing(client, pid)["people"][cam] == "done", "people jobs")
+    r = client.get(f"/api/projects/{pid}/people/{rec}/dj", params={"t": 0.5})
+    assert r.status_code == 404 and r.json()["error"] == "no_dj"

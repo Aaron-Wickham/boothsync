@@ -468,6 +468,9 @@ export const api = {
   /** The people seen in a recording's proxy (what a Follow path is computed from). 404 no_people. */
   peopleSamples: (id: string, recId: string) => request<PeopleSamples>("GET", `${base(id)}/people/${seg(recId)}`),
 
+  /** Where the DJ's head is at a time of the recording. 404 no_people (nobody has been looked for) / no_dj (never seen). */
+  djAt: (id: string, recId: string, t: number) => request<{ x: number; y: number }>("GET", `${base(id)}/people/${seg(recId)}/dj?t=${Math.max(0, t).toFixed(3)}`),
+
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
   pick: (kind: PickKind): Promise<PickResult> => desktop()?.pick(kind) ?? request<PickResult>("POST", "/api/system/pick", { kind }, { timeout: null }),
 };

@@ -246,7 +246,7 @@ def cube_of(look: Look, size: int = POINTS) -> np.ndarray:
 
 
 def packed(look: Look, size: int = POINTS, keep: bool = True) -> bytes:
-    """The table as the app's graphics chip takes it: its size as 4 bytes (little-endian), what is left for
+    """The table as the app's graphics chip takes it: its size and how many areas it has as 2 bytes each (little-endian), what is left for
     its Detail as four 32-bit floats (boothsync.detail: noise, sharpen, vignette, grain), then RGBA as 16-bit floats. Each
     area follows: where it is as ten 32-bit floats (the last two: where the DJ's head was then, for one that follows them, else
     not a number), and a table as the first. Then, when one does, where the DJ is: the points a second as a 32-bit float, how
@@ -261,7 +261,7 @@ def packed(look: Look, size: int = POINTS, keep: bool = True) -> bytes:
            + rgba(look.inside(a)) for a in look.areas]
     if look.follows:
         own.append(struct.pack("<fI", look.way.rate, len(look.way.points)) + np.array(look.way.points, dtype="<f4").tobytes())
-    return b"".join([size.to_bytes(4, "little"), np.array(look.detail.drawn, dtype="<f4").tobytes(), rgba(look), *own])
+    return b"".join([struct.pack("<HH", size, len(look.areas)), np.array(look.detail.drawn, dtype="<f4").tobytes(), rgba(look), *own])
 
 
 def draw(look: Look, img: np.ndarray, size: int = POINTS) -> np.ndarray:

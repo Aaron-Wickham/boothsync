@@ -1,12 +1,12 @@
 /** The Colour step's panel: matching, what is graded (the whole set or a camera), and each tool, with what is sent to the engine. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisData, CameraColour, ColourSettings, ColourView, ExportView, Grade, GradePreset, Shot } from "../../api/types";
 
 vi.mock("../../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => false }));
 
-import { api, colourApi } from "../../api/client";
+import { api, ApiError, colourApi } from "../../api/client";
 import { useColour } from "../../lib/colour";
 import { resetGradePresets } from "../../lib/gradePresets";
 import { newArea } from "../../lib/areas";
@@ -311,6 +311,74 @@ describe("the Color panel: grading", () => {
     await waitFor(() => expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ areas: [{ exposure: 0 }] }));
     fireEvent.click(await screen.findByRole("button", { name: "Reset Areas" }));
     await waitFor(() => expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ areas: [] }));
+  });
+
+  describe("an area follows the DJ", () => {
+    const onScreen = () => {
+      const page = document.createElement("div");
+      page.innerHTML = '<div class="video-grid program"><div class="tile on-air"><video></video><canvas class="colour-canvas" data-draft="r2:preview"></canvas></div></div>';
+      page.querySelector("video")!.currentTime = 12.5;
+      document.body.append(page);
+      return () => page.remove();
+    };
+    const missing = (error: string) => new ApiError(404, error, error);
+    let off = () => {};
+    beforeEach(() => {
+      off = onScreen();
+      view.grade!.all = { ...NEW_GRADE, areas: [{ ...newArea("oval"), exposure: 1 }] };
+    });
+    afterEach(() => off());
+
+    it("from where they are now, and stays put again where it has got to", async () => {
+      const dj = vi.spyOn(api, "djAt").mockResolvedValue({ x: 0.4, y: 0.3 });
+      show();
+      await tool("Areas");
+      fireEvent.click(await screen.findByRole("switch", { name: "Follow the DJ" }));
+      await waitFor(() => expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ areas: [{ x: 0.5, y: 0.5, follow: [0.4, 0.3] }] }));
+      expect(dj).toHaveBeenCalledWith("p1", "r2", 12.5);
+      dj.mockResolvedValue({ x: 0.6, y: 0.3 }); // they have gone 0.2 to the right
+      fireEvent.click(await screen.findByRole("switch", { name: "Follow the DJ", checked: true }));
+      await waitFor(() => expect(setGrade.mock.calls.at(-1)![2]).toMatchObject({ areas: [{ x: 0.7, y: 0.5, follow: null }] }));
+    });
+
+    it("looks for them first where nobody has, then follows", async () => {
+      const dj = vi.spyOn(api, "djAt").mockRejectedValue(missing("no_people"));
+      const find = vi.spyOn(api, "findPeople").mockResolvedValue({ jobs: [], no_proxy: [] });
+      const framing = vi.spyOn(api, "getFraming").mockResolvedValue({ framing: {}, people: { c2: "running" } } as never);
+      show();
+      await tool("Areas");
+      fireEvent.click(await screen.findByRole("switch", { name: "Follow the DJ" }));
+      expect(await screen.findByText("Looking for the DJ on GOPRO 2…")).toBeInTheDocument();
+      expect(find).toHaveBeenCalledWith("p1", "c2");
+      expect(setGrade).not.toHaveBeenCalled();
+      framing.mockResolvedValue({ framing: {}, people: { c2: "done" } } as never);
+      dj.mockResolvedValue({ x: 0.4, y: 0.3 });
+      await waitFor(() => expect(setGrade.mock.calls.at(-1)?.[2]).toMatchObject({ areas: [{ follow: [0.4, 0.3] }] }));
+      expect(screen.queryByText("Looking for the DJ on GOPRO 2…")).toBeNull();
+    });
+
+    it("says when they are never on that camera, and when looking failed", async () => {
+      const dj = vi.spyOn(api, "djAt").mockRejectedValue(missing("no_dj"));
+      show();
+      await tool("Areas");
+      const follow = await screen.findByRole("switch", { name: "Follow the DJ" });
+      fireEvent.click(follow);
+      expect(await screen.findByText("The DJ is never seen on GOPRO 2.")).toBeInTheDocument();
+      dj.mockRejectedValue(missing("no_people"));
+      vi.spyOn(api, "findPeople").mockResolvedValue({ jobs: [], no_proxy: [] });
+      vi.spyOn(api, "getFraming").mockResolvedValue({ framing: {}, people: { c2: "failed" } } as never);
+      fireEvent.click(follow);
+      expect(await screen.findByText("Couldn't look for the DJ on GOPRO 2. Try again.")).toBeInTheDocument();
+      expect(setGrade).not.toHaveBeenCalled();
+    });
+
+    it("not a gradient: it has no spot to be on somebody", async () => {
+      view.grade!.all = { ...NEW_GRADE, areas: [newArea("gradient")] };
+      show();
+      await tool("Areas");
+      await screen.findByRole("button", { name: "Remove Gradient" });
+      expect(screen.queryByRole("switch", { name: "Follow the DJ" })).toBeNull();
+    });
   });
 
   it("four areas is the most", async () => {

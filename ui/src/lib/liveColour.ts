@@ -5,7 +5,7 @@
  */
 import { createContext } from "react";
 import type { ColourSettings, ColourTables, Shot } from "../api/types";
-import { DRAWN_MOST, howOf, MASK, whereOf, type Place } from "./areas";
+import { DRAWN_MOST, howOf, MASK, samePlace, wayAt, whereOf, type Place, type Way } from "./areas";
 import { compile, DetailPasses, viewOf, WHOLE, type DetailAmounts, type View } from "./detail";
 import { runOf } from "./editSelection";
 import type { PlayheadStore } from "./playhead";
@@ -113,25 +113,30 @@ export interface Cube {
   rgba: Uint16Array;
   /** where the areas are; absent when there are none */
   areas?: Place[];
+  /** where the DJ is; there when an area follows them */
+  way?: Way;
   /** what a table can't hold, drawn after it; absent when there is none */
   detail?: DetailAmounts;
 }
 
 const HEADER = 20;
-const PLACE = 32;
-/** What GET /colour/cube answers: the size as 4 bytes, the Detail as four 32-bit floats, then size³ RGBA values of 16 bits, red varying fastest. Each area follows: where it is as eight 32-bit floats, and its table. */
+const PLACE = 40;
+/** What GET /colour/cube answers: the size and how many areas there are as 2 bytes each, the Detail as four 32-bit floats, then size³ RGBA values of 16 bits, red varying fastest. Each area follows: where it is as ten 32-bit floats, and its table. Then, when one follows the DJ, their way: points a second as a 32-bit float, how many as 4 bytes, and each as two 32-bit floats. */
 export function parseCube(buf: ArrayBuffer): Cube {
-  const size = buf.byteLength >= 4 ? new DataView(buf).getUint32(0, true) : 0;
+  const size = buf.byteLength >= 4 ? new DataView(buf).getUint16(0, true) : 0;
   const table = size ** 3 * 8;
-  const n = (buf.byteLength - HEADER - table) / (PLACE + table);
-  if (size < 2 || n < 0 || !Number.isInteger(n)) throw new Error("not a color conversion");
+  const n = buf.byteLength >= 4 ? new DataView(buf).getUint16(2, true) : 0;
+  const after = HEADER + table + n * (PLACE + table);
+  const rest = buf.byteLength - after;
+  const points = rest >= 8 ? new DataView(buf).getUint32(after + 4, true) : 0;
+  if (size < 2 || (rest !== 0 && (!points || rest !== 8 + 8 * points))) throw new Error("not a color conversion");
   const floats = (at: number, many: number) => Array.from({ length: many }, (_, i) => new DataView(buf).getFloat32(at + 4 * i, true));
   const detail = floats(4, 4) as DetailAmounts;
   const more = detail.some(Boolean) && { detail };
   if (!n) return { size, rgba: new Uint16Array(buf, HEADER), ...more };
   const rgba = new Uint16Array(((n + 1) * table) / 2);
   for (let i = 0; i <= n; i++) rgba.set(new Uint16Array(buf, HEADER + i * (PLACE + table), table / 2), (i * table) / 2);
-  return { size, rgba, ...more, areas: Array.from({ length: n }, (_, i) => floats(HEADER + table + i * (PLACE + table), 8) as Place) };
+  return { size, rgba, ...more, areas: Array.from({ length: n }, (_, i) => floats(HEADER + table + i * (PLACE + table), 10) as Place), ...(points && { way: { rate: floats(after, 1)[0], points: new Float32Array(buf.slice(after + 8)) } }) };
 }
 
 /** The canvas's size for a picture shown in a box: no finer than the screen or the picture, in the picture's own shape. */
@@ -259,7 +264,7 @@ class Painter {
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) if (target === gl.TEXTURE_3D || p !== gl.TEXTURE_WRAP_R) gl.texParameteri(target, p, gl.CLAMP_TO_EDGE);
   }
 
-  private use(cube: Cube, w: number, h: number) {
+  private use(cube: Cube, w: number, h: number, time: number) {
     const { gl } = this;
     gl.activeTexture(gl.TEXTURE1);
     const areas = cube.areas ?? [];
@@ -283,7 +288,7 @@ class Painter {
     gl.uniform1f(this.size, cube.size);
     gl.uniform1i(this.areas.n, Math.min(DRAWN_MOST, areas.length));
     if (areas.length) {
-      gl.uniform4fv(this.areas.where, whereOf(areas.slice(0, DRAWN_MOST)));
+      gl.uniform4fv(this.areas.where, whereOf(areas.slice(0, DRAWN_MOST), cube.way && wayAt(cube.way, time)));
       gl.uniform4fv(this.areas.how, howOf(areas.slice(0, DRAWN_MOST)));
       gl.uniform1f(this.areas.aspect, w / h);
     }
@@ -307,7 +312,7 @@ class Painter {
   }
 
   /** The picture through one table, and its Detail; `part`: only that share from the left. */
-  private one(cube: Cube, w: number, h: number, y: number, view: View, warn: boolean, part = 1, toward: Toward | null = null) {
+  private one(cube: Cube, w: number, h: number, y: number, view: View, warn: boolean, t: number, part = 1, toward: Toward | null = null) {
     const { gl } = this;
     const passes = cube.detail ? this.detail() : false;
     if (passes) passes.into(w, h);
@@ -316,7 +321,7 @@ class Painter {
       gl.viewport(0, y, w, h);
     }
     gl.useProgram(this.program);
-    this.use(cube, w, h);
+    this.use(cube, w, h, t);
     gl.uniform1i(this.warn, warn && !passes ? 1 : 0);
     if (!passes && part < 1) {
       gl.enable(gl.SCISSOR_TEST);
@@ -325,7 +330,7 @@ class Painter {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (toward && toward.by > 0) {
       // on top, as much of it as there is by now
-      this.use(toward.cube, w, h);
+      this.use(toward.cube, w, h, t);
       gl.enable(gl.BLEND);
       gl.blendColor(0, 0, 0, Math.min(1, toward.by));
       gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
@@ -336,8 +341,8 @@ class Painter {
     if (passes) passes.onto(w, h, y, cube.detail!, view, warn, part);
   }
 
-  /** `toward`: what the colour is on its way to. `view`: where the picture is in its frame, for a vignette. `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. */
-  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false, view = WHOLE, toward }: { left?: Cube | null; warn?: boolean; view?: View; toward?: Toward | null } = {}) {
+  /** `toward`: what the colour is on its way to. `view`: where the picture is in its frame, for a vignette. `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. `t`: the time of the recording the picture is from. */
+  paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false, view = WHOLE, toward, t = video.currentTime }: { left?: Cube | null; warn?: boolean; view?: View; toward?: Toward | null; t?: number } = {}) {
     const { gl } = this;
     const { width: w, height: h } = onto.canvas;
     // only ever grown: another size each time would remake its memory for every picture in turn
@@ -346,8 +351,8 @@ class Painter {
     gl.activeTexture(gl.TEXTURE0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
     const y = this.canvas.height - h;
-    this.one(cube, w, h, y, view, warn, 1, toward);
-    if (left) this.one(left, w, h, y, view, warn, 0.5);
+    this.one(cube, w, h, y, view, warn, t, 1, toward);
+    if (left) this.one(left, w, h, y, view, warn, t, 0.5);
     onto.drawImage(this.canvas, 0, 0, w, h, 0, 0, w, h);
   }
 }
@@ -405,7 +410,7 @@ export function moveDrawn(canvas: HTMLCanvasElement, rec: string, of: "preview" 
   const now = tables.get(canvas)?.();
   // two in one place can't be told apart: the engine draws those
   const where = (c: Cube | undefined) => {
-    const at = (c?.areas ?? []).flatMap((a, i) => (a.every((v, k) => Math.abs(v - from[k]) < 1e-4) ? [i] : []));
+    const at = (c?.areas ?? []).flatMap((a, i) => (samePlace(a, from) ? [i] : []));
     return at.length === 1 ? at[0] : -1;
   };
   // on a cut that changes: the end that is nearer first
@@ -414,6 +419,14 @@ export function moveDrawn(canvas: HTMLCanvasElement, rec: string, of: "preview" 
   const i = where(cube);
   setDraft(rec, of, { ...cube, areas: cube.areas.map((a, k) => (k === i ? to : a)) }, within);
   return true;
+}
+
+/** Where the DJ is in the picture on `canvas` now; null when nothing on it follows them. */
+export function djNow(canvas: HTMLCanvasElement): [number, number] | null {
+  const now = tables.get(canvas)?.();
+  const way = now?.cube.way ?? now?.toward?.cube.way;
+  const video = canvas.previousElementSibling;
+  return way && video instanceof HTMLVideoElement ? wayAt(way, video.currentTime) : null;
 }
 
 /** The canvas's picture as graded, without the stripes or the split: a copy no larger than `onto`. False when there is none. */
@@ -495,7 +508,8 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     const still = span && own !== false && video.paused ? null : cube;
     return still && { cube: still, toward: null };
   };
-  const draw = () => {
+  /** `t`: the time of the frame that is up, where the browser says */
+  const drawAt = (t?: number) => {
     const now = table();
     const split = stage.compare === "split" && !!canvas.closest(".on-air"); // the small pictures stay whole
     if (!on || !now || video.hidden || video.readyState < 2 || !video.videoWidth) return;
@@ -508,17 +522,18 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
       canvas.height = h;
     }
     try {
-      p.paint(video, now.cube, onto, { left: split ? before : null, warn: stage.warn, view: now.cube.detail && viewOf(canvas), toward: now.toward });
+      p.paint(video, now.cube, onto, { left: split ? before : null, warn: stage.warn, view: now.cube.detail && viewOf(canvas), toward: now.toward, t });
     } catch {
       return hide();
     }
     canvas.style.visibility = "";
     video.style.opacity = "0";
   };
+  const draw = () => drawAt();
   const next = () => {
     if (!on || !follows) return;
-    frame = video.requestVideoFrameCallback(() => {
-      draw();
+    frame = video.requestVideoFrameCallback((_, shown) => {
+      drawAt(shown?.mediaTime);
       next();
     });
   };

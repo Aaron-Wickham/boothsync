@@ -1,15 +1,17 @@
 /** An area's shape on the picture: drag it to move it, its edges to size it, the knob above it to turn it. With the keys: the arrows, on the shape or a knob. */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Area } from "../../api/types";
-import { inShape, moveTo, sizeTo, turnTo } from "../../lib/areas";
+import { goneBy, inShape, moveTo, sizeTo, turnTo } from "../../lib/areas";
 import { shownNow } from "../../lib/grading";
+import { djNow } from "../../lib/liveColour";
 import type { Shaping } from "../../lib/useColourStage";
 import { useDrag } from "./useDrag";
 
 /** from the top edge to the knob that turns it */
 const ARM = 26;
 const FAR = 4000;
-interface Box { x: number; y: number; w: number; h: number }
+/** `dj`: where the DJ is in it, when an area follows them */
+interface Box { x: number; y: number; w: number; h: number; dj: [number, number] | null }
 type Grip = { kind: "move"; dx: number; dy: number } | { kind: "size"; across: number; down: number } | { kind: "turn" };
 
 /** Where the picture on screen is, inside `layer`: it moves with a zoom and with the window. */
@@ -20,14 +22,15 @@ function usePicture(layer: React.RefObject<HTMLDivElement | null>): Box | null {
     let was = "";
     const look = () => {
       raf = requestAnimationFrame(look);
-      const video = shownNow()?.canvas.previousElementSibling;
+      const canvas = shownNow()?.canvas;
+      const video = canvas?.previousElementSibling;
       const on = layer.current?.getBoundingClientRect();
       const r = video?.getBoundingClientRect();
       let now: Box | null = null;
-      if (on && r?.width && video instanceof HTMLVideoElement && video.videoWidth) {
+      if (on && canvas && r?.width && video instanceof HTMLVideoElement && video.videoWidth) {
         const k = Math.min(r.width / video.videoWidth, r.height / video.videoHeight);
         const [w, h] = [video.videoWidth * k, video.videoHeight * k];
-        now = { x: r.left - on.left + (r.width - w) / 2, y: r.top - on.top + (r.height - h) / 2, w, h };
+        now = { x: r.left - on.left + (r.width - w) / 2, y: r.top - on.top + (r.height - h) / 2, w, h, dj: djNow(canvas) };
       }
       const is = JSON.stringify(now);
       if (is !== was) setBox(now);
@@ -42,7 +45,10 @@ function usePicture(layer: React.RefObject<HTMLDivElement | null>): Box | null {
 export function AreaShape({ area, onDrag, onCommit }: Shaping) {
   const layer = useRef<HTMLDivElement>(null);
   const box = usePicture(layer);
-  const { shown: a, move, commit } = useDrag<Area>(area, onDrag, onCommit);
+  const { shown: put, move, commit } = useDrag<Area>(area, onDrag, onCommit);
+  // drawn where it has gone with the DJ, kept where it was put
+  const [gx, gy] = goneBy(put, box?.dj ?? null);
+  const a = { ...put, x: put.x + gx, y: put.y + gy };
   const grip = useRef<Grip | null>(null);
   const corner = a.shape === "oval" ? Math.SQRT1_2 : 1;
   const svg = useRef<SVGSVGElement>(null);
@@ -61,12 +67,12 @@ export function AreaShape({ area, onDrag, onCommit }: Shaping) {
     if (!g || !box) return;
     const [x, y] = at(e);
     const [across, down] = inShape(a, box, x, y);
-    if (g.kind === "move") move(moveTo(a, (x - g.dx) / box.w, (y - g.dy) / box.h));
+    if (g.kind === "move") move(moveTo(put, (x - g.dx) / box.w - gx, (y - g.dy) / box.h - gy));
     else if (g.kind === "size") {
       const k = 2 / (g.across && g.down ? corner : 1); // an oval's corners are inside its box
-      move(sizeTo(a, g.across ? (k * Math.abs(across)) / box.w : a.w, g.down ? (k * Math.abs(down)) / box.h : a.h));
+      move(sizeTo(put, g.across ? (k * Math.abs(across)) / box.w : a.w, g.down ? (k * Math.abs(down)) / box.h : a.h));
     }
-    else move(turnTo(a, a.angle + (Math.atan2(across, -down) * 180) / Math.PI));
+    else move(turnTo(put, a.angle + (Math.atan2(across, -down) * 180) / Math.PI));
   };
   const drop = () => {
     if (!grip.current) return;
@@ -128,7 +134,7 @@ export function AreaShape({ area, onDrag, onCommit }: Shaping) {
               aria-valuenow={percent(a.x)}
               aria-valuetext={`${percent(a.x)}% across, ${percent(a.y)}% down`}
               onPointerDown={(e) => take(e, (x, y) => ({ kind: "move", dx: x - a.x * box.w, dy: y - a.y * box.h }))}
-              onKeyDown={(e) => keys(e, (dx, dy) => moveTo(a, a.x + dx * 0.01, a.y + dy * 0.01))}
+              onKeyDown={(e) => keys(e, (dx, dy) => moveTo(put, put.x + dx * 0.01, put.y + dy * 0.01))}
               onBlur={() => !grip.current && commit()}
             />
             {sides.map(([across, down], i) => {
@@ -146,12 +152,12 @@ export function AreaShape({ area, onDrag, onCommit }: Shaping) {
                     ? { role: "slider", tabIndex: 0, "aria-label": gradient ? "How long the fade is" : wide ? "Width" : "Height", "aria-valuemin": 2, "aria-valuemax": 300, "aria-valuenow": percent(wide ? a.w : a.h) }
                     : { "aria-hidden": true })}
                   onPointerDown={(e) => take(e, () => ({ kind: "size", across, down }))}
-                  onKeyDown={(e) => named && keys(e, (dx, dy) => sizeTo(a, a.w + (wide ? (dx - dy) * 0.02 : 0), a.h + (wide ? 0 : (dx - dy) * 0.02)))}
+                  onKeyDown={(e) => named && keys(e, (dx, dy) => sizeTo(put, a.w + (wide ? (dx - dy) * 0.02 : 0), a.h + (wide ? 0 : (dx - dy) * 0.02)))}
                   onBlur={() => !grip.current && commit()}
                 />
               );
             })}
-            <circle className="area-knob" cy={top - ARM} r={6} role="slider" tabIndex={0} aria-label="Turn the area" aria-valuemin={-180} aria-valuemax={180} aria-valuenow={a.angle} aria-valuetext={`${a.angle} degrees`} onPointerDown={(e) => take(e, () => ({ kind: "turn" }))} onKeyDown={(e) => keys(e, (dx, dy) => turnTo(a, a.angle + dx + dy))} onBlur={() => !grip.current && commit()} />
+            <circle className="area-knob" cy={top - ARM} r={6} role="slider" tabIndex={0} aria-label="Turn the area" aria-valuemin={-180} aria-valuemax={180} aria-valuenow={a.angle} aria-valuetext={`${a.angle} degrees`} onPointerDown={(e) => take(e, () => ({ kind: "turn" }))} onKeyDown={(e) => keys(e, (dx, dy) => turnTo(put, a.angle + dx + dy))} onBlur={() => !grip.current && commit()} />
           </g>
         </svg>
       )}

@@ -12,10 +12,23 @@ export const AREAS_MOST = 4;
 export const DRAWN_MOST = 4 * AREAS_MOST;
 const HARD = 0.01;
 
-/** Where an area is, as the engine sends it: shape, x, y, w, h, angle, soft, outside. */
-export type Place = [number, number, number, number, number, number, number, number];
-const WHERE = ["x", "y", "w", "h", "angle", "soft", "outside"] as const;
-export const placeOf = (a: Area): Place => [SHAPES.indexOf(a.shape), a.x, a.y, a.w, a.h, a.angle, a.soft, a.outside ? 1 : 0];
+/** Where an area is, as the engine sends it: shape, x, y, w, h, angle, soft, outside, and where the DJ's head was then (NaN for one that stays). */
+export type Place = [number, number, number, number, number, number, number, number, number, number];
+const WHERE = ["x", "y", "w", "h", "angle", "soft", "outside", "follow"] as const;
+export const placeOf = (a: Area): Place => [SHAPES.indexOf(a.shape), a.x, a.y, a.w, a.h, a.angle, a.soft, a.outside ? 1 : 0, a.follow?.[0] ?? NaN, a.follow?.[1] ?? NaN];
+export const samePlace = (a: Place, b: Place) => a.every((v, i) => Math.abs(v - b[i]) < 1e-4 || (Number.isNaN(v) && Number.isNaN(b[i])));
+
+/** The DJ's head through a recording, `rate` times a second: x, y, x, y… (engine: boothsync/follow.py) */
+export interface Way { rate: number; points: Float32Array }
+export function wayAt({ rate, points }: Way, t: number): [number, number] {
+  const last = points.length / 2 - 1;
+  const p = Math.min(last, Math.max(0, t * rate));
+  const i = Math.floor(p);
+  const j = Math.min(last, i + 1);
+  return [0, 1].map((k) => points[2 * i + k] + (points[2 * j + k] - points[2 * i + k]) * (p - i)) as [number, number];
+}
+/** How far an area has gone with the DJ, who is at `dj` now. */
+export const goneBy = (a: Pick<Area, "follow">, dj: [number, number] | null): [number, number] => (a.follow && dj ? [dj[0] - a.follow[0], dj[1] - a.follow[1]] : [0, 0]);
 
 export const newArea = (shape: AreaShape): Area => ({ ...NEW_LIGHT, shape, x: 0.5, y: 0.5, w: 0.4, h: 0.4, angle: 0, soft: 50, outside: false });
 
@@ -65,7 +78,9 @@ float mask(int i, vec2 p) {
   }
   return outside ? 1.0 - m : m;
 }`;
-export const whereOf = (all: Place[]) => new Float32Array(all.flatMap(([, x, y, w, h]) => [x, y, w, h]));
+/** `dj`: where they are now, for the ones that follow them. */
+export const whereOf = (all: Place[], dj: [number, number] | null = null) =>
+  new Float32Array(all.flatMap(([, x, y, w, h, , , , fx, fy]) => (dj && !Number.isNaN(fx) ? [x + dj[0] - fx, y + dj[1] - fy, w, h] : [x, y, w, h])));
 export const howOf = (all: Place[]) => new Float32Array(all.flatMap(([shape, , , , , angle, soft, outside]) => [shape + 4 * outside, Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180), soft / 100]));
 
 // ---- a shape moved by hand ----

@@ -13,7 +13,7 @@ import sys
 # (boothsync.aside) starts here too. The app is signed, so nothing is written into it: what Python compiles goes elsewhere.
 if getattr(sys, "frozen", False) and os.environ.get("BOOTHSYNC_CODE"):
     if os.environ.get("BOOTHSYNC_CODE_CACHE"):
-        sys.pycache_prefix = os.environ["BOOTHSYNC_CODE_CACHE"]
+        sys.pycache_prefix, sys.dont_write_bytecode = os.environ["BOOTHSYNC_CODE_CACHE"], False  # a frozen Python keeps none
     else:
         sys.dont_write_bytecode = True
     sys.path.insert(0, os.environ["BOOTHSYNC_CODE"])

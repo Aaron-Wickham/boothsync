@@ -86,6 +86,7 @@ def test_what_the_app_is_sent_has_the_way_and_where_the_dj_was():
     raw = grade.packed(_look(SPOT), 9)
     one = 9 ** 3 * 8
     at = 20 + one
+    assert struct.unpack("<HH", raw[:4]) == (9, 1)
     assert struct.unpack("<10f", raw[at:at + 40])[8:] == pytest.approx((0.3, 0.35))
     rest = raw[at + 40 + one:]
     rate, count = struct.unpack("<fI", rest[:8])

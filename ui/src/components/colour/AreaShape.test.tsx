@@ -4,6 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { newArea } from "../../lib/areas";
 import { AreaShape } from "./AreaShape";
 
+const followed = vi.hoisted(() => ({ at: null as [number, number] | null }));
+vi.mock("../../lib/liveColour", async (real) => ({ ...(await real<object>()), djNow: () => followed.at }));
+
 const rect = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, x: left, y: top, right: left + width, bottom: top + height }) as DOMRect;
 let page: HTMLElement;
 beforeEach(() => {
@@ -16,7 +19,7 @@ beforeEach(() => {
     return this.classList.contains("area-layer") ? rect(0, 0, 400, 300) : rect(10, 20, 200, 100);
   });
 });
-afterEach(() => (page.remove(), vi.restoreAllMocks()));
+afterEach(() => (page.remove(), (followed.at = null), vi.restoreAllMocks()));
 
 const area = newArea("oval"); // in the middle, 80 x 40 on the screen
 const show = async (a = area) => {
@@ -68,4 +71,15 @@ it("goes by the keys, a held one saved once", async () => {
   vi.useRealTimers();
   expect(onCommit).toHaveBeenCalledTimes(1);
   expect(onCommit.mock.calls[0][0]).toEqual({ ...area, x: 0.55, y: 0.49 });
+});
+
+it("one that follows the DJ is drawn, taken and let go where they are now", async () => {
+  followed.at = [0.6, 0.5]; // 0.1 to the right of where they were
+  const { onCommit } = await show({ ...area, follow: [0.5, 0.5] });
+  const move = screen.getByRole("slider", { name: "Move the area" });
+  expect(move.closest("g")).toHaveAttribute("transform", "translate(120 50) rotate(0)");
+  pull(move, [130, 70], [150, 60]);
+  expect(onCommit.mock.calls[0][0]).toEqual({ ...area, x: 0.6, y: 0.4, follow: [0.5, 0.5] });
+  pull(screen.getByRole("slider", { name: "Width" }), [170, 70], [190, 70]);
+  expect(onCommit.mock.calls.at(-1)![0]).toMatchObject({ w: 0.6, follow: [0.5, 0.5] });
 });

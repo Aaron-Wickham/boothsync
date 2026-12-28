@@ -83,6 +83,8 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
   useEffect(refetch, [refetch, matched]);
   useEngineEvents((e) => {
     if (e.type === "reconnected" || (e.type === "project_changed" && e.project_id === projectId)) refetch();
+    // an area may follow the DJ on a camera they have just been found on
+    else if (e.type === "job" && e.job.kind === "people" && e.job.status === "done" && e.job.project_id === projectId) refetch();
   });
   const run = useCallback<ColourHook["run"]>(
     async (change) => {
