@@ -157,3 +157,22 @@ Measured 2026-12-27 and 28 on the same M5, on copies of #014 (two 5.3K GoPros an
 
 - **GitHub's Macs are virtual, and Apple's encoder can hang there.** So can reading a video with it. With `CI` set, the tests do all of it in software (`engine/tests/conftest.py`), and the bitrate test is skipped.
 - **Not verified:** uploading to the platforms. The Mac's own file picker for the watermark image. Macs other than this M5.
+
+## Color on the graphics chip
+
+Measured 2026-12-28 on the same M5, on the copy of #014, 4K with a watermark. "Before" is the same code with the chip turned off.
+
+| What | Before | Now |
+|---|---|---|
+| Three 10-second moments, H.264 | 32.3 frames a second, 4.9 cores | 52.5, 2.8 cores |
+| The same, HEVC | 30.6, 5.2 cores | 53.2, 3.5 cores |
+| The same, ProRes | 28.4, 5.4 cores | 47.7, 4.4 cores |
+| How far the full set was after 4 minutes | 9.5% | 19.6% |
+| The full set, 42:39 | About 41 min, worked out from the row above | 19:33 |
+
+- The full file: all 76,704 frames, 14.5 GB, 45.0 Mbps on average (45 asked), biggest second 51.2, lowest 35.4. The programs it runs held 3 to 5 GB of memory throughout, with no climb.
+- Against the same set saved the old way: ten moments from start to end, 1.0 to 1.6 of 255 apart on average (each had been compressed on its own), no lean over 0.15, and the sound the same to the sample.
+- Before the encoder, the chip's picture is 0.14 of 255 from ffmpeg's on average.
+- 154 of the set's 156 pieces went through the chip.
+- **Quitting** during a save with a video still loading: 5.0 s and killed before, 1.4 s now, with both saves still in line.
+- **Not verified:** Macs other than this M5.

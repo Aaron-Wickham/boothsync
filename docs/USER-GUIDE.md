@@ -143,6 +143,8 @@ Settings worth knowing, in the panel above the button:
 
 **Add to queue** lines up videos from any project and saves them one after another. Each one is saved as your set was when you added it, so you can keep editing. The list is in **Jobs**: drag to change the order, cancel, or try one again. If you quit, the rest wait for **Continue** next time.
 
+A graded 4K video of a 43-minute set takes about 20 minutes to save on an M5 Mac. Areas, detail and colors that change over a cut take longer.
+
 Keep the drives with your recordings connected while a video is being saved. If one goes away, the save stops and says which file is missing.
 
 To keep editing somewhere else, use **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them.

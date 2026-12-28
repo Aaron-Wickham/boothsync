@@ -12,7 +12,7 @@ const RESULT = { w: 720, h: 1280, maxS: 30, leadS: 12, fadeS: 0.5, bytes: 7_400_
 const CAM = { w: 1920, h: 1080 };
 
 /** The top bar's job badge, taken out of the pictures only (webContents.insertCSS). */
-const HIDE_JOBS_CSS = ".jobs-btn { display: none !important; }";
+const HIDE_JOBS_CSS = ".jobs-btn, .folder-line { display: none !important; }"; // the folder is this Mac's own
 
 /** The clip to show: the best ranked one that can be saved (15 to 60 s, its cuts up to date); null without one. */
 function bestClip(clips) {

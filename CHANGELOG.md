@@ -2,6 +2,25 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.25 (2026-12-28)
+
+**Better**
+
+- Saving a graded 4K video takes about half the time. A 43-minute set now takes about 20 minutes on an M5 Mac. The color is now drawn by your Mac's graphics chip, and the sound is made at the same time as the picture.
+- The crowd sound is made once and kept, so saving the same set again starts sooner.
+- Cancel works right away, also while BoothSync is getting a save ready.
+- Undo covers more of Export: the file's name and folder, a clip's video settings, and the framing you set in Check framing.
+- What's New shows every change. The last update's list left some out: presets for YouTube, Facebook, X and Vimeo, All settings, your own presets, and Test 10 seconds.
+
+**Fixed**
+
+- Quitting while a video was being saved could mark it as failed. It now waits in the queue for Continue.
+- A file that appeared in the folder with the same name during a save was replaced without asking. The new video now gets its own name.
+- If another app is using your Mac's video encoder, BoothSync waits a moment and tries again before it gives up.
+- BoothSync checks for enough free space for the sound too, and says so when the disk is full.
+- Two quick changes in the export settings could undo each other. Both are now kept.
+- Pressing Esc while typing a number, naming a preset or dragging a watermark closed the whole window. It now only cancels what you were doing.
+
 ## 1.0.24 (2026-12-28)
 
 **New**
