@@ -11,9 +11,9 @@ What the XML tells Premiere is what is drawn here, item by item from the same `E
 - Motion's lights (the flash into a drop, a flash or strobe on it, the colour split), over the finished picture;
 - the sound: the sequence's own mix (export/mixdown.py), with the loudness trim when one is set.
 
-The picture is made in chunks of a few items (one ffmpeg each: a two-hour set never opens hundreds of
-4K decoders at once), joined without re-encoding, then muxed with the sound. VideoToolbox encodes
-(H.264 in 8 bits, HEVC and ProRes in 10); when it can't, the same chunk is made again in software. The
+The picture is drawn in chunks of a few items (one ffmpeg each: a two-hour set never opens hundreds of
+4K decoders at once), all sent to one encoder (export/encode.py), then muxed with the sound. VideoToolbox
+encodes (H.264 in 8 bits, HEVC and ProRes in 10); when it can't, the picture is made again in software. The
 render can be stopped between and inside chunks; nothing half-made is left behind.
 """
 from __future__ import annotations
@@ -36,6 +36,8 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.areas import in_all
+from boothsync.export.bitrate import over_target, read_settled
+from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RenderCancelled, RenderFailed
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
@@ -47,14 +49,6 @@ from boothsync.media.ffmpeg import AS_JPEG
 log = logging.getLogger(__name__)
 
 CHUNK_ITEMS = 6
-
-
-class RenderCancelled(Exception):
-    """The render was asked to stop; nothing is left behind."""
-
-
-class RenderFailed(Exception):
-    pass
 
 
 @dataclass
@@ -190,11 +184,6 @@ def light_filters(lights: list[Light], width: int, frames: int, pix: str = "yuv4
     return out + white
 
 
-# every file says it is normal video colour in the usual range, whatever the first camera's file was: a GoPro's
-# full range went through as it was, and a site that ignores that note shows it too dark or too contrasty
-COLOUR_TAGS = ["-color_range", "tv", "-colorspace", "bt709"]
-
-
 def is_still(media: Media) -> bool:
     return media.path.lower().endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff"))
 
@@ -306,9 +295,19 @@ def video_mbps(codec: str, w: int, h: int, fps: float, quality: str = "standard"
     return max(4, round(w * h * fps * (0.25 if codec == "h264" else 0.15) * QUALITY[quality][0] / 1e6))
 
 
+def max_mbps(codec: str, target: int) -> int | None:
+    """The most any second should hold. ProRes keeps a rate of its own."""
+    return None if codec in PRORES else round(1.5 * target)
+
+
 def encoder_args(codec: str, software: bool, seq: ExportSequence, k: float = 1.0,
                  quality: str = "standard") -> tuple[str, list[str]]:
-    rate = f"{video_mbps(codec, *scaled_size(seq, k), seq_fps(seq.rate), quality)}M"
+    fps = seq_fps(seq.rate)
+    target = video_mbps(codec, *scaled_size(seq, k), fps, quality)
+    # a whole picture every half second, as YouTube asks: it is also how finely a player can jump
+    kept = ["-b:v", f"{target}M", "-g", str(round(fps / 2))]
+    if codec == "h264":  # not HEVC: Apple's encoder pays its first second back with six very lean ones
+        kept += ["-maxrate", f"{max_mbps(codec, target)}M", "-bufsize", f"{max_mbps(codec, target)}M"]
     crf = QUALITY[quality][1]
     if codec in PRORES:
         profile = PRORES[codec][0]
@@ -319,10 +318,10 @@ def encoder_args(codec: str, software: bool, seq: ExportSequence, k: float = 1.0
     if codec == "hevc":
         if software:
             return "libx265", ["-c:v", "libx265", "-preset", "medium", "-crf", str(20 + crf), "-tag:v", "hvc1", "-pix_fmt", "yuv420p10le"]
-        return "hevc_videotoolbox", ["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-b:v", rate, "-tag:v", "hvc1", "-pix_fmt", "p010le"]
+        return "hevc_videotoolbox", ["-c:v", "hevc_videotoolbox", "-profile:v", "main10", *kept, "-tag:v", "hvc1", "-pix_fmt", "p010le"]
     if software:
         return "libx264", ["-c:v", "libx264", "-preset", "medium", "-crf", str(18 + crf), "-profile:v", "high", "-pix_fmt", "yuv420p"]
-    return "h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", rate, "-profile:v", "high", "-pix_fmt", "yuv420p"]
+    return "h264_videotoolbox", ["-c:v", "h264_videotoolbox", *kept, "-bf", "2", "-profile:v", "high", "-pix_fmt", "yuv420p"]
 
 
 def _encoders() -> str:
@@ -399,10 +398,10 @@ def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Cal
 
 
 def run(cmd: list[str], cancel: Callable[[], bool] | None = None, on_frame: Callable[[int], None] | None = None,
-        cwd: Path | None = None, on_seconds: Callable[[float], None] | None = None) -> None:
+        on_seconds: Callable[[float], None] | None = None) -> None:
     """ffmpeg with `-progress`: `on_frame(frames done)`, `on_seconds(seconds written)`; killed (RenderCancelled) when `cancel()` says so."""
     full = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *cmd]
-    proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd)
+    proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     tail: deque[str] = deque(maxlen=30)
 
     def drain() -> None:
@@ -456,7 +455,8 @@ Looks = Callable[[ClipItem], Look | None]
 
 
 def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
-               out: Path, enc: list[str], size: float = 1.0, pix: str = "yuv420p") -> list[str]:
+               script: Path, size: float = 1.0, pix: str = "yuv420p") -> list[str]:
+    """ffmpeg's arguments to draw `chunk`, up to its output; the filtergraph goes in `script`."""
     w, h = scaled_size(seq, size)
     inputs: list[str] = []
     graph: list[str] = []
@@ -476,12 +476,30 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
             k += 1
         labels.append(f"[p{j}]")
     graph.append(f"{''.join(labels)}concat=n={len(chunk)}:v=1:a=0[out]")
-    script = out.with_suffix(".filter")
     script.write_text(";\n".join(graph))
     total = sum(p.end - p.start for p in chunk)
-    num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
-    return [*inputs, "-/filter_complex", str(script), "-map", "[out]", "-frames:v", str(total), "-an",
-            "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, *COLOUR_TAGS, str(out)]
+    return [*inputs, "-/filter_complex", str(script), "-map", "[out]", "-frames:v", str(total), "-r", rate_str(seq)]
+
+
+def _too_big(path: Path, target: int) -> list[str]:
+    try:
+        said = over_target(read_settled(path), target)
+    except (OSError, ValueError) as exc:  # the video itself is fine
+        log.warning("couldn't read the bitrate back: %s", exc)
+        return []
+    return [said] if said else []
+
+
+def _all_there(seq: ExportSequence, parts: list[_Piece]) -> None:
+    """Every file the video shows or plays is there. One gone would be found halfway through, and a lost sound is
+    silence to the mix."""
+    used = {p.item.media_id for p in parts if p.item is not None}
+    used |= {i.media_id for track in seq.audio for i in track if i.enabled}
+    gone = [Path(m.path).name for m in seq.media if m.id in used and not Path(m.path).is_file()]
+    if len(gone) == 1:
+        raise JobError("said", f"Can't find {gone[0]}. Connect its drive, then save again.")
+    if gone:
+        raise JobError("said", f"Can't find {gone[0]} and {len(gone) - 1} more. Connect their drive, then save again.")
 
 
 def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h264", trim_db: float = 0.0,
@@ -493,12 +511,12 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
     parts = pieces(seq)
+    _all_there(seq, parts)
     chunks = [parts[i: i + CHUNK_ITEMS] for i in range(0, len(parts), CHUNK_ITEMS)]
     total = max(1, seq.duration)
     work = Path(tempfile.mkdtemp(prefix="boothsync-render-", dir=str(dest.parent)))
     folder = lut_folder or work
     notes: list[str] = []
-    done = 0
     say = progress or (lambda f, m: None)
     length = seq.duration / seq_fps(seq.rate)
     whole = picture_s + MIX_S + GOES_S + JOIN_S
@@ -507,28 +525,31 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
     pix, suffix = PIXELS[codec], SUFFIX[codec]
     part = dest.with_name(f"{dest.name}.part{suffix}")
     try:
-        files: list[Path] = []
-        for i, chunk in enumerate(chunks):
-            out = work / f"part-{i:04d}{suffix}"
-            frames = sum(p.end - p.start for p in chunk)
+        picture = work / f"picture{suffix}"
+        num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
 
-            def tick(n: int, base=done) -> None:
-                say(mix_at * min(1.0, (base + n) / total), "Rendering the picture")
-
+        def draw(enc: list[str]) -> None:
+            one = OneEncoder(picture, *scaled_size(seq, size), rate_str(seq), num, pix, enc, cancel,
+                             lambda n: say(mix_at * min(1.0, n / total), "Rendering the picture"))
             try:
-                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size, pix), cancel, tick)
-            except RenderFailed as exc:
-                if software or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
-                    raise
-                if f" {encoder_args(codec, True, seq, size, quality)[0]} " not in _encoders():  # the app's own ffmpeg has none
-                    raise JobError("said", "This Mac's video encoder couldn't start. Restart the Mac, then export again.") from exc
-                log.warning("hardware encode failed, using software: %s", exc)
-                notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
-                software = True
-                name, enc = encoder_args(codec, True, seq, size, quality)
-                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc, size, pix), cancel, tick)
-            files.append(out)
-            done += frames
+                for i, chunk in enumerate(chunks):
+                    one.feed(_chunk_cmd(seq, chunk, looks, media, folder, work / f"part-{i:04d}.filter", size, pix))
+                one.finish()
+            finally:
+                one.stop()
+
+        try:
+            draw(enc)
+        except EncoderFailed as exc:
+            if software or classify(exc) not in ("ffmpeg_failed", None):  # nothing an encoder would do
+                raise
+            if f" {encoder_args(codec, True, seq, size, quality)[0]} " not in _encoders():  # the app's own ffmpeg has none
+                raise JobError("said", "This Mac's video encoder couldn't start. Restart the Mac, then export again.") from exc
+            log.warning("hardware encode failed, using software: %s", exc)
+            notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
+            software = True
+            name, enc = encoder_args(codec, True, seq, size, quality)
+            draw(enc)
         say(mix_at, "Mixing the sound")
         wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
                         progress=lambda f: say(mix_at + (goes_at - mix_at) * f, "Mixing the sound"))
@@ -543,13 +564,11 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
         if codec != "prores":
             wav = fit_peaks(wav, work, trial, cancel, goes)
         say(join_at, "Saving the file")
-        listing = work / "parts.txt"
-        listing.write_text("".join(f"file '{f.name}'\n" for f in files))
-        # run inside the work folder and name the list relatively: the concat demuxer reads its entries as
-        # URLs, so a "#" in the project's folder name would cut the path short
-        run(["-f", "concat", "-safe", "0", "-i", listing.name, "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
+        run(["-i", str(picture), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
              "-c:v", "copy", *(["-c:a", "pcm_s24le"] if codec == "prores" else aac_args()), "-ar", "48000", "-movflags", "+faststart", str(part)],
-            cancel, cwd=work, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
+            cancel, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
+        if codec not in PRORES and not software:  # software goes by how it looks, not by a rate
+            notes += _too_big(part, video_mbps(codec, *scaled_size(seq, size), seq_fps(seq.rate), quality))
         os.replace(part, dest)
     except BaseException:
         part.unlink(missing_ok=True)

@@ -235,7 +235,7 @@ def test_a_missing_file_isnt_blamed_on_the_encoder(tmp_path, monkeypatch, words)
     def broken(cmd, *a, **k):
         raise render.RenderFailed(words)
 
-    monkeypatch.setattr(render, "run", broken)
+    monkeypatch.setattr(render.OneEncoder, "feed", broken)
     monkeypatch.setattr(render, "_encoders", lambda: " V..... h264_videotoolbox ")
     seq = ExportSequence.model_construct(**{**{k: f.get_default(call_default_factory=True) for k, f in ExportSequence.model_fields.items()},
                                             "name": "s", "rate": Rate(timebase=30, ntsc=False), "width": 640, "height": 360, "duration": 30})
@@ -249,9 +249,9 @@ def test_an_encoder_that_wont_start_is_said_in_words(tmp_path, monkeypatch):
     from boothsync.jobs.failure import JobError
 
     def broken(cmd, *a, **k):
-        raise render.RenderFailed("Error while opening encoder")
+        raise render.EncoderFailed("Error while opening encoder")
 
-    monkeypatch.setattr(render, "run", broken)
+    monkeypatch.setattr(render.OneEncoder, "feed", broken)
     monkeypatch.setattr(render, "_encoders", lambda: " V..... h264_videotoolbox ")
     seq = ExportSequence.model_construct(**{**{k: f.get_default(call_default_factory=True) for k, f in ExportSequence.model_fields.items()},
                                             "name": "s", "rate": Rate(timebase=30, ntsc=False), "width": 640, "height": 360, "duration": 30})

@@ -172,7 +172,10 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
     );
   } else if (job.status === "done") {
     body = result ? (
-      <RenderDone projectId={projectId} path={result.path} what={what === "sound" ? "sound" : "video"} primary={primary} onReveal={onReveal} />
+      <>
+        <RenderDone projectId={projectId} path={result.path} what={what === "sound" ? "sound" : "video"} primary={primary} onReveal={onReveal} />
+        <ExportWarnings warnings={result.notes} />
+      </>
     ) : (
       <p className="done-line render-file" role="status">
         <span className="ok-text">
