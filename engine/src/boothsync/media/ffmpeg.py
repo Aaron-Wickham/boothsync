@@ -101,7 +101,10 @@ def lut_filter(lut: Path) -> str:
 
 
 def filter_path(path: Path) -> str:
-    return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    """`path` for between single quotes in a filtergraph. It is read twice: the graph takes the quotes off, where nothing
+    escapes an apostrophe (the quote ends, one is written, another begins), then the filter reads its own options, where
+    a backslash does."""
+    return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'\\''")
 
 
 # a JPEG is always read as Rec.601, full range; left to itself ffmpeg writes an HD picture's own Rec.709 into it, and its

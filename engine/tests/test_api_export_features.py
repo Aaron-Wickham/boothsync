@@ -466,3 +466,53 @@ def test_replacing_an_export_takes_its_old_colour_files_with_it_and_nothing_else
     client.put(f"/api/projects/{pid}/colour/grade", json={"camera_id": cam, "grade": {}})
     body = client.post(url(pid, "/premiere"), json={"exists": "replace"}).json()
     assert not any(p.exists() for p in old if str(p) not in body["files"]["colour"]) and mine.read_text() == "mine"
+
+
+# ------------------------------------------------------------------ no picture
+
+
+def _waits_for_a_check(p):
+    p.sync["r-room"] = p.sync["r-room"].model_copy(update={"status": "needs_review"})
+
+
+def test_a_video_with_no_picture_is_refused_and_says_what_to_do(client, live, clock, monkeypatch):
+    """The camera's sync waits for a check, so the cut is made without it: that was saved, black, as Done."""
+    pid, *_ = live
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 0.0)
+    client.app.state.services.mutate(pid, _waits_for_a_check)
+    gen(client, pid)
+    cid = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "add_span", "start": bar_t(4), "end": bar_t(16)}]}).json()["added"]
+    for body in ({"full_set": True}, {"clip_id": cid}):
+        job = client.post(url(pid, "/render"), json=body)
+        assert job.status_code == 200, job.text
+        done = _wait(client, pid, job.json()["id"], 120)
+        assert done["status"] == "failed" and done["error_code"] == "said"
+        assert "No camera has picture " in done["error"] and "Check the sync of GOPRO 1 in the Sync step" in done["error"]
+    assert not list((client.app.state.store.project_dir(pid) / "exports").glob("*.mp4"))
+    # an editor's file is still written, and says so
+    said = client.post(url(pid, "/premiere")).json()["warnings"]
+    assert any(w.startswith("No camera has picture ") for w in said)
+    said = client.post(url(pid, "/fcpxml"), json={"ids": [cid]}).json()["warnings"]
+    assert any(w.startswith("No camera has picture ") for w in said)
+
+
+def test_mostly_without_picture_is_said_beside_the_saved_video(client, live):
+    """A camera that stopped partway, with nothing left to check: the video can be made, and says how much it lacks."""
+    from boothsync.export.timeline import ClipItem, ExportSequence, Media, Rate
+
+    pid, *_ = live
+    p = client.app.state.services.load(pid)
+
+    def seq(end, still=0):
+        items = [ClipItem(name="a", media_id="m", start=0, end=end, src_in=0, src_out=end)]
+        if still:
+            items.append(ClipItem(name="s", media_id="s", start=end, end=end + still, src_in=0, src_out=still))
+        return ExportSequence(name="s", width=640, height=360, rate=Rate(timebase=25, ntsc=False), duration=2500, video=[items],
+                              media=[Media(id="m", path="/a.mp4", duration=2500), Media(id="s", path="/held.png", duration=1)])
+
+    assert export_api.little_picture(p, seq(1250)) == (None, False)
+    assert export_api.little_picture(p, seq(1000, still=1500)) == ("No camera has picture for 1:00 of this video's 1:40.", False)
+    assert export_api.little_picture(p, seq(0, still=2500)) == ("No camera has picture in this video.", True)
+    _waits_for_a_check(p)
+    assert export_api.little_picture(p, seq(1250)) == (None, False)
+    assert export_api.little_picture(p, seq(1000))[1] is True

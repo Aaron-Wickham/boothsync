@@ -36,6 +36,11 @@ def can_decode(path: Path) -> bool:
     return _reads(path, 0.0, False)
 
 
+def has_picture_at(path: Path, t: float) -> bool:
+    """Whether the file has a picture at `t` seconds or after it. True when that can't be told in time."""
+    return _reads(path, t, False)
+
+
 def _length(path: Path) -> float | None:
     """The picture's own length: the sound can run on after it."""
     try:

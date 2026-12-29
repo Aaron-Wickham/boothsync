@@ -193,6 +193,8 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, vid
                             frame=cut_frame(project, "clip") if video else CLIP_FRAME)
         _, said = ex.land_loudness(seq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs, cancel)
         notes += said
+        few, _ = ex.little_picture(project, seq)
+        notes += [few] if few and not video else []  # (a video says so itself: _save_video)
         seqs.append(seq)
     return seqs, list(dict.fromkeys(notes)), c
 
@@ -439,6 +441,9 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
             raise JobError("said", "This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
         seq = seqs[0]
         made_from = ex.clip_fingerprints(es, pid, es.context(pid).project, [clip_id]).get(clip_id)
+    few, refuse = ex.little_picture(ctx.project, seq)
+    if refuse:
+        raise JobError("said", few)
     keep_crowd(svc, pid, copy)
     over = item.exists == "replace" and not saving.is_original(ctx.project, dest)
     if not over:  # something else may have taken the name while it waited
@@ -477,7 +482,7 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
         except (ApiError, KeyError):  # the project was taken off the list, or its drive is away: the video is saved
             log.info("saved a video of %s, which can't be noted in it now", pid)
     return {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder, "frames": res.frames,
-            "notes": [*res.notes, *said], "poster": poster}
+            "notes": [*([few] if few else []), *res.notes, *said], "poster": poster}
 
 
 def can_make(project: Project, which: str) -> None:
