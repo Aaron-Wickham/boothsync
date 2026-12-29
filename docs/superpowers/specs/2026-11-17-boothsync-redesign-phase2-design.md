@@ -9,7 +9,7 @@ Make the frame around every screen, the Projects home and Import read as one gui
 - App bar: logo, six-step bar on `StepTrail`, jobs Popover, a Help menu (shortcut sheet, tour).
 - `NextStepStrip` on Projects and Import, one primary action each.
 - Projects: EmptyState, the New project Dialog fixes, rows that are one link each.
-- Import: Remove recording (engine + confirm), Continue skips failed recordings, warning buttons at `--hit-min`, GP-Log in plain words and changeable, readable failures (plain line + Details), sync % labelled, stuck recordings get a "Start them" action, first-run Tour.
+- Import: Remove recording (engine + confirm), Continue skips failed recordings, warning buttons at `--hit-min`, GP-Log in plain words and changeable, readable failures (plain line + Details), sync % labeled, stuck recordings get a "Start them" action, first-run Tour.
 - Voice on these screens: one "Try again" (drives keep "Check again"), plain words.
 - Phase 1 follow-ups: Tour vs ⇧J, Popover repositions on scroll and resize, `modalOpen()` folded into `topLayerOpen()`.
 
@@ -27,7 +27,7 @@ Non-goals: the shared Timeline, focus modes and step done-states for Drops/Cuts/
 4. **Continue skips failed recordings** like offline ones, with the note "1 failed recording skipped · See the jobs list". *Cost:* a DJ can reach Sync with a camera missing a recording; the note and the jobs badge say so.
 5. **Remove recording** from a row ⋯ menu, confirmed: "Remove GX010044 from Cam 2? BoothSync forgets this recording and stops its jobs. The file on disk is not touched." Engine: `DELETE /api/projects/:id/recordings/:recId` cancels its live jobs, drops its sync result and re-runs that camera's same-camera review. No undo. *Cost:* bringing it back means adding the file again.
 6. **Stuck recordings** ("2 recordings aren't being processed.") get "Start them": a new engine endpoint `POST /api/projects/:id/recordings/:recId/process` queues whatever is missing (a proxy, else a sync).
-7. **GP-Log in plain words:** "Looks like GP-Log, the flat, grey-looking GoPro picture. Is it?" [Yes, it's GP-Log] [No, normal colour], with the hint "Your answer rebuilds this recording's proxy (a few minutes)." After a choice: "Colour: GP-Log, set by you · Change ▾" (GP-Log / Normal colour / Let BoothSync decide). Buttons are `--hit-min` (24px) tall, 8px apart.
+7. **GP-Log in plain words:** "Looks like GP-Log, the flat, gray-looking GoPro picture. Is it?" [Yes, it's GP-Log] [No, normal color], with the hint "Your answer rebuilds this recording's proxy (a few minutes)." After a choice: "Color: GP-Log, set by you · Change ▾" (GP-Log / Normal color / Let BoothSync decide). Buttons are `--hit-min` (24px) tall, 8px apart.
 8. **Failures:** the proxy and sync cells show only the Failed badge and "Try again"; the reason is a full-width line under the row ("✕ Couldn't make the proxy: the file looks cut short. It may not have finished copying.") with a "Details" disclosure holding the raw engine text. Common ffmpeg errors are mapped to plain lines.
 9. **Sync confidence reads "91% sure".**
 10. **"Proxy" stays.** It's used across the app and in tests; the parent spec's jargon list doesn't include it. *Cost:* one technical word remains on Import.
@@ -41,7 +41,7 @@ Non-goals: the shared Timeline, focus modes and step done-states for Drops/Cuts/
     - Motion presets: Fixed (tripod or stand), Handheld or moving (`mobile`), Gimbal or stabilised (`gimbal`, new). Motion isn't creatable: BoothSync must know how steady the camera is to judge shake, so each option maps to a shake weight (fixed 1.0, gimbal 0.7, mobile 0.4). *Cost:* gimbal's 0.7 is a first guess; editing a camera's Motion re-generates its edit, as today.
     - Saved projects need no migration: old values stay valid.
 
-Also folded in from the audit: shortcut sheet scrolls (A1); project load error gets "Back to projects" (A5); unknown route says "There's nothing at this address." (A6); no stray title skeleton (A7); camera name heading is no longer a click target (C8); PathInput errors are announced (C9); the paste-a-path field folds behind "Paste a path…" once a camera has footage, labelled per camera (C10); Remove camera mentions running jobs (C11); offline notice hides while the engine is lost.
+Also folded in from the audit: shortcut sheet scrolls (A1); project load error gets "Back to projects" (A5); unknown route says "There's nothing at this address." (A6); no stray title skeleton (A7); camera name heading is no longer a click target (C8); PathInput errors are announced (C9); the paste-a-path field folds behind "Paste a path…" once a camera has footage, labeled per camera (C10); Remove camera mentions running jobs (C11); offline notice hides while the engine is lost.
 
 ## Left to the builder
 Exact component splits, the ffmpeg error map, Tour copy wording within the Voice rules, CSS class reuse.

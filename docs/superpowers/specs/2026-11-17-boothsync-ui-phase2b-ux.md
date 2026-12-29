@@ -23,10 +23,10 @@ Everything uses existing tokens and classes, except the additions listed in "DES
   - Under the master lane, every shot edge lines up with the beat grid drawn just above it.
   - A drop is always a cut, so where the drop line crosses the lane there is always a shot edge. That makes "it cut on the drop" visible at a glance.
 - **Shots are quiet.**
-  - Each shot is a 22% camera tint, with the full camera colour only in a 3px top edge and a number chip.
+  - Each shot is a 22% camera tint, with the full camera color only in a 3px top edge and a number chip.
   - The drop line (2px `--text`) stays the brightest thing in the lane.
-  - At fit zoom the lane reads as a dim coloured barcode, not a rainbow.
-  - Camera colours sit only on camera identity (lane heads, chips, shots). They never carry status.
+  - At fit zoom the lane reads as a dim colored barcode, not a rainbow.
+  - Camera colors sit only on camera identity (lane heads, chips, shots). They never carry status.
 - **Program is a layout mode of the existing grid, not a new player.**
   - Every follower stays mounted and playing. In Program mode all tiles stack in one cell and only the program camera's tile is visible (`visibility`).
   - The clock tick decides which tile shows, so a switch needs no seek and lands on the cut.
@@ -151,7 +151,7 @@ Range of shots                         Part (2a panel + 2b section)
 - **Program mode** (`.video-grid.program`):
   - every tile gets `grid-area: 1 / 1`, so all tiles stack in one cell;
   - the program tile gets `.tile.on-air`, and every other tile gets `visibility: hidden` (never `hidden`/`display: none`, never unmounted);
-  - the picture box is 16:9, `max-height: --program-max-h`, centred on `--bg`, 1px `--border`;
+  - the picture box is 16:9, `max-height: --program-max-h`, centered on `--bg`, 1px `--border`;
   - the tile select/maximise tools are removed (Program is already one picture).
 - **Program camera:** `shotAt(shots, clock.currentTime)` on every rAF tick and every seek, never from video events, so the switch lands on the tick nearest the cut (≤ 1 frame at 60 Hz). `PlaybackController` is unchanged.
 - **Caption** (`.tile-cap`, top-left, `--surface` at 80%, always visible):
@@ -291,7 +291,7 @@ Use `e.code` (`Comma`, `Period`, `KeyL`, `KeyR`, `KeyP`, `Digit1`…). `⇧L`, `
 
 ## A11y
 - **Edit lane:** `role="group"` with `aria-label="Edit"`. Each shot is a `<button>` with `aria-current` when selected and `aria-selected` inside a range. Name example: "Shot 37, Cam 2 DJ face, 0:22:41.380 to 0:22:44.808, 8 beats, cut on a drop, locked." Flags are added in words ("no footage from 0:31:02 to 0:31:20"). Focus ring on the shot box.
-- **Colour is never the only cue:** every coloured element carries the camera number and/or label. Patterns are named in text ("No footage", "held through beat unsure"). The lock has a bar, an icon and the word in the name.
+- **Color is never the only cue:** every colored element carries the camera number and/or label. Patterns are named in text ("No footage", "held through beat unsure"). The lock has a bar, an icon and the word in the name.
 - **Program:** `<section aria-label="Program">`; the visible video's `aria-label` is the camera name. Camera switches are NOT announced during playback. Pausing announces "Paused on Cam 2, DJ face."
 - **Camera mix sliders:** `aria-label="Cam 1 Wide target"` and `aria-valuetext="40 percent, actual 38 percent"`. The number input mirrors the slider. The reason line is linked by `aria-describedby`.
 - **Energy, Cut every, Cameras:** `role="radiogroup"` with arrow-key movement.
@@ -334,7 +334,7 @@ Use `e.code` (`Comma`, `Period`, `KeyL`, `KeyR`, `KeyP`, `Digit1`…). `⇧L`, `
    - `--cam-5` #B8A2FF (violet, 8.0:1; near `--wave-cam`, which is only on Sync review)
    - `--cam-6` #E3CF78 (straw, 11.2:1; paler and less saturated than `--st-review`)
    - Camera n ≥ 7 uses `--cam-((n−1) mod 6 + 1)` plus `--cam-pattern`: `repeating-linear-gradient(0deg, transparent 0 3px, color-mix(in oklab, var(--bg) 40%, transparent) 3px 4px)`. Horizontal lines, so it never reads as either diagonal hatch.
-   - Colour comes from camera order, never the label. Camera colours mark camera identity only, never status.
+   - Color comes from camera order, never the label. Camera colors mark camera identity only, never status.
 2. **`--shot-tint: 22%`, `--shot-tint-hover: 30%`.** The tint keeps the fill below the drop line and lets `--text` labels read at ≥ 9:1.
 3. **`--shot-edge: 3px`** (= `--status-edge`). It sits at the top, while coverage status edges sit at the left, so the two never read alike.
 4. **`--lock-bar: 2px`**, in `--text-muted`, along the bottom of a locked shot. It reads at fit zoom, where icons don't fit.

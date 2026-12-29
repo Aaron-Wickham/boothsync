@@ -1,17 +1,17 @@
-# MultiCut: crowd sound under the music, and matched camera colour
+# MultiCut: crowd sound under the music, and matched camera color
 
-Date: 2026-11-18. Status: approved by the user. Their answers: crowd sound is Off by default; one crowd setting covers every clip; colour is matched to a camera they pick; matching is Off by default.
+Date: 2026-11-18. Status: approved by the user. Their answers: crowd sound is Off by default; one crowd setting covers every clip; color is matched to a camera they pick; matching is Off by default.
 
 Builds on these specs:
 - `2026-11-18-boothsync-premiere-export-design.md`: the Export step, room sound on A3/A4, matched room loudness, fades as keys.
 - `2026-11-18-boothsync-clips-design.md`: vertical clip sequences, the master's fade out.
 
-The look follows the mockup row "Crowd sound and matched camera colour" on the Design canvas (P9Export, P9Colour, P9Clip).
+The look follows the mockup row "Crowd sound and matched camera color" on the Design canvas (P9Export, P9Color, P9Clip).
 
 ## 1. Intent
 
 - **Crowd sound.** A camera's room sound plays only before and after the music today. During the music you hear only the clean master. Two competitor apps mix a little crowd under the master, so the video feels live. The user wants this for the full set and for clips.
-- **Camera colour.** Cameras disagree on white balance and brightness, so every cut jumps a little. The user does the real grading in Premiere. They want every camera to *arrive* there at the same starting point.
+- **Camera color.** Cameras disagree on white balance and brightness, so every cut jumps a little. The user does the real grading in Premiere. They want every camera to *arrive* there at the same starting point.
 
 ## 2. Crowd sound
 
@@ -44,13 +44,13 @@ The look follows the mockup row "Crowd sound and matched camera colour" on the D
 - They take the clip's own fade out (the master's curve), so the crowd and the master end together.
 
 ### 2.5 Hearing it
-- **Export panel:** "▶ Hear it at Drop N", or "▶ Hear it" with no drops. It plays 12 s centred on the first drop (else the middle of the set): master plus crowd, rendered by the engine.
+- **Export panel:** "▶ Hear it at Drop N", or "▶ Hear it" with no drops. It plays 12 s centered on the first drop (else the middle of the set): master plus crowd, rendered by the engine.
 - **Clip panel:** "▶ Hear it" renders the open clip's mix the same way. Clip playback itself stays master only. *Cost:* you press Hear it to hear the crowd in a clip. Mixing a second camera's audio into live playback in the browser was left out: it can drift against the picture.
 
-## 3. Matched camera colour
+## 3. Matched camera color
 
 ### 3.1 What Premiere keeps (tested in Premiere Pro 2026, scratch project, then deleted)
-Premiere's FCP7 XML import drops most colour effects:
+Premiere's FCP7 XML import drops most color effects:
 - FCP's "Brightness and Contrast";
 - Premiere matchnames ("AE.ADBE Brightness & Contrast 2");
 - a plain-value Lumetri.
@@ -70,7 +70,7 @@ It arrives as Lumetri Color › Basic Correction with those values: adjustable, 
 
 ### 3.3 Measuring
 For each camera, 16 moments spread over the music:
-- Take the proxy frame at that master time. Proxies are already normalised to Rec.709.
+- Take the proxy frame at that master time. Proxies are already normalized to Rec.709.
 - Use only its near-neutral, mid-tone pixels: not dark, not clipped, low saturation.
 - Measure their mean linear RGB and the frame's median luma.
 
@@ -91,7 +91,7 @@ The median over the moments is used. At least 3 shared moments are needed, else 
 - **Log and HDR cameras** (any recording not `standard`) are left out, with "Not matched: set its LUT in Premiere first". Lumetri would act on the log picture before the user's LUT.
 
 ### 3.5 Panel and Compare
-- **Export panel:** a "Match camera colour" switch. When it is on, the panel shows:
+- **Export panel:** a "Match camera color" switch. When it is on, the panel shows:
   - "Match to [camera ▾]";
   - one line per camera in words ("Cooler, a little brighter", "The reference: unchanged", "Not matched: …");
   - a "Compare cameras" button.

@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19 + TS + Vite, vitest + Testing Library (ui); FastAPI + pydantic + pytest via uv (engine).
 
-**Spec:** `docs/superpowers/specs/2026-11-17-boothsync-redesign-phase2-design.md` (numbered "calls" referenced as §call N) on top of `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md`. Audit IDs (A1…C11) are in `/Users/aaronwickham/Documents/GitHub/boothsync/.design-steward/2026-11-17-ds-audit/ux-audit-shell-projects-import.md`. Mockups: row "Phase 2" of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (copy below is authoritative where it differs).
+**Spec:** `docs/superpowers/specs/2026-11-17-boothsync-redesign-phase2-design.md` (numbered "calls" referenced as §call N) on top of `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md`. Audit IDs (A1…C11) are in `.design-steward/2026-11-17-ds-audit/ux-audit-shell-projects-import.md`. Mockups: row "Phase 2" of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (copy below is authoritative where it differs).
 
 ## Global Constraints
 - Test commands: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`. All must pass at the end of every task that touches that side.
@@ -22,7 +22,7 @@
 - Commit after each task; messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Review Focus
-1. Removing a recording while its proxy or sync job is running: the job is cancelled or its result dropped; the recording never reappears and no proxy_path is written back. (Task 1 test `test_delete_recording_while_proxy_runs`.)
+1. Removing a recording while its proxy or sync job is running: the job is canceled or its result dropped; the recording never reappears and no proxy_path is written back. (Task 1 test `test_delete_recording_while_proxy_runs`.)
 2. A project with no cameras, or cameras with no recordings: Import is not ✓, Sync is not ✓, strip says "Add a camera's footage." (Task 4 `projectSteps` test, Task 6 `nextStep` test.)
 3. A custom role typed as a preset's label or key ("Wide", " wide "), blank, or over 40 characters: preset reused, blank ignored in UI, over-long rejected 422 by engine. (Task 1 `test_custom_role_rules`, Task 8 test.)
 4. The tour open while the user presses ⇧J, ⇧A, ⇧M, ⌘↵, `?` or ⌥2: none fire; Esc closes only the tour. (Task 3 test.)
@@ -202,8 +202,8 @@
 
 - [ ] **Step 1:** tests:
   - `errors.test.ts`: each mapping above, and a null raw.
-  - `mediaWarnings.test.ts`: low-confidence GP-Log warning text "Looks like GP-Log, the flat, grey-looking GoPro picture. Is it?"; a recording with `color_override` set yields an info line `{ level: "info", text: "Colour: GP-Log, set by you.", action: "change-color" }` (Normal colour: "Colour: Normal colour, set by you.").
-  - `ImportScreen.test.tsx`: GP-Log buttons "Yes, it's GP-Log" / "No, normal colour" and hint "Your answer rebuilds this proxy (a few minutes)."; computed height of `.warnings .btn` uses `var(--hit-min)` (assert the class/CSS rule exists in `app.css` via a CSS-text check like existing token tests); Change menu items "GP-Log", "Normal colour", "Let BoothSync decide" call `setColor` with `gp_log`, `standard`, `null`; failed proxy row shows badge "Proxy failed", button "Try again", the full-width line from `plainJobError`, and "Details" revealing the raw text; sync cell shows "91% sure" for confidence 0.91; row ⋯ (`Actions for GX010044`) → "Remove recording…" → dialog "Remove GX010044 from Cam 2?" with body "BoothSync forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later." and buttons Cancel (focused) / "Remove recording"; confirming calls `deleteRecording` then refetch; failure keeps the dialog open with the plain error.
+  - `mediaWarnings.test.ts`: low-confidence GP-Log warning text "Looks like GP-Log, the flat, gray-looking GoPro picture. Is it?"; a recording with `color_override` set yields an info line `{ level: "info", text: "Colour: GP-Log, set by you.", action: "change-color" }` (Normal color: "Color: Normal color, set by you.").
+  - `ImportScreen.test.tsx`: GP-Log buttons "Yes, it's GP-Log" / "No, normal color" and hint "Your answer rebuilds this proxy (a few minutes)."; computed height of `.warnings .btn` uses `var(--hit-min)` (assert the class/CSS rule exists in `app.css` via a CSS-text check like existing token tests); Change menu items "GP-Log", "Normal color", "Let BoothSync decide" call `setColor` with `gp_log`, `standard`, `null`; failed proxy row shows badge "Proxy failed", button "Try again", the full-width line from `plainJobError`, and "Details" revealing the raw text; sync cell shows "91% sure" for confidence 0.91; row ⋯ (`Actions for GX010044`) → "Remove recording…" → dialog "Remove GX010044 from Cam 2?" with body "BoothSync forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later." and buttons Cancel (focused) / "Remove recording"; confirming calls `deleteRecording` then refetch; failure keeps the dialog open with the plain error.
 - [ ] **Step 2:** run the three files → FAIL.
 - [ ] **Step 3:** implement. CSS: `.warnings li { align-items: center; gap: var(--sp-2) }`, `.warnings .btn { height: var(--hit-min); padding: 0 var(--sp-2) }`; the failure line uses the `.warnings` list with level error; Details is a `<details>`/`Disclosure` holding `<pre class="mono">`.
 - [ ] **Step 4:** `npx vitest run && npx tsc -b` → PASS.

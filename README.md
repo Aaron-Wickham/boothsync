@@ -12,7 +12,7 @@
   <img alt="macOS 13+ on Apple silicon" src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20silicon-070708">
 </p>
 
-BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. It saves the finished video, or a project for Premiere Pro, Resolve or Final Cut. It all runs on your Mac; your footage never leaves it.
+BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. It saves the finished video, or a project for Premiere Pro, Resolve or Final Cut. It all runs on your Mac, and your footage and music never leave it ([what goes online](docs/USER-GUIDE.md#what-goes-online)).
 
 <p align="center"><img src="site/shots/cameras.jpg" alt="BoothSync on a real set: three cameras side by side on the same moment, the song map with every drop, and the cut on one timeline with a row for each camera." width="880"></p>
 
@@ -29,9 +29,9 @@ General video editors treat a DJ set like any long recording. BoothSync is built
 
 ## Download
 
-**[Download the latest BoothSync](https://aaron-wickham.github.io/boothsync-releases/)** (a `.dmg`, about 120 MB, which downloads its engine the first time it opens, about 335 MB; [every release](https://github.com/Aaron-Wickham/boothsync-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
+**[Download the latest BoothSync](https://aaron-wickham.github.io/boothsync-releases/)** (a `.dmg`, about 120 MB, which downloads its engine the first time it opens, about 335 MB; [every release](https://github.com/Aaron-Wickham/boothsync-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time.
 
-Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later. Premiere Pro, Resolve and Final Cut are optional.
+Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later, with about 2 GB free for the app and its downloads. Premiere Pro, Resolve and Final Cut are optional.
 
 ## How it works
 
@@ -48,7 +48,7 @@ A project walks through eight steps, each a tab in the app:
 | **Export** | **Save as MP4** writes the finished video, with a preset for each platform or every setting by hand (H.264, HEVC or ProRes, up to 8K where the Mac can), a watermark, and the full set in 9:16, 4:5 or 1:1. A queue saves several videos one after another. WAV, M4A and MP3 save the sound alone. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, color matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. **Resolve / Final Cut** writes an FCPXML. |
 | **Clips** | Vertical clips for socials (9:16, 4:5 or 1:1), one made for every drop, best first, framed to follow the DJ. **Save clip** writes the video; Premiere is there too. |
 
-Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. Only BoothSync's own windows can talk to the engine (a per-launch key).
+Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. The app gives its engine a new key at every launch, so a website open in your browser can't talk to it.
 
 ```
 BoothSync.app (Electron, desktop/)
@@ -127,6 +127,8 @@ Test against copies, never your real projects: set `BOOTHSYNC_HOME` to a scratch
 
 - [docs/USER-GUIDE.md](docs/USER-GUIDE.md): how to use the app, step by step
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version
+- [CONTRIBUTING.md](CONTRIBUTING.md): reporting a problem, suggesting a change
+- [SECURITY.md](SECURITY.md): reporting a security problem privately
 - [docs/STATE.md](docs/STATE.md): where the project stands and what is still open
 - [DESIGN.md](DESIGN.md): how BoothSync looks, moves and talks
 - [docs/brand/USAGE.md](docs/brand/USAGE.md): the logo, its files and rules

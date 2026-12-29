@@ -51,7 +51,7 @@ What the user asked for (settled, not reopened here):
 - Premiere import facts (`premiere-export-design.md` §7.4), which this export must follow:
   - keyframe easing is ignored: only linear keys; curves are traced with keys every 0.1 s;
   - stereo is written as dual-mono left/right track pairs (A1/A2 for the master);
-  - marker colours are dropped: markers are told apart by name;
+  - marker colors are dropped: markers are told apart by name;
   - keyframe times count from the clip's source in-point (the writer handles it);
   - mixed frame rates work.
 - Tests never touch `~/.boothsync`. All suites pass at the end: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`.
@@ -60,7 +60,7 @@ What the user asked for (settled, not reopened here):
 ## 4. Approaches considered
 
 ### 4.1 Where a clip is edited
-- **A. In the Clips step, on the one shared Timeline (chosen).** Opening a clip zooms the timeline to it, greys out the rest, and swaps the Cuts and Motion rows to show the clip's own edit. The side panel holds the clip's ladder (Whole clip › section › cut), reusing the Cuts and Motion controls. The monitor turns vertical. Playback, playhead, zoom and the one undo history carry over as in every other timeline step. Cost: the Timeline learns to show "an edit" that is either the set's or a clip's.
+- **A. In the Clips step, on the one shared Timeline (chosen).** Opening a clip zooms the timeline to it, grays out the rest, and swaps the Cuts and Motion rows to show the clip's own edit. The side panel holds the clip's ladder (Whole clip › section › cut), reusing the Cuts and Motion controls. The monitor turns vertical. Playback, playhead, zoom and the one undo history carry over as in every other timeline step. Cost: the Timeline learns to show "an edit" that is either the set's or a clip's.
 - B. A separate clip editor screen with its own small timeline. Clearer separation, but duplicates the timeline, transport and panels, and remounts media on every switch (rejected for the same reasons as in the redesign, §4).
 - C. Edit clips in place on the full-set Cuts and Motion steps, as overlays. Breaks the user's "independent of the full set" and confuses what an edit belongs to.
 
@@ -109,11 +109,11 @@ The user asked for both: a frame slider and automatic follow (Q3). So the choice
 
 ### 5.2 One clip open
 **Timeline**
-- Zooms to the clip with two bars of context either side; outside the clip is greyed (the Export step's pattern).
+- Zooms to the clip with two bars of context either side; outside the clip is grayed (the Export step's pattern).
 - **Start and End handles** on the full height, like the Export step's, but they snap to **beats** (whole bars with ⇧). They show the length: "0:42 · 24 bars". Keyboard: focus a handle, ←/→ one beat, ⇧←/→ one bar.
 - Length stays within **15–60 s**: a handle stops at the limit and the panel says so ("A Reel is 60 s at most").
 - Rows lit: Music (short), **Cuts** (the clip's own, tall), **Motion** (the clip's own, short). Songs and sections dimmed. Camera lanes collapsed to one line. The full set's cuts are not shown here.
-- Drop lines stay brightest. The drop inside the clip is labelled with where it lands: "Drop at 0:03".
+- Drop lines stay brightest. The drop inside the clip is labeled with where it lands: "Drop at 0:03".
 
 **Monitor**: turns **vertical 9:16**, showing exactly the window that will be exported, with Motion. The rest of the camera picture is shown dimmed around it so the user can see what's cut off. Dragging the picture left or right moves the window (§5.3). A thin safe-area guide (top 14%, bottom 20%, where Reels and TikTok put their buttons and caption) can be toggled ("Show phone buttons"), off by default.
 
@@ -125,12 +125,12 @@ The user asked for both: a frame slider and automatic follow (Q3). So the choice
 5. **Sound**: "Fade out at the end: 2 s" (stepper 0–4 s in 0.5 s). The clip starts at full level.
 6. **Export this clip** (amber, primary). Secondary: **Export all clips (6)**. Then the result line as on the Export step: "Saved *SET 012 · Drop 2 2026-11-18 2140.xml* · [Show in Finder] · In Premiere: File › Import."
 
-**One amber per screen**: the primary export button. Handles are text-coloured; the playhead stays amber as everywhere.
+**One amber per screen**: the primary export button. Handles are text-colored; the playhead stays amber as everywhere.
 
 ### 5.3 Framing, in detail
 - Each camera has one vertical framing for the whole project, applying to every clip, so framing a camera once frames it everywhere:
   - a **mode**: **Fixed** or **Follow the DJ** (a two-way switch in the Framing section; default Fixed);
-  - a **slider position**: the window's centre across the picture, 0 (left edge) to 1 (right edge), default 0.5.
+  - a **slider position**: the window's center across the picture, 0 (left edge) to 1 (right edge), default 0.5.
 - **Fixed**: the window stays where the slider puts it.
 - **Follow the DJ**: the window follows the person nearest the slider's position, smoothly (§6.6). The slider picks who and where to start; the monitor marks the person being followed with a small outline so the user can see it's the right one. Dragging the picture in Follow mode moves the slider (re-picks the person).
   - Before a camera's footage has been looked through, Follow shows "Find people in GOPRO 2's footage · about 40 s" and runs a job (in the jobs list, like the footage check). The clip falls back to Fixed until it's done, and says so.
@@ -138,7 +138,7 @@ The user asked for both: a frame slider and automatic follow (Q3). So the choice
 - A cut can carry its own framing (mode and slider), which locks the cut, as every hand edit does. "↺ Back to the camera's" removes it.
 - Dragging on the monitor sets the camera's framing when the panel is at Whole clip or a section, and the cut's own when the panel is at a cut. The panel says which before the drag: "Dragging frames GOPRO 1 in every clip."
 - The window never leaves the picture: it stops at the edge.
-- Motion zooms around the window's centre, in the app and in Premiere: the window stays put while it zooms. When zoomed in, the window can't drift outside the picture either.
+- Motion zooms around the window's center, in the app and in Premiere: the window stays put while it zooms. When zoomed in, the window can't drift outside the picture either.
 - 8:7 and 4:3 sources are framed the same way (their full height fills 1920; only left/right moves).
 
 ### 5.4 Keys
@@ -182,10 +182,10 @@ The user asked for both: a frame slider and automatic follow (Q3). So the choice
 - Clips stay keyed by master time; a moved drop does not move a clip.
 
 ### 6.6 Finding people (Follow the DJ)
-- **New job kind `people`**, per recording, on its proxy: decode 4 frames a second at 640 px wide, run Vision's human-rectangles request (upper body), store per sample the boxes found (centre x, width, height, confidence) in `analysis/people/<rec_id>.json`, with the proxy's mtime as the footage check does. Roughly 2 minutes per hour of footage on Apple Silicon (to be measured on #012; §8.1).
+- **New job kind `people`**, per recording, on its proxy: decode 4 frames a second at 640 px wide, run Vision's human-rectangles request (upper body), store per sample the boxes found (center x, width, height, confidence) in `analysis/people/<rec_id>.json`, with the proxy's mtime as the footage check does. Roughly 2 minutes per hour of footage on Apple Silicon (to be measured on #012; §8.1).
 - Run on demand when a camera is first set to Follow, never automatically on import (most cameras stay Fixed).
 - **The path** for one cut, from the samples in its time span (pure, in `boothsync/clips_framing.py`, mirrored in TS so the app and the export agree):
-  1. Pick the person: at the cut's start, the box nearest the slider position; then frame to frame the box nearest the last one (by centre and size), so it keeps the same person.
+  1. Pick the person: at the cut's start, the box nearest the slider position; then frame to frame the box nearest the last one (by center and size), so it keeps the same person.
   2. Smooth: the window only moves when the person leaves the middle 40% of the window (a dead zone), then eases toward them at most 15% of the picture's width per second. No jitter on a DJ swaying in place.
   3. Nobody near for over 1 s: hold. Person back: ease to them.
   4. Clamp so the window never leaves the picture (with Motion's zoom counted).
@@ -203,15 +203,15 @@ The user asked for both: a frame slider and automatic follow (Q3). So the choice
 ## 7. The clip export (engine)
 
 ### 7.1 One sequence per clip
-`clip_sequence(project, clip, clip_edit, analysis) -> ExportSequence`, pure, in `boothsync/export/clip.py`, sharing `full_set.py`'s frame maths, chapter splits, drift-corrected in-points and media table (moved to a shared module where needed, not copied).
+`clip_sequence(project, clip, clip_edit, analysis) -> ExportSequence`, pure, in `boothsync/export/clip.py`, sharing `full_set.py`'s frame math, chapter splits, drift-corrected in-points and media table (moved to a shared module where needed, not copied).
 - **Size**: 1080×1920, the project's frame rate (as the full set; mixed source rates work).
-- **Time 0 = the clip's start.** Frames as in the full set: each cut edge rounded once and shared by both neighbours; in-points from the rounded frame's time; speed always 100%.
+- **Time 0 = the clip's start.** Frames as in the full set: each cut edge rounded once and shared by both neighbors; in-points from the rounded frame's time; speed always 100%.
 - **V1**: the clip's cuts, linked to the original files. No stand-ins, no stretching: the clip is cut exactly at its start and end. A cut without footage stays empty (black) with a "No footage here" marker.
 - **Scale** per cut: the fit for 9:16, `max(1080 / w, 1920 / h)` (5312×2988 → 64.3%), times Motion's `scale_from` → `scale_to` as two linear keys per cut (as the full set).
-- **Position** per cut, Fixed: from the cut's framing or its camera's, as Premiere's Motion › Position (FCP7 `center`). Premiere scales around the picture's centre, so where Motion zooms, Position gets two linear keys alongside Scale's, keeping the window still (or the anchor point moves to the window's centre, whichever the import check shows Premiere honours). Without Motion it is one constant value. Units are settled by the import check (§8.1).
+- **Position** per cut, Fixed: from the cut's framing or its camera's, as Premiere's Motion › Position (FCP7 `center`). Premiere scales around the picture's center, so where Motion zooms, Position gets two linear keys alongside Scale's, keeping the window still (or the anchor point moves to the window's center, whichever the import check shows Premiere honours). Without Motion it is one constant value. Units are settled by the import check (§8.1).
 - **Position** per cut, Follow: the path (§6.6) as linear Position keys every 0.5 s, plus a key at each point where the path starts or stops moving, so it holds still exactly where the app does. Combined with Motion's zoom as above. Movable in Premiere like any keys.
 - **A1/A2**: the master as a left/right pair over the clip's span, starting at full level with a 2-frame rise (no click), and the fade out traced as keys every 0.1 s with the export's existing curve (`fades.py`).
-- **Markers**: sections and drops inside the clip, named as on the full set; "Colour" at frame 0 with the per-camera LUT note; "No footage here" where needed.
+- **Markers**: sections and drops inside the clip, named as on the full set; "Color" at frame 0 with the per-camera LUT note; "No footage here" where needed.
 - **Name**: the clip's name, e.g. "Song 3 · Drop 2".
 
 ### 7.2 What changes in the shared export code
@@ -237,7 +237,7 @@ Findings: §8.1a.
 - **Person detection** (Apple Vision from the engine's Python, on #012's proxies at 4 frames a second, 640 px wide): 1–2 s per minute of footage, so about a minute per hour of footage per camera (measured on #012: 22 s for GOPRO 2's 33 minutes). People were found in every frame (4–6 per frame); the DJ is the widest upper body near the middle. The image is handed over as 32-bit RGBA and the request handler takes no options (`None`).
 - **Premiere import** (Premiere Pro 2026, scratch project, then trashed): several sequences in one file arrive as several 1080×1920 sequences in one bin, media linked; Scale and Position share one Motion effect; Position and Scale keys arrive.
 - **Position units**: FCP7 `center` counts in the *source file's* size, not the sequence's: `horiz = dx / media width`, `vert = dy / media height` (dx, dy the offset in sequence pixels).
-- **Zooming holds the window with keyed Position**: Premiere zooms around the picture's centre, so a zooming cut gets Position keys in step with its Scale keys. The anchor point is left alone.
+- **Zooming holds the window with keyed Position**: Premiere zooms around the picture's center, so a zooming cut gets Position keys in step with its Scale keys. The anchor point is left alone.
 
 ### 8.2 Tests
 - Engine: copying the set's cuts into a new clip (trims at both ends, fallback to fresh when no current set edit), person picking and path smoothing (dead zone, max speed, hold, clamp, same person kept) on synthetic samples, the people job's file and staleness, clip span generation and beat snapping (15–60 s limits), length changes (trim, extend, locked cuts), independence (a clip op never changes the set's edit or another clip's, and the reverse), framing defaults and nudges, `clip_sequence` (sizes, fit, Position, shared edges, in-points, chapter splits, master fade keys, markers), the multi-sequence file against a small golden file, the export route's skipped clips.
@@ -252,7 +252,7 @@ On a **copy** of #012 with `BOOTHSYNC_HOME` in a scratch folder: add a clip for 
 - **Each clip owns a whole edit**, made by the same generator over its span. Cost: a re-analysis may ask to re-cut each clip separately.
 - **Framing per camera: Fixed or Follow the DJ, with the slider in both.** In Follow, the slider picks who to follow. Each cut can have its own.
 - **People are found with Apple's on-device Vision**, one new Python dependency (`pyobjc-framework-Vision`), on demand per camera. Cost: about a minute per hour of footage per camera, once.
-- **Follow is calm by design**: it only moves when the DJ nears the window's edge, and eases. Cost: a fast move may briefly put the DJ off centre.
+- **Follow is calm by design**: it only moves when the DJ nears the window's edge, and eases. Cost: a fast move may briefly put the DJ off center.
 - **Framing is shared by every clip**: frame GOPRO 1 once, it's framed in every clip. Cost: a different window for one clip means setting its cuts' own framing.
 - **A new clip copies the full set's cuts** (Q2); re-roll inside a clip makes fresh ones at the clip's pace, which starts as the set's.
 - **The length snaps to beats (bars with ⇧) and stays within 15–60 s**, hard limits. Cost: a 75 s clip for TikTok isn't possible here; stretch it in Premiere.
