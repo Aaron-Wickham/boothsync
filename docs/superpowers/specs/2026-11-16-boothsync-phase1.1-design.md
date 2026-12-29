@@ -10,7 +10,7 @@ Testing on set #013 showed real gig conditions: GoPros overheat, shut off and ar
 2. **Same-camera clock placement.** A camera's clock is wrong in absolute terms but continuous across its own recordings (verified on #013: within 0.5 s). After a camera's recordings sync, any recording that is weak, ambiguous, or impossible (overlapping another recording of the same camera) is re-placed: predict its start from the camera's trusted recordings via creation-time deltas, then fine-search ±1.5 s around the prediction.
 3. **Short clips aren't flagged just for being short.** A clip with few check points is ok when they all agree and the camera clock agrees.
 4. **Impossible placements are caught.** Two recordings of one camera overlapping in master time → the weaker one is re-placed by clock; if that fails it's flagged with a reason naming the other recording.
-5. **Beat view in Sync review.** A "Beats" mode draws each trace's onset envelope (kick/snare transients), each normalised separately, so a one-frame error is visible as offset bumps. Default to Beats at the 1 s and 250 ms zooms; "Waveform" remains available.
+5. **Beat view in Sync review.** A "Beats" mode draws each trace's onset envelope (kick/snare transients), each normalized separately, so a one-frame error is visible as offset bumps. Default to Beats at the 1 s and 250 ms zooms; "Waveform" remains available.
 6. **All file naming conventions, duplicate names safe.**
    - GoPro current: `GX|GH|GS` + 2-digit chapter + 4-digit file number (`GX010024.MP4`, `GX020024.MP4`).
    - GoPro legacy: first chapter `GOPR0024.MP4`, later chapters `GP010024.MP4`, `GP020024.MP4` → one recording.

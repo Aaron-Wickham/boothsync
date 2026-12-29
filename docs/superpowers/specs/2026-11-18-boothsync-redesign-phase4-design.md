@@ -11,7 +11,7 @@ The Timeline is the screen the user called "busy" and unclear. Split it into thr
 
 ## Calls made (each with its cost)
 1. **Routes.** `/p/:id/drops`, `/cuts`, `/motion`, `/clips` over one mounted Timeline screen; `/timeline` and `/timeline?step=` redirect to the matching route. The step bar's Drops/Cuts/Motion/Clips link there and get ✓: Drops when nothing needs a check, Cuts and Motion once an edit exists. ⌥3–6 keep working. *Cost:* bookmarks to `/timeline?step=` redirect once.
-2. **Rows** (parent §5.3): Sections, Music, Cuts, Motion, Cameras. Each step lights its own rows and dims the others (never hides them); camera lanes collapse to one summary line outside Cuts. Drop lines run through every row. The Music row shows a frequency-coloured waveform (bass blue, mids orange, highs white) computed by the engine's peaks job with a 3-band filterbank (no stems needed).
+2. **Rows** (parent §5.3): Sections, Music, Cuts, Motion, Cameras. Each step lights its own rows and dims the others (never hides them); camera lanes collapse to one summary line outside Cuts. Drop lines run through every row. The Music row shows a frequency-colored waveform (bass blue, mids orange, highs white) computed by the engine's peaks job with a 3-band filterbank (no stems needed).
 3. **One side panel per step** replaces today's three (TimelineSide, ShotInspector, Edit/Clips tabs):
    - **Drops — the first job after Sync** (user, after the mockups: "defining and setting up every single drop of the set" comes first, then the rest of the workflow). Three lists to flip through, as tabs at the top of the panel, each with a count:
      - **Found** ("5 of 6 confirmed"): one drop at a time — "Drop 2 of 6", the reason it's unsure if it is, "▶ Hear it, from 2 bars before" (A), **"✓ Yes, it's right — next"** (Y), "◀ 1 bar earlier / 1 bar later ▶", "Not a drop, remove it". ‹ › and [ ] flip.
@@ -31,7 +31,7 @@ The Timeline is the screen the user called "busy" and unclear. Split it into thr
 
 ## Engine work (by PR)
 - 4a: 3-band master peaks (low/mid/high per bucket) in the peaks job and API; a "not a drop" song-map edit for possible drops (`drops_dismissed`, op `dismiss_possible`, undoable, survives re-analysis like the other edits); "bass gets big with no drop marked" moments (from the low band: sustained jumps not within 8 bars of a drop or a possible drop), returned with the analysis.
-- 4b: shot ops (set length / move a cut edge with the neighbour absorbing, split at time, merge with next; undoable; each locks what it touches); song- and kind-level cut rate and camera mix (precedence section › kind › song › whole set; a range writes to sections or cuts); "why it cut" reasons in words per shot.
+- 4b: shot ops (set length / move a cut edge with the neighbor absorbing, split at time, merge with next; undoable; each locks what it touches); song- and kind-level cut rate and camera mix (precedence section › kind › song › whole set; a range writes to sections or cuts); "why it cut" reasons in words per shot.
 - 4c: kind- and song-level Motion, per-shot Motion override (on/off, strength); Flash removed with migration.
 
 ## Left to the builder

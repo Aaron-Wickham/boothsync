@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19 + TS + Vite, vitest + Testing Library (ui); FastAPI + pydantic + numpy + pytest via uv (engine).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-redesign-phase4-design.md` (calls 5, 6, 7 and the 4b engine line) on the parent `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` §5.2 (the ladder — binding, incl. storage rules) and §8 Phase 4. Mockup (approved): "Phase 4 · Cuts" (P4Steps, cuts) on https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz. Inventory: `/Users/aaronwickham/Documents/GitHub/boothsync/.design-steward/2026-11-17-ds-audit/timeline-inventory.md`.
+**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-redesign-phase4-design.md` (calls 5, 6, 7 and the 4b engine line) on the parent `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` §5.2 (the ladder — binding, incl. storage rules) and §8 Phase 4. Mockup (approved): "Phase 4 · Cuts" (P4Steps, cuts) on https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz. Inventory: `.design-steward/2026-11-17-ds-audit/timeline-inventory.md`.
 
 Facts this plan relies on (current code): `EditSettings {energy: 0.5|1|2, ratios, part_overrides: [{t, rate?: 2|4|8|16|32, ratios?}]}` (`project/models.py:226-245`); per-kind rates `RATE = {drop: 8, groove: 8, build: 16, calm: 16, mix: 16, outside: 16}` and `BUILD_STEPS = (16, 8, 4, 2)` in `edit/cadence.py:24-27` (UI mirror `ui/src/lib/editPanel.ts:14-30`); Energy divides rates (clip 2–32) and part overrides are applied after Energy; shot ops today: lock, unlock, set_camera, restore (`api/edit_service.py:42-65`); undo is client-side snapshots + `restore` (`ui/src/lib/useEdit.ts`); shots carry `cut: start|beat|kick|drop|lock`, `part_id`, flags; `whyCut` in `editPanel.ts:34-41`; PartControls in `EditControls.tsx:586-647`.
 
@@ -23,7 +23,7 @@ Facts this plan relies on (current code): `EditSettings {energy: 0.5|1|2, ratios
 1. Precedence: a value set at whole set, kind, song and section all at once → each cut follows the most specific; removing (↺ Reset) a level falls back to the next one. (Tasks 1, 3.)
 2. No silent overwrites: changing a broader level with more specific settings beneath asks inline; "Keep theirs" changes only the broader level; "Change them too" clears the specific ones — one undo step either way. (Task 4.)
 3. Hand edits lock: length, split, merge, camera, Motion (4c) lock the cuts they touch; re-roll (all, range, part) never changes a locked cut and says how many stay. (Tasks 2, 4.)
-4. Shot ops keep the edit contiguous and on beats; ±1 beat at the set's first/last shot, at a song boundary or past a neighbour's 1-beat minimum is refused with a plain reason. (Task 2.)
+4. Shot ops keep the edit contiguous and on beats; ±1 beat at the set's first/last shot, at a song boundary or past a neighbor's 1-beat minimum is refused with a plain reason. (Task 2.)
 5. Old edits: an edit saved before this phase opens without becoming "Out of date" and its cuts' "why" reads sensibly (falls back to today's words). (Tasks 1, 2.)
 
 ---
@@ -39,7 +39,7 @@ Facts this plan relies on (current code): `EditSettings {energy: 0.5|1|2, ratios
 - `EditSettings` round-trips through `PATCH /settings` (top-level merge as today; `kind_overrides` replaces the whole dict, `song_overrides` the whole list); unknown cameras' ratios dropped by `clean_settings`.
 - TS types mirror these.
 
-- [ ] Tests: precedence for rate and mix (Review Focus 1); Energy scaling applies to kind/song but not section; `ramp_steps`; a build with a section rate ignores the ramp; old settings JSON without the new keys loads and an old edit's `inputs_hash` is unchanged (Review Focus 5 — the hash must serialise defaults identically to before, e.g. exclude empty new fields).
+- [ ] Tests: precedence for rate and mix (Review Focus 1); Energy scaling applies to kind/song but not section; `ramp_steps`; a build with a section rate ignores the ramp; old settings JSON without the new keys loads and an old edit's `inputs_hash` is unchanged (Review Focus 5 — the hash must serialize defaults identically to before, e.g. exclude empty new fields).
 - [ ] Run FAIL → implement → PASS; full suite. Commit "Engine: kind- and song-level cut rate and camera mix".
 
 ### Task 2: Engine — shot ops and cut reasons
@@ -50,7 +50,7 @@ Facts this plan relies on (current code): `EditSettings {energy: 0.5|1|2, ratios
 - `CutKind` gains `"hand"` (an edge the user placed). `Shot` gains `rate: int | None` (the beats-per-shot that placed its start; None for forced/hand/start) and `level: "section" | "kind" | "song" | "set" | None` (where that rate came from). Old edits: both default None.
 - Ops (in `PATCH /shots {ops}`, all or nothing, each locks every shot whose start or end it changes):
   - `{op: "set_length", t, beats: int}` — the shot containing `t` gets exactly `beats` beats (≥ 1) by moving its END edge to the beat `beats` after its start on the effective grid; the next shot absorbs the change. Refused (`InvalidOp` with a plain `reason`) if it's the last shot, if the next shot would go below 1 beat, or if the new edge crosses a song boundary.
-  - `{op: "move_edge", t, to}` — the cut edge nearest `t` (within half a beat) moves to the beat nearest `to`; both neighbours stay ≥ 1 beat; not the set's start or end.
+  - `{op: "move_edge", t, to}` — the cut edge nearest `t` (within half a beat) moves to the beat nearest `to`; both neighbors stay ≥ 1 beat; not the set's start or end.
   - `{op: "split", t}` — the shot containing `t` splits at the beat nearest `t` (both halves ≥ 1 beat); the new right shot keeps the camera; edge cut kind `"hand"`.
   - `{op: "merge_next", t}` — the shot containing `t` absorbs the next shot (keeps its own camera); refused for the last shot.
   - Locked results keep contiguity (validate like `_restore`), `restat`, and effects re-placed.
@@ -81,7 +81,7 @@ Facts this plan relies on (current code): `EditSettings {energy: 0.5|1|2, ratios
 
 **Files:** create `ui/src/components/CutsPanel.tsx` (and small subcomponents per level if helpful), wire into `ui/src/screens/TimelineScreen.tsx` for step "cuts" replacing today's EditControls body and ShotInspector there (keep the ⋯ "Edit actions" menu, Generate/Update edit states, footage notes, stats, save state); `ui/src/lib/useEditActions.ts` (new verbs: `setKind`, `setSong`, `setRange`, `setLength`, `moveEdge`, `split`, `mergeNext`, each one undo step); `ui/src/styles/app.css`. Tests: new `ui/src/screens/CutsPanel.test.tsx`; update `EditControls.test.tsx` deliberately.
 
-Copy and behaviour (exact):
+Copy and behavior (exact):
 - Header: "Editing" + crumbs (each a button; current one amber-outlined per the mockup, not a filled amber button). Click empty timeline → Whole set; a section → that section; a cut → that cut; ⇧-click/drag → range (existing selection model drives the level).
 - **Whole set:** "Energy" Segmented (Calmer / Normal / Faster) with "How often it cuts, for the whole set."; "Camera mix" (today's MixEditor); "Section types" list — one row per kind present ("All drops · every 8 beats", "All builds · speed up 16 → 2", "All grooves · every 8", "All calm · every 16", "All mixes · every 16", with "· custom" when set) each opening that kind level; "Re-roll all" (plain), "k locked cuts stay" note.
 - **Kind (e.g. All drops):** "{n} drops · {m} cuts. Changes here apply to every drop." "Cut every" Segmented (2 / 4 / 8 / 16 / 32) — builds instead show "Speed up into the drop" with two Segmenteds "Start" and "End" (2–32); value source line ("Custom for all drops · Default: 8 · ↺ Reset" or "Default for drops · Normal energy"); "Camera mix" (Project mix / Custom); "Re-roll all drops" (re-roll each section of that kind).

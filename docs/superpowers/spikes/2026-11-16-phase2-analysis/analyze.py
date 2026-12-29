@@ -2,7 +2,7 @@
 import sys, json, time, numpy as np, soundfile as sf, librosa, scipy.signal as ss
 from scipy.ndimage import median_filter
 def mmss(t): return f"{int(t//60):02d}:{t%60:04.1f}"
-n=sys.argv[1]; MASTER=f"/Users/aaronwickham/Documents/BACKDRP.FM Assets/#{n}/#{n} Master.wav"
+n=sys.argv[1]; MASTER=f"sets/#{n}/#{n} Master.wav"
 SD=f"out/demucs/htdemucs/#{n} Master"
 t0=time.time()
 g=np.load(f"out/{n}_grid.npy"); D=np.load(f"out/{n}_gdown.npy"); gb=np.load(f"out/{n}_gbpm.npy")

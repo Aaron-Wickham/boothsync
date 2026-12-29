@@ -41,7 +41,7 @@
   - `push_in`: scale rises linearly from 1 at the build start to `1 + 0.15·i` at the drop. It spans cuts, and each shot carries the build's full ramp.
   - `flash`: a white overlay at opacity `0.9·i` that fades linearly to 0 over `max(0.5·b, 0.12 s)`.
   - `stutter`: the window is the last 1 beat before the drop when `i` < 34, 2 beats when `i` < 67, and 4 beats otherwise. Each beat in the window is one event. Inside an event the picture loops the first `slice_s` of that beat: ¼ beat, or ⅛ beat for the final beat. Video only; the master audio is never touched.
-  - Scales multiply, and the product is capped at 1.35. Zoom is centred, and the picture is clipped to the program frame.
+  - Scales multiply, and the product is capped at 1.35. Zoom is centered, and the picture is clipped to the program frame.
 - Per-part overrides are keyed by a time inside the part. At read time they resolve to the containing part, as 2a names and 2b `PartOverride` do.
 - Clips are stored in `project.json` as `Clip{id, start, end, name, source: "drop"|"span", drop_t}`, keyed by master time. A clip's song is resolved at read time. A clip is never deleted automatically. A drop clip's default span runs from 32 grid beats before the drop to 64 grid beats after it: 8 bars before to 16 bars after. Both ends are clamped to [0, duration].
 - Placing effects takes ≤ 50 ms for a 35-min set. The preview never sets React state per frame: transforms, the flash opacity and stutter drawing are written to refs from the existing clock tick or a rAF loop.
@@ -262,7 +262,7 @@ Tests: `lib/effects.test.ts`, `lib/clips.test.ts`, `lib/useClips.test.tsx`, exte
 
 ### Task 5: Effects in the program monitor
 **Files:** per the Task 0 spec. Modify `components/ProgramMonitor.tsx` and `components/VideoGrid.tsx` (the on-air tile gets a `.fx-layer` wrapper, a `.fx-flash` overlay and a `.fx-stutter` canvas), plus `styles/app.css` and `styles/tokens.css`. Create `lib/useProgramEffects.ts`. Tests: `screens/EffectsPreview.test.tsx`.
-- **Every clock tick** (the same tick that picks the visible camera): `effectFrame` is evaluated for the on-air shot. The result is written through refs: `transform: scale()` on the on-air tile's wrapper (origin centre, `overflow: hidden`) and the flash opacity. Other tiles are reset to scale 1. No React state is set per frame.
+- **Every clock tick** (the same tick that picks the visible camera): `effectFrame` is evaluated for the on-air shot. The result is written through refs: `transform: scale()` on the on-air tile's wrapper (origin center, `overflow: hidden`) and the flash opacity. Other tiles are reset to scale 1. No React state is set per frame.
 - **Stutter**: on entering an event during playback, the hook captures the on-air video's frames for `[start, start + slice)` with `requestVideoFrameCallback` → `createImageBitmap`. Until the event ends it draws `frames[floor(((t − start) mod slice) / frame_dur)]` to the canvas. The canvas is cleared on leaving, seeking or pausing.
   - With no frames (the playhead arrived by seeking, or there's no `requestVideoFrameCallback`), the picture passes through.
   - Bitmaps are closed after use.

@@ -1,4 +1,4 @@
-# Auto grade (step 5 of the colour plan)
+# Auto grade (step 5 of the color plan)
 
 Spec: `docs/superpowers/specs/2026-12-27-colour-design.md`, section 5. Branch `feat/auto-grade`, on top of `feat/colour-step`.
 
@@ -12,7 +12,7 @@ Spec: `docs/superpowers/specs/2026-12-27-colour-design.md`, section 5. Branch `f
 - **What it writes:** ordinary Light settings on each camera (`Project.grade.cameras`), and beside them what it wrote (`Project.grade.auto`). A control that no longer matches what it wrote was changed by hand: it is kept, counted, and offered for replacing.
 - **What it reads:** moments of the music from every camera, from the preview or else the camera's own file, kept in the project's `analysis/colour/`. Moments before and after the music only say what white is.
 - **White balance** moves only where there is ordinary light to judge by.
-- **Match colour** is turned off in the same change, as Auto grade does its work, and comes back with Remove. A set matched before keeps its switch until then.
+- **Match color** is turned off in the same change, as Auto grade does its work, and comes back with Remove. A set matched before keeps its switch until then.
 - **The whole set's grade** isn't looked at: it goes on top. Counting it in would take back what the user chose for the set.
 - **Under a look**, saturation is held on the camera the others match. The others may move theirs, to match it before the look goes on.
 - **Two cameras that filmed together for a part of the music** get extra moments from that part.
@@ -23,8 +23,8 @@ Spec: `docs/superpowers/specs/2026-12-27-colour-design.md`, section 5. Branch `f
 - [x] Solver, `auto_grade.py`: make one camera look good, fit the others to it, limits for each control
 - [x] Sampling, `colour_samples.py`: frames, faces, white walls, kept on disk
 - [x] Saved state and API, `api/auto_colour.py`: grade, remove, put back a state
-- [x] The tools keep the colour of LED light (found by grading #014, fixed in the Colour step's branch)
+- [x] The tools keep the color of LED light (found by grading #014, fixed in the Color step's branch)
 - [x] A camera without a preview is matched from its own files; a match is kept between starts
-- [x] The block in the Colour panel, with its undo steps; DESIGN.md
+- [x] The block in the Color panel, with its undo steps; DESIGN.md
 - [x] App walk on #014's copy at 1440×900 and 1100×700
 - [x] The blind ranking. Aaron left the pick to Claude, which ranked the 20 moments with the order hidden: Auto grade 18, original 1, same 1. It needed 15. None of the strongly colored light turned white in the 30 club pictures, but it came out 10 to 25% less strong. Not compared with Premiere's Auto.

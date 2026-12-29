@@ -55,7 +55,7 @@ Jobs popover (opens from the jobs button, anchored right, 360px wide, --shadow-p
 ### Components
 **`<AppBar>`** (extends the existing `.app-bar`)
 - Left side: brand link to `/`, a `/` separator, and the project name (`--fs-md`, 500, truncated at 240px). The project name only shows on `/p/:id/*` routes.
-- Step nav (`<StepNav>`): three `<Link>`s styled like `.btn.ghost`. The active step is shown with `aria-current="page"`, `--text` colour and a 2px accent underline.
+- Step nav (`<StepNav>`): three `<Link>`s styled like `.btn.ghost`. The active step is shown with `aria-current="page"`, `--text` color and a 2px accent underline.
   - "Sync review" carries a `.badge.review` count of recordings that are `needs_review` + `manual_required` + failed sync. The badge is hidden at 0. When the count is 0 and every recording is synced, show a `.badge.ok` "Synced" instead.
   - "Timeline" is never disabled. A soft gate lives on the Timeline screen itself (see §4).
 - Right side: `<JobsButton>`, then a `?` ghost button that opens the shortcut sheet.
@@ -66,7 +66,7 @@ Jobs popover (opens from the jobs button, anchored right, 360px wide, --shadow-p
   - nothing running: "No jobs"
   - something failed: "1 failed", with a `.badge.failed`
 - The 40px mini progress bar is the `JobProgress` bar with no message.
-- **Overall %** is the mean `progress` of jobs that are not done or cancelled.
+- **Overall %** is the mean `progress` of jobs that are not done or canceled.
 - **ETA** is computed on the client from the progress rate over the last 60 s. It only shows after 20 s of data and is rounded to whole minutes, written as "~6 min". Show nothing rather than a made-up number.
 - Popover groups: Running, Queued, Failed, Done (last 5, collapsed). Each row reads "{Kind} · {camera label} · {first file name}", followed by `<JobProgress>`. Job kind labels: Import, Proxy, Sync, Probe.
 - Data source: `api.projectJobs(id)` on mount and on every `reconnected` event, plus live `job` events from `subscribe()`.
@@ -176,7 +176,7 @@ New project dialog (.dialog, 440px)
 ### A11y
 - Use a `<ul>` of rows with real buttons and links, not a table; the meta columns are not sortable.
 - Offline badge: the text "Offline" plus the `⊘` glyph, which is `aria-hidden`.
-- Dialog: `aria-modal`, labelled by its title, focus trapped. On close, focus returns to "New project".
+- Dialog: `aria-modal`, labeled by its title, focus trapped. On close, focus returns to "New project".
 
 ### Keyboard
 | Key | Action |
@@ -276,7 +276,7 @@ New project dialog (.dialog, 440px)
   - ⋯ menu with "Remove camera" (danger).
 - Role, motion and label patch optimistically. On error, revert and show an inline `.field-error` under the header: "Couldn't save the role. {detail}".
 - **`<PathInput>`:** a mono `.input` with "Add". `↵` submits. On a 400 `not_found` error, show under it: "No file or folder at {path}. Check the drive is connected." Linked with `aria-describedby`.
-- **Picker busy:** the button that opened it reads "Waiting for Finder…" and is disabled. Below it, muted text: "The Finder picker may be behind this window." Cancelling the picker (empty `paths`) does nothing.
+- **Picker busy:** the button that opened it reads "Waiting for Finder…" and is disabled. Below it, muted text: "The Finder picker may be behind this window." Canceling the picker (empty `paths`) does nothing.
 - **Import job running** (`kind: "import"`, target = this camera): a `<JobProgress>` replaces the recording list area, with a message like "Reading 14 files…" or "Grouping chapters…". Ignored sidecar files are never mentioned.
 
 **`<RecordingRow>`** (two lines, plus warnings)
@@ -305,7 +305,7 @@ New project dialog (.dialog, 440px)
 | GP-Log unconfirmed | "Looks like GP-Log. Confirm." See Open question 4. | warn |
 | LUT missing | "GP-Log LUT missing. Put it at ~/.boothsync/luts/gplog_to_rec709.cube" | error |
 | below project resolution | "1920×1080 is below the project's 3840×2160. Will be upscaled." | warn |
-| 8:7 or 4:3 | "Centre-cropped to 16:9 for the long-form." | info |
+| 8:7 or 4:3 | "Center-cropped to 16:9 for the long-form." | info |
 | no audio | "No audio. Sync must be set by hand." | error |
 | offline | "Offline. Connect the drive with {folder}." | error |
 | `Recording.warnings` | passed through, e.g. "Chapter 3 missing between GX020044 and GX040044." | warn |
@@ -413,7 +413,7 @@ Inspector for a manual_required recording (no audio):
 
 ### Components
 **`<SyncSummaryBar>`** (sticky, 44px)
-- h1 "Sync review", then counts by status in badge colours, as text plus a badge.
+- h1 "Sync review", then counts by status in badge colors, as text plus a badge.
 - Secondary button "Re-run sync". It asks for confirmation when any recording has `nudge_s ≠ 0` or status `manual`: "Re-run sync for all 5 recordings? 2 nudges and 1 manual offset will be replaced." See Open question 7.
 - Primary button "Continue to timeline". If attention rows remain, it opens a confirm dialog: "2 recordings still need review: Cam 3 GX010051, Cam 2 GX010044. Continue anyway?" with buttons "Review them" (default focus) and "Continue anyway".
 
@@ -438,7 +438,7 @@ Inspector for a manual_required recording (no audio):
 | `needs_review` | `.badge.review` | "Needs review" |
 | `manual_required` | `.badge.manual` | "Set manually" |
 | `manual` | **DS+** `.badge.ok` | "Manual". User-set counts as resolved. See Open question 8. |
-| `pending` | **DS+** `.badge.offline` colours | "Not synced" |
+| `pending` | **DS+** `.badge.offline` colors | "Not synced" |
 
 **`<SyncInspector>`** (right pane, fills the remaining width)
 - **Header:** camera label · role, recording name, status badge.
@@ -453,8 +453,8 @@ Inspector for a manual_required recording (no audio):
   - Click, or `[` / `]`, moves between points.
   - With no windows (manual), the strip is replaced by a click-anywhere time bar.
 - **`<Waveform>`** (plan Task 13; height 120)
-  - A 4 s master window centred on the chosen point.
-  - The master trace is drawn filled in **DS+** `--wave-master`. The camera trace, mapped through `toMaster()`, is drawn as a 1.5px line in **DS+** `--wave-cam`, with a centre hairline.
+  - A 4 s master window centered on the chosen point.
+  - The master trace is drawn filled in **DS+** `--wave-master`. The camera trace, mapped through `toMaster()`, is drawn as a 1.5px line in **DS+** `--wave-cam`, with a center hairline.
   - Peaks are fetched with `points = canvas px width`.
   - A nudge shifts the camera trace on the client immediately and refetches after 150 ms idle.
 - **`<AuditionControls>`**
@@ -549,18 +549,18 @@ Inspector for a manual_required recording (no audio):
 
 ### Components
 **`<VideoGrid>`** (plan Task 14)
-- Layout: 1 camera = 1 column; 2 = 2 columns; 3 = 3 columns; 4 = 2×2; 5 = 3 + 2, with the bottom row centred.
+- Layout: 1 camera = 1 column; 2 = 2 columns; 3 = 3 columns; 4 = 2×2; 5 = 3 + 2, with the bottom row centered.
 - Tiles are 16:9 boxes in `--bg` with a 1px `--border`. The proxy plays with `object-fit: contain`.
 - The grid height is capped at 55% of the viewport; the timeline gets the rest.
 - **`<CameraTile>`**
   - Overlay at bottom-left on a `--surface` 80% scrim: label · role in `--fs-sm`, plus the sync badge when the status is not ok.
-  - **Slates** (centred muted text on `--surface-2`), one per condition:
+  - **Slates** (centered muted text on `--surface-2`), one per condition:
     - "No footage here": the master time is outside every recording.
     - "Offline. Connect the drive.": offline with no proxy.
     - "Not synced": no recording on this camera is positioned.
     - "Buffering": a follower is stalled. Shows after 300 ms.
   - 8:7 and 4:3 tiles get a dashed `--border-strong` 16:9 guide showing the crop.
-  - Double-click a tile to maximise it; Esc restores.
+  - Double-click a tile to maximize it; Esc restores.
 - Clicking a tile selects that camera's lane. The camera number key is reserved (phase 2 switching).
 
 **`<Transport>`** (40px, `--surface`)
@@ -583,7 +583,7 @@ Inspector for a manual_required recording (no audio):
   - Placement: `left = toMaster(sync, 0)`, `width = toMaster(sync, duration) − left`.
   - Fill `--surface-3`, border `--border-strong`, radius `--r-sm`.
   - File name is shown when the block is wider than 80px.
-  - Blocks whose status is not ok get a 3px left edge in the status colour.
+  - Blocks whose status is not ok get a 3px left edge in the status color.
   - Offline blocks get the **DS+** `--hatch-offline` pattern (`repeating-linear-gradient` of `--st-offline` at 25% over `--surface-2`), plus the text "Offline".
 - **Unsynced recordings** (`pending`, `manual_required`): the lane shows the inline text "{n} not synced: {names}" with a "Set offset" link that goes to `/p/:id/sync?rec={id}`.
 - **Playhead:** a 1px `--accent` line across the ruler and every lane, with a 9px head on the ruler. Auto-follow scrolls the view when the playhead leaves it during playback; any manual pan turns auto-follow off until the next play.
@@ -633,10 +633,10 @@ These go into `DESIGN.md`, `tokens.css` and `app.css` before implementation.
 1. **`--wave-master: #9AA3B0` and `--wave-cam: #B79CFF`.**
    - Two traces must be told apart in the overlay.
    - Violet collides with no status hue. It contrasts at about 7.4:1 on `--surface` and still reads at 1.5px.
-   - The legend labels both traces, so colour is never the only cue.
+   - The legend labels both traces, so color is never the only cue.
 2. **`--hatch-offline`:** a 45° stripe pattern, 6px pitch, `--st-offline` at 25% over `--surface-2`.
 3. **`--lane-h: 40px`** and **`.workspace`**: full-width layout for project screens; padding `--sp-4` / `--sp-5`.
-4. **Badge labels:** `manual` → "Manual" (`.ok` colour), `pending` → "Not synced" (`.offline` colour). Confirm in Open question 8.
+4. **Badge labels:** `manual` → "Manual" (`.ok` color), `pending` → "Not synced" (`.offline` color). Confirm in Open question 8.
 5. **Warning row icons:** ✕ in `--danger` (error), ▲ in `--st-review` (warn), ⓘ in `--text-muted` (info).
 6. **Skeleton:** a `--surface-2` block with no shimmer. Shimmer would be an entrance-like animation, which `DESIGN.md` forbids.
 
@@ -658,7 +658,7 @@ These go into `DESIGN.md`, `tokens.css` and `app.css` before implementation.
    - (a) add a per-recording `color_override` endpoint, with "Yes, GP-Log" / "No, Standard" buttons inline that re-queue the proxy;
    - (b) make the copy informational only for Phase 1.
    
-   Recommend (a). A wrong colour profile is an anti-goal in the spec.
+   Recommend (a). A wrong color profile is an anti-goal in the spec.
 5. **Retry and cancel for jobs.** The client has no retry for a failed proxy and no cancel endpoint (the queue has `cancel()`). Recommend adding `POST /jobs/{id}/retry` and `POST /jobs/{id}/cancel`, exposed in the jobs popover. Without them, the only recovery is re-adding files.
 6. **Accepting a needs-review sync.** No endpoint changes `needs_review` to a reviewed state, so the Sync review badge can never clear and "attention first" turns into noise. Options:
    - (a) `POST /sync/{rec}/accept`, which sets status `ok` and keeps the result;
@@ -677,7 +677,7 @@ These go into `DESIGN.md`, `tokens.css` and `app.css` before implementation.
 11. **J/K/L depth.** Reverse playback and 2×/4× with five synced proxy followers is real work. Recommend Phase 1 maps J to "back 5 s" and repeated L to 1× only, with true shuttle in phase 2.
 12. **"Mark matching moment" for no-audio cameras.** This is not in the plan, but it is roughly half a day of UI on top of the existing endpoints, and it is the only practical way to set a no-audio camera precisely. Keep it in Phase 1? Recommend yes.
 
-Key files read: `/Users/aaronwickham/Documents/GitHub/boothsync/DESIGN.md`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/api/types.ts`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/api/client.ts`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/screens/ProjectsHome.tsx`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/styles/app.css`, `/Users/aaronwickham/Documents/GitHub/boothsync/ui/src/styles/tokens.css`, `/Users/aaronwickham/Documents/GitHub/boothsync/docs/superpowers/plans/2026-11-16-boothsync-phase1-ingest-sync.md`.
+Key files read: `DESIGN.md`, `ui/src/api/types.ts`, `ui/src/api/client.ts`, `ui/src/screens/ProjectsHome.tsx`, `ui/src/styles/app.css`, `ui/src/styles/tokens.css`, `docs/superpowers/plans/2026-11-16-boothsync-phase1-ingest-sync.md`.
 ---
 
 ## Decisions on the open questions (made 2026-11-16 by Claude in design-and-build mode; the user can change any in one reply)
@@ -688,7 +688,7 @@ Key files read: `/Users/aaronwickham/Documents/GitHub/boothsync/DESIGN.md`, `/Us
 5. Jobs → add `POST /api/jobs/{id}/retry` and `POST /api/jobs/{id}/cancel`, surfaced in the jobs popover.
 6. Accept → **(a)** `POST /api/projects/{id}/sync/{rec}/accept` sets status `ok`, keeps offset/drift/nudge.
 7. Re-run sync skips `manual` recordings and clears nudges only for recordings it re-syncs (confirm dialog states counts); add per-recording `POST /api/projects/{id}/sync/{rec}` re-run.
-8. Labels → **(b)** `manual_required` "Needs offset", `manual` "Set by hand" (ok colour), `pending` "Not synced" (offline colour). DESIGN.md updated accordingly.
+8. Labels → **(b)** `manual_required` "Needs offset", `manual` "Set by hand" (ok color), `pending` "Not synced" (offline color). DESIGN.md updated accordingly.
 9. Engine-lost copy → "Can't reach the engine. Start it with BoothSync.command, then retry."
 10. Timecode at 29.97/59.94 → **drop-frame** `HH:MM:SS;FF` (matches Premiere and the phase-3 XML); non-drop `:` for integer rates.
 11. J/K/L → Phase 1: J = back 5 s, K = pause, L = play 1×; true shuttle later.
