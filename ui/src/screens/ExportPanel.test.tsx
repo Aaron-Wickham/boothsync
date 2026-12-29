@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapters, ChapterLine, ColourView, EngineEvent, ExportResult, ExportSettings, ExportView, Job, RoomCamera, RoomMic } from "../api/types";
-import { cam, project, rec, sync } from "../test/fixtures";
+import { cam, EXPORT_SETTINGS, EXPORT_VIEW, project, rec, sync } from "../test/fixtures";
 import { RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";
 
 const engine = vi.hoisted(() => ({ lost: false, heard: new Set<(e: EngineEvent) => void>() }));
@@ -41,7 +41,7 @@ const ALL_CAMS: RoomCamera[] = [
   { camera_id: "c2", label: "GOPRO 2", has_sound: true, lead_max_s: 9, tail_max_s: 30 },
   { camera_id: "c3", label: "Phone", has_sound: false, lead_max_s: 0, tail_max_s: 0 },
 ];
-const DEFAULTS: ExportSettings = { lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 };
+const DEFAULTS = EXPORT_SETTINGS;
 const FILE = "/Volumes/T7/012/exports/SET 012 full set 2026-11-18 2140.xml";
 
 let CAMS: RoomCamera[] = ALL_CAMS;
@@ -64,8 +64,9 @@ function viewOf(s: ExportSettings): ExportView {
   const lead = Math.min(Math.max(s.lead_s, limits.lead_min), limits.lead_max);
   const tail = Math.min(Math.max(s.tail_s, limits.tail_min), limits.tail_max);
   if (blocked)
-    return { status: "blocked", blocked_reason: blocked, settings: s, effective: null, limits: null, music: null, cameras: [], room_camera_id: null, last_export: null, done: false, chapters: null, crowd: null, colour: { on: false, reference_id: null, cameras: [] }, ...extra };
+    return { ...EXPORT_VIEW, status: "blocked", blocked_reason: blocked, settings: s, effective: null, limits: null, music: null, cameras: [], room_camera_id: null, last_export: null, done: false, chapters: null, crowd: null, colour: { on: false, reference_id: null, cameras: [] } };
   return {
+    ...EXPORT_VIEW,
     status: "ready",
     blocked_reason: null,
     settings: s,
@@ -503,10 +504,8 @@ describe("Export panel: export", () => {
     const live = (jobs: Job[]) => <JobsContext.Provider value={jobs}>{tree()}</JobsContext.Provider>;
     beforeEach(() => {
       blocked = "no_synced_camera";
-      extra = { artist: "" };
     });
     afterEach(() => {
-      extra = {};
       shown = PROJECT;
     });
 
@@ -871,7 +870,7 @@ describe("Export panel: where the music starts and ends", () => {
     );
     await screen.findByRole("heading", { name: "Export" });
     expect(within(panel()).getByText("1:40 – 31:40")).toBeInTheDocument();
-    expect(within(panel()).queryByRole("button", { name: /Change/ })).toBeNull();
+    expect(within(panel()).queryByRole("button", { name: "Change" })).toBeNull();
     fireEvent.click(within(panel()).getByRole("button", { name: "Start at playhead" }));
     expect(set).toHaveBeenLastCalledWith("start", 5.4);
     fireEvent.click(within(panel()).getByRole("button", { name: "End at playhead" }));

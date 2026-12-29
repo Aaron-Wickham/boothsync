@@ -13,15 +13,13 @@ interface SwitchSpec {
   label: string;
   /** one short line under it; none when the name says it */
   help: string | null;
-  /** its value when the engine doesn't send one (an older engine) */
-  fallback: boolean;
 }
 
 export const STYLE_SWITCHES: SwitchSpec[] = [
-  { key: "hero_drops", label: "Hero camera on drops", help: "Each drop opens on the DJ.", fallback: true },
-  { key: "strobe", label: "Strobe into drops", help: "Flips cameras every beat of the last bar.", fallback: false },
-  { key: "pace_from_energy", label: "Pace follows the music", help: null, fallback: true },
-  { key: "role_rules", label: "Camera rules", help: "Crowd only when it moves; wides between.", fallback: true },
+  { key: "hero_drops", label: "Hero camera on drops", help: "Each drop opens on the DJ." },
+  { key: "strobe", label: "Strobe into drops", help: "Flips cameras every beat of the last bar." },
+  { key: "pace_from_energy", label: "Pace follows the music", help: null },
+  { key: "role_rules", label: "Camera rules", help: "Crowd only when it moves; wides between." },
 ];
 
 export function CutStyle({ settings: s, actions: a, disabled, describedBy }: { settings: EditSettings; actions: EditActions; disabled: boolean; describedBy?: string }) {
@@ -29,7 +27,7 @@ export function CutStyle({ settings: s, actions: a, disabled, describedBy }: { s
   return (
     <Section title="Style">
       {STYLE_SWITCHES.map((w) => {
-        const on = s[w.key] ?? w.fallback;
+        const on = !!s[w.key];
         const helpId = `${uid}-${w.key}`;
         return (
           <div key={w.key} className="switch-item">

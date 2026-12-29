@@ -3,7 +3,6 @@ import { api } from "../api/client";
 import type { Clip, PeopleSamples, Project, Shot } from "../api/types";
 import type { PreviewCuts } from "../components/clips/ClipPreview";
 import { previewRecordings, previewShots } from "./clipPreview";
-import { readPeople } from "./peopleData";
 import { framingOf } from "./verticalWindow";
 
 /**
@@ -27,7 +26,7 @@ export function usePreviewCuts(project: Pick<Project, "id" | "cameras" | "sync">
       const inside = previewShots(p, shots, c);
       const follow = previewRecordings(inside.filter((s) => framingOf(s, framing).mode === "follow"));
       const people: Record<string, PeopleSamples | null> = {};
-      await Promise.all(follow.map(async (r) => void (people[r] = await api.peopleSamples(p.id, r).then(readPeople, () => null))));
+      await Promise.all(follow.map(async (r) => void (people[r] = await api.peopleSamples(p.id, r).catch(() => null))));
       if (on) setGot({ id, cuts: { shots, framing, people } });
     })();
     return () => void (on = false);

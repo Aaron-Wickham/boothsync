@@ -235,7 +235,7 @@ export interface ProjectHome {
   strip: { songs: [number, number][]; drops: number[] } | null;
   /** the one next move, and the step it opens */
   stage: { key: string; label: string; tone: HomeTone; step: string };
-  /** the steps that are done, as the app bar marks them (absent from an older engine) */
+  /** the steps that are done, as the app bar marks them */
   steps?: string[];
   /** changes when the picture does; null without footage to show */
   thumb_key: string | null;
@@ -748,15 +748,15 @@ export type EffectSettingsPatch = Partial<EffectSettings>;
 /** engine/src/boothsync/defaults.py ProjectDefaults (parts is always empty) */
 export interface ProjectDefaults {
   energy: 0.5 | 1 | 2;
-  /** the shot plan new projects start on (older engines: absent) */
-  plan?: ShotPlan;
-  /** with Energy and the shot plan, the Look new projects start with (older engines: absent) */
-  hero_drops?: boolean;
-  strobe?: boolean;
-  pace_from_energy?: boolean;
-  role_rules?: boolean;
+  /** the shot plan new projects start on */
+  plan: ShotPlan;
+  /** with Energy and the shot plan, the Look new projects start with */
+  hero_drops: boolean;
+  strobe: boolean;
+  pace_from_energy: boolean;
+  role_rules: boolean;
   effects: EffectSettings;
-  /** where every project's exports are saved; null: each project's own folder (older engines: absent) */
+  /** where every project's exports are saved; null: each project's own folder */
   export_folder?: string | null;
 }
 
@@ -934,7 +934,7 @@ export type ShotPlan = "club" | "crowd" | "dj" | "even";
 
 export interface EditSettings {
   energy: 0.5 | 1 | 2;
-  /** which camera roles each kind of section favours (engine edit/plans.py); "even" = the mix alone. Missing = "even". */
+  /** which camera roles each kind of section favours (engine edit/plans.py); "even" = the mix alone. */
   plan?: ShotPlan;
   /** camera id -> shot-size target, percent */
   ratios: Record<string, number>;
@@ -951,10 +951,10 @@ export interface Edit {
   schema_version: 1;
   created_at: string;
   seed: number;
-  /** the ranges re-cut since the edit was made, each with its own seed (absent on an older engine) */
+  /** the ranges re-cut since the edit was made, each with its own seed */
   rerolls?: { start: number; end: number; seed: number }[];
   inputs_hash: string;
-  /** what its Motion was placed from (absent on an older engine) */
+  /** what its Motion was placed from */
   effects_hash?: string;
   settings: EditSettings;
   shots: Shot[];
@@ -1108,8 +1108,6 @@ export interface PeopleSamples {
   lag: number;
   samples: PeopleBox[][];
   track: (DjSeen | null)[];
-  /** set by lib/peopleData.ts, never by the engine: an older engine sent no track, so it was worked out here */
-  untracked?: true;
 }
 
 // ---- Premiere export (GET/PATCH /api/projects/:id/export) ----
@@ -1207,7 +1205,7 @@ export interface ColourView {
   on: boolean;
   reference_id: string | null;
   cameras: ColourCamera[];
-  /** how far each camera moves to the reference (%); absent on older engines */
+  /** how far each camera moves to the reference (%) */
   strength?: number;
 }
 
@@ -1472,17 +1470,17 @@ export type PaMethod = "subtract" | "high_pass";
 export type LoudnessMode = "off" | "youtube" | "custom";
 
 export interface ExportSettings {
-  crowd_remove_pa?: boolean;
-  crowd_pa_method?: PaMethod;
-  crowd_ride?: boolean;
-  loudness?: LoudnessMode;
+  crowd_remove_pa: boolean;
+  crowd_pa_method: PaMethod;
+  crowd_ride: boolean;
+  loudness: LoudnessMode;
   /** LUFS, −30 to −6, used when loudness is "custom" */
-  loudness_custom_lufs?: number;
-  song_sequences?: boolean;
-  multicam_sequence?: boolean;
-  posters?: boolean;
+  loudness_custom_lufs: number;
+  song_sequences: boolean;
+  multicam_sequence: boolean;
+  posters: boolean;
   /** the editors' files point at ProRes files that have their colour already */
-  graded_clips?: boolean;
+  graded_clips: boolean;
 }
 
 /** One camera scored as the room mic (export/room_mic.py), best first; `auto` is the one Auto picks. */
@@ -1773,12 +1771,12 @@ export interface EditView {
 
 export interface ExportView {
   issues?: Issue[];
-  /** the full set's last saved MP4, and whether nothing in it changed since; absent on an older engine */
-  last_video?: LastExport | null;
-  video_done?: boolean;
+  /** the full set's last saved MP4, and whether nothing in it changed since */
+  last_video: LastExport | null;
+  video_done: boolean;
   /** the full set's last Resolve / Final Cut file, the same way */
-  last_editor?: LastExport | null;
-  editor_done?: boolean;
+  last_editor: LastExport | null;
+  editor_done: boolean;
 }
 
 export interface ColourView {
@@ -1791,7 +1789,7 @@ export interface ColourView {
 // ---- Motion's numbers, presets and what the exports carry (engine api/edit_service.py `_motion_info`, api/export.py) ----
 
 export interface EditView {
-  /** what the Motion settings come to; absent on older engines */
+  /** what the Motion settings come to */
   motion?: MotionInfo;
 }
 
@@ -2158,19 +2156,19 @@ export type Mp3Quality = "standard" | "high";
 
 export interface ExportSettings {
   /** null: the default folder in Settings, else the project's own */
-  folder?: string | null;
+  folder: string | null;
   /** without an extension; null: the project's name */
-  file_name?: string | null;
+  file_name: string | null;
   /** the picked poster (master s) */
-  poster_t?: number | null;
+  poster_t: number | null;
   /** the end of the YouTube description; null: as last written in any project */
-  description_note?: string | null;
-  fps?: ExportRate;
-  mp3_quality?: Mp3Quality;
+  description_note: string | null;
+  fps: ExportRate;
+  mp3_quality: Mp3Quality;
   /** null: as last written in any project */
-  artist?: string | null;
+  artist: string | null;
   /** what the full set's video is made as; null: not chosen yet (YouTube, at the cameras' size) */
-  video?: Recipe | null;
+  video: Recipe | null;
 }
 
 export interface ExportSaves {
@@ -2204,12 +2202,11 @@ export interface ExportDescription {
   max: number;
 }
 
-/** Absent on older engines. */
 export interface ExportView {
-  saves?: ExportSaves;
-  rate?: ExportRates;
-  description?: ExportDescription | null;
-  artist?: string;
+  saves: ExportSaves;
+  rate: ExportRates;
+  description: ExportDescription | null;
+  artist: string;
 }
 
 export interface ExportFiles {

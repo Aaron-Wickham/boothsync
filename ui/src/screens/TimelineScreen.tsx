@@ -706,7 +706,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const onColour = step === "colour";
   const coloured = useMemo(() => liveColours(project.id, colour.view, onColour), [project.id, colour.view, onColour]);
   const liveColour = useMemo(() => placeColours(coloured, shots, step === "export"), [coloured, shots, step]);
-  const exportDone = exportHook.view && (exportHook.view.done || !!exportHook.view.video_done || !!exportHook.view.editor_done);
+  const exportDone = exportHook.view && (exportHook.view.done || exportHook.view.video_done || exportHook.view.editor_done);
   useEffect(() => {
     if (exportDone != null) setStatus({ exportDone });
   }, [exportDone, setStatus]);

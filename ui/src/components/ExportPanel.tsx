@@ -605,7 +605,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     return true;
   };
   // the question was about the old name or folder
-  const at = view?.saves ? `${view.saves.folder}/${view.saves.name}` : "";
+  const at = view ? `${view.saves.folder}/${view.saves.name}` : "";
   useEffect(() => setTaken(null), [at]);
   /** a small file on its own (the poster, the description) */
   const [side, setSide] = useState<"poster" | "description" | null>(null);
@@ -807,7 +807,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     const editorMine = editor && fcp.result?.path === editor.path ? fcp.result : null;
     const last = forEditor === "premiere" ? view.last_export : null;
     // the saved MP4 while nothing in it changed since
-    const video = view.video_done ? (view.last_video ?? null) : null;
+    const video = view.video_done ? view.last_video : null;
     // its line is on show (not a bar, not what went wrong): that line has the white button then
     const videoShown = !!video && (render.job ? render.job.status === "done" : !render.error);
     const mine = last && result?.path === last.path ? result : null;
@@ -817,7 +817,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     const files = mine ? savedFiles(mine.files) : [];
     body = (
       <>
-        {view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
+        <ExportFile saves={view.saves} patch={patch} disabled={lost} />
         <Ends view={view} patch={patch} music={music} />
         <RoomSound project={project} view={view} patch={patch} player={player} soundVersion={soundVersion} previewing={playing !== null || setPlays} onHear={onHear} onMicSaved={() => void exp.refetch()} onChannels={channelsPicked} />
         <Section title="Fades" className="export-check" tip="Check the fades: play the start and the end as the video will.">
@@ -850,19 +850,17 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
         )}
         {view.chapters && <ExportChapters videoTitle={project.name} chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
         {view.description && <ExportDescription description={view.description} onNote={(description_note) => void patch({ description_note })} onSave={() => void saveSide("description")} saving={side === "description"} disabled={lost} />}
-        {view.saves && (
-          <PosterSection
-            projectId={project.id}
-            t={view.settings.poster_t ?? null}
-            span={view.effective}
-            now={now}
-            onPick={(poster_t) => patch({ poster_t })}
-            onSave={() => void saveSide("poster")}
-            saving={side === "poster"}
-            disabled={lost}
-            from={pictureKey}
-          />
-        )}
+        <PosterSection
+          projectId={project.id}
+          t={view.settings.poster_t ?? null}
+          span={view.effective}
+          now={now}
+          onPick={(poster_t) => patch({ poster_t })}
+          onSave={() => void saveSide("poster")}
+          saving={side === "poster"}
+          disabled={lost}
+          from={pictureKey}
+        />
         <ExportExtras graded={sound.graded} toMake={view.graded} songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
         <VideoSection projectId={project.id} video={setVideo} onAll={() => setAll(true)} tip="The whole set as one video, ready to upload." disabled={lost} />
         {soundFile(view, view.rate)}
@@ -890,7 +888,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {mine && <SavedFiles files={files} onReveal={reveal} />}
           {mine && crowdOn && (
             <p className="t-caption" title="The crowd sound is a file in the project's exports/crowd folder: Premiere plays it from there.">
-              {view.saves && view.saves.source !== "project" ? "Keep the project's folder: its crowd sound plays from there." : "Keep the crowd folder with this file."}
+              {view.saves.source !== "project" ? "Keep the project's folder: its crowd sound plays from there." : "Keep the crowd folder with this file."}
             </p>
           )}
           <IssueList issues={view.issues} onJump={onJump} />
@@ -976,7 +974,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           onReveal={reveal}
           onClose={() => setAll(false)}
           disabled={lost}
-          file={view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
+          file={<ExportFile saves={view.saves} patch={patch} disabled={lost} />}
           saves={{ now: { file_name: view.settings.file_name ?? null, folder: view.settings.folder ?? null }, put: patch }}
         />
       )}

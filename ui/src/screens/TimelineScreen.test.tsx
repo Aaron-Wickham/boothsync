@@ -7,7 +7,7 @@ import { FX } from "../lib/fxFixture";
 import { NEW_GRADE } from "../lib/grading";
 import { formatTimecode } from "../lib/timecode";
 import { cameraCountKey, MINUS, type LaneInfo } from "../lib/timeline";
-import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
+import { cam, EXPORT_SETTINGS, EXPORT_VIEW, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 import { drop, ready } from "../test/analysisFixtures";
 import { openView, toggleView, viewIsOn } from "../test/viewMenu";
 
@@ -1513,8 +1513,8 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   const withEdit = () => a.getEdit.mockResolvedValue({ status: "ready", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
   const noEdit = () => a.getEdit.mockResolvedValue({ status: "none", edit: null, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
   const exportView = (o: Partial<ExportView> = {}): ExportView => ({
-    status: "ready", blocked_reason: null,
-    settings: { lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 },
+    ...EXPORT_VIEW, status: "ready", blocked_reason: null,
+    settings: EXPORT_SETTINGS,
     effective: { lead_s: 15, tail_s: 15, start: 85, end: 1915, lead_clamped: false, tail_clamped: false },
     limits: { lead_min: 1, lead_max: 50, tail_min: 1, tail_max: 50 },
     music: [100, 1900],
@@ -1658,7 +1658,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
 
   describe("no camera in time with the music", () => {
     beforeEach(() => {
-      getExport.mockResolvedValue(exportView({ status: "blocked", blocked_reason: "no_synced_camera", effective: null, limits: null, artist: "" }));
+      getExport.mockResolvedValue(exportView({ status: "blocked", blocked_reason: "no_synced_camera", effective: null, limits: null }));
       a.getEdit.mockResolvedValue({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: "no_synced_camera", warning: null });
     });
 

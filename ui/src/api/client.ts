@@ -417,7 +417,7 @@ export const api = {
   patchEffects: (id: string, patch: EffectSettingsPatch) => request<EditView>("PATCH", `${base(id)}/edit/effects`, patch),
   /** 404 unknown_preset. */
   applyMotionPreset: (id: string, body: MotionPresetBody) => request<EditView>("POST", `${base(id)}/edit/effects/preset`, body),
-  /** Motion's numbers (what the panel's controls are built from) and every preset, the app's own first. 404 on older engines. */
+  /** Motion's numbers (what the panel's controls are built from) and every preset, the app's own first. */
   getMotion: () => request<MotionCatalogue>("GET", "/api/motion"),
   /** Save the user's own preset; one of theirs by that name is replaced. 400 invalid_name. */
   saveMotionPreset: (name: string, setting: EffectSettingT) => request<MotionPreset>("POST", "/api/motion/presets", { name, setting }),
@@ -718,7 +718,7 @@ export const gradeFileUrl = (id: string, level: ColourLevel) => `${base(id)}/col
 // (appended; its own import so the block above stays as it was)
 import type { LookCuts, LookSettings, LookupResult, SavedLook } from "./types";
 
-/** Every Look, the app's own first. 404 on older engines, which can't preview one either. */
+/** Every Look, the app's own first. */
 export const getLooks = () => request<{ looks: SavedLook[] }>("GET", "/api/looks");
 /** Save the user's own Look; one of theirs by that name is replaced. 400 invalid_name. */
 export const saveLook = (name: string, settings: LookSettings) => request<SavedLook>("POST", "/api/looks", { name, settings });
