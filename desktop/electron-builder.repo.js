@@ -5,5 +5,7 @@ const base = require("./package.json").build;
 
 module.exports = {
   ...base,
+  // the fuses (package.json) are set after Electron was signed, and this copy isn't signed again: macOS wouldn't open it
+  electronFuses: { ...base.electronFuses, resetAdHocDarwinSignature: true },
   ...((process.env.BOOTHSYNC_VERSION || process.env.MULTICUT_VERSION) ? { extraMetadata: { version: process.env.BOOTHSYNC_VERSION || process.env.MULTICUT_VERSION } } : {}),
 };

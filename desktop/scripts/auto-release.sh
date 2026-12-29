@@ -1,12 +1,12 @@
 #!/bin/bash
 # Keeps BoothSync on main, on this Mac and for everyone else. launchd runs it every 15 minutes
-# (scripts/setup-auto-release.sh); `npm run auto-release` runs it now (`-- --force` builds again).
+# (scripts/setup-auto-release.sh); `npm run auto-release` runs it now (`-- --force` doesn't wait for the day to pass).
 #
 #   1. The shared installer. When main has moved since the last release, and the last release is at
 #      least a day old (see "One release a day" below), a clean copy of main (~/.boothsync-release/build) is
 #      tested (engine, UI and desktop suites), builds the .dmg numbered 1.0.<merges to main since 1.0> (see version_of), starts the
-#      frozen engine once to see that it answers (scripts/smoke-engine.sh, inside `npm run dist`) and only
-#      then publishes it, with latest.json, as a release of the public repo below. Every shared copy's
+#      frozen engine once to see that it answers (scripts/smoke-engine.sh, inside `npm run dist`), opens the packed
+#      app once to see its first screen (scripts/smoke-app.sh, the same) and only then publishes it, with latest.json, as a release of the public repo below. Every shared copy's
 #      update check reads that latest.json (package.json "updateFeed"), and so can the download page
 #      (site/). The same release, with the same notes, goes to the main repo too, tagged on the commit it
 #      was built from, and the notes are the app's What's New (src/whatsnew.json, written into the build):
@@ -22,9 +22,10 @@
 # One release a day. The app isn't signed by Apple yet, so everyone who updates has to allow the new copy
 # once (System Settings › Open Anyway). A release per merge would ask that of them several times a day:
 # so a release goes out only when the last one is BOOTHSYNC_RELEASE_EVERY_HOURS old (default 24). Merges
-# in between wait and go out together, with all their notes. `--force` releases now.
+# in between wait and go out together, with all their notes. `--force` releases now, unless main is what is already out: a published version's
+# files are never replaced, so a number always means one build (merge something, or pull-release.sh a bad one).
 #
-# What stops a release: a failing test, a build that fails, an engine that doesn't start. That commit is
+# What stops a release: a failing test, a build that fails, an engine that doesn't start, an app that doesn't open. That commit is
 # not tried again until main moves (or --force); a notification says which step, the log has the rest.
 # A blip (npm, GitHub, the network) is not the commit's fault: the step is tried again first, with a
 # longer pause each time (retry), and if it still fails the whole release is tried again on the next
@@ -37,6 +38,9 @@
 # src/runtime.js), published once per key as its own release here (tag runtime-<key>, never marked latest). A
 # release whose key is already published doesn't pack or upload it again. BOOTHSYNC_RUNTIME_PACK=0 makes the
 # full installer instead (`npm run dist`), with everything in it.
+#
+# A run that takes longer than MAX_RUN (something hangs) is ended, with a notification naming the step: launchd starts
+# no other while it lives, so nothing would ever go out again. It counts as a try that failed for another reason.
 #
 # Nothing here touches ~/.boothsync, your projects or the folder you work in.
 #
@@ -55,6 +59,7 @@ SOURCE="Aaron-Wickham/boothsync"              # the code: the same release, tagg
 ROOT="$HOME/.boothsync-release"
 BUILD="$ROOT/build"
 APPDIR="$ROOT/app"
+UPDATING="$APPDIR/desktop/build/.updating"  # this Mac's copy is being replaced: BoothSync opened meanwhile waits (src/updating.js)
 PAGES="$ROOT/pages"   # a clone of the releases repo: its docs/ is the download page (GitHub Pages)
 STATE="$ROOT/state"
 LOG="$ROOT/auto-release.log"
@@ -62,8 +67,11 @@ LOG_MAX_BYTES=5000000                                   # then it becomes auto-r
 RELEASE_EVERY_HOURS="${BOOTHSYNC_RELEASE_EVERY_HOURS:-${MULTICUT_RELEASE_EVERY_HOURS:-24}}"
 CAPTURE_PORT="${BOOTHSYNC_CAPTURE_PORT:-${MULTICUT_CAPTURE_PORT:-8798}}"          # the demo engine the website's images are taken from
 SITE_FEED="${BOOTHSYNC_SITE_FEED:-https://aaron-wickham.github.io/boothsync-releases/latest.json}"  # the page's own copy
+MAX_RUN="${BOOTHSYNC_MAX_RUN:-14400}"                     # seconds a run may take; a release is usually about 15 minutes
 FORCE="${1:-}"
 CAPTURE_EPID=""
+WATCH_PID=""
+RELEASING=""
 STEP=""
 
 say() { echo "[$(date '+%F %T')] $*"; }
@@ -86,13 +94,49 @@ retry() {
   done
 }
 
+# lock_live <lock folder> <now> <max age>: is the run that made it still going? Its process must be there, and the
+# lock no older than a run may be: after a restart of the Mac the number may be another program's.
+lock_live() {
+  local pid at
+  pid=$(cat "$1/pid" 2>/dev/null) || return 1
+  [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || return 1
+  at=$(cat "$1/at" 2>/dev/null) || at=""
+  [[ ! "$at" =~ ^[0-9]+$ ]] || (( $2 - at <= $3 ))
+}
+
+# end_tree <pid> <signal> [<pid to spare>]: a process and everything it started, the youngest first
+end_tree() {
+  local child
+  if [[ "$1" == "${3:-}" ]]; then return 0; fi
+  for child in $(pgrep -P "$1"); do end_tree "$child" "$2" "${3:-}"; done
+  kill "-$2" "$1" 2>/dev/null || true
+}
+
+# watch_run <pid> <seconds>: end that run when it is still going after that long. It is told first (its TERM trap
+# waits for the step in hand), then what it is waiting for is ended, by force if need be.
+watch_run() {
+  local run="$1" seconds="$2" me child
+  me=$(exec sh -c 'echo $PPID')  # this subshell's own number (bash 3 has no BASHPID)
+  sleep "$seconds" &
+  child=$!
+  trap 'kill "$child" 2>/dev/null; exit 0' TERM
+  wait "$child"
+  kill -TERM "$run" 2>/dev/null || return 0
+  for child in $(pgrep -P "$run"); do end_tree "$child" TERM "$me"; done
+  sleep "${3:-20}"
+  end_tree "$run" KILL "$me"
+}
+
 # release_due <main's sha> <released sha> <failed sha> <released at, epoch seconds> <now> <hours> <force>
 # Says why on stdout and returns 0 only when a release should be built now:
-#   due | nothing-new | failed-before | wait:<seconds until the last release is old enough>
+#   due | nothing-new | already-out | failed-before | wait:<seconds until the last release is old enough>
 release_due() {
   local new="$1" released="$2" failed="$3" at="$4" now="$5" hours="$6" force="$7"
+  if [[ "$new" == "$released" ]]; then
+    if [[ "$force" == "--force" ]]; then echo "already-out"; else echo "nothing-new"; fi
+    return 1
+  fi
   if [[ "$force" == "--force" ]]; then echo "due"; return 0; fi
-  if [[ "$new" == "$released" ]]; then echo "nothing-new"; return 1; fi
   if [[ "$new" == "$failed" ]]; then echo "failed-before"; return 1; fi
   [[ "$hours" =~ ^[0-9]+$ ]] || hours=24
   if [[ "$at" =~ ^[0-9]+$ ]] && (( now - at < hours * 3600 )); then
@@ -217,17 +261,19 @@ run_tests() {
   (cd "$BUILD/engine" && uv run --frozen pytest -q -n auto --dist loadfile) || return 1
 }
 
-# unfinished <main's sha>: that version is out, but publishing it again (--force) stopped part way: go on.
-unfinished() {
-  [[ "$(state released)" == "$1" && "$(state try-later)" == "$1 "* && "$(state failed)" != "$1" ]]
-}
-
-# The installer and its latest.json, as a release of the public repo. One of the same version that is
-# there already stays up, and gets the new files.
+# The installer and its latest.json, as a release of the public repo. One that is already out whole (an earlier try
+# got through, and only its answer was lost) stays exactly as it is: people have it. One that isn't whole gets its files.
 upload_release() {
-  if gh release view "v$VERSION" --repo "$RELEASES" >/dev/null 2>&1; then
-    gh release upload "v$VERSION" --repo "$RELEASES" --clobber "$BUILD/desktop/dist/BoothSync-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json" \
-      && gh release edit "v$VERSION" --repo "$RELEASES" --title "BoothSync $VERSION" --notes "$NOTES_MD" --latest
+  local have dist="$BUILD/desktop/dist" theirs="$STATE/theirs"
+  if have=$(gh release view "v$VERSION" --repo "$RELEASES" --json isDraft,assets -q '"\(.isDraft) \([.assets[].name] | join(" "))"' 2>/dev/null); then
+    if [[ "$have" == "false "*"BoothSync-$VERSION-arm64.dmg"* && "$have" == *"latest.json"* ]]; then
+      say "$VERSION is already out: its files stay as they are"
+      rm -rf "$theirs" && gh release download "v$VERSION" --repo "$RELEASES" --pattern latest.json --dir "$theirs" \
+        && mv -f "$theirs/latest.json" "$dist/latest.json" && rm -rf "$theirs"
+      return
+    fi
+    gh release upload "v$VERSION" --repo "$RELEASES" --clobber "$dist/BoothSync-$VERSION-arm64.dmg" "$dist/latest.json" \
+      && gh release edit "v$VERSION" --repo "$RELEASES" --title "BoothSync $VERSION" --notes "$NOTES_MD" --draft=false --latest
     return
   fi
   gh release create "v$VERSION" --repo "$RELEASES" --title "BoothSync $VERSION" --notes "$NOTES_MD" --latest \
@@ -278,6 +324,12 @@ upload_runtime() {
   rm -f "$dir/boothsync-runtime-$RUNTIME_KEY.tar.gz"  # published; runtime.json is all a later build needs
 }
 
+# The line naming the .dmg's SHA-256, from latest.json
+checksum_of_dist() {
+  node -e 'const f=require(process.argv[1]); const { checksumLine } = require(process.argv[2]); console.log(checksumLine(f.sha256, f.url.split("/").pop()))' \
+    "$BUILD/desktop/dist/latest.json" "$BUILD/desktop/scripts/write-feed.js"
+}
+
 # Test, build, check and publish main as $VERSION. STEP names what was being done when it stopped.
 # Returns 1 when the commit itself is at fault (a test, the build, the engine's smoke test) and 2 when
 # the world was (fetching main or its dependencies, the upload, both after their retries).
@@ -299,7 +351,7 @@ build_release() {
     retry 3 20 fetch_runtime_manifest || return 2
     dist_cmd="dist:runtime"
   fi
-  STEP="the build (npm run $dist_cmd: the installer, and the frozen engine's smoke test)"
+  STEP="the build (npm run $dist_cmd: the installer, the frozen engine's smoke test, and opening the packed app)"
   (cd "$BUILD/desktop" && BOOTHSYNC_VERSION="$VERSION" npm run "$dist_cmd") || return 1
   if [[ -n "$RUNTIME_KEY" ]]; then  # what the installer just built names, kept: upload_runtime may replace runtime.json
     RUNTIME_SHA=$(node -e 'console.log(require(process.argv[1]).sha256)' "$BUILD/desktop/build/runtime/$RUNTIME_KEY/runtime.json") || return 1
@@ -308,8 +360,7 @@ build_release() {
   (cd "$BUILD/desktop" && BOOTHSYNC_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$FEED_DOWNLOADS/releases/download/v$VERSION/" "$notes_line") || return 1
   node -e 'const fs=require("fs"); const f=process.argv[1]; const j=JSON.parse(fs.readFileSync(f)); j.items=require(process.argv[2]).items; fs.writeFileSync(f, JSON.stringify(j, null, 2)+"\n")' "$BUILD/desktop/dist/latest.json" "$notes_json" || return 1
   # the .dmg's SHA-256 (latest.json has it for the download page) ends the release's notes, here and in the main repo
-  dmg_sha=$(node -e 'const f=require(process.argv[1]); const { checksumLine } = require(process.argv[2]); console.log(checksumLine(f.sha256, f.url.split("/").pop()))' \
-    "$BUILD/desktop/dist/latest.json" "$BUILD/desktop/scripts/write-feed.js") || return 1
+  dmg_sha=$(checksum_of_dist) || return 1
   echo "$dmg_sha" >"$STATE/notes/$VERSION.sha256"
   NOTES_MD="$NOTES_MD"$'\n\n'"$dmg_sha"
   if [[ -n "$RUNTIME_KEY" ]]; then
@@ -318,6 +369,7 @@ build_release() {
   fi
   STEP="the upload"
   retry 3 30 upload_release || return 2
+  if dmg_sha=$(checksum_of_dist); then echo "$dmg_sha" >"$STATE/notes/$VERSION.sha256"; fi  # what is really out
   # what the website is published from, kept so a publish that fails can be tried again on a later run
   STEP="keeping the website's files"
   rm -rf "$STATE/site.new" && cp -R "$BUILD/site" "$STATE/site.new" && cp "$BUILD/desktop/dist/latest.json" "$STATE/site.new/latest.json" \
@@ -411,19 +463,33 @@ exec >>"$LOG" 2>&1
 
 # one run at a time (a release takes several minutes; launchd starts the next tick regardless)
 if ! mkdir "$STATE/lock" 2>/dev/null; then
-  pid=$(cat "$STATE/lock/pid" 2>/dev/null || true)
-  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then exit 0; fi
+  if lock_live "$STATE/lock" "$(date +%s)" $((MAX_RUN + 600)); then exit 0; fi
+  say "the last run ended without giving its lock back: going on"
   rm -rf "$STATE/lock" && mkdir "$STATE/lock" || exit 0
 fi
+date +%s >"$STATE/lock/at"
 echo $$ >"$STATE/lock/pid"
 # a Mac that sleeps mid-run fails the tests on timeouts (0.1.527 did): stay awake while this run lives
 if command -v caffeinate >/dev/null 2>&1; then caffeinate -i -s -w $$ & fi
 cleanup() {
   # the demo engine never outlives this run, however it ends
   if [[ -n "$CAPTURE_EPID" ]]; then kill "$CAPTURE_EPID" 2>/dev/null; wait "$CAPTURE_EPID" 2>/dev/null; fi
+  if [[ -n "$WATCH_PID" ]]; then kill "$WATCH_PID" 2>/dev/null; fi
+  if [[ "$(cat "$UPDATING" 2>/dev/null)" == "$$" ]]; then rm -f "$UPDATING"; fi
   rm -rf "$STATE/lock"
 }
 trap cleanup EXIT
+# ended by watch_run (or by hand): said, and tried again on the next runs a few times, as any failure that isn't the commit's
+stopped_part_way() {
+  trap '' TERM
+  say "this run was ended part way${STEP:+, at: $STEP}"
+  if [[ -n "$RELEASING" ]] && ! try_later "$STATE/try-later" "$NEW" 4; then echo "$NEW" >"$STATE/failed"; fi
+  notify "BoothSync's release was stopped" "It took too long${STEP:+ at $STEP}. See ~/.boothsync-release/auto-release.log"
+  exit 1
+}
+trap stopped_part_way TERM
+watch_run $$ "$MAX_RUN" &
+WATCH_PID=$!
 
 [[ -d "$BUILD" && -d "$APPDIR" ]] || { say "not set up: run desktop/scripts/setup-auto-release.sh"; exit 1; }
 
@@ -436,14 +502,14 @@ if needs_migration; then
 fi
 
 # ---- 1. the shared installer ---------------------------------------------------------------------------
-AGAIN="$FORCE"
-if unfinished "$NEW"; then AGAIN="--force"; fi
-WHY=$(release_due "$NEW" "$(state released)" "$(state failed)" "$(state released-at)" "$(date +%s)" "$RELEASE_EVERY_HOURS" "$AGAIN")
+WHY=$(release_due "$NEW" "$(state released)" "$(state failed)" "$(state released-at)" "$(date +%s)" "$RELEASE_EVERY_HOURS" "$FORCE")
 if [[ "$WHY" == "due" ]]; then
-  say "release $VERSION from $NEW"
+  say "release $VERSION from $NEW${FORCE:+ ($FORCE)}"
+  RELEASING=1
   NOTES_MD=""
   build_release
   BUILT=$?
+  RELEASING=""
   if [[ $BUILT -eq 0 ]]; then
     echo "$NEW" >"$STATE/released"; date +%s >"$STATE/released-at"
     rm -f "$STATE/failed" "$STATE/try-later" "$STATE/source-released" "$STATE/site-published" "$STATE/waiting"
@@ -458,6 +524,8 @@ if [[ "$WHY" == "due" ]]; then
     say "release $VERSION FAILED at: $STEP"
     notify "BoothSync $VERSION wasn't released" "Stopped at $STEP. See ~/.boothsync-release/auto-release.log"
   fi
+elif [[ "$WHY" == "already-out" ]]; then
+  say "$VERSION is already out, and a published version is never replaced: merge something to release again"
 elif [[ "$WHY" == wait:* && "$(state waiting)" != "$NEW" ]]; then
   # said once per commit, not every 15 minutes
   say "main is at $VERSION; it goes out in about $(( (${WHY#wait:} + 3599) / 3600 )) h (one release every $RELEASE_EVERY_HOURS h; --force releases now)"
@@ -466,6 +534,7 @@ fi
 
 # ---- 1b. what follows a release, each tried again on every run until it has gone through ----------------
 RELEASED=$(state released)
+STEP="the main repo's release and the website"
 if [[ -n "$RELEASED" ]]; then
   RELEASED_VERSION=$(version_of "$RELEASED")
   if [[ "$(state source-released)" != "$RELEASED" ]]; then
@@ -488,6 +557,9 @@ fi
 # ---- 2. this Mac's BoothSync ----------------------------------------------------------------------------
 # what's installed is recorded when it's installed (the copy itself may already sit on main: a fresh setup)
 if [[ "$FORCE" == "--force" || ( "$(state app-installed)" != "$NEW" && "$(state app-failed)" != "$NEW" ) ]]; then
+  STEP="this Mac's BoothSync"
+  # said before looking: BoothSync opened from here on waits for the update, one opened before is seen
+  mkdir -p "$(dirname "$UPDATING")" && echo $$ >"$UPDATING"
   if pgrep -qf "BoothSync.app/Contents/MacOS/BoothSync"; then
     say "BoothSync is open: it moves to $VERSION once it's closed"
   elif [[ "$(state failed)" == "$NEW" ]]; then
@@ -512,7 +584,9 @@ if [[ "$FORCE" == "--force" || ( "$(state app-installed)" != "$NEW" && "$(state 
     say "updating this Mac's BoothSync to $VERSION FAILED"
     notify "BoothSync didn't update" "See ~/.boothsync-release/auto-release.log"
   fi
+  rm -f "$UPDATING"
 fi
+STEP=""
 
 # launchd runs ~/.boothsync-release/auto-release.sh, a copy: the next run uses main's version of this script, read
 # straight from main (the build copy only moves when a release is built), checked to be a script bash can

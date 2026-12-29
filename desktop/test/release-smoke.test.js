@@ -42,7 +42,7 @@ function smoke(mode, env = {}) {
   const engine = path.join(dir, "boothsync-engine");
   // the smoke test gives the engine the app's PATH (its own ffmpeg, then the system's): node by its full path
   fs.writeFileSync(engine, `#!/bin/bash\nexec "${process.execPath}" "${path.join(dir, "server.js")}" "$@"\n`, { mode: 0o755 });
-  const r = spawnSync("/bin/bash", [SMOKE, engine], { encoding: "utf8", env: { ...process.env, FAKE_ENGINE: mode, BOOTHSYNC_SMOKE_WAIT: "20", BOOTHSYNC_SMOKE_COLOR: "/usr/bin/true", BOOTHSYNC_SMOKE_MODELS: path.join(dir, "no-models"), ...env } });
+  const r = spawnSync("/bin/bash", [SMOKE, engine], { encoding: "utf8", env: { ...process.env, FAKE_ENGINE: mode, BOOTHSYNC_SMOKE_WAIT: "20", BOOTHSYNC_SMOKE_COLOR: "/usr/bin/true", BOOTHSYNC_SMOKE_FFMPEG: "/usr/bin/true", BOOTHSYNC_SMOKE_MODELS: path.join(dir, "no-models"), ...env } });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
@@ -99,4 +99,10 @@ test("a color program that doesn't run stops the build", () => {
   const r = smoke("ok", { BOOTHSYNC_SMOKE_COLOR: "/usr/bin/false" });
   assert.equal(r.code, 1);
   assert.match(r.err, /the color program/);
+});
+
+test("a shipped ffmpeg that can't save a video stops the build", () => {
+  const r = smoke("ok", { BOOTHSYNC_SMOKE_FFMPEG: "/usr/bin/false" });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /ffmpeg that ships can't save h264_videotoolbox/);
 });

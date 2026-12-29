@@ -61,24 +61,36 @@ test("the first release ever, and one with no record of when the last went out, 
   assert.deepEqual(due({ at: "" }), [0, "due"]);
 });
 
-test("a published version whose files didn't go up again is tried on the next run", () => {
-  const again = (later, failed = "", released = "bbb") => sh(`
-    mkdir -p "$STATE"; echo "${released}" >"$STATE/released"; echo "${failed}" >"$STATE/failed"; ${later ? `echo "${later}" >"$STATE/try-later"` : ":"}
-    unfinished bbb; echo $?`).out;
-  assert.equal(again("bbb 1"), "0");
-  assert.equal(again(""), "1");
-  assert.equal(again("aaa 1"), "1");
-  assert.equal(again("bbb 4", "bbb"), "1", "given up on");
-  assert.equal(again("bbb 1", "", "aaa"), "1", "not out yet: due anyway");
+/** upload_release with a GitHub that has `have` ("<draft?> <files>", or nothing) and serves its own latest.json. */
+function upload(have) {
+  return sh(`
+    gh() {
+      echo "gh $*" >>"$HOME/calls"
+      case "$2" in
+        view) [[ -n "${have}" ]] && echo "${have}" ;;
+        download) local d; while [[ $# -gt 0 ]]; do [[ "$1" == --dir ]] && d="$2"; shift; done; mkdir -p "$d"; echo theirs >"$d/latest.json" ;;
+      esac
+    }
+    BUILD="$HOME/b"; mkdir -p "$BUILD/desktop/dist" "$STATE"; echo ours >"$BUILD/desktop/dist/latest.json"
+    VERSION=1.0.9 NOTES_MD=notes; upload_release; echo "code $?"; cat "$HOME/calls" "$BUILD/desktop/dist/latest.json"`).out;
+}
+
+test("a version that is out whole is never replaced: the page gets what is really out", () => {
+  const out = upload("false BoothSync-1.0.9-arm64.dmg latest.json");
+  assert.match(out, /code 0/);
+  assert.doesNotMatch(out, /release (delete|create|upload|edit)/);
+  assert.match(out, /theirs$/);
 });
 
-test("publishing a version that is out already never takes it down first", () => {
-  const r = sh(`
-    gh() { echo "gh $*" >>"$HOME/calls"; }
-    VERSION=1.0.9 NOTES_MD=notes; upload_release; cat "$HOME/calls"`);
-  assert.doesNotMatch(r.out, /release delete|release create/);
-  assert.match(r.out, /release upload v1\.0\.9 .*--clobber/);
-  assert.match(r.out, /release edit v1\.0\.9 .*--latest/);
+test("a release that isn't whole gets its files, and is never taken down first", () => {
+  for (const have of ["false latest.json", "true BoothSync-1.0.9-arm64.dmg latest.json"]) {
+    const out = upload(have);
+    assert.doesNotMatch(out, /release delete|release create/);
+    assert.match(out, /release upload v1\.0\.9 .*--clobber/);
+    assert.match(out, /release edit v1\.0\.9 .*--draft=false --latest/);
+    assert.match(out, /ours$/);
+  }
+  assert.match(upload(""), /release create v1\.0\.9/);
 });
 
 test("the quick checks come first, and the engine's run side by side", () => {
@@ -90,9 +102,9 @@ test("the quick checks come first, and the engine's run side by side", () => {
   assert.deepEqual(r.out.split("\n"), ["npm test", "npx tsc --noEmit", "npx vitest run", "color --optional", "uv run --frozen pytest -q -n auto --dist loadfile"]);
 });
 
-test("--force releases now, whatever the state", () => {
+test("--force releases now, without waiting for the day", () => {
   assert.deepEqual(due({ force: "--force", at: String(NOW - HOUR) }), [0, "due"]);
-  assert.deepEqual(due({ force: "--force", new: "aaa" }), [0, "due"]);
+  assert.deepEqual(due({ force: "--force", new: "aaa" }), [1, "already-out"], "but never a published version again");
   assert.deepEqual(due({ force: "--force", failed: "bbb" }), [0, "due"]);
 });
 
@@ -290,4 +302,35 @@ test("an installer is never published naming another pack than the one people do
   assert.equal(other.code, 1);
   assert.match(other.out, /"theirs"\}\s*$/);
   assert.equal(packSteps(there, `ours theirs; upload_runtime`).code, 0);
+});
+
+test("a lock counts only while its run is going, and no longer than a run may take", () => {
+  const live = (pid, at) => sh(`mkdir "$HOME/l"; ${pid ? `echo ${pid} >"$HOME/l/pid";` : ""} ${at ? `echo ${at} >"$HOME/l/at";` : ""} lock_live "$HOME/l" 100000 3600; echo $?`).out;
+  assert.equal(live("$$", 99000), "0");
+  assert.equal(live("$$", ""), "0", "a lock from before its time was kept");
+  assert.equal(live("$$", 90000), "1", "the number is another program's by now");
+  assert.equal(live("99999999", 99000), "1");
+  assert.equal(live("", ""), "1");
+});
+
+test("a run that hangs is ended, with everything it started, and says so", () => {
+  const r = sh(`
+    trap 'echo "told"; exit 3' TERM
+    watch_run $$ 1 1 &
+    ( cd / && bash -c 'sleep 61.7; echo "went on"' )
+    echo "next step"`);
+  assert.equal(r.code, 3, r.err);
+  assert.equal(r.out, "told");
+  assert.notEqual(spawnSync("pgrep", ["-f", "sleep 61.7"]).status, 0, "nothing left behind");
+});
+
+test("one that ignores being told is ended by force", () => {
+  const r = sh(`trap '' TERM; watch_run $$ 1 1 & bash -c 'trap "" TERM; while :; do sleep 1; done'`);
+  assert.equal(r.code, null);
+});
+
+test("a run that ends in time takes its watch with it", () => {
+  const r = sh(`watch_run $$ 62.9 & w=$!; sleep 0.5; kill $w; wait $w; echo "ended $?"`);
+  assert.equal(r.out, "ended 0");
+  assert.notEqual(spawnSync("pgrep", ["-f", "sleep 62.9"]).status, 0);
 });
