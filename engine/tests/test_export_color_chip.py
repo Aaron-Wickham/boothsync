@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -16,8 +17,37 @@ from boothsync.media.ffmpeg import lut_filter
 W, H, N = 640, 360, 3
 IN = {"yuv420p": "yuv420p10", "yuv420p10": "yuv420p10", "yuv422p10": "yuv422p10"}
 
-chip = pytest.mark.skipif(bool(os.environ.get("CI")) or color_chip.program() is None or not color_chip.available(),
-                          reason="needs the graphics chip and desktop/scripts/build-color.sh")
+SOURCE = Path(__file__).resolve().parents[2] / "desktop" / "native" / "color" / "main.swift"
+
+chip = pytest.mark.usefixtures("on_the_chip")
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory) -> Path:
+    """The program made from today's source, as desktop/scripts/build-color.sh makes it: the folder it is in."""
+    if os.environ.get("CI"):
+        pytest.skip("GitHub's machines have no graphics chip")
+    if sys.platform != "darwin" or subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True).returncode != 0:
+        pytest.skip("needs a Mac with Xcode's command line tools")
+    folder = tmp_path_factory.mktemp("chip")
+    exe = folder / color_chip.NAME
+    done = subprocess.run(["xcrun", "swiftc", "-O", "-swift-version", "5", "-target", "arm64-apple-macos13.0", "-framework", "Metal",
+                           "-framework", "Foundation", str(SOURCE), "-o", str(exe)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    ran = subprocess.run([str(exe), "--check"], capture_output=True, text=True, timeout=60)
+    if "no graphics chip" in ran.stderr:
+        pytest.skip("this Mac has no graphics chip to use")
+    assert ran.returncode == 0, ran.stderr  # its shaders didn't compile, or drew the wrong picture
+    return folder
+
+
+@pytest.fixture
+def on_the_chip(built, monkeypatch):
+    monkeypatch.setenv("PATH", f"{built}{os.pathsep}{os.environ['PATH']}")
+    color_chip.available.cache_clear()
+    assert color_chip.program() == str(built / color_chip.NAME) and color_chip.available()
+    yield
+    color_chip.available.cache_clear()
 
 
 def _cube(path: Path, lift: float = 0.0) -> Path:
@@ -160,6 +190,126 @@ def test_a_closed_output_ends_it_without_a_word(tmp_path):
     assert p.wait(timeout=30) not in (0, color_chip.CUT_SHORT) and p.stderr.read() == b""
 
 
+@chip
+def test_the_program_takes_the_words_the_engine_gives_it(tmp_path):
+    """`command` as a save uses it, with everything in it: a picture narrower than the frame, a mark, a cut without a table."""
+    raw, cube = _pictures("yuv420p10"), _cube(tmp_path / "a: b.cube", lift=0.2)
+    _ffmpeg(["-f", "lavfi", "-i", "color=c=white:s=40x20,format=rgba", "-frames:v", "1", str(tmp_path / "m.png")])
+    over = color_chip.draw_mark(MarkDraw(str(tmp_path / "m.png"), 20, 20, 40, 20, 100), W, H, "yuv420p", tmp_path)
+    done = subprocess.run(color_chip.command([(1, None), (N - 1, cube)], W, H, "yuv420p", (320, 360), over), input=raw, capture_output=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    luma, _ = _planes(done.stdout, "yuv420p")
+    y = luma.reshape(N, H, W)
+    given = np.frombuffer(raw, "<u2").reshape(N, -1)[:, : W * H].reshape(N, H, W) / 4
+    assert (y[:, 100:, :160] == 16).all() and (y[:, 100:, 480:] == 16).all()  # black beside the picture
+    assert (y[:, 24:36, 24:56] > 230).all()  # the mark, on the black too
+    assert np.abs(y[0, 100:, 160:480] - given[0, 100:, 160:480]).max() <= 1  # the first cut as it is
+    assert (y[1:, 100:, 160:480] - given[1:, 100:, 160:480]).mean() > 10  # the others through a table that lifts
+
+
+# -- around the program (these run everywhere)
+
+
+def test_the_words_it_is_given(monkeypatch):
+    monkeypatch.setattr(color_chip, "program", lambda: "/bin/boothsync-color")
+    runs = [(10, None), (5, Path("/t/a:b.cube"))]
+    assert color_chip.command(runs, 1920, 1080, "yuv420p10", (1440, 1080), Path("/t/mark.raw")) == [
+        "/bin/boothsync-color", "--size", "1920x1080", "--out", "yuv420p10", "--box", "1440x1080+240+0", "--over", "/t/mark.raw", "10:-", "5:/t/a:b.cube"]
+    # half a step of color can't be drawn: the picture starts on an even place
+    plain = color_chip.command(runs[:1], 1920, 1080, "yuv420p", (606, 1078), None)
+    assert plain[5:] == ["--box", "606x1078+656+0", "10:-"]
+
+
+def _program(path: Path, says: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{says}\n")
+    path.chmod(0o755)
+    return path
+
+
+def test_it_is_found_beside_ffmpeg_else_in_the_source_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(color_chip, "__file__", str(tmp_path / "engine" / "src" / "boothsync" / "export" / "color_chip.py"))
+    monkeypatch.setenv("PATH", str(tmp_path / "app"))
+    assert color_chip.program() is None
+    here = _program(tmp_path / "desktop" / "build" / "bin" / "boothsync-color", "exit 0")
+    here.chmod(0o644)
+    assert color_chip.program() is None  # there, but not a program
+    here.chmod(0o755)
+    assert color_chip.program() == str(here)
+    beside = _program(tmp_path / "app" / "boothsync-color", "exit 0")
+    assert color_chip.program() == str(beside)
+
+
+@pytest.fixture
+def asked(tmp_path, monkeypatch):
+    """Asks whether it can run here, of a program that does as it is told; how often it was started is in `.runs`."""
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("BOOTHSYNC_COLOR_CHIP", raising=False)
+    monkeypatch.setattr(color_chip, "_given_up", False)
+
+    def ask(says: str, runs: int = 1) -> bool:
+        exe = _program(tmp_path / "boothsync-color", f'echo "$1" >> "$0.runs"\n{says}')
+        monkeypatch.setattr(color_chip, "program", lambda: str(exe))
+        color_chip.available.cache_clear()
+        return [color_chip.available() for _ in range(runs)][-1]
+
+    ask.runs = lambda: (tmp_path / "boothsync-color.runs").read_text().split() if (tmp_path / "boothsync-color.runs").exists() else []
+    yield ask
+    color_chip.available.cache_clear()
+
+
+def test_it_is_asked_once_whether_it_can_run_here(asked):
+    assert asked("exit 0", runs=3) is True
+    assert asked.runs() == ["--check"]
+
+
+def test_one_that_says_no_hangs_or_wont_start_is_left_alone(asked, monkeypatch, caplog):
+    assert asked("echo no graphics chip >&2; exit 5") is False
+    assert "color stays with ffmpeg: no graphics chip" in caplog.text
+    monkeypatch.setattr(color_chip, "CHECK_S", 0.3)
+    assert asked("exec sleep 30") is False
+    monkeypatch.setattr(color_chip, "program", lambda: "/nowhere/boothsync-color")
+    color_chip.available.cache_clear()
+    assert color_chip.available() is False
+
+
+@pytest.mark.parametrize("name, value", [("CI", "true"), ("BOOTHSYNC_COLOR_CHIP", "0")])
+def test_where_it_is_not_wanted_it_is_not_even_asked(asked, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    assert asked("exit 0") is False and asked.runs() == []
+
+
+def test_after_it_failed_in_a_save_nothing_uses_it(asked):
+    assert asked("exit 0") is True and color_chip.usable()
+    color_chip.give_up()
+    assert not color_chip.usable() and color_chip.available()
+
+
+@pytest.mark.parametrize("pix, tall", [("yuv420p", 2), ("yuv422p10", 1)])
+def test_a_mark_is_told_by_what_it_leaves_of_nothing_and_of_everything(tmp_path, pix, tall):
+    """The two frames `--over` takes: the mark over zeros, and over the most there is."""
+    _ffmpeg(["-f", "lavfi", "-i", "color=c=white:s=40x20,format=rgba", "-frames:v", "1", str(tmp_path / "m.png")])
+    both = {}
+    for opacity in (100, 50):
+        out = color_chip.draw_mark(MarkDraw(str(tmp_path / "m.png"), 100, 60, 40, 20, opacity), W, H, pix, tmp_path)
+        v = np.fromfile(out, "<u2").astype(int)
+        assert len(v) == 2 * (W * H + 2 * (W // 2) * (H // tall))
+        both[opacity] = [f[: W * H].reshape(H, W) for f in v.reshape(2, -1)]
+    for low, high in both.values():
+        assert (low[:50] == 0).all() and (high[:50] == 1023).all()  # where there is no mark, all of the picture shows
+        assert (low[90:] == 0).all() and (high[90:] == 1023).all()
+    inside = np.s_[64:76, 104:136]
+    low, high = both[100]
+    assert np.abs(low[inside] - high[inside]).max() <= 4 and low[inside].min() > 900  # none of it does under a solid mark
+    low, high = both[50]
+    assert np.abs((high - low)[inside] - 511).max() <= 8  # and half of it under a half clear one
+
+
+def test_a_mark_that_cant_be_read_is_trouble_with_the_chip(tmp_path):
+    with pytest.raises(color_chip.ThroughFailed, match="gone.png"):
+        color_chip.draw_mark(MarkDraw(str(tmp_path / "gone.png"), 0, 0, 40, 20, 100), W, H, "yuv420p", tmp_path)
+
+
 # -- which pieces it draws
 
 
@@ -266,8 +416,6 @@ def _saving(path, cuts, w=320, h=180):
 @pytest.fixture
 def stand_in(tmp_path, monkeypatch):
     """A program in the chip's place that only takes 10 bits to 8, so these run where there is no graphics chip."""
-    import sys
-
     exe = tmp_path / "chip" / "stand_in.py"
     exe.parent.mkdir()
     exe.write_text(STAND_IN)
