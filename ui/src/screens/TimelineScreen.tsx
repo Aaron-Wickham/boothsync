@@ -88,7 +88,7 @@ import { StageBar, StageCameras, StageOver, StageScopes, type StageCamera } from
 import { ColourClockContext, LiveColourContext, liveColours, placeColours } from "../lib/liveColour";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
-import { MasterClock, type AudioLike } from "../lib/clock";
+import { MasterClock } from "../lib/clock";
 import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
 import { coverageFraction, footageIn, placedBlocks } from "../lib/editPanel";
 import { freshChange, redoSide, undoSide } from "../lib/history";
@@ -136,6 +136,7 @@ import {
 import { musicOfflineText } from "../lib/missing";
 import { useMasterPeaks } from "../lib/useMasterPeaks";
 import { useProjectCore, useProjectJobs } from "../lib/useProject";
+import { audioAdapter, mediaAdapter, release } from "../lib/mediaAdapters";
 
 /**
  * Followers seek at most this often while he drags the playhead. Measured on #014 with every camera showing: 50 gives
@@ -192,80 +193,6 @@ function parseActive(key: string): Record<string, string | null> {
 }
 /** Program mode lets these recordings play (audit U4): the one on air and the next cut's, this far ahead */
 const NEXT_CUT_LEAD_S = 1;
-
-// One adapter per element: the controller compares followers by element identity.
-const adapters = new WeakMap<HTMLMediaElement, FollowerVideo>();
-
-/**
- * A follower <video> as the controller sees it. play() is fire-and-forget: a play interrupted by a
- * pause or a seek rejects, and the next tick simply asks again.
- */
-function mediaAdapter(el: HTMLMediaElement): FollowerVideo {
-  let a = adapters.get(el);
-  if (!a) {
-    a = {
-      get currentTime() {
-        return el.currentTime;
-      },
-      set currentTime(v: number) {
-        el.currentTime = v;
-      },
-      get playbackRate() {
-        return el.playbackRate;
-      },
-      set playbackRate(v: number) {
-        el.playbackRate = v;
-      },
-      get paused() {
-        return el.paused;
-      },
-      get seeking() {
-        return el.seeking;
-      },
-      play: () => void el.play()?.catch(() => {}),
-      pause: () => el.pause(),
-    };
-    adapters.set(el, a);
-  }
-  return a;
-}
-
-/** The master <audio> as the clock sees it: play() hands back its promise, so a refusal is reported. */
-function audioAdapter(el: HTMLAudioElement): AudioLike {
-  return {
-    get currentTime() {
-      return el.currentTime;
-    },
-    set currentTime(v: number) {
-      el.currentTime = v;
-    },
-    get paused() {
-      return el.paused;
-    },
-    get ended() {
-      return el.ended;
-    },
-    get duration() {
-      return el.duration;
-    },
-    play: () => el.play(),
-    pause: () => el.pause(),
-  };
-}
-
-/**
- * Stop a media element downloading once it leaves the page. Checked a moment later, and only if it really left:
- * React's StrictMode (the dev server) detaches every ref once and attaches it again to the same element, and
- * dropping `src` then left every picture blank in dev.
- */
-function release(el: HTMLMediaElement) {
-  queueMicrotask(() => {
-    if (el.isConnected) return;
-    el.pause();
-    el.removeAttribute("src");
-    el.load();
-  });
-}
 
 /** P with a clip open: the monitor stays vertical */
 export const CLIP_VIEW_NOTE = "With a clip open the picture stays upright. Go to Cuts to see every camera.";
