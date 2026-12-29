@@ -150,7 +150,7 @@ def test_put_and_delete_the_tracklist(client):
 
 from boothsync.analysis.effective import song_names  # noqa: E402
 from boothsync.analysis.effective import EffectiveSong  # noqa: E402
-from boothsync.tracklist import keep_waveforms, locate  # noqa: E402
+from boothsync.tracklist import _match, keep_waveforms, locate  # noqa: E402
 
 
 def shape(seconds, seed):
@@ -348,3 +348,12 @@ def test_a_tracks_file_drop_after_the_next_track_is_found_playing_is_not_a_drop(
     tl.tracks[0].drops = [bar_t(33), bar_t(68)]
     shown = [d.t for d in effective_analysis(st, AnalysisOverrides(), tl).drops if d.visible]
     assert shown == [bar_t(33)]
+
+
+def test_a_track_cut_off_at_the_start_scores_by_its_best_place_not_its_last_one_tried():
+    """Every place where the track starts before the set does counts as a start at 0: the best of them is kept."""
+    a, b = shape(300, 11), shape(400, 12)
+    env = np.concatenate([a[20:], b]) / 140  # the recording starts 20 s into the track
+    t = Track(title="A", duration_s=300, waveform=[int(x) for x in np.interp(np.linspace(0, 299, 1800), np.arange(300), a)])
+    start, end, score, other = _match(env, t)
+    assert start == 0.0 and score > 0.95 and score > other + 0.1

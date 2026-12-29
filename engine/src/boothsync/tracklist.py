@@ -307,9 +307,12 @@ def _match(env: np.ndarray, track: Track, covered: np.ndarray | None = None,
         starts = np.arange(len(score)) - a
         ok = (starts >= -a) & (starts < n)
         idx = np.clip(starts, 0, n - 1)
-        better = ok & (score > curve[idx])
-        curve[idx[better]] = score[better]
-        span[idx[better]] = L / ENV_RATE
+        # every place the track starts before the set does lands on 0: the best of them counts, not the last
+        best = np.full(n, -1.0)
+        np.maximum.at(best, idx[ok], score[ok])
+        better = best > curve
+        curve[better] = best[better]
+        span[better] = L / ENV_RATE
     i = int(np.argmax(curve))
     if curve[i] <= -1:
         return None
