@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
-import numpy as np
 from test_edit_cadence import make
 
 from boothsync.edit import store

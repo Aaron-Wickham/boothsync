@@ -54,7 +54,7 @@ from boothsync.grade import (
     Look, at_end, by_name, camera_look, converted, cut_colour, draw as draw_look, grade_alone, light_at, mood_of, named, packed, part_at, picked, section_grade, shown_look, values,
 )
 from boothsync.looks import LOOKS
-from boothsync.media.color import apply_cube, cube_text
+from boothsync.media.color import cube_text
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.project.grading import ColourFile, Grade, OneColour
 from boothsync.project.models import ColourLook, Project, Recording, SectionGrade

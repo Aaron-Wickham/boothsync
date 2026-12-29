@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field, ValidationError
 from boothsync.api import export as ex, export_saving as saving
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services
+from boothsync.export.render import work_places
 from boothsync.jobs.queue import Job, JobQueue
 from boothsync.paths import app_dir
 from boothsync.project.store import ProjectStore
@@ -413,8 +414,11 @@ def clear_parts(item: Item) -> None:
     """The half-made files of an export that was cut off (by their own names: nobody else's)."""
     dest = Path(item.dest)
     try:
-        for p in dest.parent.glob(f"boothsync-render-{item.id}-*"):
+        ours, hidden, beside = work_places(dest.parent)
+        for p in [p for place in (ours, hidden, beside) for p in place.glob(f"boothsync-render-{item.id}-*")]:
             shutil.rmtree(p, ignore_errors=True)
+        if hidden.is_dir() and not any(hidden.iterdir()):
+            hidden.rmdir()
         dest.with_name(f"{dest.name}.part{dest.suffix}").unlink(missing_ok=True)
     except OSError:
         log.warning("could not clear what was left of %s", dest.name, exc_info=True)

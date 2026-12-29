@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from boothsync.project.models import Camera, Fps, MediaInfo, Project, Recording
+from boothsync.project.models import Camera, Fps, MediaInfo, Recording
 from boothsync.project.store import ProjectExistsError, ProjectStore, folder_name
 
 

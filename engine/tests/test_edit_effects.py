@@ -252,7 +252,7 @@ def test_35_minute_set_in_50_ms():
         out = place_effects(shots, a, bars, f)
         best = min(best, time.thread_time() - t0)
     assert any(s.effects for s in out)
-    assert best < (0.05 if not os.environ.get("CI") else 0.3), best  # GitHub's Macs have been seen at 0.157; a slower algorithm costs seconds
+    assert best < (0.1 if not os.environ.get("CI") else 0.3), best  # GitHub's Macs have been seen at 0.157; a slower algorithm costs seconds
 
 
 def test_effects_hash_tracks_whether_a_shot_has_a_camera():

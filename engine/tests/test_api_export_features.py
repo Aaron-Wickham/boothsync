@@ -9,16 +9,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 from boothsync.api import export as export_api
 from boothsync.api.edit_service import EditService
 
+from conftest import make_wav
 from test_api import client, media, new_camera  # noqa: F401
 from test_api_analysis import fake, wait_status, with_master  # noqa: F401
 from test_api_edit import gen
 from test_api_export import add_rec, clock, rig, rig3, url  # noqa: F401
 from test_api_export_crowd_stem import live  # noqa: F401
-from test_analysis_effective import bar_t
+from test_analysis_effective import bar_t, make_stored
 
 
 def test_every_full_set_export_writes_its_text_files(client, rig3, clock):
@@ -120,8 +122,7 @@ def test_clip_audio_settings(client, rig):
 
 def test_room_mic_scores_need_two_cameras_with_sound(client, rig):
     pid, *_ = rig
-    assert client.get(url(pid, "/room-mics")).json() == []  # one camera has sound: nothing to choose
-    assert client.get(url(pid)).json()["room_mics"] == []
+    assert client.get(url(pid)).json()["room_mics"] == []  # one camera has sound: nothing to choose
 
 
 def _wait(client, pid, job_id, timeout=60.0):
@@ -165,7 +166,7 @@ def test_a_clip_renders_to_an_mp4_beside_the_xmls(client, live, clock, monkeypat
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height", "-of", "csv=p=0",
                             str(out)], capture_output=True, text=True).stdout.split()
     assert "video,1080,1920" in probe and "audio" in probe
-    assert not list(out.parent.glob("boothsync-render-*"))
+    assert not list(out.parent.glob("*boothsync*"))
 
     # the clip reads as saved, to that video, until something in it changes
     def saved():
@@ -601,3 +602,27 @@ def test_every_export_says_when_the_project_cannot_be_read(client, live, how, st
     ):
         r = client.request(method, url(pid, path), json=body)
         assert (r.status_code, r.json().get("error")) == (status, code), (path, r.text)
+
+
+@pytest.mark.parametrize("camera", ["none", "not in time"])
+def test_a_set_with_only_its_music_saves_its_sound(client, media, fake, camera):
+    length = make_stored().duration_s
+    make_wav(Path(media[0]).parent, Path(media[0]).name, np.full((int(length * 48000), 2), 0.1, np.float32))
+    pid = with_master(client, media[0], name="Gig")
+    wait_status(client, pid, "ready")
+    if camera != "none":
+        add_rec(client, pid, new_camera(client, pid, label="GOPRO 1"), "r")
+        client.app.state.services.mutate(pid, lambda p: p.sync.clear())
+    assert client.get(url(pid)).json()["blocked_reason"] == "no_synced_camera"
+    job = client.post(url(pid, "/render"), json={"audio": "wav"})
+    assert job.status_code == 200, job.text
+    done = _wait(client, pid, job.json()["id"], 60)
+    assert done["status"] == "done", done
+    out = Path(client.get(url(pid, f"/render/{job.json()['id']}")).json()["path"])
+    x, sr = sf.read(str(out))
+    assert out.name == "Gig.wav" and abs(x[len(x) // 2]).max() > 0.05
+    # there is nothing but the music, so it has no silence for a picture to fade in
+    m0, m1 = client.get(url(pid)).json()["music"]
+    assert len(x) / sr == pytest.approx(m1 - m0, abs=0.1)
+    r = client.post(url(pid, "/render"), json={"full_set": True})  # a video still needs one
+    assert r.status_code == 409 and r.json()["error"] == "no_synced_camera"

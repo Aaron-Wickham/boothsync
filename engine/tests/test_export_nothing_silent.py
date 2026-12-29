@@ -12,7 +12,7 @@ import pytest
 from boothsync.api import export as export_api, export_features
 from boothsync.export import crowd_stem, graded_clips as gc, posters, render as rendering
 from boothsync.export.common import Builder
-from boothsync.export.render import fit_peaks, render_mp4, save_sound
+from boothsync.export.render import fit_peaks, render_mp4, save_sound, work_places
 from boothsync.export.timeline import ClipItem, ExportSequence, Media, Param, Rate
 from boothsync.grade import Look
 from boothsync.jobs.failure import JobError
@@ -22,7 +22,6 @@ from conftest import make_wav
 from test_analysis_effective import bar_t
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
-from test_api_edit import gen
 from test_api_export import clock, rig, url  # noqa: F401
 from test_api_export_crowd_stem import live  # noqa: F401
 from test_api_export_features import _wait
@@ -298,13 +297,16 @@ def test_the_working_folder_of_a_save_that_was_cut_off_goes_next_time(tmp_path):
     dead.wait()
     names = {"dead": f"boothsync-sound-{dead.pid}-abc", "fresh": f"boothsync-sound-{dead.pid}-new", "alive": f"boothsync-sound-{os.getppid()}-abc",
              "before": "boothsync-sound-k2j3h4", "mine": "boothsync-soundtrack"}
+    places = work_places(tmp_path)
     for k, n in names.items():
-        (tmp_path / n).mkdir()
-        (tmp_path / n / "mix.wav").write_bytes(b"x")
-        if k != "fresh":
-            os.utime(tmp_path / n, (time.time() - 90000,) * 2)
+        for at in places:
+            (at / n).mkdir(parents=True)
+            (at / n / "mix.wav").write_bytes(b"x")
+            if k != "fresh":
+                os.utime(at / n, (time.time() - 90000,) * 2)
     save_sound(_sound(wav, 2), tmp_path / "o.wav")
-    assert {k for k, n in names.items() if (tmp_path / n).exists()} == {"fresh", "alive", "mine"}
+    for at in places:
+        assert {k for k, n in names.items() if (at / n).exists()} == {"fresh", "alive", "mine"}, at
 
 
 def test_jobs_say_what_they_save(client, live, monkeypatch):

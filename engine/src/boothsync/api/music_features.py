@@ -6,9 +6,8 @@ App-wide (no project):
                                            with `learning`, `library` and `lookup` status
   PATCH  /api/music/settings               {learn_from_answers?, library_folder?, acoustid_key?} ("" clears the key)
   GET    /api/music/learning               how many drop answers there are (every project's) and whether the
-                                           model learned from them is in use (boothsync.analysis.learning)
-  POST   /api/music/learning/train         learn again from every project's answers now (it also does on its
-                                           own, in the background, a few seconds after an answer changes)
+                                           model learned from them is in use (boothsync.analysis.learning). It is
+                                           learned again in the background, a few seconds after an answer changes
   DELETE /api/music/learning               forget what was learned and the answers so far (the analysis' own
                                            scores stand; each project keeps its answers)
 Per project:
@@ -113,12 +112,6 @@ def patch_settings(body: SettingsPatch, svc: Services = Depends(get_services)) -
 
 @router.get("/api/music/learning")
 def get_learning(svc: Services = Depends(get_services)) -> dict:
-    return _learning_view(svc)
-
-
-@router.post("/api/music/learning/train")
-def train_learning(svc: Services = Depends(get_services)) -> dict:
-    learning.retrain(svc.store)
     return _learning_view(svc)
 
 

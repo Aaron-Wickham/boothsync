@@ -22,11 +22,13 @@ from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import NO_ZOOM_STYLES, Shot
 from boothsync.edit.picture import whole_shots
 from boothsync.export.crowd_stem import Stem
-from boothsync.export.timeline import ClipItem, CutColour, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
+from boothsync.export.mixdown import seq_fps
+from boothsync.export.timeline import ClipItem, CutColour, ExportSequence, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
 from boothsync.grade import cut_colour, graded_cameras
 from boothsync.media.as_filmed import as_whole, assumed_matrix, read_as, unsqueezed
 from boothsync.media.ffmpeg import read_args
 from boothsync.media.log_curves import LOG_PROFILES
+from boothsync.media.probe import picture_seconds
 from boothsync.project.models import Fps, MediaInfo, Project, Recording
 from boothsync.sync.service import to_master, to_recording
 
@@ -198,6 +200,23 @@ class Builder:
                     continue
                 out.append(p)
         return out
+
+
+def picture_lengths(seqs: list[ExportSequence]) -> list[ExportSequence]:
+    """`seqs` as an editor's file has them: each camera file as long as its picture, where its sound runs on for a frame or
+    two and made it look longer. Never shorter than what the sequences take from it: an editor refuses that."""
+    used: dict[str, int] = {}
+    for q in seqs:
+        path = {m.id: m.path for m in q.media}
+        for i in (i for track in [*q.video, *q.audio] for i in track):
+            if i.media_id in path:
+                used[path[i.media_id]] = max(used.get(path[i.media_id], 0), i.src_out)
+
+    def own(m: Media, fps: float) -> Media:
+        frames = round(picture_seconds(m.path) * fps) if m.width and m.duration != STILL_FRAMES else 0
+        return m.model_copy(update={"duration": max(frames, used.get(m.path, 0))}) if 0 < m.duration - frames <= 2 else m
+
+    return [q.model_copy(update={"media": [own(m, seq_fps(q.rate)) for m in q.media]}) for q in seqs]
 
 
 class MediaTable:

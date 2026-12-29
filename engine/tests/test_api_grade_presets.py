@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from boothsync import grade_presets
 from boothsync.auto_grade import Moment, Shots, follow, look_good

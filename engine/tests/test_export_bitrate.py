@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from boothsync.export.bitrate import Bitrate, over_target, per_second, read_average, read_bitrate, read_settled
+from boothsync.export.bitrate import over_target, per_second, read_average, read_bitrate, read_settled
 
 
 def test_each_second_is_counted_on_its_own():
