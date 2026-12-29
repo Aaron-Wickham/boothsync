@@ -273,7 +273,7 @@ const FRAMING_HINT = "Drag the picture, or use the arrows. Set once per camera; 
 /** The one Timeline screen; `step` is the route it is shown under (Drops, Cuts, Motion, Export or Clips). */
 export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the project without job progress (audit U2): only the song map's progress bar reads the live jobs, below
-  const { project, jobs, readOnly } = useProjectCore();
+  const { project, jobs, readOnly, offline } = useProjectCore();
   // the workspace: panel width, picture height, folded panels, which side (one layout for every step)
   const ws = useWorkspaceLayout();
   const fps = project.settings.fps ?? DEFAULT_FPS;
@@ -558,6 +558,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     if (text) speak(text);
   }, [clock, stopLoop, speak]);
   const toggle = useCallback(() => (live.current.playing ? pause() : play()), [play, pause]);
+  // the project's drive is gone: the screen is put away, and nothing plays behind the page that says so
+  useEffect(() => {
+    if (offline) pause(false);
+  }, [offline, pause]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
   const resumeAfterScrub = useRef(false);

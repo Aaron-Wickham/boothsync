@@ -67,7 +67,7 @@ export function NameTaken({ taken, onDone }: { taken: Taken; onDone: () => void 
           {truncateMiddle(taken.name, 60)}
         </p>
         <div className="btn-row">
-          {!taken.original && <Button onClick={() => answer("replace")}>Replace it</Button>}
+          {!taken.original && <Button variant="danger" onClick={() => answer("replace")}>Replace it</Button>}
           <Button onClick={() => answer("both")}>Keep both</Button>
           <Button variant="ghost" onClick={onDone}>
             Cancel

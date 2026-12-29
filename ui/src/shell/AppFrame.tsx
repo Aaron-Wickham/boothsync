@@ -119,7 +119,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
             <Link to="/" className="brand brand-mark" aria-label="BoothSync, all projects" title="All projects">
               <Logo variant="mark" height={20} />
             </Link>
-            {project ? <ProjectMenu project={project} /> : <span className="skeleton name-skel" aria-hidden="true" />}
+            {project ? <ProjectMenu project={project} /> : state?.loading !== false && <span className="skeleton name-skel" aria-hidden="true" />}
           </>
         ) : (
           <Link to="/" className="brand">

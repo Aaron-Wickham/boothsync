@@ -73,6 +73,8 @@ interface Props {
   syncJob: Job | undefined;
   etaMin: number | null;
   readOnly: boolean;
+  /** The screen is put away (the project's drive is gone): nothing plays. */
+  away?: boolean;
   onNudge: (delta: number) => void;
   onRetryNudge: () => void;
   onDismissNudge: () => void;
@@ -364,6 +366,11 @@ export default function SyncInspector(props: Props) {
       showPlayhead.current(null);
     });
   }, [player]);
+
+  const { away = false } = props;
+  useEffect(() => {
+    if (away) setPlaying(false);
+  }, [away]);
 
   /** Bumped to start the clip again from its beginning (after a move, so what changed is seen at once). */
   const [again, setAgain] = useState(0);

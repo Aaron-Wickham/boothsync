@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation, useParams } from "react-router-dom";
 import ImportSkeleton from "../components/ImportSkeleton";
 import SyncSkeleton from "../components/SyncSkeleton";
@@ -12,9 +12,11 @@ import { describeError } from "../lib/errors";
 import { JobsContext, ProjectContext, useProject, type ProjectCoreValue } from "../lib/useProject";
 import { Button } from "../ui/Button";
 import { Notice } from "../ui/Notice";
+import { useLayer } from "../ui/layers";
 import { SlowNote } from "../ui/SlowNote";
 import AppFrame from "./AppFrame";
 import { CrashBoundary } from "./Crash";
+import { NextStepSlot } from "./NextStep";
 
 /**
  * Layout for /p/:id/*: loads the project once and hands it to the screen through context.
@@ -43,10 +45,10 @@ export default function ProjectShell() {
   // the screen's element is kept while nothing it depends on changed, so the shell rendering for a
   // progress tick (the app bar's job count) doesn't reach down into it
   const body = useMemo(() => {
-    if (offline) return <ProjectOffline folder={offlineFolder} onCheck={refetch} />;
+    if (offline && !core) return <ProjectOffline folder={offlineFolder} onCheck={refetch} />;
     if (notFound) {
       return (
-        <main className="workspace">
+        <main className="screen">
           <h1>This project isn't in BoothSync anymore</h1>
           <p>
             <Link to="/">Back to projects</Link>
@@ -56,13 +58,19 @@ export default function ProjectShell() {
     }
     if (core) {
       return (
-        <ProjectContext.Provider value={core}>
-          <main className="workspace">
-            <CrashBoundary where={stepLabel(pathname)} resetKey={pathname}>
-              <Outlet />
-            </CrashBoundary>
-          </main>
-        </ProjectContext.Provider>
+        <>
+          {offline && <ProjectOffline folder={offlineFolder} onCheck={refetch} over />}
+          <ProjectContext.Provider value={core}>
+            <NextStepWhile on={!offline}>
+              {/* put away while its drive is gone, not taken down: its undo history is there when the drive is back */}
+              <main className="workspace" style={offline ? { display: "none" } : undefined}>
+                <CrashBoundary where={stepLabel(pathname)} resetKey={pathname}>
+                  <Outlet />
+                </CrashBoundary>
+              </main>
+            </NextStepWhile>
+          </ProjectContext.Provider>
+        </>
       );
     }
     if (error) {
@@ -103,8 +111,17 @@ export default function ProjectShell() {
   );
 }
 
-/** The project folder can't be reached (its drive is unplugged): not the same as a deleted project. */
-function ProjectOffline({ folder, onCheck }: { folder: string | null; onCheck: () => Promise<unknown> }) {
+/** The app bar's Next goes with the screen it belongs to. */
+function NextStepWhile({ on, children }: { on: boolean; children: ReactNode }) {
+  const slot = useContext(NextStepSlot);
+  return <NextStepSlot.Provider value={on ? slot : null}>{children}</NextStepSlot.Provider>;
+}
+
+const nothing = () => {};
+
+/** The project folder can't be reached (its drive is unplugged): not the same as a deleted project. `over`: a screen waits under it, and its keys wait too. */
+function ProjectOffline({ folder, onCheck, over = false }: { folder: string | null; onCheck: () => Promise<unknown>; over?: boolean }) {
+  useLayer(over, nothing);
   const [checking, setChecking] = useState(false);
   async function check() {
     setChecking(true);

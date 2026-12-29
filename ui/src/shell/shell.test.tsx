@@ -221,6 +221,7 @@ describe("step nav", () => {
     renderAt();
     expect(await screen.findByText("This project isn't in BoothSync anymore")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
+    expect(document.querySelector(".name-skel")).toBeNull(); // nothing is still loading
   });
 });
 
@@ -403,6 +404,21 @@ describe("offline project folder", () => {
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(await screen.findByRole("heading", { name: "Project folder is offline" })).toBeInTheDocument();
     expect(screen.queryByText("This project isn't in BoothSync anymore")).toBeNull();
+  });
+
+  it("the screen is put away while the drive is gone, and is the same one when it is back", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue(listed);
+    renderAt();
+    const card = await screen.findByRole("heading", { name: /Cam 1/ });
+    getProject.mockRejectedValue(offline());
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await screen.findByRole("heading", { name: "Project folder is offline" });
+    expect(card).not.toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Next:/ })).toBeNull();
+    getProject.mockResolvedValue(twoCams());
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Project folder is offline" })).toBeNull());
+    expect(card).toBeVisible(); // kept, with its undo history, not made again
   });
 });
 

@@ -158,6 +158,16 @@ describe("Settings", () => {
 describe("Settings › Music", () => {
   const music_ = () => within(screen.getByRole("region", { name: "Music" }));
 
+  it("the music folder can be taken away again", async () => {
+    m.settings.mockResolvedValue({ ...MUSIC, library_folder: "/Users/me/Music", library: { folder: "/Users/me/Music", indexed: 120, failed: 0 } });
+    m.patchSettings.mockResolvedValue(MUSIC);
+    render(<SettingsScreen />);
+    await screen.findByText("~/Music");
+    fireEvent.click(music_().getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ library_folder: null }));
+    await waitFor(() => expect(music_().queryByText("~/Music")).toBeNull());
+  });
+
   it("sets the music folder from a typed path (no app picker in a browser)", async () => {
     m.patchSettings.mockResolvedValue({ ...MUSIC, library_folder: "/Users/me/Music", library: { folder: "/Users/me/Music", indexed: 120, failed: 0 } });
     render(<SettingsScreen />);

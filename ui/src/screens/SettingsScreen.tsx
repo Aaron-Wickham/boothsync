@@ -404,6 +404,11 @@ export function MusicCard() {
             ) : (
               <span className="grow muted">None yet</span>
             )}
+            {m.library_folder && (
+              <Button variant="ghost" disabled={busy} title="Stop looking there. Your files stay as they are." onClick={() => void patch({ library_folder: null }, "Couldn't remove the folder. Try again.")}>
+                Remove
+              </Button>
+            )}
             <Button disabled={busy} title="Where your tracks are: BoothSync finds the ones a set played. Files are only read." onClick={() => (app ? void chooseFolder() : setEditFolder(true))}>
               {app ? "Choose…" : "Change…"}
             </Button>

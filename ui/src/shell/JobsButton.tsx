@@ -41,7 +41,8 @@ export default function JobsButton({ stats: all, exports, project, open, onToggl
   const popId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const failedExports = exports.items.filter((i) => i.status === "failed").length;
+  // another project's failed export is listed, but this project isn't the one that failed
+  const failedExports = exports.items.filter((i) => i.status === "failed" && (!project || i.project_id === project.id)).length;
   const stats = failedExports ? { ...all, failed: all.failed + failedExports } : all;
   // an export is listed under Exports, not again among the jobs
   const groups = { ...stats.groups, running: stats.groups.running.filter((j) => !j.export), queued: stats.groups.queued.filter((j) => !j.export) };
