@@ -88,7 +88,7 @@ _LEAD_NUMBER = re.compile(r"^(?:\d{1,3}\s*(?:[.)_]|\s-)\s*|0\d\s+)")
 
 def _own_artist(artist: str | None, title: str) -> tuple[str | None, str]:
     """A title that reads "Artist - Title" (boothsync.tracklist.parse_line's split) drops the artist it
-    repeats ("ZUKE" / "ZUKE - San Andreas Dub"), and gives one to a file whose tags have none."""
+    repeats ("NOVA" / "NOVA - Night Bus Dub"), and gives one to a file whose tags have none."""
     from boothsync.tracklist import parse_line
 
     parsed = parse_line(title)
