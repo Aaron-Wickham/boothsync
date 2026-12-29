@@ -22,6 +22,8 @@ stretch goes to a camera with good picture there (at a shot's head the camera be
 the next one starts early); where none has good picture the shot keeps its own. Then no shot shorter than
 SLIVER_BEATS beats or SLIVER_S seconds stays (the strobe's one-beat shots, `rate` 1, excepted): it becomes
 part of the shot before it or after it, whichever has good picture over it (a cut on the beat stays on it).
+What the user made stays as they made it: a locked shot, and one whose start they placed (cut "hand"), keep
+their camera over bad picture and stay however short they are, and nothing tidied beside them moves the edges.
 """
 from __future__ import annotations
 
@@ -345,14 +347,31 @@ def _other(s: Shot, rid: str, owner: Mapping[str, str], t0: float, t1: float, *,
     })
 
 
+def _mine(s: Shot) -> bool:
+    """A shot the user made: locked, or its start placed by hand. Tidying leaves it alone."""
+    return s.locked or s.cut == "hand"
+
+
+def _runs_into(s: Shot | None, camera: str | None) -> bool:
+    """Whether a stretch of `camera` just before `s` would take away the start the user gave it (one camera twice in a
+    row is one shot)."""
+    return s is not None and _mine(s) and _camera_shot(s) and s.camera_id == camera
+
+
+def _runs_on(s: Shot | None, camera: str | None) -> bool:
+    """Whether a stretch of `camera` just after `s` would make a locked shot longer."""
+    return s is not None and s.locked and _camera_shot(s) and s.camera_id == camera
+
+
 def _avoid_bad(shots: list[Shot], live, owner, bad) -> list[Shot]:
     out: list[Shot] = []
     for k, s in enumerate(shots):
         rid = s.recording_id
-        if not _camera_shot(s) or rid not in live or not _bad_in(bad, rid, s.start, s.end):
+        if _mine(s) or not _camera_shot(s) or rid not in live or not _bad_in(bad, rid, s.start, s.end):
             out.append(s)
             continue
-        before = out[-1].recording_id if out and _camera_shot(out[-1]) else None
+        prev = out[-1] if out else None
+        before = prev.recording_id if prev is not None and _camera_shot(prev) else None
         nxt = shots[k + 1] if k + 1 < len(shots) else None
         after = nxt.recording_id if nxt is not None and _camera_shot(nxt) else None
         pieces: list[Shot] = []
@@ -365,7 +384,8 @@ def _avoid_bad(shots: list[Shot], live, owner, bad) -> list[Shot]:
                 x = b0
             while x < b1 - 1e-9:
                 alts = [(r, _good_until(live, bad, r, x)) for r in live if r != rid]
-                alts = [(r, e) for r, e in alts if e > x + BAD_MIN]
+                alts = [(r, e) for r, e in alts if e > x + BAD_MIN
+                        and not (x <= s.start + 1e-9 and _runs_on(prev, owner[r])) and not (e >= s.end - 1e-9 and _runs_into(nxt, owner[r]))]
                 if not alts:
                     # nobody has good picture here: the shot keeps its own until someone does
                     starts = [z for r in live if r != rid for z in _good_starts(live, bad, r, x, b1)]
@@ -416,7 +436,7 @@ def _no_slivers(shots: list[Shot], live, bad, bt: np.ndarray) -> list[Shot]:
         hit = None
         for j, (a, b) in enumerate(runs):
             t0, t1 = out[a].start, out[b - 1].end
-            if (t0, t1) in tried or not all(_camera_shot(x) for x in out[a:b]) or out[a].rate == 1:
+            if (t0, t1) in tried or not all(_camera_shot(x) for x in out[a:b]) or out[a].rate == 1 or any(map(_mine, out[a:b])):
                 continue
             if is_sliver(bt, t0, t1):
                 hit = j
@@ -428,8 +448,10 @@ def _no_slivers(shots: list[Shot], live, bad, bt: np.ndarray) -> list[Shot]:
         tried.add((t0, t1))
         prev = out[a - 1] if a > 0 else None
         nxt = out[b] if b < len(out) else None
-        can_prev = prev is not None and _camera_shot(prev) and good(live, bad, prev.recording_id, t0, t1)
-        can_next = nxt is not None and _camera_shot(nxt) and good(live, bad, nxt.recording_id, t0, t1)
+        can_prev = (prev is not None and _camera_shot(prev) and not prev.locked and not _runs_into(nxt, prev.camera_id)
+                    and good(live, bad, prev.recording_id, t0, t1))
+        can_next = (nxt is not None and _camera_shot(nxt) and not _mine(nxt) and not _runs_on(prev, nxt.camera_id)
+                    and good(live, bad, nxt.recording_id, t0, t1))
         order = ["next", "prev"] if out[a].cut in _ON_BEAT else ["prev", "next"]
         for way in order:
             if way == "prev" and can_prev:

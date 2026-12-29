@@ -193,6 +193,8 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, vid
                             frame=cut_frame(project, "clip") if video else CLIP_FRAME)
         _, said = ex.land_loudness(seq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs, cancel)
         notes += said
+        few, _ = ex.little_picture(project, seq)
+        notes += [few] if few and not video else []  # (a video says so itself: _save_video)
         seqs.append(seq)
     return seqs, list(dict.fromkeys(notes)), c
 
@@ -204,7 +206,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     `<name>.fcpxml` ({exists} as the Premiere export takes it), or clips with a stamped name. Same sequences as the Premiere export (with song and all-camera
     sequences when those are on). 409 as the Premiere export; nothing_to_export for clips."""
     exists = saving.exists_of(body)
-    pdir, project = svc.store.project_dir(project_id), svc.store.load(project_id)
+    pdir, project = svc.store.project_dir(project_id), svc.load(project_id)
     folder = saving.save_folder(project, pdir)
     ids = body.get("ids") if isinstance(body, dict) else None
     if ids is None:
@@ -317,7 +319,10 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
     can_make(c.project, which)
     if clip_id is None:
         s, label = c.project.export_settings, None
-        eff = ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span)
+        try:
+            eff = ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span)
+        except ValueError as exc:
+            raise ex._too_short(exc) from None
         seconds = max(0.0, eff.end - eff.start)
         spec = spec_of(c.project, which, seconds)
         name = f"{saving.stem_of(c.project)}{shape_word(c.project)}{spec.suffix}"
@@ -439,6 +444,9 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
             raise JobError("said", "This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
         seq = seqs[0]
         made_from = ex.clip_fingerprints(es, pid, es.context(pid).project, [clip_id]).get(clip_id)
+    few, refuse = ex.little_picture(ctx.project, seq)
+    if refuse:
+        raise JobError("said", few)
     keep_crowd(svc, pid, copy)
     over = item.exists == "replace" and not saving.is_original(ctx.project, dest)
     if not over:  # something else may have taken the name while it waited
@@ -477,7 +485,7 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
         except (ApiError, KeyError):  # the project was taken off the list, or its drive is away: the video is saved
             log.info("saved a video of %s, which can't be noted in it now", pid)
     return {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder, "frames": res.frames,
-            "notes": [*res.notes, *said], "poster": poster}
+            "notes": [*([few] if few else []), *res.notes, *said], "poster": poster}
 
 
 def can_make(project: Project, which: str) -> None:
@@ -559,9 +567,9 @@ def play_render(project_id: str, name: str, svc: Services = Depends(get_services
     exports = (svc.store.project_dir(project_id) / "exports").resolve()
     if name != Path(name).name or name.startswith(".") or Path(name).suffix.lower() not in (".mp4", ".mov"):
         raise ApiError(404, {"error": "not_found", "detail": "That video isn't there."})
-    path = next((p for p in saving.written(svc.store.load(project_id), project_id) if p.name == name and p.is_file()),
+    path = next((p for p in saving.written(svc.load(project_id), project_id) if p.name == name and p.is_file()),
                 (exports / name).resolve())
-    if path.name != name or (path.parent != exports and path not in saving.written(svc.store.load(project_id), project_id)):
+    if path.name != name or (path.parent != exports and path not in saving.written(svc.load(project_id), project_id)):
         raise ApiError(403, {"error": "forbidden", "detail": "outside the project's exports folder"})
     if not path.is_file():
         raise ApiError(404, {"error": "not_found", "detail": "That video isn't there. It may have been moved or deleted."})

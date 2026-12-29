@@ -16,6 +16,7 @@ import uuid
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from boothsync.edit.effects import NUMBERS, switch_values, zoom_table
+from boothsync.kept_entries import unread_entries
 from boothsync.paths import app_dir
 from boothsync.project.models import PART_KINDS, ZOOM_KINDS, EffectSetting, EffectSettings, MotionParams
 
@@ -146,7 +147,8 @@ def _write(presets: list[MotionPreset]) -> None:
     from boothsync.project.store import _atomic_write  # lazy: project.store imports the models
 
     presets_path().parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write(presets_path(), json.dumps([p.model_dump(mode="json") for p in presets], indent=2))
+    kept = unread_entries(presets_path(), MotionPreset)
+    _atomic_write(presets_path(), json.dumps([*(p.model_dump(mode="json") for p in presets), *kept], indent=2))
 
 
 def save_preset(name: str, setting: EffectSetting) -> MotionPreset:

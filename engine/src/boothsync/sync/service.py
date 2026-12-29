@@ -38,7 +38,7 @@ PEAK_RATIO_CAP = 1e6
 MIN_CONFIDENCE = 0.6
 MIN_PEAK_RATIO = 2.0
 SMEAR_MIN_AGREE = 0.8  # this share of check points agreeing: a smeared whole-recording match is no warning
-MIN_INLIER_WINDOWS = 5
+MIN_INLIER_WINDOWS = 5  # check points that must agree; all of them in a recording with room for only 3 or 4
 SILENT_DBFS = -60.0  # loudest second below this: a muted or dead mic, nothing to match
 
 # -- mapping ---------------------------------------------------------------
@@ -185,6 +185,13 @@ def steady_windows(master: np.ndarray, rec: np.ndarray, sr: int, windows: list[t
     return windows
 
 
+def points_needed(rec_len: float) -> int:
+    """How many check points must agree in a recording this long: MIN_INLIER_WINDOWS, or all it has room for, but
+    never under LOCK_MIN_WINDOWS (one or two can't vouch for each other, so a clip that short is always looked at)."""
+    room = math.floor((rec_len - WINDOW_S) / WINDOW_STEP_S + 1e-9) + 1
+    return max(LOCK_MIN_WINDOWS, min(MIN_INLIER_WINDOWS, room))
+
+
 def _sync_clip(master: np.ndarray, rec: np.ndarray, sr: int, on_progress: ProgressFn) -> SyncResult:
     """A clip under CLIP_S: its place by its whole sound, on the first arrival in it. When the music isn't heard in it
     (it is silent then, or the crowd drowns it) no place is made up: the clip waits to be lined up, or for its
@@ -317,6 +324,7 @@ def _result(offset: float, drift_ppm: float, confidence: float, windows: list[tu
             inliers: list[bool], repeats: float | None, rec_len: float) -> SyncResult:
     """The result with every doubt about it. `repeats`: how little the match stands above the next, when too little."""
     n_inliers, n = sum(inliers), len(windows)
+    agree = f"{n_inliers} of {n} check points agree"
     reasons: list[SyncReason] = []
     if repeats is not None:
         reasons.append(
@@ -328,23 +336,24 @@ def _result(offset: float, drift_ppm: float, confidence: float, windows: list[tu
             )
         )
     if n and confidence < MIN_CONFIDENCE:  # with no check points, few_check_points says it
-        reasons.append(
-            SyncReason(
-                code="low_agreement",
-                short="Check points disagree",
-                detail=f"{n_inliers} of {n} check points agree.",
-                level="warn",
-            )
-        )
-    if n_inliers < MIN_INLIER_WINDOWS:
-        reasons.append(
-            SyncReason(
-                code="few_check_points",
-                short="Short clip, few check points",
-                detail=f"Only {n} check point{'' if n == 1 else 's'} in a {fmt_mss(rec_len)} clip.",
-                level="warn",
-            )
-        )
+        # confidence is the share that agrees times how well those match: say which of the two is the low one
+        if n_inliers == 0:
+            short, detail = "Weak match", "The sound match is weak at every spot checked."
+        elif n_inliers >= MIN_CONFIDENCE * n:
+            short, detail = "Weak match", f"{agree}, but the sound match is weak."
+        else:
+            short, detail = "Check points disagree", f"{agree}."
+        reasons.append(SyncReason(code="low_agreement", short=short, detail=detail, level="warn"))
+    need = points_needed(rec_len)
+    if n_inliers < (MIN_INLIER_WINDOWS if rec_len < CLIP_S else need):
+        clip = need < MIN_INLIER_WINDOWS
+        what = f"{fmt_mss(rec_len)} {'clip' if clip else 'recording'}"
+        if n < need or n_inliers >= need:
+            detail = f"Only {n} check point{'' if n == 1 else 's'} in a {what}."
+        else:
+            detail = f"{agree}. A {what} needs {need}."
+        reasons.append(SyncReason(code="few_check_points", short="Short clip, few check points" if clip else "Few check points",
+                                  detail=detail, level="warn"))
     status = "needs_review" if reasons else "ok"
     return SyncResult(
         offset_s=_finite(offset),

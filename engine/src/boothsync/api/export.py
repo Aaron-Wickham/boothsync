@@ -58,7 +58,7 @@ from boothsync.export.loudness import MAX_DB, master_peak_db, measured_room_gain
 from boothsync.export.rate import export_fps, rate_view
 from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
-from boothsync.export.render import is_still, project_looks
+from boothsync.export.render import is_still, project_looks, without_picture
 from boothsync.export.framed import Framed
 from boothsync.export.video import at_video_rate, clip_mark, cut_frame, mark, rate_of, spec_of
 from boothsync.export.text_outputs import text_outputs
@@ -73,6 +73,7 @@ from boothsync.edit.footage import recording_spans
 from boothsync.export.mixdown import seq_fps
 from boothsync.export.graded_clips import GradedClip, make as make_graded, older as older_graded, plan as plan_graded, size_of as graded_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri
+from boothsync.project.sync_state import current_result
 from boothsync.project.models import crowd_offset, ClipCrowd, ColourMatch, ExportSettings, LastExport, Project, Recording
 from boothsync.sync.service import to_master, to_recording
 
@@ -681,9 +682,25 @@ def video_fingerprint(project: Project, fingerprint: str) -> str:
     return f"{fingerprint}:{mark(project)}"
 
 
+def little_picture(project: Project, seq: ExportSequence) -> tuple[str | None, bool]:
+    """What to say when no camera has picture for most of `seq` (None: they have enough), and whether to refuse a video
+    of it: with no picture at all, or when a camera left out until its sync is checked may be the reason."""
+    gone, total = without_picture(seq), max(1, seq.duration)
+    if 2 * gone <= total:
+        return None, False
+    waiting = [c.label for c in project.cameras
+               if any((r := current_result(project, x.id)) is not None and r.status == "needs_review" for x in c.recordings)]
+    fps = seq_fps(seq.rate)
+    said = ("No camera has picture in this video." if gone >= total
+            else f"No camera has picture for {mmss(gone / fps)} of this video's {mmss(total / fps)}.")
+    if waiting:
+        said += f" Check the sync of {' and '.join(waiting)} in the Sync step, then make the cuts again."
+    return said, gone >= total or bool(waiting)
+
+
 def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
-    """A camera whose files are offline, and one smaller than a sequence (scaled up), once each."""
-    out: list[str] = []
+    """Little or no picture, a camera whose files are offline, and one smaller than a sequence (scaled up), once each."""
+    out = list(dict.fromkeys(said for seq in seqs if (said := little_picture(project, seq)[0]) is not None))
     owner: dict[str, str] = {}
     for cam in sound_rows(project):
         for rec in cam.recordings:
@@ -1073,7 +1090,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     files beside it {tracklist, srt, vtt, markers} and `posters` (a JPEG per chapter, with `posters`);
     `loudness`: the loudness landing (land_loudness) or null."""
     exists = saving.exists_of(body)
-    pdir, project = svc.store.project_dir(project_id), svc.store.load(project_id)
+    pdir, project = svc.store.project_dir(project_id), svc.load(project_id)
     saving.check_name(project, saving.save_folder(project, pdir), f"{saving.stem_of(project)}.xml", exists)
     if project.export_settings.graded_clips:
         graded_ready(_sequence(es, project_id))  # before the crowd sound is made
@@ -1349,7 +1366,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     404 unknown_clip; 409 no_analysis / no_synced_camera / master_offline / nothing_to_export / cannot_write."""
     pdir = svc.store.project_dir(project_id)  # 404 for unknown projects
     wanted = _clip_ids(body)
-    saving.save_folder(svc.store.load(project_id), pdir)  # 409 folder_missing before anything is made
+    saving.save_folder(svc.load(project_id), pdir)  # 409 folder_missing before anything is made
     c = es.context(project_id)
     es.require_ready(c)
     _master_path(c.project)
@@ -1685,7 +1702,7 @@ def _exported(svc: Services, project_id: str, body: Any) -> Path:
         raise ApiError(400, {"error": "invalid_body", "detail": "Send {path} of an exported file."})
     path = Path(raw).resolve()
     if (not path.is_relative_to(exports) or path == exports) and not any(
-            path == p or path.is_relative_to(p) for p in saving.written(svc.store.load(project_id), project_id)):
+            path == p or path.is_relative_to(p) for p in saving.written(svc.load(project_id), project_id)):
         raise ApiError(400, {"error": "outside_exports", "detail": "That file is not in this project's exports folder."})
     if not path.exists():
         raise ApiError(404, {"error": "not_found", "detail": "That file is gone."})

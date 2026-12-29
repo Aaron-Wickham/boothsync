@@ -1119,6 +1119,8 @@ MIN_MUSIC_S = 10.0  # the music lasts at least this long, however its edges are 
 def music_span_of(stored: StoredAnalysis, ov: AnalysisOverrides) -> tuple[float, float]:
     """The music's [start, end]: the analysis', with the user's start / end (music_bounds) over it."""
     m0, m1 = stored.music_span
+    if m1 <= m0:  # no beat was found anywhere (talking, a silent file): all of it, so that it can still be cut and saved
+        m0, m1 = 0.0, stored.duration_s
     for b in ov.music_bounds:
         if b.edge == "start":
             m0 = b.t
