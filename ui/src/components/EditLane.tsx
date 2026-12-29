@@ -11,12 +11,12 @@ import { DenseShots, isDense, type DenseShot } from "./DenseCuts";
 import { effectLabels } from "../lib/effects";
 import { extendTo, rangeSelection, selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
 import { shotLabel, type ShotLabel } from "../lib/shotLabel";
-import { DRAG_THRESHOLD_PX, EDGE_PAN_PX } from "../lib/songMapEdit";
+import { DRAG_THRESHOLD_PX } from "../lib/songMapEdit";
 import { timeToX, xToTime, type CoverageBlock, type View } from "../lib/timeline";
 import CamChip from "./CamChip";
 import { roleLabel, spanTime } from "./Lane";
 import RecSuffix from "./RecSuffix";
-import { useWindowDrag } from "./useWindowDrag";
+import { panAtEdge, useWindowDrag } from "./useWindowDrag";
 import { OutsideMaster } from "./Timeline";
 
 /** Shot label widths (UX spec, "Width rules"). */
@@ -109,21 +109,31 @@ export interface EdgeDragProps {
 
 const EDGE_EPS = 1e-3;
 
-/** The grid beat nearest `t` strictly inside (lo, hi): an edge keeps at least a beat on each side. Null when none. */
+/** The shortest cut a hand edit may leave on either side of an edge (engine edit/cadence.py MIN_BEATS, edit_service.py MIN_HAND). */
+export const MIN_CUT_BEATS = 2;
+
+/** The grid beats an edge between `lo` and `hi` may sit on: both cuts keep MIN_CUT_BEATS, counted as the engine does. */
+function edgeBeats(grid: Pick<Grid, "beats">, lo: number, hi: number): Grid["beats"] {
+  const first = (t: number) => {
+    const i = grid.beats.findIndex((b) => b.t >= t - EDGE_EPS);
+    return i < 0 ? grid.beats.length : i;
+  };
+  return grid.beats.slice(first(lo) + MIN_CUT_BEATS, Math.max(0, first(hi) - MIN_CUT_BEATS + 1));
+}
+
+/** The grid beat nearest `t` that an edge between `lo` and `hi` may sit on. Null when none. */
 export function snapEdge(grid: Pick<Grid, "beats">, t: number, lo: number, hi: number): number | null {
   let best: number | null = null;
-  for (const b of grid.beats) {
-    if (b.t <= lo + EDGE_EPS || b.t >= hi - EDGE_EPS) continue;
+  for (const b of edgeBeats(grid, lo, hi)) {
     if (best === null || Math.abs(b.t - t) < Math.abs(best - t)) best = b.t;
   }
   return best;
 }
 
-/** The next grid beat from `t` in `dir`, strictly inside (lo, hi); null when the edge can go no further that way. */
+/** The next grid beat from `t` in `dir` that an edge between `lo` and `hi` may sit on; null when it can go no further that way. */
 export function stepEdge(grid: Pick<Grid, "beats">, t: number, dir: 1 | -1, lo: number, hi: number): number | null {
   let best: number | null = null;
-  for (const b of grid.beats) {
-    if (b.t <= lo + EDGE_EPS || b.t >= hi - EDGE_EPS) continue;
+  for (const b of edgeBeats(grid, lo, hi)) {
     if (dir > 0 ? b.t <= t + EDGE_EPS : b.t >= t - EDGE_EPS) continue;
     if (best === null || Math.abs(b.t - t) < Math.abs(best - t)) best = b.t;
   }
@@ -234,6 +244,7 @@ const EditLane = memo(function EditLane(props: Props) {
     const x0 = e.clientX;
     const t0 = at(x0);
     const shift = e.shiftKey;
+    const before = live.current.selection;
     let dragging = false;
     const move = (ev: PointerEvent) => {
       const p = live.current;
@@ -241,12 +252,13 @@ const EditLane = memo(function EditLane(props: Props) {
         dragging = true;
         p.onDragActive(true);
       }
-      if (!dragging) return;
-      p.onSelect(rangeSelection(p.shots, t0, at(ev.clientX)));
-      const x = ev.clientX - trackLeft();
-      const secPerPx = (p.view.end - p.view.start) / Math.max(1, p.widthPx);
-      if (x < EDGE_PAN_PX) p.onPan(-secPerPx * (EDGE_PAN_PX - x));
-      else if (x > p.widthPx - EDGE_PAN_PX) p.onPan(secPerPx * (x - (p.widthPx - EDGE_PAN_PX)));
+      if (dragging) p.onSelect(rangeSelection(p.shots, t0, at(ev.clientX)));
+    };
+    const pan = (ev: PointerEvent, dt: number) => {
+      const p = live.current;
+      const by = dragging ? panAtEdge(ev.clientX - trackLeft(), p.widthPx, p.view, dt) : 0;
+      if (by) p.onPan(by);
+      return by !== 0;
     };
     const up = (ev: PointerEvent) => {
       if (dragging) return;
@@ -258,11 +270,11 @@ const EditLane = memo(function EditLane(props: Props) {
         p.onSeek(t);
       }
     };
-    // a cancelled press selects nothing; either way a drag in progress is switched off
-    startDrag({ move, up, end: () => dragging && live.current.onDragActive(false) });
+    // a cancelled press selects nothing, a cancelled drag puts back what was selected; either way it is switched off
+    startDrag({ move, up, pan, cancel: () => dragging && live.current.onSelect(before), end: () => dragging && live.current.onDragActive(false) });
   };
 
-  /** Drag one edge of the selected cut: snapped to beats, never across a neighbour's edge; Esc cancels. */
+  /** Drag one edge of the selected cut: snapped to beats, never nearer a neighbour's edge than the shortest cut; Esc cancels. */
   const onEdgeDown = (edge: "start" | "end", s: Shot) => (e: ReactPointerEvent<HTMLDivElement>) => {
     const g = live.current.edgeDrag;
     if (e.button !== 0 || !g) return;
@@ -291,34 +303,36 @@ const EditLane = memo(function EditLane(props: Props) {
     setDrag({ edge, from, to, beats: beatsTo(from) });
     live.current.onDragActive(true);
     report.current(from);
-    const pid = e.pointerId;
+    const x0 = e.clientX;
+    let dragging = false;
     const move = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientX - x0) > DRAG_THRESHOLD_PX) dragging = true;
       to = snapEdge(g.grid, at(ev.clientX), lo, hi) ?? from;
       setDrag({ edge, from, to, beats: beatsTo(to) });
       report.current(to);
     };
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      // the drag takes this Esc: the selection stays
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      cancel();
+    // the view follows a pointer held at its edge, as far as the edge can go
+    const pan = (ev: PointerEvent, dt: number) => {
+      const p = live.current;
+      const by = dragging ? panAtEdge(ev.clientX - (laneRef.current?.getBoundingClientRect().left ?? 0), p.widthPx, p.view, dt) : 0;
+      if (by < 0 ? lo >= p.view.start : hi <= p.view.end) return false;
+      if (by) p.onPan(by);
+      return by !== 0;
     };
-    const cancel = startDrag({
-      pointerId: pid,
+    startDrag({
+      pointerId: e.pointerId,
       move,
+      pan,
       up: () => {
         if (Math.abs(to - from) > EDGE_EPS) g.onMove(edge, from, to);
       },
       // release, Esc, pointercancel, a lost window or the lane going away mid-drag: all end here
-      end: () => {
-        window.removeEventListener("keydown", onKey, true);
+      end: (cancelled) => {
         setDrag(null);
         live.current.onDragActive(false);
-        report.current(null);
+        report.current(null, cancelled);
       },
     });
-    window.addEventListener("keydown", onKey, true);
   };
 
   /** A focused edge moves a beat with ← →: the start edge as well as the end, within the same limits as a drag. */

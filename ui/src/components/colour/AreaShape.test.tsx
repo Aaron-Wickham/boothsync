@@ -83,3 +83,18 @@ it("one that follows the DJ is drawn, taken and let go where they are now", asyn
   pull(screen.getByRole("slider", { name: "Width" }), [170, 70], [190, 70]);
   expect(onCommit.mock.calls.at(-1)![0]).toMatchObject({ w: 0.6, follow: [0.5, 0.5] });
 });
+
+it.each([["Esc", () => fireEvent.keyDown(window, { key: "Escape" })], ["a window that loses focus", (el: Element) => (fireEvent.blur(el), fireEvent.blur(window))]])("%s puts it back where it was, and the rest of the press does nothing", async (_, takeAway) => {
+  const { onDrag, onCommit } = await show();
+  const el = screen.getByRole("slider", { name: "Move the area" });
+  fireEvent.pointerDown(el, { clientX: 100, clientY: 60, button: 0, pointerId: 1 });
+  fireEvent.pointerMove(el, { clientX: 120, clientY: 50, pointerId: 1 });
+  takeAway(el);
+  expect(onDrag).toHaveBeenLastCalledWith(area);
+  fireEvent.pointerMove(el, { clientX: 160, clientY: 50, pointerId: 1 });
+  fireEvent.pointerUp(el, { clientX: 160, clientY: 50, pointerId: 1 });
+  expect(onDrag).toHaveBeenCalledTimes(2);
+  expect(onCommit).not.toHaveBeenCalled();
+  pull(el, [100, 60], [120, 50]);
+  expect(onCommit).toHaveBeenCalledTimes(1);
+});

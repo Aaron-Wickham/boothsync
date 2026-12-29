@@ -104,3 +104,40 @@ describe("a spot in the picture", () => {
     expect(spotIn(box, { w: 1920, h: 1080 }, 210, 60)).toBeNull();
   });
 });
+
+describe.each([["Esc", () => fireEvent.keyDown(window, { key: "Escape" })], ["a window that loses focus", (el: Element) => (fireEvent.blur(el), fireEvent.blur(window))]])("%s during a drag", (_, takeAway) => {
+  it("puts a wheel back and saves nothing; the next drag counts", () => {
+    const [onDrag, onCommit] = [vi.fn(), vi.fn()];
+    const value = { x: 0, y: 0, level: 3 };
+    render(<Wheel label="Shadows" value={value} onDrag={onDrag} onCommit={onCommit} />);
+    const disc = screen.getByRole("slider", { name: "Shadows, color" });
+    Object.defineProperty(disc, "clientWidth", { value: 100 });
+    const pull = () => {
+      fireEvent.pointerDown(disc, { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(disc, { clientX: 20, clientY: 10 });
+    };
+    pull();
+    takeAway(disc);
+    expect(onDrag).toHaveBeenLastCalledWith(value);
+    fireEvent.pointerMove(disc, { clientX: 40, clientY: 10 });
+    fireEvent.pointerUp(disc);
+    expect(onDrag).toHaveBeenLastCalledWith(value);
+    expect(onCommit).not.toHaveBeenCalled();
+    pull();
+    fireEvent.pointerUp(disc);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+  it("takes back a curve's new point", () => {
+    const onCommit = vi.fn();
+    render(<CurveBox name="light" label="Light" value={undefined} onCommit={onCommit} />);
+    const el = screen.getByRole("group", { name: "Light curve" });
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 332, height: 240 }) as DOMRect;
+    fireEvent.pointerDown(el, { button: 0, clientX: 166, clientY: 120 });
+    fireEvent.pointerMove(el, { clientX: 166, clientY: 96 });
+    expect(screen.getAllByRole("slider")).toHaveLength(3);
+    takeAway(screen.getAllByRole("slider")[1]);
+    expect(screen.getAllByRole("slider")).toHaveLength(2);
+    fireEvent.pointerUp(el);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+});

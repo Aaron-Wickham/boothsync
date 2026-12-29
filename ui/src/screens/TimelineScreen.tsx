@@ -586,21 +586,24 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const [dragGuide, setDragGuide] = useState<number | null>(null);
   const laneSizes = useLaneSizes(project.id);
   const edgeDragAt = useRef<number | null>(null);
+  /** where the playhead was when the drag began: a cancelled one puts it back */
+  const edgeDragFrom = useRef(0);
   const onEdgeDrag = useCallback(
-    (x: number | null) => {
+    (x: number | null, cancelled = false) => {
       if (x === null) {
         const last = edgeDragAt.current;
         edgeDragAt.current = null;
         setDragGuide(null);
         if (last === null) return;
         scrubThrottle.cancel();
-        seekTo(last);
+        seekTo(cancelled ? edgeDragFrom.current : last);
         if (resumeAfterScrub.current) play();
         resumeAfterScrub.current = false;
         return;
       }
       if (edgeDragAt.current === null) {
         stopPreview.current();
+        edgeDragFrom.current = playhead.get();
         resumeAfterScrub.current = live.current.playing;
         if (live.current.playing) pause(false);
       }
@@ -610,7 +613,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       applyT(clock.currentTime);
       scrubThrottle.call(clock.currentTime);
     },
-    [seekTo, clock, applyT, scrubThrottle, pause, play],
+    [seekTo, clock, applyT, scrubThrottle, pause, play, playhead],
   );
 
   useEffect(() => {
@@ -2145,6 +2148,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onSeek={seekTo}
           onZoomAt={zoomAround}
           onPan={pan}
+          onScrubPan={panView}
           edit={editSlot}
           rows={rows}
           light={lightRow}
@@ -2271,6 +2275,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       sign={onLeft ? 1 : -1}
       onChange={ws.setSideW}
       onDrag={(w) => screenRef.current?.style.setProperty("--side-w", `${w}px`)}
+      onCancel={() => screenRef.current?.style.setProperty("--side-w", `${L.sideW}px`)}
       measure={() => {
         const work = workRef.current;
         const slot = work?.querySelector<HTMLElement>(":scope > .ws-side-slot");
@@ -2361,6 +2366,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               // the picture's height is the user's from the first pixel: the timeline's default cap goes
               delete work.dataset.auto;
               work.style.setProperty("grid-template-rows", rowsFor(h));
+            }}
+            onCancel={() => {
+              const work = workRef.current;
+              if (!work) return;
+              if (L.videoH === null) work.dataset.auto = "";
+              work.style.setProperty("grid-template-rows", rowsFor(L.videoH));
             }}
             measure={() => {
               const pic = videoBox.current?.parentElement;

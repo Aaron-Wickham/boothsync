@@ -38,7 +38,7 @@ it("a drag moves the change, shows where, and saves once when let go", () => {
   pointer("pointerup", 990);
   expect(onMove).toHaveBeenCalledTimes(1);
   expect(onMove).toHaveBeenCalledWith(50, 95);
-  expect(onEdgeDrag).toHaveBeenLastCalledWith(null);
+  expect(onEdgeDrag).toHaveBeenLastCalledWith(null, false);
 });
 
 it("goes no nearer the first cut than a stretch may be, however late that is", () => {
@@ -58,6 +58,12 @@ it("a click on a change, and a drag taken away, save nothing", () => {
   pointer("pointercancel", 700);
   expect(onMove).not.toHaveBeenCalled();
   expect(edge()).toHaveStyle({ left: "500px" });
+  press();
+  pointer("pointermove", 700);
+  fireEvent.keyDown(window, { key: "Escape" });
+  pointer("pointerup", 700);
+  expect(onMove).not.toHaveBeenCalled();
+  expect(onEdgeDrag).toHaveBeenLastCalledWith(null, true); // taken away: the playhead goes back
 });
 
 it("the arrow keys move it, Delete joins", () => {

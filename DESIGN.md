@@ -481,6 +481,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **One Esc closes one layer**: the top one. The Esc stops there, so nothing behind it also reacts (a busy dialog takes the Esc and stays open).
 - **A panel that shows only while something is picked has a Close button**, last in its header (`Panel` `onClose`): a song, a section, a drop, a cut. It lets the pick go, as Esc does. On Drops the panel takes the place of the step's own, so it has "Back to Drops" instead. A long name in a panel's header wraps beside the header's buttons; it never pushes them onto a line of their own.
 - **`topLayerOpen()` is the single gate.** Screen shortcuts (Space, ⌫, ⌘Z and the rest) return early while it is true. There is no `modalOpen()`; do not add a second gate.
+- **A drag is a layer while it lasts** (`components/useWindowDrag.ts`, the one way to drag). Esc puts back what was dragged, and the playhead with it; so does a window that loses focus. No other key acts and no menu opens until it is let go. Held at the view's edge, a drag along the timeline pans at the same speed on every display.
 - **⇧J** toggles the jobs popover.
 - **⌥1–8** switch steps. The app bar lets ⇧J and ⌥1–8 through beside its own jobs popover only (the route change closes it), never behind a menu, dialog or tour.
 - **The one deliberate variant**: the app bar checks `layerCount()` (zero, or one when that one is its own jobs popover) instead of `topLayerOpen()`, so ⇧J can close the popover it opened. Nothing else uses `layerCount()`.

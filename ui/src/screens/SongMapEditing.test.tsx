@@ -169,6 +169,41 @@ describe("Song map editing: dragging a drop", () => {
     expect(a.patchOverrides).not.toHaveBeenCalled();
   });
 
+  it("a window that loses focus ends a drag without saving, and the playhead goes back", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.pointerDown(parts(), { clientX: 205, pointerId: 1, button: 0 });
+    const was = playheadAt();
+    fireEvent.pointerMove(window, { clientX: 260, pointerId: 1 });
+    expect(playheadAt()).toBe(520);
+    fireEvent.blur(window);
+    expect(within(strip()).queryByRole("status")).toBeNull();
+    expect(playheadAt()).toBe(was);
+    fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+    // a press on a possible drop's head too
+    showMarks();
+    fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
+    fireEvent.blur(window);
+    fireEvent.pointerUp(window, { clientX: 300, clientY: 4, pointerId: 1 });
+    await act(async () => {});
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+  });
+
+  it("other keys and a right-click wait while a drop is dragged", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.pointerDown(parts(), { clientX: 205, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 260, pointerId: 1 });
+    key("Backspace", { code: "Backspace" }); // would remove Drop 1
+    key("4", { code: "Digit4", altKey: true }); // would leave the step
+    fireEvent.contextMenu(parts(), { clientX: 405, clientY: 10 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(within(strip()).getByRole("status")).toBeInTheDocument();
+    fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "move_drop", t: 410, to: 520 }]));
+    expect(a.patchOverrides).toHaveBeenCalledTimes(1);
+  });
+
   it("skips bar lines within 2 beats of another drop", async () => {
     renderScreen();
     await loaded();
@@ -384,6 +419,7 @@ describe("Song map editing: keys", () => {
     renderScreen();
     await loaded();
     fireEvent.pointerDown(parts(), { clientX: 175, pointerId: 1, button: 0 }); // the build, 300..410
+    fireEvent.pointerCancel(window, { pointerId: 1 }); // let go: the keys wait while a press is down
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Build · Song 1"));
     key("b", { code: "KeyB" });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "shift_bars", start: 300, end: 410, shift: 1 }]));
@@ -705,6 +741,7 @@ describe("Song map editing: fix round 1", () => {
     renderScreen();
     await loaded();
     fireEvent.pointerDown(parts(), { clientX: 650, pointerId: 1, button: 0 }); // 1300 s, in the groove
+    fireEvent.pointerUp(window, { clientX: 650, pointerId: 1 });
     await waitFor(() => expect(playheadAt()).toBe(1300));
     key("d", { code: "KeyD" });
     await waitFor(() => expect(head()).toHaveTextContent("Saved"));

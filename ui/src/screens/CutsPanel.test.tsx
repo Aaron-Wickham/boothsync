@@ -110,6 +110,7 @@ const current = (p: ReturnType<typeof within>) => within(p.getByRole("navigation
 const editLane = async () => screen.findByRole("group", { name: "Cuts" });
 const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Cut \d+, / });
 const live = () => screen.getByTestId("tl-live");
+const playheadAt = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
 const press = async (x: number, opts: { shift?: boolean; to?: number } = {}) => {
   const lane = await editLane();
   fireEvent.pointerDown(lane, { clientX: x, pointerId: 1, shiftKey: opts.shift });
@@ -701,14 +702,14 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     await waitFor(() => expect(screen.getAllByRole("button", { name: /^Cut \d+, / })[2]).toHaveAccessibleName(/selected\.$/));
   });
 
-  it("an edge can't cross the next cut's edge: it stops a beat short", async () => {
+  it("an edge can't cross the next cut's edge: it stops two beats short, the shortest cut", async () => {
     a.patchShots.mockResolvedValue(mkView());
     renderScreen();
     await press(230);
     drag(handle("End of cut"), 250, 400); // 800 s, past the next cut's end (600)
-    expect(screen.getByTestId("edge-readout")).toHaveTextContent("379 beats");
+    expect(screen.getByTestId("edge-readout")).toHaveTextContent("378 beats");
     fireEvent.pointerUp(window, { clientX: 400, pointerId: 1 });
-    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 500, to: 599.5 }]));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 500, to: 599 }]));
   });
 
   it("dragging the start edge moves it; the same cut stays selected", async () => {
@@ -733,6 +734,7 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
     expect(screen.queryByTestId("edge-readout")).toBeNull();
     expect(screen.queryByTestId("drag-guide")).toBeNull();
+    expect(playheadAt()).toBe(460); // back to where it was, not left where the drag was
     fireEvent.pointerUp(window, { clientX: 270, pointerId: 1 });
     expect((await shotButtons())[2]).toHaveAccessibleName(/selected\.$/);
     // back to where it was: nothing to send
@@ -740,6 +742,38 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     fireEvent.pointerUp(window, { clientX: 250.1, pointerId: 1 });
     await act(async () => {});
     expect(a.patchShots).not.toHaveBeenCalled();
+  });
+
+  it("Esc during a range drag puts the selection back, and the moves after it select nothing", async () => {
+    renderScreen();
+    await press(230);
+    const picked = async () => (await shotButtons()).map((b, i) => (/selected\.$/.test(b.getAttribute("aria-label") ?? "") ? i : -1)).filter((i) => i >= 0);
+    expect(await picked()).toEqual([2]);
+    drag(await editLane(), 230, 400);
+    expect((await picked()).length).toBeGreaterThan(1);
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    fireEvent.pointerMove(window, { clientX: 450, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 450, pointerId: 1 });
+    expect(await picked()).toEqual([2]);
+  });
+
+  it("held at the view's edge, a cut edge, a range and a scrub pan the view while the mouse is still", async () => {
+    renderScreen();
+    await press(520); // the mix, 900..1100 s; the cut after it ends at 1990
+    for (let i = 0; i < 2; i++) key("Equal", { key: "=" }); // 500 s in view, around the playhead at 1040
+    const ruler = () => screen.getByTestId("ruler").textContent;
+    const pans = async (el: HTMLElement, from: number) => {
+      const was = ruler();
+      drag(el, from, 995);
+      await waitFor(() => expect(ruler()).not.toBe(was));
+      const then = ruler();
+      await waitFor(() => expect(ruler()).not.toBe(then));
+      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    };
+    const end = handle("End of cut");
+    await pans(end, parseFloat(end.style.left));
+    await pans(await editLane(), 300);
+    await pans(screen.getByTestId("ruler"), 300);
   });
 
   it("a refused move says the engine's reason", async () => {

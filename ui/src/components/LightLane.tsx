@@ -5,6 +5,7 @@
  */
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { LightSpan } from "../api/types";
+import type { EdgeDragReport } from "../lib/edgeDrag";
 import { fmtTime, textWidth } from "../lib/songMap";
 import { timeToX, xToTime, type View } from "../lib/timeline";
 import { IconButton } from "../ui/Button";
@@ -31,7 +32,7 @@ export interface LightLaneProps {
   /** `to`: null joins the stretch with the one before it */
   onMove: (start: number, to: number | null) => Promise<unknown>;
   /** an edge being dragged is here; null: let go */
-  onEdgeDrag: (t: number | null) => void;
+  onEdgeDrag: EdgeDragReport;
 }
 
 function LightLane({ lights, view, widthPx, end, disabled, onMove, onEdgeDrag }: LightLaneProps) {
@@ -70,7 +71,7 @@ function LightLane({ lights, view, widthPx, end, disabled, onMove, onEdgeDrag }:
       },
       up: () => to !== null && save(start, to),
       cancel: () => setMoved(null),
-      end: () => to !== null && onEdgeDrag(null),
+      end: (cancelled) => to !== null && onEdgeDrag(null, cancelled),
     });
   };
   const keys = (i: number) => (e: KeyboardEvent) => {

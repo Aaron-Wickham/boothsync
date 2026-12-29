@@ -24,7 +24,7 @@ import { useCanvasSize } from "./CheckPointStrip";
 import { CameraProblemsHead, CameraProblemsRow } from "./CameraProblems";
 import Lane, { autoHeadW, LaneHead, UseLine, type CamChipInfo, type CameraUse } from "./Lane";
 import { FoldButton, TrackHead } from "./TrackHead";
-import { useWindowDrag } from "./useWindowDrag";
+import { panAtEdge, useWindowDrag } from "./useWindowDrag";
 import { Divider } from "../ui/Divider";
 import type { RoomRow } from "../lib/useRoomSound";
 import { cameraProblems, toLineUp } from "../lib/cameraRows";
@@ -81,6 +81,8 @@ interface Props {
   onZoomAt: (factor: number, anchorT: number) => void;
   /** Pan, seconds. */
   onPan: (dt: number) => void;
+  /** a scrub held at the view's edge moves the view (following is left as it is) */
+  onScrubPan?: (dt: number) => void;
   songMap?: SongMapSlots;
   /** the room sound under the music (folded until opened); absent when the project has none */
   room?: RoomRow | null;
@@ -311,6 +313,12 @@ function Timeline(props: Props) {
         lastX = ev.clientX;
         if (Math.abs(ev.clientX - x0) > CLICK_SLOP_PX) dragged = true;
         live.current.onScrub(at(ev.clientX), "move");
+      },
+      pan: (ev, dt) => {
+        const p = live.current;
+        const by = dragged ? panAtEdge(ev.clientX - el.getBoundingClientRect().left, p.widthPx, p.view, dt) : 0;
+        if (by) p.onScrubPan?.(by);
+        return by !== 0;
       },
       up: (ev) => {
         lastX = ev.clientX;

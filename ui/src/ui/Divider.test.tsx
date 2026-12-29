@@ -92,4 +92,21 @@ describe("Divider", () => {
     fireEvent.pointerMove(d, { clientY: 700, pointerId: 1 });
     expect(onChange).toHaveBeenLastCalledWith(450);
   });
+
+  it.each([["Esc", () => fireEvent.keyDown(window, { key: "Escape" })], ["a window that loses focus", () => fireEvent.blur(window)]])("%s puts the size back and saves nothing", (_, takeAway) => {
+    const [onChange, onDrag, onCancel] = [vi.fn(), vi.fn(), vi.fn()];
+    render(<Divider orientation="vertical" label="W" value={320} min={240} max={560} onChange={onChange} onDrag={onDrag} onCancel={onCancel} />);
+    const d = screen.getByRole("separator");
+    fireEvent.pointerDown(d, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(d, { clientX: 150, pointerId: 1 });
+    expect(onDrag).toHaveBeenLastCalledWith(370);
+    takeAway();
+    expect(onDrag).toHaveBeenLastCalledWith(320);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(document.body).not.toHaveClass("ws-dragging-x");
+    fireEvent.pointerMove(d, { clientX: 200, pointerId: 1 });
+    fireEvent.pointerUp(d, { pointerId: 1 });
+    expect(onDrag).toHaveBeenLastCalledWith(320);
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
