@@ -111,10 +111,14 @@ const tree = () => (
   </MemoryRouter>
 );
 
-/** The settings have loaded: the panel's heading is there before them, over gray bars. */
+/**
+ * Straight after a render: the settings have loaded (the panel's heading is there before them, over gray bars), and so
+ * has what the panel reads once it has them (the mic distance, the video's settings).
+ */
 async function settingsHere() {
-  await screen.findByRole("heading", { name: "Export" });
-  await waitFor(() => expect(panel().querySelector(".skeleton")).toBeNull());
+  await quiet();
+  expect(screen.getByRole("heading", { name: "Export" })).toBeInTheDocument();
+  expect(panel().querySelector(".skeleton")).toBeNull();
 }
 
 async function mount(s: Partial<ExportSettings> = {}) {
@@ -518,6 +522,7 @@ describe("Export panel: export", () => {
       vi.mocked(startRender).mockResolvedValue({ ...sound, id: "s1", status: "queued", progress: 0 } as Job);
       state = { ...DEFAULTS };
       const r = render(live([]));
+      await settingsHere();
       expect(await within(panel()).findByRole("heading", { name: "Sync a camera first" })).toBeInTheDocument();
       expect(within(panel()).getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
       expect(panel().querySelectorAll(".btn.primary")).toHaveLength(1);
@@ -608,6 +613,7 @@ describe("Export panel: YouTube chapters", () => {
         </ToastProvider>
       </MemoryRouter>,
     );
+    await settingsHere();
     return screen.findByRole("list", { name: "YouTube chapters" });
   }
   const section = () => panel().querySelector(".export-chapters") as HTMLElement;
@@ -846,6 +852,7 @@ describe("Export panel: where the music starts and ends", () => {
         </ToastProvider>
       </MemoryRouter>,
     );
+    await settingsHere();
     const start = await screen.findByRole("button", { name: "Start at playhead" });
     expect(start).toBeDisabled();
     expect(start).toHaveAccessibleDescription("The song map isn't ready");
@@ -1367,6 +1374,7 @@ describe("Export panel: Save as MP4", () => {
     a.cancelJob.mockRejectedValueOnce(new ApiError(500, "boom", "")).mockResolvedValue(job({ status: "cancelled" }));
     state = { ...DEFAULTS };
     render(jobsTree());
+    await settingsHere();
     fireEvent.click(await within(panel()).findByRole("button", { name: "Cancel" }));
     expect(await screen.findByText("Couldn't stop it. It's still saving.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -1378,6 +1386,7 @@ describe("Export panel: Save as MP4", () => {
     jobs = [job({ status: "running", progress: 0.4, message: "Rendering the picture", started_at: now - 240 })];
     state = { ...DEFAULTS };
     render(jobsTree());
+    await settingsHere();
     expect(await within(panel()).findByText("40%, about 6 min left")).toBeInTheDocument();
   });
 
@@ -1421,6 +1430,7 @@ describe("Export panel: Save as MP4", () => {
     jobs = [job({ status: "done", progress: 1 })];
     state = { ...DEFAULTS };
     render(jobsTree());
+    await settingsHere();
     const box = await within(panel()).findByRole("group", { name: "Video" });
     expect(await within(box).findByText("The file is bigger than planned: 90 Mbps, not 62.")).toBeInTheDocument();
     expect(within(box).getByText("set.mp4")).toBeInTheDocument();
@@ -1433,6 +1443,7 @@ describe("Export panel: Save as MP4", () => {
     a.patchExport.mockImplementation(async (_id, body) => ({ ...viewOf((state = { ...state, ...body })), ...done, video_done: false }));
     state = { ...DEFAULTS };
     render(jobsTree());
+    await settingsHere();
     const box = await within(await screen.findByRole("region", { name: "Export" })).findByRole("group", { name: "Video" });
     expect(within(box).getByText("SET.mp4")).toHaveClass("file-name");
     const white = () => [...panel().querySelectorAll(".btn.primary")].map((b) => b.textContent);
@@ -1611,6 +1622,7 @@ describe("Export panel: things to look at", () => {
         </ToastProvider>
       </MemoryRouter>,
     );
+    await settingsHere();
     expect(await screen.findByRole("heading", { name: "1 thing to look at" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "10:12 A still frame holds: no camera has picture." }));
     expect(onJump).toHaveBeenCalledWith(612.4);
