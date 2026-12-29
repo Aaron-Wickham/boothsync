@@ -679,7 +679,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                     color_chip.command(runs, *frame, pix, box, mark), raw)
 
         def sound() -> Path:
-            """The mix, as it goes beside the picture."""
+            """The file with the sound that goes beside the picture: an AAC already made, or the mix."""
             def halt() -> bool:
                 return stop.is_set() or (cancel is not None and cancel())
 
@@ -694,12 +694,16 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             _all_there(seq, parts)  # (the mix has silence for one that is gone)
             goes = Goes(length, lambda f: at((MIX_S + GOES_S * f) / sound_s, "Mixing the sound"))
 
-            def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
-                out = work / "trial.m4a"
-                run(["-i", str(src), "-map", "0:a:0", *sound_args(spec), str(out)], halt, on_seconds=goes.written)
-                return out
+            made = work / "sound.m4a"
 
-            return fit_peaks(wav, work, trial, halt, goes, notes) if spec.sound == "aac" else wav
+            def save(src: Path) -> Path:
+                run(["-i", str(src), "-map", "0:a:0", *sound_args(spec), str(made)], halt, on_seconds=goes.written)
+                return made
+
+            if spec.sound != "aac":
+                return wav
+            fit_peaks(wav, work, save, halt, goes, notes)
+            return made  # the last one made is the one that fits
 
         def no_sound() -> bool:
             return heard is not None and heard.done() and heard.exception() is not None
@@ -778,7 +782,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         wav = heard.result() if heard is not None else None
         say(join_at, "Saving the file")
         run(["-i", str(picture), *(["-i", str(wav), "-map", "0:v:0", "-map", "1:a:0"] if wav else ["-map", "0:v:0"]),
-             "-c:v", "copy", *sound_args(spec), "-movflags", "+faststart", str(part)],
+             "-c:v", "copy", *(["-c:a", "copy"] if spec.sound == "aac" else sound_args(spec)), "-movflags", "+faststart", str(part)],
             cancel, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
         if spec.codec != "prores" and not software:  # software goes by how it looks, not by a rate
             notes += _too_big(part, spec.mbps)

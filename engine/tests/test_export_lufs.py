@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 
 import numpy as np
@@ -9,6 +10,7 @@ import pytest
 import soundfile as sf
 from scipy.signal import butter, sosfilt
 
+from boothsync.export import render as rendering
 from boothsync.export.lufs import Loudness, measure, plan_trim, target_lufs, true_peaks
 from boothsync.export.mixdown import _Reader, apply_trim, db, file_peaks, level_at, limited, measure_sequence, mix_blocks, write_mix
 from boothsync.export.render import Goes, fit_peaks, render_mp4, save_sound
@@ -154,6 +156,31 @@ def test_no_saved_file_peaks_over_the_ceiling(tmp_path, suffix):
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(out), "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"],
                        capture_output=True, text=True).stderr
     assert float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r)[-1]) <= -0.9
+
+
+def test_a_videos_sound_is_the_one_that_was_listened_to(tmp_path, monkeypatch):
+    """Once it fits it goes in as it is: making the same sound again would only take time."""
+    path = tmp_path / "hot.wav"
+    sf.write(str(path), hits(), SR, subtype="FLOAT")
+    made, run = [], rendering.run
+
+    def ran(cmd, *a, **k):
+        run(cmd, *a, **k)
+        made.append(cmd)
+        if cmd[-1].endswith(".m4a"):
+            shutil.copy(cmd[-1], tmp_path / "heard.m4a")
+
+    def heard(f):  # its samples, and when they start beside the picture
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-map", "0:a:0", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+        at = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=start_time,duration_ts", "-of", "csv=p=0", str(f)],
+                            capture_output=True, text=True, check=True).stdout
+        return np.frombuffer(raw, np.float32), at
+
+    monkeypatch.setattr(rendering, "run", ran)
+    out = render_mp4(_seq(path, Param(name="level", value=1.0)), tmp_path / "out.mp4", lambda _i: None, software=True).path
+    (x, at), (y, was) = heard(out), heard(tmp_path / "heard.m4a")
+    assert np.array_equal(x, y) and at == was and len(x) >= 2 * 10 * SR
+    assert made[-1][made[-1].index("-c:a") + 1] == "copy"
 
 
 def test_only_the_moments_an_encoder_takes_over_the_ceiling_are_held_down(tmp_path):
