@@ -14,11 +14,8 @@ import { MotionPanel } from "../components/MotionPanel";
 import { ExportPanel, type MusicEdges } from "../components/ExportPanel";
 import { blockedText, EXPORTED_AS, latestExport } from "../lib/exportPanel";
 import ExportHandles from "../components/ExportHandles";
-import { fadePlan, pictureOpacity, previewView, type Edge, type FadePreview } from "../lib/exportFades";
+import { pictureOpacity } from "../lib/exportFades";
 import { exportShots } from "../lib/exportPicture";
-import { useFadePreview } from "../lib/useFadePreview";
-import { useEngineEvents } from "../lib/engine";
-import { useToast } from "../ui/Toast";
 import { useLadderLevel } from "../lib/useLadderLevel";
 import { customMarks, motionMarks, whyText } from "../lib/ladder";
 import { useMotionPreset } from "../lib/useMotionCatalogue";
@@ -74,11 +71,10 @@ import { EdgeDragContext } from "../lib/edgeDrag";
 import { cameraGroup, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleToSlider, sliderToScale } from "../lib/laneSizes";
 import { MAIN_MIN_W, SIDE_W, TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax, workRows } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
-import { useColour } from "../lib/colour";
 import { useColourStage } from "../lib/useColourStage";
 import { ColourPanel } from "../components/colour/ColourPanel";
 import { StageBar, StageCameras, StageOver, StageScopes, type StageCamera } from "../components/colour/Stage";
-import { ColourClockContext, LiveColourContext, liveColours, placeColours } from "../lib/liveColour";
+import { ColourClockContext, LiveColourContext } from "../lib/liveColour";
 import { failedSyncTargets } from "../lib/attention";
 import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
 import { coverageFraction, footageIn, placedBlocks } from "../lib/editPanel";
@@ -88,7 +84,6 @@ import { NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions
 import { cutTarget, extendBy, rangeSelection, shotSelection, type EditSelection } from "../lib/editSelection";
 import { ENGINE_DOWN, partSpec, specFor } from "../lib/clipBank";
 import { useClipBank } from "../lib/useClipBank";
-import { useExport } from "../lib/useExport";
 import { clipsStepDone } from "../lib/clipsStep";
 import { beatPeriod, COPY, type Selection } from "../lib/songMap";
 import { useFxPreview } from "../lib/useProgramEffects";
@@ -101,7 +96,6 @@ import { summaryCounts } from "../lib/syncReview";
 import {
   activeBlock,
   cameraCountKey,
-  clampView,
   coverageEdges,
   gateText,
   laneData,
@@ -121,6 +115,7 @@ import { ClipWindow, DropCountdown, ProgramPicture } from "../components/timelin
 import { DropsPanelHere, SongMapSide, TransportLive } from "../components/timeline/LiveParts";
 import { CutCameraPopover } from "../components/timeline/CutCameraPopover";
 import { useTimelinePlayback } from "../lib/useTimelinePlayback";
+import { useTimelineExport } from "../lib/useTimelineExport";
 
 const J_BACK_S = 5;
 const ZOOM_STEP = 2;
@@ -193,7 +188,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     clock, playhead, playing, playBlocked, loadError, playError, masterBuffering, spoken, speak, pausedText, audioRef, events, fx,
     clipOpen, openClipId, setEdit, clipEdit, clipsHook, clipGone, openStart, openEnd, range, clockFrom, clipPlay, phoneGuide, setPhoneGuide,
     widthPx, setWidthPx, view, minS, live, following, applyView, setFollow, zoomAround, zoomAtPlayhead, pan, fit, followNow,
-    applyT, setGain, stopPreview, seekTo, scrubThrottle, play, pause, toggle, onScrub, dragGuide, laneSizes, onEdgeDrag, retryLoad,
+    setGain, stopPreview, seekTo, play, pause, toggle, onScrub, dragGuide, laneSizes, onEdgeDrag, retryLoad,
   } = playback;
 
   // ---- grid ----
@@ -224,88 +219,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   useEffect(() => {
     if (editKnown) setStatus({ hasEdit: setHasEdit });
   }, [editKnown, setHasEdit, setStatus]);
-  // Export is done when the engine says the written project still matches the edit; the view is read
-  // on load (for the ✓), on entering the step, and on changes only while on it or while the ✓ shows
-  const exportHook = useExport(project.id, step === "export" || step === "colour");
-  // the match and the look, drawn over every preview on this screen
-  const colour = useColour(project.id, exportHook.view);
-  const onColour = step === "colour";
-  const coloured = useMemo(() => liveColours(project.id, colour.view, onColour), [project.id, colour.view, onColour]);
-  const liveColour = useMemo(() => placeColours(coloured, shots, step === "export"), [coloured, shots, step]);
-  const exportDone = exportHook.view && (exportHook.view.done || exportHook.view.video_done || exportHook.view.editor_done);
-  useEffect(() => {
-    if (exportDone != null) setStatus({ exportDone });
-  }, [exportDone, setStatus]);
-  // ▶ Play the intro / outro: the engine's mix plays and, each frame, the paused playhead follows the
-  // sound and the monitor fades with the picture's curve; Esc, a second click, Play, a scrub or
-  // leaving the step stops it
-  const exportPlan = useMemo(() => fadePlan(exportHook.view), [exportHook.view]);
-  // any project change (a sync nudge, a recording placed) can change the mix: count them into the version
-  // so ▶ Play the intro never replays a cached clip from before it
-  const [projectChanges, setProjectChanges] = useState(0);
-  useEngineEvents((e) => {
-    if (e.type === "project_changed" && e.project_id === project.id) setProjectChanges((n) => n + 1);
-  });
-  const exportVersion = useMemo(() => {
-    const v = exportHook.view;
-    return v ? JSON.stringify([v.settings, v.effective, v.music, v.room_camera_id, projectChanges]) : "";
-  }, [exportHook.view, projectChanges]);
-  const toast = useToast();
-  const preview = useFadePreview({
-    projectId: project.id,
-    plan: exportPlan,
-    version: exportVersion,
-    // the picture's opacity follows from the playhead (below), so only the playhead moves here
-    onFrame: (x) => {
-      clock.currentTime = x;
-      applyT(clock.currentTime);
-      scrubThrottle.call(clock.currentTime);
-    },
-    onStop: () => {
-      scrubThrottle.cancel();
-      seekTo(playhead.get()); // the cameras land on the exact frame
-    },
-    onError: (which) => {
-      toast(`Couldn't play the ${which}. Try again.`);
-    },
-  });
-  stopPreview.current = preview.stop;
-  const previewStop = preview.stop;
-  /** Hear it starts: whatever else plays stops */
-  const hearAlone = useCallback(() => {
-    previewStop();
-    pause(false);
-  }, [previewStop, pause]);
-  useEffect(() => {
-    if (step !== "export") previewStop();
-  }, [step, previewStop]);
-  const showFades = useCallback(
-    (which: FadePreview) => {
-      if (exportPlan) applyView(previewView(which, exportPlan));
-    },
-    [exportPlan, applyView],
-  );
-  const playFades = useCallback(
-    (which: FadePreview) => {
-      if (preview.playing !== which) {
-        if (live.current.playing) pause(false);
-        showFades(which);
-      }
-      preview.toggle(which);
-    },
-    [preview, pause, showFades, live],
-  );
-  const exportPatch = exportHook.patch;
-  const moveHandle = useCallback((edge: Edge, s: number) => exportPatch(edge === "start" ? { lead_s: s } : { tail_s: s }), [exportPatch]);
-  /** a handle keyed off screen: centre the view on it, same span */
-  const revealHandle = useCallback(
-    (x: number) => {
-      const k = live.current;
-      const half = (k.view.end - k.view.start) / 2;
-      applyView(clampView({ start: x - half, end: x + half }, k.extent));
-    },
-    [applyView, live],
-  );
+  const { exportHook, colour, onColour, liveColour, exportPlan, exportVersion, preview, hearAlone, showFades, playFades, moveHandle, revealHandle } = useTimelineExport({ project, step, shots, setStatus, playback });
   /**
    * The selection on the EDIT lane: one shot or a range of whole shots, by time (lib/editSelection).
    * Task 9 reads it for the shot / range inspector and the ⇧L, ⇧R and 1–9 keys.
