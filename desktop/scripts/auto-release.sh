@@ -529,7 +529,8 @@ publish_site() {
 own_token() {
   local file="$1" mode token
   [[ -e "$file" ]] || return 1
-  mode=$(stat -f '%Lp' "$file" 2>/dev/null || stat -c '%a' "$file" 2>/dev/null)
+  # GNU's stat first: on Linux `stat -f` means something else and succeeds
+  mode=$(stat -c '%a' "$file" 2>/dev/null || stat -f '%Lp' "$file" 2>/dev/null)
   if [[ "$mode" != "600" && "$mode" != "400" ]]; then
     echo "the token file can be read by others (mode $mode): chmod 600 $file"; return 2
   fi
