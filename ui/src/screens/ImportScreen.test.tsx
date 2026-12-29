@@ -439,6 +439,7 @@ describe("Import screen: undo of adding and removing", () => {
   it("an import taken back before it added anything is started again by a redo", async () => {
     engine();
     a.pick.mockResolvedValue({ paths: ["/v/GX010001.MP4"] });
+    a.importFiles.mockResolvedValue({ id: "j1", kind: "import", project_id: "p1", target: "c1", status: "done", progress: 1, message: "", error: null } as never);
     a.undoImport.mockResolvedValue({ ok: true, removed: [] });
     renderScreen();
     await menu("Cam 1", "Add files…");
