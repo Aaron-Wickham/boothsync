@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ClipsExportResult } from "../../api/types";
 import { clipsChangedSince, clipsExportErrorText, skippedLine } from "../../lib/clipsStep";
+import { plural } from "../../lib/editPanel";
 import { fileName, type ErrorWords } from "../../lib/exportPanel";
 import { runningPct } from "../../lib/jobs";
 import type { ClipsHook } from "../../lib/useClips";
@@ -85,7 +86,7 @@ export function ClipsExportOutcome({ projectId, exp, named = [], crowdOn = false
 
 /**
  * Render all: one MP4 job per clip that can go. While they run, one bar for them all ("Saving 2 of 5") with
- * Cancel all; then "5 MP4s saved" with Show in Finder, and a line for any that failed or stopped.
+ * Cancel all; then "5 clips saved" with Show in Finder, and a line for any that failed or stopped.
  */
 export function RenderAllStatus({ keys, renders, onReveal }: { keys: string[]; renders: Renders; onReveal: (path: string) => void }) {
   if (!keys.length) return null;
@@ -97,10 +98,10 @@ export function RenderAllStatus({ keys, renders, onReveal }: { keys: string[]; r
   if (running.length) {
     const pct = runningPct(states.reduce((sum, s) => sum + (s.job?.status === "done" ? 1 : Math.min(1, Math.max(0, s.job?.progress ?? 0))), 0) / states.length);
     return (
-      <div className="render-status group" role="group" aria-label="MP4s">
+      <div className="render-status group" role="group" aria-label="Saved clips">
         <div className="row">
           <div className="progress">
-            <ProgressBar pct={pct} label="Saving MP4s" />
+            <ProgressBar pct={pct} label="Saving clips" />
             <div className="progress-msg">{`Saving ${Math.min(keys.length, done.length + 1)} of ${keys.length}`}</div>
           </div>
           <Button size="sm" variant="ghost" onClick={() => keys.forEach((k) => renders.cancel(k))}>
@@ -112,14 +113,14 @@ export function RenderAllStatus({ keys, renders, onReveal }: { keys: string[]; r
   }
   const first = done.find((s) => s.result)?.result ?? null;
   return (
-    <div className="render-status group" role="group" aria-label="MP4s">
+    <div className="render-status group" role="group" aria-label="Saved clips">
       {done.length > 0 && (
         <>
           <p className="done-line render-file" role="status">
             <span className="ok-text">
               <Icon name="check" />
             </span>
-            {`${done.length === 1 ? "1 MP4" : `${done.length} MP4s`} saved`}
+            {`${plural(done.length, "clip")} saved`}
           </p>
           {first && <Button onClick={() => onReveal(first.path)}>Show in Finder</Button>}
         </>

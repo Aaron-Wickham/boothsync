@@ -42,8 +42,7 @@
 .area-shape .area-knob:active { cursor: grabbing; }
 .area-shape :is(.area-body, .area-knob):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .stage-bar { display: flex; align-items: center; gap: var(--sp-2); }
-.stage-warn { white-space: nowrap; }
-.btn.stage-warn[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+.stage-bar .switch { white-space: nowrap; }
 
 /* ---- the panel ---- */
 .auto-grade { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); background: var(--surface-2); border-radius: var(--r-lg); }

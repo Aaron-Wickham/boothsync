@@ -31,7 +31,7 @@ import { askResetMix } from "../components/cuts/levels";
 const NO_MAP = { songs: [], parts: [], drops: [] };
 /** The Motion step's first line: which Motion the set has. */
 const motionStatus = (p: { id: string; name: string; builtin?: boolean } | null) =>
-  !p ? "Zooms on every cut, bigger on drops" : p.id === "still" ? "No motion on your cuts" : p.id === "custom" ? "Your own motion on every cut" : `${p.name}${p.builtin === false ? "" : " motion"} on every cut`;
+  !p ? "Zooms, bigger on drops" : p.id === "still" ? "No motion on your cuts" : p.id === "custom" ? "Your own motion" : `${p.name}${p.builtin === false ? "" : " motion"}`;
 
 import { ClipAction } from "../components/ClipAction";
 import { ClipHead } from "../components/clips/ClipHead";
@@ -1891,9 +1891,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       </>
     ) : null;
   const motionNote =
-    step === "motion" && master !== "unset" && lanes.length > 0 ? (
+    step === "motion" && master !== "unset" && lanes.length > 0 && editView ? (
       <StepNote
-        status={motionStatus(motionPreset)}
+        status={!editView.edit ? "No cuts yet" : motionStatus(motionPreset)}
         links={
           (goDrops || panelAmber) && (
             <>

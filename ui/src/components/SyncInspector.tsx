@@ -985,7 +985,7 @@ export default function SyncInspector(props: Props) {
       {confirmRerun && (
         <ConfirmDialog
           title="Sync this recording again?"
-          confirmLabel="Sync again"
+          confirmLabel="Try again"
           busyLabel="Starting…"
           busy={rerunning}
           error={rerunError}

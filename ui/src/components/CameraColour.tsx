@@ -92,8 +92,8 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       {isWide(state.found) ? "Filmed in wide color. BoothSync can make it normal color." : "Filmed flat (log). BoothSync can add the normal color back."}
     </Notice>
   ) : state.stale ? (
-    <Notice tone="info" action={{ label: "Add its color", disabled: off, onClick: () => void set(state.choice) }}>
-      Its preview still shows the old color.
+    <Notice tone="info" action={{ label: "Update preview", disabled: off, onClick: () => void set(state.choice) }}>
+      Its preview was made before this color.
     </Notice>
   ) : state.ask && (
     <Notice

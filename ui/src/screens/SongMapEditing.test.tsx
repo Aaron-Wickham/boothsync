@@ -516,12 +516,12 @@ describe("Song map editing: side panel and menus", () => {
     expect(within(side()).queryByRole("button", { name: "Drop time is right" })).toBeNull();
   });
 
-  it("song: Split at playhead says why it is disabled; Merge with next / previous", async () => {
+  it("song: Split here says why it is disabled; Merge with next / previous", async () => {
     renderScreen();
     await loaded();
     fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 1, / })); // playhead 10: inside Song 1
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Song 1"));
-    expect(within(side()).getByRole("button", { name: "Split at playhead" })).toBeEnabled();
+    expect(within(side()).getByRole("button", { name: "Split here" })).toBeEnabled();
     expect(within(side()).queryByRole("button", { name: "Merge with previous" })).toBeNull();
     fireEvent.click(within(side()).getByRole("button", { name: "Merge with next" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "merge_songs", t: 1000 }]));
@@ -530,7 +530,7 @@ describe("Song map editing: side panel and menus", () => {
     fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 2, / }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Song 2"));
     key("Home"); // playhead to the start: outside Song 2
-    await waitFor(() => expect(within(side()).getByRole("button", { name: "Split at playhead" })).toBeDisabled());
+    await waitFor(() => expect(within(side()).getByRole("button", { name: "Split here" })).toBeDisabled());
     expect(side()).toHaveTextContent("Move the playhead into this song to split it.");
     expect(within(side()).getByRole("button", { name: "Merge with previous" })).toBeInTheDocument();
   });
@@ -609,7 +609,7 @@ describe("Song map editing: side panel and menus", () => {
     expect(screen.queryByRole("menu", { name: "Song map item" })).toBeNull();
     fireEvent.contextMenu(songsRow(), { clientX: 700.3, clientY: 10 });
     void menu;
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Split song here" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Split here" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "split_song", t: 1400 }]));
   });
 
@@ -619,7 +619,7 @@ describe("Song map editing: side panel and menus", () => {
     await loaded();
     fireEvent.click(await within(side()).findByRole("button", { name: "Reset edits…" }));
     const dlg = screen.getByRole("dialog", { name: "Reset song map edits?" });
-    expect(dlg).toHaveTextContent("Your 1 edits (drops, songs, names and bar shifts) are removed and the map goes back to the analysis. This also clears the drops you confirmed. You can undo this.");
+    expect(dlg).toHaveTextContent("Your 1 edit (drops, songs, names and bar shifts) is removed and the map goes back to the analysis. This also clears the drops you confirmed. You can undo this.");
     expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
     fireEvent.click(within(dlg).getByRole("button", { name: "Reset edits" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "restore", overrides: {} }]));
@@ -771,7 +771,7 @@ describe("Song map editing: fix round 1", () => {
     renderScreen();
     await loaded();
     fireEvent.contextMenu(songsRow(), { clientX: 700, clientY: 10 });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Split song here" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Split here" }));
     await waitFor(() => expect(head()).toHaveTextContent("Saved"));
     expect(sideTitle()).toHaveTextContent("Song boundary");
     expect(side()).toHaveTextContent("Song 2 and Song 3");
@@ -938,15 +938,15 @@ describe("Song map editing: fix round 1", () => {
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "remove_drop", t: 810 }]));
   });
 
-  it("a song's panel ⋯ has Rename, Split at playhead and the merge verbs", async () => {
+  it("a song's panel ⋯ has Rename, Split here and the merge verbs", async () => {
     renderScreen();
     await loaded();
     fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 1, / }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Song 1"));
     fireEvent.click(within(side()).getByRole("button", { name: "Item actions" }));
     const menu = within(side()).getByRole("menu");
-    for (const n of ["Rename", "Split at playhead", "Merge with next"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Split at playhead" }));
+    for (const n of ["Rename", "Split here", "Merge with next"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Split here" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "split_song", t: 10 }]));
   });
 });

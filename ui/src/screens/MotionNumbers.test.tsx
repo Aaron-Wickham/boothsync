@@ -179,7 +179,7 @@ describe("presets", () => {
     expect(tile(g, "Club")).toBeChecked(); // at once
     await waitFor(() => expect(a.applyMotionPreset).toHaveBeenCalledWith("p1", { preset_id: "club" }));
     expect(a.patchShots).not.toHaveBeenCalled();
-    expect(await screen.findByText("Club motion on every cut")).toBeInTheDocument();
+    expect(await screen.findByText("Club motion")).toBeInTheDocument();
     fireEvent.keyDown(window, { code: "KeyZ", key: "z", metaKey: true });
     await waitFor(() => expect(lastPatch()).toMatchObject({ motion: ON(50) }));
     await waitFor(() => expect(tile(g, "Subtle")).toBeChecked());
@@ -211,7 +211,7 @@ describe("presets", () => {
     fireEvent.click(p.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(a.saveMotionPreset).toHaveBeenCalledWith("My set", expect.objectContaining({ on: true, params: expect.objectContaining({ shake: 35, punch_pct: 0 }) })));
     await waitFor(() => expect(tile(g, "My set")).toBeChecked());
-    expect(screen.getByText("My set on every cut")).toBeInTheDocument(); // his own name, no "motion" after it
+    expect(screen.getByText("My set", { selector: ".step-note *" })).toBeInTheDocument(); // his own name, no "motion" after it
   });
 
   it("says why a name was refused", async () => {
@@ -465,7 +465,7 @@ describe("an engine without Motion's numbers", () => {
     renderScreen();
     const p = await panel();
     expect(await p.findByRole("radio", { name: "Medium" })).toBeChecked();
-    expect(screen.getByText("Zooms on every cut, bigger on drops")).toBeInTheDocument();
+    expect(screen.getByText("Zooms, bigger on drops")).toBeInTheDocument();
     expect(a.getMotion).not.toHaveBeenCalled();
   });
 });

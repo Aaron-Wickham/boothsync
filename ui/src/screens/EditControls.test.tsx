@@ -759,7 +759,7 @@ describe("Disabled controls name their reason for every control", () => {
     expect(within(screen.getByTestId("edit-head")).getByText(reason)).toBeInTheDocument();
     await press(75);
     const s = within(inspector());
-    for (const n of ["Lock", "Re-cut", "Split at playhead", /^Cam 2/]) {
+    for (const n of ["Lock", "Re-cut", "Split here", /^Cam 2/]) {
       expect(s.getByRole("button", { name: n })).toBeDisabled();
       expect(describedBy(s.getByRole("button", { name: n }))).toContain(reason);
     }

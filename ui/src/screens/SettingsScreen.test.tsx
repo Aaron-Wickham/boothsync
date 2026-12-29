@@ -38,7 +38,7 @@ describe("Settings", () => {
     a.pick.mockResolvedValue({ paths: ["/Users/me/Movies/Sets"] });
     a.patchDefaults.mockResolvedValue({ ...D, export_folder: "/Users/me/Movies/Sets" });
     render(<SettingsScreen />);
-    expect(await screen.findByText("Each project’s own folder")).toBeInTheDocument();
+    expect(await screen.findByText("Each project's own folder")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Change the exports folder" }));
     await waitFor(() => expect(a.patchDefaults).toHaveBeenCalledWith({ export_folder: "/Users/me/Movies/Sets" }));
     expect(await screen.findByText("~/Movies/Sets")).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe("Settings", () => {
     m.settings.mockResolvedValue({ ...MUSIC, rekordbox_phrases: false, rekordbox_found: false });
     render(<SettingsScreen />);
     expect(await screen.findByRole("switch", { name: "Use my rekordbox phrases" })).toBeDisabled();
-    expect(screen.getByText("rekordbox isn’t on this Mac")).toBeInTheDocument();
+    expect(screen.getByText("rekordbox isn't on this Mac")).toBeInTheDocument();
   });
 
   it("shows what new projects start from, SoundCloud, and where projects live", async () => {

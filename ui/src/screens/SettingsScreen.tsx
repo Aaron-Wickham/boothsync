@@ -250,7 +250,7 @@ function ExportsCard({ folder, onChange }: { folder: string | null; onChange: (f
         ) : (
           <>
             <span className="grow folder-line" title={folder ? `${folder}\nA project can pick another folder on Export.` : "A project can pick another folder on Export."}>
-              {folder ? folderText(folder) : "Each project’s own folder"}
+              {folder ? folderText(folder) : "Each project's own folder"}
             </span>
             {folder && (
               <Button variant="ghost" title="Each project's own folder" onClick={() => void onChange(null)}>
@@ -441,7 +441,7 @@ export function MusicCard() {
             onChange={() => void patch({ rekordbox_phrases: !m.rekordbox_phrases })}
           />
         </span>
-        {m.rekordbox_found === false && <span className="t-label">rekordbox isn’t on this Mac</span>}
+        {m.rekordbox_found === false && <span className="t-label">rekordbox isn't on this Mac</span>}
       </Row>
 
       <Row label="Song lookup" aligned className="settings-row">

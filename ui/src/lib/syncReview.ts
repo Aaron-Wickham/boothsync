@@ -394,6 +394,8 @@ export function cameraCheck(recs: CheckInput[]): CameraCheck {
     return at("running", live.every((r) => r.syncJob?.status === "queued") ? "Waiting to sync" : `Syncing ${runningPct(pct / 100)}%`, pct);
   }
   if (st === "pending") return at("offline", worst.recording.offline ? "File missing" : "Not synced yet");
+  // its place is known, but there is nothing to play or export until its drive is back
+  if (recs.some((r) => r.recording.offline)) return at("offline", "File missing");
   // every recording placed from the camera's clock alone: said, never a confident green
   if (recs.every((r) => placedByClock(r.sync) && (r.sync?.decision_rev ?? 0) === 0)) return at("offline", "Placed by its clock");
   return at("ok", "In time");
@@ -415,6 +417,8 @@ export interface StripInput {
   notSynced: number;
   /** never synced and out of reach (offline, no media): the soft gate, never a block */
   unreachable: number;
+  /** in time, but a file of theirs can't be reached: the next step stays open */
+  offline?: number;
   noMaster: boolean;
   etaMin: number | null;
 }
@@ -467,6 +471,10 @@ export function syncStrip(c: StripInput): StripState {
       enabled: true,
       reason: "",
     };
+  }
+  if (c.offline) {
+    const it = c.offline === 1 ? "it" : "them";
+    return { title: c.offline === 1 ? `1 ${c.rooms ? "recording has" : "camera has"} files missing` : `${cams(c.offline)} have files missing`, body: `Connect ${c.offline === 1 ? "its drive" : "their drives"}, or continue without ${it}.`, action: "continue", enabled: true, reason: "" };
   }
   const title = c.rooms ? "Everything is in time with the music" : c.cameras === 1 ? "Your camera is in time with the music" : c.cameras === 2 ? "Both cameras are in time with the music" : `All ${c.cameras} cameras are in time with the music`;
   return { title, body: "Next, check where the drops land.", action: "continue", enabled: true, reason: "" };

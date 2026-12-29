@@ -149,7 +149,7 @@ describe("the Clips page", () => {
     const want: [string, string][] = [
       ["Clip a", "In a Premiere file"],
       ["Clip b", "Changed since saved"],
-      ["Clip c", "Ready"],
+      ["Clip c", "Not saved yet"],
       ["Clip d", "Needs a re-cut"],
       ["Clip e", "Too short: 0:11"],
       ["Song 1 · 0:12–1:36", "Too long for a Reel: 1:24"],
@@ -177,7 +177,7 @@ describe("the Clips page", () => {
     await p.findByText("Clip a");
     expect(ids(p)).toEqual(["c", "d", "a", "e", "b"]);
     expect(p.getAllByText("Best pick")).toHaveLength(1);
-    expect(within(row("Clip c")).getByRole("button", { name: /^Open .*, Best pick, Ready$/ })).toHaveClass("clip-main");
+    expect(within(row("Clip c")).getByRole("button", { name: /^Open .*, Best pick, Not saved yet$/ })).toHaveClass("clip-main");
   });
 
   it("a clip with a picture shows its first cut, keyed so a new picture is fetched again; a failed one falls back to the color", async () => {
@@ -301,7 +301,7 @@ describe("Clips page: re-cutting", () => {
     fireEvent.click(within(row("Clip d")).getByRole("button", { name: "Re-cut" }));
     await waitFor(() => expect(a.clipEdit).toHaveBeenCalledWith("p1", "d"));
     expect(generate).toHaveBeenCalledWith({});
-    expect(await within(row("Clip d")).findByText("Ready")).toBeInTheDocument();
+    expect(await within(row("Clip d")).findByText("Not saved yet")).toBeInTheDocument();
   });
 
   it("several are said once, with Re-cut all; one that fails keeps Try again", async () => {
@@ -315,7 +315,7 @@ describe("Clips page: re-cutting", () => {
     fireEvent.click(p.getByRole("button", { name: "Re-cut all" }));
     await waitFor(() => expect(a.clipEdit.mock.calls.map(([, id]) => id)).toEqual(["c", "d"]));
     expect(await within(row("Clip d")).findByText("Couldn't re-cut")).toBeInTheDocument();
-    expect(await within(row("Clip c")).findByText("Ready")).toBeInTheDocument();
+    expect(await within(row("Clip c")).findByText("Not saved yet")).toBeInTheDocument();
     fireEvent.click(within(row("Clip d")).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(3));
   });
@@ -441,6 +441,16 @@ describe("Clips page: nothing to show yet", () => {
     const p = await panel();
     expect(await p.findByText("Reading your music")).toBeInTheDocument();
     expect(a.patchClips).not.toHaveBeenCalled();
+  });
+
+  it("a set with no drops leads to Drops, and doesn't offer a clip for every drop", async () => {
+    localStorage.setItem("boothsync:clips-auto:p1", "true");
+    a.getAnalysis.mockResolvedValue(ready({ drops: [] }));
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    expect(await p.findByText("No drops yet")).toBeInTheDocument();
+    expect(p.getByRole("link", { name: "Go to Drops" })).toHaveClass("primary");
+    expect(p.queryByRole("button", { name: "Add a clip for every drop" })).toBeNull();
   });
 
   it("with no clips, adding one for every drop is the accent button", async () => {

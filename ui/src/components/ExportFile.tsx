@@ -35,7 +35,7 @@ export function ExportFile({ saves, patch, disabled }: { saves: ExportSaves; dis
         </p>
         {saves.missing && (
           <p className="field-error" role="status">
-            This folder isn’t there. Is its drive connected?
+            This folder isn't there. Is its drive connected?
           </p>
         )}
         {pick.typing && <FolderPath label="Folder" onPick={(folder) => patch({ folder })} onCancel={() => pick.setTyping(false)} />}

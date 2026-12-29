@@ -154,6 +154,7 @@ export default function SyncReview() {
     running: camsWith((r) => statusOf(r) === "running"),
     notSynced: camsWith((r) => statusOf(r) === "pending" && reachable(r)),
     unreachable: camsWith((r) => statusOf(r) === "pending" && !reachable(r)),
+    offline: camsWith((r) => r.recording.offline),
     noMaster: !project.master_audio,
     etaMin: stats.syncMin,
   });

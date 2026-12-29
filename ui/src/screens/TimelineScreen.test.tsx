@@ -1905,7 +1905,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(fx.getByRole("radiogroup", { name: "Motion" })).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Re-cut all" })).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
-    expect(within(strip()).getByText("Zooms on every cut, bigger on drops", { selector: ".step-note *" })).toBeInTheDocument();
+    expect(within(strip()).getByText("Zooms, bigger on drops", { selector: ".step-note *" })).toBeInTheDocument();
     expect(within(strip()).getByRole("link", { name: "3 drops to check" })).toHaveAttribute("href", "/p/p1/drops");
     expect(next()).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
