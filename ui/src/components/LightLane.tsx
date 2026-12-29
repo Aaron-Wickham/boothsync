@@ -18,6 +18,8 @@ const NEAREST_S = 5;
 const PAD = 8;
 const JOIN_W = 28;
 const MOVED_PX = 2;
+/** the arrow keys save once, when they have been still this long (as a slider's) */
+const SETTLE_MS = 400;
 
 export const LightLaneHead = () => <TrackHead icon="light" name="Light" className="light-head" />;
 
@@ -41,6 +43,18 @@ function LightLane({ lights, view, widthPx, end, disabled, onMove, onEdgeDrag }:
   // an edge being moved, or let go and not back from the engine yet
   const [moved, setMoved] = useState<{ start: number; to: number } | null>(null);
   useEffect(() => setMoved(null), [lights]);
+  /** arrow presses not saved yet */
+  const byKey = useRef<{ timer: number; save: () => void } | null>(null);
+  const settle = () => {
+    const k = byKey.current;
+    byKey.current = null;
+    if (!k) return;
+    clearTimeout(k.timer);
+    k.save();
+  };
+  const settleNow = useRef(settle);
+  settleNow.current = settle;
+  useEffect(() => () => settleNow.current(), []); // the row goes: what was moved is saved
   if (lights.length < 2) return null;
 
   const at = (i: number) => (i === 0 ? -Infinity : i === lights.length ? Infinity : moved?.start === lights[i].start ? moved.to : lights[i].start);
@@ -57,6 +71,7 @@ function LightLane({ lights, view, widthPx, end, disabled, onMove, onEdgeDrag }:
   const drag = (i: number) => (e: ReactPointerEvent<HTMLButtonElement>) => {
     e.stopPropagation(); // never a scrub
     if (disabled || e.button !== 0) return;
+    settle();
     const { start } = lights[i];
     const x0 = e.clientX;
     let to: number | null = null;
@@ -76,12 +91,18 @@ function LightLane({ lights, view, widthPx, end, disabled, onMove, onEdgeDrag }:
   };
   const keys = (i: number) => (e: KeyboardEvent) => {
     const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (disabled || (!by && e.key !== "Backspace" && e.key !== "Delete")) return;
+    if (e.altKey || e.metaKey || e.ctrlKey || (!by && e.key !== "Backspace" && e.key !== "Delete")) return;
+    // the edge takes them, waiting or not: the playhead does not step behind it
     e.preventDefault();
     e.stopPropagation();
+    if (disabled) return;
     const { start } = lights[i];
-    if (by) save(start, held(i, start + by * (e.shiftKey ? 10 : 1)));
-    else void onMove(start, null);
+    if (byKey.current) clearTimeout(byKey.current.timer);
+    byKey.current = null;
+    if (!by) return void onMove(start, null);
+    const to = held(i, at(i) + by * (e.shiftKey ? 10 : 1));
+    setMoved({ start, to });
+    byKey.current = { timer: window.setTimeout(settle, SETTLE_MS), save: () => save(start, to) };
   };
 
   return (
@@ -116,6 +137,7 @@ function LightLane({ lights, view, widthPx, end, disabled, onMove, onEdgeDrag }:
                 aria-disabled={disabled || undefined}
                 onPointerDown={drag(i)}
                 onKeyDown={keys(i)}
+                onBlur={settle}
               />
             )}
           </span>

@@ -397,4 +397,30 @@ describe("useClips and its own echo (U3)", () => {
     await act(async () => void h.handler!({ type: "project_changed", project_id: "p1" }));
     expect(mocked.getClips).toHaveBeenCalledTimes(2);
   });
+
+  it("a read that arrives during an undo is asked for again after it", async () => {
+    const { result } = await mount([clip("a")]);
+    mocked.patchClips.mockResolvedValueOnce(result_([clip("a", { name: "x" })]));
+    await act(async () => void (await result.current.rename("a", "x")));
+    let answer!: (r: ClipsResult) => void;
+    mocked.patchClips.mockReturnValueOnce(new Promise<ClipsResult>((r) => (answer = r)));
+    let undone!: Promise<boolean>;
+    act(() => void (undone = result.current.undo()));
+    await act(async () => void (await result.current.refetch()));
+    const n = mocked.getClips.mock.calls.length;
+    await act(async () => {
+      answer(result_([clip("a")]));
+      await undone;
+    });
+    expect(mocked.getClips).toHaveBeenCalledTimes(n + 1);
+  });
+
+  it("crowd: when the second request fails, what the first one saved stays on screen", async () => {
+    const { result } = await mount([clip("a")]);
+    mocked.patchClipCrowd.mockResolvedValueOnce({ camera_id: "c1", level: "low", custom_db: -15 });
+    vi.mocked(patchClipAudio).mockRejectedValueOnce(new ApiError(500, "io", "The drive is full."));
+    await act(async () => void expect(await result.current.setCrowd({ camera_id: "c1", level: "low", ride: true })).toBe(false));
+    expect(result.current.crowd).toMatchObject({ camera_id: "c1", level: "low" });
+    expect(result.current.crowd.ride).toBeUndefined();
+  });
 });

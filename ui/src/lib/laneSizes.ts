@@ -206,7 +206,8 @@ export function useLaneSizes(projectId: string): LaneSizesApi {
         }),
       toggleFold: (id) => update((c) => ({ ...c, folded: c.folded.includes(id) ? c.folded.filter((x) => x !== id) : [...c.folded, id] })),
       fit: (rows, room) => update((c) => fitRows(c, rows, room)),
-      resetRows: () => update((c) => ({ ...DEFAULT_SIZES, headW: c.headW })),
+      // Room starts folded: listed, it is open (isFolded)
+      resetRows: () => update((c) => ({ ...DEFAULT_SIZES, folded: ["room"], headW: c.headW })),
       setHeadW: (w) => update((c) => ({ ...c, headW: w === null ? null : clampHeadW(w) })),
     }),
     [sizes, update],
