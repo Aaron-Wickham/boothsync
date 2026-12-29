@@ -15,20 +15,26 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   ("break": kick and bass both really stopped, BREAK_GONE, for 1-3 bars of a playing groove, both
   back as a step; a drop only when everything stopped for it or it came back harder, a possible
   drop when a riser led in, and no candidate at all otherwise: most are fills). A "high" drop also
-  holds for HOLD_BARS bars: one that breaks off sooner is the tease before the real one.
+  holds: the low end stays in for HOLD_BARS bars, a fill of up to HOLD_GAP bars aside. One that breaks
+  off sooner, or that stops for its fill with another drop right after it, is the tease before the
+  real one.
+  A bassline may rest on every 4th bar and still be back (`_ramp`'s `fill`). A bass return is a full
+  drop, without the kick's own return, when neither had played for a phrase and the low band is back at
+  the groove's level (FULL_LEVEL): the splitter puts a deep or broken kick in the bass stem.
   Candidates within MERGE_BARS of the first one are one event, and a
   single-stem return is joined by the other stem's return up to STAGED_BARS later if the first
-  stem stayed up (>= SUSTAIN) all the way to it. A drop is
+  stem stayed up (>= SUSTAIN) to it, the bar right before it aside (the breath before the drop). A drop is
   the FULL return: when both stems come back, the drop is at the later of the kick and bass
   return bars; an earlier single-stem stage (kick first, bass a few bars later) is a separate
   possible drop (kick_only / bass_only). `confidence` "high" needs all of: a full return with a
   big low-band jump (from before the first stage) and big kick and bass jumps (each at its own
-  return bar); an absence of >= HIGH_RUN bars; an arrangement change a DJ low-cut doesn't make
+  return bar); an absence of >= HIGH_RUN bars, or a shorter one with no kick for a whole phrase or with
+  everything stopped in its last bar; an arrangement change a DJ low-cut doesn't make
   (the "other" stem fell by >= OTHER_FALL in the absence, a riser >= RISER_BUILD led into the
-  drop, the "other" stem cut out in the bar before it, OTHER_CUT, or the whole mix went
-  near-silent, loudness <= QUIET, in some bar of the absence --
-  a low-cut leaves the mids and highs playing) -- a loudness fall or the lows alone never count; no tempo glide
-  (a blend) overlapping the 4 bars either side; and trustworthy timing (below). Single-stem
+  drop, the "other" stem cut out in the bar before it, OTHER_CUT, the whole mix went
+  near-silent, loudness <= QUIET, in some bar of the absence, or the kick or the bass played on for
+  ALONE_BARS of it without the other -- a low-cut takes both and leaves the mids and highs playing) -- a loudness fall or the lows alone never count; no tempo glide
+  (a blend) overlapping the 4 bars either side. Single-stem
   returns are at most "medium". Visible drop = full + high (`Drop.visible`); the rest are
   possible drops, which the user can promote (`Drop.promoted`).
   Timing (ruling R5), from the drums-stem kick-onset envelope `kick_env` (required, at
@@ -49,8 +55,8 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   then four-on-the-floor), it stays untimed. CHAIN_REGION is a whole beat
   (ruling R18): the sets are four-on-the-floor house/EDM, so a return with extra off-beat kicks
   loses its chain and is held (an accepted recall cost), never timed off-beat. A drop whose
-  phase or timing can't be resolved keeps the grid time, is never "high" and carries
-  `timed=False` (promotable, but the generator holds through it).
+  phase or timing can't be resolved keeps the grid time and carries `timed=False`: that it is a
+  drop is heard from the bars, so it is shown (as one to check), and the generator holds through it.
 - `energy_curve(features)`: per bar, 0.6 low band + 0.4 loudness, smoothed over SMOOTH_BARS.
 - `mix_spans(grid, features)`: tempo glides / steps (a blend between two tracks): bars where the
   median tempo of the first vs last GLIDE_END bars of a +-GLIDE_HALF-bar window differs by >=
@@ -94,17 +100,24 @@ PLATEAU_TOL = 0.15  # the drop bar is on the level it holds (within 3 dB of the 
 RAMP_BARS = 2  # ... reached over at most this many rising bars, which are part of the way up, not the drop
 MIN_ABSENT_BARS = 4  # of the 4 bars before (a 1-bar blip inside them is bridged when the bar before those is absent too)
 MERGE_BARS = 4  # candidates this close to the first one are one (staged) event
-HIGH_RUN = 6  # bars of absence for "high"
-# a drop holds: kick and bass both stay in for this many bars, a single bar's gap aside. One that
-# breaks off sooner is the tease before the real drop, and is not "high"
+HIGH_RUN = 6  # bars of absence for "high" (fewer do when it was a clear breakdown: `drop`)
+# a drop holds: the low end stays in for a phrase of this many bars, the fill that may close it aside.
+# One that breaks off sooner is the tease before the real drop, and is not "high". The low band is
+# what is asked, not each stem: a bassline that rests, or a broken beat, is still the drop
 HOLD_BARS = 8
+HOLD_GAP = 2
 HIGH_JUMP = 0.45  # low band, 4 bars after vs 4 before, for "high" (9 dB) ...
 HIGH_STEM_JUMP = 0.35  # ... and each of kick and bass (7 dB)
 OTHER_FALL = 0.2  # the "other" stem, 4 bars after vs the absence: the arrangement dropped out (4 dB)
 OTHER_CUT = 0.4  # or the "other" stem cut out in the bar before the drop (8 dB under the 4 bars before it)
 QUIET = 0.3  # or the whole mix (loudness) this quiet in some bar of the absence (14 dB under): not a low-cut
+ALONE_BARS = 2  # or the kick or the bass played on this many bars without the other: a low-cut takes both at once
 RISER_BUILD = 0.5  # or a riser this strong in the 8 bars before (1.5 dB a bar over 4 bars)
 MEDIUM_RUN = 8  # a single-stem return this long and big is "medium", else "low"
+# the low band back at the level the track's groove plays at (within 4 dB). After a phrase with neither
+# kick nor bass that is the beat back, whichever stem holds it: the splitter puts a deep or broken
+# kick in the bass stem
+FULL_LEVEL = 0.8
 # a kick-roll build: the bass is out and the kick plays on, but not steadily -- its level moves this
 # much over the build (a roll thickening, a filter sweep; 4 dB), unlike the steady kick of the
 # track a DJ is mixing in under a bass swap ...
@@ -112,7 +125,8 @@ ROLL_MOVE = 0.2
 ROLL_DIP = 0.25  # ... and the low band dips in the last bar by this much under the drop (5 dB): the breath before it
 # a short break: kick and bass both out for 1 to BREAK_MAX bars of a playing groove, then both back.
 # Most are fills, and those make no candidate. It is a drop when the track stopped whole for it
-# (OTHER_CUT) or came back harder (the low band this much up on the groove before the break: 3 dB);
+# (OTHER_CUT, or the whole mix went near-silent: QUIET) or came back harder (the low band this much
+# up on the groove before the break: 3 dB);
 # when it only built into it (a riser this strong in the 8 bars before the break) it is a possible
 # drop: the riser is read from the separated "other" stem's highs, the least steady measure here
 BREAK_MAX = 3
@@ -283,11 +297,14 @@ def _absence_run(k: np.ndarray, b: np.ndarray, i: int) -> int:
     return i - 1 - j
 
 
-def _ramp(x: np.ndarray, i: int) -> int | None:
+def _ramp(x: np.ndarray, i: int, fill: bool = False) -> int | None:
     """x is up and stays up from bar i, and bar i is on that level -> how many rising bars led up
     to it (0 to RAMP_BARS: a return that takes a bar or two lands where it reaches the level, not
-    on its first rising bar). None: x is not up from bar i, or bar i is still on the way up."""
+    on its first rising bar). None: x is not up from bar i, or bar i is still on the way up. `fill`:
+    the 4th bar may be empty when the next one is up again (a phrase that ends in a fill)."""
     post = x[i : i + 4]
+    if fill and len(x) > i + 4 and post[3] < SUSTAIN <= x[i + 4]:
+        post = post[:3]
     level = float(post.mean())
     if level < PRESENT or post.min() < SUSTAIN or x[i] < level - PLATEAU_TOL:
         return None
@@ -297,16 +314,16 @@ def _ramp(x: np.ndarray, i: int) -> int | None:
     return r
 
 
-def _back(x: np.ndarray, i: int) -> bool:
+def _back(x: np.ndarray, i: int, fill: bool = False) -> bool:
     """x is up and stays up from bar i, clearly above the 4 bars before (its ramp aside)."""
-    r = _ramp(x, i)
+    r = _ramp(x, i, fill)
     return r is not None and x[i] - x[i - r - 4 : i - r].mean() >= JUMP
 
 
-def _steps(x: np.ndarray, i: int) -> bool:
+def _steps(x: np.ndarray, i: int, fill: bool = False) -> bool:
     """x comes back at bar i as a step (not a fade-in)."""
-    r = _ramp(x, i)
-    return r is not None and _back(x, i) and x[i] - x[i - r - 1] >= STEP
+    r = _ramp(x, i, fill)
+    return r is not None and _back(x, i, fill) and x[i] - x[i - r - 1] >= STEP
 
 
 def _absent_before(gone: np.ndarray, i: int) -> bool:
@@ -450,12 +467,15 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
     other, riser, loud = _col(features, "other"), _col(features, "riser"), _col(features, "loudness")
     mix = mix_spans(grid, features)
     gone = (k < ABSENT) | (b < ABSENT)
+    # (levels, whether its phrase may end in a fill: `_ramp`). A bassline often rests on every 4th bar;
+    # a kick that plays three bars and stops is the pickup into the drop, not the drop
+    stems = ((k, False), (b, True))
     cands = []  # (bar index, kick steps, bass steps, kick back, bass back)
     for i in range(4, n - 3):
         # a stem that ramps up over a bar or two was absent before its ramp
-        ks, bs = (_steps(x, i) and _absent_before(gone, i - _ramp(x, i)) for x in (k, b))
+        ks, bs = (_steps(x, i, f) and _absent_before(gone, i - _ramp(x, i, f)) for x, f in stems)
         if ks or bs:
-            cands.append((i, ks, bs, _back(k, i), _back(b, i)))
+            cands.append((i, ks, bs, *(_back(x, i, f) for x, f in stems)))
     groups: list[list[tuple]] = []
     for c in cands:  # anchored on the group's first candidate
         if groups:
@@ -466,7 +486,8 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
             # ... and the first stem stayed up from its return to here (else it left again and
             # this is a new return, not a stage of the same drop)
             x0 = k if has_k else b
-            stays = bool(np.all(x0[g[0][0] : c[0]] >= SUSTAIN))
+            # (the bar right before it aside: the breath before the drop)
+            stays = bool(np.all(x0[g[0][0] : max(g[0][0] + 1, c[0] - 1)] >= SUSTAIN))
             if completes and not (has_k and has_b):
                 join = gap <= STAGED_BARS and stays
             else:
@@ -480,17 +501,20 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
         return next((c[0] for c in g if c[step]), next((c[0] for c in g if c[back]), None))
 
     def drop(i: int, kind: str, first: int, ki, bi, shape: str = "return", run: int | None = None,
-             sure: bool = True) -> Drop:
+             sure: bool = True, beat_back: bool = False) -> Drop:
         f = features[i]
         if run is None:  # the bars a stem took to ramp up are still part of the absence it ends
-            ramp = max(_ramp(x, i) or 0 for x in (k, b))
+            ramp = max(_ramp(x, i, f) or 0 for x, f in stems)
             run = _absence_run(k, b, i - ramp) + ramp
         absent = slice(max(0, i - max(run, 1)), i)
+        k0, b0 = k[absent], b[absent]
+        alone = ((k0 >= PRESENT) & (b0 < ABSENT)) | ((b0 >= PRESENT) & (k0 < ABSENT))
         other_cut = float(other[max(0, i - 5) : i - 1].mean()) - other[i - 1] >= OTHER_CUT if i >= 2 else False
         arrangement = (other[i : i + 4].mean() - other[absent].mean() >= OTHER_FALL
                        or riser[max(0, i - 8) : i].max(initial=0.0) >= RISER_BUILD
                        or loud[absent].min(initial=1.0) <= QUIET
-                       or other_cut)
+                       or other_cut
+                       or int(np.sum(alone)) >= ALONE_BARS)
         lo_t, hi_t = features[max(0, i - 4)].start, features[min(n - 1, i + 3)].end
         in_mix = any(a < hi_t and z > lo_t for a, z in mix)
         t0, bar = f.start, f.bar
@@ -510,19 +534,23 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
                 t, time_ok = round(x, 4), True
         timed = phase_ok and time_ok
         after = slice(i, min(n, i + HOLD_BARS))
-        holds = int(np.sum((k[after] < SUSTAIN) | (b[after] < SUSTAIN))) <= 1
+        holds = int(np.sum(low[after] < SUSTAIN)) <= HOLD_GAP
         if shape == "break":  # `sure`: it stopped whole or came back harder (BREAK_HARDER), not a riser alone
             arrangement = True
-            conf = "high" if sure and timed and holds and not in_mix else "low"
-        elif shape == "roll":
-            # the roll is the build (a DJ's low-cut takes the kick's lows too), so its length needn't
-            # prove a breakdown; the bass must come back big
+            conf = "high" if sure and holds and not in_mix else "low"
+        elif shape == "roll" or beat_back:
+            # a roll: the roll is the build (a DJ's low-cut takes the kick's lows too), so its length needn't
+            # prove a breakdown; either way the bass must come back big
             arrangement = True
-            conf = "high" if _jump(b, i) >= HIGH_STEM_JUMP and timed and holds and not in_mix else "medium"
+            conf = "high" if _jump(b, i) >= HIGH_STEM_JUMP and holds and not in_mix else "medium"
         elif kind == "full":
             lj = low[i : i + 4].mean() - low[first - 4 : first].mean()  # from before any stage
             strong = lj >= HIGH_JUMP and _jump(k, ki) >= HIGH_STEM_JUMP and _jump(b, bi) >= HIGH_STEM_JUMP
-            if strong and run >= HIGH_RUN and arrangement and not in_mix and timed and holds:
+            # a long absence, or a short one that is plainly a breakdown: a whole phrase without the
+            # kick, or everything stopped for the bar before
+            broke = (run >= HIGH_RUN or bool(np.all(k[i - MIN_ABSENT_BARS : i] < ABSENT))
+                     or (other_cut and max(k[i - 1], b[i - 1]) < BREAK_GONE))
+            if strong and broke and arrangement and not in_mix and holds:
                 conf = "high"
             elif strong or run >= HIGH_RUN:
                 conf = "medium"
@@ -543,6 +571,13 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
         return (run >= MIN_ABSENT_BARS and len(build) >= 2 and float(build.mean()) >= PRESENT
                 and float(np.ptp(build)) >= ROLL_MOVE and low[i : i + 4].mean() - low[i - 1] >= ROLL_DIP)
 
+    def beat_back(i: int) -> bool:
+        """A bass return at bar i after a phrase with neither kick nor bass, at the groove's own level
+        (FULL_LEVEL; the phrase's last bar can be a fill): the kick is in it."""
+        a = slice(max(0, i - _absence_run(k, b, i)), i)
+        empty = int(np.sum((k[a] < ABSENT) & (b[a] < ABSENT)))
+        return empty >= MIN_ABSENT_BARS and float(low[i : i + 3].mean()) >= FULL_LEVEL
+
     drops = []
     for g in groups:
         first = g[0][0]
@@ -556,6 +591,8 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
             drops.append(drop(ki, "kick_only", first, ki, None))
         elif bi is not None and rolls(bi):  # the kick settles where the bass returns: the full drop
             drops.append(drop(bi, "full", first, bi, bi, shape="roll"))
+        elif bi is not None and beat_back(bi):
+            drops.append(drop(bi, "full", first, bi, bi, beat_back=True))
         elif bi is not None:
             drops.append(drop(bi, "bass_only", first, None, bi))
     # short breaks: both stems out for 1-3 bars of a playing groove and both back as a step, where
@@ -571,11 +608,18 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
         if run > BREAK_MAX or i - run < 4 or min(k[before].mean(), b[before].mean()) < PRESENT:
             continue
         sure = (float(other[before].mean()) - other[i - run : i].min() >= OTHER_CUT
-                or low[i : i + 4].mean() - low[before].mean() >= BREAK_HARDER)
+                or low[i : i + 4].mean() - low[before].mean() >= BREAK_HARDER
+                or loud[i - run : i].min() <= QUIET)
         built = riser[max(0, i - 8) : i - run].max(initial=0.0) >= BREAK_RISER
         if (sure or built) and all(_ramp(x, i) == 0 and x[i] - x[i - 1] >= JUMP for x in (k, b)):
             drops.append(drop(i, "full", i, i, i, shape="break", run=run, sure=sure))
     drops.sort(key=lambda d: d.t)
+    # a drop that stops for more than a bar inside its first phrase, with another one right after it, is the tease
+    shown, at = [d for d in drops if d.visible], {f.bar: j for j, f in enumerate(features)}
+    for d, after_it in zip(shown, shown[1:]):
+        i = at.get(d.bar, 0)
+        if after_it.bar - d.bar <= HOLD_BARS and int(np.sum(low[i : i + HOLD_BARS] < SUSTAIN)) > 1:
+            d.confidence, d.score = "medium", round(d.score - SCORE["full"]["high"] + SCORE["full"]["medium"], 3)
     for j, d in enumerate(drops):
         d.id = f"d{j + 1}"
     return drops

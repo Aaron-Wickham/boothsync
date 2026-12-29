@@ -203,10 +203,10 @@ def test_the_cuts_a_set_is_given():
 def test_what_is_heard_in_a_set(synth_set):  # noqa: F811
     d, raw, _ = synth_set
     a = analyze(d, raw)
-    assert analysis_store.ANALYSIS_VERSION == "4.1"
+    assert analysis_store.ANALYSIS_VERSION == "4.2"
     assert [(p.kind, round(p.start), round(p.end)) for p in a.parts] == [("intro", 4, 49), ("build", 49, 64), ("drop", 64, 124)], "raise ANALYSIS_VERSION, then write both here"
     loud = [np.mean(part) for part in np.array_split([e for _, e in a.energy], 8)]
-    check(analysis_store, "ANALYSIS_VERSION", "4.1", [*a.music_span, a.grid.beats[0].t, a.grid.beats[-1].t, *(x.t for x in a.drops), a.songs[0].bpm, *loud],
+    check(analysis_store, "ANALYSIS_VERSION", "4.2", [*a.music_span, a.grid.beats[0].t, a.grid.beats[-1].t, *(x.t for x in a.drops), a.songs[0].bpm, *loud],
           [3.873, 123.99, 3.998, 123.533, 64, 128, 0.999, 0.999, 0.97, 0.177, 0.911, 0.999, 0.999, 0.999], 0.02)
 
 
