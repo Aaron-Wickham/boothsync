@@ -130,66 +130,70 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
   }
 
   return (
-    <div
-      ref={box}
-      className={`vertical-window${dragging ? " dragging" : ""}${blocked ? " off" : ""}`}
-      data-testid="vertical-window"
-      // the wider dimmed side: the camera's name sits there, clear of the window
-      data-room={w.left > 1 - w.left - w.width ? "left" : "right"}
-      role="slider"
-      aria-label={`${view.shape}. ${blocked ?? dragNote}`}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(startX * 100)}
-      aria-valuetext={`${Math.round(startX * 100)}% across`}
-      aria-disabled={!!blocked || undefined}
-      aria-keyshortcuts="ArrowLeft ArrowRight"
-      // the window moves with ← → too (a twentieth of the picture), so framing needs no buttons
-      tabIndex={blocked ? -1 : 0}
-      onKeyDown={(e) => {
-        if (blocked || e.altKey || e.metaKey || e.ctrlKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const x = xAfterDrag(startX, (e.key === "ArrowRight" ? 1 : -1) * KEY_STEP);
-        if (x !== startX) onCommit(x);
-      }}
-      onPointerDown={(e) => {
-        if (blocked || e.button !== 0) return;
-        const width = e.currentTarget.getBoundingClientRect().width || 1;
-        const x0 = e.clientX;
-        let x = startX;
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        setDragging(true);
-        startDrag({
-          pointerId: e.pointerId,
-          move: (ev) => {
-            x = live.current.xAfterDrag(startX, (ev.clientX - x0) / width);
-            live.current.onPreview(x);
-          },
-          end: (cancelled) => {
-            setDragging(false);
-            if (!cancelled && x !== startX) live.current.onCommit(x);
-            else live.current.onPreview(null);
-          },
-        });
-      }}
-    >
-      <div className="vw-dim" style={{ left: 0, width: pct(Math.max(0, w.left)) }} />
-      <div className="vw-dim" style={{ left: pct(w.left + w.width), right: 0 }} />
-      <div className="vw-window" data-testid="vw-window" style={{ left: pct(w.left), width: pct(w.width) }}>
-        {phone && view.shape === "9:16" && (
-          <>
-            <span className="vw-phone top" data-testid="vw-phone-top" style={{ height: pct(PHONE_TOP) }} />
-            <span className="vw-phone bottom" data-testid="vw-phone-bottom" style={{ height: pct(PHONE_BOTTOM) }} />
-          </>
+    <>
+      <div
+        ref={box}
+        className={`vertical-window${dragging ? " dragging" : ""}${blocked ? " off" : ""}`}
+        data-testid="vertical-window"
+        // the wider dimmed side: the camera's name sits there, clear of the window
+        data-room={w.left > 1 - w.left - w.width ? "left" : "right"}
+        role="slider"
+        aria-label={`${view.shape}. ${blocked ?? dragNote}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(startX * 100)}
+        aria-valuetext={`${Math.round(startX * 100)}% across`}
+        aria-disabled={!!blocked || undefined}
+        aria-keyshortcuts="ArrowLeft ArrowRight"
+        // the window moves with ← → too (a twentieth of the picture), so framing needs no buttons
+        tabIndex={blocked ? -1 : 0}
+        onKeyDown={(e) => {
+          if (blocked || e.altKey || e.metaKey || e.ctrlKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const x = xAfterDrag(startX, (e.key === "ArrowRight" ? 1 : -1) * KEY_STEP);
+          if (x !== startX) onCommit(x);
+        }}
+        onPointerDown={(e) => {
+          if (blocked || e.button !== 0) return;
+          const width = e.currentTarget.getBoundingClientRect().width || 1;
+          const x0 = e.clientX;
+          let x = startX;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          setDragging(true);
+          startDrag({
+            pointerId: e.pointerId,
+            move: (ev) => {
+              x = live.current.xAfterDrag(startX, (ev.clientX - x0) / width);
+              live.current.onPreview(x);
+            },
+            end: (cancelled) => {
+              setDragging(false);
+              if (!cancelled && x !== startX) live.current.onCommit(x);
+              else live.current.onPreview(null);
+            },
+          });
+        }}
+      >
+        <div className="vw-dim" style={{ left: 0, width: pct(Math.max(0, w.left)) }} />
+        <div className="vw-dim" style={{ left: pct(w.left + w.width), right: 0 }} />
+        <div className="vw-window" data-testid="vw-window" style={{ left: pct(w.left), width: pct(w.width) }}>
+          {phone && view.shape === "9:16" && (
+            <>
+              <span className="vw-phone top" data-testid="vw-phone-top" style={{ height: pct(PHONE_TOP) }} />
+              <span className="vw-phone bottom" data-testid="vw-phone-bottom" style={{ height: pct(PHONE_BOTTOM) }} />
+            </>
+          )}
+          {followed && <span className="vw-chip vw-following">Following the DJ</span>}
+          {holding && <span className="vw-chip vw-following">{NOBODY_TEXT}</span>}
+        </div>
+        {followed && (
+          <div className="vw-followed" data-testid="vw-followed" style={{ left: pct(followed.left), top: pct(followed.top), width: pct(followed.width), height: pct(followed.height) }} />
         )}
-        {followed && <span className="vw-chip vw-following">Following the DJ</span>}
-        {holding && <span className="vw-chip vw-following" role="status">{NOBODY_TEXT}</span>}
+        {dragging && <span className="vw-chip vw-tip">{`Drag ${view.dragTip}`}</span>}
       </div>
-      {followed && (
-        <div className="vw-followed" data-testid="vw-followed" style={{ left: pct(followed.left), top: pct(followed.top), width: pct(followed.width), height: pct(followed.height) }} />
-      )}
-      {dragging && <span className="vw-chip vw-tip">{`Drag ${view.dragTip}`}</span>}
-    </div>
+      {/* said out loud from out here: what is inside a slider is never read; always there, so the words arriving are the news */}
+      <span className="sr-only" role="status">{holding ? NOBODY_TEXT : ""}</span>
+    </>
   );
 }

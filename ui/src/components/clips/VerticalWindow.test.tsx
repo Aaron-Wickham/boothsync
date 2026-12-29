@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Framing, PeopleSamples, Project, Shot } from "../../api/types";
@@ -201,8 +201,23 @@ describe("VerticalWindow", () => {
     );
     expect(screen.getByText("Following the DJ")).toBeInTheDocument();
     rerender(<VerticalWindow view={{ ...VIEW, holding: true }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />);
-    expect(screen.getByText(NOBODY_TEXT)).toBeInTheDocument();
+    expect(within(screen.getByRole("slider")).getByText(NOBODY_TEXT)).toBeInTheDocument();
     expect(screen.queryByText("Following the DJ")).toBeNull();
+  });
+});
+
+describe("VerticalWindow with nobody there", () => {
+  it("says so from outside the slider, in a status that was there before the words", () => {
+    const ui = (holding: boolean) => <VerticalWindow view={{ ...VIEW, holding }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />;
+    const { rerender } = render(ui(false));
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    expect(screen.getByRole("slider")).not.toContainElement(status);
+    rerender(ui(true));
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent(NOBODY_TEXT);
+    rerender(ui(false));
+    expect(status).toBeEmptyDOMElement();
   });
 });
 
