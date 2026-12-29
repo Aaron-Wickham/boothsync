@@ -84,6 +84,7 @@ describe("every camera beside the picture on Color", () => {
     render(tree(many(4, (i) => ({ blocks: none[i] }))));
     const said = () => tiles().map((t) => t.title.endsWith(" · no picture here"));
     expect(said()).toEqual([true, false, true, false]);
+    expect(tiles().map((t) => t.textContent!.includes("No picture"))).toEqual(said()); // and on the tile itself
     act(() => playhead.set(50));
     expect(said()).toEqual([true, true, true, false]);
   });

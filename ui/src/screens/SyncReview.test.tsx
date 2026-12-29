@@ -322,7 +322,7 @@ describe("Sync review: inspector", () => {
     expect(await within(inspector()).findByText("Moved 20 ms later.")).toBeInTheDocument();
   });
 
-  it("leaving Sync with nudges waiting: they are still sent, one at a time", async () => {
+  it("leaving Sync with nudges waiting: they are still sent, in one save after the one that is out", async () => {
     const resolvers: ((s: SyncResult) => void)[] = [];
     a.nudge.mockImplementation(() => new Promise((r) => resolvers.push(r)));
     const r = renderScreen("/p/p1/sync?rec=r1");
@@ -332,9 +332,7 @@ describe("Sync review: inspector", () => {
     expect(a.nudge).toHaveBeenCalledTimes(1);
     await act(async () => resolvers[0]({ ...cam1Sync, nudge_s: 0.01 }));
     await waitFor(() => expect(a.nudge).toHaveBeenCalledTimes(2));
-    await act(async () => resolvers[1]({ ...cam1Sync, nudge_s: 0.02 }));
-    await waitFor(() => expect(a.nudge).toHaveBeenCalledTimes(3));
-    expect(a.nudge.mock.calls.every((c) => c[2] === 0.01)).toBe(true);
+    expect(a.nudge.mock.calls.map((c) => c[2])).toEqual([0.01, 0.02]);
   });
 
   it("rolls back and offers Retry when a nudge fails", async () => {

@@ -129,6 +129,8 @@ export interface LaneInfo {
 }
 
 const PLACED = new Set(["ok", "needs_review", "manual"]);
+/** A recording with this status has its place on the music. */
+export const isPlaced = (status: string | undefined) => !!status && PLACED.has(status);
 /** Most urgent first. "Set by hand" is last but still shown: a hand-set offset must never look automatic. */
 const URGENCY: DisplayStatus[] = ["manual_required", "needs_review", "failed", "running", "pending", "offline", "manual"];
 

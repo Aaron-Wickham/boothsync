@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisData, AnalysisView, EffectiveDrop, EngineEvent, Project } from "../api/types";
 import { FX } from "../lib/fxFixture";
 import { analysisData, drop, ready } from "../test/analysisFixtures";
+import { quiet } from "../test/quiet";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -287,7 +288,7 @@ describe("Drops panel: is it a drop?", () => {
     expect(answers()).toHaveTextContent("Off the beat: move it a bar first");
     expect(within(answers()).queryByRole("button", { name: /^Yes/ })).toBeNull();
     key("y", { code: "KeyY" });
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchOverrides).not.toHaveBeenCalled();
   });
 });
@@ -540,7 +541,7 @@ describe("Drops panel: keys and states", () => {
     expect(await screen.findByRole("menu")).toBeInTheDocument();
     key("y", { code: "KeyY" });
     key("n", { code: "KeyN" });
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchOverrides).not.toHaveBeenCalled();
     input.remove();
   });
@@ -677,7 +678,7 @@ describe("Drops panel: keys and states", () => {
     await waitFor(() => expect(screen.getByTestId("song-map-live")).toHaveTextContent("Reconnecting…"));
     key("ArrowRight", { altKey: true });
     key("d", { code: "KeyD" });
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchOverrides).not.toHaveBeenCalled();
   });
 });

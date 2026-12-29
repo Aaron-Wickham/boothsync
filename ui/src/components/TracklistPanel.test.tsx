@@ -6,11 +6,12 @@ import { job, project } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, removeTracklist: vi.fn(), restoreTracklist: vi.fn(), api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn(), uploadTrackFile: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn() }, music: { settings: vi.fn(), tracks: vi.fn(), importHistory: vi.fn(), findInLibrary: vi.fn(), lookup: vi.fn(), lookupState: vi.fn() } };
+  return { ...actual, removeTracklist: vi.fn(), restoreTracklist: vi.fn(), api: { setTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn(), uploadTrackFile: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn() }, music: { settings: vi.fn(), tracks: vi.fn(), importHistory: vi.fn(), findInLibrary: vi.fn(), lookup: vi.fn(), lookupState: vi.fn() } };
 });
 
 import { api, music, removeTracklist, restoreTracklist } from "../api/client";
 import { ToastProvider } from "../ui/Toast";
+import { SettingStepsContext } from "../lib/settingSteps";
 import TracklistPanel from "./TracklistPanel";
 
 const a = vi.mocked(api);
@@ -383,7 +384,11 @@ describe("Tracklist: music sources and match confidence", () => {
       { song_id: "s4", start: 700, end: 760.5, found: { artist: null, title: "Untitled Dub", score: 0.7, id: "r2" } },
     ] });
     a.patchOverrides.mockResolvedValue({} as never);
-    const changed = show(withMaster());
+    a.getAnalysis.mockResolvedValue({ status: "ready", overrides: { names: [{ target: "song", t: 400, name: "Mine", orphaned: false }] } } as never);
+    const changed = vi.fn().mockResolvedValue(undefined);
+    let undo: () => Promise<boolean> = async () => false;
+    const save = vi.fn(async (_label: string, apply: () => Promise<boolean>, revert: () => Promise<boolean>) => { undo = revert; return apply(); });
+    render(<SettingStepsContext.Provider value={{ save, change: vi.fn() }}><TracklistPanel project={withMaster()} readOnly={false} onChanged={changed} /></SettingStepsContext.Provider>);
     const list = await screen.findByRole("list", { name: "Names found online" });
     expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["5:00Disclosure – LatchUse this name", "11:40Untitled DubUse this name"]);
     fireEvent.click(within(list).getByRole("button", { name: "Use this name: Disclosure – Latch" }));
@@ -391,6 +396,10 @@ describe("Tracklist: music sources and match confidence", () => {
     expect(await within(list).findByRole("button", { name: "Named Disclosure – Latch" })).toBeDisabled();
     expect(changed).toHaveBeenCalled();
     expect(within(list).getByRole("button", { name: "Use this name: Untitled Dub" })).toBeEnabled();
+    // its undo puts back the name the user had given it
+    await act(async () => void (await undo()));
+    expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "rename_song", t: 400, name: "Mine" }]);
+    expect(within(list).getByRole("button", { name: "Use this name: Disclosure – Latch" })).toBeEnabled();
   });
 
   it("a lookup that failed for some songs says how many and why, once", async () => {

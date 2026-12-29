@@ -34,7 +34,7 @@ export function tileName(name: string): { song: string; part: string } {
 export function clipAutoName(c: Clip): string {
   if (c.auto_name) return c.name;
   if (c.source === "drop" && c.song_label && c.drop_n !== null) return `${c.song_label} · Drop ${c.drop_n}`;
-  if (c.source === "drop" && c.drop_t !== null) return `Drop at ${Math.floor(c.drop_t / 60)}:${String(Math.floor(c.drop_t % 60)).padStart(2, "0")}`;
+  if (c.source === "drop" && c.drop_t !== null) return `Drop at ${formatDuration(Math.floor(c.drop_t))}`;
   return c.name;
 }
 
@@ -142,10 +142,11 @@ export const FADE_OUT_CEIL = "4 s at most.";
 /** Done (✓) once there is a clip and every clip has been exported since it last changed. */
 export const clipsStepDone = (clips: Clip[]) => clips.length > 0 && clips.every((c) => c.export_state === "current");
 
+export const NO_CAMERA_IN_TIME = "No camera is in time yet. Sync one, then export.";
+
 const EXPORT_WORDS: Record<string, string> = {
   nothing_to_export: "No clip can go yet: each card says why.",
-  no_analysis: "Wait for the music analysis to finish, then export.",
-  no_synced_camera: "No camera is in time yet. Sync one, then export.",
+  no_synced_camera: NO_CAMERA_IN_TIME,
   master_offline: "The music is offline. Reconnect it, then export.",
   folder_missing: "The folder isn't there. Connect its drive, or change where it saves on Export.",
 };
@@ -155,7 +156,8 @@ export function clipsExportErrorText(e: unknown): ErrorWords {
   if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
   if (e.code === "timeout") return { text: "The export took too long and was stopped. Try again.", raw: null };
   if (e.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };
-  const known = EXPORT_WORDS[e.code];
+  // the engine says whether it is running or failed
+  const known = e.code === "no_analysis" ? e.detail || "Wait for the music analysis to finish, then export." : EXPORT_WORDS[e.code];
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: e.detail ? `${e.code}: ${e.detail}` : e.code };
 }
 

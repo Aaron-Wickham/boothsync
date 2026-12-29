@@ -22,7 +22,7 @@ vi.mock("../api/client", async (orig) => {
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), health: vi.fn(), pick: vi.fn(),
       setMaster: vi.fn(), addCamera: vi.fn(), patchCamera: vi.fn(), deleteCamera: vi.fn(), importFiles: vi.fn(),
       patchSettings: vi.fn(), setColor: vi.fn(), resync: vi.fn(), listProjects: vi.fn(), createProject: vi.fn(),
-      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), moveRecording: vi.fn(), addSounds: vi.fn(), patchRoom: vi.fn(), deleteRoom: vi.fn(), putBack: vi.fn(), undoImport: vi.fn(), locate: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
+      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), moveRecording: vi.fn(), addSounds: vi.fn(), patchRoom: vi.fn(), deleteRoom: vi.fn(), putBack: vi.fn(), undoImport: vi.fn(), locate: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(),
     },
     subscribe: vi.fn(),
   };

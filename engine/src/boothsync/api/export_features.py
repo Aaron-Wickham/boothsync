@@ -36,7 +36,7 @@ from boothsync.api import export as ex, export_saving as saving
 from boothsync.api.colour import set_shots
 from boothsync.api.edit_service import EditService, GenerateBody
 from boothsync.api.export_queue import LANE, ExportQueue, Item, copy_edits, get_queue
-from boothsync.api.services import ApiError, Services, find_camera, get_services, no_analysis
+from boothsync.api.services import ApiError, Services, find_camera, get_services
 from boothsync.clips import clip_views
 from boothsync.export.clip import clip_sequence, clip_window
 from boothsync.export.crowd_stem import StemCancelled, bed_stretches, ensure_stem
@@ -69,7 +69,7 @@ def get_edit(es: EditService = Depends(ex.get_edit_service)) -> EditService:
 def room_mics(project_id: str, es: EditService = Depends(get_edit)) -> list[dict]:
     c = es.context(project_id)
     if c.a is None:
-        raise no_analysis(c.project)
+        raise es.svc.no_analysis(c.project)
     return ex.room_mic_view(c.project, c.a.music_span)
 
 
@@ -97,7 +97,7 @@ def mic_delay(project_id: str, camera_id: str, es: EditService = Depends(get_edi
     """The measured estimate (export/mic_delay.py); `delay_ms` null with a `reason` when it can't be told."""
     c = es.context(project_id)
     if c.a is None:
-        raise no_analysis(c.project)
+        raise es.svc.no_analysis(c.project)
     find_camera(c.project, camera_id)
     return estimate_delay(c.project, camera_id, c.a.music_span).model_dump(mode="json")
 

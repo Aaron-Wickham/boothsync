@@ -22,6 +22,7 @@ import { Notice } from "../ui/Notice";
 import { Segmented } from "../ui/Segmented";
 import { Skeleton } from "../ui/Skeleton";
 import { TileGrid } from "../ui/Tile";
+import { useBlurCancel } from "./useWindowDrag";
 
 /** ← → move the window this share of the picture; with ⇧, five times it */
 const STEP = 0.01;
@@ -208,10 +209,12 @@ function Window({ projectId, label, moment, follows, onMove }: { projectId: stri
     drag.current = null;
     setDragging(false);
   };
-  useLayer(dragging, () => {
+  const putBack = () => {
     letGo();
-    setMoved(null); // Esc puts it back
-  });
+    setMoved(null);
+  };
+  useLayer(dragging, putBack); // Esc
+  useBlurCancel(dragging, putBack);
   const drag = useRef<{ x0: number; width: number; from: number } | null>(null);
   // let go of once the engine has said where it is, also when that is where it was
   useEffect(() => setMoved(null), [moment]);
@@ -269,10 +272,7 @@ function Window({ projectId, label, moment, follows, onMove }: { projectId: stri
             letGo();
             go(x);
           }}
-          onPointerCancel={() => {
-            letGo();
-            setMoved(null);
-          }}
+          onPointerCancel={putBack}
         >
           <span className="vw-dim" style={{ left: 0, width: pct(Math.max(0, x - moment.half)) }} />
           <span className="vw-dim" style={{ left: pct(x + moment.half), right: 0 }} />

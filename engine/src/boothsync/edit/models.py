@@ -70,6 +70,8 @@ class Shot(BaseModel):
     rate: int | None = None
     level: RateLevel | None = None
     alive: float = 0.0  # time-weighted alive of the camera over the shot (0 for no_footage)
+    # a stretch handed over to this camera because the cut's own had no picture there (boothsync.edit.picture)
+    stand_in: bool = Field(default=False, exclude_if=lambda v: not v)
     flags: list[ShotFlag] = Field(default_factory=list)
     effects: list[ShotEffect] = Field(default_factory=list)
     motion: EffectSetting | None = None  # this cut's own Motion (set_motion); None = from the settings

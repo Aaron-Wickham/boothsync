@@ -18,7 +18,7 @@
 /* ---- Colour (components/CameraColour.tsx) ---- */
 
 /* holds the filters; a hidden one (display: none) would switch them off */
-.look-none { display: block; width: 100%; height: 100%; background: var(--surface-2); }
+.look-none { display: grid; place-items: center; font: var(--type-caption); color: var(--text-muted); width: 100%; height: 100%; background: var(--surface-2); }
 .colour-amount { flex: none; min-width: 4ch; text-align: right; }
 .cam-recs:empty { display: none; }
 .cam-colour + .cam-colour { margin-top: var(--sp-3); }

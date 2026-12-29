@@ -4,7 +4,7 @@ import type { Job } from "../api/types";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useEngineCheck, useEngineLost } from "../lib/engine";
 import { attentionCount } from "../lib/attention";
-import { useAnnouncements } from "../lib/announce";
+import { useAnnouncements, useSavedElsewhere } from "../lib/announce";
 import { useJobStats } from "../lib/jobs";
 import { useSteadyStats } from "../components/useSteadyStats";
 import { isTyping } from "../lib/shortcuts";
@@ -51,6 +51,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const listed = useMemo(() => (jobs.some((j) => j.export) || exports.jobs.length ? [...jobs.filter((j) => !j.export), ...exports.jobs] : jobs), [jobs, exports.jobs]);
   const stats = useSteadyStats(useJobStats(listed, project));
   const announcement = useAnnouncements(jobs, project);
+  useSavedElsewhere(exports.items, project?.id ?? null);
   useDocumentTitle(pathname, project, jobs, stats, project ? attentionCount(project, jobs) : 0);
 
   const [jobsOpen, setJobsOpen] = useState(false);

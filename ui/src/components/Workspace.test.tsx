@@ -31,6 +31,18 @@ function setup(onMove = vi.fn()) {
 afterEach(() => document.body.classList.remove("ws-moving"));
 
 describe("SideSlot: pick the panel up by its title and drop it on a side", () => {
+  it("another app coming to the front puts the panel back, and the pointer's return moves nothing", () => {
+    const t = setup();
+    t.press(900, 20);
+    t.moveTo(100, 40);
+    expect(t.zones()).toHaveLength(2);
+    fireEvent.blur(window);
+    expect(t.zones()).toEqual([]);
+    expect(document.body).not.toHaveClass("ws-moving");
+    t.release(100, 40);
+    expect(t.onMove).not.toHaveBeenCalled();
+  });
+
   it("a small wobble is a click, not a move: no zones, nothing changes", () => {
     const t = setup();
     t.press(900, 20);

@@ -10,7 +10,7 @@ import soundfile as sf
 from scipy.signal import butter, sosfilt
 
 from boothsync.export.lufs import Loudness, measure, plan_trim, target_lufs, true_peaks
-from boothsync.export.mixdown import apply_trim, db, file_peaks, level_at, limited, measure_sequence, mix_blocks, write_mix
+from boothsync.export.mixdown import _Reader, apply_trim, db, file_peaks, level_at, limited, measure_sequence, mix_blocks, write_mix
 from boothsync.export.render import Goes, fit_peaks, render_mp4, save_sound
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Media, Param, Rate
 
@@ -200,3 +200,17 @@ def test_the_bar_moves_through_each_go_and_never_reaches_the_end_early():
         goes.went()
     assert said == sorted(said) and said[-1] < 1.0
     assert said[1] == pytest.approx(0.05)  # half of the first go's half
+
+
+def test_sound_that_starts_late_in_its_file_is_heard_when_it_was_recorded(tmp_path):
+    """A camera whose sound track starts after its picture: the mix keeps the silence before it."""
+    path = tmp_path / "late.mov"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=4",
+                    "-itsoffset", "0.8", "-f", "lavfi", "-i", "sine=f=440:d=3:sample_rate=48000",
+                    "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-c:a", "pcm_s16le", str(path)], check=True)
+    r = _Reader(str(path), 0.0, SR)
+    try:
+        heard = np.abs(r.read(2 * SR)[:, 0])
+    finally:
+        r.close()
+    assert np.flatnonzero(heard > 0.01)[0] / SR == pytest.approx(0.8, abs=0.03)

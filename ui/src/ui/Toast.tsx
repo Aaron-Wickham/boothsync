@@ -118,7 +118,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     return () => setToasts((ts) => (ts.some((t) => t.id === id) ? ts.filter((t) => t.id !== id) : ts));
   }, []);
   const remove = (id: number) => setToasts((ts) => ts.filter((t) => t.id !== id));
-  // above whatever button row is in the corner now (measured as a toast shows, and as the window resizes)
+  // above whatever button row is in the corner now (measured as a toast shows, as the window resizes, and as the screen changes)
   const [lift, setLift] = useState(GAP);
   const shown = toasts.length > 0;
   useLayoutEffect(() => {
@@ -126,7 +126,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const measure = () => setLift(toastLift());
     measure();
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    // another step's footer, or one that comes or goes while the toast is up
+    const seen = new MutationObserver(measure);
+    seen.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      window.removeEventListener("resize", measure);
+      seen.disconnect();
+    };
   }, [shown, toasts]);
   return (
     <ToastContext.Provider value={toast}>

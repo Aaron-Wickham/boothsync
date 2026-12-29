@@ -6,6 +6,8 @@ contiguously from the clip's start to its end; `generate(..., span=...)` makes o
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from boothsync.analysis.effective import EffectiveAnalysis, _containing
 from boothsync.edit import store
 from boothsync.edit.generate import BeatGrid
@@ -100,7 +102,8 @@ def trim_or_extend(edit: Edit, new_start: float, new_end: float,
 
 
 def clip_inputs_hash(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAnalysis | None],
-                     span: tuple[float, float], settings: EditSettings, *, legacy: bool = False) -> str:
+                     span: tuple[float, float], settings: EditSettings, *,
+                     people: Mapping[str, str] | None = None, legacy: bool = False) -> str:
     """As `store.inputs_hash`, but over what the clip's edit reads: the drops, parts, songs, kicks,
     unsure stretches and grid beats within one beat of `span`, the recordings whose placed span
     overlaps `span` ± one beat (stricter than the span alone: never less stale), the span itself
@@ -109,6 +112,6 @@ def clip_inputs_hash(a: EffectiveAnalysis, project: Project, videos: dict[str, V
     beat = BeatGrid(a).period
     window = (span[0] - beat, span[1] + beat)
     s = store.clean_settings(settings, [c.id for c in project.cameras])
-    doc = store.inputs_doc(a, project, videos, s, window, legacy=legacy)
+    doc = store.inputs_doc(a, project, videos, s, window, people=people, legacy=legacy)
     doc["span"] = [span[0], span[1]]
     return store.doc_hash(doc)

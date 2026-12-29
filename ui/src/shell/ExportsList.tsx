@@ -14,6 +14,7 @@ import { minutesText } from "../lib/timeLeft";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Disclosure } from "../ui/Panel";
+import { useBlurCancel } from "../components/useWindowDrag";
 
 const CODEC = { h264: "H.264", hevc: "HEVC", prores: "ProRes" } as const;
 
@@ -46,6 +47,7 @@ export function ExportsList({ exports, eta, act, readOnly }: Props) {
   /** the order while one is dragged */
   const [drag, setDrag] = useState<{ id: string; order: string[] } | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  useBlurCancel(drag !== null, () => setDrag(null));
   if (!items.length) return null;
 
   const order = (next: string[]) => next.join() !== ids.join() && act(() => apply(exportsApi.order(next)));

@@ -786,16 +786,22 @@ class _Placer:
                  scale_from=keys[0].scale, scale_to=keys[-1].scale, style=tag, keys=keys)
 
 
-def anchors_of(people: Mapping[str, object]) -> dict[str, tuple[float, float]]:
+def anchors_of(people: Mapping[str, object], followed: Mapping[str, list] | None = None) -> dict[str, tuple[float, float]]:
     """Recording id -> where the DJ stands in it (centre across, centre down; footage.dj_spot), from the
-    people checks (`PeopleAnalysis` by recording id); a box without its centre down takes the upper third."""
+    people checks (`PeopleAnalysis` by recording id); a box without its centre down takes the upper third.
+    `followed`: recording id -> who is followed in each sample (dj_track), where the user said who the DJ is; else the
+    DJ is the largest person."""
     out = {}
     for rid, pa in people.items():
         xs, ys = [], []
-        for smp in getattr(pa, "samples", []):
+        track = (followed or {}).get(rid)
+        for i, smp in enumerate(getattr(pa, "samples", [])):
             sure = [b for b in smp if b.conf >= PRESENT_CONF]
+            if track is not None and track[i] is None:
+                continue
             if sure:
-                b = max(sure, key=lambda b: b.w * b.h)
+                b = (max(sure, key=lambda b: b.w * b.h) if track is None
+                     else min(sure, key=lambda b: abs(b.x - track[i].x)))
                 xs.append(b.x)
                 ys.append(b.y if getattr(b, "y", None) is not None else DJ_Y)
         if xs:

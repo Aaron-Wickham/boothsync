@@ -22,6 +22,8 @@
 .stage-cam[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
 .stage-cam-pic { display: block; flex: none; aspect-ratio: 16 / 9; overflow: hidden; background: var(--bg); border-radius: var(--r-sm); }
 .stage-cam-pic > canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stage-cam-pic { position: relative; }
+.stage-cam-none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); font: var(--type-caption); }
 .stage-cam-name { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) 0; font: var(--type-control); }
 .stage-cam-name > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .stage-cam > .t-caption { padding: 0 var(--sp-1) 2px; }
@@ -36,6 +38,7 @@
 
 .stage-over { grid-area: 1 / 1; position: relative; pointer-events: none; z-index: var(--z-2); }
 .stage-cap { position: absolute; left: var(--sp-3); bottom: var(--sp-3); max-width: calc(50% - 2 * var(--sp-3)); padding: var(--sp-1) var(--sp-3); font: var(--type-control); overflow-wrap: anywhere; background: var(--tile-cap-bg); border-radius: var(--r-lg); }
+.stage-cap > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* a very long name: two lines, all of it on its camera tile */
 .stage-cap.right { left: auto; right: var(--sp-3); }
 .stage-line { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--text); }
 .stage-pick { position: absolute; inset: 0; cursor: crosshair; pointer-events: auto; }

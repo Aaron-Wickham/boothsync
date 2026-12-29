@@ -14,6 +14,8 @@ imports anywhere and tests replace `detect` without it.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import os
@@ -204,6 +206,14 @@ def save_people(project_dir: Path, pa: PeopleAnalysis) -> Path:
         Path(tmp).unlink(missing_ok=True)
         raise
     return path
+
+
+def people_print(pa: PeopleAnalysis) -> str:
+    """The same for two checks that found the same people (what the cuts read: the samples, not the poses)."""
+    if "print" not in pa._memo:
+        doc = [[[b.x, b.y, b.w, b.h, b.conf] for b in s] for s in pa.samples]
+        pa._memo["print"] = hashlib.sha1(json.dumps([pa.rate, doc]).encode()).hexdigest()
+    return pa._memo["print"]
 
 
 def load_people(project_dir: Path, rec_id: str, proxy: Path) -> PeopleAnalysis | None:

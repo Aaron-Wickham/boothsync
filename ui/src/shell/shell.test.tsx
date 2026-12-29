@@ -276,6 +276,15 @@ describe("project menu", () => {
     expect(where()).toBe("/");
   });
 
+  it("opens the other project at the step it is on, as its card on the home screen does", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([{ ...summary("p2", "#013 Boiler", "2026-11-12T12:00:00"), home: { stage: { step: "cuts" } } } as unknown as ProjectSummary]);
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await projectButton());
+    await user.click(await within(card()).findByRole("button", { name: /#013 Boiler/ }));
+    expect(where()).toBe("/p/p2/cuts");
+  });
+
   it("Rename edits the name in place: Enter saves through the engine, Esc cancels", async () => {
     vi.mocked(api.renameProject).mockResolvedValue(twoCams({ name: "#012 Warehouse (live)" }));
     const user = userEvent.setup();

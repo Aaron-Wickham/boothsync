@@ -5,6 +5,7 @@ import SyncSkeleton from "../components/SyncSkeleton";
 import TimelineSkeleton from "../components/TimelineSkeleton";
 import { useEngineLost } from "../lib/engine";
 import { TimelineStatusProvider } from "../lib/timelineStatus";
+import { LeftAtContext } from "../lib/leftAt";
 import { stepLabel } from "../lib/steps";
 import { stepOfPath } from "../lib/timelineStep";
 import { ImportHistoryContext, useKeptImportHistory } from "../lib/useImportHistory";
@@ -101,13 +102,17 @@ export default function ProjectShell() {
     );
   }, [core, offline, offlineFolder, notFound, error, lost, refetch, pathname, onImport, onSync, onTimeline]);
 
+  const [leftAt] = useState(() => new Map<string, number>());
+
   return (
     <TimelineStatusProvider projectId={id}>
       <JobsContext.Provider value={jobs}>
         <ImportHistoryContext.Provider value={importHistory}>
-          <AppFrame projectId={id} state={state}>
-            {body}
-          </AppFrame>
+          <LeftAtContext.Provider value={leftAt}>
+            <AppFrame projectId={id} state={state}>
+              {body}
+            </AppFrame>
+          </LeftAtContext.Provider>
         </ImportHistoryContext.Provider>
       </JobsContext.Provider>
     </TimelineStatusProvider>

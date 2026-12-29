@@ -1700,6 +1700,22 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(t0 + FRAME, 2);
   });
 
+  it("Sync and back: the playhead is where it was, not at the music's start again", async () => {
+    withEdit();
+    renderScreen("/p/p1/export");
+    await loaded();
+    const at = () => Number(playhead().getAttribute("aria-valuenow"));
+    await waitFor(() => expect(at()).toBe(10));
+    fireEvent.keyDown(document.body, { key: "ArrowRight", code: "ArrowRight", shiftKey: true });
+    const left = at();
+    expect(left).toBeGreaterThan(10);
+    fireEvent.click(screen.getByRole("link", { name: /^Sync/ }));
+    await waitFor(() => expect(screen.queryByTestId("tracks")).toBeNull());
+    fireEvent.click(screen.getByRole("link", { name: /^Export/ }));
+    await loaded();
+    await waitFor(() => expect(at()).toBe(left));
+  });
+
   it("Export: Show the start and Show the end zoom to the fades", async () => {
     withEdit();
     renderScreen("/p/p1/export");

@@ -12,6 +12,7 @@ import { desktop } from "../lib/desktop";
 import { describeError, jobErrorReason } from "../lib/errors";
 import { normalizePath } from "../lib/path";
 import { clock, heardText } from "../lib/musicWords";
+import { useSettingSteps } from "../lib/settingSteps";
 import type { MenuItem } from "../ui/Menu";
 import { StatusDot } from "../ui/StatusDot";
 
@@ -131,6 +132,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
   const fieldId = useId();
   const errId = useId();
   const app = desktop();
+  const steps = useSettingSteps();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState<null | "history" | "library" | "lookup">(null);
@@ -245,10 +247,16 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
     setNaming(sg.song_id);
     setError(null);
     try {
-      // as the song map renames a song: by a time inside it (its middle)
-      await api.patchOverrides(project.id, [{ op: "rename_song", t: Math.round(((sg.start + sg.end) / 2) * 1e4) / 1e4, name: sg.name }]);
-      setNamed((n) => new Set(n).add(sg.song_id));
-      await onChanged();
+      // the name the user had given it, for the undo; none: it goes back to the one it had by itself
+      const own = (await api.getAnalysis(project.id)).overrides?.names?.findLast((n) => !n.orphaned && n.target === "song" && Number(n.t) >= sg.start && Number(n.t) < sg.end);
+      const t = Math.round(((sg.start + sg.end) / 2) * 1e4) / 1e4; // as the song map renames a song: by a time inside it (its middle)
+      const rename = (name: string | null, used: boolean) => async () => {
+        await api.patchOverrides(project.id, [{ op: "rename_song", t, name }]);
+        setNamed((n) => (used ? new Set(n).add(sg.song_id) : new Set([...n].filter((id) => id !== sg.song_id))));
+        await onChanged();
+        return true;
+      };
+      await steps.save(`Name the song ${sg.name}`, rename(sg.name, true), rename(own ? String(own.name) : null, false));
     } catch (e) {
       setError(describeError(e, "Couldn't name that song. Try again."));
     } finally {

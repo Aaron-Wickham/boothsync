@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
 import type { Clip } from "../api/types";
 import { job } from "../test/fixtures";
-import {
+import { clipAutoName,
   addEveryDropError,
   addEveryDropText,
   NO_DROPS_YET,
@@ -101,12 +101,18 @@ describe("clipsStepDone", () => {
   });
 });
 
+it("a drop past the first hour is named by hours, as everywhere else", () => {
+  expect(clipAutoName(clip({ auto_name: false, name: "Mine", source: "drop", song_label: undefined, drop_n: null, drop_t: 3665 }))).toBe("Drop at 1:01:05");
+});
+
 describe("clipsExportErrorText", () => {
   it("says the known refusals plainly and anything else to try again, with the engine's words for Details", () => {
     const text = (e: unknown) => clipsExportErrorText(e).text;
     expect(text(new ApiError(409, "nothing_to_export", ""))).toBe("No clip can go yet: each card says why.");
     expect(text(new ApiError(409, "master_offline", ""))).toBe("The music is offline. Reconnect it, then export.");
     expect(text(new ApiError(409, "no_synced_camera", ""))).toBe("No camera is in time yet. Sync one, then export.");
+    // one that failed is not waited for: the engine's own words
+    expect(text(new ApiError(409, "no_analysis", "The music analysis failed. Run it again, then try again."))).toBe("The music analysis failed. Run it again, then try again.");
     expect(text(new ApiError(409, "no_analysis", ""))).toBe("Wait for the music analysis to finish, then export.");
     expect(clipsExportErrorText(new ApiError(0, "network", "down"))).toEqual({ text: "BoothSync isn't responding. Try again in a moment.", raw: null });
     expect(clipsExportErrorText(new ApiError(500, "export_failed", "boom"))).toEqual({ text: "Couldn't export. Try again.", raw: "export_failed: boom" });

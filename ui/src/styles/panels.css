@@ -79,7 +79,7 @@
 .cut-lock-mark { display: inline-flex; color: var(--text-muted); }
 .ask-answers { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* an out-of-date edit's controls */
-.stale-dim { opacity: var(--disabled-opacity); transition: opacity var(--t-fast); }
+.stale-dim { opacity: var(--stale-opacity); transition: opacity var(--t-fast); }
 .stale-dim:hover, .stale-dim:focus-within { opacity: 1; }
 
 /* ---- Song map panel ---- */

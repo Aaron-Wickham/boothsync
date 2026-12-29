@@ -734,20 +734,25 @@ def _tone(features: list[BarFeatures]) -> _Tone | None:
         return None
     x = np.array([f.tone for f in features], dtype=float)
     key = hashlib.blake2b(x.tobytes(), digest_size=16).digest()
-    if key not in _TONE_CACHE:
+    got = _TONE_CACHE.get(key)  # never read back after it is put there: another request may clear the rest
+    if got is None:
         if len(_TONE_CACHE) >= 8:
             _TONE_CACHE.clear()
-        _TONE_CACHE[key] = _Tone(x)
-        _TONE_CACHE[key].key = key
-    return _TONE_CACHE[key]
+        got = _Tone(x)
+        got.key = key
+        _TONE_CACHE[key] = got
+    return got
 
 
 def _kept(key: tuple, make):
-    if key not in _BOUNDS_CACHE:
-        if len(_BOUNDS_CACHE) >= 32:
-            _BOUNDS_CACHE.clear()
-        _BOUNDS_CACHE[key] = make()
-    return _BOUNDS_CACHE[key]
+    try:
+        return _BOUNDS_CACHE[key]
+    except KeyError:
+        got = make()
+    if len(_BOUNDS_CACHE) >= 32:
+        _BOUNDS_CACHE.clear()
+    _BOUNDS_CACHE[key] = got
+    return got
 
 
 def song_bounds(features: list[BarFeatures], drops: list[Drop] | None = None) -> list[tuple[int, float]]:

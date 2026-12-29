@@ -38,6 +38,8 @@ interface Props {
   edit: Pick<Edit, "shots"> | null;
   /** each camera's zoom (Full / Half / Off), by id */
   cams?: CamZoom | null;
+  /** the most each camera zooms before it is enlarged past its own pixels, by id (Keep sharp) */
+  caps?: CamZoom | null;
   selection: EditSelection | null;
   /** clicking a cut's wedge selects that cut (its Motion level on the Motion step) */
   onSelect: (sel: EditSelection | null) => void;
@@ -51,8 +53,8 @@ interface Props {
  * the cut, zooming out shrinks), its height the zoom size. Hover or focus says what it zooms and where
  * that comes from; a click selects the cut; a cut with its own Motion carries the accent dot.
  */
-function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onSelect, onSeek, loadFailed }: Props) {
-  const wedges = useMemo(() => motionWedges(shots, view, widthPx, fx, data, edit, cams), [shots, view, widthPx, fx, data, edit, cams]);
+function MotionLane({ shots, view, widthPx, fx, data, edit, cams, caps, selection, onSelect, onSeek, loadFailed }: Props) {
+  const wedges = useMemo(() => motionWedges(shots, view, widthPx, fx, data, edit, cams, caps), [shots, view, widthPx, fx, data, edit, cams, caps]);
   const picked = useMemo(() => new Set(selectedShots(shots, selection)), [shots, selection]);
   const laneRef = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null);

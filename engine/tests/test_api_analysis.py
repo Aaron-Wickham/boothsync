@@ -13,6 +13,7 @@ from boothsync.analysis.models import ModelUnavailable
 from boothsync.analysis.stem_model import ModelDownloadFailed
 from boothsync.analysis.stems import stems_dir
 from boothsync.analysis.structure import Drop
+from boothsync.jobs.queue import Job
 
 from test_analysis_effective import bar_t, make_stored
 from test_api import (  # noqa: F401  (fixtures + helpers)
@@ -598,3 +599,16 @@ def test_a_song_map_edit_builds_the_sections_once_in_the_service(client, media, 
     # a different edit is never served the kept one
     r2 = patch(client, pid, {"op": "rename_song", "t": 5.0, "name": "Opener"})
     assert r2.json()["songs"][0]["name"] == "Opener" and analysis(client, pid)["songs"][0]["name"] == "Opener"
+
+
+def test_an_analysis_that_failed_isnt_waited_for(client, media, fake):  # noqa: F811
+    svc = client.app.state.services
+    pid = with_master(client, media[0])
+    project = svc.load(pid)
+    now = Job(id="j", kind="analyze", project_id=pid, target="master")
+    said = {}
+    for status in ("running", "failed"):
+        svc.jobs.list = lambda _pid, status=status: [now.model_copy(update={"status": status})]
+        said[status] = svc.no_analysis(project).body["detail"]
+    assert said == {"running": "Wait for the music analysis to finish, then try again.",
+                    "failed": "The music analysis failed. Run it again, then try again."}

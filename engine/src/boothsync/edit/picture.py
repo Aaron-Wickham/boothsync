@@ -133,7 +133,8 @@ def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
             span = s.end - q.start
             alive = (q.alive * (q.end - q.start) + s.alive * (s.end - s.start)) / span if span > 0 else q.alive
             flags = [*q.flags, *(f for f in s.flags if f not in q.flags)]
-            out[-1] = q.model_copy(update={"end": s.end, "alive": round(alive, 4), "flags": flags, "effects": []})
+            out[-1] = q.model_copy(update={"end": s.end, "alive": round(alive, 4), "flags": flags,
+                                            "stand_in": q.stand_in and s.stand_in, "effects": []})
         else:
             out.append(s.model_copy(update={
                 "cut": "continue", "rate": None, "level": None, "locked": locked, "motion": motion,
@@ -190,7 +191,8 @@ def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[
             pieces.append(s.model_copy(update={
                 "start": x, "end": end, "camera_id": owner[rid], "recording_id": rid, "hold": None,
                 "cut": s.cut if first else "handover", "locked": s.locked, "flags": [], "effects": [],
-                "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None, "alive": 0.0,
+                "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None,
+                "alive": 0.0, "stand_in": True,
             }))
         else:
             ahead = [a for a, _ in live.values() if a > x + SLIVER]
@@ -203,7 +205,8 @@ def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[
                 pieces.append(s.model_copy(update={
                     "start": x, "end": end, "camera_id": owner[rid], "recording_id": rid, "hold": round(t, 3),
                     "cut": s.cut if first else "hold", "locked": s.locked, "flags": ["held_frame"], "effects": [],
-                    "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None, "alive": 0.0,
+                    "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None,
+                    "alive": 0.0, "stand_in": False,
                 }))
         x = pieces[-1].end
     return _merge(pieces)
@@ -248,7 +251,7 @@ def _held(x: float, end: float, before: list[Shot], live: Mapping[str, tuple[flo
 
 def _filler(s: Shot) -> bool:
     """A handed-over stretch (not a cut of the edit's own): no Motion, colour, framing or effects of its own."""
-    return s.hold is None and s.motion is None and not s.coloured and s.framing is None and not s.effects and s.alive == 0.0
+    return s.hold is None and s.motion is None and not s.coloured and s.framing is None and not s.effects and s.stand_in
 
 
 def _join(shots: list[Shot]) -> list[Shot]:
@@ -346,7 +349,7 @@ def _other(s: Shot, rid: str, owner: Mapping[str, str], t0: float, t1: float, *,
     return s.model_copy(update={
         "start": t0, "end": t1, "camera_id": owner[rid], "recording_id": rid, "hold": None,
         "cut": s.cut if first else "handover", "flags": [], "effects": [], "motion": None, "zoom_dir": None,
-        "grade": None, "grade_to": None, "look": None, "framing": None, "alive": 0.0,
+        "grade": None, "grade_to": None, "look": None, "framing": None, "alive": 0.0, "stand_in": True,
     })
 
 

@@ -66,12 +66,12 @@ export function histogram(px: Uint8ClampedArray, bins: number): [number[], numbe
   return h.map((v) => v.map((n) => Math.min(1, n / top))) as [number[], number[], number[]];
 }
 
-/** The share of the picture cut off to white (any channel at its top) and to black (every channel at its bottom), as the stripes on the picture show it. */
+/** The share of the picture cut off to white (every channel at its top) and to black (every channel at its bottom), as the stripes on the picture show it. */
 export function clipped(px: Uint8ClampedArray): { black: number; white: number } {
   let black = 0;
   let white = 0;
   for (let i = 0; i < px.length; i += 4) {
-    if (Math.max(px[i], px[i + 1], px[i + 2]) >= 254) white++;
+    if (Math.min(px[i], px[i + 1], px[i + 2]) >= 254) white++;
     else if (Math.max(px[i], px[i + 1], px[i + 2]) <= 1) black++;
   }
   const n = px.length / 4 || 1;

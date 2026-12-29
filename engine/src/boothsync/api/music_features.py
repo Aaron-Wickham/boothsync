@@ -36,7 +36,7 @@ from pydantic import BaseModel
 from boothsync import acoustid, history_import, library, music_settings, rekordbox
 from boothsync.analysis import learning
 from boothsync.analysis.store import is_current
-from boothsync.api.services import ApiError, Services, get_services, no_analysis, require_path
+from boothsync.api.services import ApiError, Services, get_services, require_path
 from boothsync.jobs.queue import Job, ProgressFn
 from boothsync.tracklist import keep_waveforms
 
@@ -134,7 +134,7 @@ def _effective(svc: Services, project_id: str):
     project = svc.load(project_id)
     stored = svc.stored_analysis(project_id)
     if stored is None or project.master_audio is None or not is_current(stored, project.master_audio):
-        raise no_analysis(project, "")
+        raise svc.no_analysis(project, "")
     return project, stored, svc.effective(project_id, stored, project.analysis_overrides, project.tracklist)
 
 

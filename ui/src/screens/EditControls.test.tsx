@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraShare, Edit, EditSettings, EditView, Project, Shot, SyncResult } from "../api/types";
 import { ready } from "../test/analysisFixtures";
+import { quiet } from "../test/quiet";
 import type { EngineEvent } from "../api/types";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
@@ -230,7 +231,7 @@ describe("Edit panel: generate", () => {
     renderScreen();
     p = within(await panel());
     expect(p.getByRole("button", { name: "Make cuts" })).toBeDisabled();
-    expect(p.getByText("Sync at least one camera first.")).toBeInTheDocument();
+    expect(p.getByText("No camera is in time with the music yet.")).toBeInTheDocument();
     expect(p.getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
   });
 
@@ -529,6 +530,7 @@ describe("Shot inspector, lock and re-cut", () => {
     await press(75);
     key("Digit8", { key: "8" });
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c8" }]));
+    await waitFor(() => expect(live()).toHaveTextContent("Cam 8 on cut")); // said once it has landed: later, it would talk over the next
     key("Digit9", { key: "9" });
     await waitFor(() => expect(live()).toHaveTextContent("There is no camera 9."));
   });
@@ -783,7 +785,7 @@ describe("Disabled controls name their reason for every control", () => {
     a.getEdit.mockResolvedValue(mkView({ status: "blocked", blocked_reason: "no_synced_camera" }));
     renderScreen();
     const p = within(await panel());
-    const reason = "Sync at least one camera first.";
+    const reason = "No camera is in time with the music yet.";
     for (const n of ["Re-cut all", "Cam 1 Wide target"]) {
       const el = p.queryByRole("button", { name: n }) ?? p.getByRole("slider", { name: n });
       expect(el).toBeDisabled();
@@ -923,7 +925,7 @@ describe("Keys and pending changes", () => {
     undoKey(true); // redo: E1, never M1
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(3));
     undoKey(true);
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchOverrides).toHaveBeenCalledTimes(2);
   });
 });

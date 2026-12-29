@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { ChoiceTiles } from "./ChoiceTiles";
 import { Tile, TileGrid } from "./index";
 
 function Looks({ start = null }: { start?: string | null }) {
@@ -44,6 +45,14 @@ describe("TileGrid", () => {
     expect(screen.getAllByRole("radio").filter((r) => r.tabIndex === 0)).toEqual([c]);
     await userEvent.keyboard("{ArrowRight}");
     expect(c).toBeChecked();
+  });
+});
+
+describe("a chosen option that is off", () => {
+  it("leaves the tab stop to the first that isn't, so the group can still be reached", () => {
+    render(<Looks start="b" />);
+    render(<ChoiceTiles label="Shape" value="tall" onChange={() => {}} options={[{ value: "wide", label: "Wide" }, { value: "tall", label: "Tall", disabled: true }]} />);
+    expect(screen.getAllByRole("radio").filter((r) => r.tabIndex === 0).map((r) => r.textContent)).toEqual([expect.stringContaining("Balanced"), "Wide"]);
   });
 });
 

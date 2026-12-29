@@ -282,9 +282,11 @@ def test_removing_a_project_drops_what_was_kept_for_it(app_client):
     svc._analysis_cache[pid] = ("k", None)
     svc._effective_cache[pid] = (None, "k", None)
     svc._analysed[pid] = ("m", 1, 1)
-    svc._lock(pid)
+    lock = svc._lock(pid)
     assert pid in svc._home_cache
     assert c.delete(f"/api/projects/{pid}").status_code == 200
     assert pid not in svc._home_cache and pid not in svc._analysis_cache and pid not in svc._effective_cache
-    assert pid not in svc._analysed and pid not in svc._locks
+    assert pid not in svc._analysed
+    # its lock stays: a request still holding it and one that comes after must wait for each other
+    assert svc._lock(pid) is lock
     assert (pid, "r1") not in svc._people_cache and (other, "r1") in svc._people_cache

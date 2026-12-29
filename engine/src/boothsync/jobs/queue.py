@@ -37,10 +37,13 @@ class JobCancelled(Exception):
     """Raised from a job's ProgressFn once the job has been cancelled."""
 
 
+JobKind = Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "tracks", "render",
+                  "library", "history", "lookup"]
+
+
 class Job(BaseModel):
     id: str
-    kind: Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "tracks", "render",
-                  "library", "history", "lookup"]
+    kind: JobKind
     project_id: str
     target: str | None = None
     label: str | None = None  # what it works on, in words, when `target` alone doesn't say (a clip's name)
@@ -56,7 +59,7 @@ class Job(BaseModel):
     ended_at: float | None = None
     work_s: float | None = None
     weight: float = 1.0  # how heavy each of those seconds is: a preview of 5.3K takes about twice one of 4K
-    then: list[str] = Field(default_factory=list)  # the kinds of job this one starts for the same recording when it is done
+    then: list[JobKind] = Field(default_factory=list)  # the kinds of job this one starts for the same recording when it is done
     export: str | None = None  # the export of the queue it saves (boothsync.api.export_queue)
     later: bool = False  # it was added to that queue, not saved right away
     retryable: bool = False  # POST /api/jobs/{id}/retry can run it again
@@ -130,7 +133,7 @@ class JobQueue:
     # -- public API -------------------------------------------------------
     def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any],
                lane: str = "default", retryable: bool = False, label: str | None = None,
-               work_s: float | None = None, then: list[str] | None = None, weight: float = 1.0,
+               work_s: float | None = None, then: list[JobKind] | None = None, weight: float = 1.0,
                held: bool = False, export: str | None = None, later: bool = False) -> Job:
         """`held`: it waits, as queued, until `start`."""
         executor = self._lanes[lane]

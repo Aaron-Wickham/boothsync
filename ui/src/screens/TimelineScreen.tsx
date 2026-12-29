@@ -1,5 +1,5 @@
 import { SCREEN_ACTIONS, useMenuHandler, useMenuState } from "../lib/appMenu";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePlayhead, usePlayheadSelect, PlayheadStore } from "../lib/playhead";
 import { useJobStats } from "../lib/jobs";
 import { useLayer } from "../ui/layers";
@@ -42,6 +42,7 @@ import { useClipStep } from "../lib/useClipStep";
 import { LookPreview } from "../components/cuts/LookPreview";
 import { useFraming } from "../lib/useFraming";
 import { changeAuto } from "../lib/autoGrade";
+import { LeftAtContext } from "../lib/leftAt";
 import { couldnt, SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
 import { FramingSection } from "../components/clips/FramingSection";
 import { VerticalWindow } from "../components/clips/VerticalWindow";
@@ -676,6 +677,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // (read at the top, where the view needs the clip's span)
   const edit = clipOpen ? clipEdit : setEdit;
   const editView = edit.view;
+  // what Keep sharp leaves of each camera's zoom, for the Motion row
+  const sharpCaps = useMemo(() => {
+    if (!editView?.motion || editView.effects.keep_sharp === false) return null;
+    return Object.fromEntries(editView.motion.cameras.flatMap((c) => (c.sharp_zoom_pct === null ? [] : [[c.id, Math.max(0, c.sharp_zoom_pct) / 100]])));
+  }, [editView]);
   const motionPreset = useMotionPreset(editView);
   const shots = useMemo(() => editView?.edit?.shots ?? NO_SHOTS, [editView]);
   const setShots = useMemo(() => setEdit.view?.edit?.shots ?? NO_SHOTS, [setEdit.view]);
@@ -882,12 +888,18 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // A project opens where the music starts, not on the silence before it (two minutes of it on one real set):
   // once a project, and only while the playhead is still at the very start, so a seek of the user's own stands.
   const openedAt = useRef<string | null>(null);
+  const leftAt = useContext(LeftAtContext);
   const musicStart = mapData?.grid_stats?.music_start ?? null;
   useEffect(() => {
     if (musicStart === null || openedAt.current === project.id) return;
     openedAt.current = project.id;
-    if (musicStart > 1 && playhead.get() === 0 && !clipOpen) seekTo(musicStart);
-  }, [musicStart, project.id, playhead, seekTo, clipOpen]);
+    if (playhead.get() !== 0 || clipOpen) return;
+    const back = leftAt.get(project.id);
+    if (back) seekTo(back);
+    else if (musicStart > 1) seekTo(musicStart);
+  }, [musicStart, project.id, playhead, seekTo, clipOpen, leftAt]);
+  // back from Import or Sync: where the playhead was
+  useEffect(() => () => void leftAt.set(project.id, playhead.get()), [project.id, playhead, leftAt]);
   // ---- Drops: the counts the strip and the step bar show (unknown until there is a map to walk) ----
   const walkable = dropsUsable(ms);
   const progress = useMemo(() => (walkable && mapData ? dropsProgress(mapData) : null), [walkable, mapData]);
@@ -1536,6 +1548,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       ...(clipOpen ? [] : [{ label: "Use these settings for new projects", disabled: readOnly, run: defaults.save }]),
       ...(clipOpen ? [] : [{ label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView }]),
     ],
+    // the whole set's two ends stand for it (the object is new on every render)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, actions, videoView, toggleView, defaults.save, readOnly, clipOpen],
   );
@@ -1760,6 +1773,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             data={mapData ?? null}
             edit={editView?.edit ?? null}
             cams={camZoom}
+            caps={sharpCaps}
             selection={editSel}
             onSelect={selectShots}
             onSeek={seekTo}

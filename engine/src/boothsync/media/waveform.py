@@ -18,7 +18,7 @@ import numpy as np
 
 from boothsync import kept
 from boothsync.media.concat import CHAPTER_TIMELINE_AF
-from boothsync.media.ffmpeg import FFmpegError
+from boothsync.media.ffmpeg import ONE_SHOT_S, FFmpegError
 
 PEAK_SR = 8000
 _CHUNK_SAMPLES = 1 << 18
@@ -271,8 +271,23 @@ def _samples(path: Path, span: list[str], ended: list | None = None):
         assert proc.stdout is not None
         any_yet = False
         carry = b""
+        hung = threading.Event()
+
+        def end() -> None:
+            hung.set()
+            proc.kill()
+
+        def read() -> bytes:
+            clock = threading.Timer(ONE_SHOT_S, end)  # a drive that hangs would hold the request for ever
+            clock.daemon = True
+            clock.start()
+            try:
+                return proc.stdout.read(_CHUNK_SAMPLES * 2)
+            finally:
+                clock.cancel()
+
         try:
-            while raw := proc.stdout.read(_CHUNK_SAMPLES * 2):
+            while raw := read():
                 raw = carry + raw
                 usable = len(raw) - len(raw) % 2
                 carry = raw[usable:]
@@ -285,6 +300,8 @@ def _samples(path: Path, span: list[str], ended: list | None = None):
         stderr = err.read().decode("utf-8", "replace")
     if ended is not None:
         ended.append((proc.returncode, stderr))
+    if hung.is_set():  # what came before it stopped is not the file
+        raise FFmpegError(f"{path.name} stopped answering after {ONE_SHOT_S:g} s")
     if proc.returncode != 0 and not any_yet:
         raise FFmpegError(stderr[-2000:])
 

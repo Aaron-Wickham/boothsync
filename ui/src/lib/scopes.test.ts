@@ -31,7 +31,8 @@ describe("scopes", () => {
   });
   it("count levels and what is cut off", () => {
     const px = new Uint8ClampedArray([...flat(0, 0, 0, 2), ...flat(255, 10, 10, 1), ...flat(120, 120, 120, 1)]);
-    expect(clipped(px)).toEqual({ black: 0.5, white: 0.25 });
+    expect(clipped(px)).toEqual({ black: 0.5, white: 0 }); // a red light at its top still has its color: no stripes on it, so not counted
+    expect(clipped(new Uint8ClampedArray([...flat(255, 255, 255, 1), ...flat(255, 10, 10, 1)]))).toEqual({ black: 0, white: 0.5 });
     expect(histogram(px, 16).map((h) => h[7])).toEqual([1, 1, 1]);
   });
 });

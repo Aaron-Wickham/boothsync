@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUTTON_FALLBACKS, KEY_ACTIONS, SCREEN_ACTIONS, pressKey, runScreenAction, useMenuHandler, useMenuState } from "./appMenu";
@@ -248,30 +248,30 @@ describe("File menu actions that fail say so", () => {
   const choose = async (id: string) => {
     app();
     render(<ToastProvider><MemoryRouter initialEntries={["/p/p1/drops"]}><Frame /></MemoryRouter></ToastProvider>);
-    await act(async () => { menuCb!(id); await new Promise((r) => setTimeout(r, 20)); });
+    await act(async () => { menuCb!(id); });
   };
   it("Add Track Files: the picker, or the adding", async () => {
     const pick = vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/t/a.wav"] } as never);
     const add = vi.spyOn(api, "addTrackFiles").mockRejectedValue(new ApiError(500, "http_500", ""));
     await choose("file.trackFiles");
-    expect(document.body).toHaveTextContent("Couldn't add the track files. Try again.");
+    await waitFor(() => expect(document.body).toHaveTextContent("Couldn't add the track files. Try again."));
     pick.mockRejectedValue(new ApiError(500, "http_500", ""));
-    await act(async () => { menuCb!("file.trackFiles"); await new Promise((r) => setTimeout(r, 20)); });
-    expect(document.body).toHaveTextContent("Couldn't open the picker. Try again.");
+    await act(async () => { menuCb!("file.trackFiles"); });
+    await waitFor(() => expect(document.body).toHaveTextContent("Couldn't open the picker. Try again."));
     pick.mockRestore();
     add.mockRestore();
   });
   it("Re-run Music Analysis", async () => {
     const run = vi.spyOn(api, "reanalyze").mockRejectedValue(new ApiError(0, "network", ""));
     await choose("file.reanalyze");
-    expect(document.body).toHaveTextContent("BoothSync isn't responding.");
+    await waitFor(() => expect(document.body).toHaveTextContent("BoothSync isn't responding."));
     run.mockRestore();
   });
   it("Copy YouTube Chapters while the analysis has failed: not that it is waited for", async () => {
     const get = vi.spyOn(api, "getExport").mockResolvedValue({ status: "blocked", blocked_reason: "no_analysis", chapters: null } as never);
     const analysis = vi.spyOn(api, "getAnalysis").mockResolvedValue({ status: "failed", job_id: "a1", progress: null } as never);
     await choose("file.chapters");
-    expect(document.body).toHaveTextContent("No chapters yet. The music analysis failed.");
+    await waitFor(() => expect(document.body).toHaveTextContent("No chapters yet. The music analysis failed."));
     get.mockRestore();
     analysis.mockRestore();
   });
@@ -281,26 +281,27 @@ describe("Copy YouTube Chapters", () => {
   const go = async () => {
     app();
     render(<ToastProvider><MemoryRouter initialEntries={["/p/p1/drops"]}><Frame /></MemoryRouter></ToastProvider>);
-    await act(async () => { menuCb!("file.chapters"); await new Promise((r) => setTimeout(r, 20)); });
+    await act(async () => { menuCb!("file.chapters"); });
   };
   it("copies and says so; a slow Mac is asked twice", async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: write } }));
     const get = vi.spyOn(api, "getExport").mockRejectedValueOnce(new ApiError(0, "timeout", "")).mockResolvedValue({ status: "ready", chapters: { text: "0:00 Intro" } } as never);
     await go();
+    await waitFor(() => expect(document.body).toHaveTextContent("Chapters copied"));
     expect(write).toHaveBeenCalledWith("0:00 Intro");
     expect(get).toHaveBeenCalledTimes(2);
-    expect(document.body).toHaveTextContent("Chapters copied");
+    await waitFor(() => expect(document.body).toHaveTextContent("Chapters copied"));
     vi.unstubAllGlobals();
     get.mockRestore();
   });
   it("nothing to copy yet: says what is missing", async () => {
     const get = vi.spyOn(api, "getExport").mockResolvedValue({ status: "blocked", blocked_reason: "no_edit", chapters: null } as never);
     await go();
-    expect(document.body).toHaveTextContent("No chapters yet. Make your cut first.");
+    await waitFor(() => expect(document.body).toHaveTextContent("No chapters yet. Make your cut first."));
     get.mockRejectedValue(new ApiError(500, "http_500", ""));
-    await act(async () => { menuCb!("file.chapters"); await new Promise((r) => setTimeout(r, 20)); });
-    expect(document.body).toHaveTextContent("Couldn't get the chapters. Try again.");
+    await act(async () => { menuCb!("file.chapters"); });
+    await waitFor(() => expect(document.body).toHaveTextContent("Couldn't get the chapters. Try again."));
     get.mockRestore();
   });
 });

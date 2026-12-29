@@ -28,6 +28,7 @@ import { Disclosure } from "../ui/Panel";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { Skeleton } from "../ui/Skeleton";
+import { SlowNote } from "../ui/SlowNote";
 import { StatusDot } from "../ui/StatusDot";
 import { TileGrid } from "../ui/Tile";
 
@@ -223,6 +224,7 @@ export default function SettingsScreen() {
               {loadFailed ? <span className="grow muted">Not known yet</span> : label === "Look" ? <LookTilesLoading /> : <MotionTilesLoading />}
             </Row>
           ))}
+        {!d && !loadFailed && <SlowNote />}
         {d && (
           <>
             <Row label="Look" aligned className="settings-tiles">

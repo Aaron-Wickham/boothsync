@@ -42,7 +42,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from boothsync import grade_presets, look_files
 from boothsync.api import auto_colour, export as ex
 from boothsync.api.edit_service import EditService, SetColourOp
-from boothsync.api.services import ApiError, Services, find_recording, get_services, no_analysis
+from boothsync.api.services import ApiError, Services, find_recording, get_services
 from boothsync.camera_colour import camera_state, log_cameras, picture_at, profile_of
 from boothsync.colour_files import choose_file, own_names
 from boothsync.colour_match import apply as apply_match, decode_frame
@@ -759,7 +759,7 @@ def frame(project_id: str, camera_id: str | None = None, section_t: float | None
     level = _at({"camera_id": camera_id, "section_t": section_t, "cut_t": cut_t})
     c = es.context(project_id)
     if c.a is None:
-        raise no_analysis(c.project)
+        raise es.svc.no_analysis(c.project)
     project, shots = c.project, set_shots(es, project_id)
     try:
         mood = ColourLook.model_validate({"name": name, "file": file})

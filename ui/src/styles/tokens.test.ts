@@ -55,6 +55,15 @@ const hueDiff = (a: RGB, b: RGB) => {
 };
 
 describe("Booth tokens", () => {
+  test("muted words on an out-of-date panel still read (4.5:1), on every panel surface", () => {
+    const o = Number(raw["--stale-opacity"]);
+    for (const s of ["--surface", "--surface-2", "--surface-3"]) {
+      const under = get(s);
+      const seen = get("--text-muted").map((c, i) => c * o + under[i] * (1 - o)) as RGB;
+      expect(ratio(seen, under), s).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(appCss).toContain(".side-body.dim { opacity: var(--stale-opacity); }");
+  });
   test("Booth values", () => {
     const expected: Record<string, string> = {
       "--bg": "#070708", "--surface": "#111113", "--surface-2": "#18181B", "--surface-3": "#232327",

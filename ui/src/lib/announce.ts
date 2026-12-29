@@ -1,10 +1,26 @@
 import { desktop } from "./desktop";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Job, JobKind, Project } from "../api/types";
+import type { ExportItem, Job, JobKind, Project } from "../api/types";
 import { jobErrorReason } from "./errors";
 import { KIND_LABEL } from "./jobs";
 import { statusLabel } from "./status";
 import { soundRows } from "./roomSound";
+
+/** Videos of a project that isn't open: the Mac notification when the last of them ends, with that project's name. The open one's come from its jobs. */
+export function useSavedElsewhere(items: ExportItem[], openId: string | null): void {
+  const seen = useRef(new Map<string, ExportItem["status"]>());
+  useEffect(() => {
+    const prev = seen.current;
+    for (const i of items) {
+      const before = prev.get(i.id);
+      if (before === undefined || before === i.status || i.project_id === openId) continue;
+      if (i.status === "failed") void desktop()?.notify("Couldn't save the video", i.project_name);
+      else if (i.status === "done" && !items.some((o) => o.project_id === i.project_id && (o.status === "waiting" || o.status === "running")))
+        void desktop()?.notify("Video saved", i.project_name);
+    }
+    seen.current = new Map(items.map((i) => [i.id, i.status]));
+  }, [items, openId]);
+}
 
 function cameraLabel(project: Project | null, job: Job): string | null {
   if (!project || !job.target) return null;

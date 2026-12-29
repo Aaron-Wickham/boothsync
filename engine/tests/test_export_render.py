@@ -610,3 +610,10 @@ def test_a_cut_under_the_end_of_the_one_before_goes_on_in_its_file():
     seq = ExportSequence.model_construct(video=[[item("b", 90, 200, 1000), item("a", 10, 100, 500), item("hidden", 120, 180, 0)]], duration=250)
     assert [(p.start, p.end, p.item and (p.item.name, p.item.src_in, p.item.src_out)) for p in rendering.pieces(seq)] == [
         (0, 10, None), (10, 100, ("a", 500, 590)), (100, 200, ("b", 1010, 1110)), (200, 250, None)]
+
+
+def test_a_video_with_no_length_is_refused_in_words(src):
+    d, path, _ = src
+    with pytest.raises(JobError, match="it has no length"):
+        render_mp4(_clip(path, [], 0), d / "none.mp4", lambda _: None)
+    assert not (d / "none.mp4").exists()

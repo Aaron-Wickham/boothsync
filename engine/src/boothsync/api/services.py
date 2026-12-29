@@ -132,12 +132,6 @@ class ApiError(Exception):
         return str(self.body.get("detail") or self.body.get("error", ""))
 
 
-def no_analysis(project: Project, then: str = ", then try again") -> ApiError:
-    """Why there is no music analysis: nothing to analyze yet, or it isn't ready."""
-    said = f"Wait for the music analysis to finish{then}." if project.master_audio is not None else "Add the music first."
-    return ApiError(409, {"error": "no_analysis", "detail": said})
-
-
 def require_path(raw: str) -> Path:
     p = Path(raw).expanduser()
     if not p.exists():
@@ -321,10 +315,19 @@ class Services:
             self._people_refreshed.discard(project_id)
         with self._analyze_submit:
             self._analysed.pop(project_id, None)
-        with self._locks_guard:
-            self._locks.pop(project_id, None)
+        # its lock stays: a job of the project may still hold it, and a second one would let two changes in at once
 
     # -- project access ----------------------------------------------------
+    def no_analysis(self, project: Project, then: str = ", then try again") -> ApiError:
+        """Why there is no music analysis: nothing to analyze yet, it failed, or it isn't ready."""
+        if project.master_audio is None:
+            said = "Add the music first."
+        else:
+            last = next((j for j in reversed(self.jobs.list(project.id)) if j.kind == "analyze"), None)
+            said = (f"The music analysis failed. Run it again{then}." if last is not None and last.status == "failed"
+                    else f"Wait for the music analysis to finish{then}.")
+        return ApiError(409, {"error": "no_analysis", "detail": said})
+
     def _lock(self, project_id: str) -> threading.Lock:
         with self._locks_guard:
             return self._locks.setdefault(project_id, threading.Lock())
@@ -335,13 +338,13 @@ class Services:
         except KeyError:
             raise
         except OSError as exc:
-            raise self._no_disk(project_id, exc) from None
+            raise self.no_disk(project_id, exc) from None
         except RegistryUnreadableError:
             raise
         except ValueError as exc:
             raise _unreadable(project_id, exc) from None
 
-    def _no_disk(self, project_id: str, exc: OSError, saving: bool = False) -> ApiError:
+    def no_disk(self, project_id: str, exc: OSError, saving: bool = False) -> ApiError:
         """What to say when the project's file couldn't be read or written. A folder that isn't there is a drive that
         is away, whatever the error was: macOS answers "permission denied" for one on a drive that was unplugged."""
         try:
@@ -360,12 +363,12 @@ class Services:
     def mutate(self, project_id: str, fn: Callable[[Project], T]) -> T:
         """Load-modify-save under the project's lock, then announce project_changed.
         An unreachable project folder (drive unplugged) is 404 project_offline; a disk that is full or
-        read-only, or a folder BoothSync may not use, is said as that (_no_disk)."""
+        read-only, or a folder BoothSync may not use, is said as that (no_disk)."""
         with self._lock(project_id):
             try:
                 project = self.store.load(project_id)
             except OSError as exc:
-                raise self._no_disk(project_id, exc) from None
+                raise self.no_disk(project_id, exc) from None
             except RegistryUnreadableError:
                 raise
             except ValueError as exc:
@@ -374,7 +377,7 @@ class Services:
             try:
                 self.store.save(project)
             except OSError as exc:
-                raise self._no_disk(project_id, exc, saving=True) from None
+                raise self.no_disk(project_id, exc, saving=True) from None
             except NotANumberError as exc:
                 log.warning("project %s was not saved: %s", project_id, exc)
                 raise ApiError(422, {"error": "not_a_number", "project_id": project_id,

@@ -1,8 +1,8 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Job } from "../api/types";
+import type { ExportItem, Job } from "../api/types";
 import { job, project } from "../test/fixtures";
-import { useAnnouncements, useClaimAnnouncements } from "./announce";
+import { useAnnouncements, useSavedElsewhere, useClaimAnnouncements } from "./announce";
 
 const notify = vi.fn(async () => {});
 beforeEach(() => {
@@ -50,4 +50,16 @@ it("many clips in line notify once, when the last is done; a 10 second test does
   expect(notify).not.toHaveBeenCalled();
   goes([one("render", "done", { target: "k1" }), { ...next, status: "running" }], [one("render", "done", { target: "k1" }), { ...next, status: "done" }]);
   expect(notify).toHaveBeenCalledTimes(1);
+});
+
+it("a video of a project that isn't open notifies with that project's name, once its last is saved", () => {
+  const item = (id: string, project_id: string, status: ExportItem["status"]) => ({ id, project_id, project_name: `Set ${project_id}`, status }) as ExportItem;
+  const { rerender } = renderHook(({ items }) => useSavedElsewhere(items, "p1"), { initialProps: { items: [item("a", "p2", "running"), item("b", "p2", "waiting"), item("c", "p1", "running")] } });
+  rerender({ items: [item("a", "p2", "done"), item("b", "p2", "running"), item("c", "p1", "done")] });
+  expect(notify).not.toHaveBeenCalled(); // one of p2's is still going, and p1 is open: its jobs say it
+  rerender({ items: [item("a", "p2", "done"), item("b", "p2", "done"), item("c", "p1", "done")] });
+  expect(notify.mock.calls).toEqual([["Video saved", "Set p2"]]);
+  rerender({ items: [item("a", "p2", "done"), item("b", "p2", "done"), item("d", "p3", "running")] });
+  rerender({ items: [item("a", "p2", "done"), item("b", "p2", "done"), item("d", "p3", "failed")] });
+  expect(notify).toHaveBeenLastCalledWith("Couldn't save the video", "Set p3");
 });
