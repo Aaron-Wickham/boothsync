@@ -41,8 +41,14 @@
     {
       "name": "libsoxr",
       "licence": "LGPL-2.1-or-later",
-      "note": "Resampling, built into the soxr {pkg.soxr} package together with PFFFT (FFTPACK license, BSD-style).",
+      "note": "Resampling, built into the soxr {pkg.soxr} package together with PFFFT, below.",
       "source": "https://github.com/dofuuz/python-soxr"
+    },
+    {
+      "name": "PFFFT",
+      "licence": "FFTPACK",
+      "note": "Julien Pommier, from FFTPACK by Paul Swarztrauber, University Corporation for Atmospheric Research. Built into the soxr {pkg.soxr} package.",
+      "source": "https://bitbucket.org/jpommier/pffft"
     },
     {
       "name": "Python {python}",
@@ -57,9 +63,21 @@
       "source": "https://www.openssl.org/source/"
     },
     {
-      "name": "SQLite, XZ Utils, mpdecimal, libffi, zlib, bzip2",
-      "licence": "Public domain, 0BSD, BSD-2-Clause, MIT, Zlib, bzip2",
+      "name": "SQLite, XZ Utils, mpdecimal, libffi, zlib",
+      "licence": "Public domain, 0BSD, BSD-2-Clause, MIT, Zlib",
       "note": "Inside the Python runtime, each under its own license, in that order."
+    },
+    {
+      "name": "bzip2",
+      "licence": "bzip2-1.0.6",
+      "note": "Julian R Seward. Used by the Python runtime and by ffmpeg.",
+      "source": "https://sourceware.org/bzip2/"
+    },
+    {
+      "name": "PyInstaller bootloader",
+      "licence": "GPL-2.0-or-later WITH Bootloader-exception AND Apache-2.0",
+      "note": "PyInstaller Development Team, Giovanni Bajo, McMillan Enterprises, Inc. Starts the engine. The exception lets it be part of any program, without the GPL covering the rest of it; the small run-time parts beside it are under Apache-2.0.",
+      "source": "https://github.com/pyinstaller/pyinstaller"
     },
     {
       "name": "LLVM",
@@ -148,6 +166,10 @@
     "OFL-1.1": "SIL Open Font License 1.1",
     "PSF-2.0": "Python Software Foundation License 2",
     "Zlib": "zlib License",
-    "CC0-1.0": "Creative Commons Zero 1.0 (CC0)"
+    "CC0-1.0": "Creative Commons Zero 1.0 (CC0)",
+    "bzip2-1.0.6": "bzip2 and libbzip2 License",
+    "FFTPACK": "FFTPACK License (PFFFT)",
+    "GPL-2.0": "GNU General Public License 2.0",
+    "Bootloader-exception": "PyInstaller's terms and its Bootloader Exception (to the GPL 2.0)"
   }
 }

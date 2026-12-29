@@ -154,6 +154,29 @@ test("what no lock file names is there too: the LGPL parts with a source offer, 
   }
 });
 
+test("every license named on the pages has its text there (the generator passes over one it has no text for)", () => {
+  const model = collect();
+  // LAME's is used under 2.1, as its note says; the others have no text of their own
+  const without = new Set(["Public domain", "LGPL-2.0"]);
+  const named = new Set([...model.parts, ...model.python, ...model.npm]
+    .flatMap((p) => p.licence.split(/\s+(?:AND|OR|WITH)\s+|[(),]/))
+    .map((id) => id.trim().replace(/-(or-later|only)$/, ""))
+    .filter((id) => id && !without.has(id)));
+  assert.ok(named.size > 10, [...named].join(", "));
+  const texts = new Set(model.texts.map((t) => t.id));
+  assert.deepEqual([...named].filter((id) => !texts.has(id)), []);
+});
+
+test("the engine's starter, bzip2 and FFTPACK are there, with the words their authors ask to be kept", () => {
+  for (const [page, html] of Object.entries(pages)) {
+    for (const part of ["PyInstaller bootloader", "bzip2", "PFFFT"]) assert.ok(html.includes(what(part)), `${part} is missing from the ${page} page`);
+    assert.match(html, /unlimited permission to link or embed compiled bootloader\s+and related files into combinations with other programs/, page);
+    assert.match(html, /GNU GENERAL PUBLIC LICENSE\s+Version 2, June 1991/, page);
+    assert.match(html, /copyright \(C\) 1996-2019 Julian R Seward/, page);
+    assert.match(html, /Copyright \(c\) 2004 the University Corporation for Atmospheric\s+Research/, page);
+  }
+});
+
 test("the libraries the pages call left out are the ones the frozen engine leaves out", () => {
   const spec = read("engine", "packaging", "boothsync-engine.spec");
   const names = /^OTHER_UNUSED = \[([^\]]*)\]/m.exec(spec)[1].match(/"([^"]+)"/g).map((s) => s.slice(1, -1)).sort();

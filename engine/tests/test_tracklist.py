@@ -195,10 +195,10 @@ def test_editing_a_soundcloud_list_as_text_keeps_each_tracks_waveform():
 
 def test_editing_a_list_as_text_even_unchanged_keeps_where_each_track_was_found_by_its_file():
     from boothsync.tracklist import make_tracklist
-    placed = Track(artist="ZUKE", title="San Andreas Dub", found_t=97.2, found_end=240.0, found_score=0.8, found_by="file",
-                   file="/t/zuke.mp3", heard=(90.0, 246.0), drops=[150.5], sung=[(100.0, 120.0)], vocals_checked=True)
+    placed = Track(artist="NIMO", title="Harbor Lane Dub", found_t=97.2, found_end=240.0, found_score=0.8, found_by="file",
+                   file="/t/nimo.mp3", heard=(90.0, 246.0), drops=[150.5], sung=[(100.0, 120.0)], vocals_checked=True)
     old = Tracklist(tracks=[placed, Track(artist="B", title="y")], source="files")
-    kept = keep_waveforms(make_tracklist("ZUKE – San Andreas Dub\nB – y", None), old)  # the Edit… text, as is
+    kept = keep_waveforms(make_tracklist("NIMO – Harbor Lane Dub\nB – y", None), old)  # the Edit… text, as is
     assert kept.tracks[0].model_dump(exclude={"t"}) == placed.model_dump(exclude={"t"})
     assert kept.tracks[1].found_by is None
 
@@ -246,17 +246,17 @@ def test_a_timed_list_out_of_order_names_each_song_by_its_time():
 
 def test_a_name_says_the_artist_once_when_the_title_already_starts_with_it():
     from boothsync.project.models import Track, Tracklist
-    tl = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub"), Track(artist="zuke", title="Zuke – Other"),
-                           Track(artist="Hot Meal Records", title="Ollie Lishman - DROP IT"), Track(title="Solo")])
-    assert [tl.name(i) for i in range(4)] == ["ZUKE – San Andreas Dub", "zuke – Other", "Hot Meal Records – Ollie Lishman - DROP IT", "Solo"]
+    tl = Tracklist(tracks=[Track(artist="NIMO", title="NIMO - Harbor Lane Dub"), Track(artist="nimo", title="Nimo – Other"),
+                           Track(artist="Cold Plate Records", title="Perry Nolan - TURN IT"), Track(title="Solo")])
+    assert [tl.name(i) for i in range(4)] == ["NIMO – Harbor Lane Dub", "nimo – Other", "Cold Plate Records – Perry Nolan - TURN IT", "Solo"]
 
 
 def test_editing_a_list_whose_names_repeat_the_artist_keeps_where_each_track_plays():
-    """The Edit box shows "ZUKE – San Andreas Dub" for a file tagged ZUKE / "ZUKE - San Andreas Dub":
+    """The Edit box shows "NIMO – Harbor Lane Dub" for a file tagged NIMO / "NIMO - Harbor Lane Dub":
     taking the text back keeps that track's placement."""
     from boothsync.project.models import Track, Tracklist
     from boothsync.tracklist import keep_waveforms, make_tracklist
-    old = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub", found_t=10.0, found_end=90.0,
+    old = Tracklist(tracks=[Track(artist="NIMO", title="NIMO - Harbor Lane Dub", found_t=10.0, found_end=90.0,
                                   found_by="file", drops=[40.0]), Track(artist="B", title="Two", found_t=100.0, found_end=200.0, found_by="file")])
     text = "\n".join(old.name(i) for i in range(len(old.tracks)))
     new = keep_waveforms(make_tracklist(text, None), old)

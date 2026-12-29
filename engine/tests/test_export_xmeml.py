@@ -79,10 +79,10 @@ def test_file_written_once():
 def test_pathurl_encodes_spaces_and_hash():
     seq = _sequence()
     seq.media[0] = seq.media[0].model_copy(
-        update={"path": "/Volumes/X/BACKDRP.FM Assets/#012/GOPRO 1/GX010021.MP4"})
+        update={"path": "/Volumes/X/Night Crew Assets/#012/GOPRO 1/GX010021.MP4"})
     root = ET.fromstring(write_xmeml([seq]))
     urls = [p.text for p in root.iter("pathurl")]
-    assert ("file://localhost/Volumes/X/BACKDRP.FM%20Assets/%23012/GOPRO%201/GX010021.MP4"
+    assert ("file://localhost/Volumes/X/Night%20Crew%20Assets/%23012/GOPRO%201/GX010021.MP4"
             in urls)
 
 

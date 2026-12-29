@@ -70,7 +70,7 @@ def test_a_whole_playlist_comes_through_paged_with_go_plus_tracks_and_one_token(
     })
     monkeypatch.setattr(soundcloud, "_request", fake)
     soundcloud.connect("id", "sec")
-    tl = make_tracklist("https://soundcloud.com/backdrp-fm/sets/012?si=abc", None)
+    tl = make_tracklist("https://soundcloud.com/night-crew/sets/012?si=abc", None)
     assert [(x.artist, x.title) for x in tl.tracks] == [("dj1", "Song 1"), ("dj2", "Song 2"), ("Go Plus Artist", "Song 3")]
     assert tl.complete is True
     page1 = next(u for _, u, _ in fake.calls if "/tracks" in u)

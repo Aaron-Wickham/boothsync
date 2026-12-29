@@ -91,12 +91,12 @@ describe("Tracklist", () => {
 
   it("shows each SoundCloud track at the time it was found by its sound; one not found is muted", () => {
     show(project({ tracklist: list({ source: "https://soundcloud.com/x/sets/y", tracks: [
-      { artist: "K.ONE", title: "TTML", t: null, waveform: [1, 2], found_t: 597 },
-      { artist: "Empire Of The Sun", title: "Alive", t: null, waveform: [1, 2], found_t: null },
+      { artist: "Q.TWO", title: "RRXL", t: null, waveform: [1, 2], found_t: 597 },
+      { artist: "Palace By The Sea", title: "Alive", t: null, waveform: [1, 2], found_t: null },
       { artist: null, title: "Track 3", t: null },
     ] }) }));
     expect(screen.getByRole("heading", { name: /Tracklist/ })).toHaveTextContent("Tracklist 1/3");
-    expect(rows()).toEqual(["9:57K.ONE – TTML", "–Empire Of The Sun – Alive", "–Track 3"]);
+    expect(rows()).toEqual(["9:57Q.TWO – RRXL", "–Palace By The Sea – Alive", "–Track 3"]);
     expect(screen.getAllByRole("listitem")[1]).toHaveClass("missing");
     expect(screen.getAllByRole("listitem")[1]).toHaveAttribute("title", "Not found in the set");
   });
@@ -196,9 +196,9 @@ describe("Tracklist", () => {
     await addFrom("Add track files…");
     await waitFor(() => expect(a.pick).toHaveBeenCalledWith("tracks"));
     await waitFor(() => expect(a.addTrackFiles).toHaveBeenCalledWith("p1", ["/Users/me/Downloads/set"]));
-    const job = { id: "j1", kind: "tracks", project_id: "p1", target: null, status: "running", progress: 0.4, message: "Finding TTML", error: null } as const;
+    const job = { id: "j1", kind: "tracks", project_id: "p1", target: null, status: "running", progress: 0.4, message: "Finding RRXL", error: null } as const;
     rerender(<TracklistPanel project={p} readOnly={false} onChanged={vi.fn()} jobs={[job]} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Finding TTML · 40%");
+    expect(screen.getByRole("status")).toHaveTextContent("Finding RRXL · 40%");
     await openAddFrom();
     expect(await screen.findByRole("menuitem", { name: "Finding track files…" })).toBeDisabled();
     closeMenu();
@@ -210,12 +210,12 @@ describe("Tracklist", () => {
     expect(screen.getByRole("menuitem", { name: "Remove tracklist…" })).toBeDisabled();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     const done = project({ master_audio: { path: "/m.wav" } as never, tracklist: list({ tracks: [
-      { artist: "K.ONE", title: "TTML", t: null, file: "/x/ttml.mp3", found_t: 664, found_by: "file" },
+      { artist: "Q.TWO", title: "RRXL", t: null, file: "/x/ttml.mp3", found_t: 664, found_by: "file" },
       { artist: "B", title: "y", t: null, file: "/x/y.mp3", found_t: 100, found_by: "file" },
     ] }) });
     rerender(<TracklistPanel project={done} readOnly={false} onChanged={vi.fn()} jobs={[{ ...job, status: "done", progress: 1 }]} />);
     expect(screen.getByRole("heading", { name: /Tracklist/ })).toHaveTextContent("Tracklist 2/2");
-    expect(rows()).toEqual(["1:40B – y", "11:04K.ONE – TTML"]);
+    expect(rows()).toEqual(["1:40B – y", "11:04Q.TWO – RRXL"]);
     expect(screen.getAllByRole("listitem")[1]).toHaveAttribute("title", "Placed by its file");
     fireEvent.click(screen.getByRole("button", { name: "Tracklist actions" }));
     expect(await screen.findByRole("menuitem", { name: "Add more track files…" })).toBeEnabled();
