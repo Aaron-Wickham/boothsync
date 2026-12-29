@@ -21,11 +21,14 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from boothsync.media.ffmpeg import TEXT
+
 LOOKUP_URL = "https://api.acoustid.org/v2/lookup"
 SAMPLE_S = 20.0
 MIN_SCORE = 0.5
 TIMEOUT_S = 15.0
 MAX_SONGS = 60
+GIVE_UP_AFTER = 3  # lookups that fail in a row: the connection or the key, not the song
 
 
 class LookupError_(RuntimeError):
@@ -61,6 +64,13 @@ def available(key: str | None) -> dict:
     return {"ready": key_set and fp is not None, "key_set": key_set, "fpcalc": fp is not None, "detail": detail}
 
 
+def _run(cmd: list[str], timeout: float) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(cmd, capture_output=True, **TEXT, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        raise LookupError_("That part of the music couldn't be looked up.") from None
+
+
 def fingerprint(master: Path, start: float, seconds: float = SAMPLE_S, fpcalc: str | None = None) -> tuple[int, str]:
     """(duration s, fingerprint) of `seconds` of the master from `start`."""
     fp = fpcalc or fpcalc_path()
@@ -68,12 +78,11 @@ def fingerprint(master: Path, start: float, seconds: float = SAMPLE_S, fpcalc: s
         raise FpcalcMissing("Looking songs up needs Chromaprint's fpcalc. Install it (brew install chromaprint), then try again.")
     with tempfile.TemporaryDirectory(prefix="boothsync-fp-") as d:
         wav = Path(d) / "sample.wav"
-        cut = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, start):.3f}",
-                              "-t", f"{seconds:.3f}", "-i", str(master), "-vn", "-ac", "2", "-ar", "44100", str(wav)],
-                             capture_output=True, timeout=120)
+        cut = _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, start):.3f}",
+                    "-t", f"{seconds:.3f}", "-i", str(master), "-vn", "-ac", "2", "-ar", "44100", str(wav)], 120)
         if cut.returncode != 0 or not wav.is_file():
             raise LookupError_("BoothSync couldn't read that part of the music.")
-        out = subprocess.run([fp, "-json", "-length", str(int(seconds) + 1), str(wav)], capture_output=True, text=True, timeout=60)
+        out = _run([fp, "-json", "-length", str(int(seconds) + 1), str(wav)], 60)
     if out.returncode != 0:
         raise LookupError_("That part of the music couldn't be looked up.")
     try:
@@ -97,6 +106,8 @@ def lookup(key: str, duration: int, fp: str, timeout: float = TIMEOUT_S) -> dict
                            else f"AcoustID said no ({e.code}). Try again later.") from None
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         raise LookupError_("Couldn't reach AcoustID. Check the connection and try again.") from None
+    if not isinstance(data, dict):
+        raise LookupError_("AcoustID sent something BoothSync couldn't read. Try again later.")
     if data.get("status") != "ok":
         msg = (data.get("error") or {}).get("message") or "unknown error"
         if "key" in msg.lower():
@@ -119,19 +130,33 @@ def lookup(key: str, duration: int, fp: str, timeout: float = TIMEOUT_S) -> dict
 def identify_songs(master: Path, songs: list[tuple[str, float, float]], key: str, progress=None,
                    fpcalc: str | None = None) -> list[dict]:
     """For each (song id, start, end): {song_id, start, end, found: {...} | None, error?}. Only songs
-    at least SAMPLE_S long are looked up; each sample is taken from the song's middle."""
+    at least SAMPLE_S long are looked up; each sample is taken from the song's middle. One that fails says
+    why in `error` and the rest go on; LookupError_ when every one of them failed."""
     if not key or not key.strip():
         raise LookupError_("Enter your AcoustID key in Settings to look songs up online.")
     fp_bin = fpcalc or fpcalc_path()
     if fp_bin is None:
         raise FpcalcMissing("Looking songs up needs Chromaprint's fpcalc. Install it (brew install chromaprint), then try again.")
     say = progress or (lambda f, m: None)
-    out = []
+    out: list[dict] = []
+    first: LookupError_ | None = None
+    in_a_row = 0
     todo = [s for s in songs if s[2] - s[1] >= SAMPLE_S][:MAX_SONGS]
     for n, (sid, a, b) in enumerate(todo):
         say(n / max(1, len(todo)), f"Looking up song {n + 1} of {len(todo)}")
         mid = (a + b) / 2
-        dur, fp = fingerprint(master, mid - SAMPLE_S / 2, SAMPLE_S, fp_bin)
-        out.append({"song_id": sid, "start": a, "end": b, "found": lookup(key.strip(), dur, fp)})
+        song = {"song_id": sid, "start": a, "end": b, "found": None}
+        try:
+            dur, fp = fingerprint(master, mid - SAMPLE_S / 2, SAMPLE_S, fp_bin)
+            song["found"] = lookup(key.strip(), dur, fp)
+            in_a_row = 0
+        except LookupError_ as exc:  # this song's: the names found for the others are kept
+            first, song["error"] = first or exc, str(exc)
+            in_a_row += 1
+        out.append(song)
+        if in_a_row >= GIVE_UP_AFTER:
+            break
+    if first is not None and all("error" in s for s in out):
+        raise first
     say(1.0, "Looked up")
     return out

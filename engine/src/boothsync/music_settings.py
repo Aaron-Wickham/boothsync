@@ -16,7 +16,7 @@ from boothsync.paths import app_dir
 from boothsync.project.models import MusicSettings
 
 log = logging.getLogger(__name__)
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 
 def settings_path():
@@ -47,8 +47,9 @@ def save_settings(s: MusicSettings) -> MusicSettings:
 
 def update_settings(**changes) -> MusicSettings:
     """The settings with `changes` (only the fields given) saved."""
-    current = load_settings()
-    return save_settings(current.model_copy(update={k: v for k, v in changes.items() if k in MusicSettings.model_fields}))
+    with _lock:  # read and written in one go: of two changes at once, both hold
+        current = load_settings()
+        return save_settings(current.model_copy(update={k: v for k, v in changes.items() if k in MusicSettings.model_fields}))
 
 
 def public(s: MusicSettings) -> dict:

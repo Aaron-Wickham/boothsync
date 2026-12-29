@@ -20,8 +20,8 @@ from __future__ import annotations
 import math
 import xml.etree.ElementTree as ET
 from fractions import Fraction
-from urllib.parse import quote
 
+from boothsync.export.plain_text import for_xml, url_path
 from boothsync.export.timeline import ClipItem, ExportSequence, Media, Param, Rate
 from boothsync.export.xmeml import drop_frame
 
@@ -214,6 +214,10 @@ def write_fcpxml(sequences: list[ExportSequence], event: str = "BoothSync Export
     for el in asset_els:
         resources.append(el)
     root.append(library)
+    for el in root.iter():
+        el.text = for_xml(el.text) if el.text else el.text
+        for k, v in el.items():
+            el.set(k, for_xml(v))
     ET.indent(root, space="  ")
     return _HEADER + ET.tostring(root, encoding="unicode") + "\n"
 
@@ -227,5 +231,5 @@ def _asset(aid: str, m: Media, rate: Rate, base: Fraction) -> ET.Element:
     if m.hdr is not None:  # Apple's own names for the two (Final Cut Pro's FCPXML documentation)
         attrs["colorSpaceOverride"] = {"hlg": "9-18-9 (Rec. 2020 HLG)", "pq": "9-16-9 (Rec. 2020 PQ)"}[m.hdr]
     el = ET.Element("asset", attrs)
-    ET.SubElement(el, "media-rep", kind="original-media", src="file://" + quote(m.path, safe="/"))
+    ET.SubElement(el, "media-rep", kind="original-media", src="file://" + url_path(m.path))
     return el

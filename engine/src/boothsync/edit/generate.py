@@ -151,8 +151,8 @@ def role_rank(role: str) -> int:
 
 
 def _mmss(t: float) -> str:
-    t = max(0.0, t)
-    return f"{int(t // 60)}:{int(t % 60):02d}"
+    s = int(max(0.0, t))
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 def targets(ratios: dict[str, int], camera_ids: list[str]) -> dict[str, float]:

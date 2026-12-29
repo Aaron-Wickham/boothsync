@@ -39,11 +39,10 @@ def test_few_check_points_reason_copy(master900):
 def test_unrelated_audio_reasons(master900):
     cam = make_camera(noise_bursts(400.0, SR, seed=77), start_s=0.0, seconds=300)
     res = sync_arrays(master900, cam, SR, FPS, _noop)
-    assert "low_agreement" in _codes(res)
-    low = next(r for r in res.reasons if r.code == "low_agreement")
-    assert low.short == "Check points disagree"
-    assert low.detail.endswith("check points agree.")
-    assert all(r.level == "warn" for r in res.reasons)
+    assert _codes(res) == ["music_not_heard"]
+    (r,) = res.reasons
+    assert (r.short, r.level) == ("Music not heard in this recording", "warn")
+    assert r.detail.endswith("Line it up by hand, or check it is from this set.")
 
 
 def test_ok_result_has_no_reasons(master900):

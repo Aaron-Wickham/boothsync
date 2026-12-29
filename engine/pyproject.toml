@@ -18,6 +18,13 @@ dependencies = [
     "beat-this",
     "pyobjc-framework-vision>=13.0",
     "pyobjc-framework-quartz>=13.0",
+    # used by the engine itself, not only by the packages above that happen to bring them
+    "anyio>=4",
+    "certifi",
+    "huggingface-hub",
+    "pyobjc-framework-cocoa>=13.0",
+    "pyyaml>=6",
+    "truststore>=0.10",
 ]
 
 [dependency-groups]
@@ -47,7 +54,8 @@ filterwarnings = [
 ]
 
 [tool.uv.sources]
-beat-this = { git = "https://github.com/CPJKU/beat_this" }
+# one commit, so a new lock never brings another beat tracker: every beat grid rests on it
+beat-this = { git = "https://github.com/CPJKU/beat_this", rev = "b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" }
 
 # Apple-silicon macOS only (MPS); demucs 4.1.0 caps torch<2.3 on Intel macs.
 [tool.uv]

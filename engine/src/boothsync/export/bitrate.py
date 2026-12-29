@@ -1,10 +1,11 @@
 """How much picture data a saved video really holds, in Mbit/s: Apple's encoder treats the rate it is asked for as a wish."""
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+from boothsync.media.ffmpeg import TEXT, one_shot
 
 OVER = 1.1  # a file this much bigger than planned is said
 SHORT_S = 60  # seconds: under this, an encoder's first one shows in the average
@@ -35,8 +36,8 @@ def per_second(packets: Iterable[tuple[float, int]], length: float) -> Bitrate:
 
 
 def _probe(path: Path, entries: str) -> list[list[str]]:
-    got = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "csv=p=0", str(path)],
-                         capture_output=True, text=True, check=False)
+    got = one_shot(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "csv=p=0", str(path)],
+                   timeout=600, **TEXT)  # it goes through the whole file
     rows = [line.rstrip(",").split(",") for line in got.stdout.splitlines() if line.strip()]
     if got.returncode != 0 or not rows:
         raise ValueError(f"can't read the bitrate of {path.name}: {got.stderr.strip()}")

@@ -7,11 +7,12 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from boothsync.media.ffmpeg import FFmpegError, read_args, run_ffprobe
+from boothsync.media.ffmpeg import FFmpegError, one_shot, read_args, run_ffprobe
 
 _PLACES = (0.0, 0.25, 0.5, 0.75, 0.93)
+SOUND_ON_S = 2.0  # sound that goes on this much longer than the picture is worth saying
 _SHORT_S = 2.0  # one key frame, or little more: only its start is read
-_NARROW = 7  # halvings to find where the picture stops
+_NEAR_S = 0.25  # how near the place where the picture stops is found
 
 
 def _reads(path: Path, t: float, quick: bool) -> bool:
@@ -41,6 +42,41 @@ def has_picture_at(path: Path, t: float) -> bool:
     return _reads(path, t, False)
 
 
+def sound_stops(path: Path, until: float) -> bool:
+    """Whether a file's sound is gone a second before `until` though the file says it goes on: a copy that was
+    interrupted. False when it says itself that its sound ends before that, or it can't be told in time."""
+    try:
+        streams = run_ffprobe(path).get("streams", [])
+    except (FFmpegError, OSError, ValueError):
+        return False
+    sound = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    filmed = any(s.get("codec_type") == "video" and (s.get("disposition") or {}).get("attached_pic") != 1 for s in streams)
+    try:
+        # a camera's sound may end before its picture; a file of sound only is asked for no more than it had when it was added
+        length = float(sound["duration"]) if sound is not None and filmed else until
+    except (KeyError, TypeError, ValueError):
+        length = until
+    t = min(until, length) - 1.0
+    if sound is None or t <= 0:
+        return False
+    try:
+        got = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", f"{t:.3f}", "-i", str(path), "-map", "0:a:0",
+                        "-t", "0.5", "-ac", "1", "-f", "s16le", "pipe:1"], timeout=30)
+    except OSError:
+        return False
+    return got.returncode != -9 and not got.stdout
+
+
+def picture_ends_early(path: Path) -> float | None:
+    """The second at which the picture of a whole file ends when its sound goes on well past it; None for any other file."""
+    length = _length(path)
+    try:
+        whole = float(run_ffprobe(path)["format"]["duration"])
+    except (FFmpegError, OSError, ValueError, KeyError, TypeError):
+        return None
+    return length if length is not None and 0 < length < whole - SOUND_ON_S else None
+
+
 def _length(path: Path) -> float | None:
     """The picture's own length: the sound can run on after it."""
     try:
@@ -61,14 +97,18 @@ def picture_until(path: Path) -> float | None:
         return None
     if not _shows(path, 0.0):
         return 0.0
+    if length <= _SHORT_S:
+        return None
     good = 0.0
-    for t in (length * x for x in _PLACES[1:]) if length > _SHORT_S else ():
-        if _shows(path, t):
+    for t in (length * x for x in _PLACES[1:]):
+        # at the last place the picture itself is asked for: the key frame before it may be there and nothing after it
+        if _shows(path, t) and (t < length * _PLACES[-1] or has_picture_at(path, t)):
             good = t
             continue
         bad = t
-        for _ in range(_NARROW):
+        good = good if has_picture_at(path, good) else 0.0  # (only the key frame before it was known to be there)
+        while bad - good > _NEAR_S:
             mid = (good + bad) / 2
-            good, bad = (mid, bad) if _shows(path, mid) else (good, mid)
+            good, bad = (mid, bad) if has_picture_at(path, mid) else (good, mid)
         return good
     return None

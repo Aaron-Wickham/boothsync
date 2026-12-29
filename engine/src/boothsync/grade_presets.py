@@ -111,8 +111,19 @@ def save(name: str, grade: Grade, look: ColourLook | None, file: ColourFile | No
             _copy(new.file.id, project_dir, files_folder())
         if old is not None:
             new = new.model_copy(update={"id": old.id})
-        _write([new if x is old else x for x in have] if old is not None else [*have, new])
+        kept = [new if x is old else x for x in have] if old is not None else [*have, new]
+        _write(kept)
+        if old is not None:
+            _drop_file(old, kept)
     return new
+
+
+def _drop_file(gone: Preset, kept: list[Preset]) -> None:
+    """The colour file of a preset that isn't there any more, unless another uses it."""
+    others = json.dumps(unread_entries(_path(), Preset))  # one this version can't read may use it too
+    if gone.file is not None and gone.file.id not in others and not any(x.file is not None and x.file.id == gone.file.id for x in kept):
+        for f in (files_folder() / FOLDER).glob(f"{gone.file.id}*"):
+            f.unlink(missing_ok=True)
 
 
 def give_file(preset: Preset, project_dir: Path) -> None:
@@ -144,8 +155,5 @@ def remove(preset_id: str) -> bool:
             return False
         kept = [x for x in have if x is not old]
         _write(kept)
-        others = json.dumps(unread_entries(_path(), Preset))  # one this version can't read may use it too
-        if old.file is not None and old.file.id not in others and not any(x.file is not None and x.file.id == old.file.id for x in kept):
-            for f in (files_folder() / FOLDER).glob(f"{old.file.id}*"):
-                f.unlink(missing_ok=True)
+        _drop_file(old, kept)
     return True

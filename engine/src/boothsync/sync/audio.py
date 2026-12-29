@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.late import late
+from boothsync.media.audio_clip import real_numbers
 from boothsync.media.concat import CHAPTER_TIMELINE_AF, write_concat_list
 from boothsync.media.ffmpeg import FFmpegError
 
@@ -96,7 +97,7 @@ def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True, pan: s
                 raise FFmpegError(err.read().decode("utf-8", "replace")[-2000:])
     usable = len(buf) - len(buf) % 4
     del buf[usable:]
-    return np.frombuffer(buf, dtype=np.float32)
+    return real_numbers(np.frombuffer(buf, dtype=np.float32))
 
 
 def envelope(x: np.ndarray, sr: int, out_sr: int = 1000, smooth_hz: float = 50.0) -> np.ndarray:

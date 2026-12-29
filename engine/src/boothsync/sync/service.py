@@ -16,12 +16,15 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.jobs.queue import ProgressFn, cancel_check
+from boothsync.late import late
 from boothsync.project.models import SYNC_VERSION, Fps, Project, ReasonCode, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
 from boothsync.sync.review import fmt_mss
 from boothsync.sync.arrival import clip_arrival, one_arrival
 from boothsync.sync.audio import cancel_with, load_audio
 from boothsync.sync.correlate import PEAK_EXCLUDE_S, clip_offset, coarse_offset, fine_offset
 from boothsync.sync.drift import fit_drift
+
+fftconvolve = late("scipy.signal", "fftconvolve")
 
 SYNC_SR = 16000
 WINDOW_S = 8.0
@@ -39,6 +42,11 @@ MIN_CONFIDENCE = 0.6
 MIN_PEAK_RATIO = 2.0
 SMEAR_MIN_AGREE = 0.8  # this share of check points agreeing: a smeared whole-recording match is no warning
 MIN_INLIER_WINDOWS = 5  # check points that must agree; all of them in a recording with room for only 3 or 4
+UNHEARD_CONFIDENCE = 0.3  # fewer than LOCK_MIN_WINDOWS good check points agree, no surer than this together ...
+UNHEARD_RATIO = 1.3  # ... and the best place is hardly better than the next: the music isn't in the recording
+TONE_WINDOW_S, TONE_SLIP_S = 2.0, 0.005
+TONE_AWAY_S = (0.77, 1.31, 3.37)
+TONE_ALIKE = 0.98
 SILENT_DBFS = -60.0  # loudest second below this: a muted or dead mic, nothing to match
 
 # -- mapping ---------------------------------------------------------------
@@ -148,6 +156,30 @@ def _silent(audio: np.ndarray, sr: int) -> bool:
     return loudest < 10 ** (SILENT_DBFS / 20)
 
 
+def _one_tone(x: np.ndarray, sr: int) -> bool:
+    """True when the sound is one steady tone: the same wherever it is laid on itself, so any place fits as well as
+    any other. Tried at three distances no beat has in common, at five spots of it."""
+    win, slip = int(TONE_WINDOW_S * sr), int(TONE_SLIP_S * sr)
+    room = len(x) - win - 2 * slip - int(max(TONE_AWAY_S) * sr)
+    if room <= 0:
+        return False
+    for at in np.linspace(slip, room, 5).astype(int):
+        a = np.nan_to_num(x[at : at + win].astype(np.float64))
+        for away in TONE_AWAY_S:
+            lo = at + int(away * sr) - slip
+            b = np.nan_to_num(x[lo : lo + win + 2 * slip].astype(np.float64))
+            fit = fftconvolve(b, a[::-1], "valid") / np.sqrt(np.maximum(_running(b * b, win) * float(a @ a), 1e-20))
+            if fit.max() < TONE_ALIKE:
+                return False
+    return True
+
+
+def _running(x: np.ndarray, n: int) -> np.ndarray:
+    """The sum of each `n` values in a row."""
+    total = np.concatenate([[0.0], np.cumsum(x)])
+    return total[n:] - total[:-n]
+
+
 def _no_usable_audio(detail: str) -> SyncResult:
     """manual_required with the reason the row and inspector show (as for no audio track)."""
     return _not_placed("no_audio", "No usable audio", detail)
@@ -239,6 +271,8 @@ def sync_arrays(
             "The music is silent, so nothing can be matched to it. "
             "Check the music, or line this up by hand."
         )
+    if _one_tone(rec, sr):
+        return _not_placed("music_not_heard", "Only a steady tone", "This recording is one steady tone, so its place in the music can't be told. Line it up by hand.")
     on_progress(0.0, "coarse alignment")
     if len(rec) / sr < CLIP_S:
         return _sync_clip(master, rec, sr, on_progress)
@@ -311,6 +345,10 @@ def sync_arrays(
             f"None of the {n} spots checked found this sound in the music. "
             "Line it up by hand."
         )
+    vouch = sum(ok and w[2] >= LOCK_MIN_SCORE for w, ok in zip(windows, inliers))
+    if vouch < LOCK_MIN_WINDOWS and confidence < UNHEARD_CONFIDENCE and peak_ratio < UNHEARD_RATIO:
+        return _not_placed("music_not_heard", "Music not heard in this recording",
+                           "Nothing in this recording's sound matches the music. Line it up by hand, or check it is from this set.")
     # Drift smears the whole-recording match over |drift| x length: once that is wider than the
     # stretch left out around the best match, the "next best" is the same match, not a repeat of
     # the music. The check points then decide (they follow the drift), so no warning from this.

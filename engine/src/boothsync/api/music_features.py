@@ -36,7 +36,7 @@ from pydantic import BaseModel
 from boothsync import acoustid, history_import, library, music_settings, rekordbox
 from boothsync.analysis import learning
 from boothsync.analysis.store import is_current
-from boothsync.api.services import ApiError, Services, get_services, require_path
+from boothsync.api.services import ApiError, Services, get_services, no_analysis, require_path
 from boothsync.jobs.queue import Job, ProgressFn
 from boothsync.tracklist import keep_waveforms
 
@@ -92,7 +92,10 @@ def get_settings(svc: Services = Depends(get_services)) -> dict:
 
 @router.patch("/api/music/settings")
 def patch_settings(body: SettingsPatch, svc: Services = Depends(get_services)) -> dict:
-    changes = body.model_dump(exclude_unset=True)
+    # null is an answer only where there can be nothing: no folder, no key
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in ("library_folder", "acoustid_key")}
+    if not changes:
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send a setting to change."})
     if changes.get("library_folder"):
         folder = Path(changes["library_folder"]).expanduser()
         if not folder.is_dir():
@@ -131,7 +134,7 @@ def _effective(svc: Services, project_id: str):
     project = svc.load(project_id)
     stored = svc.stored_analysis(project_id)
     if stored is None or project.master_audio is None or not is_current(stored, project.master_audio):
-        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish."})
+        raise no_analysis(project, "")
     return project, stored, svc.effective(project_id, stored, project.analysis_overrides, project.tracklist)
 
 

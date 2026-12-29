@@ -129,14 +129,9 @@ def _is_fresh(proxy: Path, rec: Recording, sig: dict) -> bool:
             return False
     except (OSError, ValueError, TypeError):
         return False
-    pm = proxy.stat().st_mtime
-    for f in rec.files:
-        try:
-            if Path(f).stat().st_mtime >= pm:
-                return False
-        except OSError:
-            return False
-    return True
+    # `sig` has each file's own time, so one that changed is told by that. Which of the two is newer says nothing: a camera
+    # whose clock runs ahead makes files that stay newer than any preview of them.
+    return all(m is not None for _, m in sig["sources"])
 
 
 def _write_sidecar(final: Path, sig: dict) -> None:

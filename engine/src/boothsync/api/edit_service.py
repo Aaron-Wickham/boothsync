@@ -22,7 +22,7 @@ from boothsync.analysis.features import BarFeatures
 from boothsync.analysis.store import is_current
 from boothsync.api import clip_edit_ops as clip_ops
 from boothsync.api.clip_edit_ops import GROUP_FLAGS, Refused, SetFramingOp, SetSpanOp, fit_footage
-from boothsync.api.services import ApiError, Services
+from boothsync.api.services import ApiError, Services, no_analysis
 from boothsync.edit import before, guard, motion_presets, store
 from boothsync.edit.continuity import check_edit
 from boothsync.edit.clip_edit import clip_inputs_hash
@@ -267,8 +267,8 @@ class GenerateBody(BaseModel):
 
 
 def _mmss(t: float) -> str:
-    t = max(0.0, t)
-    return f"{int(t // 60)}:{int(t % 60):02d}"
+    s = int(max(0.0, t))
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 @dataclass
@@ -512,8 +512,7 @@ class EditService:
     @staticmethod
     def require_ready(c: Ctx) -> None:
         if c.blocked == "no_analysis":
-            raise ApiError(409, {"error": "no_analysis",
-                                 "detail": "Wait for the music analysis to finish, then try again."})
+            raise no_analysis(c.project)
         if c.blocked == "no_synced_camera":
             raise ApiError(409, {"error": "no_synced_camera",
                                  "detail": "Sync at least one camera before making an edit."})
@@ -886,7 +885,8 @@ class EditService:
 
     # ------------------------------------------------------------ shot operations
 
-    def patch_shots(self, pid: str, ops: list, clip: str | None = None) -> dict:
+    def patch_shots(self, pid: str, ops: list | Callable[[list[Shot]], list], clip: str | None = None) -> dict:
+        """`ops`, or what makes them of the shots as they are when they are changed."""
         with self._lock(pid):
             c = self._ctx(pid, clip)
             edit, unreadable = self._read(c)
@@ -900,6 +900,8 @@ class EditService:
                     isinstance(op, (RestoreOp, SetSpanOp)) for op in ops):
                 raise ApiError(409, {"error": "edit_stale",
                                      "detail": "This clip's range changed since its edit was made. Update the edit first."})
+            if callable(ops):
+                ops = ops(edit.shots)
             span0 = c.span
             tracks = self._tracks(c)
             cur = edit  # read from disk just now, and every op builds new shots: nothing else holds it, no copy needed
