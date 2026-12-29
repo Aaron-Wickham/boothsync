@@ -14,15 +14,17 @@ from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import fftconvolve
 
 from boothsync.jobs.queue import ProgressFn, cancel_check
+from boothsync.late import late
 from boothsync.project.models import SYNC_VERSION, Fps, Project, ReasonCode, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
 from boothsync.sync.review import fmt_mss
 from boothsync.sync.arrival import clip_arrival, one_arrival
 from boothsync.sync.audio import cancel_with, load_audio
 from boothsync.sync.correlate import PEAK_EXCLUDE_S, clip_offset, coarse_offset, fine_offset
 from boothsync.sync.drift import fit_drift
+
+fftconvolve = late("scipy.signal", "fftconvolve")
 
 SYNC_SR = 16000
 WINDOW_S = 8.0
