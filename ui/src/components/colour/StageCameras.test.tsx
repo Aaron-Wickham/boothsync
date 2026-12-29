@@ -116,7 +116,8 @@ describe("every camera beside the picture on Color", () => {
   });
 
   it("a small tile says No picture under its camera's number, never across it", () => {
-    const css = readFileSync("src/styles/colour.css", "utf8");
+    const file = "../../styles/colour.css"; // not in the call: vite would make it a web address
+    const css = readFileSync(new URL(file, import.meta.url), "utf8");
     expect(css).toMatch(/:is\(\[data-tier="compact"\], \[data-tier="overflow"\]\) \.stage-cam-none \{ place-items: end center;/);
     expect(css).toMatch(/@container \(max-height: 43px\) \{ \.stage-cam-none \{ display: none; \} \}/); // 24px of number, 18 of words
   });
