@@ -159,6 +159,14 @@ def _summary_key(path: Path) -> tuple | None:
     return None if mark is None else (SUMMARY_VERSION, mark)
 
 
+def moved(was: tuple[str, int, int], path: Path) -> None:
+    """The same file is at `path` now (`was`: its kept.file_mark before): its summary is kept under that too."""
+    key, got = _summary_key(path), _known((SUMMARY_VERSION, was))
+    if key is not None and got is not None:
+        _remember(key, got)
+        kept.save("waveform", key, got.pack())
+
+
 def _known(key: tuple) -> _Summary | None:
     """The summary when it is in memory or on disk."""
     with _guard:

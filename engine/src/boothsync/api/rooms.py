@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from boothsync.api.projects import after_master, use_master
-from boothsync.api.services import ApiError, Services, get_services, project_view, require_path
+from boothsync.api.services import ApiError, Services, get_services, new_here, project_view, require_path
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.audio_clip import clip_samples
 from boothsync.media.probe import probe_file
@@ -173,7 +173,7 @@ def add_sounds(project_id: str, body: SoundsBody, svc: Services = Depends(get_se
     def add(p: Project) -> tuple[list[str], list[str], list[str], list[str]]:
         if music is not None and p.master_audio is None:
             use_master(p, probe_file(music.path))
-        known = {r.id for c in sound_rows(p) for r in c.recordings}
+        known = {r.id: r for c in sound_rows(p) for r in c.recordings}
         rooms, recs, more, redo = [], [], [], []
         for tracks in takes:
             take = tracks[0]
@@ -192,7 +192,7 @@ def add_sounds(project_id: str, body: SoundsBody, svc: Services = Depends(get_se
                 rooms.append(room.id)
                 continue
             rec = take_recording(*tracks)
-            if rec.id in known:
+            if not new_here(rec, known):
                 continue
             recs.append(rec.id)
             if body.room_id is not None:
@@ -204,6 +204,7 @@ def add_sounds(project_id: str, body: SoundsBody, svc: Services = Depends(get_se
                 room.recordings.append(rec)
             else:
                 room = new_room(take, {c.label for c in sound_rows(p)}, *tracks[1:])
+                room.recordings[0].id = rec.id
                 p.room_sounds.append(room)
             rooms.append(room.id)
         return rooms, recs, more, redo

@@ -228,7 +228,7 @@ def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAn
         parts = [[p.id, p.kind, p.start, p.end, p.song_id] for p in a.parts if overlaps(p.start, p.end)]
         songs = [[s.id, *x] for s, x in zip((s for s in a.songs if overlaps(s.start, s.end)), songs, strict=True)]
     return {
-        "stamp": a.stamp.model_dump(mode="json"),
+        "stamp": a.stamp.as_made(),
         "duration": a.duration_s,
         # timing and kind only: renaming a song or part must not make the edit stale; `confirmed`
         # only where the cut generator reads it (a drop in an unsure stretch). No ids: a drop, part

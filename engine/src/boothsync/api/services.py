@@ -211,6 +211,18 @@ def still_there(project: Project, rec_id: str) -> Recording:
         raise JobCancelled() from None
 
 
+def new_here(rec: Recording, known: dict[str, Recording]) -> bool:
+    """Whether a recording just read isn't one the project has (`known`, by id). An id comes from where the file is, so
+    another file where a since moved one was (boothsync.locate) would get that one's: it is given its own."""
+    has = known.get(rec.id)
+    if has is None:
+        return True
+    if {Path(f).resolve() for r in (has, *has.tracks) for f in r.files} & {Path(f).resolve() for f in rec.files}:
+        return False
+    rec.id = uuid.uuid4().hex[:12]
+    return True
+
+
 def disk_refusal(exc: OSError) -> tuple[int, str] | None:
     """(status, code) for a disk that is there and says no: full, read-only, or not BoothSync's to use."""
     if exc.errno in (errno.ENOSPC, errno.EDQUOT):
@@ -1421,8 +1433,8 @@ class Services:
             if batch.undone:
                 raise JobCancelled()
             cam = find_camera(p, cam_id)
-            known = {r.id for c in sound_rows(p) for r in c.recordings}
-            new = [r for r in recordings if r.id not in known]
+            known = {r.id: r for c in sound_rows(p) for r in c.recordings}
+            new = [r for r in recordings if new_here(r, known)]
             for r in cam.recordings:  # said about an earlier import
                 r.warnings = [w for w in r.warnings if not w.startswith(NOT_ADDED)]
             cam.recordings.extend(new)

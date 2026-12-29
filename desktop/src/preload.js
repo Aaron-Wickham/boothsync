@@ -6,7 +6,7 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("boothsync", {
   isApp: true,
   version: () => ipcRenderer.invoke("app:version"),
-  /** Finder's picker: "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour" -> {paths} ([] when cancelled) */
+  /** Finder's picker: "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "locate" | "colour" -> {paths} ([] when cancelled) */
   pick: (kind) => ipcRenderer.invoke("app:pick", kind),
   /** A dropped File's real place on disk (a browser can't tell; the app can) */
   pathForFile: (file) => webUtils.getPathForFile(file),

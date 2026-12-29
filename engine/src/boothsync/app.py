@@ -16,7 +16,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from boothsync import aside, paths
 from boothsync.analysis import models
 from boothsync.api import analysis, clip_edit as clip_edit_api, clips as clips_api, defaults as defaults_api, edit, export as export_api, framing as framing_api, jobs as jobs_api, media, projects, soundcloud_api, sync, system, ws
-from boothsync.api import music_features, rooms
+from boothsync.api import locate as locate_api, music_features, rooms
 from boothsync.api.edit_service import EditService
 from boothsync.api import export_features, export_queue
 from boothsync.api.export_queue import ExportQueue
@@ -227,6 +227,7 @@ def create_app(
     app.include_router(system.router)
     app.include_router(projects.router)
     app.include_router(rooms.router)
+    app.include_router(locate_api.router)
     app.include_router(media.router)
     app.include_router(sync.router)
     app.include_router(analysis.router)

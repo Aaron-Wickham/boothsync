@@ -178,6 +178,7 @@ const PICK = {
   audio: { properties: ["openFile"], title: "Choose the music", filters: [{ name: "Audio", extensions: ["wav", "aif", "aiff", "flac", "mp3", "m4a"] }] },
   sounds: { properties: ["openFile", "multiSelections"], title: "Choose the room sound", filters: [{ name: "Audio", extensions: ["wav", "bwf", "aif", "aiff", "flac", "mp3", "m4a", "aac"] }] },
   tracks: { properties: ["openFile", "openDirectory", "multiSelections"], title: "Choose the tracks you played (or their folder)" },
+  locate: { properties: ["openFile", "openDirectory", "multiSelections"], title: "Choose the files, or the folder they are in now" },
   history: {
     properties: ["openFile"],
     title: "Choose your DJ history",

@@ -118,6 +118,10 @@ class Recording(BaseModel):
     media: list[MediaInfo]
     duration_s: float
     offline: bool = False
+    # Worked out on every load, beside `offline`: the files that aren't there, and whether it is their drive that is away
+    # (else the drive is here and they were moved, renamed or deleted: boothsync.locate).
+    missing: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    drive_away: bool = Field(default=False, exclude_if=lambda v: not v)
     color_override: ColorProfile | None = None
     proxy_path: str | None = None
     warnings: list[str] = Field(default_factory=list)
@@ -973,6 +977,7 @@ class Project(BaseModel):
     created_at: datetime
     master_audio: MediaInfo | None = None
     master_offline: bool = False
+    master_drive_away: bool = Field(default=False, exclude_if=lambda v: not v)  # its drive, not only the file (as Recording.drive_away)
     cameras: list[Camera] = Field(default_factory=list)
     sync: dict[str, SyncResult] = Field(default_factory=dict)
     settings: ProjectSettings = Field(default_factory=ProjectSettings)
