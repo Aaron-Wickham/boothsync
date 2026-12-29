@@ -74,7 +74,17 @@ export function useSpeechQueue(): [string, (text: string) => void] {
 }
 
 /** Jobs long enough to look away from: the desktop app notifies when they end. */
-const LONG = new Set<Job["kind"]>(["analyze", "tracks"]);
+const LONG = new Set<Job["kind"]>(["analyze", "tracks", "render"]);
+
+/** The Mac notification for a job that ended, or null: a 10 second test is quick, and videos in line are told of once, when the last is saved. */
+function notification(j: Job, jobs: Job[]): string | null {
+  if (!LONG.has(j.kind) || (j.status !== "done" && j.status !== "failed")) return null;
+  if (j.kind !== "render") return `${KIND_LABEL[j.kind]} ${j.status}`;
+  if (j.target === "test") return null;
+  if (j.status === "done" && jobs.some((o) => o.kind === "render" && (o.status === "queued" || o.status === "running"))) return null;
+  const what = j.target === "audio" ? "sound" : j.target === "graded" ? "graded clips" : "video";
+  return j.status === "failed" ? `Couldn't save the ${what}` : `${what[0].toUpperCase()}${what.slice(1)} saved`;
+}
 
 export function useAnnouncements(jobs: Job[], project: Project | null): string {
   const [message, setMessage] = useSpeechQueue();
@@ -88,11 +98,12 @@ export function useAnnouncements(jobs: Job[], project: Project | null): string {
     const prev = seen.current;
     for (const j of jobs) {
       const before = prev.get(j.id);
-      if (before === undefined || before === j.status || claimed.has(j.kind)) continue;
+      if (before === undefined || before === j.status) continue;
+      const note = notification(j, jobs);
+      if (note) void desktop()?.notify(note, projectRef.current?.name ?? "BoothSync");
+      if (claimed.has(j.kind)) continue; // a screen reads it out itself, with the result
       const cam = cameraLabel(projectRef.current, j);
       const what = cam ? ` for ${cam}` : "";
-      if (LONG.has(j.kind) && (j.status === "done" || j.status === "failed"))
-        void desktop()?.notify(`${KIND_LABEL[j.kind]} ${j.status === "done" ? "done" : "failed"}`, projectRef.current?.name ?? "BoothSync");
       if (j.status === "failed") {
         setMessage(`${KIND_LABEL[j.kind]} failed${what}. ${jobErrorReason(j)}`);
       }

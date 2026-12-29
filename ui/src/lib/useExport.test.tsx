@@ -6,13 +6,13 @@ const h = vi.hoisted(() => ({ handler: null as null | ((e: unknown) => void) }))
 vi.mock("./engine", () => ({ useEngineEvents: (fn: (e: unknown) => void) => void (h.handler = fn) }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, api: { getExport: vi.fn(), patchExport: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn() } };
+  return { ...real, api: { getExport: vi.fn(), patchExport: vi.fn(), exportPremiere: vi.fn(), patchColour: vi.fn(), revealExport: vi.fn() } };
 });
 import { api, ApiError } from "../api/client";
 import { redoSide, undoSide } from "./history";
 import { LOAD_TRIES, useExport } from "./useExport";
 
-const mocked = api as unknown as Record<"getExport" | "patchExport" | "exportPremiere", ReturnType<typeof vi.fn>>;
+const mocked = api as unknown as Record<"getExport" | "patchExport" | "exportPremiere" | "patchColour", ReturnType<typeof vi.fn>>;
 
 const settings = (o: Partial<ExportSettings> = {}): ExportSettings => ({
   lead_s: 5, tail_s: 5, room_camera_id: "c1", crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 2, crossfade_s: 1, ...o,
@@ -211,4 +211,17 @@ describe("useExport", () => {
     await act(async () => void (await written));
     expect(order).toEqual(["patch", "export"]);
   });
+});
+
+it("a read asked before a color change doesn't put the old color back", async () => {
+  const { result } = await mount(view(settings()));
+  let late = (_: ExportView) => {};
+  mocked.getExport.mockImplementationOnce(() => new Promise((done) => (late = done)));
+  let read: Promise<unknown> = Promise.resolve();
+  act(() => void (read = result.current.refetch()));
+  const on = { on: true, reference_id: "c1", cameras: [] };
+  mocked.patchColour.mockResolvedValue(view(settings(), { colour: on }));
+  await act(async () => void (await result.current.patchColour({ on: true })));
+  await act(async () => (late(view(settings())), read));
+  expect(result.current.view!.colour).toEqual(on);
 });

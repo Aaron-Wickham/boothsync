@@ -360,6 +360,7 @@ describe("plain words", () => {
   it("startsText", () => {
     expect(startsText(0.0004)).toBe("With the music");
     expect(startsText(-64.68)).toBe("1:05 before the music");
+    expect(startsText(4500)).toBe("1:15:00 after the music");
     expect(startsText(7.25)).toBe("7.3 s after the music");
     expect(startsText(-0.5)).toBe("0.5 s before the music");
     expect(startsSentence(7.25)).toBe("This camera starts 7.3 s after the music");

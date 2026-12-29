@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, colourApi } from "../api/client";
+import { api, ApiError, colourApi } from "../api/client";
 import type { CameraColour, ColourSettings } from "../api/types";
 import { useColour } from "../lib/colour";
 import { fileSize, saveTime } from "../lib/exportVideo";
@@ -112,9 +112,12 @@ describe("how a camera was filmed", () => {
 
   it("takes the maker's own color file, and says so when it can't be used", async () => {
     vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
-    const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new Error("bad")).mockResolvedValue(settings({ cameras: [state({ own_file: true, approximate: false })] }));
+    const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new ApiError(0, "network", "")).mockRejectedValueOnce(new ApiError(400, "bad_colour_file", "That file can't be used: it is empty.")).mockResolvedValue(settings({ cameras: [state({ own_file: true, approximate: false })] }));
     show(<Setting />);
     const choose = await screen.findByRole("button", { name: "Choose GoPro's color file…" });
+    fireEvent.click(choose);
+    expect(await screen.findByText(/^BoothSync isn't responding/)).toBeInTheDocument();
+    expect(screen.queryByText(/isn't a color file/)).toBeNull();
     fireEvent.click(choose);
     expect(await screen.findByText("That isn't a color file BoothSync can use. Try the .cube version.")).toBeInTheDocument();
     fireEvent.click(choose);

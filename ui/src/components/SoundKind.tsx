@@ -21,17 +21,17 @@ export default function SoundKind({ project, id, name, disabled, onChanged }: { 
   const room = project.room_sounds?.find((r) => r.id === id);
   // the music is one file
   const joined = !!room && (room.recordings.length !== 1 || fileCount(room.recordings[0]) !== 1);
-  const [asking, setAsking] = useState(false);
+  /** what it would become, while that is being asked */
+  const [asking, setAsking] = useState<Kind | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const to: Kind = kind === "music" ? "room" : "music";
 
-  async function change() {
+  async function change(to: Kind) {
     setBusy(true);
     setError(null);
     try {
       await api.setSoundKind(project.id, id, to);
-      setAsking(false);
+      setAsking(null);
       await onChanged();
     } catch (e) {
       setError(describeError(e, "Couldn't change it. Try again."));
@@ -55,7 +55,7 @@ export default function SoundKind({ project, id, name, disabled, onChanged }: { 
           { value: "music", label: "Music", title: joined ? "Several files can't be the music." : "Every camera lines up to it", disabled: joined },
           { value: "room", label: "Room sound", title: "The room, recorded by its own recorder" },
         ]}
-        onChange={() => (loses ? setAsking(true) : void change())}
+        onChange={(to) => (loses ? setAsking(to) : void change(to))}
       />
       {error && !asking && (
         <p className="field-error" role="alert">
@@ -64,14 +64,14 @@ export default function SoundKind({ project, id, name, disabled, onChanged }: { 
       )}
       {asking && (
         <ConfirmDialog
-          title={to === "music" ? `Use ${name} as the music?` : "Use the music as room sound?"}
-          confirmLabel={to === "music" ? "Use as the music" : "Use as room sound"}
+          title={asking === "music" ? `Use ${name} as the music?` : "Use the music as room sound?"}
+          confirmLabel={asking === "music" ? "Use as the music" : "Use as room sound"}
           busyLabel="Changing…"
           busy={busy}
           error={error}
-          onConfirm={() => void change()}
+          onConfirm={() => void change(asking)}
           onCancel={() => {
-            setAsking(false);
+            setAsking(null);
             setError(null);
           }}
         >

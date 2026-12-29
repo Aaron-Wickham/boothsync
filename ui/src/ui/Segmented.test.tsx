@@ -42,4 +42,56 @@ describe("Segmented", () => {
     expect(a).toHaveAttribute("aria-keyshortcuts", "B");
     expect(a).toHaveAttribute("data-space", "audition");
   });
+
+  const three = (value: string, onChange = vi.fn()) => {
+    render(
+      <Segmented
+        label="Pick"
+        value={value}
+        onChange={onChange}
+        options={[
+          { value: "a", label: "A" },
+          { value: "b", label: "B", disabled: true },
+          { value: "c", label: "C" },
+        ]}
+      />,
+    );
+    return onChange;
+  };
+  const radio = (name: string) => screen.getByRole("radio", { name });
+
+  it("pressing the option that is already chosen changes nothing", async () => {
+    const onChange = three("a");
+    await userEvent.click(radio("A"));
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.click(radio("C"));
+    expect(onChange.mock.calls).toEqual([["c"]]);
+  });
+
+  it("an inherited value can be pressed: it becomes this row's own", async () => {
+    const onChange = vi.fn();
+    render(<Segmented label="Pick" inherited value="a" onChange={onChange} options={[{ value: "a", label: "A" }]} />);
+    await userEvent.click(radio("A"));
+    expect(onChange).toHaveBeenCalledWith("a");
+  });
+
+  it("the arrows step over an option that is off", async () => {
+    const onChange = three("a");
+    radio("A").focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(onChange.mock.calls).toEqual([["c"]]);
+    await waitFor(() => expect(radio("C")).toHaveFocus());
+  });
+
+  it("Tab reaches a group with nothing chosen (Mixed)", async () => {
+    three("mixed");
+    await userEvent.tab();
+    expect(radio("A")).toHaveFocus();
+  });
+
+  it("Tab reaches a group whose chosen option is off", async () => {
+    three("b");
+    await userEvent.tab();
+    expect(radio("A")).toHaveFocus();
+  });
 });

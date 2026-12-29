@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
 import type { Clip } from "../api/types";
+import { job } from "../test/fixtures";
 import {
   addEveryDropError,
   addEveryDropText,
@@ -161,4 +162,9 @@ describe("clipsChangedSince", () => {
     expect(clipsChangedSince(before, [before[0], { ...before[1], stale: true }])).toBe(true);
     expect(clipsChangedSince(before, [before[0]])).toBe(true);
   });
+});
+
+it("a time past the hour has its hours, and a video being saved never reads 100%", () => {
+  expect(mmss(3665.9)).toBe("1:01:05");
+  expect(cardState(clip(), { render: { job: job("j", { status: "running", progress: 0.996 }), starting: false, error: null } }).text).toBe("Saving 99%");
 });

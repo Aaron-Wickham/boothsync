@@ -32,6 +32,7 @@ export function Section({ title, action, collapsible = false, defaultOpen = true
   });
   const open = !collapsible || own || hold;
   const toggle = () => {
+    if (hold) return; // held open: the fold stays as it was
     setOwn(!own);
     if (storageKey) writeNow(storageKey, !own);
   };
@@ -40,7 +41,7 @@ export function Section({ title, action, collapsible = false, defaultOpen = true
       <div className="ui-section-head">
         <h3 ref={titleRef} className="t-heading" title={tip} tabIndex={titleRef ? -1 : undefined}>
           {collapsible ? (
-            <button type="button" className="ui-section-toggle" aria-expanded={open} aria-controls={`${id}-body`} onClick={toggle}>
+            <button type="button" className="ui-section-toggle" aria-expanded={open} aria-controls={`${id}-body`} aria-disabled={hold || undefined} onClick={toggle}>
               <span id={`${id}-title`}>{title}</span>
               <span className="disclosure-glyph">
                 <Icon name="chevronRight" />

@@ -141,13 +141,11 @@ export default function LineUpByHand(props: Props) {
   const { replacesFit, fps, camT, masterT, disabled, onSave, room } = props;
   const thing = room ? "room sound" : "camera";
   const frame = frameOf(fps);
-  // "moved at least once" in this flow: against where each started when it opened
+  // "moved at least once" in this flow: against where each started when it opened. One is enough: the other
+  // may be on the moment already
   const [start] = useState({ camT, masterT });
-  const [camMoved, setCamMoved] = useState(false);
-  const [masterMoved, setMasterMoved] = useState(false);
-  if (!camMoved && camT !== start.camT) setCamMoved(true);
-  if (!masterMoved && masterT !== start.masterT) setMasterMoved(true);
-  const ready = camMoved && masterMoved;
+  const [ready, setReady] = useState(false);
+  if (!ready && (camT !== start.camT || masterT !== start.masterT)) setReady(true);
   const offset = offsetFromMarks(masterT, camT);
 
   const [saving, setSaving] = useState(false);
@@ -237,7 +235,7 @@ export default function LineUpByHand(props: Props) {
             <span className="sr-only">{`The ${thing} will start ${starts(offset)}.`}</span>
           </span>
         ) : (
-          <span className="muted">Move both to the same moment first.</span>
+          <span className="muted">Find the same moment in both first.</span>
         )}
         {props.onBack && (
           <button type="button" className="btn ghost" onClick={props.onBack.onClick}>

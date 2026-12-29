@@ -7,6 +7,7 @@ import { exportsApi } from "../api/client";
 import type { ExportItem } from "../api/types";
 import { ProgressBar } from "../components/JobProgress";
 import ErrorDetails from "../components/ErrorDetails";
+import { runningPct } from "../lib/jobs";
 import { jobErrorReason } from "../lib/errors";
 import type { Exports } from "../lib/useExports";
 import { minutesText } from "../lib/timeLeft";
@@ -73,7 +74,7 @@ export function ExportsList({ exports, eta, act, readOnly }: Props) {
   );
   const row = (i: ExportItem) => {
     const left = i.job ? eta[i.job.id] : undefined;
-    const pct = Math.round(Math.min(1, Math.max(0, i.job?.progress ?? 0)) * 100);
+    const pct = runningPct(i.job?.progress ?? 0);
     return (
       <li key={i.id} className={drag?.id === i.id ? "job-row export-row dragged" : "job-row export-row"} data-export={i.status === "waiting" ? i.id : undefined}>
         <div className="export-line">

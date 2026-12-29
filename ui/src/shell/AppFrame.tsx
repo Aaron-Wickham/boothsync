@@ -18,7 +18,7 @@ import HelpMenu from "./HelpMenu";
 import JobsButton from "./JobsButton";
 import { NextStepSlot } from "./NextStep";
 import ProjectMenu from "./ProjectMenu";
-import { EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
+import { anyOffline, ColourNotice, EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
 import ShortcutSheet from "./ShortcutSheet";
 import StepNav from "./StepNav";
 import Logo from "../ui/Logo";
@@ -147,6 +147,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
       </header>
       {lost && <EngineLostNotice onRetry={check} />}
       {!lost && project && state && <OfflineNotice project={project} onCheck={state.refetch} />}
+      {/* one bar at a time: a drive that is gone is why, when both are true */}
+      {!lost && project && !anyOffline(project) && <ColourNotice onColour={pathname.endsWith("/colour")} />}
       <HelpContext.Provider value={help}>
         <NextStepSlot.Provider value={nextSlot}>{children}</NextStepSlot.Provider>
       </HelpContext.Provider>

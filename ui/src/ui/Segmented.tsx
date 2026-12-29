@@ -56,8 +56,8 @@ export function Segmented<T extends string | number | boolean | null>({
     onChange(options[n].value);
     window.requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[n]?.focus());
   };
-  // no option matches ("Mixed"): the first one takes the tab stop, so the group is still reachable
-  const none = !options.some((o) => o.value === value);
+  // nothing chosen ("Mixed"), or what is chosen is off: the first one that isn't takes the tab stop, so the group is still reachable
+  const none = !options.some((o) => o.value === value && !o.disabled);
   const firstOn = options.findIndex((o) => !o.disabled);
   return (
     <div className={`segmented${size === "sm" ? " sm" : ""}${inherited ? " inherited" : ""}`} role="radiogroup" aria-label={label} aria-describedby={describedBy} ref={ref}>
@@ -68,12 +68,13 @@ export function Segmented<T extends string | number | boolean | null>({
           role="radio"
           className="btn ghost"
           aria-checked={o.value === value}
-          tabIndex={o.value === value || (none && i === firstOn) ? 0 : -1}
+          tabIndex={(none ? i === firstOn : o.value === value) ? 0 : -1}
           title={o.title}
           aria-keyshortcuts={o.keyShortcuts}
           data-space={dataSpace}
           disabled={disabled || o.disabled}
-          onClick={() => onChange(o.value)}
+          // the one already chosen has nothing to change, unless it only follows the level above
+          onClick={() => (o.value !== value || inherited) && onChange(o.value)}
           onKeyDown={(e) => move(e, i)}
         >
           {o.icon && (

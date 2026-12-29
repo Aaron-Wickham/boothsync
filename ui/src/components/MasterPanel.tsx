@@ -2,7 +2,7 @@ import { useEffect, useId, useImperativeHandle, useRef, useState, type RefObject
 import { api } from "../api/client";
 import type { Fps, Project } from "../api/types";
 import { describeError } from "../lib/errors";
-import { fpsLabel, lengthLabel } from "../lib/mediaWarnings";
+import { fpsKnown, fpsLabel, lengthLabel } from "../lib/mediaWarnings";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { MenuButton } from "../ui/Menu";
@@ -48,7 +48,7 @@ function mostCommonFps(project: Project): Fps | null {
   const counts = new Map<string, { fps: Fps; n: number }>();
   for (const r of project.cameras.flatMap((c) => c.recordings)) {
     const f = r.media[0]?.fps;
-    if (!f) continue;
+    if (!fpsKnown(f)) continue;
     const key = fpsLabel(f);
     counts.set(key, { fps: f, n: (counts.get(key)?.n ?? 0) + 1 });
   }

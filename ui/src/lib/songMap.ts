@@ -16,6 +16,7 @@ import type {
   PartKind,
   Span,
 } from "../api/types";
+import { runningPct } from "./jobs";
 import { formatClock, formatDuration } from "./timecode";
 import { timeToX, type View } from "./timeline";
 
@@ -166,11 +167,14 @@ export function dropName(a: AnalysisData, d: EffectiveDrop): string {
 export function dropDescription(d: EffectiveDrop): string {
   if (d.kind === "bass_only") return "Only the bass comes back.";
   if (d.kind === "kick_only") return "Only the kick comes back.";
-  return `Kick and bass come back after ${d.absence_bars} bars.`;
+  // added by hand: nothing was heard there, so nothing is claimed
+  if (d.source === "user") return "";
+  const n = d.absence_bars;
+  return n > 0 ? `Kick and bass come back after ${n} ${n === 1 ? "bar" : "bars"}.` : "Kick and bass come back.";
 }
-/** Lower-case clause for accessible names. */
+/** Lower-case clause for accessible names, with the comma before it; none for a drop added by hand. */
 const dropClause = (d: EffectiveDrop) =>
-  d.kind === "bass_only" ? "only the bass comes back" : d.kind === "kick_only" ? "only the kick comes back" : "kick and bass come back";
+  d.source === "user" ? "" : d.kind === "bass_only" ? ", only the bass comes back" : d.kind === "kick_only" ? ", only the kick comes back" : ", kick and bass come back";
 
 export const confidenceText = (d: EffectiveDrop) => `Confidence: ${d.confidence}.`;
 
@@ -206,20 +210,17 @@ export const needsCheck = (d: EffectiveDrop) => d.off_downbeat || (!d.confirmed 
 export const fmtTime = formatClock;
 /** "6:50", seconds floored: for lists. */
 export const fmtShort = (t: number) => formatDuration(Math.floor(t + EPS));
-/** m:ss */
-export function fmtMinSec(seconds: number): string {
-  const s = Math.round(seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
+/** A length: "2:31", or "1:15:12" from an hour up. */
+export const fmtMinSec = formatDuration;
 export const fmtRange = (a: number, b: number) => `${formatClock(a)} – ${formatClock(b)}`;
 
 export function dropAccessibleName(a: AnalysisData, d: EffectiveDrop): string {
   const time = fmtTime(d.t);
-  if (!d.visible) return `Possible drop, bar ${d.bar}, ${time}, ${dropClause(d)}.`;
+  if (!d.visible) return `Possible drop, bar ${d.bar}, ${time}${dropClause(d)}.`;
   const song = songNameAt(a, d.t);
   const warn = dropReasons(d).filter((r) => r.level === "warn");
   const check = warn.length ? ` Needs a check: ${warn.map((r) => r.short).join(", ")}.` : "";
-  return `Drop ${dropNumber(a, d)}${song ? `, ${song}` : ""}, bar ${d.bar}, ${time}, ${dropClause(d)}.${check}`;
+  return `Drop ${dropNumber(a, d)}${song ? `, ${song}` : ""}, bar ${d.bar}, ${time}${dropClause(d)}.${check}`;
 }
 
 // ---- hit-testing --------------------------------------------------------------------------------------
@@ -489,13 +490,13 @@ export function unsureSummary(g: Grid): string | null {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "Analyzed 17 Nov, 21:14 · took 2:31" */
+/** "Analyzed Nov 17, 21:14 · took 2:31" */
 export function analysedFooter(createdAt: string, timings: Record<string, number>): string {
   const d = new Date(createdAt);
   const took = Object.values(timings).reduce((s, x) => s + (Number.isFinite(x) ? x : 0), 0);
   const when = Number.isNaN(d.getTime())
     ? ""
-    : `${d.getDate()} ${MONTHS[d.getMonth()]}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    : `${MONTHS[d.getMonth()]} ${d.getDate()}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   return when ? `Analyzed ${when} · took ${fmtMinSec(took)}` : `Took ${fmtMinSec(took)}`;
 }
 
@@ -642,7 +643,7 @@ export function mapState(v: AnalysisView | null, ctx: MapContext): MapState {
 
 function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
   const live = typeof v.progress === "number";
-  const pct = live ? Math.round(Math.min(1, Math.max(0, v.progress ?? 0)) * 100) : null;
+  const pct = live ? runningPct(v.progress ?? 0) : null;
   const rerunBlocked = ctx.engineLost ? COPY.engineLost : ctx.masterOffline ? COPY.rerunOffline : live ? COPY.rerunRunning : null;
   const data = hasData(v) ? (v as AnalysisData) : null;
   const s: MapState = { ...base, data, live, pct, rerunBlocked };

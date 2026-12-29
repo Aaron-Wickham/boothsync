@@ -459,7 +459,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         </Button>
       )}
       <p className="t-caption" title={`Liveliness ${Math.round(edit.stats.alive)} of 100: how much moves on screen.`}>
-        {`A cut about every ${plural(edit.stats.median_shot_beats, "beat")}`}
+        {/* one shot has no pace, and without a beat (the engine's no_cuts) there is nothing to count in */}
+        {edit.stats.shots > 1 && !edit.notes.some((n) => n.code === "no_cuts") && `A cut about every ${plural(Math.max(1, Math.round(edit.stats.median_shot_beats)), "beat")}`}
         <span className="sr-only">{` · liveliness ${Math.round(edit.stats.alive)} of 100`}</span>
       </p>
     </>

@@ -632,7 +632,7 @@ describe("Song map editing: failures and paused edits", () => {
     await selectDrop(/^Drop 1, Song 1/);
     key("Backspace", { code: "Backspace" });
     await waitFor(() => expect(head()).toHaveTextContent("Out of date"));
-    expect(live()).toHaveTextContent("Not saved. Edits are paused until the new analysis is ready.");
+    expect(live()).toHaveTextContent("Not saved. Edits are paused until the song map is up to date.");
   });
 
   it("an out-of-date map takes no edits: keys say why, no drag, no panel buttons", async () => {
@@ -644,11 +644,11 @@ describe("Song map editing: failures and paused edits", () => {
     fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
     expect(within(strip()).queryByRole("status")).toBeNull();
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1"));
-    expect(side()).toHaveTextContent("Edits are paused until the new analysis is ready.");
+    expect(side()).toHaveTextContent("Edits are paused until the song map is up to date.");
     expect(within(side()).queryByRole("button", { name: "Remove drop" })).toBeNull();
     key("d", { code: "KeyD" });
     key("z", { code: "KeyZ", metaKey: true });
-    await waitFor(() => expect(live()).toHaveTextContent("Edits are paused until the new analysis is ready."));
+    await waitFor(() => expect(live()).toHaveTextContent("Edits are paused until the song map is up to date."));
     expect(a.patchOverrides).not.toHaveBeenCalled();
   });
 

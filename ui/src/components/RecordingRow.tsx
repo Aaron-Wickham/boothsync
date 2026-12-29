@@ -4,8 +4,8 @@ import type { Camera, ColorProfile, Job, MediaInfo, MoveTo, Project, Recording }
 import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
-import { latestJob, runAgain } from "../lib/jobs";
-import { baseName, colourText, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
+import { latestJob, runAgain, runningPct } from "../lib/jobs";
+import { baseName, colourText, fpsKnown, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
 import { audioWarningLine } from "../lib/exportExtras";
 import { useSettingSteps } from "../lib/settingSteps";
 import { outAndBack } from "../lib/takeOut";
@@ -167,7 +167,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
         <span className="grow">
           <JobProgress job={{ ...pj, message: "" }} label={`Preview for ${stem}`} />
         </span>
-        <span className="t-data">{`${Math.round(pj.progress * 100)}%${eta != null ? `, ${leftText(eta).toLowerCase()}` : ""}`}</span>
+        <span className="t-data">{`${runningPct(pj.progress)}%${eta != null ? `, ${leftText(eta).toLowerCase()}` : ""}`}</span>
       </>
     );
   } else if (room && pj?.status === "failed") preview = null; // its own line says so
@@ -215,7 +215,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
                 {`${m.width}×${m.height}${m.bit_depth != null ? `, ${m.bit_depth}-bit` : ""}`}
               </Fact>
               <Fact label="Frame rate">
-                {m.fps ? `${fpsLabel(m.fps)} a second${m.variable_fps ? ", not steady" : ""}` : "Not known"}
+                {fpsKnown(m.fps) ? `${fpsLabel(m.fps)} a second${m.variable_fps ? ", not steady" : ""}` : "Not known"}
               </Fact>
               <Fact label="Color">
                 {colourText(rec, m)}

@@ -222,6 +222,39 @@ describe("the menu with something open on the page", () => {
   });
 });
 
+describe("File menu actions that fail say so", () => {
+  const choose = async (id: string) => {
+    app();
+    render(<ToastProvider><MemoryRouter initialEntries={["/p/p1/drops"]}><Frame /></MemoryRouter></ToastProvider>);
+    await act(async () => { menuCb!(id); await new Promise((r) => setTimeout(r, 20)); });
+  };
+  it("Add Track Files: the picker, or the adding", async () => {
+    const pick = vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/t/a.wav"] } as never);
+    const add = vi.spyOn(api, "addTrackFiles").mockRejectedValue(new ApiError(500, "http_500", ""));
+    await choose("file.trackFiles");
+    expect(document.body).toHaveTextContent("Couldn't add the track files. Try again.");
+    pick.mockRejectedValue(new ApiError(500, "http_500", ""));
+    await act(async () => { menuCb!("file.trackFiles"); await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.body).toHaveTextContent("Couldn't open the picker. Try again.");
+    pick.mockRestore();
+    add.mockRestore();
+  });
+  it("Re-run Music Analysis", async () => {
+    const run = vi.spyOn(api, "reanalyze").mockRejectedValue(new ApiError(0, "network", ""));
+    await choose("file.reanalyze");
+    expect(document.body).toHaveTextContent("BoothSync isn't responding.");
+    run.mockRestore();
+  });
+  it("Copy YouTube Chapters while the analysis has failed: not that it is waited for", async () => {
+    const get = vi.spyOn(api, "getExport").mockResolvedValue({ status: "blocked", blocked_reason: "no_analysis", chapters: null } as never);
+    const analysis = vi.spyOn(api, "getAnalysis").mockResolvedValue({ status: "failed", job_id: "a1", progress: null } as never);
+    await choose("file.chapters");
+    expect(document.body).toHaveTextContent("No chapters yet. The music analysis failed.");
+    get.mockRestore();
+    analysis.mockRestore();
+  });
+});
+
 describe("Copy YouTube Chapters", () => {
   const go = async () => {
     app();

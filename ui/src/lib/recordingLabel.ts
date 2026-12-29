@@ -13,8 +13,12 @@ const stemOf = (rec: Recording) => baseName((rec.files[0] ?? rec.id).replace(/\\
 /** Parent folders of the first file, nearest first. */
 const foldersOf = (rec: Recording): string[] => (rec.files[0] ?? "").replace(/\\/g, "/").split("/").slice(0, -1).filter(Boolean).reverse();
 
-const ORDINALS = ["1st", "2nd", "3rd"];
-const ordinal = (n: number) => ORDINALS[n] ?? `${n + 1}th`;
+const ENDINGS = ["th", "st", "nd", "rd"];
+/** "1st", "11th", "21st": the place of index `i`. */
+const ordinal = (i: number) => {
+  const n = i + 1;
+  return `${n}${(Math.floor(n / 10) % 10 !== 1 && ENDINGS[n % 10]) || "th"}`;
+};
 
 function disambiguate(rec: Recording, group: Recording[], project?: Project): string {
   const chains = group.map(foldersOf);

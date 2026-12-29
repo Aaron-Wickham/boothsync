@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api, removeTracklist, restoreTracklist } from "../api/client";
 import type { Job, Project, SoundCloudStatus, Tracklist } from "../api/types";
+import { runningPct } from "../lib/jobs";
 import { desktop } from "../lib/desktop";
 import { useEngineLost } from "../lib/engine";
 import { describeError, jobErrorReason } from "../lib/errors";
@@ -419,7 +420,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
       )}
       {finding && (
         <p className="muted" role="status" aria-live="polite">
-          {`${finding.message || "Finding the tracks"} · ${Math.round(finding.progress * 100)}%`}
+          {`${finding.message || "Finding the tracks"} · ${runningPct(finding.progress)}%`}
         </p>
       )}
       {!finding && failed?.status === "failed" && (

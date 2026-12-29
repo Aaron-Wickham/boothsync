@@ -14,7 +14,7 @@ const engine = vi.hoisted(() => ({ lost: false }));
 vi.mock("../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => engine.lost }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, colourApi: { ...real.colourApi, get: async () => null }, videoApi: { get: vi.fn(), test: vi.fn() }, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), savePoster: vi.fn(), saveDescription: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, pick: vi.fn(), cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
+  return { ...real, colourApi: { ...real.colourApi, get: async () => null }, videoApi: { get: vi.fn(), test: vi.fn() }, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), savePoster: vi.fn(), saveDescription: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, pick: vi.fn(), cancelJob: vi.fn(), getExport: vi.fn(), getAnalysis: vi.fn(), reanalyze: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
 });
 
 import { api, ApiError, exportFcpxml, getExportProgress, getLoudness, getMicDelay, patchCameraMic, renderResult, saveDescription, savePoster, startRender, videoApi } from "../api/client";
@@ -1466,5 +1466,44 @@ describe("Export panel: things to look at", () => {
   it("nothing to look at: no list", async () => {
     await mount();
     expect(screen.queryByRole("heading", { name: /things? to look at/ })).toBeNull();
+  });
+});
+
+describe("Export while the music analysis isn't there", () => {
+  const analysis = (v: object) => a.getAnalysis.mockResolvedValue({ job_id: "a1", progress: null, message: "", ...v } as never);
+  beforeEach(() => {
+    blocked = "no_analysis";
+  });
+
+  it("waits only while one is on its way", async () => {
+    analysis({ status: "running", progress: 0.4 });
+    await mount();
+    expect(await screen.findByText("Waiting for the music analysis")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("says when it failed, and runs it again from there", async () => {
+    analysis({ status: "failed", detail: "boom" });
+    a.reanalyze.mockRejectedValueOnce(new ApiError(500, "internal", "x")).mockResolvedValue({} as never);
+    await mount();
+    expect(await screen.findByText("The music analysis failed")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for the music analysis/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't start the music analysis. Try again.");
+    analysis({ status: "running", progress: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Waiting for the music analysis")).toBeInTheDocument();
+    expect(a.reanalyze).toHaveBeenCalledTimes(2);
+  });
+
+  it("a canceled one isn't waited for either, and one that needs the internet says so", async () => {
+    analysis({ status: "pending" });
+    await mount();
+    expect(await screen.findByText("The music analysis was canceled")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Re-run analysis" })).toBeEnabled();
+    cleanup();
+    analysis({ status: "failed", code: "model_unavailable" });
+    await mount();
+    expect(await screen.findByText(/Connect to the internet, then try again/)).toBeInTheDocument();
   });
 });

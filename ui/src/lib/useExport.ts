@@ -303,7 +303,9 @@ export function useExport(projectId: string, active = true): ExportHook {
       try {
         const r = await enqueue((pid) => gate.track(() => api.patchColour(pid, p)));
         if (id !== idRef.current) return false;
+        supersede(seq); // a read asked before it holds the old color
         setView(r);
+        setStatus("ready");
         setError(null);
         return true;
       } catch (e) {

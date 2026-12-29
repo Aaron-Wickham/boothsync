@@ -379,7 +379,7 @@ describe("EDIT lane states", () => {
     a.generateEdit.mockResolvedValueOnce(mkView());
     fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenLastCalledWith("p1", { reroll: "all" }));
-    await waitFor(() => expect(head).not.toHaveTextContent("Couldn't generate"));
+    await waitFor(() => expect(head).not.toHaveTextContent("Couldn't make the cuts"));
 
     // a failed re-cut followed by a failed save reads as the save, not the old generate
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
@@ -388,7 +388,7 @@ describe("EDIT lane states", () => {
     a.patchShots.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     fireEvent.keyDown(window, { code: "KeyL", key: "L", shiftKey: true });
     await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));
-    expect(head).not.toHaveTextContent("Couldn't generate");
+    expect(head).not.toHaveTextContent("Couldn't make the cuts");
   });
 
   it("master unset: no edit lane and no toggle", async () => {

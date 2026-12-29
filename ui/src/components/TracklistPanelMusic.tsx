@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, api, music } from "../api/client";
 import type { Job, MusicSettingsView, MusicTrack, Project } from "../api/types";
+import { runningPct } from "../lib/jobs";
 import { desktop } from "../lib/desktop";
 import { describeError, jobErrorReason } from "../lib/errors";
 import { normalizePath } from "../lib/path";
@@ -311,7 +312,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
       )}
       {running && (
         <p className="muted" role="status" aria-live="polite">
-          {`${running.message || "Working"} · ${Math.round(running.progress * 100)}%`}
+          {`${running.message || "Working"} · ${runningPct(running.progress)}%`}
         </p>
       )}
       {failed && (

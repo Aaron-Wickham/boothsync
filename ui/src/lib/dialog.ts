@@ -1,6 +1,16 @@
 import { useEffect, useState, type RefObject } from "react";
 
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]';
+
+/** What Tab can really land on: not a segment that isn't chosen (tabindex -1), nor anything a closed section, a closed <details> or the page's own style hides. */
+function stops(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => {
+    if (el.tabIndex < 0 || el.matches(":disabled") || el.closest("[hidden], [inert]")) return false;
+    const shut = el.closest("details:not([open])");
+    if (shut && el !== shut.querySelector(":scope > summary")) return false;
+    return el.checkVisibility?.({ visibilityProperty: true }) ?? true;
+  });
+}
 
 /**
  * Modal focus handling: focus moves in on mount (unless something inside already has it), Tab stays
@@ -11,11 +21,11 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>) {
   const [before] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   useEffect(() => {
     const root = ref.current;
-    if (root && !root.contains(document.activeElement)) root.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    if (root && !root.contains(document.activeElement)) stops(root)[0]?.focus();
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || !root) return;
-      const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const items = stops(root);
       if (!items.length) return;
       const first = items[0];
       const last = items[items.length - 1];

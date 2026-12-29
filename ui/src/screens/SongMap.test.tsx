@@ -306,9 +306,9 @@ describe("Song map: summary and keys", () => {
       "Song 2 · Drop 1: bar start unsure",
     ].forEach((name, i) => expect(rows[i]).toHaveAccessibleName(name)); // the ▲ / ┈ glyphs are aria-hidden
     expect(side()).toHaveTextContent("Beat unsure: 0:31 in 1 stretch");
-    expect(side()).toHaveTextContent("Analyzed 17 Nov, 21:14");
+    expect(side()).toHaveTextContent("Analyzed Nov 17, 21:14");
     expect(side()).not.toHaveTextContent("took 2:31"); // how long it took is the footer's tooltip
-    expect(side().querySelector(".side-footer")).toHaveAttribute("title", "Analyzed 17 Nov, 21:14 · took 2:31");
+    expect(side().querySelector(".side-footer")).toHaveAttribute("title", "Analyzed Nov 17, 21:14 · took 2:31");
     expect(side()).not.toHaveTextContent("Your edits");
   });
 

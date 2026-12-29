@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,7 +88,7 @@ describe("ago and lengthWords", () => {
     expect(ago("2026-11-19T09:00:00Z", NOW)).toBe("3 h ago");
     expect(ago("2026-11-18T09:00:00Z", NOW)).toBe("yesterday");
     expect(ago("2026-11-14T09:00:00Z", NOW)).toBe("5 days ago");
-    expect(ago("2026-10-02T09:00:00Z", NOW)).toBe("2 Oct 2026");
+    expect(ago("2026-10-02T09:00:00Z", NOW)).toBe("Oct 2, 2026");
   });
   it("says a set's length in words", () => {
     expect(lengthWords(1884)).toBe("31 min");
@@ -230,6 +230,43 @@ describe("ProjectsHome", () => {
     expect(screen.queryByRole("navigation", { name: "Projects home" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Start an empty project instead" }));
     expect(screen.getByRole("dialog", { name: "New project" })).toBeInTheDocument();
+  });
+
+  const dropFolders = (...names: string[]) => ({
+    dataTransfer: { files: names.map((n) => new File([""], n)), items: names.map((n) => ({ kind: "file", webkitGetAsEntry: () => ({ isDirectory: !n.includes(".") }) })) },
+  });
+
+  it("a drop on the welcome: one folder makes the project; two, a file, or any while BoothSync is away make none", async () => {
+    vi.stubGlobal("boothsync", { isApp: true, pathForFile: (f: File) => `/sets/${f.name}` });
+    listProjects.mockResolvedValue([]);
+    createProject.mockResolvedValue({ id: "n1" } as Project);
+    const { container } = renderHome();
+    await screen.findByRole("heading", { name: "Make your first edit" });
+    const zone = container.querySelector(".welcome-drop")!;
+    const again = () => act(async () => void window.dispatchEvent(new Event("focus")));
+    fireEvent.drop(zone, dropFolders("012", "013"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Drop one folder at a time.");
+    fireEvent.drop(zone, dropFolders("master.wav"));
+    expect(screen.getByRole("alert")).toHaveTextContent("That's a file. Drop the folder it's in.");
+    engineLost.mockReturnValue(true);
+    await again();
+    fireEvent.drop(zone, dropFolders("012"));
+    expect(createProject).not.toHaveBeenCalled();
+    engineLost.mockReturnValue(false);
+    await again();
+    fireEvent.drop(zone, dropFolders("012"));
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("012"));
+    vi.unstubAllGlobals();
+  });
+
+  it("an older project list that answers last doesn't bring back what was removed", async () => {
+    let late!: (l: ProjectSummary[]) => void;
+    listProjects.mockReturnValueOnce(new Promise((r) => (late = r))).mockResolvedValue([summary({ id: "b", name: "Kept" })]);
+    renderHome();
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByText("Kept")).toBeInTheDocument();
+    await act(async () => late([summary({ id: "a", name: "Removed" }), summary({ id: "b", name: "Kept" })]));
+    expect(screen.queryByText("Removed")).toBeNull();
   });
 
   it("a set folder picked on the welcome makes the project named after it and opens Import with it", async () => {

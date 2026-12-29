@@ -7,14 +7,13 @@ import type { Clip, ClipsExportResult } from "../api/types";
 import { plural } from "./editPanel";
 import { CHANGE_TIMEOUT_COPY } from "./errors";
 import type { ErrorWords } from "./exportPanel";
+import { runningPct } from "./jobs";
+import { formatDuration } from "./timecode";
 import type { RenderState } from "./useRenders";
 import type { DotKind } from "../ui/StatusDot";
 
-/** m:ss, whole seconds floored (the engine's `mmss`, so a row reads as the export's reason does). */
-export function mmss(t: number): string {
-  const s = Math.max(0, Math.floor(t + 1e-6));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
+/** m:ss, whole seconds floored as the engine's `mmss`; h:mm:ss from an hour up, like every time in the app. */
+export const mmss = (t: number): string => formatDuration(Math.floor(t + 1e-6));
 
 /** "0:42": a clip's length on its tile (its bars are in the open clip). */
 export const clipTime = (c: Clip) => mmss(c.seconds);
@@ -69,7 +68,7 @@ export function cardState(c: Clip, w: CardWork = {}): CardState {
   if (w.recutting) return { kind: "recutting", text: "Re-cutting…", dot: "running" };
   const job = w.render?.job ?? null;
   if (w.render?.starting || job?.status === "queued") return { kind: "waiting", text: "Waiting to save", dot: "running" };
-  if (job?.status === "running") return { kind: "saving", text: `Saving ${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%`, dot: "running" };
+  if (job?.status === "running") return { kind: "saving", text: `Saving ${runningPct(job.progress)}%`, dot: "running" };
   if (w.recutFailed) return { kind: "failed", text: "Couldn't re-cut", dot: "failed" };
   const length = lengthWords(c);
   if (length) return { kind: "length", text: length, dot: "review" };

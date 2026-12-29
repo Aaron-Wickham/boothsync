@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { colourApi } from "../api/client";
 import type { ColourSettings, Grade } from "../api/types";
 import { cam, rec } from "../test/fixtures";
-import { colourSummary, copiedGrade, copyGrade, Drafts, NEW_GRADE, oneColour, plainGrade, resetTool, sameGrade, switchTool, used, withColour, withWheel } from "./grading";
+import { colourSummary, copiedGrade, copyGrade, Drafts, NEW_GRADE, oneColour, plainGrade, resetTool, sameGrade, STUCK_MS, switchTool, used, withColour, withWheel } from "./grading";
 import * as live from "./liveColour";
 
 const graded: Grade = { ...NEW_GRADE, exposure: 0.5, wheels: { shadows: { x: 0.1, y: 0, level: 0 } } };
@@ -35,8 +35,13 @@ describe("a grade's tools", () => {
   it("copies to another camera or project; nonsense is nothing copied", () => {
     copyGrade(graded);
     expect(sameGrade(copiedGrade(), graded)).toBe(true);
-    localStorage.setItem("boothsync:grade", "[1]");
-    expect(copiedGrade()).toBeNull();
+    for (const kept of ["[1]", "{}", '{"name":"Ana"}', '{"exposure":"high"}', '{"areas":{}}', '{"wheels":{"shadows":3}}', '{"off":null}']) {
+      localStorage.setItem("boothsync:grade", kept);
+      expect(copiedGrade(), kept).toBeNull();
+    }
+    // one copied by an app that had fewer tools still pastes
+    localStorage.setItem("boothsync:grade", '{"exposure":0.5}');
+    expect(copiedGrade()).toEqual({ ...NEW_GRADE, exposure: 0.5 });
   });
 });
 
@@ -83,5 +88,42 @@ describe("drawing a grade that isn't saved", () => {
     done(table());
     await new Promise((r) => setTimeout(r, 5));
     expect(set).not.toHaveBeenCalled();
+  });
+  it("letting go stops one that is stuck, so the next is asked for at once", async () => {
+    const stuck: AbortSignal[] = [];
+    const draft = vi.spyOn(colourApi, "draft").mockImplementation((_id, _d, signal) => {
+      stuck.push(signal!);
+      return new Promise((_done, fail) => signal!.addEventListener("abort", () => fail(new Error("aborted"))));
+    });
+    const d = new Drafts("p1");
+    d.ask({ camera_id: null, grade: graded });
+    d.clear();
+    expect(stuck[0].aborted).toBe(true);
+    d.ask({ camera_id: null, grade: graded });
+    await vi.waitFor(() => expect(draft).toHaveBeenCalledTimes(2));
+    d.clear();
+  });
+  it("one that has been out too long gives way to a newer one", async () => {
+    vi.useFakeTimers();
+    try {
+      const draft = vi.spyOn(colourApi, "draft").mockImplementation((_id, _d, signal) => new Promise((_done, fail) => signal!.addEventListener("abort", () => fail(new Error("aborted")))));
+      const d = new Drafts("p1");
+      d.ask({ camera_id: null, grade: graded });
+      d.ask({ camera_id: null, grade: { ...graded, exposure: 1 } });
+      await vi.advanceTimersByTimeAsync(STUCK_MS - 1);
+      expect(draft).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(draft).toHaveBeenCalledTimes(2);
+      expect(draft.mock.calls[1][1].grade).toMatchObject({ exposure: 1 });
+      // nothing newer waiting: it is left to finish, until there is
+      await vi.advanceTimersByTimeAsync(STUCK_MS);
+      expect(draft).toHaveBeenCalledTimes(2);
+      d.ask({ camera_id: null, grade: { ...graded, exposure: 2 } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(draft).toHaveBeenCalledTimes(3);
+      d.clear();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

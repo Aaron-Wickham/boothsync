@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { desktop } from "../lib/desktop";
 import { Button } from "../ui/Button";
@@ -79,6 +79,10 @@ export class CrashBoundary extends Component<BoundaryProps, { why: string | null
 
   static getDerivedStateFromProps(props: BoundaryProps, state: { at?: string }) {
     return props.resetKey === state.at ? null : { why: null, at: props.resetKey };
+  }
+
+  componentDidCatch(e: unknown, info: ErrorInfo) {
+    console.error(`BoothSync: ${this.props.where ?? "the window"} broke`, e, info.componentStack ?? "");
   }
 
   render() {

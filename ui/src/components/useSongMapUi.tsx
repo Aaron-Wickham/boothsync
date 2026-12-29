@@ -74,7 +74,7 @@ export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
     [ctx, map.resolved],
   );
   const q = map.edits;
-  const saveNote = <SaveNote save={q.save} onRetry={q.retry} />;
+  const saveNote = <SaveNote save={q.save} onRetry={q.retry} onDiscard={q.discard} />;
   const headMenu = useHeadMenuItems({
     undoLabel: history ? history.undoLabel : q.undoLabel,
     redoLabel: history ? history.redoLabel : q.redoLabel,

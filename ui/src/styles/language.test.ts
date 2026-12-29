@@ -78,6 +78,12 @@ describe("one design language", () => {
     expect(hits(files, word).filter((l) => !/: className=/.test(l))).toEqual([]);
   });
 
+  it("a timing token brings its own easing: one more after it and the browser drops the whole transition", () => {
+    const again = /var\(--t-(?:fast|med|slow)\) +(?:linear|ease|step|cubic-bezier)/;
+    expect(again.test("transition: width var(--t-med) linear")).toBe(true);
+    expect(hits(Object.entries(styles).map(([f, s]) => [f, strip(s, false)]), again)).toEqual([]);
+  });
+
   it("no typed icon glyph in CSS, `content` included", () => {
     expect(hits(Object.entries(styles).map(([f, s]) => [f, strip(s, false)]), GLYPH)).toEqual([]);
   });

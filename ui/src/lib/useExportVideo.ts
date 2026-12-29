@@ -123,6 +123,7 @@ export function useExportVideo(projectId: string, which: VideoFor, { from, save 
       ok = false;
       if (mine === at.current) {
         wanted.current = null;
+        setDraft(taken.current); // off the screen at once: the read below may fail too
         setError(e instanceof ApiError && e.code !== "refused" ? changeErrorText(e) : { text: "Couldn't save that change. Try again.", raw: null });
       }
     } finally {
