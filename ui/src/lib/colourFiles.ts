@@ -1,4 +1,5 @@
 /** The user's own colour files as looks: added, taken off and re-labelled, each one step of the undo history. */
+import { useRef } from "react";
 import { api, colourApi } from "../api/client";
 import type { AddedColourFiles, ColourFile, ColourLevel, ColourLook, ColourSettings, LogProfileId } from "../api/types";
 import { useToast } from "../ui/Toast";
@@ -32,6 +33,8 @@ export function useColourFiles(colour: ColourHook) {
   const steps = useSettingSteps();
   const toast = useToast();
   const { view, run } = colour;
+  const latest = useRef(view);
+  latest.current = view;
 
   /** Pick some, copy them in, and use the first on this level. */
   const add = async (target: Target) => {
@@ -42,6 +45,7 @@ export function useColourFiles(colour: ColourHook) {
     } catch (e) {
       return void toast(describeError(e, "Couldn't open the picker. Try again.", { plainOnly: true }));
     }
+    const view = latest.current; // the picker may have been open a while: what an undo puts back is as it is now
     if (!paths.length || !view) return;
     const { look: own, back } = savedOf(view, target);
     const locked = back?.locked;

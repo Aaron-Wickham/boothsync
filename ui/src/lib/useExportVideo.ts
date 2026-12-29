@@ -88,6 +88,8 @@ export function useExportVideo(projectId: string, which: VideoFor, { from, save 
     watching.add(look);
     return () => void watching.delete(look);
   }, [projectId, load]);
+  const loadNow = useRef(load);
+  loadNow.current = load;
   // read at first, and when something it is worked out from changed (the settings, an undo, the set's length)
   useEffect(() => {
     if (!saving.current) void load();
@@ -129,9 +131,9 @@ export function useExportVideo(projectId: string, which: VideoFor, { from, save 
     } finally {
       saving.current = false;
     }
-    if (mine === at.current) void load();
+    void loadNow.current(); // another project's by now: its first read waited for this save
     return ok;
-  }, [projectId, which, load]);
+  }, [projectId, which]);
 
   const settled = useCallback(() => (saving.current ? storing.current : Promise.resolve(true)), []);
 

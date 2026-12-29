@@ -309,11 +309,14 @@ export function useExport(projectId: string, active = true): ExportHook {
         setError(null);
         return true;
       } catch (e) {
-        if (id === idRef.current) setError(asApiError(e));
+        if (id !== idRef.current) return false;
+        const err = asApiError(e);
+        setError(err);
+        if (err.status === 409 || err.code === "timeout") void load(true); // as `send`: the engine may have taken it
         return false;
       }
     },
-    [enqueue, setView, gate],
+    [enqueue, load, setView, gate],
   );
 
   const clearRedo = useCallback(() => {

@@ -225,3 +225,13 @@ it("a read asked before a color change doesn't put the old color back", async ()
   await act(async () => (late(view(settings())), read));
   expect(result.current.view!.colour).toEqual(on);
 });
+
+it("a color change that ran out of time is read again: the engine may have taken it", async () => {
+  const { result } = await mount(view(settings()));
+  const on = { on: true, reference_id: "c1", cameras: [] };
+  mocked.patchColour.mockRejectedValue(new ApiError(0, "timeout", ""));
+  mocked.getExport.mockResolvedValue(view(settings(), { colour: on }));
+  await act(async () => void expect(await result.current.patchColour({ on: true })).toBe(false));
+  await waitFor(() => expect(result.current.view!.colour).toEqual(on));
+  expect(result.current.error?.code).toBe("timeout");
+});

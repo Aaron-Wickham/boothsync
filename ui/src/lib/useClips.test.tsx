@@ -424,3 +424,23 @@ describe("useClips and its own echo (U3)", () => {
     expect(result.current.crowd.ride).toBeUndefined();
   });
 });
+
+it("a read asked before a crowd change doesn't put the old level back", async () => {
+  const crowd = (level: string) => ({ camera_id: null, level, custom_db: -15 });
+  mocked.getClips.mockResolvedValue({ clips: [], crowd: crowd("off") });
+  const { result } = renderHook(() => useClips("p1"));
+  await waitFor(() => expect(result.current.status).toBe("ready"));
+  let late!: (r: unknown) => void;
+  mocked.getClips.mockReturnValueOnce(new Promise((r) => (late = r)));
+  act(() => void result.current.refetch());
+  await act(async () => {});
+  mocked.patchClipCrowd.mockResolvedValueOnce(crowd("high"));
+  await act(async () => void (await result.current.setCrowd({ level: "high" })));
+  await act(async () => late({ clips: [clip("a")], crowd: crowd("off") }));
+  expect(result.current.clips).toHaveLength(1); // the clips it read are taken
+  expect(result.current.crowd.level).toBe("high");
+  // and a later refusal goes back to what the engine took, not to the old read
+  mocked.patchClipCrowd.mockRejectedValueOnce(new ApiError(500, "io", ""));
+  await act(async () => void (await result.current.setCrowd({ level: "low" })));
+  expect(result.current.crowd.level).toBe("high");
+});
