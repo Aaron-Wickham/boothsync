@@ -705,6 +705,7 @@ function watchForFreeze() {
 async function requestQuit() {
   if (asking) return;
   asking = true;
+  askingFrozen?.abort(); // two questions on one window wait for each other
   let answering = true; // an engine that doesn't answer isn't waited for
   try {
     if (!allowQuit) {
@@ -723,7 +724,6 @@ async function requestQuit() {
       allowQuit = true;
     }
     quitting = true;
-    askingFrozen?.abort();
     for (const w of BrowserWindow.getAllWindows()) w.hide(); // at once: the engine takes a moment to stop
     if (engine && !engine.shared) await engine.stop(answering ? 5000 : 1000);
     stopped = true;
