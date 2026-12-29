@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import type { EditSettings, SavedLook } from "../../api/types";
 import { describeError } from "../../lib/errors";
 import { lookPreview, useLookPreview } from "../../lib/lookPreview";
-import { LOOKS, lookOf, lookPattern, lookSettings } from "../../lib/looks";
+import { LOOKS, lookLine, lookOf, lookSettings } from "../../lib/looks";
 import type { EditActions } from "../../lib/useEditActions";
 import { useLooks } from "../../lib/useLooks";
 import { Button, IconButton } from "../../ui/Button";
@@ -20,6 +20,7 @@ import { Section } from "../../ui/Section";
 import { TileGrid } from "../../ui/Tile";
 import { NameForm } from "../NameForm";
 import { showQuestion } from "./Ask";
+import { LookStrip } from "./LookStrip";
 import "../../styles/cutfeatures.css";
 
 /** the pointer rests this long on a tile before it plays, so crossing the panel starts nothing (as the clip cards) */
@@ -32,16 +33,6 @@ const byKeyboard = (el: Element) => {
     return false;
   }
 };
-
-function LookStrip({ look }: { look: SavedLook }) {
-  return (
-    <span className="look-strip" aria-hidden="true">
-      {lookPattern(look.settings).map((s, k) => (
-        <span key={k} style={{ flexGrow: s.beats, background: `var(--cam-${s.cam})` }} />
-      ))}
-    </span>
-  );
-}
 
 export function Looks({ settings: s, actions: a, disabled, describedBy }: { settings: EditSettings; actions: EditActions; disabled: boolean; describedBy?: string }) {
   const lib = useLooks();
@@ -103,9 +94,9 @@ export function Looks({ settings: s, actions: a, disabled, describedBy }: { sett
           return {
             value: l.id,
             name: l.name,
-            caption: LOOKS.find((x) => x.id === l.id)?.line ?? "Your own",
+            caption: lookLine(l),
             className: on ? "trying" : undefined,
-            picture: <LookStrip look={l} />,
+            picture: <LookStrip settings={l.settings} />,
             box: {
               onPointerEnter: (e) => e.pointerType === "mouse" && rest(l),
               onPointerLeave: (e) => e.pointerType === "mouse" && stop(l.id),

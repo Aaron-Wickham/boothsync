@@ -145,15 +145,15 @@ describe("Cuts panel: whole set", () => {
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
   });
 
-  it("Shot plan: a project without one reads Even; Club sends the plan alone and says what it does", async () => {
+  it("Shot plan: a project without one reads Even; Standard sends the plan alone and says what it does", async () => {
     renderScreen();
     const p = await panel();
     const plan = p.getByRole("radiogroup", { name: "Shot plan" });
     expect(within(plan).getByRole("radio", { name: "Even" })).toBeChecked();
     // what each plan does is its option's tooltip, not a line under it
     expect(within(plan).getByRole("radio", { name: "Even" })).toHaveAttribute("title", expect.stringMatching(/Every camera by the mix alone/));
-    expect(within(plan).getByRole("radio", { name: "Club" })).toHaveAttribute("title", expect.stringMatching(/the room on every drop/));
-    fireEvent.click(within(plan).getByRole("radio", { name: "Club" }));
+    expect(within(plan).getByRole("radio", { name: "Standard" })).toHaveAttribute("title", expect.stringMatching(/Drops open on the DJ, then the crowd leads/));
+    fireEvent.click(within(plan).getByRole("radio", { name: "Standard" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { plan: "club" }));
     // the cameras have roles, so the plan works as it says: no warning line
     expect(p.queryByText(/No camera has a role yet/)).toBeNull();

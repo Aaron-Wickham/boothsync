@@ -12,9 +12,9 @@ export type Energy = (typeof ENERGIES)[number]["value"];
 
 /** Shot plans (engine edit/plans.py): which camera roles each kind of section favours. */
 export const PLANS = [
-  { value: "club", label: "Club", help: "The DJ in builds and verses, the room on every drop, the decks while tracks blend." },
-  { value: "crowd", label: "Crowd", help: "Like Club, with more of the room and wide shots everywhere." },
-  { value: "dj", label: "DJ", help: "Like Club, with more of the DJ's face and hands everywhere." },
+  { value: "club", label: "Standard", help: "The DJ in builds and verses, the decks while tracks blend. Drops open on the DJ, then the crowd leads." },
+  { value: "crowd", label: "Crowd", help: "Like Standard, with more of the room and wide shots everywhere." },
+  { value: "dj", label: "DJ", help: "Like Standard, with more of the DJ's face and hands everywhere." },
   { value: "even", label: "Even", help: "Every camera by the mix alone; the type of section doesn't change who's on." },
 ] as const;
 export const planOf = (s: { plan?: ShotPlan }): ShotPlan => s.plan ?? "even";
