@@ -8,6 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 CMD="${1:-}"; SRC="${2:-}"; PORT="${3:-8766}"
 if [ "$CMD" = "stop" ]; then PORT="${2:-8766}"; fi
+case "$PORT" in "" | *[!0-9]*) echo "The port is digits only: $PORT" >&2; exit 1 ;; esac
 [ "$PORT" != "8765" ] || { echo "Port 8765 is the real app's. Pick another." >&2; exit 1; }
 DIR="$ROOT/.scratch/$PORT"; HOME_DIR="$DIR/home"; PIDFILE="$DIR/engine.pid"; URL="http://127.0.0.1:$PORT"
 
@@ -39,6 +40,8 @@ for cam in p.get("cameras", []):
     for rec in cam.get("recordings", []):
         if rec.get("proxy_path"):
             rec["proxy_path"] = str(copy / "proxies" / pathlib.Path(rec["proxy_path"]).name)
+# exports of the copy stay in the copy, not in the folder the real project saves to
+(p.get("export_settings") or {}).pop("folder", None)
 pj.write_text(json.dumps(p, indent=2), encoding="utf-8")
 reg = {p["id"]: {"folder": str(copy), "name": p.get("name", copy.name), "created_at": p.get("created_at")}}
 (home / "projects.json").write_text(json.dumps(reg, indent=2), encoding="utf-8")
