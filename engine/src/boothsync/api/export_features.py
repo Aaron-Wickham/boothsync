@@ -289,7 +289,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
                  svc: Services = Depends(get_services), queue: ExportQueue = Depends(get_queue)) -> dict:
     """Body {clip_id} (a vertical clip: `<name> · <clip> <stamp>.mp4`) or {full_set: true} (`<its name>.mp4`, a .mov for ProRes): a
     video rendered from the original files, saved where exports are (export_saving), with the picked poster beside
-    it; {audio: "wav" | "m4a" | "mp3"}: the full set's sound on its own (target "audio"), tagged. The full set's
+    it; {audio: "wav" | "m4a" | "mp3"}: the full set's sound on its own (target "audio"), tagged; it needs no camera. The full set's
     two take {exists} as the Premiere export does (409 file_exists before anything is queued). A video is saved from a copy
     of the project made now (export_queue): next in line, or last with {later: true}. Answers the job (kind "render":
     progress, cancel through /api/jobs), or {"id"} of the export when the line is paused and it has none yet.
@@ -304,11 +304,14 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
                              "detail": 'Send {clip_id}, {full_set: true}, {graded: true} or {audio: "wav" | "m4a" | "mp3"}.'})
     audio, clip_id = asked.get("audio"), asked.get("clip_id")
     c = es.context(project_id)
-    es.require_ready(c)
+    if audio is None or c.blocked != "no_synced_camera":  # a set with only its music can save its sound
+        es.require_ready(c)
     ex._master_path(c.project)
     if clip_id is not None and not any(x.id == clip_id for x in c.project.clips):
         raise ApiError(404, {"error": "unknown_clip", "detail": "That clip is no longer in the bank."})
-    if clip_id is None:
+    if audio is not None:
+        es.for_sound(project_id)
+    elif clip_id is None:
         es.current(project_id)  # 409 no_edit / edit_stale before a job is queued
     folder = saving.save_folder(c.project, pdir)
     if asked == {"graded": True}:
@@ -370,7 +373,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
 def _sound(project_id: str, es: EditService, audio: str, exists: str) -> Callable[[Any], dict]:
     def run(progress) -> dict:
         progress(0.0, "Getting ready")
-        built = ex._sequence(es, project_id, render=True, video=True, steps=getting(progress), cancel=stopped(progress))
+        built = ex._sequence(es, project_id, render=True, video=True, steps=getting(progress), cancel=stopped(progress), sound=True)
         seq, ctx = built.seq, built.ctx
         try:
             into = saving.save_folder(ctx.project, ctx.project_dir)

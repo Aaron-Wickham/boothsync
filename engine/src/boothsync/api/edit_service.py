@@ -558,6 +558,12 @@ class EditService:
             raise ApiError(409, {"error": "no_synced_camera",
                                  "detail": "No camera is in time with the music yet. Sync one, then try again."})
 
+    def for_sound(self, pid: str) -> tuple[Edit | None, Ctx]:
+        """What the set's sound on its own is saved from: `current`, or no edit when no camera is in time with the music.
+        There is nothing to cut then, and the music can be saved without it."""
+        c = self._ctx(pid)
+        return (None, c) if c.blocked == "no_synced_camera" else self.current(pid)
+
     # ------------------------------------------------------------ footage status
 
     def _footage(self, pid: str, c: Ctx) -> dict[str, str]:

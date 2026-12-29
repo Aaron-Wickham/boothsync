@@ -162,6 +162,8 @@ def limits(project: Project, settings: ExportSettings, music_span: tuple[float, 
     first = min(starts) if starts else m0
     last = max(ends) if ends else m1
     room = room_camera_for(project, settings, music_span)
+    if not starts and room is None:  # only the music: there is no picture or room to fade in before it
+        lo = hi = 0
     reach = sound_reach(project, room) if room else None
     lead_room = tail_room = None
     if reach:

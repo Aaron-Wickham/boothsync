@@ -450,7 +450,7 @@ class Built(NamedTuple):
     notes: list[str]  # further warnings
     fingerprint: str  # the export's fingerprint (last_export.fingerprint)
     loud: dict | None  # the loudness landing (land_loudness; None when off or not rendering)
-    edit: Any  # the cuts it was built from
+    edit: Any  # the cuts it was built from (None: a sound with no camera)
 
 
 class Steps:
@@ -490,13 +490,15 @@ def export_steps(settings: ExportSettings) -> list[str]:
 
 def _sequence(es: EditService, pid: str, render: bool = False,
               steps: Callable[[str, float], None] | None = None, to_file: bool = False, video: bool = False,
-              cancel: Callable[[], bool] | None = None) -> Built:
-    """The full set's sequence, its XML and what goes with them (Built).
+              cancel: Callable[[], bool] | None = None, sound: bool = False) -> Built:
+    """The full set's sequence, its XML and what goes with them (Built). `sound`: only its sound is wanted, so it needs no
+    camera (EditService.for_sound).
     `render`: also write what the XML points at (held frames' stills, the crowd stem); without it they
     are only named. `to_file`: for an XML, where a room sound is the recorder's own file (full_set_sequence's
     `room_file`), not for the MP4 or its loudness. `video`: at the saved video's frame rate, not the editors' files'. `steps`: told the step and its fraction done as the crowd sound renders (Steps). `cancel`: asked meanwhile (StemCancelled, MixCancelled)."""
     step = steps or (lambda _s, _f=0.0: None)
-    edit, c = es.current(pid)
+    edit, c = es.for_sound(pid) if sound else es.current(pid)
+    shots = edit.shots if edit is not None else []
     if video:
         c = dataclasses.replace(c, project=at_video_rate(c.project, "set"))
     master = _master_path(c.project)
@@ -544,9 +546,9 @@ def _sequence(es: EditService, pid: str, render: bool = False,
     framed = framed_for(c.project, c.project_dir) if video else None
 
     def sequence(bed: Stem | None, problems: list[str]) -> ExportSequence:
-        return full_set_sequence(project, edit.shots, c.a, settings, gains,
+        return full_set_sequence(project, shots, c.a, settings, gains,
                                  channels=audio_channels, crowd_db=cdb,
-                                 colour=colour_lumetri(c.project, edit.shots, span),
+                                 colour=colour_lumetri(c.project, shots, span),
                                  stills=c.project_dir / "exports" / "stills" if render else None,
                                  crowd_stem=bed, problems=problems,
                                  ride=ride_for(c.a, settings.crowd_ride) if cdb is not None else None, room_file=to_file, framed=framed)
@@ -569,7 +571,7 @@ def _sequence(es: EditService, pid: str, render: bool = False,
         step("Loudness", 0.0)
         loud, said = land_loudness(seq, settings.loudness, settings.loudness_custom_lufs, cancel)
         notes += said
-    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(drawn, edit.shots, c.a), loud, edit)
+    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(drawn, shots, c.a), loud, edit)
 
 
 def _at_most(tracks: list[list[ClipItem]]) -> bool:
