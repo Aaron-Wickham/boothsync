@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { plural } from "../lib/editPanel";
 import { Icon } from "../ui/Icon";
-import { SlowNote } from "../ui/SlowNote";
 import { music } from "../api/client";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
 import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY, openSuggestions, readWalk, saveWalk, type DropsProgress } from "../lib/dropsWalk";
@@ -19,6 +18,7 @@ import { KeyHint } from "../ui/KeyHint";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
 import { Tour, useTour, type TourStep } from "../ui/Tour";
+import { StateView } from "./drops/StateView";
 
 /** Watch every drop: plays each from 2 bars before (playFrom's pre-roll) to this many bars after. */
 const WATCH_AFTER = 4;
@@ -90,65 +90,6 @@ interface Props {
   undoStamp?: number | null;
 }
 
-/** Analysis states, in place of the list. */
-function StateView({ state, onRerun, onReload, rerunBlocked }: Pick<Props, "state" | "onRerun" | "onReload" | "rerunBlocked">) {
-  const retry = (onClick: () => void, blocked: string | null = null) => (
-    <div className="group">
-      <Button variant="primary" disabled={!!blocked} onClick={onClick}>
-        Try again
-      </Button>
-      {blocked && <p className="t-caption disabled-reason">{blocked}</p>}
-    </div>
-  );
-  if (state.loadFailed) return <>{<p>{COPY.loadFailed}</p>}{retry(onReload)}</>;
-  if (state.data && state.noBeats) return <p>{COPY.noBeats}</p>;
-  switch (state.phase) {
-    case "loading":
-      return (
-        <>
-          <p className="t-label">Loading the music analysis…</p>
-          <SlowNote />
-        </>
-      );
-    case "unset":
-      return <p className="t-label">{COPY.noMaster}</p>;
-    case "offline":
-      return <p className="t-label">{COPY.offline}</p>;
-    case "queued":
-      return <p className="t-label">{COPY.queued}</p>;
-    case "running":
-      return <p>{`Analyzing the music… ${state.pct ?? 0}%`}</p>;
-    case "idle":
-      return (
-        <>
-          <p>{COPY.cancelled}</p>
-          {retry(onRerun, rerunBlocked)}
-        </>
-      );
-    case "stale":
-      return (
-        <>
-          <p>{state.staleNotice ?? COPY.staleNotice}</p>
-          {state.live ? <p className="t-label">{`${state.staleProgress ?? COPY.staleProgress} ${state.pct ?? 0}%`}</p> : retry(onRerun, rerunBlocked)}
-        </>
-      );
-    case "failed":
-      return (
-        <>
-          <p>{state.failure?.text ?? COPY.failed}</p>
-          {state.failure?.detail && (
-            <details className="reason-why">
-              <summary>Why</summary>
-              <p>{state.failure.detail}</p>
-            </details>
-          )}
-          {retry(onRerun, rerunBlocked)}
-        </>
-      );
-    default:
-      return <p className="t-label">Loading the music analysis…</p>;
-  }
-}
 
 const indexAt = (list: EffectiveDrop[], t: number | null) => (t === null ? -1 : list.findIndex((d) => Math.abs(d.t - t) < EPS));
 
