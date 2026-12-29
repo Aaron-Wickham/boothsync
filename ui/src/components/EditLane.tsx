@@ -66,6 +66,15 @@ const PadlockIcon = () => (
   </svg>
 );
 
+/** An edge moved from `from`, drawn at `to` until the engine answers. */
+export interface HeldEdge {
+  edge: "start" | "end";
+  from: number;
+  to: number;
+}
+/** where an edge is drawn: where it was dropped, while that saves */
+export const drawnEdge = (held: HeldEdge[] | undefined, edge: "start" | "end", t: number) => held?.find((h) => h.edge === edge && Math.abs(h.from - t) < EDGE_EPS)?.to ?? t;
+
 interface Props {
   shots: Shot[];
   project: Pick<Project, "cameras"> & Partial<Project>;
@@ -105,7 +114,7 @@ export interface EdgeDragProps {
   /** ← → on a focused edge: one beat, waiting its turn while an earlier step saves */
   onStep: (edge: "start" | "end", dir: 1 | -1) => void;
   /** a dropped edge waiting for the engine's answer: its handle stays there */
-  held?: { edge: "start" | "end"; to: number } | null;
+  held?: HeldEdge[];
   /** a change is in flight: no new drag starts */
   busy?: boolean;
 }
@@ -293,10 +302,14 @@ const EditLane = memo(function EditLane(props: Props) {
     const i = all.indexOf(s);
     const prev = all[i - 1];
     const next = all[i + 1];
-    const from = edge === "start" ? s.start : s.end;
-    const lo = edge === "start" ? (prev?.start ?? s.start) : s.start;
-    const hi = edge === "start" ? s.end : (next?.end ?? s.end);
-    const beatsTo = (to: number) => (edge === "start" ? gridBeats(g.grid, to, s.end) : gridBeats(g.grid, s.start, to));
+    const real = edge === "start" ? s.start : s.end;
+    // while an earlier drag saves, this one goes on from what is drawn
+    const from = drawnEdge(g.held, edge, real);
+    const start = drawnEdge(g.held, "start", s.start);
+    const end = drawnEdge(g.held, "end", s.end);
+    const lo = edge === "start" ? (prev?.start ?? s.start) : start;
+    const hi = edge === "start" ? end : (next?.end ?? s.end);
+    const beatsTo = (to: number) => (edge === "start" ? gridBeats(g.grid, to, end) : gridBeats(g.grid, start, to));
     const at = (clientX: number) => {
       const p = live.current;
       const left = laneRef.current?.getBoundingClientRect().left ?? 0;
@@ -327,7 +340,7 @@ const EditLane = memo(function EditLane(props: Props) {
       move,
       pan,
       up: () => {
-        if (Math.abs(to - from) > EDGE_EPS) g.onMove(edge, from, to);
+        if (Math.abs(to - from) > EDGE_EPS) live.current.edgeDrag?.onMove(edge, real, to);
       },
       // release, Esc, pointercancel, a lost window or the lane going away mid-drag: all end here
       end: (cancelled) => {
@@ -372,7 +385,7 @@ const EditLane = memo(function EditLane(props: Props) {
   const lastIndex = cutLast ? shots.indexOf(cutLast) : -1;
   const handles: { edge: "start" | "end"; t: number }[] = [];
   const held = edgeDrag?.held;
-  const edgeAt = (edge: "start" | "end", t: number) => (drag?.edge === edge ? drag.to : held?.edge === edge ? held.to : t);
+  const edgeAt = (edge: "start" | "end", t: number) => (drag?.edge === edge ? drag.to : drawnEdge(held, edge, t));
   if (cut && widthPx > 0) {
     // a file change inside a cut (a "continue" piece) is no edge to move
     if (cutIndex > 0 && cut.cut !== "continue") handles.push({ edge: "start", t: edgeAt("start", cut.start) });
@@ -538,11 +551,13 @@ interface HeadProps {
   errorKind?: "load" | "change" | null;
   /** the failed change was a generate / re-cut / update (EditActions.genFail): "Couldn't generate the edit." */
   genFailed?: boolean;
+  /** the Cuts panel says that itself, with its own Try again: once is enough */
+  genShown?: boolean;
   saving: boolean;
   /** Retry after a failed load or "Not saved": asks the engine for the edit again */
   onRetry: () => void;
   /** Retry after a failed generate: runs it again */
-  onRetryGenerate?: () => void;
+  onRetryGenerate: () => void;
   /** the ⋯ menu */
   menu?: ReactNode;
   /** what a request in flight is called: "Saving…" (default) or "Updating…" */
@@ -552,13 +567,13 @@ interface HeadProps {
 }
 
 /** Head cell: "Cuts", how many there are, the ⋯. What the engine is doing is a dot; what went wrong is said beside the head, over the row. */
-export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
+export function EditLaneHead({ view, error, errorKind, genFailed, genShown, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
   const loadFailed = !!error && (!view || errorKind === "load");
-  const failWords = loadFailed ? "Couldn't load your cuts. " : genFailed && onRetryGenerate ? "Couldn't make the cuts. " : "Not saved. ";
-  const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
+  const failWords = loadFailed ? "Couldn't load your cuts. " : genFailed ? "Couldn't make the cuts. " : "Not saved. ";
+  const retry = !loadFailed && genFailed ? onRetryGenerate : onRetry;
   const count = edit ? cutCount(edit.shots) : 0;
   const state = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : null;
   const dot = saving ? (
@@ -580,7 +595,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
         !state && <span className="sr-only">No cuts yet.</span>
       )}
       {menu}
-      {error && (
+      {error && !(genFailed && genShown && !loadFailed) && (
         <span className="tl-head-msg save-state danger-text">
           {failWords}
           <button type="button" className="btn ghost inline-btn danger-text" onClick={retry}>
