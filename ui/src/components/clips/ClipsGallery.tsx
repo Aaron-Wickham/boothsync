@@ -7,10 +7,11 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { Link } from "react-router-dom";
 import type { AnalysisData, Clip, Project, Shot } from "../../api/types";
 import { addFailure, clipOp, type ClipSpec } from "../../lib/clipBank";
-import { addEveryDropError, addEveryDropText, bestFirst, cardState, exportableClips, needsRecut, NO_DROPS_YET, NOTHING_TO_SAVE, savedAs, type CardWork } from "../../lib/clipsStep";
+import { addEveryDropError, addEveryDropText, bestFirst, cardState, exportableClips, needsRecut, NO_CAMERA_IN_TIME, NO_DROPS_YET, NOTHING_TO_SAVE, savedAs, type CardWork } from "../../lib/clipsStep";
 import { plural } from "../../lib/editPanel";
 import type { MapPhase } from "../../lib/songMap";
 import { readStored, writeNow } from "../../lib/storage";
+import { isPlaced } from "../../lib/timeline";
 import type { ClipsHook } from "../../lib/useClips";
 import { usePreviewCuts } from "../../lib/usePreviewCuts";
 import { useRecut } from "../../lib/useRecut";
@@ -92,7 +93,9 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   const kindOf = (c: Clip) => cardState(c, work(c)).kind;
   const isSaved = (c: Clip) => kindOf(c) === "saved" && (savedAs(c) === "video" || renders.state(c.id).job?.status === "done");
   const busySaving = (c: Clip) => renders.active(c.id) || renders.state(c.id).starting;
-  const goes = exportableClips(sorted);
+  // nothing in time with the music: the engine refuses every clip
+  const noCamera = !project.cameras.some((c) => c.recordings.some((r) => isPlaced(project.sync[r.id]?.status)));
+  const goes = noCamera ? [] : exportableClips(sorted);
   const todo = goes.filter((c) => !isSaved(c));
   const stale = sorted.filter(needsRecut);
   /** the clip Video settings shows: the best one that can be drawn (a stale one has no picture until it is re-cut) */
@@ -250,7 +253,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
 
   // ---- choosing several ----
   const chosen = picked ? sorted.filter((c) => picked.includes(c.id)) : [];
-  const chosenGo = exportableClips(chosen);
+  const chosenGo = noCamera ? [] : exportableClips(chosen);
   const stopChoosing = useCallback(() => setPicked(null), []);
   useLayer(picked !== null && !asking, stopChoosing);
   const toggle = (id: string) => setPicked((cur) => (cur ? (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]) : [id]));
@@ -481,7 +484,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
               busy={anySaving}
               busyLabel="Saving…"
               disabled={!goes.length || !!blocked}
-              title={goes.length ? "One video per clip, from your original files" : NOTHING_TO_SAVE}
+              title={goes.length ? "One video per clip, from your original files" : noCamera ? NO_CAMERA_IN_TIME : NOTHING_TO_SAVE}
               onClick={() => save((todo.length ? todo : goes).map((c) => c.id))}
             >
               {!todo.length && goes.length ? "Save all again" : todo.length === clips.length || !todo.length ? "Save all clips" : `Save ${plural(todo.length, "clip")}`}
