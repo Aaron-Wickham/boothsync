@@ -388,7 +388,7 @@ describe("a clip that can't be shown", () => {
     renderAt();
     const p = await panel();
     expect(await p.findByText("Couldn't load clips.")).toBeInTheDocument();
-    expect(p.queryByText(/This clip is gone/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Clip not found" })).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
   });
