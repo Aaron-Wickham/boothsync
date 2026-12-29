@@ -869,8 +869,23 @@ describe("Timeline: states", () => {
     expect(masterAudio()).toBeNull();
   });
 
+  it("the project's drive goes while it plays: it stops, and doesn't go on by itself when the drive is back", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+    const back = await a.getProject("p1");
+    a.getProject.mockRejectedValue(new ApiError(404, "project_offline", ""));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await screen.findByRole("heading", { name: "Project folder is offline" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Pause", hidden: true })).toBeNull());
+    a.getProject.mockResolvedValue(back);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
   it("master offline: play disabled and the transport says so; the waveform area is hatched", async () => {
-    a.getProject.mockResolvedValue(set012({ master_offline: true }));
+    a.getProject.mockResolvedValue(set012({ master_offline: true, master_drive_away: true }));
     renderScreen();
     await loaded();
     expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();

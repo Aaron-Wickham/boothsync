@@ -43,6 +43,14 @@ class AnalysisStamp(BaseModel):
     master_path: str
     master_mtime_ns: int | None
     analysis_version: str = ANALYSIS_VERSION
+    # The music was moved since and found again (boothsync.locate): where it was, and its time, when this was made.
+    made_from: tuple[str, int | None] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    def as_made(self) -> dict:
+        """The stamp as it was when the analysis was made. What an edit is hashed by: a file found in another
+        folder is the same music, and the cuts made to it stay."""
+        path, mtime = self.made_from or (self.master_path, self.master_mtime_ns)
+        return {"master_path": path, "master_mtime_ns": mtime, "analysis_version": self.analysis_version}
 
 
 class GridStats(BaseModel):

@@ -59,6 +59,10 @@ export interface Recording {
   media: MediaInfo[];
   duration_s: number;
   offline: boolean;
+  /** which of `files` (or of its tracks' files) aren't there; absent when all are */
+  missing?: string[];
+  /** the first missing file's drive, or its top folder, isn't there either; absent when it is */
+  drive_away?: boolean;
   proxy_path: string | null;
   warnings: string[];
   /** User-confirmed colour profile; null when the detected one stands. */
@@ -250,6 +254,8 @@ export interface Project {
   created_at: string;
   master_audio: MediaInfo | null;
   master_offline: boolean;
+  /** the music's drive isn't there; absent when it is, and the file itself is gone */
+  master_drive_away?: boolean;
   cameras: Camera[];
   /** absent when there is none */
   room_sounds?: RoomSound[];
@@ -360,7 +366,33 @@ export interface ExportQueue {
   items: ExportItem[];
 }
 
-export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour" | "looks" | "image";
+export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "locate" | "colour" | "looks" | "image";
+
+/** A missing file that is where the user pointed (engine api/locate.py). `rec_id` null: the music. */
+export interface LocateFound {
+  rec_id: string | null;
+  was: string;
+  now: string;
+}
+
+/** A missing file that isn't, and why. */
+export interface LocateLeft {
+  rec_id: string | null;
+  /** its name */
+  file: string;
+  why: "not_there" | "different" | "two_fit" | "in_use";
+  /** in_use: the camera (or room sound) that has the file; null: the music */
+  by?: string | null;
+  /** different: how long the file there is, and how long the missing one was, seconds */
+  length_s?: number | null;
+  was_s?: number | null;
+}
+
+export interface LocateAnswer {
+  project: Project;
+  found: LocateFound[];
+  left: LocateLeft[];
+}
 
 export interface PickResult {
   /** Empty when the user cancelled the picker. */
@@ -700,6 +732,11 @@ export interface ProjectDefaults {
   energy: 0.5 | 1 | 2;
   /** the shot plan new projects start on (older engines: absent) */
   plan?: ShotPlan;
+  /** with Energy and the shot plan, the Look new projects start with (older engines: absent) */
+  hero_drops?: boolean;
+  strobe?: boolean;
+  pace_from_energy?: boolean;
+  role_rules?: boolean;
   effects: EffectSettings;
   /** where every project's exports are saved; null: each project's own folder (older engines: absent) */
   export_folder?: string | null;
@@ -1620,6 +1657,16 @@ export interface LookupAvailability {
   /** Chromaprint's fpcalc is installed */
   fpcalc: boolean;
   detail: string | null;
+}
+
+/** One song of the last online lookup (engine acoustid.identify_songs). */
+export interface LookupResult {
+  song_id: string;
+  start: number;
+  end: number;
+  found: { artist: string | null; title: string; score: number; id: string | null } | null;
+  /** why this song couldn't be looked up; absent when it was */
+  error?: string;
 }
 
 /** GET /api/music/settings (the AcoustID key only as `acoustid_key_set`). */

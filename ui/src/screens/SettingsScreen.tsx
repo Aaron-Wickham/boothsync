@@ -5,11 +5,12 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, music } from "../api/client";
-import type { EffectSetting, EffectSettings, Health, MusicSettingsPatch, MusicSettingsView, ProjectDefaults, ShotPlan, SoundCloudStatus } from "../api/types";
+import type { EffectSetting, EffectSettings, Health, LookSettings, MusicSettingsPatch, MusicSettingsView, ProjectDefaults, SavedLook, SoundCloudStatus } from "../api/types";
 import { normalizePath } from "../lib/path";
 import { Switch } from "../ui/Switch";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { FolderPath, folderText, useFolderPick } from "../components/FolderPick";
+import { LookStrip } from "../components/cuts/LookStrip";
 import { MotionArt } from "../components/motion/MotionArt";
 import { numbersOf } from "../components/motion/Presets";
 import { SoundCloudKey } from "../components/TracklistPanel";
@@ -17,7 +18,8 @@ import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 import { presetOf } from "../lib/motionNumbers";
 import { useMotionCatalogue } from "../lib/useMotionCatalogue";
-import { ENERGIES, PLANS, type Energy } from "../lib/editPanel";
+import { LOOKS, lookLine, lookOf } from "../lib/looks";
+import { useLooks } from "../lib/useLooks";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { useEngineLost } from "../lib/engine";
@@ -26,7 +28,6 @@ import { Disclosure } from "../ui/Panel";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { Skeleton } from "../ui/Skeleton";
-import { Segmented } from "../ui/Segmented";
 import { StatusDot } from "../ui/StatusDot";
 import { TileGrid } from "../ui/Tile";
 
@@ -63,7 +64,59 @@ function MotionDefault({ effects, onPick }: { effects: EffectSettings; onPick: (
         }}
         options={presets.map((p) => ({ value: p.id, name: p.name, title: p.detail || undefined, picture: <MotionArt numbers={numbersOf(p)} on={p.setting.on} /> }))}
       />
-      {!now && <p className="t-caption motion-custom">Now: Custom</p>}
+      {!now && <p className="t-caption tiles-custom">Now: Custom</p>}
+    </div>
+  );
+}
+
+/** The Look's tiles' place while the settings load: four, as the app has. */
+function LookTilesLoading() {
+  return (
+    <div className="grow settings-look-wait" role="group" aria-busy="true" aria-label="Loading the Looks">
+      {LOOKS.map((l) => (
+        <Skeleton key={l.id} height="100%" />
+      ))}
+    </div>
+  );
+}
+
+/** The Look new projects start with: the same tiles as Cuts, the user's own after the app's. */
+function LookDefault({ defaults, onPick }: { defaults: ProjectDefaults; onPick: (look: LookSettings) => Promise<unknown> }) {
+  const { own, again } = useLooks(); // a list that didn't load leaves the app's four, and is asked for again when the engine is back
+  const lost = useEngineLost();
+  useEffect(() => {
+    if (!lost) again();
+  }, [lost, again]);
+  const looks: SavedLook[] = [...LOOKS, ...own];
+  /** the pick being saved: its tile is lit at once, and what is stored lights again if it can't be */
+  const [picked, setPicked] = useState<LookSettings | null>(null);
+  const last = useRef<LookSettings | null>(null);
+  const id = useId();
+  const now = lookOf(picked ?? { ...defaults, plan: defaults.plan ?? "club" }, looks);
+  const pick = async (look: LookSettings) => {
+    last.current = look;
+    setPicked(look);
+    await onPick(look);
+    if (last.current === look) setPicked(null);
+  };
+  return (
+    <div className="grow">
+      <TileGrid
+        label="Look"
+        className="looks"
+        describedBy={now ? undefined : id}
+        value={now?.id ?? null}
+        onChange={(v) => {
+          const l = looks.find((x) => x.id === v);
+          if (l && l.id !== now?.id) void pick({ ...l.settings });
+        }}
+        options={looks.map((l) => ({ value: l.id, name: l.name, caption: lookLine(l), picture: <LookStrip settings={l.settings} /> }))}
+      />
+      {!now && (
+        <p id={id} className="t-caption tiles-custom">
+          Now: Custom
+        </p>
+      )}
     </div>
   );
 }
@@ -165,28 +218,17 @@ export default function SettingsScreen() {
         }
       >
         {!d &&
-          (["Energy", "Shot plan", "Motion"] as const).map((label) => (
-            <Row key={label} label={label} aligned className={label === "Motion" && !loadFailed ? "settings-motion" : undefined}>
-              {loadFailed ? (
-                <span className="grow muted">Not known yet</span>
-              ) : label === "Motion" ? (
-                <MotionTilesLoading />
-              ) : (
-                <span className="grow settings-choice-wait" aria-busy="true">
-                  <Skeleton height="100%" />
-                </span>
-              )}
+          (["Look", "Motion"] as const).map((label) => (
+            <Row key={label} label={label} aligned className={loadFailed ? undefined : "settings-tiles"}>
+              {loadFailed ? <span className="grow muted">Not known yet</span> : label === "Look" ? <LookTilesLoading /> : <MotionTilesLoading />}
             </Row>
           ))}
         {d && (
           <>
-            <Row label="Energy" aligned>
-              <Segmented label="Energy" options={ENERGIES.map((e) => ({ value: e.value as number, label: e.label }))} value={d.energy} onChange={(v) => void change({ energy: v as Energy })} />
+            <Row label="Look" aligned className="settings-tiles">
+              <LookDefault defaults={d} onPick={(look) => change({ look })} />
             </Row>
-            <Row label="Shot plan" aligned>
-              <Segmented label="Shot plan" options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label, title: p.help }))} value={d.plan ?? "club"} onChange={(v) => void change({ plan: v as ShotPlan })} />
-            </Row>
-            <Row label="Motion" aligned className="settings-motion">
+            <Row label="Motion" aligned className="settings-tiles">
               <MotionDefault effects={d.effects} onPick={(motion) => change({ motion })} />
             </Row>
           </>

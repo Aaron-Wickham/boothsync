@@ -1,4 +1,4 @@
-"""What a new project starts from: Energy, the shot plan and effect settings, kept in `paths.app_dir()/defaults.json`.
+"""What a new project starts from: a Look's six cut settings and the effect settings, kept in `paths.app_dir()/defaults.json`.
 
 Part overrides and shot-size ratios belong to one song map and one set of cameras, so they never
 carry over: `parts` (and Motion's `songs` and `kinds`: only the whole set's Motion carries over) is
@@ -24,6 +24,11 @@ _changing = threading.Lock()
 class ProjectDefaults(BaseModel):
     energy: Literal[0.5, 1, 2] = 1
     plan: Literal["club", "crowd", "dj", "even"] = "club"  # roles, not cameras: it carries over
+    # the rest of a Look (boothsync.edit.looks.LookSettings, with its defaults)
+    hero_drops: bool = True
+    strobe: bool = False
+    pace_from_energy: bool = True
+    role_rules: bool = True
     effects: EffectSettings = Field(default_factory=EffectSettings)
     # for every project that hasn't its own (never copied into one)
     export_folder: str | None = None  # where exports are saved; None: each project's own exports/ folder
@@ -34,6 +39,9 @@ class ProjectDefaults(BaseModel):
     @classmethod
     def _no_part_overrides(cls, v: EffectSettings) -> EffectSettings:
         return v.model_copy(update={"parts": [], "kinds": {}, "songs": []}) if v.parts or v.kinds or v.songs else v
+
+
+LOOK_KEYS = ("energy", "plan", "hero_drops", "strobe", "pace_from_energy", "role_rules")
 
 
 def _on_a_preset(fx: EffectSettings) -> EffectSettings:

@@ -17,6 +17,7 @@ import { topLayerOpen } from "../ui/layers";
 import { needsAttention } from "../lib/status";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { continueGateLines, continueGateTitle, type GateNeed, nextToReview, rerunConfirmLines, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
+import { useNudgeHistory } from "../lib/useNudgeHistory";
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
 import { EmptyState } from "../ui/EmptyState";
@@ -27,6 +28,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { Panel } from "../ui/Panel";
 import { Tour, useTour } from "../ui/Tour";
 import { SYNC_TOUR } from "./syncTour";
+import { musicOfflineText } from "../lib/missing";
 import { soundRows } from "../lib/roomSound";
 
 export default function SyncReview() {
@@ -100,6 +102,12 @@ export default function SyncReview() {
       }, { replace: true });
     },
     [setParams],
+  );
+  const history = useNudgeHistory(
+    project,
+    queues,
+    (id) => !readOnly && latestJob(jobs, "sync", id)?.status !== "running",
+    (id) => id !== selected && select(id),
   );
   const headingRef = useRef<HTMLHeadingElement>(null);
   const open = useCallback(
@@ -194,7 +202,7 @@ export default function SyncReview() {
     : !project.master_audio
       ? null // the notice below says what to do
       : project.master_offline
-        ? "The music is offline. Connect its drive."
+        ? musicOfflineText(project)
       : syncActive
         ? null // the button says "Sync running…"
         : plan.count === 0
@@ -285,6 +293,9 @@ export default function SyncReview() {
   return (
     <>
       <h1 className="sr-only">Sync</h1>
+      <p className="sr-only" role="status">
+        {history.said}
+      </p>
       <NextStepButton
         name="Drops"
         primary={step.action === "continue"}
@@ -351,7 +362,7 @@ export default function SyncReview() {
               etaMin={sel.syncJob ? (stats.jobEta[sel.syncJob.id] ?? null) : null}
               readOnly={readOnly}
               away={offline}
-              onNudge={(d) => queues.nudge(sel.recording.id, d)}
+              onNudge={(d) => history.nudge(sel.recording.id, d)}
               onRetryNudge={() => queues.retry(sel.recording.id)}
               onDismissNudge={() => queues.dismiss(sel.recording.id)}
               refetch={refetch}

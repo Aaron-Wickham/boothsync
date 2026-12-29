@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 from pydantic_core import PydanticSerializationError
 
-from boothsync.defaults import load_defaults
+from boothsync.defaults import LOOK_KEYS, load_defaults
 from boothsync.paths import app_dir
 
 from .models import EditSettings, Project, ProjectSummary, SyncSummary
@@ -231,12 +231,19 @@ def _same_place(a: Path, b: Path) -> bool:
         return a == b
 
 
+def drive_away(path: str) -> bool:
+    """Whether the drive a missing file was on is away: its /Volumes/<name>, or the first folder of its path, isn't
+    there. False: the drive is here, so the file was moved, renamed or deleted."""
+    parts = Path(path).parts
+    return not Path(*parts[: 3 if parts[1:2] == ("Volumes",) else 2]).exists()
+
+
 def _missing_folder(p: Project) -> str | None:
     """The folder of the first file a loaded project can't find (its drive is away); None with all there."""
     if p.master_offline and p.master_audio is not None:
         return str(Path(p.master_audio.path).parent)
     for r in (r for c in [*p.cameras, *p.room_sounds] for r in c.recordings if r.offline):
-        return str(Path(next((f for f in r.files if not Path(f).exists()), r.files[0] if r.files else "")).parent)
+        return str(Path(r.missing[0]).parent)
     return None
 
 
@@ -317,9 +324,9 @@ class ProjectStore:
             raise ProjectExistsError(folder)
         if folder.exists():
             folder = parent / f"{base}-{project_id}"
-        start = load_defaults()  # Energy, the shot plan and effects only: ratios and part overrides never carry over
+        start = load_defaults()  # a Look's settings and effects only: ratios and part overrides never carry over
         project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc),
-                          edit_settings=EditSettings(energy=start.energy, plan=start.plan), effect_settings=start.effects)
+                          edit_settings=EditSettings(**{k: getattr(start, k) for k in LOOK_KEYS}), effect_settings=start.effects)
         folder.mkdir(parents=True, exist_ok=False)
         try:
             for sub in SUBDIRS:
@@ -407,13 +414,16 @@ class ProjectStore:
         for cam in [*p.room_sounds, *p.cameras]:
             for rec in cam.recordings:
                 heard = [f for t in rec.tracks if t.on for f in t.files]  # room sound: every track that is on
-                rec.offline = any(not Path(f).exists() for f in heard or rec.files)
+                rec.missing = [f for f in dict.fromkeys(heard or rec.files) if not Path(f).exists()]
+                rec.offline = bool(rec.missing)
+                rec.drive_away = rec.offline and drive_away(rec.missing[0])
                 if rec.proxy_path and not Path(rec.proxy_path).exists():
                     # previews live in the project's own folder: one that moved brings them along
                     here = folder / "proxies" / Path(rec.proxy_path).name
                     if here.exists():
                         rec.proxy_path = str(here)
         p.master_offline = p.master_audio is not None and not Path(p.master_audio.path).exists()
+        p.master_drive_away = p.master_offline and drive_away(p.master_audio.path)
         return p
 
     def list(self) -> list[ProjectSummary]:

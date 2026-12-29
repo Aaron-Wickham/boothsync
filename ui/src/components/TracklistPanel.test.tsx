@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { Project, Tracklist } from "../api/types";
-import { project } from "../test/fixtures";
+import { job, project } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -391,6 +391,25 @@ describe("Tracklist: music sources and match confidence", () => {
     expect(await within(list).findByRole("button", { name: "Named Disclosure – Latch" })).toBeDisabled();
     expect(changed).toHaveBeenCalled();
     expect(within(list).getByRole("button", { name: "Use this name: Untitled Dub" })).toBeEnabled();
+  });
+
+  it("a lookup that failed for some songs says how many and why, once", async () => {
+    const looked = (over: object[]) => ({ available: { ready: true, key_set: true, fpcalc: true, detail: null }, results: over as never });
+    const why = "Couldn't reach AcoustID. Check the connection and try again.";
+    mu.settings.mockResolvedValue({ ...SETTINGS, acoustid_key_set: true, lookup: { ready: true, key_set: true, fpcalc: true, detail: null } });
+    mu.lookupState.mockResolvedValue(looked([
+      { song_id: "s2", start: 300, end: 500, found: { artist: null, title: "Night Bus Dub", score: 0.9, id: "r1" } },
+      { song_id: "s3", start: 500, end: 700, found: null, error: why },
+      { song_id: "s4", start: 700, end: 760, found: null, error: why },
+    ]));
+    const done = job("l", { kind: "lookup", target: null, status: "done", progress: 1 });
+    render(
+      <ToastProvider>
+        <TracklistPanel project={withMaster()} readOnly={false} onChanged={vi.fn().mockResolvedValue(undefined)} jobs={[done]} />
+      </ToastProvider>,
+    );
+    expect(await screen.findByText(`2 songs couldn't be looked up. ${why}`)).toBeInTheDocument();
+    expect(screen.getByText("Names found for 1 of 3 songs")).toBeInTheDocument();
   });
 
   it("a list from a DJ history says where it came from and how sure its times are, in one line", () => {

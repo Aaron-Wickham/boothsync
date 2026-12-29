@@ -34,6 +34,14 @@ describe("clip bank rules", () => {
     expect(existingClip([s], { kind: "span", start: 300.02, end: 410 }, a, 1 / 30)).not.toBeNull();
     expect(existingClip([s], { kind: "span", start: 300.2, end: 410 }, a, 1 / 30)).toBeNull();
   });
+  it("a drop clip stays its drop's when the drop moves by up to half a beat, and goes to the nearer of two", () => {
+    const at = (drop_t: number) => existingClip([clip({ drop_t })], { kind: "drop", t: 410 }, a, 1 / 30);
+    expect(at(410.24)).not.toBeNull(); // half a beat at 120 BPM is 0.25 s
+    expect(at(410.27)).toBeNull();
+    const near = { ...a, drops: [a.drops[0], { ...a.drops[0], id: "near", t: 410.3, anchor_t: null }] };
+    expect(existingClip([clip({ drop_t: 410.2 })], { kind: "drop", t: 410 }, near, 1 / 30)).toBeNull();
+    expect(existingClip([clip({ drop_t: 410.2 })], { kind: "drop", t: 410.3 }, near, 1 / 30)).not.toBeNull();
+  });
   it("row text: two songs as A to B, seconds over an unsure grid", () => {
     expect(clipSong(clip({ start: 900, end: 1100 }), a)).toBe("Song 1 to Song 2");
     expect(clipSong(clip({ song_label: "" , start: 5000, end: 5100 }), a)).toBe("Song unknown");

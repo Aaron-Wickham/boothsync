@@ -414,7 +414,7 @@ KEPT_FIELDS = ("duration_s", "waveform", "found_t", "found_end", "found_score", 
 
 
 def _key(t: Track) -> str:
-    """A track as the list names it ("ZUKE – San Andreas Dub" and "ZUKE - ZUKE - San Andreas Dub" are one)."""
+    """A track as the list names it ("NOVA – Night Bus Dub" and "NOVA - NOVA - Night Bus Dub" are one)."""
     return track_name(t.artist, t.title).casefold()
 
 

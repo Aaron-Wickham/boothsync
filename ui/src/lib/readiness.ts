@@ -2,6 +2,7 @@ import type { Job, Project, Recording } from "../api/types";
 import { playsOriginal } from "./originalPlayer";
 import { groupJobs, jobsForProject, latestJob } from "./jobs";
 import { minutesText } from "./timeLeft";
+import { musicGone, recGone } from "./missing";
 import { soundRows } from "./roomSound";
 
 export interface ReadinessReason {
@@ -50,6 +51,10 @@ export function usableRecordings(project: Project, jobs: Job[]) {
   return soundRows(project).flatMap((c) => c.recordings).filter((r) => !r.offline && !isFailedRecording(r, jobs));
 }
 
+const GONE = "All recordings were moved or deleted.";
+/** every file is gone from a drive that is there: connecting one won't help */
+const allGone = (recs: Recording[]) => recs.every(recGone);
+
 /** Readiness is derived from data only; it never has a loading state. */
 export function readiness(project: Project, allJobs: Job[]): Readiness {
   const jobs = jobsForProject(allJobs, project);
@@ -78,7 +83,7 @@ export function readiness(project: Project, allJobs: Job[]): Readiness {
   let reason = none;
   if (!project.master_audio) reason = { ...none, text: "Add the music to start syncing" };
   else if (filmed.size === 0) reason = { ...none, text: "Add a camera and its footage" };
-  else if (!active.some((r) => filmed.has(r.id))) reason = { ...none, text: "All recordings are offline. Connect the drive." };
+  else if (!active.some((r) => filmed.has(r.id))) reason = { ...none, text: allGone(recs.filter((r) => filmed.has(r.id))) ? GONE : "All recordings are offline. Connect the drive." };
   else if (!usable.some((r) => filmed.has(r.id))) reason = { ...none, text: "Every recording failed", action: "jobs" };
   else if (!ready) {
     const bits = [];
@@ -143,7 +148,9 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
     return { ...base, action: "camera", title: "Add a camera's footage.", body: "One per camera you filmed with. Then add its files or its folder." };
   }
   if (filmedOnline.length === 0) {
-    return { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Connect your footage drive.", body: "All recordings are offline." };
+    return allGone(filmed)
+      ? { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Locate your footage.", body: GONE }
+      : { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Connect your footage drive.", body: "All recordings are offline." };
   }
   if (filmedOnline.every((x) => isFailedRecording(x, jobs))) {
     return {
@@ -152,9 +159,10 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
     };
   }
   if (project.master_offline && !r.ready) {
+    const gone = musicGone(project);
     return {
-      ...base, action: "continue", enabled: false, reason: "The music is offline",
-      title: "Connect the drive with your music.", body: "Syncing waits until BoothSync can read the music.",
+      ...base, action: "continue", enabled: false, reason: gone ? "The music was moved or deleted" : "The music is offline",
+      title: gone ? "Locate your music." : "Connect the drive with your music.", body: "Syncing waits until BoothSync can read the music.",
     };
   }
   if (r.stuckIds.length > 0) {

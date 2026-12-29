@@ -3,16 +3,19 @@ import { api } from "../api/client";
 import type { Fps, Project } from "../api/types";
 import { describeError } from "../lib/errors";
 import { fpsKnown, fpsLabel, lengthLabel } from "../lib/mediaWarnings";
+import { useLocate } from "../lib/useLocate";
 import { useSettingSteps } from "../lib/settingSteps";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { MenuButton } from "../ui/Menu";
+import { Button } from "../ui/Button";
 import { Segmented } from "../ui/Segmented";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
 import { Row } from "../ui/Row";
 import { StatusDot } from "../ui/StatusDot";
 import ConfirmDialog from "./ConfirmDialog";
+import { LocateLine } from "./LocateLine";
 import PathInput from "./PathInput";
 import SoundKind from "./SoundKind";
 import { soundRows } from "../lib/roomSound";
@@ -104,12 +107,16 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
   const cardRef = useRef<HTMLElement>(null);
   const refocusPaste = useRef(false);
   const hasMaster = master !== null;
+  const focusMenu = () => cardRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Music actions"]')?.focus();
+  const find = useLocate(project.id, "master", !!master && project.master_offline, onChanged, () => {
+    if (document.activeElement === document.body) focusMenu();
+  });
   // Also after a first master set from the always-open field: it folds away, so focus lands on the ⋯ menu, not the page.
   useEffect(() => {
     if (!pathOpen && hasMaster && refocusPaste.current) {
       refocusPaste.current = false;
       // the field opened from the ⋯ menu (or was the only way in): focus goes to that menu
-      cardRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Music actions"]')?.focus();
+      focusMenu();
     }
   }, [pathOpen, hasMaster]);
   const foldPath = () => {
@@ -195,7 +202,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
 
   const chooseRef = useRef(choose);
   chooseRef.current = choose;
-  const idle = !readOnly && !picking && !applying;
+  const idle = !readOnly && !picking && !applying && !find.busy;
   const idleRef = useRef(idle);
   idleRef.current = idle;
   useImperativeHandle(
@@ -320,6 +327,11 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
               </>
             )}
           </span>
+          {project.master_offline && !picking && !applying && (
+            <Button size="sm" busy={find.looking} busyLabel="Looking…" disabled={readOnly || find.busy} aria-label={find.looking ? undefined : `Locate ${name}`} onClick={() => void find.locate()}>
+              Locate…
+            </Button>
+          )}
           <MenuButton
             label="Music actions"
             trigger="more"
@@ -343,8 +355,9 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
           </div>
         </>
       )}
-      {(picking || syncError || pickError || pathOpen || !master || fmtOpen || fmtError) && (
+      {(find.line || picking || syncError || pickError || pathOpen || !master || fmtOpen || fmtError) && (
         <div className={master ? "panel-body stack master-extra" : "stack"}>
+          <LocateLine line={find.line} />
           {picking && <p className="hint">The Finder picker may be behind this window.</p>}
           {syncError && (
             <Notice tone="error" role="alert" action={{ label: "Try again", disabled: readOnly || applying, onClick: () => void retrySync() }}>

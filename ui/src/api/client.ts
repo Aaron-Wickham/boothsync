@@ -17,6 +17,7 @@ import type {
   FramingCheck,
   FramingState,
   Job,
+  LocateAnswer,
   MoveTo,
   MotionCatalogue,
   MotionPreset,
@@ -299,7 +300,7 @@ export const api = {
   clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
   /** what new projects start from (Settings) */
   getDefaults: () => request<ProjectDefaults>("GET", "/api/defaults"),
-  patchDefaults: (patch: Partial<Pick<ProjectDefaults, "energy" | "plan" | "export_folder">> & { motion?: EffectSettingT }) => request<ProjectDefaults>("PATCH", "/api/defaults", patch),
+  patchDefaults: (patch: Partial<Pick<ProjectDefaults, "energy" | "plan" | "export_folder">> & { motion?: EffectSettingT; look?: LookSettings }) => request<ProjectDefaults>("PATCH", "/api/defaults", patch),
   /** a dropped track file's bytes, kept in the project's tracks/ folder; its path for addTrackFiles */
   uploadTrackFile: (id: string, file: File): Promise<{ path: string }> =>
     request<{ path: string }>("PUT", `${base(id)}/tracklist/upload?name=${encodeURIComponent(file.name)}`, undefined, { timeout: "long", raw: file }),
@@ -342,6 +343,12 @@ export const api = {
   retryJob: (jobId: string) => request<Job>("POST", `/api/jobs/${seg(jobId)}/retry`),
   acceptSync: (id: string, recId: string) => request<SyncResult>("POST", `${base(id)}/sync/${seg(recId)}/accept`),
   unacceptSync: (id: string, recId: string) => request<SyncResult>("POST", `${base(id)}/sync/${seg(recId)}/unaccept`),
+  /**
+   * Find missing files in these files and folders. `recId`: one recording, or "master" for the music; without it
+   * everything that is missing. A big drive takes a while to look through, so it has no time limit.
+   */
+  locate: (id: string, paths: string[], recId?: string) =>
+    request<LocateAnswer>("POST", `${base(id)}/locate`, { paths, ...(recId && { rec_id: recId }) }, { timeout: null }),
   resyncOne: (id: string, recId: string) => request<Job>("POST", `${base(id)}/sync/${seg(recId)}`),
   resync: (id: string) => request<Job[]>("POST", `${base(id)}/sync`),
   nudge: (id: string, recId: string, deltaS: number) =>
@@ -652,7 +659,7 @@ export const music = {
   library: (id: string) => request<{ folder: string | null; indexed: number; failed: number; found: { folder: string; tracks: unknown[] } | null }>("GET", `${base(id)}/music/library`),
   /** AcoustID: job "lookup"; 409 lookup_unavailable without a key or fpcalc */
   lookup: (id: string) => request<Job>("POST", `${base(id)}/music/lookup`),
-  lookupState: (id: string) => request<{ available: { ready: boolean; key_set: boolean; fpcalc: boolean; detail: string | null }; results: unknown[] | null }>("GET", `${base(id)}/music/lookup`),
+  lookupState: (id: string) => request<{ available: { ready: boolean; key_set: boolean; fpcalc: boolean; detail: string | null }; results: LookupResult[] | null }>("GET", `${base(id)}/music/lookup`),
 };
 
 // ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
@@ -709,7 +716,7 @@ export const gradeFileUrl = (id: string, level: ColourLevel) => `${base(id)}/col
 
 // ---- Cuts' Looks (engine api/looks.py) ----
 // (appended; its own import so the block above stays as it was)
-import type { LookCuts, LookSettings, SavedLook } from "./types";
+import type { LookCuts, LookSettings, LookupResult, SavedLook } from "./types";
 
 /** Every Look, the app's own first. 404 on older engines, which can't preview one either. */
 export const getLooks = () => request<{ looks: SavedLook[] }>("GET", "/api/looks");

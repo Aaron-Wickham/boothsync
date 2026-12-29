@@ -838,6 +838,25 @@ describe("Song map editing: fix round 1", () => {
     expect(a.patchOverrides).toHaveBeenCalledTimes(1);
   });
 
+  it("a drop picked the moment a save lands stays picked, though the one picked before it is gone from the answer", async () => {
+    a.patchOverrides.mockResolvedValueOnce(ready()); // Drop 1 is back where it was: the moved one it was selected as is gone
+    renderScreen();
+    await loaded();
+    await selectDrop(/^Drop 1, Song 1/);
+    key("ArrowRight", { altKey: true });
+    // the click comes after the answer is drawn and before React runs that drawing's effects
+    await new Promise<void>((clicked) => {
+      const seen = new MutationObserver(() => {
+        if (!head().textContent?.includes("Saved")) return;
+        seen.disconnect();
+        within(parts()).getByRole("button", { name: /^Drop 2, Song 1/ }).click();
+        clicked();
+      });
+      seen.observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 2"));
+  });
+
   it("while an edit saves, Undo names that edit", async () => {
     const res = deferred<AnalysisView>();
     a.patchOverrides.mockResolvedValueOnce(ready()).mockReturnValueOnce(res.promise);

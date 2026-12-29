@@ -142,7 +142,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
     // the item is gone (merged, removed, re-analysed away): back to the summary. A drop or boundary
     // an edit is still creating exists only once the engine answers: keep it selected meanwhile.
     const waiting = selection && pendingSel.some((p) => p.kind === selection.kind && Math.abs(p.t - selection.t) < 1e-6);
-    if (selection && data && !resolved && !preview && !waiting) setSelection(null);
+    if (selection && data && !resolved && !preview && !waiting) setSelection((now) => (now === selection ? null : now)); // not what was picked since
   }, [selection, data, resolved, preview, pendingSel]);
   const select = useCallback<SelectFn>(
     (sel, seekT) => {

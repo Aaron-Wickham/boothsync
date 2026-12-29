@@ -67,6 +67,8 @@ interface Props {
   fps: Fps;
   masterDuration: number;
   master: MasterState;
+  /** what the music's row says while it can't be read */
+  masterNote?: string;
   peaks: { span: MasterPeaks | null; error: boolean; retry: () => void };
   selectedCam: string | null;
   /** Pointer seeking: down, each move while dragging, release. */
@@ -241,7 +243,7 @@ function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadS
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, light = null, clockFrom = 0, rulerLabels, rows, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, light = null, clockFrom = 0, rulerLabels, rows, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null, masterNote } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const size = useCanvasSize(tracks);
@@ -480,7 +482,7 @@ function Timeline(props: Props) {
           )}
           {songMap?.masterOverlay}
           <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
-          {master === "offline" && <span className="lane-note">The music is offline. Connect its drive.</span>}
+          {master === "offline" && <span className="lane-note">{masterNote}</span>}
           {master === "unset" && <span className="lane-note">No music yet.</span>}
           {master === "ok" && peaks.error && (
             <span className="lane-note">

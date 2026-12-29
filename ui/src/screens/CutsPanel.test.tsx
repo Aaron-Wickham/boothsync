@@ -145,15 +145,15 @@ describe("Cuts panel: whole set", () => {
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
   });
 
-  it("Shot plan: a project without one reads Even; Club sends the plan alone and says what it does", async () => {
+  it("Shot plan: a project without one reads Even; Standard sends the plan alone and says what it does", async () => {
     renderScreen();
     const p = await panel();
     const plan = p.getByRole("radiogroup", { name: "Shot plan" });
     expect(within(plan).getByRole("radio", { name: "Even" })).toBeChecked();
     // what each plan does is its option's tooltip, not a line under it
     expect(within(plan).getByRole("radio", { name: "Even" })).toHaveAttribute("title", expect.stringMatching(/Every camera by the mix alone/));
-    expect(within(plan).getByRole("radio", { name: "Club" })).toHaveAttribute("title", expect.stringMatching(/the room on every drop/));
-    fireEvent.click(within(plan).getByRole("radio", { name: "Club" }));
+    expect(within(plan).getByRole("radio", { name: "Standard" })).toHaveAttribute("title", expect.stringMatching(/Drops open on the DJ, then the crowd leads/));
+    fireEvent.click(within(plan).getByRole("radio", { name: "Standard" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { plan: "club" }));
     // the cameras have roles, so the plan works as it says: no warning line
     expect(p.queryByText(/No camera has a role yet/)).toBeNull();
@@ -848,10 +848,15 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     expect(shots[2]).toHaveAccessibleDescription("On the drop");
     expect(shots[3]).toHaveAttribute("title", "Every 8 beats");
     expect(screen.queryByTestId("cut-tip")).toBeNull();
-    act(() => shots[3].focus());
-    expect(screen.getByTestId("cut-tip")).toHaveTextContent("Every 8 beats");
-    act(() => shots[3].blur());
-    expect(screen.queryByTestId("cut-tip")).toBeNull();
+    // cuts, a width or a map that land after the focus take the tip away until the next one: focus until it holds
+    await waitFor(async () => {
+      const cut = (await shotButtons())[3];
+      act(() => cut.blur());
+      act(() => cut.focus());
+      expect(screen.getByTestId("cut-tip")).toHaveTextContent("Every 8 beats");
+    });
+    act(() => (document.activeElement as HTMLElement).blur());
+    await waitFor(() => expect(screen.queryByTestId("cut-tip")).toBeNull());
   });
 
   const deferred = () => {

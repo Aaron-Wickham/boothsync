@@ -157,7 +157,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
         </div>
       </header>
       {lost && <EngineLostNotice onRetry={check} />}
-      {!lost && project && state && <OfflineNotice project={project} onCheck={state.refetch} />}
+      {!lost && project && state && !state.offline && <OfflineNotice project={project} onCheck={state.refetch} />}
       {/* one bar at a time: a drive that is gone is why, when both are true */}
       {!lost && project && !anyOffline(project) && <ColourNotice onColour={pathname.endsWith("/colour")} />}
       <HelpContext.Provider value={help}>
