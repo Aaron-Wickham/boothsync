@@ -44,7 +44,7 @@ from boothsync.colour_files import ColourFiles, editor_notes, name_files, save_b
 from boothsync.export.chapters import FEW_NOTE, chapter_list
 from boothsync.colour_match import CameraMatch, apply as apply_lumetri, at_strength, decode_frame, default_reference, describe, match_cameras, moments
 from boothsync.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, sequence_fingerprint, unfollowed_cameras
-from boothsync.export.common import SEE_MARKERS, drop_names, not_carried, not_carried_notes
+from boothsync.export.common import SEE_MARKERS, drop_names, not_carried, not_carried_notes, picture_lengths
 from boothsync.export.crowd_ride import Ride, crowd_ride
 from boothsync.export import color_chip
 from boothsync.export.crowd_stem import Bed, Stem, Stretch, bed_stretches, edge_gain, ensure_stem, stops_early
@@ -1135,7 +1135,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
         seqs.append(stacked_sequence(c.project, seq, c.a, start, fps,
                                      colour_lumetri(c.project, shots, c.a.music_span), audio_channels))
     coloured = files_of(cut, c, seqs, shots)
-    xml = write_xmeml(seqs)
+    xml = write_xmeml(picture_lengths(seqs))
     stamp = now()
     folder = saving.save_folder(c.project, c.project_dir)
     path = saving.write_main(c.project, folder, f"{saving.stem_of(c.project)}.xml", xml, exists)
@@ -1475,7 +1475,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     stamp = now()
     what = f"· {_safe_name(seqs[0].name)}" if len(seqs) == 1 else "clips"
     coloured = name_files(project, c.project_dir, seqs, extras.colour)
-    path = _create(exports, project.name, stamp, write_xmeml(seqs), what)
+    path = _create(exports, project.name, stamp, write_xmeml(picture_lengths(seqs)), what)
     saving.remember(project_id, path)
     if exports != saving.own_exports(c.project_dir):
         saving.note_stems(c.project_dir, path, seqs)

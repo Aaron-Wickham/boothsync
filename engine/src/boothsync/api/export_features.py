@@ -40,6 +40,7 @@ from boothsync.api.services import ApiError, Services, find_camera, get_services
 from boothsync.clips import clip_views
 from boothsync.export.clip import clip_sequence, clip_window
 from boothsync.export.crowd_stem import StemCancelled, bed_stretches, ensure_stem
+from boothsync.export.common import picture_lengths
 from boothsync.export.fcpxml import write_fcpxml
 from boothsync.export.lufs import plan_trim, target_lufs
 from boothsync.export.mic_delay import estimate_delay
@@ -257,7 +258,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     # FCPXML has no place for the match: it goes in the cameras' colour files too
     coloured = ex.files_of(cut, c, seqs, set_shots, True)
     path = saving.write_main(c.project, saving.save_folder(c.project, c.project_dir), name,
-                             write_fcpxml(seqs, event=c.project.name, starts=starts), exists)
+                             write_fcpxml(picture_lengths(seqs), event=c.project.name, starts=starts), exists)
     saving.remember(project_id, path)
     saving.note_stems(c.project_dir, path, seqs)
     if ids is None:

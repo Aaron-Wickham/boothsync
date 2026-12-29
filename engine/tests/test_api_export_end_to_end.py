@@ -8,8 +8,10 @@ import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 from datetime import datetime
+from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from conftest import make_video, make_wav, noise_bursts
@@ -36,8 +38,9 @@ def files(tmp_path_factory):
     music = noise_bursts(seconds, 48000, seed=11)
     master = make_wav(d, "master.wav", music)
     cams = []
-    for n in (1, 2):
-        cams.append(make_video(d, f"cam{n}.mp4", w=320, h=180, seconds=seconds + 6, audio=music))
+    longer = np.pad(music, (0, int(6.07 * 48000)))  # the second one's sound runs on a frame after its picture
+    for n, sound in ((1, music), (2, longer)):
+        cams.append(make_video(d, f"cam{n}.mp4", w=320, h=180, seconds=seconds + 6, audio=sound, audio_seconds=len(sound) / 48000))
     proxy = d / "proxies" / "r1.mp4"
     proxy.parent.mkdir()
     shutil.copy(cams[0], proxy)
@@ -91,3 +94,14 @@ def test_a_full_set_export_with_everything_on(client, fake, files, monkeypatch):
     assert size == f"{min(1920, body['sequence']['width'])},{min(1920, body['sequence']['width']) * 9 // 16}"
     assert Path(body["chapters_path"]).is_file()
     assert client.get(f"/api/projects/{pid}/export").json()["done"] is True
+    # a camera's file is as long as its picture, in the Premiere file and in the Final Cut one
+    frames = {p.name: int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames", "-of", "csv=p=0",
+                                          str(p)], capture_output=True, text=True).stdout) for p in (cam1, cam2)}
+    rate = 30000 / 1001
+    assert round(probe_file(cam2).duration_s * rate) == frames[cam2.name] + 1
+    said = {f.findtext("name"): int(f.findtext("duration")) for f in root.iter("file") if f.findtext("name") in frames}
+    assert said == frames
+    r = client.post(f"/api/projects/{pid}/export/fcpxml")
+    assert r.status_code == 200, r.text
+    assets = {a.get("name"): float(Fraction(a.get("duration").rstrip("s"))) for a in ET.parse(r.json()["path"]).iter("asset")}
+    assert {n: round(assets[n] * rate) for n in frames} == frames
