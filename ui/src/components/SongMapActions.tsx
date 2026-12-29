@@ -65,8 +65,8 @@ export interface MenuItem {
 
 // ---- save state ---------------------------------------------------------------------------------------
 
-/** Saving and Saved for a screen reader; "Not saved. Try again" or why a change was refused, over the row (nothing until the first edit). */
-export function SaveNote({ save, onRetry }: { save: SaveState; onRetry: () => void }) {
+/** Saving and Saved for a screen reader; "Not saved" with Try again and Discard, or why a change was refused, over the row (nothing until the first edit). */
+export function SaveNote({ save, onRetry, onDiscard }: { save: SaveState; onRetry: () => void; onDiscard: () => void }) {
   if (save.kind === "idle") return null;
   // saving and saved are said, not shown: the change itself is already on the timeline
   if (save.kind === "saving") return <span className="save-state sr-only">Saving…</span>;
@@ -74,9 +74,12 @@ export function SaveNote({ save, onRetry }: { save: SaveState; onRetry: () => vo
   if (save.kind === "rejected") return <span className="tl-head-msg save-state">{save.text}</span>;
   return (
     <span className="tl-head-msg save-state danger-text">
-      Not saved.{" "}
+      {save.about ? `${save.about} not saved.` : "Not saved."}{" "}
       <Button variant="danger" size="sm" onClick={onRetry}>
         Try again
+      </Button>{" "}
+      <Button variant="ghost" size="sm" onClick={onDiscard}>
+        Discard
       </Button>
     </span>
   );

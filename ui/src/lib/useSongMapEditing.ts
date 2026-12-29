@@ -20,7 +20,7 @@ import {
   type SelectFn,
   type Selection,
 } from "./songMap";
-import { applyOptimistic, boundaryDragTarget, edits, PHRASE_BARS, stepDownbeat, type Edit, type Optimistic } from "./songMapEdit";
+import { applyOptimistic, boundaryDragTarget, edits, PAUSED, PHRASE_BARS, stepDownbeat, type Edit, type Optimistic } from "./songMapEdit";
 import { useAnalysis } from "./useAnalysis";
 import { useSongMapEdits, type SongMapEdits } from "./useSongMapEdits";
 import type { Project } from "../api/types";
@@ -182,7 +182,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
   const rename = useCallback(
     (sel: Selection) => {
       if (base.readOnly) {
-        say("Edits are paused until the new analysis is ready.");
+        say(PAUSED);
         return;
       }
       setSelection(sel);

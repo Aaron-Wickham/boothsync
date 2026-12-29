@@ -16,8 +16,8 @@ export type SaveState =
   | { kind: "saved" }
   /** a 400 or a 409: reverted, with the reason */
   | { kind: "rejected"; text: string }
-  /** a network failure: reverted, the queue holds until Retry */
-  | { kind: "failed" };
+  /** a network failure: reverted, the queue holds until Retry or Discard */
+  | { kind: "failed"; about?: string };
 
 interface Pending {
   kind: "edit" | "undo" | "redo";
@@ -46,6 +46,8 @@ export interface SongMapEdits {
   clearRedo: () => void;
   /** re-send the edit that failed on the network */
   retry: () => void;
+  /** leave it out, with what was queued on top of it: edits and Undo work again */
+  discard: () => void;
   /** the selections queued edits will make (a new drop or boundary exists only once the engine answers) */
   pending: Selection[];
 }
@@ -68,7 +70,7 @@ interface Options {
 /**
  * The song map's serial PATCH queue (the useNudgeQueue pattern): one gesture is one PATCH and one
  * undo step. Positional edits are drawn at their target while queued; a 400 reverts with the reason,
- * a network failure reverts and holds the queue for Retry, a 409 means the analysis went stale: the
+ * a network failure reverts and holds the queue for Retry or Discard, a 409 means the analysis went stale: the
  * queue and the undo stack are dropped. Undo / redo send a `restore` of an override snapshot.
  */
 export function useSongMapEdits(o: Options): SongMapEdits {
@@ -143,13 +145,17 @@ export function useSongMapEdits(o: Options): SongMapEdits {
       },
       (e) => {
         const cc = ctx.current;
+        const putBack = () => {
+          if (head.edit?.back) cc.setSelection(head.edit.back);
+          else if (head.edit?.select) cc.setSelection(head.prevSelection);
+        };
         const err = e instanceof ApiError ? e : new ApiError(0, "network", String(e));
         setInFlight(false);
         if (err.status === 409) {
           // the analysis is being redone: nothing queued can land
           setQueue([]);
           setStack({ undo: [], redo: [] });
-          const text = `Not saved. ${PAUSED}`;
+          const text = `${head.edit?.about ? `${head.edit.about} not saved.` : "Not saved."} ${PAUSED}`;
           setSave({ kind: "rejected", text });
           cc.announce(text);
           cc.setSelection(head.prevSelection);
@@ -168,14 +174,15 @@ export function useSongMapEdits(o: Options): SongMapEdits {
           }
           setSave({ kind: "rejected", text });
           cc.announce(text);
-          if (head.edit?.select) cc.setSelection(head.prevSelection);
+          putBack();
           done();
           return;
         }
         // network (or engine) failure: keep it at the head, drawn reverted, until Retry
-        setSave({ kind: "failed" });
-        cc.announce("Not saved.");
-        if (head.edit?.select) cc.setSelection(head.prevSelection);
+        const about = head.edit?.about;
+        setSave({ kind: "failed", about });
+        cc.announce(about ? `${about} not saved.` : "Not saved.");
+        putBack();
       },
     );
   }, [queue, inFlight, held]);
@@ -185,7 +192,7 @@ export function useSongMapEdits(o: Options): SongMapEdits {
   /** refuse while paused, or while a failed save waits for Retry (a new edit would build on a reverted view) */
   const refused = (c: Options) => {
     if (c.readOnly || !c.data) c.announce(PAUSED);
-    else if (heldRef.current) c.announce("Not saved. Try again.");
+    else if (heldRef.current) c.announce("Not saved. Try again or discard it.");
     else return false;
     return true;
   };
@@ -207,6 +214,14 @@ export function useSongMapEdits(o: Options): SongMapEdits {
   const redo = useCallback(() => history("redo"), [history]);
   const clearRedo = useCallback(() => setStack((s) => (s.redo.length ? { ...s, redo: [] } : s)), []);
   const retry = useCallback(() => setSave((s) => (s.kind === "failed" ? { kind: "saving" } : s)), []);
+
+  const discard = useCallback(() => {
+    if (!heldRef.current) return;
+    setQueue([]);
+    setSave({ kind: "idle" });
+    ctx.current.announce("Change discarded.");
+    ctx.current.refetch(); // one that ran out of time may have landed after all
+  }, []);
 
   const display = useMemo(() => {
     if (!o.data) return null;
@@ -232,5 +247,5 @@ export function useSongMapEdits(o: Options): SongMapEdits {
   const pending = useMemo(() => queue.flatMap((p) => (p.kind === "edit" && p.edit?.select ? [p.edit.select] : [])), [queue]);
   const shownSave: SaveState = queue.length && !held ? { kind: "saving" } : save;
 
-  return { display, save: shownSave, submit, undo, redo, undoLabel, redoLabel, undoAt: topUndo?.at ?? null, redoAt: topRedo?.at ?? null, clearRedo, retry, pending };
+  return { display, save: shownSave, submit, undo, redo, undoLabel, redoLabel, undoAt: topUndo?.at ?? null, redoAt: topRedo?.at ?? null, clearRedo, retry, discard, pending };
 }

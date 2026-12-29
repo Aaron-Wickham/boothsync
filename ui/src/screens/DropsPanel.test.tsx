@@ -19,7 +19,7 @@ vi.mock("../api/client", async (orig) => {
   };
 });
 
-import { api, subscribe } from "../api/client";
+import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
 
 const a = vi.mocked(api);
@@ -204,6 +204,22 @@ describe("Drops panel: is it a drop?", () => {
     fireEvent.click(within(answers()).getByRole("button", { name: "Later" }));
     expect(within(toastRegion()).queryByText("Drop at 6:50 removed")).toBeNull();
     expect(within(toastRegion()).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("an answer that wasn't saved: back to that drop, the message names it, and it can be discarded", async () => {
+    a.patchOverrides.mockRejectedValueOnce(new ApiError(500, "http_500", ""));
+    renderScreen();
+    await loaded();
+    fireEvent.click(noBtn());
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(again.closest(".save-state")).toHaveTextContent("Drop at 6:50 not saved.");
+    expect(openAt()).toBe("Is the drop at 6:50 a drop?");
+    await waitFor(() => expect(within(toastRegion()).queryByText("Drop at 6:50 removed")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Discard" })).toBeNull());
+    a.patchOverrides.mockResolvedValue(ready());
+    fireEvent.click(yesBtn());
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "confirm_drop", t: 410 }]));
   });
 
   it("No, then ⌘Z: the drop is back", async () => {
@@ -399,6 +415,17 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     expect(sugCards()).toHaveLength(4);
   });
 
+  it("a drop selected on the timeline is the one shown and answered, also once every drop is checked", async () => {
+    a.getAnalysis.mockResolvedValue(checked());
+    renderScreen();
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: /^Drop 2, Song 1/ }));
+    await waitFor(() => expect(openAt()).toBe("Is the drop at 13:30 a drop?"));
+    key("n", { code: "KeyN" });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "remove_drop", t: 810 }]));
+    expect(a.patchOverrides).toHaveBeenCalledTimes(1);
+  });
+
   it("Skip the rest folds them to one line; Show brings them back", async () => {
     a.getAnalysis.mockResolvedValue(checked());
     renderScreen();
@@ -444,6 +471,40 @@ describe("Drops panel: Play through and Mark drop", () => {
     expect(playheadAt()).toBe(406);
     expect(btn("Stop")).toBeInTheDocument();
     fireEvent.click(btn("Stop"));
+    await waitFor(() => expect(btn("Play through")).toBeInTheDocument());
+  });
+
+  const without = (t: number) => answer((d) => {
+    d.drops = d.drops.filter((x) => x.t !== t);
+    d.overrides.drops_removed = [{ t, orphaned: false }];
+  });
+
+  it("No while it plays goes on to the next one, never back", async () => {
+    a.patchOverrides.mockResolvedValue(without(810));
+    renderScreen();
+    await loaded();
+    fireEvent.click(card("13:30"));
+    fireEvent.click(btn("Play through"));
+    fireEvent.click(noBtn());
+    await waitFor(() => expect(within(list()).queryByRole("button", { name: /^Drop at 13:30/ })).toBeNull());
+    expect(openAt()).toBe("Is the drop at 28:30 a drop?");
+    expect(playheadAt()).toBe(1706);
+    expect(btn("Stop")).toBeInTheDocument();
+  });
+
+  it("No to the last one ends it", async () => {
+    a.getAnalysis.mockResolvedValue(answer(allConfirmed));
+    a.patchOverrides.mockResolvedValue(answer((d) => {
+      allConfirmed(d);
+      d.drops = d.drops.filter((x) => x.t !== 1710);
+      d.overrides.drops_removed = [{ t: 1710, orphaned: false }];
+    }));
+    renderScreen();
+    await loaded();
+    fireEvent.click(btn("Show the drops"));
+    fireEvent.click(card("28:30"));
+    fireEvent.click(btn("Play through"));
+    fireEvent.click(noBtn());
     await waitFor(() => expect(btn("Play through")).toBeInTheDocument());
   });
 

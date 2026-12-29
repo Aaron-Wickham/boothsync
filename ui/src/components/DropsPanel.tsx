@@ -170,7 +170,7 @@ function DropsPanel(props: Props) {
   // ---- "Drop removed · Undo": the toast belongs to that one removal ----
   // It is taken away the moment anything else changes the song map (or the removal is undone another way), so its
   // Undo can never take back a different change.
-  const removal = useRef<{ dismiss: () => void; before: string; after: string | null; stamp: number | null | undefined; undo: boolean } | null>(null);
+  const removal = useRef<{ t: number; dismiss: () => void; before: string; after: string | null; stamp: number | null | undefined; undo: boolean } | null>(null);
   const mapKey = JSON.stringify(state.data?.overrides ?? null);
   const live = useRef({ mapKey, stamp: props.undoStamp, onUndo: props.onUndo, onUndoMap: props.onUndoMap });
   live.current = { mapKey, stamp: props.undoStamp, onUndo: props.onUndo, onUndoMap: props.onUndoMap };
@@ -227,14 +227,24 @@ function DropsPanel(props: Props) {
   // the unlikely suggestions wait behind "Show N unlikely" (last in the list): the walk and Y / N skip them until shown
   const [showUnlikely, setShowUnlikely] = useState(place?.unlikely ?? false);
   const unlikelyCount = allSuggestions.filter(isUnlikely).length;
-  const suggestions = useMemo(() => (showUnlikely ? allSuggestions : allSuggestions.filter((sg) => !isUnlikely(sg))), [allSuggestions, showUnlikely]);
+  const selT = resolved && resolved.kind === "drop" ? resolved.drop.t : null;
+  /** the possible drop selected on the timeline, an unlikely one too */
+  const selSug = allSuggestions.find((sg) => selT !== null && Math.abs(sg.t - selT) < EPS) ?? null;
+  const suggestions = useMemo(() => (showUnlikely ? allSuggestions : allSuggestions.filter((sg) => !isUnlikely(sg) || sg === selSug)), [allSuggestions, showUnlikely, selSug]);
   // the card shown open: the drop selected on the timeline, else the last one picked, else the first still to answer
   const [pickedT, setPickedT] = useState<number | null>(place?.at ?? null);
-  const selT = resolved && resolved.kind === "drop" ? resolved.drop.t : null;
-  let ci = indexAt(items, selT);
-  if (ci < 0) ci = indexAt(items, pickedT);
+  const selIndex = indexAt(items, selT);
+  /** chosen (on the timeline, or by the panel), not just the first still to answer */
+  const chosen = selIndex >= 0 ? selIndex : indexAt(items, pickedT);
+  let ci = chosen;
   if (ci < 0) ci = items.findIndex((d) => !d.confirmed);
   const cur: EffectiveDrop | undefined = ci >= 0 ? items[ci] : undefined;
+
+  // the removal wasn't saved: its drop is selected again, so nothing says it was removed
+  useEffect(() => {
+    const r = removal.current;
+    if (r && r.after === null && selT !== null && Math.abs(selT - r.t) < EPS) endRemoval();
+  }, [selT]);
 
   // the open card stays in view as Play through (or Y / N) moves down the list
   const listRef = useRef<HTMLUListElement>(null);
@@ -261,8 +271,8 @@ function DropsPanel(props: Props) {
 
   // ---- Play through: each drop from 2 bars before to WATCH_AFTER bars after, back to back ----
   const [watching, setWatching] = useState(false);
-  const watchRef = useRef({ items, ci, playing, now, playFrom, pick, period: 0.5, announce: props.announce });
-  watchRef.current = { items, ci, playing, now, playFrom, pick, period: a ? beatPeriod(a.grid) : 0.5, announce: props.announce };
+  const watchRef = useRef({ items, chosen, playing, now, playFrom, pick, period: 0.5, announce: props.announce });
+  watchRef.current = { items, chosen, playing, now, playFrom, pick, period: a ? beatPeriod(a.grid) : 0.5, announce: props.announce };
   const startWatch = () => {
     if (!items.length) return;
     const first = cur ?? items[0];
@@ -279,13 +289,16 @@ function DropsPanel(props: Props) {
   useEffect(() => {
     if (!watching) return;
     let started = false;
+    /** the one playing: when it is removed, the next after it is */
+    let at = -Infinity;
     const id = window.setInterval(() => {
       const w = watchRef.current;
       if (w.playing) started = true;
       else if (started) return setWatching(false); // paused by hand: the play-through ends there
-      const d = w.items[w.ci];
-      if (!d || w.now() < d.t + WATCH_AFTER * 4 * w.period) return;
-      const next = w.items[w.ci + 1];
+      const d = w.items[w.chosen];
+      if (d) at = d.t;
+      if (d && w.now() < d.t + WATCH_AFTER * 4 * w.period) return;
+      const next = w.items.find((x) => x.t > at + EPS);
       if (!next) {
         setWatching(false);
         return w.announce(`Played all ${w.items.length} drops.`);
@@ -299,19 +312,27 @@ function DropsPanel(props: Props) {
   // ---- answers (also the keys: Y yes, N no, ⌥← ⌥→ a bar, D a drop at the playhead) ----
   const snap = a && cur?.off_downbeat ? edits.snapConfirm(a, cur) : null;
   const cantKeep = !!cur?.off_downbeat && !snap;
+  /** an answer moves on at once: when it isn't saved, the message names the drop and it is the one open again */
+  const answerTo = (e: Edit, t: number): Edit => ({ ...e, select: undefined, about: `Drop at ${fmtShort(t)}`, back: { kind: "drop", t } });
   const yes = () => {
     if (!a || !cur || locked || cantKeep) return;
-    if (snap) edit(snap);
-    else if (!cur.confirmed) edit({ ...edits.confirmDrop(a, cur), select: undefined });
+    if (snap) edit({ ...snap, about: `Drop at ${fmtShort(cur.t)}`, back: { kind: "drop", t: cur.t } });
+    else if (!cur.confirmed) edit(answerTo(edits.confirmDrop(a, cur), cur.t));
     if (!watching) advance(ci);
   };
   const no = () => {
     if (!a || !cur || locked) return;
     const at = cur.t;
-    edit({ ...edits.removeDrop(a, cur), select: undefined });
+    edit(answerTo(edits.removeDrop(a, cur), at));
     const dismiss = toast(`Drop at ${fmtShort(at)} removed`, props.onUndo || props.onUndoMap ? { action: { label: "Undo", onClick: undoRemoval } } : undefined);
-    removal.current = { dismiss, before: mapKey, after: null, stamp: undefined, undo: false };
-    if (!watching) advance(ci);
+    removal.current = { t: at, dismiss, before: mapKey, after: null, stamp: undefined, undo: false };
+    const next = watching ? items[ci + 1] : undefined;
+    if (next) {
+      pick(next);
+      return playFrom(next.t);
+    }
+    setWatching(false);
+    advance(ci);
   };
   const move = (dir: 1 | -1) => {
     if (!a || !cur || locked) return;
@@ -331,11 +352,11 @@ function DropsPanel(props: Props) {
   const [sugT, setSugT] = useState<number | null>(place?.sug ?? null);
   const [answered, setAnswered] = useState<Answered[]>(place?.answered ?? []);
   const [skipped, setSkipped] = useState(place?.skipped ?? false);
-  const openSug = suggestions.find((sg) => sugT !== null && Math.abs(sg.t - sugT) < EPS) ?? suggestions[0];
-  const sugIndex = openSug ? suggestions.indexOf(openSug) : -1;
+  const openSug = selSug ?? suggestions.find((sg) => sugT !== null && Math.abs(sg.t - sugT) < EPS) ?? suggestions[0];
   const answer = (sg: Suggestion, label: Answered["label"]) => {
     setAnswered((xs) => [...xs.filter((x) => Math.abs(x.t - sg.t) >= EPS), { t: sg.t, label }]);
-    const next = suggestions[sugIndex + 1] ?? suggestions.find((x) => x !== sg);
+    if (selT !== null) clearSelection(); // answered: the next one opens, not what was selected
+    const next = suggestions[suggestions.indexOf(sg) + 1] ?? suggestions.find((x) => x !== sg);
     setSugT(next ? next.t : null);
     if (next) props.seekTo(next.t);
   };
@@ -343,15 +364,16 @@ function DropsPanel(props: Props) {
     if (!a || locked) return;
     const e = sg.drop ? edits.promoteConfirmed(a, sg.drop) : edits.addConfirmed(a, sg.t);
     if (!e) return;
-    edit({ ...e, select: undefined });
+    edit(sg.drop ? answerTo(e, sg.t) : { ...e, select: undefined, about: `Drop at ${fmtShort(sg.t)}` });
     answer(sg, "Added");
   };
   const notOne = (sg: Suggestion) => {
     if (!a || locked) return;
-    edit({ ...(sg.drop ? edits.dismiss(a, sg.drop) : edits.dismissMissed(a, sg.t)), select: undefined });
+    edit(sg.drop ? answerTo(edits.dismiss(a, sg.drop), sg.t) : { ...edits.dismissMissed(a, sg.t), select: undefined, about: `Drop at ${fmtShort(sg.t)}` });
     answer(sg, "Not a drop");
   };
   const openSuggestion = (sg: Suggestion) => {
+    if (selT !== null) clearSelection();
     setSugT(sg.t);
     playFrom(sg.t);
   };
@@ -369,7 +391,7 @@ function DropsPanel(props: Props) {
     if (!a) return;
     saveWalk(projectId, { at: curT, sug: openSugKeep, answered, skipped, dropsOpen, unlikely: showUnlikely });
   }, [a, projectId, curT, openSugKeep, answered, skipped, dropsOpen, showUnlikely]);
-  const walking = !!progress?.done && !skipped && !!openSug && !dropsOpen;
+  const walking = !!progress?.done && !skipped && !!openSug && !dropsOpen && selIndex < 0;
   // ⌥[ ⌥]: from the playhead, the suggestions while they are what's open, else the found drops
   const step = (dir: 1 | -1) => {
     if (walking) {
@@ -384,10 +406,11 @@ function DropsPanel(props: Props) {
     else props.announce(noDropThatWay(dir));
   };
   // Y and N answer the open suggestion while walking them, else the open drop
-  const yesKey = () => (walking && openSug ? add(openSug) : yes());
-  const noKey = () => (walking && openSug ? notOne(openSug) : no());
-  const keyActs = useRef({ yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || walking });
-  keyActs.current = { yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || walking };
+  const asked = selSug ?? (walking ? openSug : null);
+  const yesKey = () => (asked ? add(asked) : yes());
+  const noKey = () => (asked ? notOne(asked) : no());
+  const keyActs = useRef({ yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || !!asked });
+  keyActs.current = { yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || !!asked };
   useEffect(() => {
     keyRef.current = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return false;
@@ -439,7 +462,7 @@ function DropsPanel(props: Props) {
   const answeredRows = answered.filter((x) => !allSuggestions.some((sg) => Math.abs(sg.t - x.t) < EPS));
   const total = answeredRows.length + suggestions.length;
   const hiddenUnlikely = showUnlikely ? 0 : unlikelyCount;
-  const showDrops = !progress.done || dropsOpen || suggestions.length + answeredRows.length === 0;
+  const showDrops = !progress.done || dropsOpen || selIndex >= 0 || suggestions.length + answeredRows.length === 0;
   const pct = progress.found ? Math.round((progress.confirmed / progress.found) * 100) : 100;
 
   return (
@@ -488,7 +511,10 @@ function DropsPanel(props: Props) {
       )}
       {!items.length && <p className="t-label">{COPY.noDrops}</p>}
       {items.length > 0 && progress.done && total > 0 && (
-        <Button className="drops-fold" aria-expanded={showDrops} onClick={() => setDropsOpen(!showDrops)}>
+        <Button className="drops-fold" aria-expanded={showDrops} onClick={() => {
+            setDropsOpen(!showDrops);
+            if (showDrops && selIndex >= 0) clearSelection();
+          }}>
           {showDrops ? "Hide the drops" : "Show the drops"}
         </Button>
       )}
@@ -589,7 +615,7 @@ function DropsPanel(props: Props) {
               </li>
             ))}
             {suggestions.map((sg) => {
-              const on = sg === openSug && !dropsOpen;
+              const on = sg === openSug && !dropsOpen && selIndex < 0;
               return (
                 <li key={`s-${sg.t}`} className={`drop-card${on ? " on" : ""}`}>
                   <button type="button" className="drop-card-main" aria-current={on ? "true" : undefined} aria-label={`Possible drop at ${fmtShort(sg.t)}${songOf(sg.t) ? `, ${songOf(sg.t)}` : ""}, ${sg.what}`} onClick={() => openSuggestion(sg)}>

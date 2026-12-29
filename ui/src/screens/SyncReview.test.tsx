@@ -322,6 +322,21 @@ describe("Sync review: inspector", () => {
     expect(await within(inspector()).findByText("Moved 20 ms later.")).toBeInTheDocument();
   });
 
+  it("leaving Sync with nudges waiting: they are still sent, one at a time", async () => {
+    const resolvers: ((s: SyncResult) => void)[] = [];
+    a.nudge.mockImplementation(() => new Promise((r) => resolvers.push(r)));
+    const r = renderScreen("/p/p1/sync?rec=r1");
+    for (let i = 0; i < 3; i++) await nudgeKey(true, true);
+    expect(a.nudge).toHaveBeenCalledTimes(1);
+    r.unmount();
+    expect(a.nudge).toHaveBeenCalledTimes(1);
+    await act(async () => resolvers[0]({ ...cam1Sync, nudge_s: 0.01 }));
+    await waitFor(() => expect(a.nudge).toHaveBeenCalledTimes(2));
+    await act(async () => resolvers[1]({ ...cam1Sync, nudge_s: 0.02 }));
+    await waitFor(() => expect(a.nudge).toHaveBeenCalledTimes(3));
+    expect(a.nudge.mock.calls.every((c) => c[2] === 0.01)).toBe(true);
+  });
+
   it("rolls back and offers Retry when a nudge fails", async () => {
     a.nudge.mockRejectedValueOnce(new ApiError(500, "boom", "The disk is full."));
     renderScreen("/p/p1/sync?rec=r1");
@@ -498,18 +513,20 @@ describe("Sync: line up a camera with no audio", () => {
     onePrimary();
   });
 
-  it("'These line up' waits until both the camera and the master have moved, and says so", async () => {
+  it("'These line up' waits until the camera or the music has moved (one may be on the moment already), and says so", async () => {
     renderScreen();
     await screen.findByRole("slider", { name: "Camera time" });
     expect(lineUp()).toBeDisabled();
-    expect(within(inspector()).getByText("Move both to the same moment first.")).toBeInTheDocument();
+    expect(within(inspector()).getByText("Find the same moment in both first.")).toBeInTheDocument();
     camBar().focus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(lineUp()).toBeDisabled();
+    expect(lineUp()).toBeEnabled();
+    expect(within(inspector()).queryByText("Find the same moment in both first.")).toBeNull();
+    await userEvent.keyboard("{ArrowLeft}");
     masterBar().focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(lineUp()).toBeEnabled();
-    expect(within(inspector()).queryByText("Move both to the same moment first.")).toBeNull();
+    expect(within(inspector()).queryByText("Find the same moment in both to the same moment first.")).toBeNull();
   });
 
   it("the camera scrub moves the picture: ← → step one frame", async () => {
