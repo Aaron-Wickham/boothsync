@@ -5,7 +5,6 @@ import { beatPeriod } from "../../lib/songMap";
 
 /** Watch every drop: plays each from 2 bars before (playFrom's pre-roll) to this many bars after. */
 const WATCH_AFTER = 4;
-
 const EPS = 1e-6;
 
 interface Inputs {

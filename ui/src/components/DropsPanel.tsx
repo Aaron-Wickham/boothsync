@@ -6,10 +6,9 @@ import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY
 import { useHelpTour } from "../lib/help";
 import { COPY, fmtShort, noDropThatWay, songAt, songName, stepFrom, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
 import { edits, stepDownbeat, type Edit } from "../lib/songMapEdit";
-import { Button, IconButton } from "../ui/Button";
+import { Button } from "../ui/Button";
 import { Notice } from "../ui/Notice";
 import { Panel } from "../ui/Panel";
-import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { KeyHint } from "../ui/KeyHint";
 import { MenuButton, type MenuItem } from "../ui/Menu";
@@ -20,11 +19,10 @@ import { DropFrame } from "./drops/DropFrame";
 import { CardText, DropFeel, feelText, useDropStrength } from "./drops/DropFeel";
 import { usePlayThrough } from "./drops/usePlayThrough";
 import { DROPS_ENGINE_WAIT, useDropsKeys } from "./drops/useDropsKeys";
+import { DropQuestion, SuggestionQuestion, type Suggestion } from "./drops/Questions";
 
 export { DROPS_ENGINE_WAIT } from "./drops/useDropsKeys";
-
 export { DropFeel, type DropStrength } from "./drops/DropFeel";
-
 export { DropFrame, FRAME_RETRY_MS } from "./drops/DropFrame";
 
 const EPS = 1e-6;
@@ -34,7 +32,6 @@ export const dropsUsable = (s: MapState): s is MapState & { data: AnalysisData }
 
 /** An analysis with no drops: nothing to answer, only the suggestions and Mark drop. */
 export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0;
-
 
 /** The Drops tour: shown once on a first visit, replayed from Help → Show the Drops tour. */
 export const DROPS_TOUR: TourStep[] = [
@@ -93,11 +90,8 @@ interface Props {
   undoStamp?: number | null;
 }
 
-
 const indexAt = (list: EffectiveDrop[], t: number | null) => (t === null ? -1 : list.findIndex((d) => Math.abs(d.t - t) < EPS));
 
-/** A suggestion: a possible drop (a maybe, or one a track's file passed over), or a bass jump with no drop marked. */
-type Suggestion = { t: number; what: string; drop: EffectiveDrop | null };
 /** One answered this visit: it stays in the list, faded, with what was said. */
 type Answered = { t: number; label: "Added" | "Not a drop" };
 
@@ -420,34 +414,7 @@ function DropsPanel(props: Props) {
                   )}
                 </button>
                 {on && (
-                  <div className="group drop-card-acts" role="group" aria-label={`Is the drop at ${fmtShort(d.t)} a drop?`}>
-                    <p>Is this a drop?</p>
-                    <div className="btn-row">
-                      {!cantKeep && (
-                        <Button variant={d.confirmed ? "secondary" : "primary"} disabled={locked || (d.confirmed && !snap)} onClick={yes}>
-                          {d.confirmed && <Icon name="check" />}
-                          Yes <KeyHint keys="Y" />
-                        </Button>
-                      )}
-                      <Button disabled={locked} onClick={no}>
-                        No <KeyHint keys="N" />
-                      </Button>
-                    </div>
-                    {cantKeep && <p className="t-caption">Off the beat: move it a bar first</p>}
-                    {/* two plain words, not a stepper; the drop's flag on the timeline drags too */}
-                    <div role="group" aria-label="Move a bar">
-                      <Row label="Move a bar" aligned>
-                        <span className="btn-row">
-                          <Button title="Move this drop one bar earlier (⌥←), or drag its flag on the timeline" disabled={locked} onClick={() => move(-1)}>
-                            Earlier
-                          </Button>
-                          <Button title="Move this drop one bar later (⌥→), or drag its flag on the timeline" disabled={locked} onClick={() => move(1)}>
-                            Later
-                          </Button>
-                        </span>
-                      </Row>
-                    </div>
-                  </div>
+                  <DropQuestion d={d} snap={snap} cantKeep={cantKeep} locked={locked} yes={yes} no={no} move={move} />
                 )}
               </li>
             );
@@ -499,23 +466,7 @@ function DropsPanel(props: Props) {
                     <CardText t={sg.t} name={songOf(sg.t) || "Possible drop"} line={<span title={whyOf(sg)}>{sg.what}</span>} />
                   </button>
                   {on && (
-                    <div className="group drop-card-acts" role="group" aria-label={`Is ${fmtShort(sg.t)} a drop?`}>
-                      <div className="row">
-                        <p className="grow">Is this a drop?</p>
-                        <IconButton label={`Hear ${fmtShort(sg.t)}`} onClick={() => playFrom(sg.t)}>
-                          <Icon name="play" />
-                        </IconButton>
-                      </div>
-                      {/* plain: once every drop is checked, Next: Cuts is the one accent */}
-                      <div className="btn-row">
-                        <Button disabled={locked} onClick={() => add(sg)}>
-                          Add it <KeyHint keys="Y" />
-                        </Button>
-                        <Button disabled={locked} onClick={() => notOne(sg)}>
-                          No <KeyHint keys="N" />
-                        </Button>
-                      </div>
-                    </div>
+                    <SuggestionQuestion sg={sg} locked={locked} playFrom={playFrom} add={add} notOne={notOne} />
                   )}
                 </li>
               );
@@ -533,6 +484,5 @@ function DropsPanel(props: Props) {
     </Panel>
   );
 }
-
 
 export default memo(DropsPanel);
