@@ -919,9 +919,15 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     await act(async () => {});
     expect([play.mock.calls.length, pause.mock.calls.length]).toEqual([n, m]);
     const said = live().textContent;
+    const program = () => screen.queryByRole("region", { name: "Program" }) !== null;
+    const shown = program();
     key("KeyT", { key: "t", repeat: true });
+    key("KeyP", { key: "p", repeat: true });
     await act(async () => {});
     expect(live().textContent).toBe(said);
+    expect(program()).toBe(shown);
+    key("KeyP", { key: "p" });
+    await waitFor(() => expect(program()).toBe(!shown));
   });
 
   it("the dropped edge holds until the engine answers", async () => {
