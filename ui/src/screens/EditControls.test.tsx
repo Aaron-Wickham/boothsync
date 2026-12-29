@@ -230,7 +230,7 @@ describe("Edit panel: generate", () => {
     renderScreen();
     p = within(await panel());
     expect(p.getByRole("button", { name: "Make cuts" })).toBeDisabled();
-    expect(p.getByText("Sync at least one camera first.")).toBeInTheDocument();
+    expect(p.getByText("No camera is in time with the music yet.")).toBeInTheDocument();
     expect(p.getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
   });
 
@@ -783,7 +783,7 @@ describe("Disabled controls name their reason for every control", () => {
     a.getEdit.mockResolvedValue(mkView({ status: "blocked", blocked_reason: "no_synced_camera" }));
     renderScreen();
     const p = within(await panel());
-    const reason = "Sync at least one camera first.";
+    const reason = "No camera is in time with the music yet.";
     for (const n of ["Re-cut all", "Cam 1 Wide target"]) {
       const el = p.queryByRole("button", { name: n }) ?? p.getByRole("slider", { name: n });
       expect(el).toBeDisabled();
