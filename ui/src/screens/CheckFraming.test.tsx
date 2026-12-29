@@ -69,6 +69,10 @@ describe("Check framing", () => {
     window.getBoundingClientRect = () => ({ width: 1000 }) as DOMRect;
     fireEvent.pointerDown(window, { button: 0, clientX: 500 });
     fireEvent.pointerMove(window, { clientX: 1400 });
+    fireEvent.blur(globalThis.window); // another app in front: it goes back, and the release moves nothing
+    fireEvent.pointerUp(window);
+    fireEvent.pointerDown(window, { button: 0, clientX: 500 });
+    fireEvent.pointerMove(window, { clientX: 1400 });
     expect(a.patchFraming).toHaveBeenCalledTimes(1);
     fireEvent.pointerUp(window);
     await waitFor(() => expect(a.patchFraming).toHaveBeenLastCalledWith("p1", { wide: { x: 0.842 } }));

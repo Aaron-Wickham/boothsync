@@ -92,6 +92,12 @@ describe("exports in the Jobs list", () => {
     await waitFor(() => expect([...list.querySelectorAll("[data-export]")].map((x) => (x as HTMLElement).dataset.export)).toEqual(["c", "b", "d"]));
     // jsdom has no layout: each row's middle is at 0, so any place under it is past them all
     const grip = within(list).getByRole("button", { name: "Move c.mp4" });
+    const sent = vi.mocked(exportsApi.order).mock.calls.length;
+    fireEvent.pointerDown(grip, { pointerId: 1 });
+    fireEvent.pointerMove(grip, { pointerId: 1, clientY: 50 });
+    fireEvent.blur(window); // another app came to the front: the release never arrives, and nothing was moved
+    fireEvent.pointerUp(grip, { pointerId: 1 });
+    expect(exportsApi.order).toHaveBeenCalledTimes(sent);
     fireEvent.pointerDown(grip, { pointerId: 1 });
     fireEvent.pointerMove(grip, { pointerId: 1, clientY: 50 });
     fireEvent.pointerUp(grip, { pointerId: 1 });

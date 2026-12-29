@@ -21,6 +21,18 @@ export interface WindowDrag {
   pointerId?: number;
 }
 
+/** A drag a component listens to itself: another app coming to the front takes it away, as Esc does (the release never arrives). */
+export function useBlurCancel(dragging: boolean, cancel: () => void): void {
+  const live = useRef(cancel);
+  live.current = cancel;
+  useEffect(() => {
+    if (!dragging) return;
+    const off = () => live.current();
+    window.addEventListener("blur", off);
+    return () => window.removeEventListener("blur", off);
+  }, [dragging]);
+}
+
 /**
  * How far to pan (seconds, back is negative) in the `dt` seconds a pointer has been at `x` px, near an edge of a lane
  * `widthPx` wide: faster further out, up to twice the edge zone. 0 away from the edges.

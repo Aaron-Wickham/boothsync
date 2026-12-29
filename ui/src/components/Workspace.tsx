@@ -8,6 +8,7 @@ import type { LayoutPreset, PanelSide, WorkspaceApi } from "../lib/useWorkspaceL
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Segmented } from "../ui/Segmented";
+import { useBlurCancel } from "./useWindowDrag";
 
 /** The key that folds or opens the side panels (Backslash alone is Zoom to fit). */
 export const SIDE_KEY_LABEL = "⇧\\";
@@ -83,6 +84,7 @@ export function SideSlot({ name, side, width, onCollapse, onMove, screenRef, chi
     return () => window.removeEventListener("keydown", onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [move !== null]);
+  useBlurCancel(move !== null, () => stop(null));
   useEffect(() => () => document.body.classList.remove("ws-moving"), []);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
