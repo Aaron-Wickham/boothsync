@@ -60,7 +60,7 @@ wheels = [
 [[package]]
 name = "beat-this"
 version = "1.1.0"
-source = { git = "https://github.com/CPJKU/beat_this#b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" }
+source = { git = "https://github.com/CPJKU/beat_this?rev=b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c#b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" }
 dependencies = [
     { name = "einops" },
     { name = "numpy" },
@@ -75,19 +75,25 @@ name = "boothsync"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "beat-this" },
+    { name = "certifi" },
     { name = "demucs" },
     { name = "fastapi" },
+    { name = "huggingface-hub" },
     { name = "librosa" },
     { name = "numpy" },
     { name = "pydantic" },
+    { name = "pyobjc-framework-cocoa" },
     { name = "pyobjc-framework-quartz" },
     { name = "pyobjc-framework-vision" },
+    { name = "pyyaml" },
     { name = "scipy" },
     { name = "soundfile" },
     { name = "starlette" },
     { name = "torch" },
     { name = "torchaudio" },
+    { name = "truststore" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -105,19 +111,25 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "beat-this", git = "https://github.com/CPJKU/beat_this" },
+    { name = "anyio", specifier = ">=4" },
+    { name = "beat-this", git = "https://github.com/CPJKU/beat_this?rev=b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" },
+    { name = "certifi" },
     { name = "demucs", specifier = ">=4.1.0" },
     { name = "fastapi" },
+    { name = "huggingface-hub" },
     { name = "librosa", specifier = ">=0.11.0" },
     { name = "numpy" },
     { name = "pydantic", specifier = ">=2.12" },
+    { name = "pyobjc-framework-cocoa", specifier = ">=13.0" },
     { name = "pyobjc-framework-quartz", specifier = ">=13.0" },
     { name = "pyobjc-framework-vision", specifier = ">=13.0" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "scipy" },
     { name = "soundfile" },
     { name = "starlette", specifier = ">=0.39" },
     { name = "torch", specifier = ">=2.15" },
     { name = "torchaudio", specifier = ">=2.11" },
+    { name = "truststore", specifier = ">=0.10" },
     { name = "uvicorn", extras = ["standard"] },
 ]
 
