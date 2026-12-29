@@ -311,7 +311,7 @@ def test_concurrent_remove_and_undo_cannot_interleave_the_edit_moves(client, pid
 
     monkeypatch.setattr(edit_store, "move_clip_edit_aside", slow_move)
     assert patch(client, pid, {"op": "remove", "id": cid}).status_code == 200
-    assert undo_done.wait(timeout=10.0) and undo_codes == [200]
+    assert undo_done.wait(timeout=30) and undo_codes == [200]
     assert [c["id"] for c in clips(client, pid)] == [cid]
     assert path.exists() and not path.with_name(f"{cid}.removed.json").exists()
 
@@ -371,7 +371,7 @@ def test_people_not_found_yet_are_found_then_the_camera_is_framed(client, pid, t
     gate = threading.Event()
 
     def analyze(proxy, rec_id, progress):
-        gate.wait(10)
+        gate.wait(30)
         return found(rec_id, proxy, 0.3)
 
     monkeypatch.setattr(people_mod, "analyze_people", analyze)

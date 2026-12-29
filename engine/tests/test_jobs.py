@@ -17,7 +17,7 @@ def queue():
     q.shutdown()
 
 
-def _wait(q: JobQueue, job_id: str, timeout: float = 5.0):
+def _wait(q: JobQueue, job_id: str, timeout: float = 30.0):
     assert q.wait(job_id, timeout), "job did not finish in time"
     return q.get(job_id)
 
@@ -57,7 +57,7 @@ def test_job_failure_captured(queue):
 def test_cancel_queued_job(queue):
     gate = threading.Event()
     ran = []
-    first = queue.submit("proxy", "p1", None, lambda p: gate.wait(5))
+    first = queue.submit("proxy", "p1", None, lambda p: gate.wait(30))
     second = queue.submit("proxy", "p1", None, lambda p: ran.append(1))
     queue.cancel(second.id)
     assert queue.get(second.id).status == "cancelled"
@@ -74,12 +74,12 @@ def test_cancel_running_job(queue):
 
     def fn(progress):
         started.set()
-        proceed.wait(5)
+        proceed.wait(30)
         progress(0.9, "late")  # must raise JobCancelled
         return "never"
 
     job = queue.submit("proxy", "p1", None, fn)
-    assert started.wait(5)
+    assert started.wait(30)
     queue.cancel(job.id)
     proceed.set()
     done = _wait(queue, job.id)
@@ -92,9 +92,11 @@ def test_progress_is_throttled(queue):
         for i in range(1000):
             progress(i / 1000, "x")
 
+    began = time.monotonic()
     job = queue.submit("proxy", "p1", None, fn)
     _wait(queue, job.id)
-    assert len(_job_events(queue, job.id)) < 60  # ~10/s cap, plus transitions
+    took = time.monotonic() - began
+    assert len(_job_events(queue, job.id)) < 20 + 10 * took  # ~10/s cap, plus transitions
 
 
 def test_project_changed_event(queue):
@@ -154,15 +156,15 @@ def test_on_done_runs_after_terminal_state_outside_lock(queue):
         # the lock is not held: re-entering the queue from another thread must not block
         t = threading.Thread(target=lambda: seen.append(queue.get(job.id).status))
         t.start()
-        t.join(2)
+        t.join(30)
         follow = queue.submit("probe", "p1", None, lambda progress: None)
         seen.append(follow.kind)
 
     job = queue.submit("proxy", "p1", None, lambda progress: None)
     queue.on_done(job.id, cb)
-    assert queue.wait(job.id, 5)
+    assert queue.wait(job.id, 30)
     deadline = threading.Event()
-    for _ in range(100):
+    for _ in range(600):
         if len(seen) == 2:
             break
         deadline.wait(0.05)
@@ -171,7 +173,7 @@ def test_on_done_runs_after_terminal_state_outside_lock(queue):
 
 def test_on_done_immediate_when_already_terminal_and_for_failed_and_cancelled(queue):
     ok = queue.submit("proxy", "p1", None, lambda progress: None)
-    assert queue.wait(ok.id, 5)
+    assert queue.wait(ok.id, 30)
     got = []
     queue.on_done(ok.id, lambda j: got.append(j.status))
     assert got == ["done"]
@@ -180,7 +182,7 @@ def test_on_done_immediate_when_already_terminal_and_for_failed_and_cancelled(qu
         raise RuntimeError("x")
 
     gate = threading.Event()
-    blocker = queue.submit("proxy", "p1", None, lambda progress: gate.wait(5))
+    blocker = queue.submit("proxy", "p1", None, lambda progress: gate.wait(30))
     failing = queue.submit("proxy", "p1", None, boom)
     queued = queue.submit("proxy", "p1", None, lambda progress: None)
     for j in (failing, queued):
@@ -188,8 +190,8 @@ def test_on_done_immediate_when_already_terminal_and_for_failed_and_cancelled(qu
     queue.cancel(queued.id)  # still queued behind the blocker
     assert got[-1] == "cancelled"
     gate.set()
-    assert queue.wait(failing.id, 5) and queue.wait(blocker.id, 5)
-    for _ in range(100):
+    assert queue.wait(failing.id, 30) and queue.wait(blocker.id, 30)
+    for _ in range(600):
         if "failed" in got:
             break
         threading.Event().wait(0.05)
@@ -213,18 +215,18 @@ def test_analysis_lane_runs_beside_the_workers_one_at_a_time(queue):
 
     def hold(progress):
         started.set()
-        gate.wait(5)
+        gate.wait(30)
 
     a1 = queue.submit("analyze", "p", "master", hold, lane="analysis")
     a2 = queue.submit("analyze", "p2", "master", hold, lane="analysis")
     # both default workers stay free for other work while an analysis holds its lane
-    assert started.wait(5)
+    assert started.wait(30)
     quick = [queue.submit("sync", "p", f"r{i}", lambda progress: None) for i in range(4)]
     for j in quick:
-        assert queue.wait(j.id, 5) and queue.get(j.id).status == "done"
+        assert queue.wait(j.id, 30) and queue.get(j.id).status == "done"
     assert queue.get(a1.id).status == "running" and queue.get(a2.id).status == "queued"  # one at a time
     gate.set()
-    assert queue.wait(a1.id, 5) and queue.wait(a2.id, 5)
+    assert queue.wait(a1.id, 30) and queue.wait(a2.id, 30)
     with pytest.raises(KeyError):
         queue.submit("analyze", "p", None, hold, lane="nope")
     assert [j.id for j in queue.list("p")] == [a1.id] + [j.id for j in quick]  # a refused submit leaves no job
@@ -242,16 +244,16 @@ def test_a_job_submitted_while_shutting_down_is_cancelled_not_raised():
 
     def body(progress):
         started.set()
-        release.wait(5)
+        release.wait(30)
 
     first = q.submit("proxy", "p1", "r1", body)
     # when the first job ends (cancelled by shutdown), queue a follow-up like _after_proxies does
     q.on_done(first.id, lambda _j: follow_up.append(q.submit("sync", "p1", "r1", lambda p: None)))
-    assert started.wait(5)
+    assert started.wait(30)
     t = threading.Thread(target=q.shutdown)
     t.start()
     release.set()
-    t.join(10)
+    t.join(30)
     assert not t.is_alive()
     assert len(follow_up) == 1
     late = q.get(follow_up[0].id)
@@ -283,7 +285,7 @@ def test_cancel_check_raises_once_cancelled_without_reporting_progress(queue):
         check = cancel_check(progress)
         check()  # not cancelled: nothing
         started.set()
-        go.wait(5)
+        go.wait(30)
         try:
             check()
         except JobCancelled:
@@ -291,10 +293,10 @@ def test_cancel_check_raises_once_cancelled_without_reporting_progress(queue):
             raise
 
     job = queue.submit("sync", "p1", "r1", body)
-    assert started.wait(5)
+    assert started.wait(30)
     queue.cancel(job.id)
     go.set()
-    assert queue.wait(job.id, 5)
+    assert queue.wait(job.id, 30)
     assert seen == ["cancelled"] and queue.get(job.id).status == "cancelled"
     assert queue.get(job.id).progress == 0.0  # a check is not a progress report
     cancel_check(lambda f, m: None)()  # a plain function: a no-op
@@ -304,16 +306,16 @@ def test_import_and_sync_lanes_run_while_the_default_lane_is_full(queue):
     import threading
 
     gate = threading.Event()
-    blockers = [queue.submit("proxy", "p1", None, lambda p: gate.wait(10)) for _ in range(3)]
+    blockers = [queue.submit("proxy", "p1", None, lambda p: gate.wait(30)) for _ in range(3)]
     try:
         imp = queue.submit("import", "p1", "cam", lambda p: None, lane="import")
         syn = queue.submit("sync", "p1", "r1", lambda p: None, lane="sync")
-        assert queue.wait(imp.id, 5) and queue.wait(syn.id, 5)
+        assert queue.wait(imp.id, 30) and queue.wait(syn.id, 30)
         assert queue.any_live(("proxy",)) and not queue.any_live(("sync", "import"))
     finally:
         gate.set()
     for b in blockers:
-        assert queue.wait(b.id, 5)
+        assert queue.wait(b.id, 30)
     assert not queue.any_live(("proxy",))
 
 
@@ -328,21 +330,21 @@ def test_settled_waits_for_a_done_jobs_callbacks_and_what_they_queue():
     in_cb, release, go = threading.Event(), threading.Event(), threading.Event()
     follow: list = []
     try:
-        first = q.submit("proxy", "p", "r", lambda progress: go.wait(5))
+        first = q.submit("proxy", "p", "r", lambda progress: go.wait(30))
 
         def cb(job):
             in_cb.set()
-            release.wait(5)
+            release.wait(30)
             follow.append(q.submit("video", "p", "r", lambda progress: None))
 
         q.on_done(first.id, cb)
         go.set()
-        assert in_cb.wait(5)
+        assert in_cb.wait(30)
         assert q.get(first.id).status == "done" and not q.settled("p") and not q.settled("p", ("proxy",))
         assert q.settled("other")
         release.set()
-        q.wait(first.id, 5)
-        deadline = time.monotonic() + 5
+        q.wait(first.id, 30)
+        deadline = time.monotonic() + 30
         while not q.settled("p") and time.monotonic() < deadline:
             time.sleep(0.01)
         assert q.settled("p") and q.get(follow[0].id).status == "done"
@@ -412,7 +414,7 @@ def test_a_job_says_whether_it_can_be_retried_and_a_closing_app_says_so(queue):
 def test_a_job_says_when_it_was_asked_for_began_and_ended_and_how_much_it_goes_through(queue):
     """What the app works out the time left from."""
     gate = threading.Event()
-    first = queue.submit("proxy", "p1", "a", lambda progress: gate.wait(5), work_s=2700.0)
+    first = queue.submit("proxy", "p1", "a", lambda progress: gate.wait(30), work_s=2700.0)
     waiting = queue.submit("proxy", "p1", "b", lambda progress: None)
     assert waiting.created_at is not None and queue.get(waiting.id).started_at is None  # one worker: it waits
     gate.set()

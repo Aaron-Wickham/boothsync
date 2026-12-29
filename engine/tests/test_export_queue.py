@@ -68,7 +68,7 @@ def line(client):
     return client.get("/api/exports").json()
 
 
-def until(ok, timeout=20.0):
+def until(ok, timeout=60.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         got = ok()
@@ -166,7 +166,7 @@ def again(client, renders):
     client.app.state.export_queue.close()
     for job in svc.jobs.active():  # what a new process wouldn't have
         svc.jobs.cancel(job.id)
-        svc.jobs.wait(job.id, 5)
+        svc.jobs.wait(job.id, 30)
     q = client.app.state.export_queue = ExportQueue(svc, export_features.save_queued(svc))
     return q
 
@@ -329,7 +329,7 @@ def test_one_that_finished_while_quitting_is_not_saved_again(client, pid, render
     item, job = q.line[0], client.app.state.services.jobs.active()[0]
     q._closing = True
     renders.go.release()
-    client.app.state.services.jobs.wait(job.id, 10)
+    client.app.state.services.jobs.wait(job.id, 30)
     until(lambda: item.status == "done")
     again(client, renders)
     assert names(client, "waiting") == [] and not line(client)["paused"]
@@ -368,7 +368,7 @@ def test_a_save_is_cancelled_while_the_crowd_sound_is_made(client, pid, renders,
     monkeypatch.setattr(crowd_stem, "render_stem", slow)
     client.patch(url(pid, "/settings"), json={"crowd_level": "medium"})
     save(client, pid)
-    assert asked.wait(20)
+    assert asked.wait(60)
     client.delete(f"/api/exports/{line(client)['items'][0]['id']}")
     until(lambda: not line(client)["items"], 5)
     assert not renders.began

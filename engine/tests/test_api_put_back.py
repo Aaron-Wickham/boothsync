@@ -134,12 +134,12 @@ def test_an_import_taken_back_while_it_reads_adds_nothing(client, media, monkeyp
 
     def slow(*a, **k):
         reading.set()
-        go_on.wait(10)
+        go_on.wait(30)
         return real(*a, **k)
 
     monkeypatch.setattr(services_mod, "group_recordings", slow)
     job = client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(clip)]}).json()
-    assert reading.wait(10)
+    assert reading.wait(30)
     assert client.post(f"/api/projects/{pid}/imports/{job['id']}/undo").json()["removed"] == []
     go_on.set()
     svc = client.app.state.services
