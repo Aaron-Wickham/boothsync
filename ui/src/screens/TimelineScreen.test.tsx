@@ -699,6 +699,20 @@ describe("Timeline: transport and seeking", () => {
       expect(document.body).not.toHaveClass("ws-dragging-y");
     });
 
+    it("Esc, or a window that loses focus, puts a row being dragged back", async () => {
+      renderScreen();
+      const tl = await timeline();
+      const stop = [() => fireEvent.keyDown(window, { key: "Escape" }), () => fireEvent.blur(window)];
+      for (const how of stop) {
+        dragGrip("Music", 30);
+        const during = h(tl, "--master-lane-h");
+        how();
+        fireEvent.pointerUp(window, { clientY: 130, pointerId: 1 });
+        expect(h(tl, "--master-lane-h")).not.toBe(during);
+        expect(document.body).not.toHaveClass("ws-dragging-y");
+      }
+    });
+
     it("the chevron folds a row to a line and reopens it as tall as it was", async () => {
       renderCuts();
       const tl = await timeline();

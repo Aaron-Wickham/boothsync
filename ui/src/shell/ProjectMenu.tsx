@@ -90,9 +90,12 @@ export default function ProjectMenu({ project }: { project: Project }) {
     ? [me.home.songs ? `${me.home.songs} ${me.home.songs === 1 ? "song" : "songs"}` : null, me.home.duration_s ? lengthWords(me.home.duration_s) : null].filter(Boolean).join(" · ")
     : null;
 
+  const sending = useRef(false); // Return saves, and leaving the field saves: one request for the two
   async function save() {
+    if (sending.current) return;
     const name = draft.trim();
     if (!name || name === shownName) return setRenaming(false);
+    sending.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -103,6 +106,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
     } catch (e) {
       setError(describeError(e, "Couldn't rename it. Try again."));
     } finally {
+      sending.current = false;
       setSaving(false);
     }
   }
@@ -142,7 +146,8 @@ export default function ProjectMenu({ project }: { project: Project }) {
                   // the old name starts selected: typing replaces it
                   onFocus={(e) => e.currentTarget.select()}
                   value={draft}
-                  disabled={saving}
+                  readOnly={saving} // not disabled: a name that can't be saved keeps the keyboard's focus
+                  aria-busy={saving || undefined}
                   maxLength={120}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={onKey}

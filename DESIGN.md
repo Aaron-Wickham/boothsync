@@ -375,7 +375,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Keyboard**: ↑ ↓ (wrap), Home, End, type-ahead by first letter, Enter/Space choose, Tab closes. Focus starts on the checked item, else the first enabled one.
 - **Submenus**: replace the list in place with "Back" first; the menu draws the chevron, so a label is words only.
 - **Closing**: Esc, a click outside, or a choice. Focus returns to the trigger (or to what had it before a right-click).
-- **ARIA**: trigger has `aria-haspopup="menu"` and `aria-expanded`; `role="menu"` with a name; items `role="menuitem"`; the current choice `aria-current`.
+- **ARIA**: trigger has `aria-haspopup="menu"` and `aria-expanded`; `role="menu"` with a name; items `role="menuitem"`; an item that is one of a set is `menuitemradio` with `aria-checked`.
 - **Never a menu of one**: `MenuButton` with a single item renders that action as a plain quiet button (its reason beside it when it is off; `singleIcon` for a tight row, e.g. a recording's Remove). Help is the one stable trigger that changes what it does (`direct`).
 - **Only for actions, never for a choice**: a pick-one value is a Segmented row or Tiles, an on/off view option a toggle chip. A ⋯ menu holds a panel's rare actions ("Reset camera mix", "Use these settings for new projects", "Back to what BoothSync found").
 - **In use**: the app bar's Help (`shell/HelpMenu.tsx`), a round "?" icon button named "Help". On a screen with a tour it is a menu (title "Help (?)"): the tour first ("Show the Export tour", registered through `useHelpTour` in `lib/help.tsx`), then "Keyboard shortcuts" (`?`). With no tour it opens the shortcut sheet directly (title "Keyboard shortcuts (?)").
@@ -384,6 +384,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Purpose**: a non-modal panel under its trigger (the jobs list, an InfoTip). It is drawn above the timeline's rows, and closes or moves with its trigger when the layout changes.
 - **Look**: `.popover` one surface up, no edge, `--r-md`, `--shadow-pop`.
 - **Closing**: Esc, a click outside it and its trigger, or a route change. Esc returns focus to the trigger.
+- **Focus**: goes to the popover as it opens (Tab then walks what is in it), and back to the trigger when it closes with the focus inside.
 - **ARIA**: `role="dialog"` with a name; not modal (the page stays usable).
 - **vs Dialog**: a Popover is a glance beside your work; a Dialog stops you for a decision.
 
@@ -402,7 +403,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Toast
 - **Purpose**: a short confirmation, or an action you can undo ("Removed Drop 4 · Undo").
-- **Look**: `.toast` one surface up, bottom right in `.toast-region`, `--r-md`, `--shadow-pop`; an optional ghost action. Goes after 5s; hovering or keyboard focus inside it pauses it. `useToast()` returns a function that takes the toast away early: an Undo toast belongs to its one change (a removed drop, a deleted clip, a removed tracklist, a removed camera) and goes as soon as something else changes, so its Undo never takes back a different change.
+- **Look**: `.toast` one surface up, bottom right in `.toast-region`, `--r-md`, `--shadow-pop`; an optional ghost action. Goes after 5s; hovering or keyboard focus inside it pauses it. Three at once: a fourth takes the place of the oldest with no action, so an Undo stays its full time (five at most). `useToast()` returns a function that takes the toast away early: an Undo toast belongs to its one change (a removed drop, a deleted clip, a removed tracklist, a removed camera) and goes as soon as something else changes, so its Undo never takes back a different change.
 - **ARIA**: the region is always present with `aria-live="polite"` and `aria-atomic`, and has no role, so each screen's own `role="status"` stays unique.
 
 ### Notice

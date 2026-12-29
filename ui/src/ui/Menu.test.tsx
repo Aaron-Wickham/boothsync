@@ -94,21 +94,23 @@ describe("Menu", () => {
     const pick = vi.fn();
     await openMenu([
       { label: "Lock cut", onSelect: vi.fn() },
-      { label: "Camera ▸", submenu: [{ label: "Cam 1", onSelect: pick, checked: true }, { label: "Cam 2", onSelect: pick }] },
+      { label: "Camera ▸", submenu: [{ label: "Cam 1", onSelect: pick, checked: true }, { label: "Cam 2", onSelect: pick, checked: false }] },
     ]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
     expect(screen.queryByRole("menuitem", { name: "Lock cut" })).toBeNull();
     const back = screen.getAllByRole("menuitem")[0];
     expect(back).toHaveAccessibleName("Back");
     expect(back).toHaveFocus();
-    expect(screen.getByRole("menuitem", { name: "Cam 1" })).toBeInTheDocument();
+    // one of a set, and a screen reader says which is on
+    expect(screen.getByRole("menuitemradio", { name: "Cam 1" })).toBeChecked();
+    expect(screen.getByRole("menuitemradio", { name: "Cam 2" })).not.toBeChecked();
     await userEvent.click(back);
     expect(screen.getByRole("menuitem", { name: "Lock cut" })).toBeInTheDocument();
     // focus goes back to the item that opened the submenu
     expect(screen.getByRole("menuitem", { name: "Camera ▸" })).toHaveFocus();
-    expect(screen.queryByRole("menuitem", { name: "Cam 1" })).toBeNull();
+    expect(screen.queryByRole("menuitemradio", { name: "Cam 1" })).toBeNull();
     await userEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Cam 2" }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Cam 2" }));
     expect(pick).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("menu")).toBeNull();
   });

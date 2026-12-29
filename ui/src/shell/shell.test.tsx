@@ -295,6 +295,24 @@ describe("project menu", () => {
     expect(api.renameProject).not.toHaveBeenCalled();
   });
 
+  it("a rename that fails is sent once, and the field keeps the focus", async () => {
+    let fail!: (e: Error) => void;
+    vi.mocked(api.renameProject).mockReset().mockReturnValue(new Promise((_, no) => (fail = no)));
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await projectButton());
+    await user.click(within(card()).getByRole("button", { name: "Rename" }));
+    const field = within(card()).getByRole("textbox", { name: "Project name" });
+    await user.clear(field);
+    await user.type(field, "New{Enter}");
+    expect(field).toBeEnabled(); // turned off, it would lose the focus, and that saves again
+    fireEvent.blur(field);
+    await act(async () => fail(new Error("down")));
+    expect(await within(card()).findByRole("alert")).toBeInTheDocument();
+    expect(vi.mocked(api.renameProject).mock.calls).toEqual([["p1", "New"]]);
+    expect(within(card()).getByRole("textbox", { name: "Project name" })).toHaveFocus();
+  });
+
   it("＋ New project opens the new project dialog on the projects home", async () => {
     vi.mocked(api.health).mockResolvedValue({ default_project_dir: "/Users/dj/.boothsync/projects" } as unknown as Awaited<ReturnType<typeof api.health>>);
     const user = userEvent.setup();

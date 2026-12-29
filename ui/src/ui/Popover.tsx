@@ -26,6 +26,18 @@ export function Popover({ anchorRef, open, onClose, label, children, id }: { anc
     anchorRef.current?.focus();
   });
 
+  // the keyboard and a screen reader go in as it opens, and back to the anchor when it closes with them inside
+  useEffect(() => {
+    if (!open) return;
+    const box = ref.current;
+    const anchor = anchorRef.current;
+    if (box && !box.contains(document.activeElement)) box.focus({ preventScroll: true });
+    // by now the box is gone: what had the focus inside it left the focus on the page itself
+    return () => {
+      if (document.activeElement === document.body) anchor?.focus({ preventScroll: true });
+    };
+  }, [open, anchorRef]);
+
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -82,7 +94,7 @@ export function Popover({ anchorRef, open, onClose, label, children, id }: { anc
 
   if (!open) return null;
   return (
-    <div ref={ref} id={id} className="popover ui-popover" role="dialog" aria-label={label} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}>
+    <div ref={ref} id={id} tabIndex={-1} className="popover ui-popover" role="dialog" aria-label={label} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}>
       {children}
     </div>
   );
