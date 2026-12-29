@@ -244,6 +244,8 @@
 .ui-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--row-h); }
 .ui-row > .ui-row-label { flex: 1; }
 .ui-row-label { min-width: 0; overflow-wrap: anywhere; }
+.ui-term { font: var(--type-caption); color: var(--text-muted); }
+.ui-row-label > .ui-term { display: block; }
 .ui-row-value { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
 .ui-row.aligned > .ui-row-label, .ui-row.aligned > .ui-row-hit > .ui-row-label { flex: none; width: var(--label-w); }
 .ui-row.aligned .ui-row-value { flex: 1; justify-content: flex-start; }
