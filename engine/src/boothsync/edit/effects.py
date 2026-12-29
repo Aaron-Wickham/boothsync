@@ -906,10 +906,10 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
     frame, whether it is a later piece of a split cut and whether it carries on the shot before ("continue"). Taken over the shots as placed (the
     kept direction is set by placement)."""
     h = hashlib.sha256()
-    # v10: Motion's numbers (settings without any place exactly as v9); v9: no punch-ins, no jump inside a shot (a drop inside a cut, a camera's next file); v8: punch-ins, the aim at the DJ, pans on wides, snap, beat pulse, whip and flash into drops
+    # v11: where each bar starts (beat pulses follow it); v10: Motion's numbers (settings without any place exactly as v9); v9: no punch-ins, no jump inside a shot (a drop inside a cut, a camera's next file); v8: punch-ins, the aim at the DJ, pans on wides, snap, beat pulse, whip and flash into drops
     # (v7: a preset sets the zoom's speed, bar energy, builds push in, no Motion on slivers and held frames;
     # v6: linear Motion, presets scaled at every level, camera zoom, drops inside cuts, kept directions; v5: Flash removed; v4: drop-anchored direction; v3: Motion replaces four effects), so edits placed before it re-place on next view
-    h.update(b"effects-v10|")
+    h.update(b"effects-v11|")
 
     def feed(x) -> None:
         h.update(np.ascontiguousarray(x, dtype=np.float64).tobytes())
@@ -918,7 +918,7 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
     feed([d.t for d in effect_drops(a)])
     for p in a.parts:
         h.update(f"{p.kind}:{p.start!r}:{p.end!r};".encode())
-    feed([x for b in a.grid.beats for x in (b.t, b.confidence)])
+    feed([x for b in a.grid.beats for x in (b.t, b.confidence, b.beat_in_bar)])
     feed([x for span in a.grid.unsure for x in span])
     feed(a.kick_cuts if a.kick_cuts is not None else [])
     feed([x for b in bars for x in (b.start, b.end, b.kick, b.loudness)])

@@ -216,7 +216,7 @@ def test_a_hand_picked_shot_leaves_the_other_songs_as_they_were(cams, plan):
     ts = np.arange(0, A.duration_s, 0.25)
     after = ts >= song_end[1]
     settled, agree = 0, []
-    for seed in (1, 2, 3, 4, 5):
+    for seed in range(1, 11):
         base = run(cams, seed, plan=plan)
         x = next(s for s in base.shots if s.start >= 700 * P and beats(s) >= 8)  # early in the second song
         other = next(c for c, _, _ in cams if c != x.camera_id)
@@ -228,7 +228,33 @@ def test_a_hand_picked_shot_leaves_the_other_songs_as_they_were(cams, plan):
         agree.append(float((cam_at(e, ts)[after] == cam_at(base, ts)[after]).mean()))
     # the song after the locked one may start on another camera and take a few cuts to fall back in
     # (two cameras only take turns: the next song holds one cut to take turns as before, a few bars in)
-    assert settled >= 4 and min(agree) >= 0.7 and np.median(agree) >= 0.98, (settled, agree)
+    assert settled >= 8 and min(agree) >= 0.7 and np.median(agree) >= 0.98, (settled, agree)
+
+
+FOUR = [*THREE, ("D", "decks", FULL)]
+SHORT = realistic(4)[0]
+
+
+@pytest.mark.parametrize("plan", ["even", "club"])
+@pytest.mark.parametrize("cams", [TWO, THREE, FOUR], ids=["2", "3", "4"])
+def test_a_locked_cut_changes_no_song_past_the_next_ones_first_shot(cams, plan):
+    """For every one of 60 seeds. The song after the locked one may open on another camera, when its own was already
+    on screen; with three cameras or more that is one shot, and every song after is cut for cut the same."""
+    tracks, recs = rig(SHORT, cams)
+    song = [640 * i * P for i in range(5)]
+    for seed in range(1, 61):
+        def make_it(fixed=()):
+            return generate(SHORT, tracks, recs, EditSettings(plan=plan), seed, SHORT.duration_s, fixed)
+        base = make_it()
+        x = next(s for s in base.shots if s.start >= 700 * P and beats(s) >= 8)
+        other = next(c for c, _, _ in cams if c != x.camera_id)
+        e = make_it([x.model_copy(update={"camera_id": other, "recording_id": f"{other}-r", "locked": True})])
+        assert no_repeats(e.shots) and no_repeats(base.shots), seed
+        assert key(e, hi=song[1]) == key(base, hi=song[1]), seed
+        assert key(e, lo=song[3]) == key(base, lo=song[3]), seed
+        if len(cams) > 2:
+            third, was = key(e, song[2], song[3]), key(base, song[2], song[3])
+            assert third[0][0] == was[0][0] == round(song[2], 6) and third[1:] == was[1:], seed
 
 
 # ------------------------------------------------------------------ C5: a re-rolled drop stays a drop
@@ -237,8 +263,8 @@ def test_a_hand_picked_shot_leaves_the_other_songs_as_they_were(cams, plan):
 def test_a_re_rolled_range_starting_on_a_drop_keeps_the_drop_cut_and_its_opener():
     base = run(THREE, 7, plan="club")
     drops = [x for x in base.shots if x.cut == "drop"]
-    # a drop the crowd camera can open: it is not the one on screen just before
-    i = next(i for i in range(2, len(drops)) if base.shots[base.shots.index(drops[i]) - 1].camera_id != "B")
+    # a drop the DJ can open: not the one on screen just before, nor the one that opened the song's last drop
+    i = next(i for i in range(2, len(drops) - 1, 2) if base.shots[base.shots.index(drops[i]) - 1].camera_id != "A")
     d, nxt = drops[i], drops[i + 1]
     keep = reroll_range(base, d.start, nxt.start)
     cams = collections.Counter()
@@ -247,9 +273,33 @@ def test_a_re_rolled_range_starting_on_a_drop_keeps_the_drop_cut_and_its_opener(
         x = next(x for x in e.shots if abs(x.start - d.start) < 1e-6)
         assert x.cut == "drop" and x.rate is None and x.level is None
         cams[x.camera_id] += 1
-    assert cams.most_common(1)[0][0] == "B"  # the crowd: the camera Club favours on a drop
+    assert cams.most_common(1)[0][0] == "A"  # the DJ: hero drops
     # a rate-placed cut that starts a re-rolled range keeps its rate and level too
     b = next(x for x in base.shots if x.cut == "beat" and x.start > nxt.start)
     e = run(THREE, 3, fixed=reroll_range(base, b.start, b.start + 64 * P), plan="club")
     x = next(x for x in e.shots if abs(x.start - b.start) < 1e-6)
     assert (x.cut, x.rate, x.level) == ("beat", b.rate, b.level)
+
+
+def test_a_verse_a_groove_and_a_hook_do_not_cut_alike():
+    """All three share one rate; a verse holds steadier and a hook mixes short shots with long ones. A rate the
+    user set is cut the same in all of them."""
+    kinds = ("verse", "groove", "hook")
+    a = make(3 * 1280, parts=[(k, i * 1280, (i + 1) * 1280) for i, k in enumerate(kinds)])
+    tracks, recs = rig(a, THREE)
+
+    def lens(**kw):
+        out = {k: [] for k in kinds}
+        for seed in range(1, 6):
+            for x in generate(a, tracks, recs, EditSettings(plan="even", **kw), seed, a.duration_s).shots[1:]:
+                out[kinds[int(x.part_id[1:]) - 1]].append(round((x.end - x.start) / P))
+        return out
+
+    got = lens()
+    mean = {k: np.mean(v) for k, v in got.items()}
+    short = {k: np.mean([x <= 4 for x in v]) for k, v in got.items()}
+    assert mean["verse"] > mean["groove"] + 0.4 and mean["groove"] > mean["hook"] + 0.4, mean
+    assert short["hook"] > short["groove"] + 0.08 and short["groove"] > short["verse"] + 0.08, short
+    assert all(6.4 <= m <= 9.6 for m in mean.values()), mean  # still about the 8 beats the app shows
+    fixed = {k: np.mean(v) for k, v in lens(kind_overrides={k: KindOverride(rate=8) for k in kinds}).items()}
+    assert all(m == pytest.approx(8, rel=0.06) for m in fixed.values()), fixed

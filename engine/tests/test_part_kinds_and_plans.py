@@ -1,6 +1,7 @@
 """Part kinds since 3.0 (intro .. outro; "calm" read as a legacy kind) and shot plans (boothsync.edit.plans)."""
 from __future__ import annotations
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 from test_edit_cadence import P, make
@@ -9,7 +10,7 @@ from test_edit_generate import FULL, gen, rig
 from boothsync.analysis.effective import EffectivePart, OpsBody
 from boothsync.analysis.structure import Part
 from boothsync.edit import plans
-from boothsync.edit.generate import MixTargets
+from boothsync.edit.generate import MixTargets, plan_roles
 from boothsync.project.models import (
     PART_KINDS,
     AnalysisOverrides,
@@ -182,5 +183,41 @@ def test_a_drops_first_shot_favours_the_plans_drop_camera():
     assert opened_by_a("crowd", hero_drops=False) >= 0.75
     assert opened_by_a("club", hero_drops=False) >= 0.75  # club's drop camera is the room too
     assert opened_by_a("even", hero_drops=False) < 0.5  # no plan: no favourite
-    # with the hero opener (the default) the plan's camera still opens every other drop at least
-    assert opened_by_a("crowd") >= 0.45 and opened_by_a("club") >= 0.45
+    # with the hero opener (the default) the crowd plan's camera still opens every other drop at least
+    assert opened_by_a("crowd") >= 0.45
+
+
+@pytest.mark.parametrize("plan", ["club", "dj"])
+def test_hero_drops_open_on_the_dj_whatever_the_plan_favours_in_drops(plan):
+    """"Each drop opens on the DJ": the default plan used to open them on the crowd."""
+    parts, drops, songs = [], [], []
+    for k in range(0, 2048, 256):
+        parts += [("build", k, k + 64), ("drop", k + 64, k + 256)]
+        drops.append(dict(beat=k + 64))
+        songs.append((k, k + 256))  # one drop a song, so the same camera may open every one
+    a = make(2048, parts=parts, drops=drops, songs=songs)
+    tracks, recs = rig(a, [("a", "crowd", FULL), ("b", "dj_face", FULL), ("c", "wide", FULL)])
+    got = [x.camera_id for seed in range(1, 6) for x in gen(a, tracks, recs, EditSettings(plan=plan), seed).shots if x.cut == "drop"]
+    assert len(got) == 40 and got.count("b") / len(got) >= 0.75, got
+    for tr in tracks:  # a wide shot has the DJ in frame all night: it is still not the DJ's camera
+        tr.present = np.full(len(tr.beat_times), 0.0 if tr.camera_id == "a" else 1.0)
+    seen = [x.camera_id for seed in range(1, 6) for x in gen(a, tracks, recs, EditSettings(plan=plan), seed).shots if x.cut == "drop"]
+    assert seen.count("b") / len(seen) >= 0.75, seen
+
+
+def test_before_any_role_is_set_the_people_check_tells_the_plan_which_camera_is_the_djs():
+    a = make(1600, parts=[("build", 0, 400), ("drop", 400, 1600)], drops=[dict(beat=400)])
+    tracks, recs = rig(a, [("a", "other", FULL), ("b", "other", FULL), ("c", "other", FULL)])
+    same = [gen(a, tracks, recs, EditSettings(plan=p)).shots for p in ("club", "even")]
+    assert [x.camera_id for x in same[0]] == [x.camera_id for x in same[1]]  # nothing to tell them apart by
+    for tr in tracks:
+        tr.present = np.full(len(tr.beat_times), 0.9 if tr.camera_id == "b" else 0.1)
+    assert plan_roles(tracks) == {"a": "other", "b": "dj_face", "c": "other"}
+    build = lambda p: _share(gen(a, tracks, recs, EditSettings(plan=p)), "b", 32 * P, 400 * P)  # noqa: E731
+    assert build("club") > build("even") + 0.08
+    for tr in tracks:  # the DJ is in all of them: no help
+        tr.present = np.full(len(tr.beat_times), 0.9)
+    assert set(plan_roles(tracks).values()) == {"other"}
+    tracks[0].role = "crowd"  # a role the user gave is never guessed over
+    tracks[1].present = np.full(len(tracks[1].beat_times), 0.0)
+    assert plan_roles(tracks) == {"a": "crowd", "b": "other", "c": "dj_face"}

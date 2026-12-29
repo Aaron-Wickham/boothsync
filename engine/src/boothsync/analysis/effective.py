@@ -1540,14 +1540,20 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op, tracklist: Tra
         here = _match(eff.drops, db.t, tol, anchor=False)
         if here is not None and here.visible:
             raise ValueError(f"there is already a drop at {_fmt(here.t)}")
-        undo = next((e for e in ov.drops_removed if abs(e.t - db.t) <= tol), None)
+        undo = [e for e in ov.drops_removed if abs(e.t - db.t) <= tol]
         if here is not None:  # a possible drop there: adding it = promoting it
             ov.drops_promoted.append(DropRef(t=here.anchor_t))
             undismiss(here.anchor_t)
-        elif undo is not None:  # the analysed drop the user removed here comes back
-            ov.drops_removed.remove(undo)
         else:
-            ov.drops_added.append(DropRef(t=db.t))
+            # the analysed drop the user removed here comes back; a removal that no longer names one (an undo put it
+            # back twice, a new analysis hears nothing there) brings nothing back, so the drop is the user's own
+            ov.drops_removed = [e for e in ov.drops_removed if e not in undo]
+            back = _match(effective_analysis(stored, ov, tracklist).drops, db.t, tol, anchor=False) if undo else None
+            if back is None:
+                ov.drops_added.append(DropRef(t=db.t))
+            elif not back.visible:
+                ov.drops_promoted.append(DropRef(t=back.anchor_t))
+                undismiss(back.anchor_t)
     elif isinstance(op, RemoveDrop):
         d = target_drop(op.t)
         unconfirm(d)
@@ -1586,10 +1592,13 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op, tracklist: Tra
         song = _containing(eff.songs, db.t)
         if song is None or abs(db.t - song.start) <= _EPS:
             raise ValueError(f"{_fmt(db.t)} is not inside a song")
-        undo = next((e for e in ov.song_merges if abs(e.t - db.t) <= BEATS_PER_BAR * _period(g)), None)
-        if undo is not None:
-            ov.song_merges.remove(undo)
-        else:
+        bar_s = BEATS_PER_BAR * _period(g)
+        undo = [e for e in ov.song_merges if abs(e.t - db.t) <= bar_s]
+        ov.song_merges = [e for e in ov.song_merges if e not in undo]
+        # the merged boundary comes back; a merge that no longer names one brings nothing back: split here
+        was = {x.start for x in eff.songs}
+        back = effective_analysis(stored, ov, tracklist).songs if undo else []
+        if not any(x.start not in was and abs(x.start - db.t) <= bar_s + _EPS for x in back):
             ov.song_splits.append(SongCut(t=db.t))
     elif isinstance(op, MergeSongs):
         bar_s = BEATS_PER_BAR * _period(g)

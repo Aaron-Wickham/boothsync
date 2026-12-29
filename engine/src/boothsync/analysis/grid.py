@@ -12,7 +12,9 @@ for a process that separated, enveloped and gridded two sets in turn (separation
 1. Period prior: robust local mode of raw inter-beat intervals (never the plain median, which the
    50 fps frame quantisation of beat_this biases). The local prior (+-60 s) is confined to +-15% of
    the set-wide mode, so a long lock-up or a stretch of half-beat extras cannot drag it to x1.25 /
-   x2. Runs more than 15% from the set-wide mode are never tracked (their music ends unsure). The
+   x2. A stretch further off than that (a set going from 128 to 174 BPM) is followed at its own tempo
+   when it lasts a minute or more, keeps that tempo, and the low-band onsets sit on its raw beats and not
+   between them (`_Prior._zones`); without that evidence it is never tracked (its music ends unsure). The
    +-60 s prior also lags an *instant* tempo step: after a step of more than ~6-7% (the run
    tolerance), runs near the step on the minority side are rejected, so up to tens of seconds
    around it are bridged and come out onset-confirmed per beat or unsure (never
@@ -145,6 +147,11 @@ CENTRE_MAX = 0.006  # s: clamp on the learned centre of where real beats' onset 
 ERR_MAX = 0.018  # s: worst-case error a confident made-up beat may have (under the 20 ms bar)
 COMPETE_BEATS = 0.3  # ... searched within this fraction of a beat either side
 ANCHOR_DEV = 0.03  # made-up beat intervals must stay this close to the anchor tempo
+ZONE_MIN_S = 60.0  # s: a tempo more than 15% from the set's own must last this long to be another track's (`_Prior`)
+ZONE_STEP = 0.03  # ... with no jump of more than this in 5 s
+ZONE_STEADY = 0.6  # ... kept by at least this share of its raw intervals
+ZONE_AGREE = 0.3  # ... with its low-band onsets this much more on its raw beats than between them (-1..1)
+ZONE_REPEATS = 1.25  # ... and repeating this much more after its beat than after a beat of the set's tempo
 TEMPO_JUMP = 0.15  # confident tempi either side of a transition may differ by at most this
 JUNCTION_DEV = 0.02  # runs whose edge tempi differ more than this meet at a tempo kink
 RUN_MISS_MADE_UP = 3  # unmatched run indices count as made up from a streak this long
@@ -366,24 +373,74 @@ def _mode(vals: np.ndarray) -> float:
     return float(m)
 
 
-class _Prior:
-    """Local beat-period prior: mode of raw IBIs in +-60 s, kept within 15% of the global mode."""
+def _repeats(x: np.ndarray, rate: int, period: float) -> float:
+    """How strongly an onset envelope repeats after one and two beats of `period` (each -1..1, the best lag within
+    3%, summed): the correlation of the envelope with itself that much later."""
+    x = np.asarray(x, float) - float(np.mean(x)) if len(x) else np.zeros(0)
+    power = float(np.dot(x, x))
+    if power <= 0:
+        return 0.0
+    out = 0.0
+    for beats in (1, 2):
+        lag = beats * period * rate
+        lags = range(max(1, int(round(0.97 * lag))), int(round(1.03 * lag)) + 1)
+        out += max((float(np.dot(x[k:], x[:-k])) / power for k in lags if k < len(x)), default=0.0)
+    return out
 
-    def __init__(self, b: np.ndarray):
+
+class _Prior:
+    """Local beat-period prior: mode of raw IBIs in +-60 s, kept within 15% of the global mode, except over a
+    zone where the raw beats keep another tempo for long and the onsets say it is real (`_zones`)."""
+
+    def __init__(self, b: np.ndarray, env: np.ndarray | None = None, rate: int = ENV_RATE):
         ibi = np.diff(b)
         mid = (b[1:] + b[:-1]) / 2
         ok = (ibi > 0.2) & (ibi < 1.5)
-        ibi, mid = ibi[ok], mid[ok]
+        at, ibi, mid = b[:-1][ok], ibi[ok], mid[ok]
         self.global_p = _mode(ibi) if len(ibi) else 0.5
         g = self.global_p
-        band = (ibi > 0.85 * g) & (ibi < 1.15 * g)
-        ibi, mid = ibi[band], mid[band]
         self.ts = np.arange(b[0], b[-1] + 5.0, 5.0)
-        ps = []
-        for t in self.ts:
-            m = np.abs(mid - t) < 60.0
-            ps.append(_mode(ibi[m]) if m.sum() >= 8 else g)
-        self.ps = np.array(ps)
+        band = (ibi > 0.85 * g) & (ibi < 1.15 * g)
+        self.ps = self._local(ibi[band], mid[band], g)
+        if env is not None and not band.all():
+            free = self._local(ibi, mid, g)
+            for i, j in self._zones(free, at, ibi, mid, env, rate):
+                self.ps[i:j] = free[i:j]
+
+    def _local(self, ibi: np.ndarray, mid: np.ndarray, g: float) -> np.ndarray:
+        """The mode of the intervals within 60 s of each of `ts` (`g` where there are too few)."""
+        lo, hi = np.searchsorted(mid, self.ts - 60.0, "right"), np.searchsorted(mid, self.ts + 60.0, "left")
+        return np.array([_mode(ibi[i:j]) if j - i >= 8 else g for i, j in zip(lo, hi)])
+
+    def _zones(self, free: np.ndarray, at: np.ndarray, ibi: np.ndarray, mid: np.ndarray, env: np.ndarray,
+               rate: int) -> list[tuple[int, int]]:
+        """Index ranges of `ts` whose own tempo (`free`) is outside the 15% band and still the music's: it runs on
+        without a jump for ZONE_MIN_S, most raw intervals there keep it, the low-band onsets sit on its raw beats
+        and not between them, and they repeat at its beat more than at the set's. Under a tracker locked onto x1.25 /
+        x1.5 / x0.75 of the tempo the music still repeats at the set's beat, however long it lasts. Twice or half the set's tempo
+        isn't one either: the tracker follows those at the set's own tempo."""
+        g = self.global_p
+        octave = [np.abs(free / (k * g) - 1) <= TEMPO_DEV for k in (0.5, 2.0)]
+        out_of_band = (np.abs(free / g - 1) >= 0.15) & ~octave[0] & ~octave[1]
+        zones = []
+        for i, j in _segments(out_of_band):
+            jumps = np.flatnonzero(np.abs(np.diff(np.log(free[i:j]))) > ZONE_STEP) + i + 1
+            edges = [i, *jumps, j]
+            for lo, hi in zip(edges[:-1], edges[1:]):
+                if (hi - lo) * 5.0 < ZONE_MIN_S:
+                    continue
+                here = (mid >= self.ts[lo] - 2.5) & (mid < self.ts[hi - 1] + 2.5)
+                p = np.interp(mid[here], self.ts[lo:hi], free[lo:hi])
+                steady = np.abs(ibi[here] / p - 1) <= 0.08
+                if not len(steady) or steady.mean() < ZONE_STEADY:
+                    continue
+                a, bb = _onsets(env, rate, at[here][steady], p[steady], _env_bias(env, rate, at[here], steady))
+                if not a.sum() - bb.sum() >= ZONE_AGREE * (a.sum() + bb.sum()) > 0:
+                    continue
+                x = env[max(0, int(self.ts[lo] * rate)) : int(self.ts[hi - 1] * rate)]
+                if _repeats(x, rate, float(np.median(p))) > ZONE_REPEATS * max(_repeats(x, rate, g), 0.0):
+                    zones.append((lo, hi))
+        return zones
 
     def __call__(self, t: float) -> float:
         return float(np.interp(t, self.ts, self.ps))
@@ -1023,7 +1080,7 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
     whole = [(s0, s1)] if s1 > s0 else []
     if len(b) < MIN_RUN:
         return Grid(unsure=whole)
-    prior = _Prior(b)
+    prior = _Prior(b, env, env_rate)
     runs = _select_runs(_track_runs(b, prior), prior)
     if not runs:
         return Grid(unsure=whole)

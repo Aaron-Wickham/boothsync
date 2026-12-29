@@ -600,3 +600,13 @@ def test_a_chip_that_fails_starts_the_picture_again_and_says_so(tmp_path, monkey
     monkeypatch.setattr(render.OneEncoder, "feed", fails)
     assert render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None, progress=lambda f, m: said.append(m)).path.is_file()
     assert "Starting the picture again" in said
+
+
+def test_a_cut_under_the_end_of_the_one_before_goes_on_in_its_file():
+    """Two items over each other: the first is shown to its end, and the second from there on, not from its own start."""
+    def item(name, start, end, src_in):
+        return ClipItem(name=name, media_id="m", start=start, end=end, src_in=src_in, src_out=src_in + end - start)
+
+    seq = ExportSequence.model_construct(video=[[item("b", 90, 200, 1000), item("a", 10, 100, 500), item("hidden", 120, 180, 0)]], duration=250)
+    assert [(p.start, p.end, p.item and (p.item.name, p.item.src_in, p.item.src_out)) for p in rendering.pieces(seq)] == [
+        (0, 10, None), (10, 100, ("a", 500, 590)), (100, 200, ("b", 1010, 1110)), (200, 250, None)]

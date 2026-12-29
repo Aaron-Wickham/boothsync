@@ -150,7 +150,7 @@ def test_confirmed_drop_in_unsure_needs_a_kick():
     d = dict(beat=40, confirmed=True, beat_unsure=True)
     a = make(100, parts=[("drop", 40, 100)], drops=[d], unsure=[(36, 44)], kicks=[40 * P + 0.03])
     c = [c for c in candidates(a, EditSettings()) if c.forced]
-    assert len(c) == 1 and c[0].kind == "kick" and c[0].t == 40 * P + 0.03
+    assert len(c) == 1 and c[0].kind == "drop" and c[0].t == 40 * P + 0.03
     a = make(100, parts=[("drop", 40, 100)], drops=[d], unsure=[(36, 44)], kicks=[38 * P])
     assert not [c for c in candidates(a, EditSettings()) if c.forced]
     a = make(100, parts=[("drop", 40, 100)], drops=[d], unsure=[(36, 44)], kicks=None)

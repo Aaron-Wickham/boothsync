@@ -17,7 +17,7 @@ Everything here works on a copy. The real project and `~/.boothsync` are only re
 - It clones the project into `.scratch/<port>/project` (`cp -c -R`, almost no space), points the copy's proxy paths at the copy, registers it in its own `BOOTHSYNC_HOME` (`.scratch/<port>/home`), builds `ui/dist` when a source file is newer, and starts the engine.
 - It prints `url=`, `project=` (the id) and `copy=`. The engine's log is `.scratch/<port>/engine.log`.
 - `scratch.sh stop [port]` stops it. `scratch.sh reset "<project folder>" [port]` throws the copy away and starts from a new one: do this before a "before" set of pictures, so before and after start from the same project.
-- #014 is at `~/Documents/BACKDRP.FM/Content/Active Edits/#014 (Browny)/BoothSync/#014 (Browny)`. `~/.boothsync/projects.json` says where the finished #013 is (copy it for `boothsync.score`).
+- `~/.boothsync/projects.json` says where each project's folder is (only read it). For `boothsync.score`, copy a finished one.
 - The engine serves the built UI, so run `scratch.sh start` again after a UI change (it rebuilds). For hot reload instead: `cd ui && BOOTHSYNC_ENGINE=127.0.0.1:8766 npm run dev`, then use `--url http://127.0.0.1:5173`. Vite must stay on 5173.
 
 ## 2. Take the pictures

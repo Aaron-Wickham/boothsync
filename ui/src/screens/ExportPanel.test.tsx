@@ -1104,14 +1104,14 @@ describe("Export panel: extras and other outputs", () => {
 });
 
 describe("Export panel: the file, the poster, the description, the frame rate and MP3", () => {
-  const LONG = "/Users/aaron/Movies/Synced Up Media/Clients/BACKDRP.FM/2026/Winter sessions/Full sets for YouTube";
+  const LONG = "/Users/dj/Movies/Night Crew Media/Clients/Harbor.FM/2026/Winter sessions/Full sets for YouTube";
   const taken = (original = false) => new ApiError(409, "file_exists", "", undefined, { name: "SET 012.xml", original });
   beforeEach(() => {
     extra = {
       saves: { folder: LONG, source: "picked", missing: false, name: "SET 012", default_name: "SET 012" },
       rate: { source: "29.97", value: "29.97", cameras: ["29.97"], mixed: false, uneven: false, choices: [{ id: "24", rate: "23.976", ok: true }, { id: "25", rate: "25", ok: true }, { id: "30", rate: "29.97", ok: true }, { id: "50", rate: "50", ok: false }, { id: "60", rate: "59.94", ok: false }] },
       description: { text: "SET 012\n\n0:00 Intro\n\n@me", note: "@me", length: 24, max: 5000 },
-      artist: "Browny",
+      artist: "Nova Reed",
     };
     return () => {
       extra = {};
@@ -1246,10 +1246,10 @@ describe("Export panel: the file, the poster, the description, the frame rate an
     fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP3 quality" })).getByRole("radio", { name: "Standard" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { mp3_quality: "standard" }));
     const artist = within(panel()).getByRole("textbox", { name: "Artist" });
-    expect(artist).toHaveValue("Browny");
-    fireEvent.change(artist, { target: { value: "Browny b2b" } });
+    expect(artist).toHaveValue("Nova Reed");
+    fireEvent.change(artist, { target: { value: "Nova Reed b2b" } });
     fireEvent.blur(artist);
-    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { artist: "Browny b2b" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { artist: "Nova Reed b2b" }));
     fireEvent.click(within(panel()).getByRole("button", { name: "Save MP3" }));
     await waitFor(() => expect(startRender).toHaveBeenLastCalledWith("p1", { audio: "mp3", exists: "ask" }));
   });

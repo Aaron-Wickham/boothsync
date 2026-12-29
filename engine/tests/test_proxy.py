@@ -174,7 +174,7 @@ def test_proxy_no_audio_omits_audio(tmp_path):
 
 
 def test_proxy_path_with_space_hash_and_quote(tmp_path):
-    d = tmp_path / "BACKDRP.FM Assets" / "#012" / "GOPRO 1"
+    d = tmp_path / "Night Crew Assets" / "#012" / "GOPRO 1"
     d.mkdir(parents=True)
     a = make_video(d, "GX01'0021.MP4", seconds=1.0)
     rec = _rec("rq", [a])
