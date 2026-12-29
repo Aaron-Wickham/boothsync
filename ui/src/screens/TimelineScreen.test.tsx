@@ -1486,6 +1486,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await waitFor(() => expect(within(panel).getByRole("radio", { name: "Camera" })).toBeChecked());
     fireEvent.keyDown(window, { code: "Digit1", key: "1" });
     expect(cams[0]).toHaveAttribute("aria-pressed", "true");
+    // 7 to 9 are cameras too: one that isn't there is said
+    fireEvent.keyDown(window, { code: "Digit9", key: "9" });
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("There is no camera 9."));
     // Before, while B is held
     const compare = within(screen.getByRole("radiogroup", { name: "Compare" }));
     fireEvent.keyDown(window, { code: "KeyB", key: "b" });
