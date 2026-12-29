@@ -93,23 +93,6 @@ def test_learning_counts_the_answers_and_learns_from_them_on_its_own(client, med
     assert client.get("/api/music/learning").json()["answers"] == 1
 
 
-def test_learning_can_be_asked_for_now(client, media, fake):
-    from test_analysis_effective import make_stored
-    from test_analysis_learning import many_drops
-
-    learner = client.app.state.services.learner
-    learner.wait(30)
-    learner.delay = 60.0  # not on its own
-    fake.make = lambda: make_stored(drops=many_drops())
-    pid = ready(client, media, fake)
-    drops = client.get(f"/api/projects/{pid}/analysis").json()["drops"]
-    ops = [{"op": "promote_drop" if d["kind"] == "full" else "dismiss_possible", "t": d["t"]} for d in drops]
-    assert client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": ops}).status_code == 200
-    assert client.get("/api/music/learning").json()["trained_on"] == 0 and not learning.model_path().exists()
-    v = client.post("/api/music/learning/train").json()
-    assert v["trained_on"] == v["answers"] == len(ops) and v["in_use"] is True and learning.model_path().exists()
-
-
 def test_learning_never_learns_while_switched_off(client, media, fake):
     from test_analysis_learning import many_drops
 

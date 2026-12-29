@@ -120,8 +120,7 @@ def test_clip_audio_settings(client, rig):
 
 def test_room_mic_scores_need_two_cameras_with_sound(client, rig):
     pid, *_ = rig
-    assert client.get(url(pid, "/room-mics")).json() == []  # one camera has sound: nothing to choose
-    assert client.get(url(pid)).json()["room_mics"] == []
+    assert client.get(url(pid)).json()["room_mics"] == []  # one camera has sound: nothing to choose
 
 
 def _wait(client, pid, job_id, timeout=60.0):

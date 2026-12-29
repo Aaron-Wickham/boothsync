@@ -1,10 +1,8 @@
-"""Export extras beyond the Premiere XML: the room-mic scores, each camera's mic distance (and its
+"""Export extras beyond the Premiere XML: each camera's mic distance (and its
 measured estimate), the clips' sound settings, an FCPXML for DaVinci Resolve / Final Cut, the full set's
 loudness, and the direct MP4 render as a job.
 
 Routes under /api/projects/{project_id}/export:
-- GET  /room-mics                       -> [{camera_id, label, measured, score, coverage, clipped, rumble,
-                                             level_swing_db, parts, why, auto}] best first
 - PATCH /cameras/{camera_id}            {mic_distance_m} -> the camera
 - GET  /cameras/{camera_id}/mic-delay   -> {camera_id, delay_ms, distance_m, windows, reason}
 - PATCH /clip-audio                     {remove_pa, ride, loudness, loudness_custom_lufs} -> the clips' sound
@@ -63,15 +61,7 @@ def get_edit(es: EditService = Depends(ex.get_edit_service)) -> EditService:
     return es
 
 
-# ------------------------------------------------------------------ room mic and mic distance
-
-
-@router.get("/room-mics")
-def room_mics(project_id: str, es: EditService = Depends(get_edit)) -> list[dict]:
-    c = es.context(project_id)
-    if c.a is None:
-        raise es.svc.no_analysis(c.project)
-    return ex.room_mic_view(c.project, c.a.music_span)
+# ------------------------------------------------------------------ mic distance
 
 
 @router.patch("/cameras/{camera_id}")

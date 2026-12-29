@@ -160,7 +160,7 @@ def test_two_music_settings_changed_at_once_both_hold(monkeypatch):
 def test_with_no_music_the_answer_is_to_add_it(client):
     pid = client.post("/api/projects", json={"name": "x"}).json()["id"]
     p = f"/api/projects/{pid}"
-    answers = [client.post(f"{p}/edit/generate", json={}), client.get(f"{p}/export/room-mics"), client.get(f"{p}/music/drops"),
+    answers = [client.post(f"{p}/edit/generate", json={}), client.get(f"{p}/export/cameras/c/mic-delay"), client.get(f"{p}/music/drops"),
                client.patch(f"{p}/clips", json={"ops": [{"op": "add_drop", "t": 5}]})]
     assert [(r.status_code, r.json()["error"], r.json()["detail"]) for r in answers] == [(409, "no_analysis", "Add the music first.")] * 4
 
