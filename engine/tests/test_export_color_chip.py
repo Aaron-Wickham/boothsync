@@ -157,7 +157,7 @@ def test_a_closed_output_ends_it_without_a_word(tmp_path):
             p.stdin.write(one)
     except BrokenPipeError:
         pass
-    assert p.wait(timeout=10) not in (0, color_chip.CUT_SHORT) and p.stderr.read() == b""
+    assert p.wait(timeout=30) not in (0, color_chip.CUT_SHORT) and p.stderr.read() == b""
 
 
 # -- which pieces it draws

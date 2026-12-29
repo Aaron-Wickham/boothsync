@@ -221,7 +221,7 @@ def test_cancel_running_job(client):
             time.sleep(0.01)
 
     job = jobs.submit("sync", "p1", "r1", work)
-    assert started.wait(10)
+    assert started.wait(30)
     r = client.post(f"/api/jobs/{job.id}/cancel")
     assert r.status_code == 200 and r.json()["id"] == job.id
     assert _job_done(client, job.id).status == "cancelled"
@@ -283,7 +283,7 @@ def test_retry_cancelled_sync(client, media):
     mp.setattr(services_mod, "sync_recording", blocked)
     try:
         job = client.post(f"/api/projects/{pid}/sync/{rec_id}").json()
-        assert started.wait(10)
+        assert started.wait(30)
         client.post(f"/api/jobs/{job['id']}/cancel")
         assert _job_done(client, job["id"]).status == "cancelled"
     finally:

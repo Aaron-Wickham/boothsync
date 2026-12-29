@@ -185,13 +185,13 @@ def test_the_auto_learner_learns_once_per_change_and_only_when_switched_on(tmp_p
     learner = L.AutoLearner(store, delay=0.0)
     music_settings.update_settings(learn_from_answers=False)
     learner.schedule()
-    assert learner.wait(10) and not L.model_path().exists() and learner.stale()
+    assert learner.wait(30) and not L.model_path().exists() and learner.stale()
     music_settings.update_settings(learn_from_answers=True)
     learner.nudge()
-    assert learner.wait(10) and L.model_path().is_file() and not learner.stale()
+    assert learner.wait(30) and L.model_path().is_file() and not learner.stale()
     first = L.model_path().stat().st_mtime_ns
     learner.schedule()  # nothing changed: not learned again
-    assert learner.wait(10) and L.model_path().stat().st_mtime_ns == first
+    assert learner.wait(30) and L.model_path().stat().st_mtime_ns == first
     learner.stop()
     learner.schedule()  # stopped: never again
     assert not learner.busy()

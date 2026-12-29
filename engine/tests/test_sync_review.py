@@ -236,16 +236,26 @@ def test_needs_review_without_a_warn_reason_falls_back_after_a_decision():
 
 
 def test_needs_review_always_keeps_a_warn_reason_after_overlap_clears():
-    cases = [
+    def cleared(cam, sync):
+        flagged = review_camera(cam, sync)
+        assert flagged["b"].status == "needs_review" and "overlaps_recording" in _codes(flagged["b"])
+        flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
+        return review_camera(cam, flagged)["b"]
+
+    # nothing but the overlap was wrong: no doubt is left, and no warning either
+    for cam, sync in (
         _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4)),
         _clock_placed_short(_cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 5.0, 50.0, 0.5))),
         _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.7)),
-    ]
-    for cam, sync in cases:
-        flagged = review_camera(cam, sync)
-        flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
-        b = review_camera(cam, flagged)["b"]
-        assert b.status != "needs_review" or any(r.level == "warn" for r in b.reasons)
+    ):
+        b = cleared(cam, sync)
+        assert b.status == "ok" and not any(r.level == "warn" for r in b.reasons)
+    # it had a doubt of its own: still to review, and the reason why is still there
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4))
+    own = SyncReason(code="low_agreement", short="Check points disagree", detail="d", level="warn")
+    sync["b"] = sync["b"].model_copy(update={"status": "needs_review", "reasons": [own]})
+    b = cleared(cam, sync)
+    assert b.status == "needs_review" and b.reasons == [own]
 
 
 def test_short_manual_flags_the_longer_auto_it_overlaps():

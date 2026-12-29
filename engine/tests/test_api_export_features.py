@@ -59,8 +59,9 @@ def test_a_loudness_target_trims_every_sound_item(client, live, clock, monkeypat
     body = client.post(url(pid, "/premiere")).json()
     loud = body["loudness"]
     assert loud["target"] == -14.0 and loud["measured_lufs"] is not None
-    assert loud["true_peak_db"] <= -1.0 + 1e-6
-    assert loud["lufs"] == pytest.approx(-14.0, abs=0.05) or loud["peak_limited"]
+    # this camera's peaks leave no room to reach -14: the trim stops at the ceiling, and says so
+    assert loud["peak_limited"] is True and loud["true_peak_db"] == pytest.approx(-1.0, abs=0.01)
+    assert loud["lufs"] == pytest.approx(loud["measured_lufs"] + loud["trim_db"], abs=0.02) and loud["lufs"] < -14.0
 
     def levels(path):
         root = ET.fromstring(Path(path).read_text("utf-8").split("<!DOCTYPE xmeml>")[1])

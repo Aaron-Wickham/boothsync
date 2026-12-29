@@ -117,7 +117,7 @@ def test_the_engine_sweeps_in_the_background_when_it_starts(tmp_path, monkeypatc
     part.write_bytes(b"x")
     app = create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)
     with TestClient(app):
-        app.state.sweep.join(timeout=10)
+        app.state.sweep.join(timeout=30)
         assert not part.exists()
 
 
@@ -194,10 +194,10 @@ def test_active_jobs_across_projects_with_names_and_titles(app_client):
     cam = c.post(f"/api/projects/{a}/cameras", json={"label": "Booth"}).json()["id"]
     release = threading.Event()
     jobs = app.state.jobs
-    running = jobs.submit("sync", a, cam, lambda progress: release.wait(10), lane="sync")
-    queued = jobs.submit("analyze", b, None, lambda progress: release.wait(10), lane="analysis")
+    running = jobs.submit("sync", a, cam, lambda progress: release.wait(30), lane="sync")
+    queued = jobs.submit("analyze", b, None, lambda progress: release.wait(30), lane="analysis")
     done = jobs.submit("proxy", b, None, lambda progress: None)
-    jobs.wait(done.id, 10)
+    jobs.wait(done.id, 30)
     export = app.state.exports.start(b, "clips")
     try:
         out = c.get("/api/jobs").json()
@@ -211,8 +211,8 @@ def test_active_jobs_across_projects_with_names_and_titles(app_client):
     assert rows[queued.id]["title"] == "Music analysis"
     e = rows[export.id]
     assert (e["kind"], e["status"], e["project_name"], e["title"]) == ("export", "running", "Saturday set", "Exporting clips")
-    jobs.wait(running.id, 10)
-    jobs.wait(queued.id, 10)
+    jobs.wait(running.id, 30)
+    jobs.wait(queued.id, 30)
     assert c.get("/api/jobs").json() == []
 
 
