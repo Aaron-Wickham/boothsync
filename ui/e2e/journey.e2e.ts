@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import type { Job, RenderResult } from "../src/api/types";
 import { expect, goTo, test } from "./studio";
 
 const NAME = "Browser test set";
@@ -79,9 +80,12 @@ test("a set goes from its files to a saved video", async ({ page, studio }) => {
     await expect(page.getByAltText(/^The video at/).first()).toBeVisible();
     const started = page.waitForResponse((r) => r.url().endsWith("/export/video/test") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Test 10 seconds" }).click();
-    const job = (await (await started).json()) as { id: string };
-    const finished = page.waitForResponse((r) => r.url().endsWith(`/export/render/${job.id}`) && r.ok(), { timeout: 120_000 });
-    const { path } = (await (await finished).json()) as { path: string };
+    const job = (await (await started).json()) as Job;
+    const now = async () => (await studio.ask<Job[]>(`/projects/${id}/jobs`)).find((j) => j.id === job.id)!;
+    await expect.poll(async () => (await now()).status, { message: "the ten seconds are saved", timeout: 120_000 }).toMatch(/done|failed|cancelled/);
+    expect((await now()).error, "saving the ten seconds").toBeNull();
+    await expect(page.getByRole("status").filter({ hasText: /Saved .*test\.mp4/ })).toBeVisible();
+    const { path } = await studio.ask<RenderResult>(`/projects/${id}/export/render/${job.id}`);
     expect(path.startsWith(studio.home), `${path} is in the scratch home`).toBe(true);
 
     const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", path], { encoding: "utf8" })) as {
