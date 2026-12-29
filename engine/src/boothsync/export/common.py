@@ -9,6 +9,7 @@ nudge + drift), so drift only builds up inside one cut. `start` itself sits on t
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import zlib
 from collections.abc import Callable, Sequence
@@ -112,13 +113,19 @@ class Builder:
         if self.stills is not None and not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             src = m.path if Path(m.path).exists() else (rec.proxy_path or m.path)
+            if src != m.path:  # smaller, from the preview: under a name of its own, so the real one is made once its drive is back
+                path = path.with_name(f"{path.stem}-preview.png")
+                local = max(0.0, t - self.delay.get(rec.id, 0.0))  # the preview is the whole recording
             fix = [*as_whole(m), *([read_as(matrix)] if matrix else []), *unsqueezed(m)] if src == m.path else []
             vf = ["-vf", ",".join(fix)] if fix else []
+            part = path.with_name(f".{path.stem}.part.png")
             try:
                 subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *read_args(src), "-ss", f"{local:.3f}",
-                                "-i", src, *vf, "-frames:v", "1", str(path)], check=True, capture_output=True, timeout=60)
+                                "-i", src, *vf, "-frames:v", "1", str(part)], check=True, capture_output=True, timeout=60)
+                os.replace(part, path)
             except (OSError, subprocess.SubprocessError) as exc:
                 log.warning("couldn't write the held frame %s: %s", path, exc)
+                part.unlink(missing_ok=True)
             if not path.exists():
                 if (rec.id, t) not in self.failed_stills:
                     self.failed_stills.append((rec.id, t))
@@ -618,13 +625,16 @@ def held_markers(b: Builder, shots: list[Shot], duration: int) -> list[Marker]:
     return out
 
 
+SEE_MARKERS = f' Look for "{NO_FOOTAGE}" markers in Premiere.'
+
+
 def still_problems(b: Builder) -> list[str]:
     """What to tell the user about held frames whose still could not be written."""
     n = len(b.failed_stills)
     if n == 0:
         return []
     what = "A held frame's picture" if n == 1 else f"{n} held frames' pictures"
-    return [f"{what} couldn't be saved, so the picture is empty there. Look for \"{NO_FOOTAGE}\" markers in Premiere."]
+    return [f"{what} couldn't be saved, so the picture is empty there.{SEE_MARKERS}"]
 
 
 def gap_markers(video: list[ClipItem], duration: int) -> list[Marker]:

@@ -7,7 +7,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from boothsync.media.ffmpeg import FFmpegError, read_args, run_ffprobe
+from boothsync.media.ffmpeg import FFmpegError, one_shot, read_args, run_ffprobe
 
 _PLACES = (0.0, 0.25, 0.5, 0.75, 0.93)
 SOUND_ON_S = 2.0  # sound that goes on this much longer than the picture is worth saying
@@ -40,6 +40,31 @@ def can_decode(path: Path) -> bool:
 def has_picture_at(path: Path, t: float) -> bool:
     """Whether the file has a picture at `t` seconds or after it. True when that can't be told in time."""
     return _reads(path, t, False)
+
+
+def sound_stops(path: Path, until: float) -> bool:
+    """Whether a file's sound is gone a second before `until` though the file says it goes on: a copy that was
+    interrupted. False when it says itself that its sound ends before that, or it can't be told in time."""
+    try:
+        streams = run_ffprobe(path).get("streams", [])
+    except (FFmpegError, OSError, ValueError):
+        return False
+    sound = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    filmed = any(s.get("codec_type") == "video" and (s.get("disposition") or {}).get("attached_pic") != 1 for s in streams)
+    try:
+        # a camera's sound may end before its picture; a file of sound only is asked for no more than it had when it was added
+        length = float(sound["duration"]) if sound is not None and filmed else until
+    except (KeyError, TypeError, ValueError):
+        length = until
+    t = min(until, length) - 1.0
+    if sound is None or t <= 0:
+        return False
+    try:
+        got = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", f"{t:.3f}", "-i", str(path), "-map", "0:a:0",
+                        "-t", "0.5", "-ac", "1", "-f", "s16le", "pipe:1"], timeout=30)
+    except OSError:
+        return False
+    return got.returncode != -9 and not got.stdout
 
 
 def picture_ends_early(path: Path) -> float | None:

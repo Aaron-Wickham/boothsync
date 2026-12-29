@@ -45,7 +45,7 @@ from boothsync.export.lufs import plan_trim, target_lufs
 from boothsync.export.mic_delay import estimate_delay
 from boothsync.export.mixdown import MixCancelled, seq_fps
 from boothsync.export.graded_clips import make as make_graded
-from boothsync.export.render import RenderCancelled, Tags, project_looks, render_mp4, room_bytes, save_sound
+from boothsync.export.render import RenderCancelled, Tags, project_looks, render_mp4, room_bytes, save_sound, sound_bytes
 from boothsync.export.video import CLIP_FRAME, at_video_rate, cut_frame, made_of, preset_name, rate_of, shape_word, spec_of, why_off
 from boothsync.jobs.failure import JobError
 from boothsync.jobs.queue import Job, JobCancelled, cancel_check
@@ -167,14 +167,20 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, vid
     as_recorded = to_file and clean is None and ex.find_room(c.project, extras.crowd_camera_id) is not None
     people = ex.people_of(c.project, c.project_dir)
     seqs, notes = [], []
+
+    def skip(cid: str, why: str) -> None:
+        notes.append(f"“{names[cid]}” was left out. {why}.")
+
     for cid in order:
         cl = next(x for x in c.project.clips if x.id == cid)
-        if ex._length_reason(cl.end - cl.start) is not None:
+        if (why := ex._length_reason(cl.end - cl.start)) is not None:
+            skip(cid, why)
             continue
         try:
             edit, cc = es.current(project_id, cid)
         except ApiError as exc:
             if exc.body["error"] != "no_edit":
+                skip(cid, ex.STALE if exc.body["error"] == "edit_stale" else str(exc.body.get("detail") or "It can't be exported yet").rstrip("."))
                 continue
             es.generate(project_id, GenerateBody.model_validate({"copy": True}), cid)
             edit, cc = es.current(project_id, cid)
@@ -188,6 +194,8 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, vid
                                    f"{ex._fit(ex._safe_name(project.name), 60)} {ex._fit(ex._safe_name(names[cid]), 60)}",
                                    clean=clean, master=master, cancel=cancel)
                 mine = dataclasses.replace(extras, crowd_stem=stem, crowd_db=extras.crowd_db if stem else None)
+                notes += ex.bed_stops(project, extras.crowd_camera_id, start, seconds) if stem else [
+                    f"{ex._label(project, extras.crowd_camera_id)}'s sound could not be read, so the crowd was left out."]
         seq = clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=mine,
                             stills=c.project_dir / "exports" / "stills", problems=notes, set_shots=set_shots,
                             frame=cut_frame(project, "clip") if video else CLIP_FRAME)
@@ -227,7 +235,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
         if settings.song_sequences:
             seqs += ex.song_sequences(seqs[0], c.a, start, fps)
         if settings.multicam_sequence:
-            edit, _ = es.current(project_id)
+            edit = built.edit
             seqs.append(ex.stacked_sequence(c.project, seq, c.a, start, fps,
                                             ex.colour_lumetri(c.project, edit.shots, c.a.music_span), audio_channels))
         warnings = ex._warnings(c, seq, eff, settings, unread, capped, notes)
@@ -243,7 +251,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
         exists = "both"
     starts = {p: file_start(p) for p in {m.path for q in seqs for m in q.media}}
     try:
-        set_shots = es.current(project_id)[0].shots
+        set_shots = built.edit.shots if ids is None else es.current(project_id)[0].shots
     except ApiError:
         set_shots = []
     # FCPXML has no place for the match: it goes in the cameras' colour files too
@@ -261,6 +269,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
         svc.mutate(project_id, store)
     lost = ex.lights_lost(seqs[:1] if ids is None else seqs)  # a song's own sequence repeats the full set's
     colour_files, said = ex.colour_beside(c.project, c.project_dir, path, coloured, shots=set_shots, graded=cut, over=exists == "replace")
+    said += ex.cut_short(seq, ex.pieces(seq)) if cut else []
     return {"path": str(path), "sequences": [s.name for s in seqs],
             "warnings": warnings + ex.not_carried_notes(lost) + said, "not_carried": lost, "colour_files": colour_files}
 
@@ -314,6 +323,10 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         return _make_graded(project_id, svc, es, folder, queue)
     if audio is not None:
         saving.check_name(c.project, folder, f"{saving.stem_of(c.project)}.{audio}", exists)
+        try:
+            ex.room_for(sound_bytes(ex.sequence_window(c.project, c.project.export_settings, c.a.music_span)[1]) + queue.owed(folder), folder)
+        except ValueError as exc:
+            raise ex._too_short(exc) from None
         return submit_render(svc, project_id, "audio", _sound(project_id, es, audio, exists)).model_dump(mode="json")
     which = "set" if clip_id is None else "clip"
     can_make(c.project, which)
@@ -371,13 +384,18 @@ def _sound(project_id: str, es: EditService, audio: str, exists: str) -> Callabl
             raise JobError("said", exc.body["detail"]) from None
         dest = saving.target(ctx.project, into, f"{saving.stem_of(ctx.project)}.{audio}", exists)
         try:
-            save_sound(seq, dest, stopped(progress), progress, sound_tags(ctx.project, ctx.a), ctx.project.export_settings.mp3_quality)
+            notes = ex.for_video(built.notes) + unread_notes(built.unread)
+            save_sound(seq, dest, stopped(progress), progress, sound_tags(ctx.project, ctx.a), ctx.project.export_settings.mp3_quality, notes)
         except (RenderCancelled, MixCancelled):
             raise JobCancelled() from None
         saving.remember(project_id, dest)
-        return {"path": str(dest), "seconds": seq.duration / seq_fps(seq.rate), "encoder": audio, "frames": seq.duration, "notes": []}
+        return {"path": str(dest), "seconds": seq.duration / seq_fps(seq.rate), "encoder": audio, "frames": seq.duration, "notes": list(dict.fromkeys(notes))}
 
     return stoppable(run)
+
+
+def unread_notes(unread: list[str]) -> list[str]:
+    return [f"{label}'s sound could not be read, so its level was not matched." for label in unread]
 
 
 def save_queued(svc: Services) -> Callable[[Item, Path, Any], dict]:
@@ -437,9 +455,10 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
     if clip_id is None:
         built = ex._sequence(es, pid, render=True, video=True, steps=getting(progress), cancel=cancelled)
         seq, ctx = built.seq, built.ctx
+        told = built.notes + unread_notes(built.unread)
         made_from = ex.video_fingerprint(ctx.project, built.fingerprint)
     else:
-        seqs, _notes, ctx = _clip_seqs(es, pid, [clip_id], video=True, cancel=cancelled)
+        seqs, told, ctx = _clip_seqs(es, pid, [clip_id], video=True, cancel=cancelled)
         if not seqs:
             raise JobError("said", "This clip can't be saved yet: it is too short or too long, or its cuts are out of date.")
         seq = seqs[0]
@@ -469,7 +488,7 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
         clip = next(x for x in ctx.project.clips if x.id == clip_id)
         t, start = clip.poster_t, clip_window(ctx.project, clip)[0]
     if t is not None:
-        poster, more = ex.poster_beside(ctx.project, seq, t, start, dest, copy, over)
+        poster, more = ex.poster_beside(ctx.project, seq, t, start, dest, copy, over, book_of(svc, pid))
         said += more
     if made_from is not None:
         last = LastExport(path=str(res.path), at=ex.now(), fingerprint=made_from)
@@ -485,7 +504,15 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
         except (ApiError, KeyError):  # the project was taken off the list, or its drive is away: the video is saved
             log.info("saved a video of %s, which can't be noted in it now", pid)
     return {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder, "frames": res.frames,
-            "notes": [*([few] if few else []), *res.notes, *said], "poster": poster}
+            "notes": list(dict.fromkeys([*([few] if few else []), *ex.for_video(told), *res.notes, *said])), "poster": poster}
+
+
+def book_of(svc: Services, pid: str) -> Path | None:
+    """The project's own folder, to note a poster in; None when it is away."""
+    try:
+        return svc.store.project_dir(pid)
+    except (OSError, KeyError, ApiError):
+        return None
 
 
 def can_make(project: Project, which: str) -> None:

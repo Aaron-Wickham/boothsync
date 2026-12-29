@@ -44,10 +44,10 @@ from boothsync.colour_files import ColourFiles, editor_notes, name_files, save_b
 from boothsync.export.chapters import FEW_NOTE, chapter_list
 from boothsync.colour_match import CameraMatch, apply as apply_lumetri, at_strength, decode_frame, default_reference, describe, match_cameras, moments
 from boothsync.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, sequence_fingerprint, unfollowed_cameras
-from boothsync.export.common import drop_names, not_carried, not_carried_notes
+from boothsync.export.common import SEE_MARKERS, drop_names, not_carried, not_carried_notes
 from boothsync.export.crowd_ride import Ride, crowd_ride
 from boothsync.export import color_chip
-from boothsync.export.crowd_stem import Bed, Stem, Stretch, bed_stretches, edge_gain, ensure_stem
+from boothsync.export.crowd_stem import Bed, Stem, Stretch, bed_stretches, edge_gain, ensure_stem, stops_early
 from boothsync.export.lufs import Loudness, plan_trim, target_lufs
 from boothsync.export.mixdown import apply_trim, measure_sequence
 from boothsync.export.timeline import LEVEL_MAX
@@ -57,7 +57,7 @@ from boothsync.export.loudness import MAX_DB, master_peak_db, measured_room_gain
 from boothsync.export.rate import export_fps, rate_view
 from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
-from boothsync.export.render import is_still, project_looks, without_picture
+from boothsync.export.render import SOUND_STOPS, cut_short, is_still, pieces, project_looks, without_picture
 from boothsync.export.framed import Framed
 from boothsync.export.video import at_video_rate, clip_mark, cut_frame, mark, rate_of, spec_of
 from boothsync.export.text_outputs import text_outputs
@@ -386,6 +386,15 @@ def loudness_of(seq: ExportSequence, cancel: Callable[[], bool] | None = None) -
     return _LOUD[key]
 
 
+LIMITER = " A limiter in Premiere can take it the rest of the way."
+PREMIERE_LEVEL = "Premiere's Level goes"
+
+
+def for_video(notes: list[str]) -> list[str]:
+    """What was said about a sequence, for the video made from it: nobody opens Premiere."""
+    return [n.removesuffix(LIMITER).removesuffix(SEE_MARKERS).replace(PREMIERE_LEVEL, "it goes") for n in dict.fromkeys(notes)]
+
+
 def land_loudness(seq: ExportSequence, mode: str, custom: float, cancel: Callable[[], bool] | None = None) -> tuple[dict | None, list[str]]:
     """With a loudness target, every sound item gets the master trim that lands the mix on it (never over
     -1 dBTP). Answers ({target, measured_lufs, measured_true_peak_db, trim_db, lufs, true_peak_db,
@@ -400,14 +409,18 @@ def land_loudness(seq: ExportSequence, mode: str, custom: float, cancel: Callabl
     if measured.lufs is None:
         notes.append("The mix is silent, so its loudness was left as it is.")
     elif trim.peak_limited:
-        notes.append(f"The mix lands at {trim.lufs:.1f} LUFS, not {target:.0f}: louder would peak over -1 dB. "
-                     "A limiter in Premiere can take it the rest of the way.")
+        notes.append(f"The mix lands at {trim.lufs:.1f} LUFS, not {target:.0f}: louder would peak over -1 dB.{LIMITER}")
     if capped:
-        notes.append("Some sound was already as loud as Premiere's Level goes, so it is a little under the target.")
+        notes.append(f"Some sound was already as loud as {PREMIERE_LEVEL}, so it is a little under the target.")
     info = {"target": target, "measured_lufs": measured.lufs, "measured_true_peak_db": measured.true_peak_db,
             "trim_db": trim.db, "lufs": trim.lufs, "true_peak_db": trim.true_peak_db,
             "peak_limited": trim.peak_limited}
     return info, notes
+
+
+def bed_stops(project: Project, cam: str | None, start: float, seconds: float) -> list[str]:
+    """What to say about a room sound whose file stops partway (a copy that was interrupted): its bed is silent from there."""
+    return [f"{name} {SOUND_STOPS}" for name in stops_early(project, cam, start, start + seconds)]
 
 
 def _headroom(master: Path, crowd_db_: float, stem: Stem) -> list[str]:
@@ -437,6 +450,7 @@ class Built(NamedTuple):
     notes: list[str]  # further warnings
     fingerprint: str  # the export's fingerprint (last_export.fingerprint)
     loud: dict | None  # the loudness landing (land_loudness; None when off or not rendering)
+    edit: Any  # the cuts it was built from
 
 
 class Steps:
@@ -520,8 +534,10 @@ def _sequence(es: EditService, pid: str, render: bool = False,
             if stem is None:  # nothing to point the XML at: the room sound as without the crowd
                 cdb = None
                 notes.append(f"{_label(c.project, cam)}'s sound could not be read, so the crowd was left out.")
-            elif settings.loudness == "off" and cdb is not None:  # with a target, the trim keeps it under the ceiling instead
-                notes += _headroom(master, cdb, stem)
+            else:
+                notes += bed_stops(project, cam, start, seconds)
+                if settings.loudness == "off" and cdb is not None and not video:  # with a target, the trim keeps it under the ceiling instead; a video's mix is limited
+                    notes += _headroom(master, cdb, stem)
 
     gains = _gains(project, settings, master, span, unread, capped)
 
@@ -553,7 +569,7 @@ def _sequence(es: EditService, pid: str, render: bool = False,
         step("Loudness", 0.0)
         loud, said = land_loudness(seq, settings.loudness, settings.loudness_custom_lufs, cancel)
         notes += said
-    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(drawn, edit.shots, c.a), loud)
+    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(drawn, edit.shots, c.a), loud, edit)
 
 
 def _at_most(tracks: list[list[ClipItem]]) -> bool:
@@ -1107,11 +1123,10 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     seqs = [cut.seq if cut else seq]
     if settings.song_sequences:
         seqs += song_sequences(seqs[0], c.a, start, fps)
+    shots = built.edit.shots  # what was built, whatever changed in the project since
     if settings.multicam_sequence:
-        edit, _ = es.current(project_id)
         seqs.append(stacked_sequence(c.project, seq, c.a, start, fps,
-                                     colour_lumetri(c.project, edit.shots, c.a.music_span), audio_channels))
-    shots = es.current(project_id)[0].shots
+                                     colour_lumetri(c.project, shots, c.a.music_span), audio_channels))
     coloured = files_of(cut, c, seqs, shots)
     xml = write_xmeml(seqs)
     stamp = now()
@@ -1131,8 +1146,8 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     lost = lights_lost([seq])
     warnings += not_carried_notes(lost)
     colour_files, said = colour_beside(c.project, c.project_dir, path, coloured, over=over, shots=shots, graded=cut)
-    warnings += said
-    found = es.issues(*es.current(project_id))
+    warnings += said + (cut_short(seq, pieces(seq)) if cut else [])
+    found = es.issues(built.edit, c)
     if found:
         warnings.append(f"{len(found)} thing{'s' if len(found) != 1 else ''} to look at in the edit: see the list.")
     chapters_path: Path | None = None
@@ -1140,14 +1155,17 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
         chapters = chapter_list(c.project, c.a, c.project.export_settings)
         if not chapters.ok:
             warnings += [n for n in chapters.notes if n == FEW_NOTE]
-        chapters_path = saving.write_side(chapters_name(path), chapters.text.encode(), over)
+        chapters_path = saving.write_side(chapters_name(path), chapters.text.encode(), over, c.project_dir)
+        warnings += saving.stayed(chapters_name(path), chapters_path) if over else []
         saving.remember(project_id, chapters_path)
     except (OSError, ValueError):
         warnings.append("Couldn't save the YouTube chapters file. Copy them from the panel.")
     files: dict[str, Any] = {"colour": colour_files}
     try:
         for suffix, text in text_outputs(seq, c.a, start).items():
-            made_at = saving.write_side(path.with_name(f"{path.stem}{suffix}"), text.encode(), over)
+            asked = path.with_name(f"{path.stem}{suffix}")
+            made_at = saving.write_side(asked, text.encode(), over, c.project_dir)
+            warnings += saving.stayed(asked, made_at) if over else []
             saving.remember(project_id, made_at)
             files[_FILE_KEYS[suffix]] = str(made_at)
     except OSError:
@@ -1211,21 +1229,22 @@ POSTER_GONE = "The poster you picked isn't in the video any more. Pick another."
 
 
 def poster_beside(project: Project, seq: ExportSequence, t: float, start: float, path: Path, project_dir: Path,
-                  over: bool = False) -> tuple[str | None, list[str]]:
+                  over: bool = False, book: Path | None = None) -> tuple[str | None, list[str]]:
     """The picked poster (master `t`) of `seq`, whose frame 0 is master `start`, full size as `<stem> poster.jpg`
-    beside the export at `path`: (its path or None, what to say)."""
+    beside the export at `path`: (its path or None, what to say). `book`: the project's own folder, when `project_dir` is a copy."""
     from boothsync.export.posters import picked_frame
 
     try:
         img = picked_frame(seq, round((t - start) * seq_fps(seq.rate)), project_looks(project, project_dir), looks_folder(project_dir))
         if img is None:
             return None, [POSTER_GONE]
-        made = saving.write_side(path.with_name(f"{path.stem} poster.jpg"), img, over)
+        asked = path.with_name(f"{path.stem} poster.jpg")
+        made = saving.write_side(asked, img, over, book or project_dir)
     except OSError as exc:
         log.warning("could not save the poster: %s", exc)
         return None, ["Couldn't save the poster."]
     saving.remember(project.id, made)
-    return str(made), []
+    return str(made), saving.stayed(asked, made) if over else []
 
 
 def looks_folder(project_dir: Path) -> Path:
@@ -1430,6 +1449,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
                                    f"{_fit(_safe_name(project.name), 60)} {_fit(_safe_name(names[cid]), 60)}",
                                    clean=clean, master=_master_path(project))
                 crowd_unread = crowd_unread or stem is None
+                notes += bed_stops(project, extras.crowd_camera_id, start, seconds) if stem else []
                 mine = dataclasses.replace(extras, crowd_stem=stem, crowd_db=extras.crowd_db if stem else None)
         cseq = clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=mine,
                              stills=c.project_dir / "exports" / "stills", problems=notes, set_shots=set_shots)
@@ -1488,14 +1508,19 @@ def clip_posters(project: Project, project_dir: Path, seqs: list[ExportSequence]
 
     looks_dir.mkdir(parents=True, exist_ok=True)
     jobs, exact = [], []
+    taken: set[str] = set()
     for seq, clip in zip(seqs, clips):
         start, _ = clip_window(project, clip)
+        n = 1
+        while (dest := saving.numbered(folder / f"{_fit(_safe_name(seq.name), 120)}.jpg", n)).name.casefold() in taken:
+            n += 1
+        taken.add(dest.name.casefold())
         if clip.poster_t is not None and clip.start <= clip.poster_t < clip.end:
             exact.append(len(jobs))
-            jobs.append((seq, round((clip.poster_t - start) * fps), folder / f"{_fit(_safe_name(seq.name), 120)}.jpg"))
+            jobs.append((seq, round((clip.poster_t - start) * fps), dest))
             continue
         t = clip.drop_t if clip.drop_t is not None and clip.start <= clip.drop_t < clip.end else (clip.start + clip.end) / 2
-        jobs.append((seq, round((t - start) * fps), folder / f"{_fit(_safe_name(seq.name), 120)}.jpg"))
+        jobs.append((seq, round((t - start) * fps), dest))
     made = write_posters(jobs, project_looks(project, project_dir), looks_dir, project_proxies(project), exact=set(exact))
     if any(p is not None for p in made):
         saving.remember(project.id, folder)

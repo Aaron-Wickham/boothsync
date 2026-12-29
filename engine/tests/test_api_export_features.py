@@ -440,7 +440,8 @@ def test_hardware_that_fails_twice_at_different_times_still_ends_in_software(mon
     from boothsync.export.timeline import Media, Rate, ExportSequence
     from boothsync.grade import Look
 
-    clips = [gc.GradedClip(tmp_path / "g" / f"{n}.mov", Media(id=str(n), path="x.mp4", duration=9, width=64, height=36), Look(), 0, 9, 64, 36) for n in range(2)]
+    (tmp_path / "x.mp4").write_bytes(b"x")
+    clips = [gc.GradedClip(tmp_path / "g" / f"{n}.mov", Media(id=str(n), path=str(tmp_path / "x.mp4"), duration=9, width=64, height=36), Look(), 0, 9, 64, 36) for n in range(2)]
     seq = ExportSequence(name="s", width=64, height=36, rate=Rate(timebase=25, ntsc=False), duration=9)
 
     def run(cmd, cancel, tick):

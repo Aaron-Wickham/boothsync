@@ -1,6 +1,6 @@
 """Exports as work in progress, and what follows one.
 
-An export (POST /api/projects/{id}/export/premiere or /clips) is a plain request, not a queued job: it
+An export (POST /api/projects/{id}/export/premiere, /clips or /fcpxml) is a plain request, not a queued job: it
 writes the XML before it answers (a full set takes several seconds with the crowd on). Two things need
 to know about it without the export routes (api/export.py) having to say so:
 
@@ -9,7 +9,7 @@ to know about it without the export routes (api/export.py) having to say so:
   - once an export has written its file, the crowd stems no XML uses any more are deleted
     (boothsync.crowd_prune), off the event loop.
 
-Both come from one ASGI middleware around those two routes (`ExportWatch`, added in boothsync.app).
+Both come from one ASGI middleware around those routes (`ExportWatch`, added in boothsync.app).
 """
 from __future__ import annotations
 
@@ -26,15 +26,15 @@ from boothsync.crowd_prune import prune_crowd_stems
 
 log = logging.getLogger(__name__)
 
-_ROUTE = re.compile(r"^/api/projects/([^/]+)/export/(premiere|clips)/?$")
-TITLES = {"premiere": "Exporting to Premiere", "clips": "Exporting clips"}
+_ROUTE = re.compile(r"^/api/projects/([^/]+)/export/(premiere|clips|fcpxml)/?$")
+TITLES = {"premiere": "Exporting to Premiere", "clips": "Exporting clips", "fcpxml": "Exporting for your editor"}
 
 
 @dataclass
 class ActiveExport:
     id: str
     project_id: str
-    what: str  # "premiere" | "clips"
+    what: str  # "premiere" | "clips" | "fcpxml"
     started: float = field(default_factory=time.time)
     step: str = ""  # what it is doing now, in a word or two ("Crowd sound"); "" before the first
     progress: float = 0.0  # 0..1 over the whole export
