@@ -345,7 +345,7 @@ def _result(offset: float, drift_ppm: float, confidence: float, windows: list[tu
             short, detail = "Check points disagree", f"{agree}."
         reasons.append(SyncReason(code="low_agreement", short=short, detail=detail, level="warn"))
     need = points_needed(rec_len)
-    if rec_len < CLIP_S or n_inliers < need:
+    if n_inliers < (MIN_INLIER_WINDOWS if rec_len < CLIP_S else need):
         clip = need < MIN_INLIER_WINDOWS
         what = f"{fmt_mss(rec_len)} {'clip' if clip else 'recording'}"
         if n < need or n_inliers >= need:
