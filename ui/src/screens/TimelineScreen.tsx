@@ -1,5 +1,5 @@
 import { SCREEN_ACTIONS, useMenuHandler, useMenuState } from "../lib/appMenu";
-import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePlayheadSelect } from "../lib/playhead";
 import { EmptyState } from "../ui/EmptyState";
 import { Link, useNavigate } from "react-router-dom";
@@ -35,7 +35,6 @@ import { useClipStep } from "../lib/useClipStep";
 import { LookPreview } from "../components/cuts/LookPreview";
 import { useFraming } from "../lib/useFraming";
 import { changeAuto } from "../lib/autoGrade";
-import { LeftAtContext } from "../lib/leftAt";
 import { couldnt, SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
 import { FramingSection } from "../components/clips/FramingSection";
 import { useVerticalMonitor } from "../lib/useVerticalMonitor";
@@ -47,8 +46,8 @@ import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
 import { sidePrimary, type SongMaybeActions } from "../components/TimelineSide";
-import { DropsTour, dropsUsable } from "../components/DropsPanel";
-import { dropsProgress, dropsTodo, foundList, openSuggestions } from "../lib/dropsWalk";
+import { DropsTour } from "../components/DropsPanel";
+import { foundList, openSuggestions } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
 import { edits, PAUSED } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
@@ -110,6 +109,7 @@ import { CutCameraPopover } from "../components/timeline/CutCameraPopover";
 import { useTimelinePlayback } from "../lib/useTimelinePlayback";
 import { useTimelineExport } from "../lib/useTimelineExport";
 import { useProgramView } from "../lib/useProgramView";
+import { useDropsStatus, useOpeningPlace } from "../lib/useTimelineOpening";
 
 const J_BACK_S = 5;
 const ZOOM_STEP = 2;
@@ -249,33 +249,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   const { ms, setSelection } = map;
   const mapData = ms.data;
-  // A project opens where the music starts, not on the silence before it (two minutes of it on one real set):
-  // once a project, and only while the playhead is still at the very start, so a seek of the user's own stands.
-  const openedAt = useRef<string | null>(null);
-  const leftAt = useContext(LeftAtContext);
-  const musicStart = mapData?.grid_stats?.music_start ?? null;
-  useEffect(() => {
-    if (musicStart === null || openedAt.current === project.id) return;
-    openedAt.current = project.id;
-    if (playhead.get() !== 0 || clipOpen) return;
-    const back = leftAt.get(project.id);
-    if (back) seekTo(back);
-    else if (musicStart > 1) seekTo(musicStart);
-  }, [musicStart, project.id, playhead, seekTo, clipOpen, leftAt]);
-  // back from Import or Sync: where the playhead was
-  useEffect(() => () => void leftAt.set(project.id, playhead.get()), [project.id, playhead, leftAt]);
-  // ---- Drops: the counts the strip and the step bar show (unknown until there is a map to walk) ----
-  const walkable = dropsUsable(ms);
-  const progress = useMemo(() => (walkable && mapData ? dropsProgress(mapData) : null), [walkable, mapData]);
-  const dropsDone = progress?.done ?? null;
-  const dropsLeft = progress ? dropsTodo(progress) : null;
-  const dropsSaid = useRef(false);
-  useEffect(() => {
-    const known = dropsDone !== null && dropsLeft !== null;
-    if (!known && !dropsSaid.current) return; // still loading: the engine's answer stands
-    dropsSaid.current = known;
-    setStatus({ dropsProgress: known ? { done: dropsDone, todo: dropsLeft } : undefined });
-  }, [dropsDone, dropsLeft, setStatus]);
+  useOpeningPlace(project.id, mapData?.grid_stats?.music_start ?? null, playback);
+  const { walkable, progress } = useDropsStatus(ms, setStatus);
   // the song map and the EDIT lane share the side panel: choosing in one clears the other
   const selectShots = useCallback(
     (sel: EditSelection | null) => {
