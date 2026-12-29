@@ -42,6 +42,9 @@
 # A run that takes longer than MAX_RUN (something hangs) is ended, with a notification naming the step: launchd starts
 # no other while it lives, so nothing would ever go out again. It counts as a try that failed for another reason.
 #
+# The tests that use the real models (engine tests marked slow) run once the models are built, on the very ones that
+# ship. They have MODEL_TESTS_MAX seconds; taking longer counts as a try that failed for another reason.
+#
 # Nothing here touches ~/.boothsync, your projects or the folder you work in.
 #
 # No `set -e` here, on purpose: every step's failure is handled where it happens (a release that fails
@@ -68,6 +71,8 @@ RELEASE_EVERY_HOURS="${BOOTHSYNC_RELEASE_EVERY_HOURS:-${MULTICUT_RELEASE_EVERY_H
 CAPTURE_PORT="${BOOTHSYNC_CAPTURE_PORT:-${MULTICUT_CAPTURE_PORT:-8798}}"          # the demo engine the website's images are taken from
 SITE_FEED="${BOOTHSYNC_SITE_FEED:-https://aaron-wickham.github.io/boothsync-releases/latest.json}"  # the page's own copy
 MAX_RUN="${BOOTHSYNC_MAX_RUN:-14400}"                     # seconds a run may take; a release is usually about 15 minutes
+MODEL_TESTS_MAX="${BOOTHSYNC_MODEL_TESTS_MAX:-900}"       # seconds the real-model tests may take; usually about a minute
+MODEL_HOME="$ROOT/model-tests"                            # their home folder: the models built here, and the stem model, kept
 FORCE="${1:-}"
 CAPTURE_EPID=""
 WATCH_PID=""
@@ -125,6 +130,39 @@ watch_run() {
   for child in $(pgrep -P "$run"); do end_tree "$child" TERM "$me"; done
   sleep "${3:-20}"
   end_tree "$run" KILL "$me"
+}
+
+# limited <seconds> <command…>: run it, but end it and everything it started when it is still going after that long.
+# Returns its status, or 124 when it was ended. The command stays in front (a run that is told to stop ends it too).
+limited() {
+  local seconds="$1" late
+  shift
+  late=$(mktemp "${TMPDIR:-/tmp}/boothsync-limit.XXXXXX") || return 1
+  (
+    me=$(exec sh -c 'echo $PPID')
+    (
+      watch=$(exec sh -c 'echo $PPID')
+      nap=""
+      trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+      sleep "$seconds" &
+      nap=$!
+      wait "$nap"
+      echo late >"$late"
+      for child in $(pgrep -P "$me"); do end_tree "$child" TERM "$watch"; done
+      sleep 5
+      for child in $(pgrep -P "$me"); do end_tree "$child" KILL "$watch"; done
+    ) &
+    watcher=$!
+    "$@"
+    code=$?
+    if [[ ! -s "$late" ]]; then kill "$watcher" 2>/dev/null; fi
+    wait "$watcher" 2>/dev/null
+    exit "$code"
+  )
+  local code=$?
+  if [[ -s "$late" ]]; then code=124; fi
+  rm -f "$late"
+  return "$code"
 }
 
 # release_due <main's sha> <released sha> <failed sha> <released at, epoch seconds> <now> <hours> <force>
@@ -261,6 +299,30 @@ run_tests() {
   (cd "$BUILD/engine" && uv run --frozen pytest -q -n auto --dist loadfile) || return 1
 }
 
+# The models that ship, then the stem model the tests need beside them (downloaded once from its author's page and
+# checked, as the app does; it never goes into build/models).
+get_models() {
+  local models="$MODEL_HOME/.boothsync/models"
+  "$BUILD/desktop/scripts/build-models.sh" || return 1
+  mkdir -p "$models" && rm -rf "$models/torch" "$models/.beat_this.ready" \
+    && cp -R "$BUILD/desktop/build/models/." "$models/" || return 1
+  (cd "$BUILD/engine" && HOME="$MODEL_HOME" BOOTHSYNC_HOME="$MODEL_HOME/.boothsync" .venv/bin/python -m boothsync.analysis.models --download)
+}
+
+# The engine tests that use the real models: nowhere else are they run (they are too large for CI). 0 passed, 1 failed,
+# 2 stopped for taking too long. HOME is theirs, so the models they copy are the ones built here.
+model_tests() {
+  local code=0
+  # shellcheck disable=SC2016
+  HOME="$MODEL_HOME" BOOTHSYNC_SLOW_TESTS=1 limited "$MODEL_TESTS_MAX" \
+    bash -c 'cd "$1" && exec .venv/bin/python -m pytest -q -m slow' - "$BUILD/engine" || code=$?
+  if (( code == 124 )); then
+    say "the real-model tests were still going after $MODEL_TESTS_MAX seconds: ended"
+    return 2
+  fi
+  (( code == 0 ))
+}
+
 # The installer and its latest.json, as a release of the public repo. One that is already out whole (an earlier try
 # got through, and only its answer was lost) stays exactly as it is: people have it. One that isn't whole gets its files.
 upload_release() {
@@ -339,6 +401,10 @@ build_release() {
   STEP="getting main and its dependencies"
   checkout "$BUILD" || return 2
   run_tests || return 1
+  STEP="getting the analysis models"
+  retry 3 20 get_models || return 2
+  STEP="the tests with the real models"
+  model_tests || return $?
   STEP="the release notes"
   node "$BUILD/desktop/scripts/release-notes.js" "$BUILD" "$(state released)" "$NEW" "$VERSION" "$notes_json" || return 1
   cp "$notes_json" "$BUILD/desktop/src/whatsnew.json" || return 1

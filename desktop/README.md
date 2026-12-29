@@ -41,16 +41,23 @@ main (`~/.boothsync-release/app`) instead, and keeps itself up to date: no `inst
 The packed app runs the engine from this BoothSync folder (`build/engine.json`, mode `repo`): it needs the
 folder's `engine/.venv` (scripts/setup.sh) and picks up engine changes on its next launch; UI changes need
 `npm run install-local` again (or just a rebuilt `ui/dist`). If BoothSync is already running from
-`BoothSync.command`, the app uses that engine instead of starting a second one on the same projects.
-Logs: Help › Show BoothSync's logs (`~/Library/Logs/BoothSync/engine.log`).
+`BoothSync.command`, the app uses that engine instead of starting a second one on the same projects, and
+`BoothSync.command` says so when the app is open: whichever starts first writes itself in `engine.lock` in
+`~/.boothsync` (`src/homelock.js`, `scripts/engine-lock.sh`).
+Logs: Help › Show Logs (`~/Library/Logs/BoothSync/engine.log`).
 
 ## Starting and quitting
 
-- **The starting window** (`src/about/starting.html`, `showSplash` in `src/main.js`): a small frameless
+- **The starting window** (`src/about/starting.html`, `src/splash.js`): a small frameless
   window with the icon and "Starting BoothSync…", on screen at once, because the engine takes a few seconds
   (a minute or more the first time). It closes when the main window has something to show. With the small
   installer it also shows the engine's first download, with a bar ("Downloading BoothSync's engine: 120 of
-  640 MB"; `about/starting-preload.js` is its only way in, one message from main).
+  335 MB") and Cancel, which quits; `about/starting-preload.js` is all there is between it and main.
+- **An engine that doesn't start** gets 3 minutes (a cold disk is slow the first time), then a question: Try
+  Again, Show Logs, Quit, and with the small installer Download Its Engine Again (`startFailure` in
+  `src/rules.js`), since a damaged pack stays damaged however often the app itself is replaced.
+- **An engine that stops answering** while the app is open is noticed in about half a minute
+  (`src/watchdog.js`): Wait or Restart. The question goes away by itself when it answers again.
 - **The question before quitting**: quitting stops the engine and the ffmpeg it started, so ⌘Q, closing
   the window and the Dock's Quit first ask the engine `GET /api/jobs` (every project's queued and running
   jobs, and exports being written, each with its project's name and a title). When something is under way
@@ -72,13 +79,14 @@ action the screens already have: the menu sends its id to the page (`ui/src/lib/
 `useAppMenu.ts`), which presses the same key the screens answer, or calls the screen's own handler (Undo
 and Redo, Show Suggested Drops, Show Beat Warnings) or does it in place (open a project, a step, add track
 files, copy the YouTube chapters, a step's tour). Open Recent, Show Project in Finder and
-Show Exports in Finder are in File too. **File › Open Project… (⌘O)** is the app's own
+Show Exports in Finder are in File too. Open Recent shows the last launch's list while the engine starts
+(`src/recents.js`, `recent-projects.json` in the app's own folder), then the engine's own. **File › Open Project… (⌘O)** is the app's own
 (`src/openproject.js`): Finder's folder picker, then the engine's `POST /api/projects/open`, then the
 window goes to that project (a project already in BoothSync is simply opened; a folder that isn't one says
 why); **All Projects** goes back to the projects home. Keys the page answers (Space, Y, D, ⌥1 …) are shown in
 the menus but not taken from the page, so typing in a field still types; ⌘ shortcuts the page doesn't use
 (⌘N, ⌘O, ⌘E, ⌘,, ⇧⌘C, ⇧⌘W) and ⌘Z / ⇧⌘Z are the menu's. The page reports what is open and selected, so
-items grey out when they don't apply and Undo reads "Undo Move Drop 2". **Settings… (⌘,)** opens
+items gray out when they don't apply and Undo reads "Undo Move Drop 2". **Settings… (⌘,)** opens
 `/settings` in its own window: new-project defaults (Energy, Shot plan, Motion, where they are saved), the
 exports folder, the music folder, song lookup, drop answers, SoundCloud and the versions. The window's title bar is BoothSync's own top bar (`titleBarStyle: hiddenInset`;
 `html.is-app` styles make room for the window buttons and let the bar drag the window).
@@ -118,20 +126,20 @@ The .dmg's BoothSync.app needs nothing installed on the Mac (no Homebrew, Python
   `~/.boothsync/models` (the beat tracker's own server is slow: ~15 min). Each weight file must match the
   SHA-256 written in the script, wherever it came from, on every build: new weights mean updating the
   checksum there on purpose.
-- **The stem model is not shipped.** Demucs' `htdemucs` weights have no licence stated by their author,
+- **The stem model is not shipped.** Demucs' `htdemucs` weights have no license stated by their author,
   so they stay out of the installer (`build-models.sh` and the self-test refuse them). The engine
   downloads them once, the first time an analysis needs them (84 MB, shown on the analysis job), from
   https://huggingface.co/adefossez/HTDemucs at a pinned revision, each file checked against its SHA-256
   (`engine/src/boothsync/analysis/stem_model.py`). Offline, the analysis fails with
   `model_download_failed` and a Try again. A Mac that already has them in `~/.boothsync/models` keeps them.
-- **Licences**: `npm run licences` (first step of `npm run dist` and `npm run pack`) writes the app's
-  About › Licenses page and the website's from the lock files; see [Licences](#licences).
+- **Licenses**: `npm run licences` (first step of `npm run dist` and `npm run pack`) writes the app's
+  About › Licenses page and the website's from the lock files; see [Licenses](#licenses).
 
 Apple silicon, macOS 13 or later. About 800 MB installed, mostly PyTorch.
 
-### The small installer: the runtime pack (not yet the default)
+### The small installer and the runtime pack
 
-**The small installer and the runtime pack.** What releases ship (`npm run dist:runtime`): the app, its screens
+This is what releases ship (`npm run dist:runtime`): the app, its screens
 and BoothSync's own code, about 120 MB. The Python libraries, ffmpeg and the models are the **runtime pack**: one
 `.tar.gz` of about 335 MB, published once per key, downloaded by the app on its first launch and kept, so most updates
 are the 120 MB only.
@@ -147,12 +155,16 @@ are the 120 MB only.
   `build/engine.json` `{mode: "runtime", runtime: …}`, so the installer knows which pack it runs on and its checksum.
 - **Publishing** (the auto-release): the pack is its own release of the releases repo, tag `runtime-<key>`, never marked
   latest, uploaded before the installer that needs it. A key that is already published is neither packed nor uploaded again.
-- **The app** (`src/runtime.js`, `runtimeReady` in `src/main.js`): when
+- **The app** (`src/runtime.js`, `runtimeReady` in `src/starting.js`): when
   `~/Library/Application Support/BoothSync/runtime/<key>/` isn't there and complete, it downloads the pack
-  (only from BoothSync's releases on GitHub) with progress in the starting window, checks its SHA-256,
+  (only from BoothSync's releases on GitHub; first checking there is room, and going on from where an earlier
+  try stopped) with progress in the starting window, checks its SHA-256,
   unpacks it into a folder of its own, renames it into place, marks it complete and removes older packs. A
   download that fails says why in plain words (no connection, not found, damaged, no space) with **Try
   Again** or Quit; nothing half-made is ever run, and an older pack stays until the new one is whole.
+- **ffmpeg** is built again when `build-ffmpeg.sh` changed (`scripts/ffmpeg.sh`). Any edit to that file, or to
+  the others the key is made of, makes everyone download the pack again: leave small tidying for a change that
+  needs it.
 - **The full installer** is still there: `npm run dist`, or `BOOTHSYNC_RUNTIME_PACK=0` for the auto-release.
 
 **Art.** The app icon (`build/icon.icns`, from `docs/brand/app-icon.svg` and `app-icon-small.svg`) and the
@@ -167,11 +179,16 @@ most once a day (below), and what the website's FAQ says. With a Developer ID ($
 allow-unsigned-executable-memory, disable-library-validation), and notarize (`mac.notarize` with an
 App Store Connect API key). Then it opens like any other app.
 
+**Fuses** (package.json `electronFuses`): the packed app can't be run as plain Node, takes no `NODE_OPTIONS`
+or `--inspect`, and loads only its own checked `app.asar`. Playwright and other debuggers need `npm start`.
+
 ## Only BoothSync talks to its engine
 
 Each launch the app makes a random key, starts the engine with it (`BOOTHSYNC_TOKEN`) and gives it to its own
 windows as a cookie (`src/main.js`, `engine/src/boothsync/local_guard.py`). The engine answers nothing without
-it but `/api/health`, so no other program or website on the Mac can drive or read it. The browser version
+it but `/api/health`, so a website open in a browser, or another user of the Mac, can't drive or read it. It is not
+a wall between programs: one running as the same user can find the key (in the engine's environment), and can read
+your files without it. The browser version
 (`BoothSync.command`) runs without a key, as before.
 
 ## Main, released once a day: the auto-release
@@ -187,7 +204,8 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
 2. **This Mac's BoothSync**, on every merge: `~/Applications/BoothSync.app` runs from `~/.boothsync-release/app`,
    which moves to the new main and is rebuilt only while BoothSync is closed (within 15 minutes of
    quitting it). It never runs from the folder code is written in, so it never runs unmerged work, and it
-   doesn't show the download prompt (it updates itself).
+   doesn't show the download prompt (it updates itself). Opened during an update, it waits for it and then opens as
+   the new version (`src/updating.js`).
 
 ### Version numbers
 
@@ -201,14 +219,27 @@ merge (or commit pushed straight to main) counts, released or not, so numbers ca
 last one went out at least 24 hours ago. Merges in between wait and go out together, with all their
 notes. The reason is the unsigned app: everyone who updates has to press Open Anyway once per version,
 so a release per merge would ask that several times a day. A quiet day's first merge still goes out
-within 15 minutes. `npm run auto-release -- --force` releases now; `BOOTHSYNC_RELEASE_EVERY_HOURS`
+within 15 minutes. `npm run auto-release -- --force` doesn't wait, and that is how several can go out in one day. It never
+replaces a version that is out; `BOOTHSYNC_RELEASE_EVERY_HOURS`
 (set it when running `npm run setup-auto-release`, which writes it into the agent) changes the interval. With a Developer ID the rule can go.
 
-**What has to pass first.** On the clean copy, before anything is built, the quick ones first: the
+**What has to pass first.** On the clean copy, before the app is built, the quick ones first: the
 desktop tests (`npm test`), the UI checks (`npx tsc --noEmit && npx vitest run`) and the engine tests
-(`uv run pytest -q -n auto --dist loadfile`). Then the build, which includes the frozen engine's smoke test (above). A
+(`uv run pytest -q -n auto --dist loadfile`). Then the engine tests that need the real models (`-m slow`; CI
+skips them), on the beat tracker's weights that ship and the stem model, kept in `~/.boothsync-release/model-tests`.
+They take under a minute; after 15 (`BOOTHSYNC_MODEL_TESTS_MAX`, seconds) they are ended and the release is tried
+again on the next runs. Then the build, which includes the frozen engine's smoke test (above) and ends by opening the packed app once
+(`scripts/smoke-app.sh`): on scratch settings, with the engine just built, until its first screen is drawn. A
+window opens on the release Mac for a few seconds. A
 failure at any step stops the release before anything is published; the notification and the log name
 the step. That commit isn't tried again until main moves (or `--force`).
+
+**A run that hangs** is ended after 4 hours (`BOOTHSYNC_MAX_RUN`, seconds) with a notification naming the
+step, and tried again on the next runs. A lock left by a run that is gone doesn't hold the next one back.
+
+**A bad release** is taken back with `npm run pull-release -- 1.0.30`: it says what it will do, and does it with
+`--yes`. The update check and the website go to the version before; copies already installed stay until a newer
+version is out, so merge the fix and release it.
 
 **Blips are tried again.** Fetching, `uv sync`, `npm ci`, the upload and the website's push are each
 tried three times, with a pause that doubles. If fetching main or the upload still fails, nothing is
@@ -223,7 +254,8 @@ A setup from before these records existed counts each as done only when it reall
 (`scripts/release-notes.js`). For a pull request, merged or squashed: its description's `Release note:`
 lines, written for the people using BoothSync, else its title. For a commit pushed straight to main: its
 message's `Release note:` lines, else its first line. `**Release note:** …` and `- Release note: …` read
-the same. `Release note: none` leaves out a change nobody using the app would notice (docs, tooling).
+the same. `Release note: none` leaves out a change nobody using the app would notice (docs, tooling); beside other notes it hides
+nothing. CI refuses a pull request with neither (`.github/workflows/release-note.yml`).
 When GitHub can't be asked for a pull request's description, its title is not used (it could be a
 "none" change). The version's own section of CHANGELOG.md, when it has one, is used instead. The same notes go on the release in boothsync-releases, in `latest.json` (the update
 prompt), on a matching release in this repo (same version, tagged on the commit it was built from,
@@ -249,7 +281,7 @@ of a full account token.
 
 ## Updates
 
-On launch, and from Help › Check for Updates…, the app reads a small public feed and, when a newer
+On launch, every six hours while it stays open, and from Help › Check for Updates…, the app reads a small public feed and, when a newer
 version is out, offers to open its download page (`src/updates.js`). It never installs anything itself:
 the user drags the new copy to Applications (true in-place updates need a signed app; see Signing).
 
@@ -305,7 +337,7 @@ trackers from other sites, and a strict content security policy).
   copy. The project's footage and music must be on this Mac at each release: with any of it offline no images
   are taken and the last ones stand.
   On the copy only, drops still to check are confirmed, a stale edit is made again, and a camera filmed flat
-  (log) gets its colour before the shots; its previews are then remade once, which takes a while on a long
+  (log) gets its color before the shots; its previews are then remade once, which takes a while on a long
   set. A copy made before previews were cloned is refused that: make it again with `--demo`.
 
 By hand, against any engine serving a copy of a project:
@@ -323,9 +355,9 @@ BoothSync › About BoothSync opens a small window of the app's own (`src/about.
 `npm run licences`) and Show Logs. A
 local page with no Node in it; its preload reaches only those. Esc closes it.
 
-## Licences
+## Licenses
 
-`npm run licences` (`scripts/write-licences.js`) writes both licence pages, the app's
+`npm run licences` (`scripts/write-licences.js`) writes both license pages, the app's
 (`src/about/licences.html`) and the website's (`site/licences.html`), from what ships:
 
 - every Python library the engine runs on, from `engine/uv.lock` (not the test or build tools);
@@ -337,8 +369,8 @@ local page with no Node in it; its preload reaches only those. Esc closes it.
   Node.js, LLVM, Geist, the model weights and what their authors say about them, and the libraries the
   frozen engine leaves out.
 
-Each library's licence and copyright holders are in `scripts/licences/python.json` and `npm.json`;
-the licence texts in `scripts/licences/texts/`. After adding or updating a dependency:
+Each library's license and copyright holders are in `scripts/licences/python.json` and `npm.json`;
+the license texts in `scripts/licences/texts/`. After adding or updating a dependency:
 
 ```bash
 npm run licences -- --refresh    # reads the new library's licence from engine/.venv or ui/node_modules; check the entry
@@ -348,14 +380,11 @@ npm run licences                 # after a version bump alone
 `npm test` fails when a shipped library, Electron or FFmpeg is missing from a page at its current
 version, or a page isn't what the generator writes; `npm run dist` writes them again before building.
 
-## Later: selling
+## Still open
 
-1. **Signed updates**: with a Developer ID, electron-updater (a `zip` target and the same feed host) can
-   replace the app in place instead of opening the download page.
-2. **Licensing**: the licence pages list everything shipped (above). Still to confirm before selling:
-   the Demucs weights (no licence stated for the weights themselves) and the training-data note on the
-   beat tracker's weights; Apple Vision is the OS's.
-3. **Mac only for now**: the DJ-in-frame check uses Apple Vision and separation is tuned for Apple
-   Silicon; Windows would need replacements for both.
-4. **Selling**: a licence check (e.g. a signed key verified offline, or a store like Paddle/Lemon Squeezy)
-   belongs in the main process, before the engine starts.
+- **Signed updates**: with a Developer ID, electron-updater (a `zip` target and the same feed host) can
+  replace the app in place instead of opening the download page.
+- **Model weights**: the Demucs weights have no license stated for the weights themselves, and the beat
+  tracker's come with a note about their training data. Neither is settled.
+- **Mac only for now**: the DJ-in-frame check uses Apple Vision and separation is tuned for Apple
+  silicon. Windows would need replacements for both.

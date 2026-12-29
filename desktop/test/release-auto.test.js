@@ -334,3 +334,69 @@ test("a run that ends in time takes its watch with it", () => {
   assert.equal(r.out, "ended 0");
   assert.notEqual(spawnSync("pgrep", ["-f", "sleep 62.9"]).status, 0);
 });
+
+test("a step with a time limit: its own status when it ends in time, and its watch goes with it", () => {
+  const r = sh(`show() { printf '%s|' "$@"; return 3; }; limited 63.7 show "a b" ""; echo " $?"; limited 63.7 true; echo $?; ls "\${TMPDIR:-/tmp}" | grep -c "boothsync-limit" || true`);
+  assert.match(r.out, /^a b\|\| 3\n0/, r.err);
+  assert.notEqual(spawnSync("pgrep", ["-f", "sleep 63.7"]).status, 0);
+});
+
+test("a step past its limit is ended with everything it started, and the run goes on", () => {
+  const at = Date.now();
+  const r = sh(`limited 1 bash -c 'sleep 64.7 & sleep 64.7; echo "went on"'; echo "status $?"`);
+  assert.equal(r.out, "status 124", r.err);
+  assert.ok(Date.now() - at < 30_000);
+  assert.notEqual(spawnSync("pgrep", ["-f", "sleep 64.7"]).status, 0, "nothing left behind");
+});
+
+test("the watch over the whole run still ends one that is inside a limited step", () => {
+  const r = sh(`
+    trap 'echo "told"; exit 3' TERM
+    watch_run $$ 1 1 &
+    limited 66.7 bash -c 'sleep 65.7; echo "went on"'
+    echo "next step"`);
+  assert.deepEqual([r.code, r.out], [3, "told"], r.err);
+  assert.notEqual(spawnSync("pgrep", ["-f", "sleep 6[56].7"]).status, 0, "nothing left behind");
+});
+
+/** The build copy with a stand-in engine Python that runs `python`, and a models build that makes one file. */
+const modelSteps = (python, body) => sh(`
+  mkdir -p "$BUILD/engine/.venv/bin" "$BUILD/desktop/scripts"
+  printf '%s\n' '#!/bin/bash' '${python}' >"$BUILD/engine/.venv/bin/python"
+  printf '%s\n' '#!/bin/bash' 'M="$(dirname "$0")/../build/models"; mkdir -p "$M/torch"; echo built >"$M/torch/beat"; touch "$M/.beat_this.ready"' >"$BUILD/desktop/scripts/build-models.sh"
+  chmod +x "$BUILD/engine/.venv/bin/python" "$BUILD/desktop/scripts/build-models.sh"
+  ${body}`);
+
+test("the real-model tests run on the models just built, in a home of their own, never ~/.boothsync", () => {
+  const r = modelSteps('echo "$* | $HOME | ${BOOTHSYNC_HOME:-} | ${BOOTHSYNC_SLOW_TESTS:-} | $(pwd)"', `
+    mkdir -p "$MODEL_HOME/.boothsync/models/torch" "$MODEL_HOME/.boothsync/models/htdemucs"; echo old >"$MODEL_HOME/.boothsync/models/torch/old"; echo stem >"$MODEL_HOME/.boothsync/models/htdemucs/stem"
+    get_models && model_tests; echo "status $?"; cd "$MODEL_HOME/.boothsync/models" && find . -type f | sort; ls -A "$HOME"`);
+  const home = `${r.home}/.boothsync-release/model-tests`;
+  const engine = `${r.home}/.boothsync-release/build/engine`;
+  assert.deepEqual(r.out.split("\n"), [
+    `-m boothsync.analysis.models --download | ${home} | ${home}/.boothsync |  | ${engine}`,
+    `-m pytest -q -m slow | ${home} |  | 1 | ${engine}`,
+    "status 0", "./.beat_this.ready", "./htdemucs/stem", "./torch/beat", ".boothsync-release",
+  ], r.err);
+});
+
+test("real-model tests that fail are the commit's fault; ones that never end are not, and the log says so", () => {
+  assert.equal(modelSteps("exit 1", 'model_tests; echo "status $?"').out, "status 1");
+  const late = modelSteps("sleep 67.7", 'MODEL_TESTS_MAX=1; model_tests; echo "status $?"').out;
+  assert.match(late, /the real-model tests were still going after 1 seconds: ended\nstatus 2$/);
+  assert.notEqual(spawnSync("pgrep", ["-f", "sleep 67.7"]).status, 0);
+});
+
+test("a release stops at the real-model tests, before anything is built or published", () => {
+  const run = (models, tests) => sh(`
+    mkdir -p "$STATE"; NEW=abc; VERSION=1.0.9
+    sleep() { :; }
+    checkout() { echo checkout; }; run_tests() { echo tests; }
+    get_models() { echo models; return ${models}; }; model_tests() { echo model-tests; return ${tests}; }
+    node() { echo node; return 1; }; npm() { echo npm; }; gh() { echo gh; }
+    build_release; echo "status $? at: $STEP"`).out.split("\n").filter((l) => !l.startsWith("["));
+  assert.deepEqual(run(0, 1), ["checkout", "tests", "models", "model-tests", "status 1 at: the tests with the real models"]);
+  assert.deepEqual(run(0, 2).at(-1), "status 2 at: the tests with the real models");
+  assert.deepEqual(run(1, 0), ["checkout", "tests", "models", "models", "models", "status 2 at: getting the analysis models"]);
+  assert.deepEqual(run(0, 0), ["checkout", "tests", "models", "model-tests", "node", "status 1 at: the release notes"], "and goes on when they pass");
+});

@@ -1,0 +1,27 @@
+# ffmpeg and the engine's Python libraries, in engine/.venv, on GitHub's Linux: for the jobs in workflows/ci.yml that
+# run the engine.
+name: The engine's libraries
+description: ffmpeg on the PATH, and engine/.venv with everything the engine and its tests need
+
+runs:
+  using: composite
+  steps:
+    - name: ffmpeg
+      shell: bash
+      run: |
+        /home/linuxbrew/.linuxbrew/bin/brew install --quiet ffmpeg
+        echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: true
+        cache-dependency-glob: engine/uv.lock
+    # uv.lock is for Macs only (pyproject.toml: tool.uv.environments), so the same versions are installed from
+    # it by hand, without Apple's libraries. torch is the build without a graphics card.
+    - name: Libraries
+      shell: bash
+      working-directory: engine
+      run: |
+        uv export --frozen --no-hashes --no-emit-project --group dev | sed -e '/^ *#/d' -e 's/ ;.*//' -e '/^pyobjc/d' > "$RUNNER_TEMP/libraries.txt"
+        uv venv --python 3.12
+        uv pip install --torch-backend cpu -r "$RUNNER_TEMP/libraries.txt"
+        uv pip install --no-deps -e .
