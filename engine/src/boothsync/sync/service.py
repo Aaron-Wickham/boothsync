@@ -43,7 +43,8 @@ MIN_PEAK_RATIO = 2.0
 SMEAR_MIN_AGREE = 0.8  # this share of check points agreeing: a smeared whole-recording match is no warning
 MIN_INLIER_WINDOWS = 5  # check points that must agree; all of them in a recording with room for only 3 or 4
 UNHEARD_CONFIDENCE = 0.3  # fewer than LOCK_MIN_WINDOWS good check points agree, no surer than this together ...
-UNHEARD_RATIO = 1.3  # ... and the best place is hardly better than the next: the music isn't in the recording
+UNHEARD_RATIO = 1.3  # ... and the best place is hardly better than the next: the music isn't in the recording,
+ONE_LINE_MIN, ONE_LINE_SHARE, ONE_LINE_PPM = 3, 0.5, 400.0  # unless the check points still fall on one line a clock could make
 TONE_WINDOW_S, TONE_SLIP_S = 2.0, 0.005
 TONE_AWAY_S = (0.77, 1.31, 3.37)
 TONE_ALIKE = 0.98
@@ -346,7 +347,11 @@ def sync_arrays(
             "Line it up by hand."
         )
     vouch = sum(ok and w[2] >= LOCK_MIN_SCORE for w, ok in zip(windows, inliers))
-    if vouch < LOCK_MIN_WINDOWS and confidence < UNHEARD_CONFIDENCE and peak_ratio < UNHEARD_RATIO:
+    # A loud crowd leaves every check point weak on a real camera of the set, but they still agree on one place, at a
+    # clock's few ppm: that place is kept, for a look. Sound from elsewhere puts them anywhere. Two always make a line,
+    # so two or fewer say nothing either way.
+    one_line = n < ONE_LINE_MIN or (n_inliers >= max(ONE_LINE_MIN, ONE_LINE_SHARE * n) and abs(drift_ppm) <= ONE_LINE_PPM)
+    if vouch < LOCK_MIN_WINDOWS and confidence < UNHEARD_CONFIDENCE and peak_ratio < UNHEARD_RATIO and not one_line:
         return _not_placed("music_not_heard", "Music not heard in this recording",
                            "Nothing in this recording's sound matches the music. Line it up by hand, or check it is from this set.")
     # Drift smears the whole-recording match over |drift| x length: once that is wider than the
