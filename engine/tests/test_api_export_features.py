@@ -516,3 +516,86 @@ def test_mostly_without_picture_is_said_beside_the_saved_video(client, live):
     _waits_for_a_check(p)
     assert export_api.little_picture(p, seq(1250)) == (None, False)
     assert export_api.little_picture(p, seq(1000))[1] is True
+
+
+# ---- a set with no beat in it (talking, a silent file): the music has no span of its own
+
+
+@pytest.fixture
+def beatless(client, media, fake, live):
+    from datetime import datetime, timezone
+
+    from boothsync.analysis.grid import Grid
+    from boothsync.analysis.store import GridStats, StoredAnalysis
+
+    pid, *_ = live
+    made = fake.make()
+    fake.make = lambda: StoredAnalysis(stamp=made.stamp, created_at=datetime.now(timezone.utc), duration_s=245.0,
+                                       music_span=(0.0, 0.0), grid=Grid(), grid_stats=GridStats())
+    assert client.post(f"/api/projects/{pid}/analysis").status_code == 200
+    from test_api import wait_for
+
+    wait_for(lambda: client.get(f"/api/projects/{pid}/analysis").json().get("music_span") == [0.0, 245.0], "the silent analysis", 20)
+    gen(client, pid)
+    return pid
+
+
+def test_a_set_with_no_music_in_it_is_exported_whole(client, beatless, clock, monkeypatch):
+    from types import SimpleNamespace
+
+    from boothsync.api import export_features as features
+    from boothsync.export.render import seq_fps
+
+    pid = beatless
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 0.0)
+    v = client.get(url(pid)).json()
+    assert v["music"] == [0.0, 245.0] and v["status"] != "blocked", v
+    for kind in ("/premiere", "/fcpxml"):
+        r = client.post(url(pid, kind))
+        assert r.status_code == 200, (kind, r.text)
+    lengths = []
+
+    def fake_render(seq, dest, *a, **k):
+        lengths.append(seq.duration / seq_fps(seq.rate))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"mp4")
+        return SimpleNamespace(path=dest, seconds=1.0, encoder="fake", frames=10, notes=[])
+
+    monkeypatch.setattr(features, "render_mp4", fake_render)
+    r = client.post(url(pid, "/render"), json={"full_set": True})
+    assert r.status_code == 200, r.text
+    done = _wait(client, pid, r.json()["id"], 60)
+    assert done["status"] == "done", done["error"]
+    assert lengths[0] >= 245
+
+
+def test_music_too_short_for_its_fades_is_said_by_every_export(client, live, clock):
+    pid, *_ = live
+    ops = [{"op": "set_music_start", "t": 10.0}, {"op": "set_music_end", "t": 21.0}]
+    assert client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": ops}).status_code == 200
+    client.patch(url(pid, "/settings"), json={"crossfade_s": 8.0})
+    gen(client, pid)
+    for path, body in (("/premiere", None), ("/fcpxml", None), ("/render", {"full_set": True}), ("/render", {"graded": True}),
+                       ("/render", {"audio": "wav"}), ("/video/test", {"which": "set"})):
+        r = client.post(url(pid, path), json=body)
+        if r.status_code == 200:  # said by the job
+            done = _wait(client, pid, r.json()["id"], 60)
+            assert done["status"] == "failed" and "too short for two crossfades" in done["error"], (path, done)
+        else:
+            assert r.status_code == 409 and "too short for two crossfades" in r.json().get("detail", ""), (path, body, r.text)
+
+
+@pytest.mark.parametrize("how, status, code", [("gone", 404, "project_offline"), ("damaged", 409, "project_unreadable")])
+def test_every_export_says_when_the_project_cannot_be_read(client, live, how, status, code):
+    pid, *_ = live
+    folder = client.app.state.store.project_dir(pid)
+    if how == "gone":
+        folder.rename(folder.with_name("unplugged"))
+    else:
+        (folder / "project.json").write_text("{")
+    for method, path, body in (
+        ("POST", "/premiere", None), ("POST", "/fcpxml", None), ("POST", "/poster", {}), ("POST", "/clips", {"ids": "all"}),
+        ("POST", "/render", {"full_set": True}), ("GET", "/renders/a.mp4", None), ("POST", "/reveal", {"path": "/nowhere/x.xml"}),
+    ):
+        r = client.request(method, url(pid, path), json=body)
+        assert (r.status_code, r.json().get("error")) == (status, code), (path, r.text)

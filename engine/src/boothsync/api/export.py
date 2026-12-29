@@ -1090,7 +1090,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     files beside it {tracklist, srt, vtt, markers} and `posters` (a JPEG per chapter, with `posters`);
     `loudness`: the loudness landing (land_loudness) or null."""
     exists = saving.exists_of(body)
-    pdir, project = svc.store.project_dir(project_id), svc.store.load(project_id)
+    pdir, project = svc.store.project_dir(project_id), svc.load(project_id)
     saving.check_name(project, saving.save_folder(project, pdir), f"{saving.stem_of(project)}.xml", exists)
     if project.export_settings.graded_clips:
         graded_ready(_sequence(es, project_id))  # before the crowd sound is made
@@ -1366,7 +1366,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     404 unknown_clip; 409 no_analysis / no_synced_camera / master_offline / nothing_to_export / cannot_write."""
     pdir = svc.store.project_dir(project_id)  # 404 for unknown projects
     wanted = _clip_ids(body)
-    saving.save_folder(svc.store.load(project_id), pdir)  # 409 folder_missing before anything is made
+    saving.save_folder(svc.load(project_id), pdir)  # 409 folder_missing before anything is made
     c = es.context(project_id)
     es.require_ready(c)
     _master_path(c.project)
@@ -1702,7 +1702,7 @@ def _exported(svc: Services, project_id: str, body: Any) -> Path:
         raise ApiError(400, {"error": "invalid_body", "detail": "Send {path} of an exported file."})
     path = Path(raw).resolve()
     if (not path.is_relative_to(exports) or path == exports) and not any(
-            path == p or path.is_relative_to(p) for p in saving.written(svc.store.load(project_id), project_id)):
+            path == p or path.is_relative_to(p) for p in saving.written(svc.load(project_id), project_id)):
         raise ApiError(400, {"error": "outside_exports", "detail": "That file is not in this project's exports folder."})
     if not path.exists():
         raise ApiError(404, {"error": "not_found", "detail": "That file is gone."})

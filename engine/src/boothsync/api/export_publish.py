@@ -90,7 +90,7 @@ def poster(project_id: str, t: float = Query(allow_inf_nan=False), clip_id: str 
 @router.post("/poster")
 def save_poster(project_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service),
                 svc: Services = Depends(get_services)) -> dict:
-    pdir, project = svc.store.project_dir(project_id), svc.store.load(project_id)
+    pdir, project = svc.store.project_dir(project_id), svc.load(project_id)
     exists, clip_id = saving.exists_of(body), body.get("clip_id") if isinstance(body, dict) else None
     folder = saving.save_folder(project, pdir)
     if clip_id is None:

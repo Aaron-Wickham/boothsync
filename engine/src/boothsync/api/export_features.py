@@ -206,7 +206,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     `<name>.fcpxml` ({exists} as the Premiere export takes it), or clips with a stamped name. Same sequences as the Premiere export (with song and all-camera
     sequences when those are on). 409 as the Premiere export; nothing_to_export for clips."""
     exists = saving.exists_of(body)
-    pdir, project = svc.store.project_dir(project_id), svc.store.load(project_id)
+    pdir, project = svc.store.project_dir(project_id), svc.load(project_id)
     folder = saving.save_folder(project, pdir)
     ids = body.get("ids") if isinstance(body, dict) else None
     if ids is None:
@@ -319,7 +319,10 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
     can_make(c.project, which)
     if clip_id is None:
         s, label = c.project.export_settings, None
-        eff = ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span)
+        try:
+            eff = ex.effective(s, ex.limits(c.project, s, c.a.music_span), c.a.music_span)
+        except ValueError as exc:
+            raise ex._too_short(exc) from None
         seconds = max(0.0, eff.end - eff.start)
         spec = spec_of(c.project, which, seconds)
         name = f"{saving.stem_of(c.project)}{shape_word(c.project)}{spec.suffix}"
@@ -564,9 +567,9 @@ def play_render(project_id: str, name: str, svc: Services = Depends(get_services
     exports = (svc.store.project_dir(project_id) / "exports").resolve()
     if name != Path(name).name or name.startswith(".") or Path(name).suffix.lower() not in (".mp4", ".mov"):
         raise ApiError(404, {"error": "not_found", "detail": "That video isn't there."})
-    path = next((p for p in saving.written(svc.store.load(project_id), project_id) if p.name == name and p.is_file()),
+    path = next((p for p in saving.written(svc.load(project_id), project_id) if p.name == name and p.is_file()),
                 (exports / name).resolve())
-    if path.name != name or (path.parent != exports and path not in saving.written(svc.store.load(project_id), project_id)):
+    if path.name != name or (path.parent != exports and path not in saving.written(svc.load(project_id), project_id)):
         raise ApiError(403, {"error": "forbidden", "detail": "outside the project's exports folder"})
     if not path.is_file():
         raise ApiError(404, {"error": "not_found", "detail": "That video isn't there. It may have been moved or deleted."})
