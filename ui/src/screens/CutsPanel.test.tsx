@@ -682,6 +682,8 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     expect(handle("Start of cut")).toBeInTheDocument();
     expect(handle("End of cut")).toBeInTheDocument();
     expect(handle("End of cut")).not.toHaveClass("primary");
+    // a screen reader says where the edge is
+    expect(handle("End of cut")).toHaveAttribute("aria-valuetext", "8:20.0");
     // they cover a narrow cut whole, so a right-click on one opens the cut's menu too
     fireEvent.contextMenu(handle("End of cut"), { clientX: 200, clientY: 40 });
     expect(screen.getByRole("menu", { name: "Cut actions" })).toBeInTheDocument();

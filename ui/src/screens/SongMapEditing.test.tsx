@@ -335,6 +335,19 @@ describe("Song map editing: possible drops", () => {
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "promote_drop", t: 600 }]));
   });
 
+  it("a drop moved with the keys keeps the focus", async () => {
+    a.patchOverrides.mockResolvedValue(ready({ drops: [drop(412, { id: "d1" })] }));
+    renderScreen();
+    await loaded();
+    const flag = dropAt(410) as HTMLElement;
+    flag.focus();
+    fireEvent.click(flag); // keyboard activation: detail 0
+    fireEvent.keyDown(flag, { key: "ArrowRight", altKey: true });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalled());
+    await waitFor(() => expect(dropAt(410)).toBeNull());
+    await waitFor(() => expect(dropAt(412)).toHaveFocus());
+  });
+
   it("a possible drop with another marker within --hit-min keeps its dashed line but no head; a press there selects", async () => {
     a.getAnalysis.mockResolvedValue(
       ready({ drops: [drop(410, { id: "d1" }), drop(600, { id: "d2", visible: false, kind: "bass_only" }), drop(630, { id: "d3", visible: false, kind: "bass_only" })] }),

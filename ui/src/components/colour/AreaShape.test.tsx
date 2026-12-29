@@ -61,6 +61,14 @@ it("an oval's corner is on its line: taken and let go where it is, nothing chang
   expect(onDrag.mock.calls.at(-1)![0]).toMatchObject({ w: 0.5, h: 0.6 });
 });
 
+it("a handle can be taken from just outside it", async () => {
+  const { onCommit } = await show();
+  const width = document.querySelectorAll(".area-hit")[0];
+  expect(Number(width.getAttribute("r"))).toBeGreaterThanOrEqual(12); // 24px across
+  pull(width, [160, 70], [170, 70]);
+  expect(onCommit.mock.calls.at(-1)![0]).toEqual({ ...area, w: 0.6 });
+});
+
 it("goes by the keys, a held one saved once", async () => {
   const { onCommit } = await show();
   vi.useFakeTimers();

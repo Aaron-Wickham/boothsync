@@ -11,6 +11,7 @@ import { DenseShots, isDense, type DenseShot } from "./DenseCuts";
 import { effectLabels } from "../lib/effects";
 import { extendTo, rangeSelection, selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
 import { shotLabel, type ShotLabel } from "../lib/shotLabel";
+import { fmtTime } from "../lib/songMap";
 import { DRAG_THRESHOLD_PX } from "../lib/songMapEdit";
 import { timeToX, xToTime, type CoverageBlock, type View } from "../lib/timeline";
 import CamChip from "./CamChip";
@@ -406,7 +407,7 @@ const EditLane = memo(function EditLane(props: Props) {
   return (
     <div ref={laneRef} className="edit-lane" role="group" aria-label="Cuts" data-testid="edit-lane" data-dense={dense ? "true" : undefined} onPointerDown={onPointerDown} onContextMenu={onLaneMenu}>
       {drawn && <DenseShots shots={drawn} widthPx={widthPx} />}
-      {mounted.map(({ shot: s, l, gaps, held, name, cls }) => {
+      {mounted.map(({ shot: s, index, l, gaps, held, name, cls }) => {
         const g = shotGeometry(s, view, widthPx);
         const left = Math.max(0, g.left);
         const right = Math.min(widthPx, g.left + g.width);
@@ -417,7 +418,7 @@ const EditLane = memo(function EditLane(props: Props) {
         const named = own ? `${name.slice(0, -1)}, has its own setting.` : name;
         return (
           <button
-            key={`${s.start}-${s.end}`}
+            key={index} // by place, not time: a cut resized from the keyboard is the same button and keeps the focus
             type="button"
             className={`${cls}${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${w < TINY_PX ? " tiny" : ""}`}
             style={{ left: `${left}px`, width: `${w}px`, "--shot-color": l.color } as CSSProperties}
@@ -482,6 +483,10 @@ const EditLane = memo(function EditLane(props: Props) {
             aria-orientation="vertical"
             tabIndex={0}
             aria-label={edge === "start" ? "Start of cut" : "End of cut"}
+            aria-valuemin={0}
+            aria-valuemax={Math.round(masterDuration)}
+            aria-valuenow={Math.round(t)}
+            aria-valuetext={fmtTime(t)}
             aria-description="Drag, or use the left and right arrow keys to move it a beat."
             title={`${edge === "start" ? "Start" : "End"} of cut: drag, or ← → a beat`}
             className={`cut-edge ${edge}${drag?.edge === edge ? " dragging" : ""}`}

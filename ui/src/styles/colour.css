@@ -37,6 +37,7 @@
 .area-line { stroke: var(--text); stroke-width: 1.5; }
 .area-soft { stroke: var(--text); stroke-width: 1; stroke-dasharray: 4 5; opacity: 0.8; }
 .area-shape .area-body { fill: transparent; pointer-events: all; cursor: move; }
+.area-shape .area-hit { fill: transparent; pointer-events: all; cursor: grab; }
 .area-shape .area-knob { fill: var(--text); stroke: var(--bg); stroke-width: 2; pointer-events: all; cursor: grab; }
 .area-shape .area-knob:active { cursor: grabbing; }
 .area-shape :is(.area-body, .area-knob):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
