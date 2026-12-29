@@ -48,7 +48,7 @@ Logs: Help › Show Logs (`~/Library/Logs/BoothSync/engine.log`).
 
 ## Starting and quitting
 
-- **The starting window** (`src/about/starting.html`, `showSplash` in `src/main.js`): a small frameless
+- **The starting window** (`src/about/starting.html`, `src/splash.js`): a small frameless
   window with the icon and "Starting BoothSync…", on screen at once, because the engine takes a few seconds
   (a minute or more the first time). It closes when the main window has something to show. With the small
   installer it also shows the engine's first download, with a bar ("Downloading BoothSync's engine: 120 of
@@ -79,7 +79,8 @@ action the screens already have: the menu sends its id to the page (`ui/src/lib/
 `useAppMenu.ts`), which presses the same key the screens answer, or calls the screen's own handler (Undo
 and Redo, Show Suggested Drops, Show Beat Warnings) or does it in place (open a project, a step, add track
 files, copy the YouTube chapters, a step's tour). Open Recent, Show Project in Finder and
-Show Exports in Finder are in File too. **File › Open Project… (⌘O)** is the app's own
+Show Exports in Finder are in File too. Open Recent shows the last launch's list while the engine starts
+(`src/recents.js`, `recent-projects.json` in the app's own folder), then the engine's own. **File › Open Project… (⌘O)** is the app's own
 (`src/openproject.js`): Finder's folder picker, then the engine's `POST /api/projects/open`, then the
 window goes to that project (a project already in BoothSync is simply opened; a folder that isn't one says
 why); **All Projects** goes back to the projects home. Keys the page answers (Space, Y, D, ⌥1 …) are shown in
@@ -154,7 +155,7 @@ are the 120 MB only.
   `build/engine.json` `{mode: "runtime", runtime: …}`, so the installer knows which pack it runs on and its checksum.
 - **Publishing** (the auto-release): the pack is its own release of the releases repo, tag `runtime-<key>`, never marked
   latest, uploaded before the installer that needs it. A key that is already published is neither packed nor uploaded again.
-- **The app** (`src/runtime.js`, `runtimeReady` in `src/main.js`): when
+- **The app** (`src/runtime.js`, `runtimeReady` in `src/starting.js`): when
   `~/Library/Application Support/BoothSync/runtime/<key>/` isn't there and complete, it downloads the pack
   (only from BoothSync's releases on GitHub; first checking there is room, and going on from where an earlier
   try stopped) with progress in the starting window, checks its SHA-256,
