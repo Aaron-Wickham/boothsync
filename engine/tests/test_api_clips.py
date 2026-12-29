@@ -270,11 +270,11 @@ def test_failed_save_leaves_the_edit_files_untouched(client, pid, monkeypatch):
     path.write_text("{}")
 
     def boom(project):
-        raise OSError("drive unplugged")
+        raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(client.app.state.services.store, "save", boom)
     r = patch(client, pid, {"op": "remove", "id": cid})
-    assert r.status_code == 404 and r.json()["error"] == "project_offline"
+    assert r.status_code == 507 and r.json()["error"] == "disk_full"  # the folder is there: not "offline"
     assert path.exists() and not path.with_name(f"{cid}.removed.json").exists()
 
 

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from boothsync.api.services import ApiError, Services, find_recording, get_services, review_camera_of
 from boothsync.jobs.queue import Job
@@ -9,14 +9,16 @@ from boothsync.sync.service import apply_nudge, set_manual_offset
 
 router = APIRouter(prefix="/api/projects/{project_id}/sync")
 
+# No recording sits further than this from the music. A bound also keeps nudges, which add up, from running to infinity.
+FURTHEST_S = 7 * 24 * 3600.0
 
 
 class Nudge(BaseModel):
-    delta_s: float
+    delta_s: float = Field(ge=-FURTHEST_S, le=FURTHEST_S, allow_inf_nan=False)
 
 
 class ManualOffset(BaseModel):
-    offset_s: float
+    offset_s: float = Field(ge=-FURTHEST_S, le=FURTHEST_S, allow_inf_nan=False)
 
 
 def _require_master(project: Project) -> None:

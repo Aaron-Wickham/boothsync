@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from boothsync.api.removed import Removed
 from boothsync.api.services import (
     ApiError, Services, find_camera, get_services, project_view, require_path,
+    disk_refusal,
 )
 from boothsync.jobs.queue import Job
 from boothsync.media.ffmpeg import FFmpegError
@@ -16,7 +17,7 @@ from boothsync.project.models import (
     AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, MediaInfo, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
     standard_fps,
 )
-from boothsync.project.store import ProjectExistsError, ProjectOpenError
+from boothsync.project.store import NotFound, ProjectExistsError, ProjectOpenError
 from boothsync.project.sync_state import is_stale, pending_result
 from boothsync.analysis.beats import decode_mono
 from boothsync.tracklist import LOCATE_SR, TracklistError, keep_waveforms, locate, make_tracklist, master_envelope, merge_found
@@ -131,6 +132,14 @@ def project_thumb(project_id: str, svc: Services = Depends(get_services)):
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
+_NOT_MADE = {
+    "disk_full": "The disk that folder is on is full. Free some space, or choose another folder.",
+    "read_only": "The disk that folder is on is read-only. Choose another folder.",
+    "no_access": "BoothSync isn't allowed to make a project in that folder. Choose another folder.",
+    "not_made": "A project can't be made in that folder. Choose another folder.",
+}
+
+
 @router.post("")
 def create_project(body: NewProject, svc: Services = Depends(get_services)) -> Project:
     folder = Path(body.folder).expanduser() if body.folder else None
@@ -138,6 +147,9 @@ def create_project(body: NewProject, svc: Services = Depends(get_services)) -> P
         return project_view(svc.store.create(body.name, folder))
     except ProjectExistsError as exc:
         raise ApiError(409, {"error": "project_exists", "folder": str(exc.folder)}) from None
+    except OSError as exc:
+        status, code = disk_refusal(exc) or (400, "not_made")
+        raise ApiError(status, {"error": code, "detail": _NOT_MADE[code]}) from None
 
 
 class OpenBody(BaseModel):
@@ -168,7 +180,8 @@ def open_project(body: OpenBody, svc: Services = Depends(get_services)) -> Proje
 def remove_project(project_id: str, svc: Services = Depends(get_services)) -> dict:
     """Remove the project from BoothSync's list, and nothing else: its folder, footage and exports
     are not touched (POST /open with `folder` brings it back). Its running jobs stop."""
-    svc.store.project_dir(project_id)  # 404 for an unknown project
+    if project_id not in svc.store.names():  # one whose folder the list has lost can go too
+        raise NotFound(f"unknown project: {project_id}")
     for job in svc.jobs.list(project_id):
         if job.status in ("queued", "running"):
             svc.jobs.cancel(job.id)

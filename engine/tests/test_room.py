@@ -158,6 +158,19 @@ def test_a_file_with_a_good_level_keeps_it():
     assert gain_for(1.5) < 0 < gain_for(0.05)
 
 
+@pytest.mark.parametrize("bad", [np.inf, -np.inf, np.nan])
+def test_one_broken_sample_does_not_decide_the_level(tmp_path, bad):
+    x = tone(440, 2, 0.0005)
+    x[1000] = bad
+    rec = take_recording([read_room_file(write(tmp_path / "r.wav", x))])
+    path, gain = make_room_audio(rec, tmp_path / "p", quiet)
+    assert gain == pytest.approx(-1 - 20 * np.log10(0.0005), abs=0.05)
+    side = path.with_name(path.name + ".json")  # one made before this was seen to is made again
+    side.write_text(side.read_text().replace(str(gain), "-Infinity"))
+    assert make_room_audio(rec, tmp_path / "p", quiet)[1] == gain
+    assert gain_for(np.inf) == gain_for(np.nan) == 0.0
+
+
 def test_the_picked_pair_and_joined_parts_are_what_plays(tmp_path):
     def four(seconds):
         return np.stack([tone(hz, seconds) for hz in (200, 400, 800, 1600)], axis=1)

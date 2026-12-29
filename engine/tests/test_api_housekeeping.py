@@ -121,6 +121,29 @@ def test_the_engine_sweeps_in_the_background_when_it_starts(tmp_path, monkeypatc
         assert not part.exists()
 
 
+def test_the_sweep_ends_with_its_app(tmp_path, monkeypatch):
+    """It reads the list of projects as it goes: one still running after its app closed reads whatever list is there then."""
+    from boothsync import housekeeping
+
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+    store = ProjectStore(tmp_path / "projects")
+    for name in "ABC":
+        _project(store, name)
+    begun, seen = threading.Event(), []
+
+    def slow(folder):
+        seen.append(folder)
+        begun.set()
+        time.sleep(0.3)
+        return 0
+
+    monkeypatch.setattr(housekeeping, "prune_crowd_stems", slow)
+    app = create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)
+    with TestClient(app):
+        assert begun.wait(10)
+    assert not app.state.sweep.is_alive() and len(seen) == 1
+
+
 # ---- after an export -------------------------------------------------------------------------------------
 
 
