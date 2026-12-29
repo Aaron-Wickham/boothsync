@@ -99,7 +99,8 @@ def _decode(path: Path, sr: int) -> np.ndarray:
     if proc.returncode != 0 or not proc.stdout:
         raise FFmpegError(proc.stderr.decode("utf-8", "replace")[-2000:] or "no audio decoded")
     raw = proc.stdout[: len(proc.stdout) - len(proc.stdout) % 4]
-    return np.frombuffer(raw, dtype="<f4").copy()
+    # a float file may hold a sample that is no number: silence, or one would spoil everything measured from it
+    return np.nan_to_num(np.frombuffer(raw, dtype="<f4"), nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def _load_model(dev: str):
