@@ -3,9 +3,8 @@ import { plural } from "../lib/editPanel";
 import { Icon } from "../ui/Icon";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
 import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY, openSuggestions, readWalk, saveWalk, type DropsProgress } from "../lib/dropsWalk";
-import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { useHelpTour } from "../lib/help";
-import { beatPeriod, COPY, fmtShort, noDropThatWay, songAt, songName, stepFrom, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
+import { COPY, fmtShort, noDropThatWay, songAt, songName, stepFrom, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
 import { edits, stepDownbeat, type Edit } from "../lib/songMapEdit";
 import { Button, IconButton } from "../ui/Button";
 import { Notice } from "../ui/Notice";
@@ -19,13 +18,12 @@ import { Tour, useTour, type TourStep } from "../ui/Tour";
 import { StateView } from "./drops/StateView";
 import { DropFrame } from "./drops/DropFrame";
 import { CardText, DropFeel, feelText, useDropStrength } from "./drops/DropFeel";
+import { usePlayThrough } from "./drops/usePlayThrough";
 
 export { DropFeel, type DropStrength } from "./drops/DropFeel";
 
 export { DropFrame, FRAME_RETRY_MS } from "./drops/DropFrame";
 
-/** Watch every drop: plays each from 2 bars before (playFrom's pre-roll) to this many bars after. */
-const WATCH_AFTER = 4;
 const EPS = 1e-6;
 
 /** The map can be walked: an analysis with beats that is not out of date. */
@@ -214,45 +212,7 @@ function DropsPanel(props: Props) {
     clearSelection();
   };
 
-  // ---- Play through: each drop from 2 bars before to WATCH_AFTER bars after, back to back ----
-  const [watching, setWatching] = useState(false);
-  const watchRef = useRef({ items, chosen, playing, now, playFrom, pick, period: 0.5, announce: props.announce });
-  watchRef.current = { items, chosen, playing, now, playFrom, pick, period: a ? beatPeriod(a.grid) : 0.5, announce: props.announce };
-  const startWatch = () => {
-    if (!items.length) return;
-    const first = cur ?? items[0];
-    pick(first);
-    playFrom(first.t);
-    setWatching(true);
-  };
-  // the app menu's Watch Every Drop
-  useMenuHandler(SCREEN_ACTIONS.watchAll, usable && items.length > 0 ? () => !watching && startWatch() : null);
-  const stopWatch = () => {
-    setWatching(false);
-    if (playing) onToggle();
-  };
-  useEffect(() => {
-    if (!watching) return;
-    let started = false;
-    /** the one playing: when it is removed, the next after it is */
-    let at = -Infinity;
-    const id = window.setInterval(() => {
-      const w = watchRef.current;
-      if (w.playing) started = true;
-      else if (started) return setWatching(false); // paused by hand: the play-through ends there
-      const d = w.items[w.chosen];
-      if (d) at = d.t;
-      if (d && w.now() < d.t + WATCH_AFTER * 4 * w.period) return;
-      const next = w.items.find((x) => x.t > at + EPS);
-      if (!next) {
-        setWatching(false);
-        return w.announce(`Played all ${w.items.length} drops.`);
-      }
-      w.pick(next);
-      w.playFrom(next.t);
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [watching]);
+  const { watching, setWatching, startWatch, stopWatch } = usePlayThrough({ a, usable, items, chosen, cur, pick, playing, onToggle, now, playFrom, announce: props.announce });
 
   // ---- answers (also the keys: Y yes, N no, ⌥← ⌥→ a bar, D a drop at the playhead) ----
   const snap = a && cur?.off_downbeat ? edits.snapConfirm(a, cur) : null;
