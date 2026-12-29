@@ -111,7 +111,7 @@ export function roomListen(project: Project, cameraId: string, m0: number): { re
 }
 
 /** What the panel and the strip say while the export can't run. */
-export function blockedText(reason: ExportBlockedReason | null): { title: string; body: string; link?: "cuts" | "sync" } {
+export function blockedText(reason: ExportBlockedReason | null): { title: string; body: string; link?: "cuts" } {
   switch (reason) {
     case "no_edit":
       return { title: "Make your cut first", body: "Export takes your cut from the Cuts step.", link: "cuts" };
@@ -120,7 +120,7 @@ export function blockedText(reason: ExportBlockedReason | null): { title: string
     case "no_analysis":
       return { title: "Waiting for the music analysis", body: "Export can start once the music analysis is done." };
     case "no_synced_camera":
-      return { title: "Sync a camera first", body: "Export needs at least one camera in time with the music.", link: "sync" };
+      return { title: "Sync a camera first", body: "A video needs one in time with the music." };
     case "master_offline":
       return { title: "The music is offline", body: "Reconnect its drive, then export." };
     case "music_too_short":

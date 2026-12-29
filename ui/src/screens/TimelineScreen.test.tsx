@@ -1656,6 +1656,41 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await waitFor(() => expect(strip()).toHaveTextContent("Exported for Resolve / Final Cut"));
   });
 
+  describe("no camera in time with the music", () => {
+    beforeEach(() => {
+      getExport.mockResolvedValue(exportView({ status: "blocked", blocked_reason: "no_synced_camera", effective: null, limits: null, artist: "" }));
+      a.getEdit.mockResolvedValue({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: "no_synced_camera", warning: null });
+    });
+
+    it.each([["cameras not in time", undefined], ["no cameras", { cameras: [], sync: {} }]])("%s: Next: Export is on, since the sound can be saved, and never the white one", async (_name, over) => {
+      if (over) a.getProject.mockResolvedValue(set012(over));
+      renderScreen("/p/p1/colour");
+      await waitFor(() => expect(next()).toBeEnabled());
+      expect(next()).toHaveTextContent("Next: Export");
+      expect(next()).not.toHaveClass("primary");
+    });
+
+    it("until the music is analyzed Next: Export stays off", async () => {
+      a.getEdit.mockResolvedValue({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: "no_analysis", warning: null });
+      a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
+      renderScreen("/p/p1/colour");
+      await screen.findByRole("heading", { name: "Add a camera first" });
+      await waitFor(() => expect(a.getEdit).toHaveBeenCalled());
+      expect(next()).toBeDisabled();
+      expect(next()).toHaveAccessibleDescription("Add a camera first");
+    });
+
+    it("Export with no cameras: one message, one white button, and the sound to save", async () => {
+      a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
+      renderScreen("/p/p1/export");
+      expect(await screen.findByRole("button", { name: "Save WAV" })).toBeEnabled();
+      expect(screen.getAllByRole("heading", { name: "Add a camera first" })).toHaveLength(1);
+      expect(screen.queryByRole("heading", { name: "No footage yet" })).toBeNull();
+      expect(screen.getAllByRole("link", { name: "Go to Import" })).toHaveLength(1);
+      expect(document.querySelectorAll("main .btn.primary")).toHaveLength(1);
+    });
+  });
+
   it("Export before a cut exists: the panel says Make your cut first, once, with no accent", async () => {
     getExport.mockResolvedValue(exportView({ status: "blocked", blocked_reason: "no_edit", effective: null, limits: null }));
     noEdit();

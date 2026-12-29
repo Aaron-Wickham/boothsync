@@ -2076,7 +2076,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         off: renameOff,
       }
     : undefined;
-  const exportPanel = exportOn ? (
+  // no camera in time with the music, or none at all: the panel still saves the sound, once the music is analyzed
+  const soundOnly = master !== "unset" && editView?.blocked_reason === "no_synced_camera";
+  const exportPanel = exportOn || (onExport && soundOnly && exportView?.blocked_reason === "no_synced_camera") ? (
     <ExportPanel project={project} exp={exportHook} now={now} onJump={seekTo} onPlay={playFades} playing={preview.playing} setPlays={playing} onHear={hearAlone} soundVersion={exportVersion} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
   ) : null;
   const lights = colour.view?.grade?.lights;
@@ -2163,7 +2165,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   ) : step === "motion" ? (
     <NextStepButton name="Color" primary={!panelAmber && !sideAmber} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("colour")} />
   ) : onColour ? (
-    <NextStepButton name="Export" primary={!sideAmber && !autoWaits} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("export")} />
+    <NextStepButton name="Export" primary={!sideAmber && !autoWaits && !soundOnly} disabled={!soundOnly && (!editView?.edit || !!noFootage)} reason={noFootage ?? noCuts} onClick={go("export")} />
   ) : onExport ? (
     <NextStepButton name="Clips" disabled={!!exportBlock || !!noFootage} reason={noFootage ?? exportBlock?.title} onClick={go("clips")} />
   ) : null;
@@ -2223,7 +2225,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const topName = onClips ? "Clip" : onExport ? "Export" : onColour ? "Color" : step === "motion" ? "Motion" : "Cuts";
   // no cameras: the steps that need one say so where their panel would be (Drops works from the music alone)
   const wantsCamera = lanes.length === 0 && master !== "unset" && !onDrops;
-  const stepPanel = wantsCamera ? (
+  // Export's own panel says it once there is sound to save
+  const stepPanel = wantsCamera && !(onExport && exportPanel) ? (
     <Panel title={onClips ? "Clips" : topName} icon={onClips ? "clips" : onExport ? "export" : onColour ? "colour" : step === "motion" ? "motion" : "cuts"}>
       <EmptyState
         icon="footage"

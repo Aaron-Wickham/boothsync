@@ -722,6 +722,19 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const progress = useExportProgress(project.id, writingP);
   const writingF = fcp.busy || editors.writing === "fcp";
 
+  /** the set's sound on its own: with no camera in time with the music it is all there is to save */
+  const soundFile = (v: ExportView, rate?: ExportView["rate"]) => {
+    const { fps, mp3 } = soundSettings(v.settings);
+    return <ExportSoundFile projectId={project.id} rate={rate} fps={fps} mp3={mp3} artist={v.artist} onSound={(kind) => void startRender(SOUND, kind)} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />;
+  };
+  const refused = exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />;
+  const lostLine = lost && (
+    <p id={lostId} className="t-caption" role="status">
+      {ENGINE_WAIT}
+    </p>
+  );
+  const question = taken && !lost && <NameTaken taken={taken} onDone={() => setTaken(null)} />;
+
   let body: ReactNode;
   let foot: ReactNode;
   if (!view) {
@@ -742,6 +755,32 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       );
   } else if (view.status === "blocked" && view.blocked_reason === "no_analysis") {
     body = <NoAnalysis project={project} />;
+  } else if (view.blocked_reason === "no_synced_camera") {
+    const none = project.cameras.length === 0;
+    const b = blockedText("no_synced_camera");
+    body = (
+      <>
+        <EmptyState
+          icon={none ? "footage" : undefined}
+          title={none ? "Add a camera first" : b.title}
+          action={
+            <Link className="btn primary" to={`/p/${project.id}/${none ? "import" : "sync"}`}>
+              {none ? "Go to Import" : "Go to Sync"}
+            </Link>
+          }
+        >
+          {!none && b.body}
+        </EmptyState>
+        {soundFile(view)}
+        {refused}
+      </>
+    );
+    foot = (lostLine || question) && (
+      <>
+        {lostLine}
+        {question}
+      </>
+    );
   } else if (view.status === "blocked" || !view.effective || !view.limits) {
     const b = blockedText(view.blocked_reason);
     body = (
@@ -751,7 +790,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           action={
             b.link && (
               <Link className="next-step-link" to={`/p/${project.id}/${b.link}`}>
-                {b.link === "cuts" ? "Go to Cuts" : "Go to Sync"}
+                Go to Cuts
               </Link>
             )
           }
@@ -826,8 +865,8 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
         )}
         <ExportExtras graded={sound.graded} toMake={view.graded} songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
         <VideoSection projectId={project.id} video={setVideo} onAll={() => setAll(true)} tip="The whole set as one video, ready to upload." disabled={lost} />
-        <ExportSoundFile projectId={project.id} rate={view.rate} fps={sound.fps} mp3={sound.mp3} artist={view.artist} onSound={(kind) => void startRender(SOUND, kind)} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />
-        {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
+        {soundFile(view, view.rate)}
+        {refused}
       </>
     );
     foot = (
@@ -874,12 +913,8 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {sideDone?.failed && <ErrorLine className="notice error" words={sideDone.failed} />}
           {writingP && progress && <Progress label="Export" value={runningPct(progress.progress) / 100} />}
         </div>
-        {lost && (
-          <p id={lostId} className="t-caption" role="status">
-            {ENGINE_WAIT}
-          </p>
-        )}
-        {taken && !lost && <NameTaken taken={taken} onDone={() => setTaken(null)} />}
+        {lostLine}
+        {question}
         {/* the finished video first: white until it is saved, then its Show in Finder is, until something changes */}
         <div className="btn-row export-save">
         <Button

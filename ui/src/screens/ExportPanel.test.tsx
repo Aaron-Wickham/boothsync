@@ -5,7 +5,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapters, ChapterLine, ColourView, EngineEvent, ExportResult, ExportSettings, ExportView, Job, RoomCamera, RoomMic } from "../api/types";
 import { cam, project, rec, sync } from "../test/fixtures";
 import { RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";
@@ -64,7 +64,7 @@ function viewOf(s: ExportSettings): ExportView {
   const lead = Math.min(Math.max(s.lead_s, limits.lead_min), limits.lead_max);
   const tail = Math.min(Math.max(s.tail_s, limits.tail_min), limits.tail_max);
   if (blocked)
-    return { status: "blocked", blocked_reason: blocked, settings: s, effective: null, limits: null, music: null, cameras: [], room_camera_id: null, last_export: null, done: false, chapters: null, crowd: null, colour: { on: false, reference_id: null, cameras: [] } };
+    return { status: "blocked", blocked_reason: blocked, settings: s, effective: null, limits: null, music: null, cameras: [], room_camera_id: null, last_export: null, done: false, chapters: null, crowd: null, colour: { on: false, reference_id: null, cameras: [] }, ...extra };
   return {
     status: "ready",
     blocked_reason: null,
@@ -496,6 +496,73 @@ describe("Export panel: export", () => {
     expect(within(panel()).getByRole("link", { name: "Go to Cuts" })).toHaveAttribute("href", "/p/p1/cuts");
     expect(within(panel()).queryByRole("button", { name: "Export to Premiere" })).toBeNull();
     expect(panel().querySelectorAll(".btn.primary")).toHaveLength(0);
+  });
+
+  describe("no camera in time with the music", () => {
+    const sound = { kind: "render", project_id: "p1", target: "audio", message: "", error: null };
+    const live = (jobs: Job[]) => <JobsContext.Provider value={jobs}>{tree()}</JobsContext.Provider>;
+    beforeEach(() => {
+      blocked = "no_synced_camera";
+      extra = { artist: "" };
+    });
+    afterEach(() => {
+      extra = {};
+      shown = PROJECT;
+    });
+
+    it("says to sync one, once, with the one white button, and still saves the sound; nothing about video", async () => {
+      vi.mocked(startRender).mockResolvedValue({ ...sound, id: "s1", status: "queued", progress: 0 } as Job);
+      state = { ...DEFAULTS };
+      const r = render(live([]));
+      expect(await within(panel()).findByRole("heading", { name: "Sync a camera first" })).toBeInTheDocument();
+      expect(within(panel()).getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
+      expect(panel().querySelectorAll(".btn.primary")).toHaveLength(1);
+      expect(within(panel()).getAllByRole("button").map((b) => b.textContent).filter((t) => /Save|Export|Resolve/.test(t!))).toEqual(["Save WAV", "Save M4A", "Save MP3"]);
+      expect(within(panel()).queryByText("Editor's frame rate")).toBeNull();
+      fireEvent.click(within(panel()).getByRole("radio", { name: "Standard" }));
+      await waitFor(() => expect(a.patchExport).toHaveBeenCalledWith("p1", { mp3_quality: "standard" }));
+      const wav = () => within(panel()).getByRole("button", { name: "Save WAV" });
+      await waitFor(() => expect(wav()).toBeEnabled());
+      fireEvent.click(wav());
+      await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { audio: "wav", exists: "ask" }));
+      r.rerender(live([{ ...sound, id: "s1", status: "running", progress: 0.4 } as Job]));
+      expect(await within(panel()).findByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
+      expect(wav()).toBeDisabled();
+      vi.mocked(renderResult).mockResolvedValue({ path: "/e/SET 012.wav", seconds: 9, encoder: "", frames: 0, notes: [] });
+      r.rerender(live([{ ...sound, id: "s1", status: "done", progress: 1 } as Job]));
+      expect(await within(panel()).findByRole("button", { name: "Show in Finder" })).toBeInTheDocument();
+      expect(panel().querySelectorAll(".btn.primary")).toHaveLength(1);
+    });
+
+    it("no camera at all: says to add one, with the way to Import, over the same sound", async () => {
+      shown = { ...PROJECT, cameras: [] };
+      await mount();
+      expect(await within(panel()).findByRole("heading", { name: "Add a camera first" })).toBeInTheDocument();
+      expect(within(panel()).getByRole("link", { name: "Go to Import" })).toHaveAttribute("href", "/p/p1/import");
+      expect(within(panel()).getByRole("button", { name: "Save MP3" })).toBeEnabled();
+      expect(panel().querySelectorAll(".btn.primary")).toHaveLength(1);
+    });
+
+    it("a name that is taken is asked about, and what went wrong is said", async () => {
+      vi.mocked(startRender).mockRejectedValueOnce(new ApiError(409, "file_exists", "", undefined, { name: "SET 012.wav", original: false })).mockRejectedValueOnce(new ApiError(409, "no_room", "This needs about 2 GB free while it saves, and that disk has 1.0 GB."));
+      await mount();
+      fireEvent.click(await within(panel()).findByRole("button", { name: "Save WAV" }));
+      fireEvent.click(await within(panel()).findByRole("button", { name: "Keep both" }));
+      await waitFor(() => expect(startRender).toHaveBeenLastCalledWith("p1", { audio: "wav", exists: "both" }));
+      expect(await within(panel()).findByText(/This needs about 2 GB free/)).toBeInTheDocument();
+      expect(within(panel()).queryByRole("button", { name: "Keep both" })).toBeNull();
+    });
+
+    it("BoothSync not answering: the sound waits, and says so", async () => {
+      engine.lost = true;
+      try {
+        await mount();
+        expect(await within(panel()).findByRole("button", { name: "Save WAV" })).toBeDisabled();
+        expect(within(panel()).getByRole("status")).toBeInTheDocument();
+      } finally {
+        engine.lost = false;
+      }
+    });
   });
 
   it("after an earlier export that still matches: the hand-off shows, without this session's warnings or facts", async () => {
