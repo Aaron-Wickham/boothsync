@@ -41,6 +41,7 @@ import {
 } from "../lib/exportPanel";
 import type { ExportHook } from "../lib/useExport";
 import { describeError } from "../lib/errors";
+import { runningPct } from "../lib/jobs";
 import { COPY } from "../lib/songMap";
 import { useAnalysis } from "../lib/useAnalysis";
 import { useColour } from "../lib/colour";
@@ -865,7 +866,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           )}
           {sideDone?.path && <SavedLine name={fileName(sideDone.path)} onReveal={() => reveal(sideDone.path!)} />}
           {sideDone?.failed && <ErrorLine className="notice error" words={sideDone.failed} />}
-          {exporting && progress && <Progress label="Export" value={progress.progress} />}
+          {exporting && progress && <Progress label="Export" value={runningPct(progress.progress) / 100} />}
         </div>
         {lost && (
           <p id={lostId} className="t-caption" role="status">

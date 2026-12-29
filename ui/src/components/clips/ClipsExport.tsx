@@ -8,6 +8,7 @@ import { api } from "../../api/client";
 import type { ClipsExportResult } from "../../api/types";
 import { clipsChangedSince, clipsExportErrorText, skippedLine } from "../../lib/clipsStep";
 import { fileName, type ErrorWords } from "../../lib/exportPanel";
+import { runningPct } from "../../lib/jobs";
 import type { ClipsHook } from "../../lib/useClips";
 import { savedFiles } from "../../lib/exportExtras";
 import type { Renders } from "../../lib/useRenders";
@@ -94,7 +95,7 @@ export function RenderAllStatus({ keys, renders, onReveal }: { keys: string[]; r
   const failed = states.filter((s) => s.error || s.job?.status === "failed");
   const stopped = states.filter((s) => s.job?.status === "cancelled");
   if (running.length) {
-    const pct = Math.round((states.reduce((sum, s) => sum + (s.job?.status === "done" ? 1 : Math.min(1, Math.max(0, s.job?.progress ?? 0))), 0) / states.length) * 100);
+    const pct = runningPct(states.reduce((sum, s) => sum + (s.job?.status === "done" ? 1 : Math.min(1, Math.max(0, s.job?.progress ?? 0))), 0) / states.length);
     return (
       <div className="render-status group" role="group" aria-label="MP4s">
         <div className="row">

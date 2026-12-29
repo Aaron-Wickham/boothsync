@@ -431,6 +431,9 @@ describe("Clips: MP4 renders and written files", () => {
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "running", progress: 0.5 }) }));
     expect(await l.findByRole("progressbar", { name: "Saving MP4s" })).toHaveAttribute("aria-valuenow", "75");
     expect(l.getByText("Saving 2 of 2")).toBeInTheDocument();
+    // the last file is still being finished: not 100% until it is saved
+    act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "running", progress: 1 }) }));
+    await waitFor(() => expect(l.getByRole("progressbar", { name: "Saving MP4s" })).toHaveAttribute("aria-valuenow", "99"));
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "done", progress: 1 }) }));
     expect(await l.findByText("2 MP4s saved")).toBeInTheDocument();
   });

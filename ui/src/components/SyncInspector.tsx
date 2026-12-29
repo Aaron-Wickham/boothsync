@@ -5,6 +5,7 @@ import { api, ApiError } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
+import { runningPct } from "../lib/jobs";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { checkedByUser, openWarn, placedByClock, reasonText } from "../lib/reasons";
@@ -890,7 +891,7 @@ export default function SyncInspector(props: Props) {
                 {syncJob?.status === "queued" ? "Waiting to sync" : isRoom ? "Lining the room sound up with the music" : "Lining this camera up with the music"}
                 {etaMin != null && <span className="muted">{` ${leftText(etaMin)}`}</span>}
               </p>
-              <ProgressBar pct={(syncJob?.progress ?? 0) * 100} label={`Sync progress for ${camera.label}, this recording`} />
+              <ProgressBar pct={runningPct(syncJob?.progress ?? 0)} label={`Sync progress for ${camera.label}, this recording`} />
             </div>
           )}
           {failedJob && (
