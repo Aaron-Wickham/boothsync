@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import logging
+import math
 import tempfile
 import threading
 import uuid
@@ -11,7 +13,10 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from boothsync.defaults import load_defaults
+from pydantic import BaseModel, ValidationError
+from pydantic_core import PydanticSerializationError
+
+from boothsync.defaults import LOOK_KEYS, load_defaults
 from boothsync.paths import app_dir
 
 from .models import EditSettings, Project, ProjectSummary, SyncSummary
@@ -45,6 +50,25 @@ class ProjectOpenError(ValueError):
         self.detail = detail
 
 
+class NotANumberError(ValueError):
+    """A project holding a NaN or an infinity: project.json could only say null there, and never open again."""
+
+
+def _not_a_number(x, at: str = "") -> str | None:
+    """Where in a dumped model the first NaN or infinity is ("sync.r1.nudge_s"); None when every number is one."""
+    if isinstance(x, float):
+        return None if math.isfinite(x) else at
+    pairs = x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, (list, tuple)) else ()
+    return next((found for k, v in pairs if (found := _not_a_number(v, f"{at}.{k}" if at else str(k))) is not None), None)
+
+
+def real_numbers_only(model: BaseModel, what: str) -> None:
+    """NotANumberError for a model with a NaN or an infinity in it: JSON has neither, so the file would be
+    saved with a null in its place and could not be read again."""
+    if (at := _not_a_number(model.model_dump())) is not None:
+        raise NotANumberError(f"{at} isn't a real number, so {what} was not saved.")
+
+
 # The project.json format this BoothSync writes. A format change adds 1 and an entry in
 # _MIGRATIONS that turns the previous format's JSON into the new one.
 SCHEMA_VERSION = 1
@@ -57,18 +81,69 @@ def _migrate(raw: dict) -> dict:
     BoothSync or one whose format isn't known."""
     version = raw.get("schema_version") if isinstance(raw, dict) else None
     if isinstance(version, bool) or not isinstance(version, int):
-        raise ValueError(f"its format isn't one BoothSync knows ({version!r})")
+        raise ValueError(f"its format isn't one BoothSync knows ({version!r}).")
     if version > SCHEMA_VERSION:
         raise ValueError(f"it was made by a newer BoothSync (format {version}; this one reads up to {SCHEMA_VERSION}). "
                          "Update BoothSync to open it.")
     while version < SCHEMA_VERSION:
         step = _MIGRATIONS.get(version)
         if step is None:
-            raise ValueError(f"its format is too old for this BoothSync (format {version})")
+            raise ValueError(f"its format is too old for this BoothSync (format {version}).")
         raw = step(raw)
         version += 1
         raw["schema_version"] = version
     return raw
+
+
+def _parse(file: Path) -> Project:
+    """The project in `file`. OSError when it can't be reached; ValueError, in words a user can read, when what is in
+    it can't be used: damaged, or from a newer BoothSync."""
+    data = file.read_bytes()
+    try:
+        raw = json.loads(data)
+        if not isinstance(raw, dict):
+            raise ValueError("not an object")
+        raw.setdefault("export_settings", {})  # from before there were any: an old project all the same
+    except (ValueError, RecursionError) as exc:
+        raise _damaged(file) from exc
+    raw = _migrate(raw)  # an older format is upgraded here; the next save writes today's
+    try:
+        return Project.model_validate(raw)
+    except ValidationError as exc:
+        # The format's number stays the same when a setting is only added, so a setting this version has never heard
+        # of is the sign of a newer one.
+        if any(e["type"] == "extra_forbidden" for e in exc.errors()):
+            raise ValueError("it was made by a newer BoothSync. Update BoothSync to open it.") from exc
+        raise _damaged(file) from exc
+    except (AttributeError, KeyError, TypeError) as exc:  # a list where an older project's settings are read, and such
+        raise _damaged(file) from exc
+
+
+def _damaged(file: Path) -> ValueError:
+    kept = _kept_copy(file)
+    return ValueError("it's damaged." + (f" A copy of the last good one is beside it, named {kept.name}." if kept.is_file() else ""))
+
+
+def _kept_copy(file: Path) -> Path:
+    return file.with_name(file.name + ".bak")
+
+
+def _write_project(folder: Path, p: Project) -> None:
+    """project.json, then the same again as the copy to go back to if it is ever damaged. NotANumberError, with
+    nothing written, for a number that isn't one."""
+    if (at := _not_a_number(p.model_dump())) is not None:
+        raise NotANumberError(f"{at} isn't a real number, so nothing was saved.")
+    try:
+        file, text = folder / "project.json", p.model_dump_json(indent=2)
+    except PydanticSerializationError:
+        # half a character in a name (a lone surrogate): said as Python's own error for it, which the app answers
+        json.dumps(p.model_dump(), default=str, ensure_ascii=False).encode("utf-8")
+        raise
+    _atomic_write(file, text)
+    try:
+        _atomic_write(_kept_copy(file), text)
+    except OSError:
+        log.warning("could not keep a copy of %s", file, exc_info=True)
 
 
 def folder_name(name: str) -> str:
@@ -90,6 +165,7 @@ log = logging.getLogger(__name__)
 # One writer at a time: create and rename read the registry, change it and write it back, and two
 # at once would each write back without the other's project.
 _registry_lock = threading.Lock()
+_create_lock = threading.Lock()
 
 
 class RegistryUnreadableError(ValueError):
@@ -105,9 +181,12 @@ def _read_registry(path: Path) -> dict:
 
 
 def _write_registry(registry: dict[str, dict]) -> None:
-    """The registry, then the same again as its backup (what _registry falls back to)."""
+    """The registry, then the same again as its backup (what _registry falls back to). An empty list is no backup:
+    the last one with projects in it stays."""
     text = json.dumps(registry, indent=2)
     _atomic_write(_registry_path(), text)
+    if not registry:
+        return
     try:
         _atomic_write(_registry_backup_path(), text)
     except OSError:
@@ -128,6 +207,22 @@ def _atomic_write(path: Path, text: str) -> None:
         raise
 
 
+def _entry(v) -> dict:
+    """One project's entry in the registry, whatever a hand edit or damage left there: `folder` is always a string,
+    "" when it is lost."""
+    e = {"folder": v} if isinstance(v, str) else dict(v) if isinstance(v, dict) else {}
+    if not isinstance(e.get("folder"), str):
+        e["folder"] = ""
+    if not isinstance(e.get("name"), str):
+        e.pop("name", None)
+    return e
+
+
+def _aware(t: datetime) -> datetime:
+    """A date with no time zone is read as UTC, so that all of them can be sorted."""
+    return t if t.tzinfo is not None else t.replace(tzinfo=timezone.utc)
+
+
 def _same_place(a: Path, b: Path) -> bool:
     """Two paths to one folder (a symlink or a trailing slash apart), whether or not it is there."""
     try:
@@ -136,12 +231,19 @@ def _same_place(a: Path, b: Path) -> bool:
         return a == b
 
 
+def drive_away(path: str) -> bool:
+    """Whether the drive a missing file was on is away: its /Volumes/<name>, or the first folder of its path, isn't
+    there. False: the drive is here, so the file was moved, renamed or deleted."""
+    parts = Path(path).parts
+    return not Path(*parts[: 3 if parts[1:2] == ("Volumes",) else 2]).exists()
+
+
 def _missing_folder(p: Project) -> str | None:
     """The folder of the first file a loaded project can't find (its drive is away); None with all there."""
     if p.master_offline and p.master_audio is not None:
         return str(Path(p.master_audio.path).parent)
     for r in (r for c in [*p.cameras, *p.room_sounds] for r in c.recordings if r.offline):
-        return str(Path(next((f for f in r.files if not Path(f).exists()), r.files[0] if r.files else "")).parent)
+        return str(Path(r.missing[0]).parent)
     return None
 
 
@@ -172,19 +274,20 @@ class ProjectStore:
         """id -> {"folder", "name", "created_at"}.
 
         Older registries stored a bare folder string per id; those are normalized
-        (name/created_at unknown) and rewritten in the new form on the next create.
+        (name/created_at unknown) and rewritten in the new form on the next create. The backup (the last
+        good write) is read when the registry itself is missing, empty or damaged.
         """
         try:
             raw = _read_registry(_registry_path())
-        except FileNotFoundError:
-            return {}
-        except ValueError:  # empty or damaged (a crash or a hand edit): the backup is the last good write
+        except (OSError, ValueError) as exc:
+            if isinstance(exc, FileNotFoundError) and not _registry_backup_path().exists():
+                return {}  # the first start
             try:
                 raw = _read_registry(_registry_backup_path())
             except (OSError, ValueError):
                 raise RegistryUnreadableError(str(_registry_path())) from None
-            log.warning("the project registry was unreadable; using its backup")
-        return {pid: ({"folder": v} if isinstance(v, str) else dict(v)) for pid, v in raw.items()}
+            log.warning("the project registry was missing or unreadable; using its backup")
+        return {pid: _entry(v) for pid, v in raw.items()}
 
     def names(self) -> dict[str, str]:
         """id -> the project's name as the registry has it (no project.json is read)."""
@@ -192,16 +295,25 @@ class ProjectStore:
 
     def project_dir(self, project_id: str) -> Path:
         try:
-            return Path(self._registry()[project_id]["folder"])
+            folder = self._registry()[project_id]["folder"]
         except KeyError:
             raise NotFound(f"unknown project: {project_id}") from None
+        if not folder:
+            raise NotFound(f"the list doesn't say where this project's folder is: {project_id}")
+        return Path(folder)
 
     def create(self, name: str, folder: Path | None = None) -> Project:
         """Create the project in `<folder>/<name>` (folder defaults to the store root).
 
         Falls back to `<name>-<id>` when `<name>` exists but is not a project. Raises
         ProjectExistsError rather than ever overwriting a project.json: when `folder` itself
-        is a project folder, or `<folder>/<name>` already is one."""
+        is a project folder, or `<folder>/<name>` already is one. It is on the list only once it is
+        saved; when that fails (OSError), nothing of it is left behind. One at a time: of two asked for at once
+        under one name, the second finds the first."""
+        with _create_lock:
+            return self._create(name, folder)
+
+    def _create(self, name: str, folder: Path | None) -> Project:
         project_id = uuid.uuid4().hex[:12]
         parent = Path(folder) if folder is not None else self.root
         if (parent / "project.json").exists():
@@ -212,21 +324,25 @@ class ProjectStore:
             raise ProjectExistsError(folder)
         if folder.exists():
             folder = parent / f"{base}-{project_id}"
-        folder.mkdir(parents=True, exist_ok=False)
-        for sub in SUBDIRS:
-            (folder / sub).mkdir(exist_ok=True)
-        start = load_defaults()  # Energy, the shot plan and effects only: ratios and part overrides never carry over
+        start = load_defaults()  # a Look's settings and effects only: ratios and part overrides never carry over
         project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc),
-                          edit_settings=EditSettings(energy=start.energy, plan=start.plan), effect_settings=start.effects)
-        with _registry_lock:
-            registry = self._registry()
-            registry[project_id] = {
-                "folder": str(folder),
-                "name": name,
-                "created_at": project.created_at.isoformat(),
-            }
-            _write_registry(registry)
-        self.save(project)
+                          edit_settings=EditSettings(**{k: getattr(start, k) for k in LOOK_KEYS}), effect_settings=start.effects)
+        folder.mkdir(parents=True, exist_ok=False)
+        try:
+            for sub in SUBDIRS:
+                (folder / sub).mkdir(exist_ok=True)
+            _write_project(folder, project)
+            with _registry_lock:
+                registry = self._registry()
+                registry[project_id] = {
+                    "folder": str(folder),
+                    "name": name,
+                    "created_at": project.created_at.isoformat(),
+                }
+                _write_registry(registry)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)  # made just above: there is nothing else in it
+            raise
         return project
 
     def rename_in_registry(self, project_id: str, name: str) -> None:
@@ -261,51 +377,53 @@ class ProjectStore:
                 raise ProjectOpenError("folder_not_found", "That folder isn't there. Connect its drive, or choose another.")
             if not file.is_file():
                 raise ProjectOpenError("not_a_project", "That folder has no BoothSync project. Choose the folder with project.json in it.")
-            text = file.read_text(encoding="utf-8")
+            project = _parse(file)
+        except ProjectOpenError:
+            raise
         except OSError:
             raise ProjectOpenError("folder_not_found", "BoothSync can't read that folder. Check its drive, then try again.") from None
-        try:
-            project = Project.model_validate(_migrate(json.loads(text)))
         except ValueError as exc:  # damaged JSON, a newer format, fields that don't fit
-            why = str(exc) if "BoothSync" in str(exc) else "it's damaged"
-            raise ProjectOpenError("project_unreadable", f"This project's file can't be read: {why}") from None
+            raise ProjectOpenError("project_unreadable", f"This project's file can't be read: {exc}") from None
         with _registry_lock:
             registry = self._registry()
             for pid, entry in registry.items():
-                if pid != project.id and _same_place(Path(entry["folder"]), folder):
+                if pid != project.id and entry["folder"] and _same_place(Path(entry["folder"]), folder):
                     raise ProjectOpenError("already_open", f"That folder is already in BoothSync, as {entry.get('name') or pid}.")
             entry = registry.get(project.id)
             moved = False
             if entry is not None:
+                moved = True
+            if entry is not None and entry["folder"]:
                 if _same_place(Path(entry["folder"]), folder):
                     raise ProjectOpenError("already_open", f"{project.name} is already in BoothSync.")
                 if (Path(entry["folder"]) / "project.json").is_file():
                     raise ProjectOpenError("project_copy", f"That's a copy of {entry.get('name') or project.name}, which is already "
                                            "in BoothSync. Remove that one first to use this copy.")
-                moved = True
             registry[project.id] = {"folder": str(folder), "name": project.name, "created_at": project.created_at.isoformat()}
             _write_registry(registry)
         return self.load(project.id), moved
 
     def save(self, p: Project) -> None:
-        _atomic_write(self.project_dir(p.id) / "project.json", p.model_dump_json(indent=2))
+        """NotANumberError, with the file as it was, for a project with a NaN or an infinity in it."""
+        _write_project(self.project_dir(p.id), p)
 
     def load(self, project_id: str) -> Project:
         folder = self.project_dir(project_id)
-        raw = json.loads((folder / "project.json").read_text(encoding="utf-8"))
-        raw.setdefault("export_settings", {})  # from before there were any: an old project all the same
-        p = Project.model_validate(_migrate(raw))  # an older format is upgraded here; the next save writes today's
+        p = _parse(folder / "project.json")
         # Offline = a referenced file is missing. References are never removed.
         for cam in [*p.room_sounds, *p.cameras]:
             for rec in cam.recordings:
                 heard = [f for t in rec.tracks if t.on for f in t.files]  # room sound: every track that is on
-                rec.offline = any(not Path(f).exists() for f in heard or rec.files)
+                rec.missing = [f for f in dict.fromkeys(heard or rec.files) if not Path(f).exists()]
+                rec.offline = bool(rec.missing)
+                rec.drive_away = rec.offline and drive_away(rec.missing[0])
                 if rec.proxy_path and not Path(rec.proxy_path).exists():
                     # previews live in the project's own folder: one that moved brings them along
                     here = folder / "proxies" / Path(rec.proxy_path).name
                     if here.exists():
                         rec.proxy_path = str(here)
         p.master_offline = p.master_audio is not None and not Path(p.master_audio.path).exists()
+        p.master_drive_away = p.master_offline and drive_away(p.master_audio.path)
         return p
 
     def list(self) -> list[ProjectSummary]:
@@ -317,12 +435,12 @@ class ProjectStore:
             folder = entry["folder"]
             name = entry.get("name") or Path(folder).name or pid
             try:
-                created = datetime.fromisoformat(entry["created_at"])
-            except (KeyError, ValueError):
+                created = _aware(datetime.fromisoformat(entry["created_at"]))
+            except (KeyError, TypeError, ValueError):
                 created = _EPOCH
             try:
                 p = self.load(pid)
-            except (OSError, ValueError):  # missing/unmounted folder, corrupt JSON, bad schema
+            except (OSError, ValueError, NotFound):  # missing/unmounted folder, corrupt JSON, bad schema, no folder known
                 out.append(ProjectSummary(
                     id=pid, name=name, folder=folder, created_at=created, camera_count=0, offline=True, offline_folder=folder,
                     sync_summary=None,
@@ -330,7 +448,7 @@ class ProjectStore:
                 continue
             gone = _missing_folder(p)
             out.append(ProjectSummary(
-                id=p.id, name=p.name, folder=folder, created_at=p.created_at,
+                id=p.id, name=p.name, folder=folder, created_at=_aware(p.created_at),
                 camera_count=sum(1 for c in p.cameras if c.recordings),  # cameras with footage (a failed import adds none)
                 offline=gone is not None, offline_folder=gone,
                 sync_summary=_sync_summary(p),

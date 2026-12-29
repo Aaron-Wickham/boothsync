@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-import subprocess
 import threading
 import zipfile
 from collections.abc import Callable
@@ -22,7 +21,7 @@ from boothsync.auto_grade import Moment
 from boothsync.camera_colour import picture_at
 from boothsync.colour_match import ROOM_LIT, edge_moments, moments, to_lab
 from boothsync.grade import Look, converted, key, look_of, shown_look, values
-from boothsync.media.ffmpeg import read_args
+from boothsync.media.ffmpeg import one_shot, read_args
 from boothsync.project.models import Camera, Project
 from boothsync.sync.service import to_recording
 
@@ -53,8 +52,8 @@ class At:
 
 def read_frames(path: Path, t: float) -> np.ndarray | None:
     """FRAMES pictures from `t` on, as (n, h, WIDTH, 3) values from 0 to 1."""
-    p = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *read_args(path), "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-frames:v", str(FRAMES),
-                        "-vf", f"scale={WIDTH}:-2,format=rgb24", "-f", "image2pipe", "-c:v", "ppm", "-"], capture_output=True)
+    p = one_shot(["ffmpeg", "-v", "error", "-nostdin", *read_args(path), "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-frames:v", str(FRAMES),
+                        "-vf", f"scale={WIDTH}:-2,format=rgb24", "-f", "image2pipe", "-c:v", "ppm", "-"])
     if p.returncode != 0:
         return None
     out, data = [], p.stdout

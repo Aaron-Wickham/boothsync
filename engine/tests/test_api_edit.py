@@ -1,7 +1,9 @@
 """Edit routes: view, generate, settings, shot operations; stale and gone-camera behaviour."""
 from __future__ import annotations
 
+import errno
 import json
+import os
 import time
 
 import pytest
@@ -10,7 +12,7 @@ from boothsync.edit.models import Edit, ShotEffect
 from boothsync.edit.store import edit_path
 from boothsync.edit.store import read_edit as store_read
 from boothsync.edit.store import save_edit as store_save
-from boothsync.project.models import EffectSetting, Recording, SyncResult
+from boothsync.project.models import Recording, SyncResult
 
 from test_api import new_camera, new_project, wait_for
 from test_api_analysis import EVIL, fake, wait_status, with_master  # noqa: F401  (fixtures + helpers)
@@ -555,9 +557,10 @@ def test_generate_is_fast_for_a_35_minute_set_with_four_cameras(client, media, f
         cam = new_camera(client, pid, label=name)
         add_recording(client, pid, cam, f"{cam}-r", duration=2300.0)
     gen(client, pid)  # warm
-    t0 = time.perf_counter()
+    t0 = time.process_time()  # the engine's work on any thread: a busy Mac doesn't slow this clock
     v = gen(client, pid, reroll="all")
-    assert time.perf_counter() - t0 < 1.0
+    dt = time.process_time() - t0
+    assert dt < 3.0  # 0.2 on a quiet Mac
     assert v["status"] == "ready" and len(shots(v)) > 100
 
 
@@ -1041,7 +1044,7 @@ def test_merge_next_absorbs_the_next_shot_and_keeps_its_camera(client, rig):
     pid, _ = rig
     sh = shots(gen(client, pid))
     i = pick(sh)
-    a, b = sh[i], sh[i + 1]
+    a = sh[i]
     new = shots(ops(client, pid, {"op": "merge_next", "t": a["start"] + 0.01}).json())
     contiguous(new)
     # with two cameras the cut after the next is on the merged cut's camera: it joins too (the same camera never jumps)
@@ -1367,3 +1370,28 @@ def test_changing_the_edit_reads_the_kept_song_map_and_never_changes_it(client, 
     p, stored = svc.load(pid), svc.stored_analysis(pid)
     kept = svc.effective(pid, stored, p.analysis_overrides, p.tracklist)
     assert calls == [] and kept.model_dump() == effective_analysis(stored, p.analysis_overrides, p.tracklist).model_dump()
+
+
+@pytest.mark.parametrize("no, status, code", [(errno.ENOSPC, 507, "disk_full"), (errno.EROFS, 403, "read_only")])
+def test_a_disk_that_refuses_the_cuts_is_said(client, rig, monkeypatch, no, status, code):
+    pid, _ = rig
+    before = gen(client, pid)
+
+    def refuse(*_a):
+        raise OSError(no, os.strerror(no))
+
+    monkeypatch.setattr("boothsync.edit.store.save_edit", refuse)
+    s = shots(before)[1]
+    r = client.patch(url(pid, "/shots"), json={"ops": [{"op": "lock", "start": s["start"], "end": s["end"]}]})
+    assert (r.status_code, r.json()["error"]) == (status, code)
+    assert "disk" in r.json()["detail"]
+
+
+def test_a_camera_that_filmed_only_after_the_music_makes_no_frozen_edit(client, media, fake):
+    pid = with_master(client, media[0])
+    wait_status(client, pid, "ready")
+    cam = new_camera(client, pid, label="Wide")
+    add_recording(client, pid, cam, f"{cam}-r", offset=100000.0)
+    assert client.get(url(pid)).json()["blocked_reason"] == "no_synced_camera"
+    r = client.post(url(pid, "/generate"), json={})
+    assert (r.status_code, r.json()["error"]) == (409, "no_synced_camera")

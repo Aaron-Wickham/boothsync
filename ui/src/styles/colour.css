@@ -1,7 +1,7 @@
 /* The Colour step: the scopes and the cameras either side of the picture, and the panel's grading controls (DESIGN §11). */
 
 /* ---- the stage ---- */
-.ws-pic.colour-stage { display: grid; grid-template-columns: var(--scope-w) minmax(0, 1fr) var(--stage-cam-w); gap: var(--sp-4); }
+.ws-pic.colour-stage { display: grid; grid-template: minmax(0, 1fr) / var(--scope-w) minmax(0, 1fr) var(--stage-cam-w); gap: var(--sp-4); }
 .ws-pic.colour-stage > * { min-width: 0; min-height: 0; }
 .ws-pic.colour-stage > .ws-video { height: 100%; }
 @media (max-width: 1200px) {
@@ -13,18 +13,32 @@
 .scopes > canvas { width: 100%; flex: 0 1 auto; min-height: 0; object-fit: contain; background: var(--bg); border-radius: var(--r-md); }
 .scopes > canvas:last-child { object-fit: fill; opacity: 0.7; /* white where all three meet: quieter than the picture */ }
 
-.stage-cams { display: flex; flex-direction: column; gap: var(--sp-2); overflow-y: auto; padding: 2px; }
-.stage-cam { flex: 0 1 auto; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-1); text-align: left; color: var(--text); background: var(--surface-2); border: 0; border-radius: var(--r-md); cursor: pointer; }
+/* every camera stays in sight: as much on each tile as fits the column (data-tier, lib/stageFit.ts) */
+.stage-cams { display: flex; flex-direction: column; gap: var(--sp-1); padding: 2px 2px var(--sp-3); /* below: the button that folds the picture away reaches in */ overflow: hidden; }
+.stage-cams.measure { position: fixed; top: 0; left: 0; height: auto; visibility: hidden; pointer-events: none; }
+.stage-cam-list { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.stage-cam { flex: none; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-1); text-align: left; color: var(--text); background: var(--surface-2); border: 0; border-radius: var(--r-md); cursor: pointer; }
 .stage-cam:hover { background: var(--surface-3); }
 .stage-cam[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
-.stage-cam-pic { display: block; flex: 0 1 auto; min-height: 64px; aspect-ratio: 16 / 9; overflow: hidden; background: var(--bg); border-radius: var(--r-sm); }
+.stage-cam-pic { display: block; flex: none; aspect-ratio: 16 / 9; overflow: hidden; background: var(--bg); border-radius: var(--r-sm); }
 .stage-cam-pic > canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stage-cam-pic { position: relative; }
+.stage-cam-none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); font: var(--type-caption); }
 .stage-cam-name { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) 0; font: var(--type-control); }
 .stage-cam-name > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .stage-cam > .t-caption { padding: 0 var(--sp-1) 2px; }
+.stage-cams[data-tier="named"] .stage-cam > .t-caption { display: none; }
+:is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-list { display: grid; grid-template-columns: repeat(var(--cols), var(--tile-w)); grid-auto-rows: var(--tile-h); gap: var(--tile-gap); }
+:is([data-tier="compact"], [data-tier="overflow"]) .stage-cam { position: relative; display: block; padding: 0; border-radius: var(--r-sm); }
+:is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-pic { height: 100%; aspect-ratio: auto; background: none; } /* dark: the tile's own gray still shows on the black page */
+:is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-name { position: absolute; top: var(--sp-1); left: var(--sp-1); padding: 0; }
+:is([data-tier="compact"], [data-tier="overflow"]) :is(.stage-cam-name > span:last-child, .stage-cam > .t-caption) { display: none; } /* the button's own name says them */
+.stage-cams[data-tier="overflow"] .stage-cam-list { position: relative; flex: 1 1 0; margin: -2px; padding: 2px; overflow-y: auto; scrollbar-width: none; /* the line under it says there is more */ }
+.stage-cam-more { flex: none; min-height: 1lh; margin: 0; }
 
 .stage-over { grid-area: 1 / 1; position: relative; pointer-events: none; z-index: var(--z-2); }
 .stage-cap { position: absolute; left: var(--sp-3); bottom: var(--sp-3); max-width: calc(50% - 2 * var(--sp-3)); padding: var(--sp-1) var(--sp-3); font: var(--type-control); overflow-wrap: anywhere; background: var(--tile-cap-bg); border-radius: var(--r-lg); }
+.stage-cap > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* a very long name: two lines, all of it on its camera tile */
 .stage-cap.right { left: auto; right: var(--sp-3); }
 .stage-line { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--text); }
 .stage-pick { position: absolute; inset: 0; cursor: crosshair; pointer-events: auto; }
@@ -37,12 +51,12 @@
 .area-line { stroke: var(--text); stroke-width: 1.5; }
 .area-soft { stroke: var(--text); stroke-width: 1; stroke-dasharray: 4 5; opacity: 0.8; }
 .area-shape .area-body { fill: transparent; pointer-events: all; cursor: move; }
+.area-shape .area-hit { fill: transparent; pointer-events: all; cursor: grab; }
 .area-shape .area-knob { fill: var(--text); stroke: var(--bg); stroke-width: 2; pointer-events: all; cursor: grab; }
 .area-shape .area-knob:active { cursor: grabbing; }
 .area-shape :is(.area-body, .area-knob):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .stage-bar { display: flex; align-items: center; gap: var(--sp-2); }
-.stage-warn { white-space: nowrap; }
-.btn.stage-warn[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+.stage-bar .switch { white-space: nowrap; }
 
 /* ---- the panel ---- */
 .auto-grade { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); background: var(--surface-2); border-radius: var(--r-lg); }

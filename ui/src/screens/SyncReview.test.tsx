@@ -322,6 +322,19 @@ describe("Sync review: inspector", () => {
     expect(await within(inspector()).findByText("Moved 20 ms later.")).toBeInTheDocument();
   });
 
+  it("leaving Sync with nudges waiting: they are still sent, in one save after the one that is out", async () => {
+    const resolvers: ((s: SyncResult) => void)[] = [];
+    a.nudge.mockImplementation(() => new Promise((r) => resolvers.push(r)));
+    const r = renderScreen("/p/p1/sync?rec=r1");
+    for (let i = 0; i < 3; i++) await nudgeKey(true, true);
+    expect(a.nudge).toHaveBeenCalledTimes(1);
+    r.unmount();
+    expect(a.nudge).toHaveBeenCalledTimes(1);
+    await act(async () => resolvers[0]({ ...cam1Sync, nudge_s: 0.01 }));
+    await waitFor(() => expect(a.nudge).toHaveBeenCalledTimes(2));
+    expect(a.nudge.mock.calls.map((c) => c[2])).toEqual([0.01, 0.02]);
+  });
+
   it("rolls back and offers Retry when a nudge fails", async () => {
     a.nudge.mockRejectedValueOnce(new ApiError(500, "boom", "The disk is full."));
     renderScreen("/p/p1/sync?rec=r1");
@@ -362,6 +375,65 @@ describe("Sync review: inspector", () => {
     await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
     await waitFor(() => expect(a.nudge).toHaveBeenCalledWith("p1", "r1", FRAME));
     expect(opt).toHaveAttribute("aria-checked", "true");
+  });
+
+  describe("undo of a move", () => {
+    const undoKey = (redo = false) => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true, shiftKey: redo });
+    /** the engine's own state: each nudge adds to what is stored */
+    const engine = () => {
+      const at: Record<string, number> = { r1: 0 };
+      a.nudge.mockImplementation(async (_p, r, d) => ({ ...cam1Sync, nudge_s: (at[r] += d) }));
+      a.getProject.mockImplementation(async () => set012({ sync: { ...set012().sync, r1: { ...cam1Sync, nudge_s: at.r1 } } }));
+      return at;
+    };
+    const wait = (ms: number) => vi.spyOn(Date, "now").mockReturnValue(Date.now() + ms);
+
+    it("⌘Z takes the last move back and ⇧⌘Z makes it again; a held key is one step", async () => {
+      const at = engine();
+      renderScreen("/p/p1/sync?rec=r1");
+      await nudgeKey(true, true);
+      wait(5000);
+      await nudgeKey(false);
+      await nudgeKey(false); // the same way, right after: one step with the one before
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01 - 2 * FRAME, 9));
+      undoKey();
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01, 9));
+      expect(screen.getByText("Undid: Move Cam 1.")).toBeInTheDocument();
+      undoKey();
+      await waitFor(() => expect(at.r1).toBeCloseTo(0, 9));
+      undoKey(); // nothing left
+      undoKey(true);
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01, 9));
+    });
+
+    it("a move the engine didn't take is left out, and the one before it can still be undone", async () => {
+      const at = engine();
+      renderScreen("/p/p1/sync?rec=r1");
+      await nudgeKey(true, true);
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01, 9));
+      wait(5000);
+      a.nudge.mockRejectedValueOnce(new ApiError(500, "boom", "The disk is full."));
+      await nudgeKey();
+      await screen.findByText(/The disk is full/);
+      undoKey();
+      await waitFor(() => expect(screen.queryByText(/The disk is full/)).toBeNull());
+      expect(at.r1).toBeCloseTo(0.01, 9);
+      undoKey();
+      await waitFor(() => expect(at.r1).toBeCloseTo(0, 9));
+    });
+
+    it("a new sync of the recording ends its steps", async () => {
+      const at = engine();
+      renderScreen("/p/p1/sync?rec=r1");
+      await nudgeKey(true, true);
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01, 9));
+      a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: { ...cam1Sync, offset_s: cam1Sync.offset_s + 1 } } }));
+      act(() => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(within(inspector()).queryByText(/^Moved/)).toBeNull());
+      const sent = a.nudge.mock.calls.length;
+      expect(undoKey()).toBe(true); // left to the browser: there is nothing to take back
+      expect(a.nudge.mock.calls).toHaveLength(sent);
+    });
   });
 
   it("⌥0 resets the nudge", async () => {
@@ -407,6 +479,26 @@ describe("Sync review: inspector", () => {
     await userEvent.keyboard(" ");
     expect(btn).toHaveAttribute("aria-pressed", "false");
     expect(player.stop).toHaveBeenCalled();
+  });
+
+  it("plays the clip again only while the sound is the same: other channels or other music are fetched", async () => {
+    const heard = async (change: (p: Project) => Project) => {
+      a.getProject.mockResolvedValue(change(set012()));
+      const view = renderScreen("/p/p1/sync?rec=r1");
+      await ready();
+      await screen.findByRole("button", { name: PLAY });
+      await userEvent.keyboard(" ");
+      await waitFor(() => expect(player.start).toHaveBeenCalled());
+      const { version } = (player.start.mock.calls.at(-1) as unknown[])[0] as { version: string };
+      view.unmount();
+      player.start.mockClear();
+      return version;
+    };
+    const first = await heard((p) => p);
+    expect(await heard((p) => p)).toBe(first);
+    const channels = await heard((p) => ({ ...p, cameras: p.cameras.map((c) => ({ ...c, recordings: c.recordings.map((r) => ({ ...r, audio_pair: 2 })) })) }));
+    const music = await heard((p) => ({ ...p, master_audio: { ...p.master_audio!, path: "/other.wav" } }));
+    expect(new Set([first, channels, music]).size).toBe(3);
   });
 
   it("Space after a ⌥→ nudge auditions, it does not nudge again", async () => {
@@ -498,18 +590,20 @@ describe("Sync: line up a camera with no audio", () => {
     onePrimary();
   });
 
-  it("'These line up' waits until both the camera and the master have moved, and says so", async () => {
+  it("'These line up' waits until the camera or the music has moved (one may be on the moment already), and says so", async () => {
     renderScreen();
     await screen.findByRole("slider", { name: "Camera time" });
     expect(lineUp()).toBeDisabled();
-    expect(within(inspector()).getByText("Move both to the same moment first.")).toBeInTheDocument();
+    expect(within(inspector()).getByText("Find the same moment in both first.")).toBeInTheDocument();
     camBar().focus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(lineUp()).toBeDisabled();
+    expect(lineUp()).toBeEnabled();
+    expect(within(inspector()).queryByText("Find the same moment in both first.")).toBeNull();
+    await userEvent.keyboard("{ArrowLeft}");
     masterBar().focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(lineUp()).toBeEnabled();
-    expect(within(inspector()).queryByText("Move both to the same moment first.")).toBeNull();
+    expect(within(inspector()).queryByText("Find the same moment in both to the same moment first.")).toBeNull();
   });
 
   it("the camera scrub moves the picture: ← → step one frame", async () => {
@@ -749,6 +843,20 @@ describe("Sync: the preview frame", () => {
     await waitFor(() => expect([...inspector().querySelectorAll("video")].map((v) => v.getAttribute("src"))).toContain("/api/projects/p1/originals/r1/0"));
   });
 
+  it("an original file that can't be played says so, and Try again opens it once more", async () => {
+    const p = set012();
+    p.cameras[0].recordings[0].proxy_path = null;
+    a.getProject.mockResolvedValue(p);
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("button", { name: PLAY });
+    const video = within(inspector()).getByLabelText("Cam 1 picture");
+    fireEvent.error(video);
+    expect(within(inspector()).getByText("Couldn't play the original file.")).toBeInTheDocument();
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Try again" }));
+    expect(within(inspector()).queryByText("Couldn't play the original file.")).toBeNull();
+    expect(within(inspector()).getByLabelText("Cam 1 picture")).not.toBe(video);
+  });
+
   it("with no preview made yet, the slate says 'No preview yet.' (no 'proxy')", async () => {
     const p = set012();
     p.cameras[0].recordings[0].proxy_path = null;
@@ -807,7 +915,7 @@ describe("Sync: header and next-step strip", () => {
     const cont = screen.getByRole("button", { name: "Next: Drops" });
     expect(cont).toBeDisabled();
     expect(cont).toHaveAccessibleDescription("Waiting for sync");
-    expect(cont.closest(".next-pill")).toHaveAttribute("title", "Waiting for sync");
+    expect(cont.closest(".next-pill")).toHaveTextContent("Waiting for sync");
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1146,15 +1254,26 @@ describe("Sync review: review fixes", () => {
   });
 
   it("keeps Sync all again off while the master is offline, and says why", async () => {
-    a.getProject.mockResolvedValue(set012({ master_offline: true }));
+    a.getProject.mockResolvedValue(set012({ master_offline: true, master_drive_away: true }));
     renderScreen();
     const item = await syncAllAgain();
     expect(item).toBeDisabled();
     expect(item).toHaveAccessibleDescription("The music is offline. Connect its drive.");
   });
 
-  it("keeps Try again automatically off while the music or the camera is offline, and says why", async () => {
+  it("says the music or the camera's files were moved or deleted when their drive is there", async () => {
+    const base = set012();
     a.getProject.mockResolvedValue(set012({ master_offline: true }));
+    const { unmount } = renderScreen("/p/p1/sync?rec=r2");
+    expect(await syncAllAgain()).toHaveAccessibleDescription("The music was moved or deleted.");
+    unmount();
+    a.getProject.mockResolvedValue(set012({ cameras: base.cameras.map((c) => ({ ...c, recordings: c.recordings.map((r) => (r.id === "r2" ? { ...r, offline: true, missing: r.files } : r)) })) }));
+    renderScreen("/p/p1/sync?rec=r2");
+    expect(await screen.findByRole("button", { name: "Try again automatically" })).toHaveAttribute("title", "This camera's files were moved or deleted.");
+  });
+
+  it("keeps Try again automatically off while the music or the camera is offline, and says why", async () => {
+    a.getProject.mockResolvedValue(set012({ master_offline: true, master_drive_away: true }));
     const { unmount } = renderScreen("/p/p1/sync?rec=r2");
     let again = await screen.findByRole("button", { name: "Try again automatically" });
     expect(again).toBeDisabled();
@@ -1765,7 +1884,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     expect(dialog).toHaveTextContent("Sync this recording again?");
     expect(dialog).toHaveTextContent("Your moves (1 frame later) will be replaced.");
     expect(dialog).not.toHaveTextContent(/nudge|ms\b| f\b/);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Sync again" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
     expect(a.resyncOne).toHaveBeenCalledWith("p1", "r1");
   });
 
@@ -1973,6 +2092,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
       ["↵", "On a camera's row: go to its panel"],
       ["⇧N", "Next one that needs a look"],
       ["⌥← ⌥→", "Move the picture 1 frame earlier or later"],
+      ["⌘Z ⇧⌘Z", "Undo or redo a move"],
       ["⌥⇧← ⌥⇧→", "Move it a little earlier or later"],
       ["⌥0", "Reset my moves"],
       ["⇧↵", "Looks right (in the panel)"],

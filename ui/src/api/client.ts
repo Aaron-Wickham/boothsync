@@ -1,4 +1,5 @@
 import { desktop } from "../lib/desktop";
+import { tellOffline } from "../lib/offline";
 import type {
   AddedSounds,
   AnalysisView,
@@ -16,6 +17,7 @@ import type {
   FramingCheck,
   FramingState,
   Job,
+  LocateAnswer,
   MoveTo,
   MotionCatalogue,
   MotionPreset,
@@ -88,6 +90,8 @@ interface SendOptions {
   timeout?: "change" | "long" | null;
   /** a body sent as it is (a file's bytes) instead of JSON */
   raw?: BodyInit;
+  /** the caller's own way to stop it, a change too: it then fails as `aborted` */
+  signal?: AbortSignal;
 }
 
 let ambient: AbortSignal | undefined;
@@ -190,9 +194,9 @@ async function send(method: string, url: string, body?: unknown, opts: SendOptio
   const scope = read ? ambient : undefined;
   const ms = opts.timeout === null ? null : opts.timeout === "long" ? limits.long : read && opts.timeout !== "change" ? limits.read : limits.change;
   const timer = ms === null ? undefined : timeoutSignal(ms);
-  const signals = [timer, scope].filter((s): s is AbortSignal => !!s);
+  const signals = [timer, scope, opts.signal].filter((s): s is AbortSignal => !!s);
   const failure = (e: unknown): ApiError => {
-    if (scope?.aborted) return new ApiError(0, "aborted", "");
+    if (scope?.aborted || opts.signal?.aborted) return new ApiError(0, "aborted", "");
     // `detail` says what ran out of time, for the message: a read can be asked again, a change wasn't saved
     if (timer?.aborted) return new ApiError(0, "timeout", read ? "read" : "change");
     return new ApiError(0, "network", e instanceof Error ? e.message : String(e));
@@ -219,6 +223,7 @@ async function send(method: string, url: string, body?: unknown, opts: SendOptio
     // answer at all, so the screen says "Can't reach the engine", never a raw "Bad Gateway".
     if (data === null && (res.status === 502 || res.status === 503 || res.status === 504)) throw new ApiError(0, "network", res.statusText);
     const code = typeof data?.error === "string" ? data.error : `http_${res.status}`;
+    if (code === "project_offline") tellOffline();
     // Engine errors carry `detail`, sometimes `path`; FastAPI validation errors carry a `detail` list.
     const detail = describe(data?.detail ?? data?.path ?? res.statusText);
     throw new ApiError(res.status, code, detail, typeof data?.reason === "string" ? data.reason : undefined, data ?? undefined);
@@ -226,16 +231,21 @@ async function send(method: string, url: string, body?: unknown, opts: SendOptio
   return { res, failure };
 }
 
+/** Read an answer's body; one that stalls or is cut off after the headers fails like the request itself. */
+async function read<T>({ res, failure }: Sent, body: (res: Response) => Promise<T>): Promise<T> {
+  try {
+    return await body(res);
+  } catch (e) {
+    throw failure(e);
+  }
+}
+
 async function request<T>(method: string, url: string, body?: unknown, opts?: SendOptions): Promise<T> {
   const settled = method === "GET" ? null : noteChange(url);
   try {
-    const { res, failure } = await send(method, url, body, opts);
+    const sent = await send(method, url, body, opts);
     noteRemoved(method, url);
-    try {
-      return (await res.json()) as T;
-    } catch (e) {
-      throw failure(e); // the body stalled or was cut off after the headers
-    }
+    return await read(sent, (res) => res.json() as Promise<T>);
   } finally {
     settled?.();
   }
@@ -287,10 +297,9 @@ export const api = {
   setMaster: (id: string, path: string) => request<Project>("PUT", `${base(id)}/master`, { path }),
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
   setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body, LONG),
-  clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
   /** what new projects start from (Settings) */
   getDefaults: () => request<ProjectDefaults>("GET", "/api/defaults"),
-  patchDefaults: (patch: Partial<Pick<ProjectDefaults, "energy" | "plan" | "export_folder">> & { motion?: EffectSettingT }) => request<ProjectDefaults>("PATCH", "/api/defaults", patch),
+  patchDefaults: (patch: Partial<Pick<ProjectDefaults, "energy" | "plan" | "export_folder">> & { motion?: EffectSettingT; look?: LookSettings }) => request<ProjectDefaults>("PATCH", "/api/defaults", patch),
   /** a dropped track file's bytes, kept in the project's tracks/ folder; its path for addTrackFiles */
   uploadTrackFile: (id: string, file: File): Promise<{ path: string }> =>
     request<{ path: string }>("PUT", `${base(id)}/tracklist/upload?name=${encodeURIComponent(file.name)}`, undefined, { timeout: "long", raw: file }),
@@ -333,6 +342,12 @@ export const api = {
   retryJob: (jobId: string) => request<Job>("POST", `/api/jobs/${seg(jobId)}/retry`),
   acceptSync: (id: string, recId: string) => request<SyncResult>("POST", `${base(id)}/sync/${seg(recId)}/accept`),
   unacceptSync: (id: string, recId: string) => request<SyncResult>("POST", `${base(id)}/sync/${seg(recId)}/unaccept`),
+  /**
+   * Find missing files in these files and folders. `recId`: one recording, or "master" for the music; without it
+   * everything that is missing. A big drive takes a while to look through, so it has no time limit.
+   */
+  locate: (id: string, paths: string[], recId?: string) =>
+    request<LocateAnswer>("POST", `${base(id)}/locate`, { paths, ...(recId && { rec_id: recId }) }, { timeout: null }),
   resyncOne: (id: string, recId: string) => request<Job>("POST", `${base(id)}/sync/${seg(recId)}`),
   resync: (id: string) => request<Job[]>("POST", `${base(id)}/sync`),
   nudge: (id: string, recId: string, deltaS: number) =>
@@ -506,10 +521,16 @@ export function subscribe(onEvent: (e: EngineEvent) => void): () => void {
     ws = sock;
     sock.onopen = () => onEvent({ type: "reconnected" });
     sock.onmessage = (m) => {
+      let event: EngineEvent;
       try {
-        onEvent(JSON.parse(String(m.data)) as EngineEvent);
+        event = JSON.parse(String(m.data)) as EngineEvent;
       } catch {
-        /* ignore malformed frames */
+        return; // a malformed frame
+      }
+      try {
+        onEvent(event);
+      } catch (e) {
+        console.error(`BoothSync: something listening for "${event?.type}" broke`, e);
       }
     };
     sock.onclose = () => {
@@ -610,7 +631,7 @@ export const exportsApi = {
   order: (ids: string[]) => request<ExportQueue>("POST", "/api/exports/order", { ids }),
   retry: (id: string) => request<ExportQueue>("POST", `/api/exports/${id}/retry`),
   remove: (id: string) => request<ExportQueue>("DELETE", `/api/exports/${id}`),
-  reveal: (id: string) => request<void>("POST", `/api/exports/${id}/reveal`),
+  reveal: (id: string) => requestVoid("POST", `/api/exports/${id}/reveal`),
 };
 
 /** The finished render's file; 404 not_ready before it is done. */
@@ -634,10 +655,9 @@ export const music = {
   importHistory: (id: string, body: { path: string; playlist?: string; place_files?: boolean }) => request<Job>("POST", `${base(id)}/music/history`, body, LONG),
   /** index the music folder and find its tracks in the set: job "library" */
   findInLibrary: (id: string, folder?: string) => request<Job>("POST", `${base(id)}/music/library`, folder ? { folder } : {}, LONG),
-  library: (id: string) => request<{ folder: string | null; indexed: number; failed: number; found: { folder: string; tracks: unknown[] } | null }>("GET", `${base(id)}/music/library`),
   /** AcoustID: job "lookup"; 409 lookup_unavailable without a key or fpcalc */
   lookup: (id: string) => request<Job>("POST", `${base(id)}/music/lookup`),
-  lookupState: (id: string) => request<{ available: { ready: boolean; key_set: boolean; fpcalc: boolean; detail: string | null }; results: unknown[] | null }>("GET", `${base(id)}/music/lookup`),
+  lookupState: (id: string) => request<{ available: { ready: boolean; key_set: boolean; fpcalc: boolean; detail: string | null }; results: LookupResult[] | null }>("GET", `${base(id)}/music/lookup`),
 };
 
 // ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
@@ -665,10 +685,10 @@ export const colourApi = {
   renamePreset: (presetId: string, name: string) => request<GradePreset>("PATCH", `/api/grade-presets/${seg(presetId)}`, { name }),
   removePreset: (presetId: string) => request<{ ok: true }>("DELETE", `/api/grade-presets/${seg(presetId)}`),
   /** The table for a grade that isn't saved. Not a change, so it isn't counted as one of ours (`noteChange`). */
-  draft: async (id: string, d: GradeDraft): Promise<ArrayBuffer> => (await send("POST", `${base(id)}/colour/draft`, d)).res.arrayBuffer(),
+  draft: async (id: string, d: GradeDraft, signal?: AbortSignal): Promise<ArrayBuffer> => read(await send("POST", `${base(id)}/colour/draft`, d, { signal }), (res) => res.arrayBuffer()),
   /** What a spot in the picture says; `rgb` (0 to 1) is as the recording has it, before any table. */
   pick: async (id: string, d: GradeDraft & { rgb: [number, number, number] }) =>
-    (await (await send("POST", `${base(id)}/colour/pick`, d)).res.json()) as { white: { temperature: number; tint: number } | null; hue: number | null },
+    read(await send("POST", `${base(id)}/colour/pick`, d), (res) => res.json() as Promise<{ white: { temperature: number; tint: number } | null; hue: number | null }>),
   /** Every camera's Light settings, worked out from the whole set: seconds of reading the first time. 409 says what it needs. */
   autoGrade: (id: string, ask: { reference_id?: string; replace?: boolean } = {}) => request<AutoGraded>("POST", `${base(id)}/colour/auto`, ask, LONG),
   removeAuto: (id: string) => request<AutoGraded>("DELETE", `${base(id)}/colour/auto`, undefined, LONG),
@@ -694,7 +714,7 @@ export const gradeFileUrl = (id: string, level: ColourLevel) => `${base(id)}/col
 
 // ---- Cuts' Looks (engine api/looks.py) ----
 // (appended; its own import so the block above stays as it was)
-import type { LookCuts, LookSettings, SavedLook } from "./types";
+import type { LookCuts, LookSettings, LookupResult, SavedLook } from "./types";
 
 /** Every Look, the app's own first. 404 on older engines, which can't preview one either. */
 export const getLooks = () => request<{ looks: SavedLook[] }>("GET", "/api/looks");
@@ -706,7 +726,7 @@ export const renameLook = (lookId: string, name: string) => request<SavedLook>("
 export const deleteLook = (lookId: string) => request<{ ok: true }>("DELETE", `/api/looks/${seg(lookId)}`);
 /** What a Look would cut there. Nothing is saved, so it isn't counted as a change of ours (`noteChange`). 409 no_edit. */
 export const previewLook = async (id: string, start: number, end: number, settings: LookSettings): Promise<LookCuts> =>
-  (await (await send("POST", `${base(id)}/edit/preview`, { start, end, settings }, LONG)).res.json()) as LookCuts;
+  read(await send("POST", `${base(id)}/edit/preview`, { start, end, settings }, LONG), (res) => res.json() as Promise<LookCuts>);
 /** The preview file's picture over [start, end] of recording time as a small file of its own; `start` is its first frame's time (a key frame at or before the one asked for). */
 export const proxyPart = async (id: string, recId: string, start: number, end: number): Promise<{ src: string; start: number }> => {
   const at = `${base(id)}/proxies/${seg(recId)}`;

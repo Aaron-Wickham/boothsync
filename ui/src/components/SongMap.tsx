@@ -3,7 +3,8 @@ import { useEdgeDrag } from "../lib/edgeDrag";
 import { useRowStop } from "../lib/useRowStop";
 import { plural } from "../lib/editPanel";
 import { HeadDot, TrackHead } from "./TrackHead";
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useWindowDrag } from "./useWindowDrag";
+import { memo, useCallback, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { AnalysisData, EffectiveDrop, GridBeat } from "../api/types";
 import {
   barNumbers,
@@ -280,7 +281,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
         const boundary =
           i > 0 && inView(s.start, s.start, view) ? (
             <button
-              key={`b${s.start}`}
+              key={`b${i}`} // by place, not time: moved by the keyboard it is the same button and keeps the focus
               type="button"
               className={`song-boundary${boundaryOn ? " selected" : ""}${gripOn ? " grip-on" : ""}`}
               style={{ left: `${timeToX(s.start, view, widthPx)}px` }}
@@ -305,7 +306,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
         return [
           boundary,
           <button
-            key={`${s.start}`}
+            key={`s${i}`}
             type="button"
             className={`song${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${current ? " selected" : ""}`}
             style={{ left: `${g.left}px`, width: `${g.width}px` }}
@@ -329,6 +330,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
 
 /** Parts row: parts, grid spans, possible drops and drops in time order (stacked by z-index), bar numbers. */
 function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit, hidePossible, hideWarnings, marks }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "rawSelection" | "onSelect" | "hidePossible" | "hideWarnings" | "marks">) {
+  const startPress = useWindowDrag();
   const stop = useRowStop();
   const markers = useMemo(
     () => data.drops.filter((d) => d.visible || !hidePossible).map((d) => ({ kind: d.visible ? ("drop" as const) : ("possible" as const), t: d.t, drop: d })),
@@ -376,17 +378,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
           const r = row.getBoundingClientRect();
           return Math.abs(ev.clientX - r.left - timeToX(d.t, view, widthPx)) <= HEAD_PX / 2 && ev.clientY - r.top >= 0 && ev.clientY - r.top < HEAD_PX;
         };
-        const up = (ev: PointerEvent) => {
-          window.removeEventListener("pointerup", up);
-          window.removeEventListener("pointercancel", cancel);
-          if (inHead(ev)) ed.onEdit(edits.promote(data, d));
-        };
-        const cancel = () => {
-          window.removeEventListener("pointerup", up);
-          window.removeEventListener("pointercancel", cancel);
-        };
-        window.addEventListener("pointerup", up);
-        window.addEventListener("pointercancel", cancel);
+        startPress({ pointerId: e.pointerId, up: (ev) => inHead(ev) && ed.onEdit(edits.promote(data, d)) });
         return;
       }
       onSelect({ kind: m.kind, t: m.t }, m.t);
@@ -450,7 +442,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
 
   // one list in time order (tab order follows time; stacking comes from z-index), ties by layer
   const items: { t: number; layer: number; node: ReactNode }[] = [];
-  for (const p of data.parts) {
+  for (const [i, p] of data.parts.entries()) {
     if (!inView(p.start, p.end, view)) continue;
     const g = span(p.start, p.end, view, widthPx);
     const label = fitLabel(g.width, [partLabel(p)]);
@@ -463,7 +455,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
       layer: 0,
       node: (
         <button
-          key={`p${p.start}`}
+          key={`p${i}`}
           type="button"
           className={`part ${p.kind}${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${current ? " selected" : ""}`}
           style={{ left: `${g.left}px`, width: `${g.width}px` }}
@@ -531,7 +523,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
       ),
     });
   }
-  for (const d of data.drops) {
+  for (const [i, d] of data.drops.entries()) {
     const current = selectedDrop(selection, d);
     // Show suggested drops off: the one the Drops › Maybe walk has selected is still drawn
     if (!inView(d.t, d.t, view) || (!d.visible && ((hidePossible && !current) || hiddenPossible(d, data.drops, view, widthPx)))) continue;
@@ -542,7 +534,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
       layer: d.visible ? 3 : 2,
       node: d.visible ? (
         <button
-          key={`d${d.t}`}
+          key={`d${i}`}
           type="button"
           className={`drop-flag${current ? " selected" : ""}`}
           style={{ left: `${timeToX(d.t, view, widthPx)}px` }}
@@ -559,7 +551,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
         </button>
       ) : (
         <button
-          key={`q${d.t}`}
+          key={`q${i}`}
           type="button"
           className={`drop-flag possible${head ? "" : " no-head"}${current ? " selected" : ""}`}
           style={{ left: `${timeToX(d.t, view, widthPx)}px` }}
@@ -653,6 +645,9 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
         <>
           <SongsRow data={data} {...props} edit={rowEdit} />
           <PartsRow data={data} {...props} edit={rowEdit} />
+          {/* an empty row says it is empty, unless the note over both rows already says why */}
+          {!state.note && !data.songs.length && <span className="lane-note songs-none">No songs found</span>}
+          {!state.note && !data.parts.length && <span className="lane-note parts-none">No sections found</span>}
         </>
       ) : (
         <>
@@ -761,18 +756,15 @@ function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, d
   const report = useEdgeDrag();
   const live = useRef({ view, widthPx, editor, data, report });
   live.current = { view, widthPx, editor, data, report };
-  const cleanup = useRef<(() => void) | null>(null);
-  useEffect(() => () => cleanup.current?.(), []);
+  const start = useWindowDrag();
 
   const startDrag = useCallback((e: ReactPointerEvent<HTMLElement>, row: HTMLElement, spec: DragSpec) => {
-    cleanup.current?.();
     const left = row.getBoundingClientRect().left;
     const x0 = e.clientX;
     let lastX = e.clientX;
     let alt = e.altKey;
     let active = false;
     let target: GridBeat | null = null;
-    let raf = 0;
     const compute = () => {
       const p = live.current;
       const x = Math.min(p.widthPx, Math.max(0, lastX - left));
@@ -784,67 +776,47 @@ function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, d
         p.report(b.t);
       }
     };
-    const edgePan = () => {
-      raf = 0;
-      const p = live.current;
-      const x = lastX - left;
-      const depth = x < EDGE_PAN_PX ? x - EDGE_PAN_PX : x > p.widthPx - EDGE_PAN_PX ? x - (p.widthPx - EDGE_PAN_PX) : 0;
-      if (!depth || !p.data) return;
-      const barS = 4 * beatPeriod(p.data.grid);
-      p.editor?.onPan(Math.sign(depth) * barS * (1 + Math.abs(depth) / EDGE_PAN_PX)); // 1 bar per frame, faster further out
-      raf = requestAnimationFrame(() => {
-        compute();
-        edgePan();
-      });
-    };
-    const finish = (commit: boolean) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("keydown", key, true);
-      window.removeEventListener("keyup", key, true);
-      if (raf) cancelAnimationFrame(raf);
-      cleanup.current = null;
-      if (!active) return;
-      const ed = live.current.editor;
-      ed?.onPreview(null);
-      ed?.onDragActive(false);
-      live.current.report(null);
-      setDrag(null);
-      if (commit && target && Math.abs(target.t - spec.originT) > 1e-6) ed?.onEdit(spec.commit(target));
-    };
-    const move = (ev: PointerEvent) => {
-      lastX = ev.clientX;
-      alt = ev.altKey;
-      if (!active && Math.abs(ev.clientX - x0) > DRAG_THRESHOLD_PX) {
-        active = true;
-        live.current.editor?.onDragActive(true);
-      }
-      if (!active) return;
-      compute();
-      if (!raf) edgePan();
-    };
-    const up = () => finish(true);
-    const cancel = () => finish(false);
+    // ⌥ pressed or let go mid-drag: snap again (any beat / bar lines)
     const key = (ev: KeyboardEvent) => {
-      // ⌥ pressed or let go mid-drag: snap again (any beat / bar lines)
-      if (ev.key === "Alt") {
-        alt = ev.type === "keydown";
-        if (active) compute();
-        return;
-      }
-      if (ev.type !== "keydown" || ev.key !== "Escape" || !active) return;
-      ev.preventDefault();
-      ev.stopImmediatePropagation(); // Esc cancels the drag; the selection stays
-      finish(false);
+      if (ev.key !== "Alt") return;
+      alt = ev.type === "keydown";
+      if (active) compute();
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", key, true);
     window.addEventListener("keyup", key, true);
-    cleanup.current = () => finish(false);
-  }, []);
+    start({
+      pointerId: e.pointerId,
+      move: (ev) => {
+        if (ev.clientX !== lastX) alt = ev.altKey; // asked again by a pan, the pointer still: ⌥ is as the keys left it
+        lastX = ev.clientX;
+        if (!active && Math.abs(ev.clientX - x0) > DRAG_THRESHOLD_PX) {
+          active = true;
+          live.current.editor?.onDragActive(true);
+        }
+        if (active) compute();
+      },
+      pan: (_, dt) => {
+        const p = live.current;
+        const x = lastX - left;
+        const depth = x < EDGE_PAN_PX ? x - EDGE_PAN_PX : x > p.widthPx - EDGE_PAN_PX ? x - (p.widthPx - EDGE_PAN_PX) : 0;
+        if (!active || !depth || !p.data) return false;
+        // a bar every 1/60 s, faster further out
+        p.editor?.onPan(Math.sign(depth) * 4 * beatPeriod(p.data.grid) * dt * 60 * (1 + Math.abs(depth) / EDGE_PAN_PX));
+        return true;
+      },
+      end: (cancelled) => {
+        window.removeEventListener("keydown", key, true);
+        window.removeEventListener("keyup", key, true);
+        if (!active) return;
+        const ed = live.current.editor;
+        ed?.onPreview(null);
+        ed?.onDragActive(false);
+        live.current.report(null, cancelled);
+        setDrag(null);
+        if (!cancelled && target && Math.abs(target.t - spec.originT) > 1e-6) ed?.onEdit(spec.commit(target));
+      },
+    });
+  }, [start]);
 
   return { drag, startDrag };
 }

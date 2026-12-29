@@ -93,6 +93,8 @@ interface Props {
   /** the clip is playing, and what stops it when Hear starts: one sound at a time */
   setPlays?: boolean;
   onHear?: () => void;
+  /** changes when what the full set's sound is made from does */
+  soundVersion?: string;
 }
 
 /** "Every 4 beats" (at the whole clip, the rate its cuts run at: their median length) */
@@ -200,9 +202,7 @@ export function ClipPanel(p: Props) {
         <Notice tone="error" action={{ label: "Try again", onClick: p.onRetryClips }}>
           Couldn't load clips.
         </Notice>
-      ) : p.status === "ready" ? (
-        <p className="t-label">This clip is gone. It may have been deleted.</p>
-      ) : null;
+      ) : null; // read, and not there: the screen says so in place of all this
   } else {
     const span = p.span ?? clip;
     const edit = view?.edit ?? null;
@@ -300,7 +300,7 @@ export function ClipPanel(p: Props) {
         <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
         {view && edit && !stale && p.now && <ClipPoster projectId={p.projectId} clip={clip} span={span} hook={p.hook} view={view} now={p.now} off={!!p.blocked} />}
         {p.cameras && (
-          <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} rooms={p.rooms} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} setPlays={p.setPlays} onHear={p.onHear} />
+          <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} rooms={p.rooms} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} setPlays={p.setPlays} onHear={p.onHear} soundVersion={p.soundVersion} />
         )}
       </>
     );

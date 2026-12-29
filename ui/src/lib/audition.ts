@@ -18,6 +18,8 @@ export interface AuditionSpec {
   /** URL of the camera clip, or null: master only, both ears. */
   cameraUrl: string | null;
   loop: boolean;
+  /** What the clips are made from (settings, a file's place): they are cut again under the same URL when it changes. */
+  version?: string;
   /** Both clips together in both ears (music and room sound), not one in each. */
   mix?: boolean;
 }
@@ -25,7 +27,7 @@ export interface AuditionSpec {
 export interface AuditionPlayer {
   /** Create and resume the AudioContext now. Call it synchronously inside the user's click or keydown. */
   prime(): void;
-  /** Fetch and decode (cached by URL), then start both on one clock. Rejects when a clip can't load. */
+  /** Fetch and decode (cached by URL and `version`), then start both on one clock. Rejects when a clip can't load. */
   start(spec: AuditionSpec): Promise<void>;
   stop(): void;
   /** Seconds into the clip, or null when stopped. */
@@ -70,8 +72,9 @@ class BufferAudition implements AuditionPlayer {
     void this.context().resume();
   }
 
-  private load(url: string): Promise<Clip> {
-    let p = this.cache.get(url);
+  private load(url: string, version = ""): Promise<Clip> {
+    const key = `${version}\n${url}`;
+    let p = this.cache.get(key);
     if (!p) {
       const ctx = this.context();
       p = fetch(url)
@@ -80,8 +83,8 @@ class BufferAudition implements AuditionPlayer {
           const buffer = await ctx.decodeAudioData(await r.arrayBuffer());
           return { buffer, headers: r.headers ?? null };
         });
-      p.catch(() => this.cache.delete(url));
-      this.cache.set(url, p);
+      p.catch(() => this.cache.delete(key));
+      this.cache.set(key, p);
       while (this.cache.size > CACHE_MAX) this.cache.delete(this.cache.keys().next().value as string);
     }
     return p;
@@ -93,7 +96,7 @@ class BufferAudition implements AuditionPlayer {
     const mine = ++this.gen;
     if (!spec.masterUrl) throw new Error("no master clip");
     const ctx = this.context();
-    const [masterClip, cameraClip] = await Promise.all([this.load(spec.masterUrl), spec.cameraUrl ? this.load(spec.cameraUrl) : null]);
+    const [masterClip, cameraClip] = await Promise.all([this.load(spec.masterUrl, spec.version), spec.cameraUrl ? this.load(spec.cameraUrl, spec.version) : null]);
     if (mine !== this.gen) return;
     const master = masterClip.buffer;
     const camera = cameraClip?.buffer ?? null;

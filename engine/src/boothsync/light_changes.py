@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import logging
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -17,7 +16,7 @@ import numpy as np
 from boothsync.colour_match import ROOM_LIT, to_lab
 from boothsync.colour_samples import At, _name, places
 from boothsync.grade import values
-from boothsync.media.ffmpeg import read_args
+from boothsync.media.ffmpeg import one_shot, read_args
 from boothsync.project.models import Project
 
 log = logging.getLogger(__name__)
@@ -44,13 +43,19 @@ def measured(rgb: np.ndarray) -> np.ndarray:
     return np.array([np.median(light), np.percentile(light, 90), grey, np.median(lab[:, 1]), np.median(lab[:, 2])])
 
 
+class CantRead(Exception):
+    """A camera's file could not be read just then: its drive is away, or ffmpeg failed."""
+
+
 def small_picture(at: At) -> np.ndarray | None:
     """What a camera saw about then, measured. Only whole pictures of the file are read: ten times sooner than the exact one."""
-    p = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *read_args(at.path), "-noaccurate_seek", "-skip_frame", "nokey",
+    p = one_shot(["ffmpeg", "-v", "error", "-nostdin", *read_args(at.path), "-noaccurate_seek", "-skip_frame", "nokey",
                         "-ss", f"{max(0.0, at.at):.3f}", "-i", str(at.path), "-frames:v", "1", "-an", "-vf", f"scale={W}:{H},format=rgb24",
-                        "-f", "rawvideo", "-"], capture_output=True)
+                        "-f", "rawvideo", "-"])
     if len(p.stdout) != W * H * 3:
-        return None
+        if p.returncode != 0:
+            raise CantRead(at.path)
+        return None  # no picture there, and there never will be
     return measured(values(at.look, np.frombuffer(p.stdout, dtype=np.uint8).reshape(-1, 3) / 255))
 
 
@@ -190,7 +195,19 @@ def find_once(project: Project, folder: Path, span: tuple[float, float], spans: 
             return [float(t) for t in had["changes"]]
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    got = find(project, span, spans, read)
+    missed = []
+
+    def reading(at: At) -> np.ndarray | None:
+        try:
+            return read(at)
+        except CantRead:
+            missed.append(at)
+            return None
+
+    got = find(project, span, spans, reading)
+    if missed:  # another answer is possible once they can be read: looked for again next time
+        log.warning("light changes not kept: %d pictures could not be read, the first in %s", len(missed), missed[0].path)
+        return got
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")

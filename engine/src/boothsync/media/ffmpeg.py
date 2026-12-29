@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import functools
 import json
+import logging
 import subprocess
 import threading
 from collections import deque
@@ -25,6 +26,25 @@ def ensure_tool_path() -> None:
     extra = [d for d in TOOL_DIRS if d not in parts and os.path.isdir(d)]
     if extra:
         os.environ["PATH"] = os.pathsep.join(parts + extra)
+
+
+log = logging.getLogger(__name__)
+
+# What a program says is mostly UTF-8, but a tag or a file name in it can be in anything: read strictly, one such byte
+# ends the thread that empties its pipe, and the program waits for ever on the full pipe.
+TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
+ONE_SHOT_S = 60.0  # a program that reads one frame or a few facts of a file; one that takes longer is on a drive that hangs
+
+
+def one_shot(cmd: list[str], timeout: float = ONE_SHOT_S, **kw) -> subprocess.CompletedProcess:
+    """`subprocess.run` with its output kept, for a program nobody can cancel: one that isn't done after `timeout` seconds
+    is ended, and answers as one that failed."""
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=timeout, **kw)
+    except subprocess.TimeoutExpired:
+        said = f"{Path(cmd[0]).name} timed out after {timeout:g} s"
+        log.warning("%s: %s", said, " ".join(map(str, cmd))[:500])
+        return subprocess.CompletedProcess(cmd, -9, "", said) if kw.get("text") else subprocess.CompletedProcess(cmd, -9, b"", said.encode())
 
 
 class FFmpegError(RuntimeError):
@@ -90,7 +110,7 @@ def _probe(path: Path, timeout: float | None) -> subprocess.CompletedProcess:
             "-of", "json", str(path),
         ],
         capture_output=True,
-        text=True,
+        **TEXT,
         timeout=timeout,
     )
 
@@ -101,7 +121,10 @@ def lut_filter(lut: Path) -> str:
 
 
 def filter_path(path: Path) -> str:
-    return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    """`path` for between single quotes in a filtergraph. It is read twice: the graph takes the quotes off, where nothing
+    escapes an apostrophe (the quote ends, one is written, another begins), then the filter reads its own options, where
+    a backslash does."""
+    return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'\\''")
 
 
 # a JPEG is always read as Rec.601, full range; left to itself ffmpeg writes an HD picture's own Rec.709 into it, and its
@@ -117,7 +140,7 @@ def run_ffmpeg(
     """Run ffmpeg with `-progress pipe:1`; report fraction done via on_progress."""
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats", *args]
     proc = subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **TEXT
     )
     # Drain stderr in a thread so a full pipe can't deadlock ffmpeg.
     tail: deque[str] = deque(maxlen=40)

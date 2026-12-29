@@ -1,10 +1,26 @@
 import { desktop } from "./desktop";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Job, JobKind, Project } from "../api/types";
+import type { ExportItem, Job, JobKind, Project } from "../api/types";
 import { jobErrorReason } from "./errors";
 import { KIND_LABEL } from "./jobs";
 import { statusLabel } from "./status";
 import { soundRows } from "./roomSound";
+
+/** Videos of a project that isn't open: the Mac notification when the last of them ends, with that project's name. The open one's come from its jobs. */
+export function useSavedElsewhere(items: ExportItem[], openId: string | null): void {
+  const seen = useRef(new Map<string, ExportItem["status"]>());
+  useEffect(() => {
+    const prev = seen.current;
+    for (const i of items) {
+      const before = prev.get(i.id);
+      if (before === undefined || before === i.status || i.project_id === openId) continue;
+      if (i.status === "failed") void desktop()?.notify("Couldn't save the video", i.project_name);
+      else if (i.status === "done" && !items.some((o) => o.project_id === i.project_id && (o.status === "waiting" || o.status === "running")))
+        void desktop()?.notify("Video saved", i.project_name);
+    }
+    seen.current = new Map(items.map((i) => [i.id, i.status]));
+  }, [items, openId]);
+}
 
 function cameraLabel(project: Project | null, job: Job): string | null {
   if (!project || !job.target) return null;
@@ -74,7 +90,17 @@ export function useSpeechQueue(): [string, (text: string) => void] {
 }
 
 /** Jobs long enough to look away from: the desktop app notifies when they end. */
-const LONG = new Set<Job["kind"]>(["analyze", "tracks"]);
+const LONG = new Set<Job["kind"]>(["analyze", "tracks", "render"]);
+
+/** The Mac notification for a job that ended, or null: a 10 second test is quick, and videos in line are told of once, when the last is saved. */
+function notification(j: Job, jobs: Job[]): string | null {
+  if (!LONG.has(j.kind) || (j.status !== "done" && j.status !== "failed")) return null;
+  if (j.kind !== "render") return `${KIND_LABEL[j.kind]} ${j.status}`;
+  if (j.target === "test") return null;
+  if (j.status === "done" && jobs.some((o) => o.kind === "render" && (o.status === "queued" || o.status === "running"))) return null;
+  const what = j.target === "audio" ? "sound" : j.target === "graded" ? "graded clips" : "video";
+  return j.status === "failed" ? `Couldn't save the ${what}` : `${what[0].toUpperCase()}${what.slice(1)} saved`;
+}
 
 export function useAnnouncements(jobs: Job[], project: Project | null): string {
   const [message, setMessage] = useSpeechQueue();
@@ -88,11 +114,12 @@ export function useAnnouncements(jobs: Job[], project: Project | null): string {
     const prev = seen.current;
     for (const j of jobs) {
       const before = prev.get(j.id);
-      if (before === undefined || before === j.status || claimed.has(j.kind)) continue;
+      if (before === undefined || before === j.status) continue;
+      const note = notification(j, jobs);
+      if (note) void desktop()?.notify(note, projectRef.current?.name ?? "BoothSync");
+      if (claimed.has(j.kind)) continue; // a screen reads it out itself, with the result
       const cam = cameraLabel(projectRef.current, j);
       const what = cam ? ` for ${cam}` : "";
-      if (LONG.has(j.kind) && (j.status === "done" || j.status === "failed"))
-        void desktop()?.notify(`${KIND_LABEL[j.kind]} ${j.status === "done" ? "done" : "failed"}`, projectRef.current?.name ?? "BoothSync");
       if (j.status === "failed") {
         setMessage(`${KIND_LABEL[j.kind]} failed${what}. ${jobErrorReason(j)}`);
       }

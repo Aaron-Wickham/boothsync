@@ -89,13 +89,29 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
                 subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),
                                 "-frames:v", "1", "-vf", ",".join([*colour, AS_JPEG]), "-q:v", "3", str(tmp)], check=True, capture_output=True, timeout=30)
             tmp.replace(out)
+            _keep_newest(out.parent)
         except (OSError, subprocess.SubprocessError) as exc:
             tmp.unlink(missing_ok=True)
             raise ApiError(422, {"error": "still_failed", "detail": str(exc)}) from None
     return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
 
+MAX_STILLS = 400  # an edit holds a handful; every colour tried on them made another
+
+
+def _keep_newest(folder: Path) -> None:
+    dated = []
+    for f in folder.glob("*.jpg"):
+        try:
+            dated.append((f.stat().st_mtime_ns, f))
+        except OSError:
+            pass  # another request's, gone meanwhile
+    for _, f in sorted(dated, reverse=True)[MAX_STILLS:]:
+        f.unlink(missing_ok=True)
+
+
 MAX_PART_S = 60.0
+DAY_S = 86400.0  # no time asked for is further out; not a number is refused with it
 
 
 def _picture(svc: Services, project_id: str, rec_id: str) -> Path:
@@ -175,7 +191,7 @@ def _audio_source(svc: Services, project_id: str, source: str) -> Path:
 
 
 @router.get("/audio")
-def audio_clip(project_id: str, source: str, start: float, end: float, svc: Services = Depends(get_services)) -> Response:
+def audio_clip(project_id: str, source: str, start: float = Query(ge=-DAY_S, le=DAY_S), end: float = Query(ge=-DAY_S, le=DAY_S), svc: Services = Depends(get_services)) -> Response:
     """16-bit PCM mono WAV (48 kHz) of exactly [start, end] seconds, at most 30 s.
 
     Same time convention as /waveform: MASTER time for `source=master`, the recording's own
@@ -198,8 +214,8 @@ def audio_clip(project_id: str, source: str, start: float, end: float, svc: Serv
 def waveform(
     project_id: str,
     source: str,
-    start: float = Query(ge=0),
-    end: float = Query(gt=0),
+    start: float = Query(ge=0, le=DAY_S),
+    end: float = Query(gt=0, le=DAY_S),
     points: int = Query(default=1000, ge=1, le=4000),
     bands: bool = False,
     svc: Services = Depends(get_services),
@@ -231,8 +247,8 @@ def waveform(
 def beat_envelope(
     project_id: str,
     source: str,
-    start: float,
-    end: float,
+    start: float = Query(ge=-DAY_S, le=DAY_S),
+    end: float = Query(ge=-DAY_S, le=DAY_S),
     points: int = Query(ge=2, le=4000),
     svc: Services = Depends(get_services),
 ) -> dict:

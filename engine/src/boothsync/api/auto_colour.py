@@ -170,7 +170,7 @@ def grade(project_id: str, body: Ask, es: EditService = Depends(ex.get_edit_serv
         raise ApiError(404, {"error": "not_available", "detail": "Auto grade isn't in this version yet."})
     c = es.context(project_id)
     if c.a is None:
-        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
+        raise es.svc.no_analysis(c.project)
     folder = svc.store.project_dir(project_id)
     project = as_drawn(svc.load(project_id), folder)
     cams = [x for x in project.cameras if _filmed(x)]

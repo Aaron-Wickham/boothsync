@@ -2,8 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
-import { Popover } from "./Popover";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { placePopover, Popover } from "./Popover";
 
 function Demo() {
   const [open, setOpen] = useState(false);
@@ -31,6 +31,29 @@ const renderDemo = () =>
     </MemoryRouter>,
   );
 
+describe("placePopover", () => {
+  const at = (left: number, top: number) => new DOMRect(left, top, 80, 32);
+  const card = { width: 360, height: 320 };
+  const inWindow = (w: number, h: number) => {
+    vi.stubGlobal("innerWidth", w);
+    vi.stubGlobal("innerHeight", h);
+  };
+  afterEach(() => vi.unstubAllGlobals());
+  it("opens under its button, else over it", () => {
+    inWindow(1100, 700);
+    expect(placePopover(at(660, 100), card, 48)).toEqual({ top: 136, left: 380 });
+    expect(placePopover(at(660, 500), card, 48)).toEqual({ top: 176, left: 380 });
+  });
+  it("with room for neither it goes beside the button, never over the app bar's steps", () => {
+    inWindow(1100, 600);
+    const p = placePopover(at(660, 330), card, 48);
+    expect(p).toEqual({ top: 272, left: 296 });
+    expect(p.left + card.width).toBeLessThanOrEqual(660);
+    inWindow(1100, 360); // a window too short for it: from the bar down
+    expect(placePopover(at(660, 200), card, 48).top).toBe(56);
+  });
+});
+
 describe("Popover", () => {
   it("is a non-modal dialog that closes on an outside mousedown", async () => {
     renderDemo();
@@ -42,6 +65,29 @@ describe("Popover", () => {
     expect(screen.getByRole("dialog", { name: "Jobs" })).toBeInTheDocument();
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("takes the focus as it opens, and gives it back when it closes with the focus inside", async () => {
+    function Card() {
+      const anchor = useRef<HTMLButtonElement>(null);
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button ref={anchor} onClick={() => setOpen(true)}>View</button>
+          <Popover anchorRef={anchor} open={open} onClose={() => setOpen(false)} label="View">
+            <button onClick={() => setOpen(false)}>Pick</button>
+          </Popover>
+        </>
+      );
+    }
+    render(<MemoryRouter><Card /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "View" }));
+    expect(screen.getByRole("dialog", { name: "View" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Pick" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "View" })).toHaveFocus();
   });
 
   it("stays under its anchor when a change made in it moves the anchor", async () => {

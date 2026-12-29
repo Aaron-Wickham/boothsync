@@ -540,7 +540,7 @@ def _stream(cmd: list[str], each: Callable[[bytes], None]) -> None:
 
 def gain_for(peak: float) -> float:
     """The gain (dB) that brings a peak (linear) to PEAK_DB; 0 where the file's own level will do."""
-    if peak <= 10 ** (DEAD_DB / 20):
+    if not math.isfinite(peak) or peak <= 10 ** (DEAD_DB / 20):
         return 0.0
     db = 20 * math.log10(peak)
     if KEEP_DB <= db <= 0.0:
@@ -562,7 +562,7 @@ def make_room_audio(rec: Recording, project_dir: Path, on_progress: Callable[[fl
            "pair": rec.audio_pair, "version": AUDIO_VERSION}
     try:
         kept = json.loads(side.read_text(encoding="utf-8"))
-        if final.is_file() and kept.get("sig") == sig:
+        if final.is_file() and kept.get("sig") == sig and math.isfinite(kept["gain_db"]):
             return final, float(kept["gain_db"])
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -583,8 +583,9 @@ def make_room_audio(rec: Recording, project_dir: Path, on_progress: Callable[[fl
         usable = len(buf) - len(buf) % 4
         hear.rest = buf[usable:]
         x = np.frombuffer(buf[:usable], dtype="<f4")
+        x = x[np.isfinite(x)]  # a float file can hold a broken sample: one infinity isn't how loud it is
         if len(x):
-            peak = max(peak, float(np.nanmax(np.abs(x))))
+            peak = max(peak, float(np.abs(x).max()))
         tell(len(chunk), 0.0)
 
     hear.rest = b""

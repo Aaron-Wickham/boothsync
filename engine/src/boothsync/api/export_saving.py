@@ -206,18 +206,46 @@ def write_main(project: Project, folder: Path, name: str, text: str, exists: str
         raise cannot_write(folder, exc) from None
 
 
-def write_side(path: Path, data: bytes, replace: bool) -> Path:
+SIDES = "side-files.json"  # in the project's folder: {a tracklist, chapters file or poster an export wrote: its hash}
+
+
+def write_side(path: Path, data: bytes, replace: bool, project_dir: Path) -> Path:
     """A file that goes with an export: one already there with the same content is kept as it is, another is
-    replaced only when the export itself was."""
+    replaced only when the export itself was and it is still as the project's last export wrote it (SIDES): one that was
+    changed by hand, or that something else wrote, stays, and this one is saved as " (2)"."""
     try:
-        if path.is_file() and path.read_bytes() == data:
-            return path
+        there = path.read_bytes() if path.is_file() else None
     except OSError:
-        pass
-    if replace and not path.is_dir():
-        write_over(path, data)
-        return path
-    return write_new(path, data)
+        there = b""
+    if there != data:
+        with _LOCK:
+            ours = _side_book(project_dir).get(str(path))
+        if replace and not path.is_dir() and (not os.path.lexists(path) or there is not None and hashlib.sha256(there).hexdigest() == ours):
+            write_over(path, data)
+        else:
+            path = write_new(path, data)
+    with _LOCK:
+        book = _side_book(project_dir)
+        if book.get(str(path)) != (now := hashlib.sha256(data).hexdigest()):
+            book[str(path)] = now
+            try:
+                write_over(Path(project_dir) / SIDES, json.dumps(book, indent=1, ensure_ascii=False).encode())
+            except OSError as exc:  # the next Replace leaves this one be
+                log.warning("could not note %s: %s", path, exc)
+    return path
+
+
+def _side_book(project_dir: Path) -> dict[str, str]:
+    try:
+        book = json.loads((Path(project_dir) / SIDES).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in book.items() if isinstance(v, str)} if isinstance(book, dict) else {}
+
+
+def stayed(asked: Path, made: Path) -> list[str]:
+    """What to say when Replace left a file as it was."""
+    return [f"{asked.name} isn't as BoothSync saved it, so it stays. The new one is {made.name}."] if made != asked else []
 
 
 def side_folder(path: Path, replace: bool) -> Path:

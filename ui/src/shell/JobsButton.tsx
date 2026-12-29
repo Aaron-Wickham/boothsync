@@ -4,7 +4,7 @@ import type { Job, Project } from "../api/types";
 import ErrorDetails from "../components/ErrorDetails";
 import { ProgressBar } from "../components/JobProgress";
 import { describeError, jobErrorReason } from "../lib/errors";
-import { dismissJob, jobShort, jobTitle, runAgain, type JobStats } from "../lib/jobs";
+import { dismissJob, jobShort, jobTitle, runAgain, runningPct, type JobStats } from "../lib/jobs";
 import { leftText, minutesText } from "../lib/timeLeft";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -41,7 +41,8 @@ export default function JobsButton({ stats: all, exports, project, open, onToggl
   const popId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const failedExports = exports.items.filter((i) => i.status === "failed").length;
+  // another project's failed export is listed, but this project isn't the one that failed
+  const failedExports = exports.items.filter((i) => i.status === "failed" && (!project || i.project_id === project.id)).length;
   const stats = failedExports ? { ...all, failed: all.failed + failedExports } : all;
   // an export is listed under Exports, not again among the jobs
   const groups = { ...stats.groups, running: stats.groups.running.filter((j) => !j.export), queued: stats.groups.queued.filter((j) => !j.export) };
@@ -81,7 +82,7 @@ export default function JobsButton({ stats: all, exports, project, open, onToggl
     const short = jobShort(j, project);
     const live = j.status === "running" || j.status === "queued";
     const eta = stats.jobEta[j.id];
-    const pct = Math.round(Math.min(1, Math.max(0, j.progress)) * 100);
+    const pct = runningPct(j.progress);
     return (
       <li key={j.id} className="job-row">
         <div className={live ? "job-line live" : "job-line"}>

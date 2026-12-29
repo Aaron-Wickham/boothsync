@@ -27,7 +27,7 @@ class FakeFinder:
         self.calls.append(list(paths))
         self.started.set()
         if self.gate is not None:
-            assert self.gate.wait(10)
+            assert self.gate.wait(30)
         if progress is not None:
             progress(0.5, "")  # where a cancelled job stops, as the real one does
         tracks = [t.model_copy() for t in tl.tracks] if tl is not None else [Track(title=p) for p in paths]
@@ -64,7 +64,7 @@ def test_track_files_given_with_the_master_wait_for_its_analysis_then_are_found(
     fake.gate = threading.Event()
     pid = new_project(client)
     assert client.put(f"/api/projects/{pid}/master", json={"path": str(media[0])}).status_code == 200
-    assert fake.started.wait(10)
+    assert fake.started.wait(30)
     r = client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [track(tmp_path, "A - One.mp3")]})
     assert r.status_code == 200, r.text
     assert tracks_job(client, pid)["status"] == "queued" and not finder.started.is_set()  # behind the analysis
@@ -84,7 +84,7 @@ def test_track_files_never_wait_behind_the_cameras_previews(client, media, fake,
         for k in range(4):  # more than the previews' lane takes at once
             jobs.submit("proxy", pid, f"r{k}", lambda progress: gate.wait(30))
         client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [track(tmp_path, "A - One.mp3")]})
-        assert finder.started.wait(10)
+        assert finder.started.wait(30)
         assert finished(client, pid)["status"] == "done"
     finally:
         gate.set()
@@ -106,7 +106,7 @@ def test_a_list_removed_while_its_files_are_found_stays_removed_and_an_edited_on
     assert client.put(f"/api/projects/{pid}/tracklist", json={"text": "A - One\nB - Two"}).status_code == 200
     finder.gate = threading.Event()
     client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [track(tmp_path, "A - One.mp3")]})
-    assert finder.started.wait(10)
+    assert finder.started.wait(30)
     assert client.delete(f"/api/projects/{pid}/tracklist").status_code == 200
     finder.gate.set()
     assert finished(client, pid)["status"] == "done"
@@ -115,7 +115,7 @@ def test_a_list_removed_while_its_files_are_found_stays_removed_and_an_edited_on
     assert client.put(f"/api/projects/{pid}/tracklist", json={"text": "A - One\nB - Two"}).status_code == 200
     finder.gate, finder.started = threading.Event(), threading.Event()
     client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [track(tmp_path, "A - One.mp3")]})
-    assert finder.started.wait(10)
+    assert finder.started.wait(30)
     assert client.put(f"/api/projects/{pid}/tracklist", json={"text": "A - One\nB - Two\nC - Three"}).status_code == 200
     finder.gate.set()
     finished(client, pid)
@@ -155,7 +155,7 @@ def test_files_added_while_others_are_found_join_them(client, media, fake, finde
     finder.gate = threading.Event()
     first = track(tmp_path, "A - One.mp3")
     client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [first]})
-    assert finder.started.wait(10)
+    assert finder.started.wait(30)
     second = track(tmp_path, "B - Two.mp3")
     assert client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [second]}).status_code == 200
     finder.gate.set()

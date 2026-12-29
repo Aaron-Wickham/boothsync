@@ -36,7 +36,7 @@ export function useDocumentTitle(pathname: string, project: Project | null, jobs
     let head: string;
     if (stats.failed > 0) head = `${stats.failed} failed`;
     else if (stats.active > 0) head = `${stats.pct}%`;
-    else if (ready && !onSync) head = attention > 0 ? `Ready to review · ${attention} need attention` : "Ready to review";
+    else if (ready && !onSync) head = attention > 0 ? `Ready to review · ${attention} ${attention === 1 ? "needs" : "need"} attention` : "Ready to review";
     else head = screenName(pathname);
     // an address with no screen of its own (a wrong link) is just "BoothSync", never "BoothSync · BoothSync"
     document.title = head === tail ? tail : `${head} · ${tail}`;

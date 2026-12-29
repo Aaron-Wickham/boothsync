@@ -27,7 +27,7 @@ Everything uses existing tokens and classes, except the additions listed in "DES
   - A tab beside the picture keeps the list on screen while the inspector shows the clip's range, and while the video plays.
   - Clips need the song map, not an edit, so the Clips tab works before the first edit too. A section under the edit controls would hide behind Generate.
 - **Adding a clip changes nothing else.** No tab switch, no selection change, no seek. The button turns into "In clips", the tab count goes up by one, and a polite announcement confirms it.
-- **Effect marks in the EDIT lane are a 6px band along the bottom, in muted grey at 55%.** The drop line is 2px of `--text` through the whole lane, so the marks stay under it. They are shapes (a ramp, a fall, ticks, dots), never colours, and never camera colours.
+- **Effect marks in the EDIT lane are a 6px band along the bottom, in muted gray at 55%.** The drop line is 2px of `--text` through the whole lane, so the marks stay under it. They are shapes (a ramp, a fall, ticks, dots), never colors, and never camera colors.
 - **The preview switch is honest about itself.** When effects are hidden in the preview, the program caption says "Effects off", so the DJ never thinks the effects are broken.
 - **Clip marks on the ruler are bookmarks, not targets.** A 3px neutral bar along the top of the ruler shows where clips are. The list is how you act on them.
 - **Pushback on the brief: there is no drop popover.** A drop's actions live in the side inspector (`DropActions`), its right-click menu and the inspector's `⋯` menu (`itemMenu`). "Add as clip" goes in all three (Ruling 9).
@@ -190,7 +190,7 @@ Clips                                  Empty                                  Re
   - Off by their choice: help line "Effects are in the edit but not shown here."
   - Stored app-wide in `localStorage` key `boothsync:fx-preview` (try/catch), `"on"|"off"`. With no stored value it follows `prefers-reduced-motion` (off when reduce). Not a project setting and not undoable.
 - **`.fx-row`** (five, in this order: Push-in, Stutter, Punch-in, Flash, Beat pulse). Two lines in the edit panel:
-  - Line 1: `.switch` labelled by the name; name (`--fs-sm`, 500); `.fx-where` muted `--fs-xs`: the place word, then " · {n}" with the number of places it was put in the current edit, when on. Places count drops for Punch-in and Flash, builds for Push-in, stutter windows for Stutter, drop parts with kicks for Beat pulse.
+  - Line 1: `.switch` labeled by the name; name (`--fs-sm`, 500); `.fx-where` muted `--fs-xs`: the place word, then " · {n}" with the number of places it was put in the current edit, when on. Places count drops for Punch-in and Flash, builds for Push-in, stutter windows for Stutter, drop parts with kicks for Beat pulse.
   - Line 2: `<input type="range">` 0–100, step 5, full width; the value in mono, right, width `--pct-input-w`.
   - Off: the slider stays visible at 45% (disabled), so the row never reflows when switched. Its `aria-describedby` points at the switch ("Off").
   - Commit: the switch commits on click. The slider commits on pointer-up, `↵`, blur or 400 ms after the last arrow key (2b Ruling 12). It sends the project effect settings; the cut is not regenerated and the lane's shots don't move.
@@ -203,7 +203,7 @@ Clips                                  Empty                                  Re
 ### Part inspector additions (`.tl-side`, part variant, drop and build only)
 - Placed after the 2b part section, before the clip action.
 - `<h3 className="side-sub">Effects here</h3>` and a `.segmented` radiogroup "Project · Custom".
-  - **Project:** one muted line summarising the project values for this kind, e.g. drop: "Punch-in 50 · Flash off · Beat pulse off"; build: "Push-in 50 · Stutter off".
+  - **Project:** one muted line summarizing the project values for this kind, e.g. drop: "Punch-in 50 · Flash off · Beat pulse off"; build: "Push-in 50 · Stutter off".
   - **Custom:** compact `.fx-row.compact` rows (one line: switch, name, slider, value) for that kind only. Drop: Punch-in, Flash, Beat pulse. Build: Push-in, Stutter. Seeded from the project values when first switched to Custom. Commit as the edit panel.
   - Switching back to Project drops the override (undoable).
 - **No effects here** (the segmented control is replaced by one muted line):
@@ -223,10 +223,10 @@ Clips                                  Empty                                  Re
 - Marks are drawn from the edit's effect events (not from the settings), clipped to the view, and positioned by the same `timeToX` as the shots.
 - Shapes (all `--fx-mark`): `.fx-mark.push` (`clip-path` ramp, 0 → 6px), `.fx-mark.stutter` (2px dots, 2px tall, `radial-gradient` per beat), `.fx-mark.flash` (3px × 6px block, starting 1px right of the drop line), `.fx-mark.punch` (`clip-path` fall, 6px → 0 over the event), `.fx-mark.pulse` (1px × 3px ticks, ≥ 3px apart or not drawn).
 - An off effect has no events, so no marks. The preview switch doesn't hide marks: the effects are still in the edit (Ruling 7).
-- Never a camera colour, never accent, never animated.
+- Never a camera color, never accent, never animated.
 
 ### Program monitor (`ProgramMonitor.tsx`, `VideoGrid` program mode)
-- `.program-fx` wraps the visible tile's video box. Its `transform: scale(…)` (centred, `overflow: hidden` on the 16:9 box) is written to a ref from the clock tick, never through React state.
+- `.program-fx` wraps the visible tile's video box. Its `transform: scale(…)` (centered, `overflow: hidden` on the 16:9 box) is written to a ref from the clock tick, never through React state.
 - `.fx-flash`: an absolutely placed overlay inside the box, `background: var(--fx-flash)`, opacity written per frame; 0 when idle.
 - `canvas.fx-stutter`: over the picture, drawn only inside a stutter event with captured frames; otherwise cleared and hidden (`visibility`), so leaving a window never leaves a frozen frame.
 - The caption (`.tile-cap`), slates and the crop guide sit outside `.program-fx`: they never zoom or flash.
@@ -272,7 +272,7 @@ Clips                                  Empty                                  Re
 ### Clip marks (`.clip-mark`, ruler)
 - One per clip, inside `.tl-ruler`: absolute, `top: 0`, height `--clip-mark-h` (3px), `left`/`width` from `timeToX`, `--r-sm` on unclipped ends, fill `--clip-mark`.
 - The current clip's mark uses `--clip-mark-current`.
-- Overlapping clips simply overlap (same colour), with a 1px `--bg` gap at each end so neighbours read as two.
+- Overlapping clips simply overlap (same color), with a 1px `--bg` gap at each end so neighbors read as two.
 - `aria-hidden`, `pointer-events: none` (the ruler stays a scrub target). Marks are never in the song map or the EDIT lane.
 
 ### `.switch`
@@ -335,7 +335,7 @@ Checked against `TIMELINE_SHORTCUTS` and 2b rulings 1–3 and 15: `C`, `⇧C` an
 - **Effect marks:** `aria-hidden`. Their meaning is in words: the shot button's name gains "effects: punch-in, beat pulse" (2b name format), and the shot inspector line.
 - **Program:** effects are never announced during playback (as 2b Ruling 20). Pausing still announces the camera only.
 - **Clips list:** each row's button name is "{name}, {song}, {bars} bars, {start} to {end}" plus ", its drop is gone from the song map" when it applies; `aria-current` on the current clip. The `⋯` button is named "Actions for {name}".
-- **Inline rename:** the input is labelled "Clip name"; errors linked by `aria-describedby` and announced.
+- **Inline rename:** the input is labeled "Clip name"; errors linked by `aria-describedby` and announced.
 - **Disabled controls:** the reason is visible text next to the control, linked by `aria-describedby`, never a tooltip.
 - **Live region (polite):** "Added clip: {name}." / "Already in clips: {name}." / "Renamed clip to {name}." / "Deleted clip {name}. ⌘Z brings it back." / "Flash on." / "Punch-in strength 70." / "Effects in preview off." / "Saved for new projects." / failures.
 - **Motion:** effect previews follow the switch (default off under `prefers-reduced-motion`); the switch knob's movement has no transition under reduced motion.
@@ -377,7 +377,7 @@ Checked against `TIMELINE_SHORTCUTS` and 2b rulings 1–3 and 15: `C`, `⇧C` an
 1. **`--fx-flash: #FFFFFF`** — the flash effect's overlay in the program monitor only. It is content (part of the picture), never UI chrome, so it is the one pure white in the app.
 2. **`--fx-mark: color-mix(in oklab, var(--text-muted) 55%, transparent)`** and **`--fx-band-h: 6px`** — effect marks in the EDIT lane: shapes in a 6px band above the lock bar, about 3:1 on `--bg`, always under the 2px `--text` drop line. Decorative; the words are in the shot inspector.
 3. **`--clip-mark: color-mix(in oklab, var(--text-muted) 70%, transparent)`, `--clip-mark-current: var(--text)`, `--clip-mark-h: 3px`** — clip bookmarks along the top of the ruler. Neutral on purpose: accent is reserved, status hues are semantic, camera hues are identity.
-4. **`--switch-w: 28px`, `--switch-h: 16px`** — the `.switch` track. Off: `--surface-3` with a `--border-strong` border and a `--text-muted` knob at the left; on: `--text` track with a `--bg` knob at the right. Position, not colour alone, says the state, and the label is always visible.
+4. **`--switch-w: 28px`, `--switch-h: 16px`** — the `.switch` track. Off: `--surface-3` with a `--border-strong` border and a `--text-muted` knob at the left; on: `--text` track with a `--bg` knob at the right. Position, not color alone, says the state, and the label is always visible.
 5. **Components:** `.panel-tabs` (+ `.tab-count`), `.switch`, `.fx-row` (`.compact`), `.fx-where`, `.fx-band`, `.fx-mark` (`.push|.stutter|.flash|.punch|.pulse`), `.program-fx`, `.fx-flash`, `.fx-stutter`, `.clip-list`, `.clip-row`, `.clip-mark`.
 6. **Motion:** add "Effects in the program monitor are content, not UI motion. They follow the Effects in preview switch, which defaults off under `prefers-reduced-motion`."
 7. **Voice:** effect names are product terms: Push-in, Stutter, Punch-in, Flash, Beat pulse; keep them exactly.
@@ -392,7 +392,7 @@ Checked against `TIMELINE_SHORTCUTS` and 2b rulings 1–3 and 15: `C`, `⇧C` an
 5. **An off effect's slider stays visible at 45%.** No reflow when switching, and the strength is kept for when it's switched back on. Cost: a little more ink.
 6. **The preview switch is app-wide, stored in this browser, and not undoable.** It's a viewing preference, like reduced motion, not a property of the set. Cost: switching it in one project switches it everywhere.
 7. **Lane marks show the effects in the edit, whatever the preview switch says.** The marks describe the export, not the monitor. Cost: marks are visible while the preview is quiet; the caption says "Effects off".
-8. **Marks are shapes in a 6px band at 55% muted grey.** The drop line must stay the loudest thing (2b anchor rule), and camera colours stay identity-only. Cost: at fit zoom only the ramps read; ticks appear as you zoom in.
+8. **Marks are shapes in a 6px band at 55% muted gray.** The drop line must stay the loudest thing (2b anchor rule), and camera colors stay identity-only. Cost: at fit zoom only the ramps read; ticks appear as you zoom in.
 9. **"Add as clip" for a drop lives in the drop inspector, its right-click menu and its `⋯` menu.** There is no drop popover in the app; these three are where a drop's actions already are. Cost: none, unless a hover popover is added later (then it goes there too).
 10. **Adding a clip never switches the tab, moves the selection or seeks.** The brief says one click that changes nothing else. Cost: the new clip isn't seen in the list until the DJ opens Clips; the button state and count confirm it.
 11. **"Already in clips" also covers parts and ranges with the same span (±1 frame).** The engine only dedupes drops, but adding the same part twice is never wanted. Cost: a deliberately duplicated span clip needs a slightly different range.

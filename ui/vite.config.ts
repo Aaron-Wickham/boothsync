@@ -11,6 +11,8 @@ export default defineConfig(({ mode }) => {
     server: {
       host: "127.0.0.1",
       port: 5173,
+      // taken: say so. Any other port and the engine refuses every request
+      strictPort: true,
       proxy: {
         "/api": `http://${ENGINE}`,
         "/ws": { target: `ws://${ENGINE}`, ws: true },

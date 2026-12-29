@@ -9,6 +9,7 @@ nudge + drift), so drift only builds up inside one cut. `start` itself sits on t
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import zlib
 from collections.abc import Callable, Sequence
@@ -21,11 +22,13 @@ from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import NO_ZOOM_STYLES, Shot
 from boothsync.edit.picture import whole_shots
 from boothsync.export.crowd_stem import Stem
-from boothsync.export.timeline import ClipItem, CutColour, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
+from boothsync.export.mixdown import seq_fps
+from boothsync.export.timeline import ClipItem, CutColour, ExportSequence, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
 from boothsync.grade import cut_colour, graded_cameras
 from boothsync.media.as_filmed import as_whole, assumed_matrix, read_as, unsqueezed
 from boothsync.media.ffmpeg import read_args
 from boothsync.media.log_curves import LOG_PROFILES
+from boothsync.media.probe import picture_seconds
 from boothsync.project.models import Fps, MediaInfo, Project, Recording
 from boothsync.sync.service import to_master, to_recording
 
@@ -112,13 +115,19 @@ class Builder:
         if self.stills is not None and not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             src = m.path if Path(m.path).exists() else (rec.proxy_path or m.path)
+            if src != m.path:  # smaller, from the preview: under a name of its own, so the real one is made once its drive is back
+                path = path.with_name(f"{path.stem}-preview.png")
+                local = max(0.0, t - self.delay.get(rec.id, 0.0))  # the preview is the whole recording
             fix = [*as_whole(m), *([read_as(matrix)] if matrix else []), *unsqueezed(m)] if src == m.path else []
             vf = ["-vf", ",".join(fix)] if fix else []
+            part = path.with_name(f".{path.stem}.part.png")
             try:
                 subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *read_args(src), "-ss", f"{local:.3f}",
-                                "-i", src, *vf, "-frames:v", "1", str(path)], check=True, capture_output=True, timeout=60)
+                                "-i", src, *vf, "-frames:v", "1", str(part)], check=True, capture_output=True, timeout=60)
+                os.replace(part, path)
             except (OSError, subprocess.SubprocessError) as exc:
                 log.warning("couldn't write the held frame %s: %s", path, exc)
+                part.unlink(missing_ok=True)
             if not path.exists():
                 if (rec.id, t) not in self.failed_stills:
                     self.failed_stills.append((rec.id, t))
@@ -191,6 +200,23 @@ class Builder:
                     continue
                 out.append(p)
         return out
+
+
+def picture_lengths(seqs: list[ExportSequence]) -> list[ExportSequence]:
+    """`seqs` as an editor's file has them: each camera file as long as its picture, where its sound runs on for a frame or
+    two and made it look longer. Never shorter than what the sequences take from it: an editor refuses that."""
+    used: dict[str, int] = {}
+    for q in seqs:
+        path = {m.id: m.path for m in q.media}
+        for i in (i for track in [*q.video, *q.audio] for i in track):
+            if i.media_id in path:
+                used[path[i.media_id]] = max(used.get(path[i.media_id], 0), i.src_out)
+
+    def own(m: Media, fps: float) -> Media:
+        frames = round(picture_seconds(m.path) * fps) if m.width and m.duration != STILL_FRAMES else 0
+        return m.model_copy(update={"duration": max(frames, used.get(m.path, 0))}) if 0 < m.duration - frames <= 2 else m
+
+    return [q.model_copy(update={"media": [own(m, seq_fps(q.rate)) for m in q.media]}) for q in seqs]
 
 
 class MediaTable:
@@ -559,13 +585,13 @@ def song_title(song, n: int) -> str:
 
 
 def music_markers(b: Builder, a: EffectiveAnalysis, duration: int, *, songs: bool) -> list[Marker]:
-    """Song starts (when `songs`), drops and sections that fall on frames [0, duration], by the names
+    """Song starts (when `songs`), drops and sections that fall on frames [0, duration), by the names
     the app shows."""
     out: list[Marker] = []
 
     def add(t: float, name: str, kind: str) -> None:
         fr = b.frame(t)
-        if 0 <= fr <= duration:
+        if 0 <= fr < duration:
             out.append(Marker(frame=fr, name=name, kind=kind))
 
     ordered = sorted(a.songs, key=lambda x: x.start)
@@ -618,13 +644,16 @@ def held_markers(b: Builder, shots: list[Shot], duration: int) -> list[Marker]:
     return out
 
 
+SEE_MARKERS = f' Look for "{NO_FOOTAGE}" markers in Premiere.'
+
+
 def still_problems(b: Builder) -> list[str]:
     """What to tell the user about held frames whose still could not be written."""
     n = len(b.failed_stills)
     if n == 0:
         return []
     what = "A held frame's picture" if n == 1 else f"{n} held frames' pictures"
-    return [f"{what} couldn't be saved, so the picture is empty there. Look for \"{NO_FOOTAGE}\" markers in Premiere."]
+    return [f"{what} couldn't be saved, so the picture is empty there.{SEE_MARKERS}"]
 
 
 def gap_markers(video: list[ClipItem], duration: int) -> list[Marker]:

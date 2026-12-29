@@ -1,6 +1,6 @@
 # Export: full control, presets, watermark and a queue
 
-Status: approved by Aaron on 2026-12-27, on two conditions: every edge case is handled (mixed camera resolutions above all), and YouTube 4K is supported. Section 11 answers the first, section 4 the second. Nothing here is built yet.
+Status: approved by Aaron on 2026-12-27, on two conditions: every edge case is handled (mixed camera resolutions above all), and YouTube 4K is supported. Section 11 answers the first, section 4 the second. Built, and out since 1.0.24; measured in [verification.md](../../verification.md#export-rounds-2-to-6-presets-watermark-queue-and-shapes).
 
 "Decided" marks what Aaron chose. "My call" marks what Claude filled in; change any of them.
 

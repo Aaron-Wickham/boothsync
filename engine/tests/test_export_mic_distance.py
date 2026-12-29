@@ -10,7 +10,7 @@ import pytest
 import soundfile as sf
 
 from boothsync.export.mic_delay import estimate_delay
-from boothsync.project.models import Camera, ExportSettings, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
+from boothsync.project.models import Camera, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
 
 from test_api import client, media, new_camera  # noqa: F401
 from test_api_analysis import fake, with_master  # noqa: F401
@@ -103,3 +103,34 @@ def test_lights_on_the_beat_give_the_delay(tmp_path):
 def test_without_lights_there_is_no_guess(tmp_path):
     est = estimate_delay(_rig(tmp_path, 0.06, lights=False), "c", (0.0, T))
     assert est.delay_ms is None and est.distance_m is None and est.reason
+
+
+def test_the_route_measures_it(client, media, fake, monkeypatch):  # noqa: F811
+    from boothsync.api import export_features
+    from boothsync.export.mic_delay import DelayEstimate
+    from test_api_analysis import wait_status
+
+    pid = with_master(client, media[0], name="Gig")
+    cam = new_camera(client, pid, label="GOPRO 1")
+    wait_status(client, pid, "ready")
+    asked = []
+
+    def measured(project, camera_id, span):
+        asked.append((project.id, camera_id, span))
+        return DelayEstimate(camera_id=camera_id, delay_ms=40.0, distance_m=13.7, windows=[], reason=None)
+
+    monkeypatch.setattr(export_features, "estimate_delay", measured)
+    url = f"/api/projects/{pid}/export/cameras"
+    assert client.get(f"{url}/{cam}/mic-delay").json() == {"camera_id": cam, "delay_ms": 40.0, "distance_m": 13.7, "windows": [], "reason": None}
+    music = client.get(f"/api/projects/{pid}/analysis").json()["music_span"]
+    assert asked == [(pid, cam, tuple(music))]
+    assert client.get(f"{url}/nobody/mic-delay").status_code == 404 and len(asked) == 1
+
+
+def test_the_route_waits_for_the_music(client, media, fake):  # noqa: F811
+    from test_api import new_project
+
+    pid = new_project(client, "No music")
+    cam = new_camera(client, pid, label="GOPRO 1")
+    r = client.get(f"/api/projects/{pid}/export/cameras/{cam}/mic-delay")
+    assert r.status_code == 409 and r.json()["error"] == "no_analysis"

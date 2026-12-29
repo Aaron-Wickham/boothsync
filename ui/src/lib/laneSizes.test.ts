@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CAMERAS, camRow, DEFAULT_SIZES, defaultHeight, fitRows, foldedRows, laneVars, rowPx, rowsShown, sanitizeSizes, scaleToSlider, sliderToScale, useLaneSizes, type LaneSizes } from "./laneSizes";
+import { CAMERAS, camRow, DEFAULT_SIZES, defaultHeight, fitRows, foldedRows, laneVars, minPx, rowPx, rowsShown, sanitizeSizes, scaleToSlider, sliderToScale, useLaneSizes, type LaneSizes } from "./laneSizes";
 import { flushStorage } from "./storage";
 
 const CAMS = ["a", "b", "c"];
@@ -33,6 +33,21 @@ describe("row heights", () => {
   it("stored sizes are made safe", () => {
     expect(sanitizeSizes({ scale: 99, rows: { music: -3, bogus: 2, "cam:a": 40 }, folded: ["cuts", "cuts", "nope", CAMERAS, 4], headW: 5 })).toEqual({ scale: 4, rows: { music: 5, "cam:a": 40 }, folded: ["cuts", CAMERAS], headW: 160 });
     expect(sanitizeSizes("nope")).toEqual(DEFAULT_SIZES);
+  });
+});
+
+describe("a row whose name needs more lines", () => {
+  const s = { ...DEFAULT_SIZES, floor: { [camRow("a")]: 67 } };
+  it("is never shorter than its name, but folds; other rows are as they were", () => {
+    expect(rowPx(s, camRow("a"))).toBe(67);
+    expect(rowPx({ ...s, scale: 0.5 }, camRow("a"))).toBe(67);
+    expect(rowPx({ ...s, folded: [camRow("a")] }, camRow("a"))).toBe(20);
+    expect(rowPx(s, camRow("b"))).toBe(rowPx(DEFAULT_SIZES, camRow("b")));
+    expect(minPx(s, camRow("a"))).toBe(67);
+    expect(minPx(s, "music")).toBe(20);
+  });
+  it("counts in the timeline's own height", () => {
+    expect(defaultHeight(["a"], false, false, true, false, s.floor)).toBe(defaultHeight(["a"], false, false) + 67 - 28);
   });
 });
 
@@ -102,6 +117,7 @@ describe("useLaneSizes", () => {
       h.result.current.toggleFold(CAMERAS);
     });
     act(() => h.result.current.resetRows());
-    expect(h.result.current.sizes).toEqual({ ...DEFAULT_SIZES, headW: 200 });
+    expect(h.result.current.sizes).toEqual({ ...DEFAULT_SIZES, folded: ["room"], headW: 200 });
+    expect(foldedRows(h.result.current.sizes, true)).toEqual([]); // Room too, which starts folded
   });
 });

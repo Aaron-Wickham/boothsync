@@ -6,20 +6,27 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Chapters, ChapterLine, ColourView, ExportResult, ExportSettings, ExportView, Job, RoomCamera, RoomMic } from "../api/types";
+import type { Chapters, ChapterLine, ColourView, EngineEvent, ExportResult, ExportSettings, ExportView, Job, RoomCamera, RoomMic } from "../api/types";
 import { cam, project, rec, sync } from "../test/fixtures";
 import { RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";
 
-const engine = vi.hoisted(() => ({ lost: false }));
-vi.mock("../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => engine.lost }));
+const engine = vi.hoisted(() => ({ lost: false, heard: new Set<(e: EngineEvent) => void>() }));
+vi.mock("../lib/engine", async () => {
+  const { useEffect } = await import("react");
+  return {
+    useEngineEvents: (h: (e: EngineEvent) => void) => useEffect(() => (engine.heard.add(h), () => void engine.heard.delete(h))),
+    useEngineLost: () => engine.lost,
+  };
+});
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, colourApi: { ...real.colourApi, get: async () => null }, videoApi: { get: vi.fn(), test: vi.fn() }, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), savePoster: vi.fn(), saveDescription: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, pick: vi.fn(), cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
+  return { ...real, colourApi: { ...real.colourApi, get: async () => null }, videoApi: { get: vi.fn(), test: vi.fn() }, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), savePoster: vi.fn(), saveDescription: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, projectJobs: vi.fn(), pick: vi.fn(), cancelJob: vi.fn(), getExport: vi.fn(), getAnalysis: vi.fn(), reanalyze: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
 });
 
 import { api, ApiError, exportFcpxml, getExportProgress, getLoudness, getMicDelay, patchCameraMic, renderResult, saveDescription, savePoster, startRender, videoApi } from "../api/client";
 import { ExportPanel } from "../components/ExportPanel";
 import type { AuditionPlayer } from "../lib/audition";
+import { EditorExports } from "../lib/editorExport";
 import { useExport } from "../lib/useExport";
 import { JobsContext } from "../lib/useProject";
 import { ToastProvider } from "../ui/Toast";
@@ -88,10 +95,11 @@ const onPlay = vi.fn();
 const onHear = vi.fn();
 let shown = PROJECT;
 let previewing: "intro" | "outro" | null = null;
+let soundVersion = "";
 
 function Harness() {
   const exp = useExport("p1");
-  return <ExportPanel project={shown} exp={exp} now={() => now()} onPlay={onPlay} playing={previewing} onHear={onHear} player={player} />;
+  return <ExportPanel project={shown} exp={exp} now={() => now()} onPlay={onPlay} playing={previewing} onHear={onHear} soundVersion={soundVersion} player={player} />;
 }
 const tree = () => (
   <MemoryRouter>
@@ -132,6 +140,7 @@ beforeEach(() => {
   vi.mocked(getMicDelay).mockImplementation(async (_p, cam) => ({ camera_id: cam, delay_ms: null, distance_m: null, windows: [], reason: "The lights don't follow the music clearly enough to measure." }));
   player = fakePlayer();
   previewing = null;
+  soundVersion = "";
   shown = PROJECT;
   a.waveform.mockResolvedValue({ peaks: [] } as never);
 });
@@ -203,7 +212,7 @@ describe("Export panel: room sound", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
     expect(player.prime).toHaveBeenCalled();
     // GOPRO 1's recording starts at master 50 s: master 90–100 s is its 40–50 s
-    expect(player.start).toHaveBeenCalledWith({ masterUrl: api.audioUrl("p1", "r1", 40, 50), cameraUrl: null, loop: false });
+    expect(player.start).toHaveBeenCalledWith(expect.objectContaining({ masterUrl: api.audioUrl("p1", "r1", 40, 50), cameraUrl: null, loop: false }));
     const stop = await within(panel()).findByRole("button", { name: "Stop" });
     fireEvent.click(stop);
     expect(player.stop).toHaveBeenCalled();
@@ -712,9 +721,21 @@ describe("Export panel: crowd under the music", () => {
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { crowd_level: "medium" }));
     await waitFor(() => expect(within(panel()).getByText("12 dB under the music.")).toBeInTheDocument());
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" }));
-    await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=crowd", cameraUrl: null, loop: false }));
+    await waitFor(() => expect(player.start).toHaveBeenCalledWith(expect.objectContaining({ masterUrl: "/api/projects/p1/export/preview?which=crowd", cameraUrl: null, loop: false })));
     expect(within(panel()).getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
+});
+
+it("Hear asks for the mix as it is now, not the one heard before a change", async () => {
+  soundVersion = "low";
+  const r = await mount({ crowd_level: "low" });
+  const hear = () => fireEvent.click(within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" }));
+  hear();
+  fireEvent.click(await within(panel()).findByRole("button", { name: "Stop" }));
+  soundVersion = "high";
+  r.rerender(tree());
+  hear();
+  expect(player.start.mock.calls.map(([s]) => s.version)).toEqual(["low", "high"]);
 });
 
 describe("Export panel: color", () => {
@@ -741,6 +762,25 @@ describe("Export panel: the crowd's level", () => {
 });
 
 describe("Export panel: where the music starts and ends", () => {
+  it("off: both buttons say why, on the screen", async () => {
+    state = { ...DEFAULTS };
+    function Off() {
+      const exp = useExport("p1");
+      return <ExportPanel project={PROJECT} exp={exp} player={player} music={{ duration: 2025, edited: { start: false, end: false }, now: () => 0, set: vi.fn(), off: "The song map isn't ready" }} />;
+    }
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <Off />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    const start = await screen.findByRole("button", { name: "Start at playhead" });
+    expect(start).toBeDisabled();
+    expect(start).toHaveAccessibleDescription("The song map isn't ready");
+    expect(within(panel()).getByText("The song map isn't ready")).not.toHaveClass("sr-only");
+  });
+
   it("shows the music's span; Start / End at playhead move an edge; ⋯ moves it to the master's edge, or back", async () => {
     const set = vi.fn();
     state = { ...DEFAULTS };
@@ -1090,14 +1130,14 @@ describe("Export panel: extras and other outputs", () => {
 });
 
 describe("Export panel: the file, the poster, the description, the frame rate and MP3", () => {
-  const LONG = "/Users/aaron/Movies/Synced Up Media/Clients/BACKDRP.FM/2026/Winter sessions/Full sets for YouTube";
+  const LONG = "/Users/dj/Movies/Night Crew Media/Clients/Harbor.FM/2026/Winter sessions/Full sets for YouTube";
   const taken = (original = false) => new ApiError(409, "file_exists", "", undefined, { name: "SET 012.xml", original });
   beforeEach(() => {
     extra = {
       saves: { folder: LONG, source: "picked", missing: false, name: "SET 012", default_name: "SET 012" },
       rate: { source: "29.97", value: "29.97", cameras: ["29.97"], mixed: false, uneven: false, choices: [{ id: "24", rate: "23.976", ok: true }, { id: "25", rate: "25", ok: true }, { id: "30", rate: "29.97", ok: true }, { id: "50", rate: "50", ok: false }, { id: "60", rate: "59.94", ok: false }] },
       description: { text: "SET 012\n\n0:00 Intro\n\n@me", note: "@me", length: 24, max: 5000 },
-      artist: "Browny",
+      artist: "Nova Reed",
     };
     return () => {
       extra = {};
@@ -1142,6 +1182,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
     expect(ask).toHaveTextContent("SET 012.xml");
     expect(a.exportPremiere).toHaveBeenCalledTimes(1);
     expect(a.exportPremiere).toHaveBeenLastCalledWith("p1", "ask");
+    expect(within(ask).getByRole("button", { name: "Replace it" })).toHaveClass("danger"); // the old file goes
     fireEvent.click(within(ask).getByRole("button", { name: "Replace it" }));
     await waitFor(() => expect(a.exportPremiere).toHaveBeenLastCalledWith("p1", "replace"));
     await waitFor(() => expect(within(panel()).queryByText("A file with this name is already there.")).toBeNull());
@@ -1231,10 +1272,10 @@ describe("Export panel: the file, the poster, the description, the frame rate an
     fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP3 quality" })).getByRole("radio", { name: "Standard" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { mp3_quality: "standard" }));
     const artist = within(panel()).getByRole("textbox", { name: "Artist" });
-    expect(artist).toHaveValue("Browny");
-    fireEvent.change(artist, { target: { value: "Browny b2b" } });
+    expect(artist).toHaveValue("Nova Reed");
+    fireEvent.change(artist, { target: { value: "Nova Reed b2b" } });
     fireEvent.blur(artist);
-    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { artist: "Browny b2b" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { artist: "Nova Reed b2b" }));
     fireEvent.click(within(panel()).getByRole("button", { name: "Save MP3" }));
     await waitFor(() => expect(startRender).toHaveBeenLastCalledWith("p1", { audio: "mp3", exists: "ask" }));
   });
@@ -1356,15 +1397,36 @@ describe("Export panel: Save as MP4", () => {
 describe("Export panel: graded clips", () => {
   const job = (over: Partial<Job>): Job => ({ id: "g1", kind: "render", project_id: "p1", target: "graded", status: "queued", progress: 0, message: "", error: null, ...over });
   let jobs: Job[];
-  const jobsTree = () => <JobsContext.Provider value={jobs}>{tree()}</JobsContext.Provider>;
+  let onStep = true;
+  // as in the app: what waits for the clips is at the top, the panel only while its step is open
+  const jobsTree = () => (
+    <JobsContext.Provider value={jobs}>
+      <MemoryRouter>
+        <ToastProvider>
+          <EditorExports />
+          {onStep && <Harness />}
+        </ToastProvider>
+      </MemoryRouter>
+    </JobsContext.Provider>
+  );
   const open = async (graded: { clips: number; away?: number; seconds: number; bytes: number; render_s: number }) => {
     jobs = [];
+    onStep = true;
+    localStorage.removeItem("boothsync:editor-wait:p1");
     state = { ...DEFAULTS, graded_clips: true };
     a.getExport.mockImplementation(async () => ({ ...viewOf(state), graded: { away: 0, ...graded } }));
+    a.projectJobs.mockImplementation(async () => [job({ status: "queued" })]);
     vi.mocked(startRender).mockResolvedValue(job({}));
     const r = render(jobsTree());
     await screen.findByRole("heading", { name: "Export" });
     return r;
+  };
+  const waiting = () => waitFor(() => expect(localStorage.getItem("boothsync:editor-wait:p1")).toContain("g1"));
+  /** the clips' job changed: the screen's jobs, and the engine's own event */
+  const now = (r: { rerender: (ui: React.ReactElement) => void }, over: Partial<Job>) => {
+    jobs = [job(over)];
+    r.rerender(jobsTree());
+    act(() => engine.heard.forEach((h) => h({ type: "job", job: jobs[0] })));
   };
 
   it("says what they take, makes them, then exports by itself", async () => {
@@ -1374,41 +1436,56 @@ describe("Export panel: graded clips", () => {
     expect(within(panel()).getByRole("switch", { name: "Graded clips" })).toHaveAttribute("aria-checked", "true");
     expect(within(panel()).getByText("About 78 GB, 14 min to make")).toBeInTheDocument();
     a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
+    a.exportPremiere.mockResolvedValue({ path: FILE, warnings: ["Keep the graded clips folder with this file."], files: [] } as never);
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
     await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { graded: true }));
-    jobs = [job({ status: "running", progress: 0.4 })];
-    r.rerender(jobsTree());
+    await waiting();
+    now(r, { status: "running", progress: 0.4 });
     expect(await within(panel()).findByRole("progressbar", { name: "Making graded clips" })).toHaveAttribute("aria-valuenow", "40");
     expect(a.exportPremiere).toHaveBeenCalledTimes(1);
-    jobs = [job({ status: "done", progress: 1 })];
-    r.rerender(jobsTree());
+    exported = { path: FILE, at: "2026-11-18T21:40:00Z", fingerprint: "f" };
+    now(r, { status: "done", progress: 1 });
     await waitFor(() => expect(a.exportPremiere).toHaveBeenCalledTimes(2));
+    expect(await within(panel()).findByText("Exported")).toBeInTheDocument();
     expect(within(panel()).queryByRole("progressbar", { name: "Making graded clips" })).toBeNull();
   });
 
   it("asked for a second time it says so instead of going round", async () => {
     const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
     a.exportPremiere.mockRejectedValue(new ApiError(409, "graded_first", ""));
-    vi.mocked(startRender).mockClear();
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
-    await waitFor(() => expect(startRender).toHaveBeenCalledTimes(1));
-    jobs = [job({ status: "done", progress: 1 })];
-    r.rerender(jobsTree());
+    await waiting();
+    now(r, { status: "done", progress: 1 });
     expect(await within(panel()).findByText("Your edit changed while its clips were made. Export again.")).toBeInTheDocument();
     expect(startRender).toHaveBeenCalledTimes(1);
   });
 
-  it("goes on with the export when the panel was left meanwhile", async () => {
+  it("writes the file with the panel closed, and says so", async () => {
     const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
-    a.exportPremiere.mockReset();
-    vi.mocked(startRender).mockClear();
+    vi.mocked(exportFcpxml).mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
+    vi.mocked(exportFcpxml).mockResolvedValue({ path: "/x/Set.fcpxml", warnings: [] } as never);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Resolve / Final Cut" }));
+    await waiting();
+    onStep = false;
+    now(r, { status: "done", progress: 1 });
+    expect(await screen.findByText("Exported: Set.fcpxml")).toBeInTheDocument();
+    expect(exportFcpxml).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem("boothsync:editor-wait:p1")).toBeNull();
+  });
+
+  it("a name that is taken is asked about: a toast with the panel closed, the question once it opens", async () => {
+    const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
     a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
+    a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "file_exists", "", undefined, { name: "Set.xml" }));
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
-    await waitFor(() => expect(startRender).toHaveBeenCalledTimes(1));
-    r.unmount();
-    jobs = [job({ status: "done", progress: 1 })];
-    render(jobsTree());
-    await waitFor(() => expect(a.exportPremiere).toHaveBeenCalledTimes(2));
+    await waiting();
+    onStep = false;
+    now(r, { status: "done", progress: 1 });
+    expect(await screen.findByRole("button", { name: "Go to Export" })).toBeInTheDocument();
+    onStep = true;
+    r.rerender(jobsTree());
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Export" })).findByRole("button", { name: "Keep both" }));
+    await waitFor(() => expect(a.exportPremiere).toHaveBeenLastCalledWith("p1", "both"));
   });
 
   it("says when footage isn't connected", async () => {
@@ -1420,12 +1497,10 @@ describe("Export panel: graded clips", () => {
 
   it("stopped, nothing is exported; no room says so in the engine's words", async () => {
     const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
-    a.exportPremiere.mockReset();
     a.exportPremiere.mockRejectedValue(new ApiError(409, "graded_first", ""));
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
-    await waitFor(() => expect(startRender).toHaveBeenCalled());
-    jobs = [job({ status: "cancelled" })];
-    r.rerender(jobsTree());
+    await waiting();
+    now(r, { status: "cancelled" });
     expect(await within(panel()).findByText("Stopped")).toBeInTheDocument();
     expect(a.exportPremiere).toHaveBeenCalledTimes(1);
     vi.mocked(startRender).mockRejectedValueOnce(new ApiError(409, "no_room", "This needs about 78 GB free while it saves, and that disk has 9.0 GB."));
@@ -1466,5 +1541,44 @@ describe("Export panel: things to look at", () => {
   it("nothing to look at: no list", async () => {
     await mount();
     expect(screen.queryByRole("heading", { name: /things? to look at/ })).toBeNull();
+  });
+});
+
+describe("Export while the music analysis isn't there", () => {
+  const analysis = (v: object) => a.getAnalysis.mockResolvedValue({ job_id: "a1", progress: null, message: "", ...v } as never);
+  beforeEach(() => {
+    blocked = "no_analysis";
+  });
+
+  it("waits only while one is on its way", async () => {
+    analysis({ status: "running", progress: 0.4 });
+    await mount();
+    expect(await screen.findByText("Waiting for the music analysis")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("says when it failed, and runs it again from there", async () => {
+    analysis({ status: "failed", detail: "boom" });
+    a.reanalyze.mockRejectedValueOnce(new ApiError(500, "internal", "x")).mockResolvedValue({} as never);
+    await mount();
+    expect(await screen.findByText("The music analysis failed")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for the music analysis/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't start the music analysis. Try again.");
+    analysis({ status: "running", progress: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Waiting for the music analysis")).toBeInTheDocument();
+    expect(a.reanalyze).toHaveBeenCalledTimes(2);
+  });
+
+  it("a canceled one isn't waited for either, and one that needs the internet says so", async () => {
+    analysis({ status: "pending" });
+    await mount();
+    expect(await screen.findByText("The music analysis was canceled")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Re-run analysis" })).toBeEnabled();
+    cleanup();
+    analysis({ status: "failed", code: "model_unavailable" });
+    await mount();
+    expect(await screen.findByText(/Connect to the internet, then try again/)).toBeInTheDocument();
   });
 });

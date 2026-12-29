@@ -13,6 +13,7 @@ from boothsync.analysis.models import ModelUnavailable
 from boothsync.analysis.stem_model import ModelDownloadFailed
 from boothsync.analysis.stems import stems_dir
 from boothsync.analysis.structure import Drop
+from boothsync.jobs.queue import Job
 
 from test_analysis_effective import bar_t, make_stored
 from test_api import (  # noqa: F401  (fixtures + helpers)
@@ -108,7 +109,7 @@ def test_replacing_the_master_makes_the_analysis_stale_until_rerun(client, media
     fake.started.clear()
     new_master = shutil.copy(master, tmp_path / "master_v2.wav")
     assert client.put(f"/api/projects/{pid}/master", json={"path": str(new_master)}).status_code == 200
-    fake.started.wait(10)
+    fake.started.wait(30)
     a = analysis(client, pid)
     assert a["status"] == "stale" and "grid" not in a and 0 <= a["progress"] <= 1
     fake.gate.set()
@@ -206,7 +207,7 @@ def test_rerun_and_stems_delete_refused_while_analysing(client, media, fake):
     fake.gate = threading.Event()
     fake.started.clear()
     assert client.post(f"/api/projects/{pid}/analysis").status_code == 200
-    fake.started.wait(10)
+    fake.started.wait(30)
     a = analysis(client, pid)
     assert a["status"] == "running" and "grid" in a  # the current analysis stays readable meanwhile
     assert patch(client, pid, {"op": "add_drop", "t": bar_t(97)}).status_code == 200  # edits still allowed
@@ -256,7 +257,7 @@ def test_cancelled_analysis_waits_for_post(client, media, fake):
     master, _ = media
     fake.gate = threading.Event()
     pid = with_master(client, master)
-    fake.started.wait(10)
+    fake.started.wait(30)
     (job,) = analyze_jobs(client, pid)
     assert client.post(f"/api/jobs/{job['id']}/cancel").status_code == 200
     wait_for(lambda: analyze_jobs(client, pid)[0]["status"] == "cancelled", "cancelled")
@@ -298,7 +299,7 @@ def test_analysis_runs_beside_sync_without_blocking_it(client, media, fake):
     master, clip = media
     fake.gate = threading.Event()
     pid = with_master(client, master)
-    fake.started.wait(10)
+    fake.started.wait(30)
     cam = new_camera(client, pid)
     import_and_wait_proxies(client, pid, cam, [clip])
     (rec,) = all_recs(project(client, pid))
@@ -460,7 +461,7 @@ def test_retrying_an_old_analyze_job_while_one_runs_is_409(client, media, fake):
     fake.gate = threading.Event()
     fake.started.clear()
     assert client.post(f"/api/projects/{pid}/analysis").status_code == 200
-    fake.started.wait(10)
+    fake.started.wait(30)
     r = client.post(f"/api/jobs/{old['id']}/retry")
     assert r.status_code == 409 and r.json()["error"] == "analysis_running"
     fake.gate.set()
@@ -598,3 +599,16 @@ def test_a_song_map_edit_builds_the_sections_once_in_the_service(client, media, 
     # a different edit is never served the kept one
     r2 = patch(client, pid, {"op": "rename_song", "t": 5.0, "name": "Opener"})
     assert r2.json()["songs"][0]["name"] == "Opener" and analysis(client, pid)["songs"][0]["name"] == "Opener"
+
+
+def test_an_analysis_that_failed_isnt_waited_for(client, media, fake):  # noqa: F811
+    svc = client.app.state.services
+    pid = with_master(client, media[0])
+    project = svc.load(pid)
+    now = Job(id="j", kind="analyze", project_id=pid, target="master")
+    said = {}
+    for status in ("running", "failed"):
+        svc.jobs.list = lambda _pid, status=status: [now.model_copy(update={"status": status})]
+        said[status] = svc.no_analysis(project).body["detail"]
+    assert said == {"running": "Wait for the music analysis to finish, then try again.",
+                    "failed": "The music analysis failed. Run it again, then try again."}

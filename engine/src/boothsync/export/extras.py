@@ -58,6 +58,8 @@ def slice_sequence(seq: ExportSequence, f0: int, f1: int, name: str) -> ExportSe
         return out
 
     video, audio = cut(seq.video), cut(seq.audio)
+    while len(audio) > 1 and not audio[-1]:  # no crowd or room sound in this stretch: no empty track for it
+        audio.pop()
     used = {i.media_id for t in [*video, *audio] for i in t}
     markers = [m.model_copy(update={"frame": m.frame - f0}) for m in seq.markers if f0 <= m.frame < f1 and m.kind != "colour"]
     colour = [m.model_copy(update={"frame": 0}) for m in seq.markers if m.kind == "colour"]

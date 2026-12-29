@@ -281,19 +281,20 @@ def test_removing_an_earlier_drop_leaves_a_later_clip_current(client, clip):
     assert listed["stale"] is False
 
 
-def test_an_edit_saved_with_the_legacy_hash_reads_current_and_is_upgraded(client, clip):
-    """An edit saved before ids left the hash is not stale; viewing it saves it with the new hash."""
+@pytest.mark.parametrize("which", [0, 1], ids=["before the people checks", "before the ids left"])
+def test_an_edit_saved_with_the_legacy_hash_reads_current_and_is_upgraded(client, clip, which):
+    """An edit saved by an earlier BoothSync is not stale; viewing it saves it with the new hash."""
     from boothsync.edit.store import save_edit
 
     pid, _, cid = clip
     gen(client, pid, cid)
     c = client.app.state.edit.context(pid, cid)
-    assert c.legacy and c.legacy != c.hash
+    assert c.legacy[which] != c.hash
     edit, _ = read_edit(pdir(client, pid), cid)
-    save_edit(pdir(client, pid), edit.model_copy(update={"inputs_hash": c.legacy}), cid)
+    save_edit(pdir(client, pid), edit.model_copy(update={"inputs_hash": c.legacy[which]}), cid)
     assert ok(client.get(url(pid, cid)))["status"] == "ready"  # viewing it saves the new hash
     assert read_edit(pdir(client, pid), cid)[0].inputs_hash == c.hash
-    save_edit(pdir(client, pid), edit.model_copy(update={"inputs_hash": c.legacy}), cid)
+    save_edit(pdir(client, pid), edit.model_copy(update={"inputs_hash": c.legacy[which]}), cid)
     listed = next(x for x in ok(client.get(f"/api/projects/{pid}/clips"))["clips"] if x["id"] == cid)
     assert listed["stale"] is False  # so does listing it, before any drop is removed
     assert read_edit(pdir(client, pid), cid)[0].inputs_hash == c.hash

@@ -27,7 +27,7 @@ Everything below uses existing tokens and classes. It needs five new tokens and 
 
 ## Design rationale
 - **The song map sits between the ruler and the master lane, and each drop line runs down through the master waveform.** They confirm a drop by seeing the bass come back exactly at the line, and by hearing it. Putting the map against the waveform, not against the cameras, makes that check a glance. The camera lanes stay as they are.
-- **Drops are drawn in `--text`, the brightest neutral, as a 2px line with a filled flag. Nothing else in the strip is that bright.** Accent is reserved for the playhead, focus and the primary action, and the status colours carry meaning, so the loudest colour still free is near-white. Possible drops use the same shape but hollow and dashed in `--text-muted`, so they are told apart by shape as well as colour. They are deliberately not drawn at 45%, because 45% means "disabled" in this system.
+- **Drops are drawn in `--text`, the brightest neutral, as a 2px line with a filled flag. Nothing else in the strip is that bright.** Accent is reserved for the playhead, focus and the primary action, and the status colors carry meaning, so the loudest color still free is near-white. Possible drops use the same shape but hollow and dashed in `--text-muted`, so they are told apart by shape as well as color. They are deliberately not drawn at 45%, because 45% means "disabled" in this system.
 - **Uncertainty has one quiet visual for each kind, and only drops get a warning glyph.**
   - "Beat unsure" spans get a faint amber hatch (16%, the badge tint).
   - "Bar start unsure" spans get a dotted amber underline.
@@ -180,12 +180,12 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
   - Click: select the song and seek to the point clicked (lanes already seek on click).
   - Double-click: select and focus the side panel's Name field.
 - **`<SongBoundary>`** at each song start after the first:
-  - Hit zone `--hit-min` wide, centred on the line, full row height. Hover: the line becomes 2px `--text-muted` and the cursor `col-resize`.
+  - Hit zone `--hit-min` wide, centered on the line, full row height. Hover: the line becomes 2px `--text-muted` and the cursor `col-resize`.
   - Click selects the boundary. `⌫` merges.
-  - Drag moves it. It snaps to downbeats and cannot cross a neighbouring boundary or reach the music edges. It is sent as one PATCH `[merge_songs {t: old}, split_song {t: new}]`, one undo step.
+  - Drag moves it. It snaps to downbeats and cannot cross a neighboring boundary or reach the music edges. It is sent as one PATCH `[merge_songs {t: old}, split_song {t: new}]`, one undo step.
 
 **`<PartsRow>`** (`--part-row-h` 32px, `--bg` fill)
-- **`<PartBlock>`** per part. Fills are surface steps, no new colours:
+- **`<PartBlock>`** per part. Fills are surface steps, no new colors:
   - `calm`: `--surface` fill; label "Calm".
   - `groove`: `--surface-2`; "Groove".
   - `build`: a left-to-right `linear-gradient(--surface-2, --surface-3)`, the rise drawn without a new hue; "Build ↗".
@@ -197,7 +197,7 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
 - **`<DropFlag>`** (visible drops; rendered above parts):
   - Line: `--drop-line` (2px) in `--text`, through the parts row and the master lane (a sibling element spanning both rows, `pointer-events: none`).
   - Flag: a filled `--text` rectangle at the top of the parts row, `--sp-2` wide by `--sp-3` tall, to the right of the line.
-  - Hit zone: `--hit-min` wide × the full parts row, centred on the line. Hit-testing picks the nearest marker within 12px (half of `--hit-min`), visible drops before possible drops. DOM boxes are not used because markers sit 13px apart at fit zoom.
+  - Hit zone: `--hit-min` wide × the full parts row, centered on the line. Hit-testing picks the nearest marker within 12px (half of `--hit-min`), visible drops before possible drops. DOM boxes are not used because markers sit 13px apart at fit zoom.
   - Needs a check (any of `!timed`, `off_downbeat`, `phase_contested`): a ▲ in `--st-review` (`.wi.warn`, `aria-hidden`) sits just right of the flag. It is the only glyph the strip draws for uncertainty on a drop.
   - Selected: the hit zone gets `--selected-bg` across the row, and the flag gets a 1px `--accent` outline (the selection treatment; accent is allowed for selection).
   - Click: select and seek to the drop's time, so `Space` plays it and `A` plays the run-up.
@@ -224,7 +224,7 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
 - **Bar numbers:** when one bar is at least `--sp-6` (40px) wide, the downbeat bar numbers are drawn bottom-left in the parts row (mono `--fs-xs` `--text-muted`). Below that width they are hidden.
 
 **`<BeatGrid>`** (drawn in the existing `MasterWave` canvas, before the peaks)
-- When one beat is at least `--sp-2` (8px) wide: 1px lines, `--border-strong` at downbeats and `--border` at other beats, full lane height. Colours are read from tokens at draw time like the waveform's. Below that density nothing is drawn.
+- When one beat is at least `--sp-2` (8px) wide: 1px lines, `--border-strong` at downbeats and `--border` at other beats, full lane height. Colors are read from tokens at draw time like the waveform's. Below that density nothing is drawn.
 - It uses the effective grid, so a bar shift moves the lines at once.
 
 **Context menu** (right-click on the strip; `.menu`, `Esc` closes). Same verbs as the side panel:
@@ -242,7 +242,7 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
     - **To check** list: one 32px `.rows` row per flagged drop and per contested span, in time order. Each row is a button that selects and seeks. Up to 6 rows, then "+{n} more" (which runs `⇧N`). Then "Check next".
     - Beat unsure line (info, not counted).
     - "Your edits: {n}" with "Reset edits…", and an orphan line when present (see States).
-    - "Analysed {date}, {time} · took {m:ss}" (from `created_at` and the sum of `timings`).
+    - "Analyzed {date}, {time} · took {m:ss}" (from `created_at` and the sum of `timings`).
     - "No drops" empty copy when there are none.
   - **Drop:**
     - Title "Drop {k} · {song name}". `k` counts visible drops within the song, matching the 2c clip name "{Song} · Drop {n}".
@@ -271,7 +271,7 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
   - failed: `.notice.error` + "Retry";
   - stale: `.notice` + "Re-run analysis".
 
-### `useAnalysis(projectId)` (behaviour contract for the implementer)
+### `useAnalysis(projectId)` (behavior contract for the implementer)
 - **Fetch:** `GET /analysis` on mount, on `reconnected`, and on every `analyze` job event (done, failed, progress); progress updates come from the job event itself.
 - **Edits:** a serial PATCH queue (the `useNudgeQueue` pattern). One gesture is one PATCH and one undo step.
   - Optimistic where the change is purely positional: a moved drop or boundary is drawn at its target; a promoted drop draws solid. Parts keep their old layout until the response. Recomputed parts and ids come only from the engine.
@@ -280,7 +280,7 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
   - On a network error: revert and "Not saved. Retry" (retry re-sends the same ops).
   - On `409 stale`: switch to the stale state and drop the queue with a notice.
 - **Selection** is `{kind, t, t2?}`, re-resolved after every response to the nearest item of that kind (a moved drop: its target time). Never keep ids.
-- **Undo/redo:** a session stack of up to 50 override snapshots, each labelled with its verb ("Move Drop 2"). Undo sends the snapshot back (OQ 1). It is cleared when the analysis turns stale.
+- **Undo/redo:** a session stack of up to 50 override snapshots, each labeled with its verb ("Move Drop 2"). Undo sends the snapshot back (OQ 1). It is cleared when the analysis turns stale.
 - Edits never touch the clock, the audio element or the followers.
 
 ---
@@ -288,8 +288,8 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
 ## Required states
 - [ ] **Master unset:** the song map rows show lane-note "No master audio yet."; no side panel (the existing screen notice leads).
 - [ ] **Pending, queued:** head "Queued"; lane-note "Music analysis is queued."; the panel shows the queued job.
-- [ ] **Running, first analysis:** empty rows on `--bg` (no skeleton blocks, so nothing looks like a guessed result). Head "Analysing… {pct}%". The panel shows `<JobProgress>` with the stage message ("Separating stems (3/8)") and "~2 min". Playback, scrubbing and the rest of the screen work normally.
-- [ ] **Running, re-run of the same master** (a current analysis exists): the map stays at full strength and editable. Head "Re-analysing… {pct}%". The overrides are kept and re-applied when it lands (OQ 6).
+- [ ] **Running, first analysis:** empty rows on `--bg` (no skeleton blocks, so nothing looks like a guessed result). Head "Analyzing… {pct}%". The panel shows `<JobProgress>` with the stage message ("Separating stems (3/8)") and "~2 min". Playback, scrubbing and the rest of the screen work normally.
+- [ ] **Running, re-run of the same master** (a current analysis exists): the map stays at full strength and editable. Head "Re-analyzing… {pct}%". The overrides are kept and re-applied when it lands (OQ 6).
 - [ ] **Ready:** as wireframes A–C.
 - [ ] **Ready, no drops:** the summary reads "No drops found. Put the playhead on one and press D, or make a possible drop a drop." Parts show calm, groove and mix only.
 - [ ] **Ready, one song only:** the songs row shows a single block. The summary adds the hint "One song so far. Press S at a track change to split it."
@@ -303,14 +303,14 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
   - head badge `.badge.review` "Out of date";
   - lane-note as in D;
   - the panel shows `.notice`: "The master changed since this analysis. Showing the previous analysis, read-only. Your edits are kept and re-applied." Plus `<JobProgress>` if a job is running, otherwise `[Re-run analysis]` (`.btn.primary`).
-- [ ] **Stale, different master path:** no data. Treated as running or queued (the engine auto-queues), with the copy "Analysing the new master."
+- [ ] **Stale, different master path:** no data. Treated as running or queued (the engine auto-queues), with the copy "Analyzing the new master."
 - [ ] **Failed, no usable analysis:** lane-note "Music analysis failed. [Retry]". The panel shows `.notice.error` with the engine `detail` in a "Why" disclosure and `[Retry]`.
 - [ ] **Failed, `model_unavailable`:** "Couldn't load the analysis models. Connect to the internet once so BoothSync can download them, then retry." `[Retry]` and the "Why" disclosure.
 - [ ] **Failed, `unreadable_analysis`:** "The saved analysis couldn't be read. Re-run it to rebuild the map." `[Re-run analysis]`.
-- [ ] **Failed while a previous analysis of this master exists:** that analysis is shown at 45%, read-only, labelled as for stale, with the failure notice above it.
+- [ ] **Failed while a previous analysis of this master exists:** that analysis is shown at 45%, read-only, labeled as for stale, with the failure notice above it.
 - [ ] **Master offline:**
   - with an analysis: shown and editable. Re-run is disabled with "Connect the drive to re-run."
-  - without one: lane-note "Connect the drive with the master audio to analyse the music."
+  - without one: lane-note "Connect the drive with the master audio to analyze the music."
 - [ ] **Engine lost:** last data shown read-only, edit verbs disabled (the Phase 1 shell rule). The queue holds; nothing is reported as saved.
 - [ ] **Orphaned edits after a re-run** (`overrides[*][i].orphaned`): the summary shows ⓘ "{n} of your edits no longer match the new analysis and have no effect." It expands to a plain list, e.g. "Drop moved from 0:22:37: no drop found there now" (OQ 7).
 - [ ] **Selection lost after an edit** (the item no longer exists, e.g. after a merge): falls back to the summary.
@@ -330,10 +330,10 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
   - "Song boundary between Song 1 and Song 2, bar 538."
   - "Build, Song 1, bars 81 to 96."
   - "Beat unsure, 0:28:15.040 to 0:28:46.310."
-- **Never colour or pattern alone:**
+- **Never color or pattern alone:**
   - the hatch has its "Beat unsure" chip and accessible name;
   - the dotted line has "Bar start unsure";
-  - possible drops differ by shape (hollow, dashed) as well as colour;
+  - possible drops differ by shape (hollow, dashed) as well as color;
   - the ▲ glyph is `aria-hidden` and its meaning is in the name and the panel.
 - **Drag alternative:** every drag has a key (`⌥←/⌥→`, `⌥⇧←/⌥⇧→`) and buttons (`[◂ 1 bar] [1 bar ▸]`).
 - **Focus:** the 2px `--accent` ring sits on the `--hit-min` hit box, not on the 2px line.
@@ -361,7 +361,7 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
 | `R` | Rename the selected song or part |
 | `B` / `⇧B` | Move beat 1 one beat later / earlier in the selected part, range or stretch |
 | `⌘Z` / `⇧⌘Z` | Undo / redo a song map edit (only taken when there is one to undo / redo) |
-| `Esc` | Cancel a drag; otherwise clear the selection (after closing a popover, or restoring a maximised tile, as today) |
+| `Esc` | Cancel a drag; otherwise clear the selection (after closing a popover, or restoring a maximized tile, as today) |
 
 Notes for the implementer:
 - The current handler returns early on `altKey`/`metaKey` and on `shiftKey` before the letter keys. `⇧N`, `⇧B`, `⌥` arrows and `⌘Z` must be handled before those returns.
@@ -377,14 +377,14 @@ Notes for the implementer:
 | Head, ready | {n} drops |
 | Head, to check | {k} to check |
 | Head, save | Saving… / Saved / Not saved. Retry |
-| Head, states | Queued / Analysing… {pct}% / Re-analysing… {pct}% / Analysis failed / Out of date / Master offline |
+| Head, states | Queued / Analyzing… {pct}% / Re-analyzing… {pct}% / Analysis failed / Out of date / Master offline |
 | Lane-note, queued | Music analysis is queued. |
-| Lane-note, running | Analysing the music. The map appears here when it's done. |
+| Lane-note, running | Analyzing the music. The map appears here when it's done. |
 | Lane-note, failed | Music analysis failed. Retry |
 | Lane-note, stale | Master changed. Showing the previous analysis until the new one is ready. |
 | Lane-note, stale, no job | Master changed. Re-run analysis |
 | Lane-note, no master | No master audio yet. |
-| Lane-note, offline, none | Connect the drive with the master audio to analyse the music. |
+| Lane-note, offline, none | Connect the drive with the master audio to analyze the music. |
 | Lane-note, no beats | No steady beat found in this master. |
 | Part kinds | Calm · Groove · Build ↗ · Drop · Mix ⇄ |
 | Song default name | Song {n} |
@@ -416,7 +416,7 @@ Notes for the implementer:
 | Summary, beat unsure | Beat unsure: {m:ss} in {n} stretch(es) |
 | Summary, edits | Your edits: {n} |
 | Summary, orphans | {n} of your edits no longer match the new analysis and have no effect. |
-| Summary, footer | Analysed {d Mon}, {HH:MM} · took {m:ss} |
+| Summary, footer | Analyzed {d Mon}, {HH:MM} · took {m:ss} |
 | Stale notice | The master changed since this analysis. Showing the previous analysis, read-only. Your edits are kept and re-applied. |
 | Model unavailable | Couldn't load the analysis models. Connect to the internet once so BoothSync can download them, then retry. |
 | Unreadable | The saved analysis couldn't be read. Re-run it to rebuild the map. |
@@ -436,7 +436,7 @@ Notes for the implementer:
 ## DESIGN.md additions
 1. **`--song-row-h: 24px`.** One line of `--fs-sm` label plus mono BPM, and a song boundary hit zone of exactly `--hit-min`. Same height as `--ruler-h`, kept as its own token because the rows may diverge.
 2. **`--part-row-h: 32px`** (= `--row-h`). A `--fs-sm` part label on the top line, bar numbers in `--fs-xs` on the bottom line, and a drop hit zone taller than `--hit-min`. It is 8px shorter than `--lane-h` so the map costs only 56px of height (see OQ 4).
-3. **`--drop-line: 2px`, coloured `--text`.** Drops must be the most visible thing in the strip, but `--accent` is reserved and status colours are semantic. `--text` is the brightest free neutral. 2px makes it heavier than the 1px playhead, and the two differ in hue as well.
+3. **`--drop-line: 2px`, colored `--text`.** Drops must be the most visible thing in the strip, but `--accent` is reserved and status colors are semantic. `--text` is the brightest free neutral. 2px makes it heavier than the 1px playhead, and the two differ in hue as well.
 4. **`--hatch-unsure`:** -45° stripes at a 6px pitch, `--st-review` at 16% (the badge tint) over transparent. It runs the opposite way from `--hatch-offline` so the two never read as the same thing. Amber because the stretch deserves a look; 16% so it stays quiet.
 5. **`--side-w: 320px`.** Fits `[One beat earlier] [One beat later]` and an `H:MM:SS.mmm – H:MM:SS.mmm` range on one line, and leaves about 884px of track on a 1440px window.
 6. **Components:**

@@ -22,7 +22,7 @@ const name = args.name || new Date().toISOString().slice(0, 19).replace(/[:T]/g,
 const out = path.resolve(args.out || path.join(root, ".scratch", "shots", name));
 const sizes = (args.sizes || "1440x900,1100x700").split(",").map((s) => s.split("x").map(Number));
 const tours = args.tours || "off";
-const TOURS = ["import", "sync", "drops", "cuts", "motion", "export", "clips"];
+const TOURS = ["import", "sync", "drops", "cuts", "motion", "colour", "export", "clips"];
 
 const p = (step) => `/p/${project}/${step}`;
 let screens = [
@@ -33,6 +33,7 @@ let screens = [
   ["drops", p("drops")],
   ["cuts", p("cuts")],
   ["motion", p("motion")],
+  ["color", p("colour")],
   ["export", p("export")],
   ["clips", p("clips")],
 ];
@@ -77,6 +78,14 @@ for (const [w, h] of sizes) {
         .slice(0, 12),
     );
     if (cut.length) problems.push(`${w}x${h} ${screen}: cut off: ${[...new Set(cut)].map((t) => JSON.stringify(t.slice(0, 40))).join(", ")}`);
+    // Color: every camera is in sight beside the picture, or the column says how many are below
+    const hidden = await page.evaluate(() => {
+      const box = document.querySelector(".stage-cams");
+      if (!box || box.dataset.tier === "overflow") return 0;
+      const { top, bottom } = box.getBoundingClientRect();
+      return [...box.querySelectorAll(".stage-cam")].filter((t) => t.getBoundingClientRect().bottom > bottom + 1 || t.getBoundingClientRect().top < top - 1).length;
+    });
+    if (hidden) problems.push(`${w}x${h} ${screen}: ${hidden} camera(s) past the edge of their column`);
     await page.screenshot({ path: path.join(out, `${screen}-${w}x${h}.png`) });
   }
   await context.close();
@@ -110,7 +119,7 @@ for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) 
   const page = await context.newPage();
   const open = async () => {
     await page.goto(url + route, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector(".side-panel .ui-section", { timeout: 15000 });
+    await page.waitForSelector(".side-panel", { timeout: 15000 });
     await page.waitForTimeout(1200);
     await unfold();
   };
@@ -126,7 +135,13 @@ for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) 
     const found = [...new Set(await page.evaluate(past))].slice(0, 8);
     if (found.length) problems.push(`${NARROW}px panel, ${screen}${where}: past its edge: ${found.map((t) => JSON.stringify(t.slice(0, 40))).join(", ")}`);
   };
-  await open();
+  try {
+    await open();
+  } catch (e) {
+    problems.push(`${NARROW}px panel, ${screen}: it never opened: ${String(e).split("\n")[0]}`); // the rest are still worth a look
+    await context.close();
+    continue;
+  }
   const w = await page.evaluate(() => Math.round(document.querySelector(".side-panel").getBoundingClientRect().width));
   if (w !== NARROW) problems.push(`${screen}: the panel is ${w}px, not ${NARROW}`);
   await look("");

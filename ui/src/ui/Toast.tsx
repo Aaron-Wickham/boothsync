@@ -74,8 +74,21 @@ function ToastView({ t, onDone }: { t: ToastItem; onDone: () => void }) {
   );
 }
 
-/** At most this many toasts at once: a newer one pushes the oldest out. */
+/** At most this many toasts at once: a newer one pushes the oldest plain one out. */
 const MAX_TOASTS = 3;
+/** One with a button (Undo) is only pushed out past this many. */
+const MAX_WITH_ACTION = 5;
+
+/** The toasts that stay when a new one is last in `ts`. */
+function kept(ts: ToastItem[]): ToastItem[] {
+  let out = ts;
+  while (out.length > MAX_TOASTS) {
+    const plain = out.findIndex((t, i) => !t.action && i < out.length - 1);
+    if (plain < 0 && out.length <= MAX_WITH_ACTION) break;
+    out = out.filter((_, i) => i !== Math.max(0, plain));
+  }
+  return out;
+}
 
 /** The side panels' button rows that sit in the bottom right corner: a toast stands just above them, never on them. */
 export const CORNER_FEET = ".drops-foot, .export-foot, .clips-foot, .sync-foot, .settings-foot, .panel-foot, .continue-foot";
@@ -101,11 +114,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const next = useRef(0);
   const toast = useCallback<ToastFn>((msg, opts) => {
     const id = ++next.current;
-    setToasts((ts) => [...ts, { id, msg, ...opts }].slice(-MAX_TOASTS));
+    setToasts((ts) => kept([...ts, { id, msg, ...opts }]));
     return () => setToasts((ts) => (ts.some((t) => t.id === id) ? ts.filter((t) => t.id !== id) : ts));
   }, []);
   const remove = (id: number) => setToasts((ts) => ts.filter((t) => t.id !== id));
-  // above whatever button row is in the corner now (measured as a toast shows, and as the window resizes)
+  // above whatever button row is in the corner now (measured as a toast shows, as the window resizes, and as the screen changes)
   const [lift, setLift] = useState(GAP);
   const shown = toasts.length > 0;
   useLayoutEffect(() => {
@@ -113,7 +126,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const measure = () => setLift(toastLift());
     measure();
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    // another step's footer, or one that comes or goes while the toast is up
+    const seen = new MutationObserver(measure);
+    seen.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      window.removeEventListener("resize", measure);
+      seen.disconnect();
+    };
   }, [shown, toasts]);
   return (
     <ToastContext.Provider value={toast}>

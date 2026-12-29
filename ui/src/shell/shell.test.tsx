@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
-import type { EngineEvent, Job, Project, ProjectSummary } from "../api/types";
+import type { EngineEvent, Job, LocateAnswer, LocateLeft, Project, ProjectSummary } from "../api/types";
 import { cam, job, project, rec, sync, seeStepTours } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -14,8 +14,8 @@ vi.mock("../api/client", async (orig) => {
       // the Sync route renders the real screen
       proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(), getEnvelope: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), getAnalysis: vi.fn(),
-      listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(), renameProject: vi.fn(),
-      getPremiere: vi.fn(async () => ({ installed: false, name: null })),
+      listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(), locate: vi.fn(), renameProject: vi.fn(),
+      getPremiere: vi.fn(async () => ({ installed: false, name: null })), exportPremiere: vi.fn(),
       soundcloudStatus: async () => ({ connected: false, key_help: "" }),
     },
     // the cards' own reads: nothing to say here (their tests are their own)
@@ -81,6 +81,54 @@ afterEach(() => {
 });
 
 const send = (e: EngineEvent) => act(() => emit(e));
+
+describe("an editors' file that waits for its graded clips", () => {
+  const KEY = "boothsync:editor-wait:p1";
+  const wait = () => localStorage.setItem(KEY, JSON.stringify({ to: "premiere", exists: "ask", job: "g1", name: "Warehouse" }));
+  const clips = (status: Job["status"]) => job("g1", { kind: "render", target: "graded", status });
+  afterEach(() => localStorage.removeItem(KEY));
+
+  it("is still waited for after a reload, and is written on whatever screen is open", async () => {
+    wait();
+    projectJobs.mockResolvedValue([clips("running")]);
+    vi.mocked(api.exportPremiere).mockResolvedValue({ path: "/x/Warehouse.xml", warnings: [] } as never);
+    vi.mocked(api.listProjects).mockResolvedValue([]);
+    renderAt("/");
+    await waitFor(() => expect(projectJobs).toHaveBeenCalledWith("p1"));
+    expect(api.exportPremiere).not.toHaveBeenCalled();
+    send({ type: "job", job: clips("done") });
+    expect(await screen.findByText("Exported: Warehouse.xml")).toBeInTheDocument();
+    expect(api.exportPremiere).toHaveBeenCalledTimes(1);
+  });
+
+  it("clips that finished while nobody listened are found, and ones the engine lost are said", async () => {
+    wait();
+    projectJobs.mockResolvedValue([clips("done")]);
+    vi.mocked(api.exportPremiere).mockResolvedValue({ path: "/x/Warehouse.xml", warnings: [] } as never);
+    renderAt();
+    expect(await screen.findByText("Exported: Warehouse.xml")).toBeInTheDocument();
+    cleanup();
+    vi.mocked(api.exportPremiere).mockClear();
+    wait();
+    projectJobs.mockResolvedValue([]);
+    renderAt();
+    expect(await screen.findByText("Didn't export Warehouse: its graded clips weren't finished.")).toBeInTheDocument();
+    expect(api.exportPremiere).not.toHaveBeenCalled();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+describe("opening a project with no step in the address (File › Open, a project folder)", () => {
+  it("goes to its next step, as from its card on Home; Import when that can't be read", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: "p1", name: "x", home: { stage: { step: "sync" } } } as unknown as ProjectSummary]);
+    renderAt("/p/p1");
+    await waitFor(() => expect(where()).toBe("/p/p1/sync"));
+    cleanup();
+    vi.mocked(api.listProjects).mockRejectedValue(new ApiError(0, "network", ""));
+    renderAt("/p/p1");
+    await waitFor(() => expect(where()).toBe("/p/p1/import"));
+  });
+});
 
 describe("step nav", () => {
   it("shows the project name and the attention count in the link name", async () => {
@@ -221,6 +269,7 @@ describe("step nav", () => {
     renderAt();
     expect(await screen.findByText("This project isn't in BoothSync anymore")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
+    expect(document.querySelector(".name-skel")).toBeNull(); // nothing is still loading
   });
 });
 
@@ -275,6 +324,15 @@ describe("project menu", () => {
     expect(where()).toBe("/");
   });
 
+  it("opens the other project at the step it is on, as its card on the home screen does", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([{ ...summary("p2", "#013 Boiler", "2026-11-12T12:00:00"), home: { stage: { step: "cuts" } } } as unknown as ProjectSummary]);
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await projectButton());
+    await user.click(await within(card()).findByRole("button", { name: /#013 Boiler/ }));
+    expect(where()).toBe("/p/p2/cuts");
+  });
+
   it("Rename edits the name in place: Enter saves through the engine, Esc cancels", async () => {
     vi.mocked(api.renameProject).mockResolvedValue(twoCams({ name: "#012 Warehouse (live)" }));
     const user = userEvent.setup();
@@ -282,6 +340,7 @@ describe("project menu", () => {
     await user.click(await projectButton());
     await user.click(within(card()).getByRole("button", { name: "Rename" }));
     const field = within(card()).getByRole("textbox", { name: "Project name" }) as HTMLInputElement;
+    expect(field).toHaveAttribute("maxlength", "120");
     // the old name starts selected, so typing replaces it
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
     await user.clear(field);
@@ -293,6 +352,24 @@ describe("project menu", () => {
     await user.type(within(card()).getByRole("textbox", { name: "Project name" }), "x{Escape}");
     expect(within(card()).queryByRole("textbox", { name: "Project name" })).toBeNull();
     expect(api.renameProject).not.toHaveBeenCalled();
+  });
+
+  it("a rename that fails is sent once, and the field keeps the focus", async () => {
+    let fail!: (e: Error) => void;
+    vi.mocked(api.renameProject).mockReset().mockReturnValue(new Promise((_, no) => (fail = no)));
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await projectButton());
+    await user.click(within(card()).getByRole("button", { name: "Rename" }));
+    const field = within(card()).getByRole("textbox", { name: "Project name" });
+    await user.clear(field);
+    await user.type(field, "New{Enter}");
+    expect(field).toBeEnabled(); // turned off, it would lose the focus, and that saves again
+    fireEvent.blur(field);
+    await act(async () => fail(new Error("down")));
+    expect(await within(card()).findByRole("alert")).toBeInTheDocument();
+    expect(vi.mocked(api.renameProject).mock.calls).toEqual([["p1", "New"]]);
+    expect(within(card()).getByRole("textbox", { name: "Project name" })).toHaveFocus();
   });
 
   it("＋ New project opens the new project dialog on the projects home", async () => {
@@ -337,6 +414,21 @@ describe("project menu", () => {
   });
 });
 
+describe("the project menu's list", () => {
+  it("an older list that answers last isn't shown", async () => {
+    let late!: (l: ProjectSummary[]) => void;
+    renderAt();
+    const button = await screen.findByRole("button", { name: /#012 Warehouse/ });
+    vi.mocked(api.listProjects).mockReturnValueOnce(new Promise((r) => (late = r))).mockResolvedValue([{ id: "p3", name: "Kept", folder: "/s/3", created_at: "2026-11-12T12:00:00" }] as ProjectSummary[]);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByText("Kept")).toBeInTheDocument();
+    await act(async () => late([{ id: "p2", name: "Removed", folder: "/s/2", created_at: "2026-11-12T12:00:00" }] as ProjectSummary[]));
+    expect(screen.queryByText("Removed")).toBeNull();
+  });
+});
+
 describe("offline project folder", () => {
   const offline = () => new ApiError(404, "project_offline", "");
   const listed = [{ id: "p1", name: "#012 Warehouse", folder: "/Volumes/T7/Sets/012" }] as ProjectSummary[];
@@ -370,6 +462,21 @@ describe("offline project folder", () => {
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(await screen.findByRole("heading", { name: "Project folder is offline" })).toBeInTheDocument();
     expect(screen.queryByText("This project isn't in BoothSync anymore")).toBeNull();
+  });
+
+  it("the screen is put away while the drive is gone, and is the same one when it is back", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue(listed);
+    renderAt();
+    const card = await screen.findByRole("heading", { name: /Cam 1/ });
+    getProject.mockRejectedValue(offline());
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await screen.findByRole("heading", { name: "Project folder is offline" });
+    expect(card).not.toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Next:/ })).toBeNull();
+    getProject.mockResolvedValue(twoCams());
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Project folder is offline" })).toBeNull());
+    expect(card).toBeVisible(); // kept, with its undo history, not made again
   });
 });
 
@@ -721,8 +828,23 @@ describe("notices", () => {
     await waitFor(() => expect(getProject.mock.calls.length).toBe(before + 1));
   });
 
+  it("opened while the engine is gone: said once, by the bar, and read when it is back", async () => {
+    getProject.mockRejectedValue(new ApiError(0, "network", ""));
+    renderAt();
+    await screen.findByRole("alert");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await send({ type: "disconnected" });
+    act(() => vi.advanceTimersByTime(3000));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    getProject.mockResolvedValue(twoCams());
+    await send({ type: "reconnected" });
+    vi.useRealTimers();
+    expect(await screen.findByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
+  });
+
   it("hides the offline notice while the engine is lost", async () => {
-    getProject.mockResolvedValue(project({ master_offline: true }));
+    getProject.mockResolvedValue(project({ master_offline: true, master_drive_away: true }));
     renderAt();
     await screen.findByText(/The music is offline/);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -736,7 +858,7 @@ describe("notices", () => {
   });
 
   it("names offline master audio", async () => {
-    getProject.mockResolvedValue(project({ master_offline: true }));
+    getProject.mockResolvedValue(project({ master_offline: true, master_drive_away: true }));
     renderAt();
     expect(await screen.findByText(/The music is offline/)).toBeInTheDocument();
   });
@@ -780,6 +902,105 @@ describe("notices", () => {
   });
 });
 
+describe("Locate, from the bar", () => {
+  const gone = (id: string, file: string, over = {}) => rec(id, { offline: true, files: [file], missing: [file], ...over });
+  const two = () => project({ cameras: [cam("Cam 1", [gone("r1", "/Volumes/T7/a/A.MP4"), gone("r2", "/Volumes/T7/a/B.MP4")])] });
+  const bar = async (words: RegExp) => within((await screen.findByText(words)).closest(".notice") as HTMLElement);
+  const press = (b: ReturnType<typeof within>) => userEvent.click(b.getByRole("button", { name: "Locate the missing files" }));
+  const found = (rec_id: string, file: string) => ({ rec_id, was: `/Volumes/T7/a/${file}`, now: `/Volumes/T7/b/${file}` });
+  const left = (over: Partial<LocateLeft>): LocateLeft => ({ rec_id: "r1", file: "A.MP4", why: "not_there", ...over });
+  const answers = (a: Pick<LocateAnswer, "found" | "left">, after: Project) => vi.mocked(api.locate).mockImplementation(async () => {
+    getProject.mockResolvedValue(after);
+    return { project: after, ...a };
+  });
+
+  it("files gone from a drive that is there were moved or deleted: no folder to connect", async () => {
+    getProject.mockResolvedValue(two());
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    expect(b.queryByText("/Volumes/T7/a")).toBeNull();
+  });
+
+  it("some gone, some on a drive that is away: offline, and no one folder is named", async () => {
+    getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [gone("r1", "/Volumes/T7/a/A.MP4"), gone("r2", "/Volumes/T8/B.MP4", { drive_away: true })])] }));
+    renderAt();
+    const b = await bar(/2 recordings are offline/);
+    expect(document.querySelector(".notice .path")).toBeNull();
+    expect(b.getByRole("button", { name: "Locate the missing files" })).toBeEnabled();
+  });
+
+  it("everything found: the bar goes and a toast says how many", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/b"] });
+    answers({ found: [found("r1", "A.MP4"), found("r2", "B.MP4")], left: [] }, twoCams());
+    renderAt();
+    await press(await bar(/2 recordings were moved or deleted/));
+    expect(await screen.findByText("Found 2 files")).toBeInTheDocument();
+    expect(api.pick).toHaveBeenCalledWith("locate");
+    expect(api.locate).toHaveBeenCalledWith("p1", ["/Volumes/T7/b"], undefined);
+    await waitFor(() => expect(screen.queryByText(/moved or deleted/)).toBeNull());
+  });
+
+  it("some found: the toast counts them and the bar keeps the rest", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/b"] });
+    answers({ found: [found("r2", "B.MP4")], left: [left({})] }, project({ cameras: [cam("Cam 1", [gone("r1", "/Volumes/T7/a/A.MP4"), rec("r2")])] }));
+    renderAt();
+    await press(await bar(/2 recordings were moved or deleted/));
+    expect(await screen.findByText("Found 1 of 2 files")).toBeInTheDocument();
+    expect(await screen.findByText(/1 recording was moved or deleted/)).toBeInTheDocument();
+  });
+
+  it("none found: says where it looked, and the line stays", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/Sets 2026"] });
+    answers({ found: [], left: [left({}), left({ rec_id: "r2", file: "B.MP4" })] }, two());
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    await press(b);
+    expect(await b.findByText("None of them are in Sets 2026.")).toHaveAttribute("role", "status");
+    // asking again says what it finds now
+    await userEvent.click(b.getByRole("button", { name: "Check again" }));
+    expect(await b.findByText("Still not there.")).toBeInTheDocument();
+    expect(b.queryByText(/None of them/)).toBeNull();
+  });
+
+  it("the picker closed: nothing is looked for and nothing is said", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: [] });
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    await press(b);
+    await waitFor(() => expect(b.getByRole("button", { name: "Locate the missing files" })).toBeEnabled());
+    expect(api.locate).not.toHaveBeenCalled();
+    expect(document.querySelector(".locate-line")).toBeNull();
+  });
+
+  it("while it looks both buttons wait, and a look that fails says so", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/b"] });
+    let fail!: (e: unknown) => void;
+    vi.mocked(api.locate).mockReturnValue(new Promise((_, no) => (fail = no)));
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    await press(b);
+    expect(await b.findByRole("button", { name: "Looking…" })).toBeDisabled();
+    expect(b.getByRole("button", { name: "Check again" })).toBeDisabled();
+    await act(async () => fail(new ApiError(500, "boom", "")));
+    expect(await b.findByRole("alert")).toHaveTextContent("Couldn't look there. Try again.");
+    expect(b.getByRole("button", { name: "Locate the missing files" })).toBeEnabled();
+  });
+
+  it("a picker that can't open says so", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockRejectedValue(new ApiError(500, "picker_failed", ""));
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    await press(b);
+    expect(await b.findByRole("alert")).toHaveTextContent("Couldn't open the picker. Try again.");
+  });
+});
+
 describe("keyboard, title and announcements", () => {
   it("⌥2 goes to Sync; ? opens the sheet, Esc closes it; keys are ignored in inputs", async () => {
     renderAt();
@@ -808,6 +1029,17 @@ describe("keyboard, title and announcements", () => {
     projectJobs.mockResolvedValue([finished]);
     await send({ type: "job", job: finished });
     await waitFor(() => expect(document.title).toBe("Ready to review · 2 need attention · #012 Warehouse · BoothSync"));
+  });
+
+  it("one thing needs attention, in the singular", async () => {
+    getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1")])], sync: { r1: sync("manual_required", 0) } }));
+    projectJobs.mockResolvedValue([job("s", { kind: "sync", target: "r1", status: "running", progress: 0.5 })]);
+    renderAt();
+    await waitFor(() => expect(document.title).toMatch(/^50%/));
+    const finished = job("s", { kind: "sync", target: "r1", status: "done", progress: 1 });
+    projectJobs.mockResolvedValue([finished]);
+    await send({ type: "job", job: finished });
+    await waitFor(() => expect(document.title).toMatch(/^Ready to review · 1 needs attention · /));
   });
 
   it("is not blocked by a stale failed sync job once it was retried (A)", async () => {

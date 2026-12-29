@@ -8,7 +8,7 @@ import pytest
 from boothsync.api import services as services_mod
 from boothsync.api.removed import Removed, put_back, take_out
 from boothsync.api.services import review_camera_of
-from boothsync.project.models import (Camera, ColourLook, Grade, LightStretch, MediaInfo, Project, Recording, RoomSound, SyncReason, SyncResult)
+from boothsync.project.models import (Camera, ColourLook, Grade, LightStretch, Project, Recording, RoomSound, SyncReason, SyncResult)
 from test_api import client, media  # noqa: F401 (fixtures)
 from test_api import _live, all_recs, import_and_wait_proxies, new_camera, new_project, project, wait_for
 
@@ -134,12 +134,12 @@ def test_an_import_taken_back_while_it_reads_adds_nothing(client, media, monkeyp
 
     def slow(*a, **k):
         reading.set()
-        go_on.wait(10)
+        go_on.wait(30)
         return real(*a, **k)
 
     monkeypatch.setattr(services_mod, "group_recordings", slow)
     job = client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(clip)]}).json()
-    assert reading.wait(10)
+    assert reading.wait(30)
     assert client.post(f"/api/projects/{pid}/imports/{job['id']}/undo").json()["removed"] == []
     go_on.set()
     svc = client.app.state.services

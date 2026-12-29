@@ -25,20 +25,27 @@ function onKeyDown(e: KeyboardEvent) {
 // Registered once, at import: it runs before any capture listener a component adds later.
 if (typeof window !== "undefined") window.addEventListener("keydown", onKeyDown, true);
 
+/** Put a layer on top of the stack; the function it returns takes it off again. */
+function push(layer: Layer): () => void {
+  stack.push(layer);
+  changed();
+  return () => {
+    const i = stack.indexOf(layer);
+    if (i >= 0) stack.splice(i, 1);
+    changed();
+  };
+}
+
+/** A drag in progress is the top layer while it lasts (components/useWindowDrag): Esc calls `cancel`, and the screen's keys wait. */
+export const dragLayer = (cancel: () => void): (() => void) => push({ close: cancel, modal: false });
+
 /** While `open`, this overlay is on the stack; Esc calls `onClose` when it is the top layer. `modal`: a dialog (see Layer). */
 export function useLayer(open: boolean, onClose: () => void, modal = false): void {
   const cb = useRef(onClose);
   cb.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const layer: Layer = { close: () => cb.current(), modal };
-    stack.push(layer);
-    changed();
-    return () => {
-      const i = stack.indexOf(layer);
-      if (i >= 0) stack.splice(i, 1);
-      changed();
-    };
+    return push({ close: () => cb.current(), modal });
   }, [open, modal]);
 }
 

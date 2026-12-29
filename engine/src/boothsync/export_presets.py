@@ -11,6 +11,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from boothsync.export.recipe import FORMATS, PRESETS, SIZES, Preset
+from boothsync.kept_entries import unread_entries
 from boothsync.paths import app_dir
 from boothsync.project.models import Recipe
 
@@ -56,7 +57,8 @@ def _write(presets: list[Own]) -> None:
     from boothsync.project.store import _atomic_write  # lazy: project.store imports the models
 
     _path().parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write(_path(), json.dumps([x.model_dump(mode="json") for x in presets], indent=2))
+    kept = unread_entries(_path(), Own)
+    _atomic_write(_path(), json.dumps([*(x.model_dump(mode="json") for x in presets), *kept], indent=2))
 
 
 def _named(name: str, but: str | None, have: list[Own]) -> str:

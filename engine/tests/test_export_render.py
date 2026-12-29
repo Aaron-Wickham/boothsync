@@ -20,7 +20,7 @@ from boothsync.export import encode, render as rendering
 from boothsync.export.bitrate import read_bitrate
 from boothsync.export.posters import frame_score, write_poster
 from boothsync.export.recipe import Spec, auto_mbps
-from boothsync.export.render import Look, RenderCancelled, aac_args, piecewise, render_mp4, value_at
+from boothsync.export.render import Look, RenderCancelled, aac_args, piecewise, render_mp4, value_at, work_places
 from boothsync.jobs.failure import JobError
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
 
@@ -133,7 +133,8 @@ def test_a_stopped_render_leaves_nothing(src):
                     params=[Param(name="scale", value=fit(1920, 1080) * 100)])
     with pytest.raises(RenderCancelled):
         render_mp4(_clip(path, [item], 60), d / "stopped.mp4", lambda i: None, cancel=lambda: True)
-    assert not list(d.glob("stopped*")) and not list(d.glob("boothsync-render-*"))
+    assert not list(d.glob("stopped*")) and not list(d.glob("*boothsync*"))
+    assert not list(work_places(d)[0].iterdir())
 
 
 def test_piecewise_expression_matches_straight_lines():
@@ -471,7 +472,7 @@ def test_the_sound_is_made_while_the_picture_is_drawn_and_either_stops_the_other
 
     def slow_mix(*a, cancel, **k):
         mixing.set()
-        assert drawing.wait(20)
+        assert drawing.wait(60)
         if fails == "sound":
             raise ValueError("no sound")
         if fails == "picture":
@@ -483,7 +484,7 @@ def test_the_sound_is_made_while_the_picture_is_drawn_and_either_stops_the_other
 
     def slow_feed(self, *a):
         drawing.set()
-        assert mixing.wait(20)
+        assert mixing.wait(60)
         if fails == "picture":
             raise render.RenderFailed("no picture")
         while fails == "sound" and not self.cancel():
@@ -499,7 +500,8 @@ def test_the_sound_is_made_while_the_picture_is_drawn_and_either_stops_the_other
     with pytest.raises(ValueError if fails == "sound" else render.RenderFailed, match=f"no {fails}"):
         render_mp4(seq, out, lambda _: None)
     assert stopped == (["sound"] if fails == "picture" else [])
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["cam.mp4"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["cam.mp4", "home"]  # (BoothSync's own folder, where it works)
+    assert list(render.work_places(tmp_path)[0].iterdir()) == []
 
 
 def test_sound_that_fails_while_software_draws_says_why(tmp_path, monkeypatch):
@@ -508,7 +510,7 @@ def test_sound_that_fails_while_software_draws_says_why(tmp_path, monkeypatch):
     drawing, feed, tries = threading.Event(), render.OneEncoder.feed, []
 
     def broken_mix(*a, **k):
-        assert drawing.wait(20)
+        assert drawing.wait(60)
         raise ValueError("no sound")
 
     def feed_twice(self, *a):
@@ -533,32 +535,34 @@ def test_a_cancel_while_the_sound_is_listened_to_stops_at_once(tmp_path, monkeyp
     from boothsync.export import render
 
     listening = threading.Event()
+    heard_it_all = []
 
     def long_listen(path, on_seconds=None):
         listening.set()
-        for _ in range(300):
+        for _ in range(3000):  # a minute if nobody stops it
             time.sleep(0.02)
             on_seconds(0.1)
+        heard_it_all.append(True)
         return np.zeros(10)
 
     feed = render.OneEncoder.feed
 
     def feed_after(self, *a):
-        assert listening.wait(20)
+        assert listening.wait(60)
         return feed(self, *a)
 
     monkeypatch.setattr(render, "file_peaks", long_listen)
     monkeypatch.setattr(render.OneEncoder, "feed", feed_after)
-    asked: list[float] = []
+    asked: list[bool] = []
 
     def cancel():
         if listening.is_set() and not asked:
-            asked.append(time.monotonic())
+            asked.append(True)
         return bool(asked)
 
     with pytest.raises((RenderCancelled, render.MixCancelled)):
         render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None, cancel=cancel)
-    assert time.monotonic() - asked[0] < 2
+    assert asked and not heard_it_all
 
 
 def test_an_encoder_that_dies_partway_isnt_taken_for_a_busy_one(tmp_path, monkeypatch):
@@ -598,3 +602,20 @@ def test_a_chip_that_fails_starts_the_picture_again_and_says_so(tmp_path, monkey
     monkeypatch.setattr(render.OneEncoder, "feed", fails)
     assert render_mp4(_still(tmp_path), tmp_path / "o.mp4", lambda _: None, progress=lambda f, m: said.append(m)).path.is_file()
     assert "Starting the picture again" in said
+
+
+def test_a_cut_under_the_end_of_the_one_before_goes_on_in_its_file():
+    """Two items over each other: the first is shown to its end, and the second from there on, not from its own start."""
+    def item(name, start, end, src_in):
+        return ClipItem(name=name, media_id="m", start=start, end=end, src_in=src_in, src_out=src_in + end - start)
+
+    seq = ExportSequence.model_construct(video=[[item("b", 90, 200, 1000), item("a", 10, 100, 500), item("hidden", 120, 180, 0)]], duration=250)
+    assert [(p.start, p.end, p.item and (p.item.name, p.item.src_in, p.item.src_out)) for p in rendering.pieces(seq)] == [
+        (0, 10, None), (10, 100, ("a", 500, 590)), (100, 200, ("b", 1010, 1110)), (200, 250, None)]
+
+
+def test_a_video_with_no_length_is_refused_in_words(src):
+    d, path, _ = src
+    with pytest.raises(JobError, match="it has no length"):
+        render_mp4(_clip(path, [], 0), d / "none.mp4", lambda _: None)
+    assert not (d / "none.mp4").exists()

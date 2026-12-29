@@ -1,3 +1,4 @@
+import { OFFLINE_EVENT } from "./offline";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, isAborted, ownChanges } from "../api/client";
 import type { Job, Project } from "../api/types";
@@ -192,6 +193,19 @@ export function useProject(id: string): ProjectState {
     return () => window.removeEventListener("focus", onFocus);
   }, [refetch]);
 
+  // a save found the folder gone (moved, or its drive unplugged): read the project once, and the screen says so
+  const asking = useRef(false);
+  useEffect(() => {
+    if (offline) return;
+    const onGone = () => {
+      if (asking.current) return; // this read's own answer
+      asking.current = true;
+      void refetch().finally(() => (asking.current = false));
+    };
+    window.addEventListener(OFFLINE_EVENT, onGone);
+    return () => window.removeEventListener(OFFLINE_EVENT, onGone);
+  }, [offline, refetch]);
+
   const upsertJob = useCallback(
     (job: Job) => {
       const was = latest.current.find((j) => j.id === job.id);
@@ -245,12 +259,6 @@ export interface ProjectCoreValue extends Omit<ProjectState, "jobs"> {
   jobs: Job[];
 }
 
-export interface ProjectContextValue extends ProjectState {
-  project: Project;
-  /** Engine unreachable: last known data is shown; disable mutating controls. */
-  readOnly: boolean;
-}
-
 /**
  * The project without the progress ticks: its value changes when the project, a job's state, or the
  * load state changes. Read it with `useProjectCore()`.
@@ -275,16 +283,4 @@ export function useProjectJobs(): Job[] {
   const v = useContext(JobsContext);
   if (!v) throw new Error("useProjectJobs must be used inside ProjectShell");
   return v;
-}
-
-/**
- * The project with live jobs, as before the two were split: `jobs` carries progress, so the caller
- * re-renders with every batch of job events. Kept for the screens that draw progress themselves
- * (Import, Sync); a screen that doesn't should move to `useProjectCore()`.
- */
-export function useProjectContext(): ProjectContextValue {
-  const core = useContext(ProjectContext);
-  const jobs = useContext(JobsContext);
-  if (!core || !jobs) throw new Error("useProjectContext must be used inside ProjectShell");
-  return useMemo(() => ({ ...core, jobs, jobStatuses: core.jobStatuses }), [core, jobs]);
 }

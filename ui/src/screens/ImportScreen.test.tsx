@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import { ENGINE_LOST_COPY } from "../lib/errors";
-import type { EngineEvent, MediaInfo, Project } from "../api/types";
+import type { ColorProfile, ColourSettings, EngineEvent, LocateAnswer, MediaInfo, Project } from "../api/types";
 import { cam, job, media, project, rec, sync } from "../test/fixtures";
 import { readFileSync } from "node:fs";
 import { IMPORT_TOUR } from "./importTour";
@@ -22,7 +22,7 @@ vi.mock("../api/client", async (orig) => {
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), health: vi.fn(), pick: vi.fn(),
       setMaster: vi.fn(), addCamera: vi.fn(), patchCamera: vi.fn(), deleteCamera: vi.fn(), importFiles: vi.fn(),
       patchSettings: vi.fn(), setColor: vi.fn(), resync: vi.fn(), listProjects: vi.fn(), createProject: vi.fn(),
-      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), moveRecording: vi.fn(), addSounds: vi.fn(), patchRoom: vi.fn(), deleteRoom: vi.fn(), putBack: vi.fn(), undoImport: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(), clearTracklist: vi.fn(),
+      sortFolder: vi.fn(), processRecording: vi.fn(), deleteRecording: vi.fn(), moveRecording: vi.fn(), addSounds: vi.fn(), patchRoom: vi.fn(), deleteRoom: vi.fn(), putBack: vi.fn(), undoImport: vi.fn(), locate: vi.fn(), soundcloudStatus: vi.fn(() => Promise.resolve({ connected: false, key_help: "" })), setTracklist: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -35,10 +35,10 @@ const a = vi.mocked(api);
 const out1 = { ok: true as const, removed: { recs: ["r2"], at: 1 } };
 let emit: (e: EngineEvent) => void = () => {};
 
-const m = (over: Partial<MediaInfo>) => ({ ...media("/Users/aaronwickham/Documents/BACKDRP.FM Assets/#012/GOPRO 2/GX010044.MP4"), ...over });
+const m = (over: Partial<MediaInfo>) => ({ ...media("/Users/dj/Movies/Night Crew Assets/#012/GOPRO 2/GX010044.MP4"), ...over });
 const gp = () =>
   rec("r2", {
-    files: ["/Users/aaronwickham/Documents/BACKDRP.FM Assets/#012/GOPRO 2/GX010044.MP4", "/x/GX020044.MP4"],
+    files: ["/Users/dj/Movies/Night Crew Assets/#012/GOPRO 2/GX010044.MP4", "/x/GX020044.MP4"],
     duration_s: 1491.002,
     media: [
       m({ width: 5312, height: 4648, aspect_label: "8:7", fps: { num: 60000, den: 1001 }, bit_depth: 10, color_profile: "gp_log", color_confidence: 0.72 }),
@@ -128,6 +128,138 @@ describe("Import screen: room sound", () => {
     const row = await screen.findByRole("region", { name: "H5 crowd" });
     expect(card("Cam 2").compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("Couldn't read notes.wav.")).toBeInTheDocument();
+  });
+});
+
+describe("Import screen: undo of the project format and a color profile", () => {
+  const undo = () => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true });
+
+  it("⌘Z puts the frame rate back", async () => {
+    let now: Partial<Project["settings"]> = {};
+    const one = () => set012({ cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: sync("ok") }, settings: { ...set012().settings, width: 3840, height: 2160, fps: { num: 30000, den: 1001 }, ...now } });
+    a.getProject.mockImplementation(async () => one());
+    a.patchSettings.mockImplementation(async (_p, patch) => {
+      now = { ...now, ...patch };
+      return one();
+    });
+    renderScreen();
+    await screen.findByRole("region", { name: "Cam 1" });
+    await masterMenu("Project format…");
+    const rate = (name: string) => within(screen.getByRole("radiogroup", { name: "Frame rate" })).getByRole("radio", { name });
+    await userEvent.click(rate("25"));
+    await waitFor(() => expect(rate("25")).toBeChecked());
+    undo();
+    await waitFor(() => expect(rate("29.97")).toBeChecked());
+  });
+
+  it("⌘Z puts a recording's color back to what was found", async () => {
+    a.setColor.mockResolvedValue({} as never);
+    renderScreen();
+    const c = within(await screen.findByRole("region", { name: "Cam 2" }));
+    await userEvent.click(await c.findByRole("button", { name: "No, normal color" }));
+    await waitFor(() => expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", "standard"));
+    undo();
+    await waitFor(() => expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", null));
+  });
+});
+
+describe("Import screen: Locate", () => {
+  const F = "/Volumes/T7/a/GX010044.MP4";
+  const lost = (over = {}) => set012({ cameras: [cam("Cam 1", [rec("r1", { files: [F], offline: true, missing: [F], ...over })], "c1")] });
+  const answers = (over: Partial<LocateAnswer>, after = lost()) => a.locate.mockImplementation(async () => {
+    a.getProject.mockResolvedValue(after);
+    return { project: after, found: [], left: [], ...over };
+  });
+  const card = async () => within(await screen.findByRole("region", { name: "Cam 1" }));
+
+  it("a row's own button looks for that recording alone; found, its warning goes and focus stays on the card", async () => {
+    a.getProject.mockResolvedValue(lost());
+    a.pick.mockResolvedValue({ paths: ["/Volumes/T7/b/GX010044.MP4"] });
+    answers({ found: [{ rec_id: "r1", was: F, now: "/Volumes/T7/b/GX010044.MP4" }] }, set012({ cameras: [cam("Cam 1", [rec("r1")], "c1")] }));
+    renderScreen();
+    const c = await card();
+    expect(c.getByText("GX010044.MP4 was moved or deleted.")).toBeInTheDocument();
+    await userEvent.click(c.getByRole("button", { name: "Locate GX010044.MP4" }));
+    expect(await screen.findByText("Found GX010044.MP4")).toBeInTheDocument();
+    expect(a.locate).toHaveBeenCalledWith("p1", ["/Volumes/T7/b/GX010044.MP4"], "r1");
+    await waitFor(() => expect(c.queryByText(/moved or deleted/)).toBeNull());
+    await waitFor(() => expect(screen.getByRole("region", { name: "Cam 1" })).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it("the project is read again before the answer comes: focus still goes to the camera's actions", async () => {
+    a.getProject.mockResolvedValue(lost());
+    a.pick.mockResolvedValue({ paths: ["/Volumes/T7/b"] });
+    let answer!: (v: LocateAnswer) => void;
+    a.locate.mockReturnValue(new Promise((r) => (answer = r)));
+    renderScreen();
+    const c = await card();
+    await userEvent.click(c.getByRole("button", { name: "Locate GX010044.MP4" }));
+    await c.findByRole("button", { name: "Looking…" });
+    const now = set012({ cameras: [cam("Cam 1", [rec("r1")], "c1")] });
+    a.getProject.mockResolvedValue(now);
+    act(() => emit({ type: "project_changed", project_id: "p1" } as EngineEvent));
+    await waitFor(() => expect(c.queryByText(/moved or deleted/)).toBeNull());
+    await act(async () => answer({ project: now, found: [{ rec_id: "r1", was: F, now: "/Volumes/T7/b/GX010044.MP4" }], left: [] }));
+    await waitFor(() => expect(c.getByRole("button", { name: "Actions for Cam 1" })).toHaveFocus());
+  });
+
+  it("the wrong file is refused on the row, with both lengths", async () => {
+    a.getProject.mockResolvedValue(lost());
+    a.pick.mockResolvedValue({ paths: ["/Volumes/T7/b/GX010044.MP4"] });
+    answers({ left: [{ rec_id: "r1", file: "GX010044.MP4", why: "different", length_s: 120, was_s: 600 }] });
+    renderScreen();
+    const c = await card();
+    await userEvent.click(c.getByRole("button", { name: "Locate GX010044.MP4" }));
+    expect(await c.findByRole("alert")).toHaveTextContent(/^That's a different recording: .+, not .+\.$/);
+    expect(c.getByText("GX010044.MP4 was moved or deleted.")).toBeInTheDocument();
+  });
+
+  it("a drive that is away still names its folder, and offers Locate too", async () => {
+    a.getProject.mockResolvedValue(lost({ drive_away: true }));
+    renderScreen();
+    const c = await card();
+    expect(c.getByText("Offline. Connect the drive with /Volumes/T7/a.")).toBeInTheDocument();
+    expect(c.getByRole("button", { name: "Locate GX010044.MP4" })).toBeEnabled();
+  });
+
+  it("the music's card has it too, for the music alone", async () => {
+    a.getProject.mockResolvedValue(set012({ master_offline: true }));
+    a.pick.mockResolvedValue({ paths: ["/Volumes/T7/b"] });
+    a.locate.mockResolvedValue({ project: set012({ master_offline: true }), found: [], left: [{ rec_id: null, file: "x.wav", why: "two_fit" }] });
+    renderScreen();
+    await screen.findByRole("region", { name: "Cam 1" });
+    const name = set012().master_audio!.path.split("/").pop()!;
+    await userEvent.click(screen.getByRole("button", { name: `Locate ${name}` }));
+    expect(await screen.findByText("Two files there could be x.wav. Choose the file itself.")).toHaveAttribute("role", "alert");
+    expect(a.locate).toHaveBeenCalledWith("p1", ["/Volumes/T7/b"], "master");
+  });
+});
+
+describe("Import screen: undo of how a camera was filmed", () => {
+  it("⌘Z puts a camera's own choice back, and ⇧⌘Z makes it again", async () => {
+    const view = (choice: ColorProfile | null): ColourSettings => ({
+      project_id: "p1",
+      cameras: [{ camera_id: "c1", profile: choice ?? "standard", name: choice ? "Another log" : null, approximate: false, choice, auto: "standard", found: null, stale: false, ask: null, own_file: false, note: null }] as unknown as ColourSettings["cameras"],
+      profiles: [],
+    }) as unknown as ColourSettings;
+    vi.mocked(colourApi.get).mockResolvedValue(view(null));
+    let stored: ColorProfile | null = null;
+    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(async (_p, _c, choice) => view((stored = choice)));
+    renderScreen();
+    const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+    await userEvent.click(c.getByRole("button", { name: /^Details/ }));
+    const way = (name: string) => within(c.getByRole("radiogroup", { name: "Cam 1, how it was filmed" })).getByRole("radio", { name });
+    await waitFor(() => expect(way("Auto")).toBeChecked());
+    await userEvent.click(way("Log"));
+    await waitFor(() => expect(way("Log")).toBeChecked());
+    expect(stored).toBe("log");
+    fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true });
+    await waitFor(() => expect(way("Auto")).toBeChecked());
+    expect(stored).toBeNull();
+    fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(way("Log")).toBeChecked());
+    expect(stored).toBe("log");
+    set.mockRestore();
   });
 });
 
@@ -439,6 +571,7 @@ describe("Import screen: undo of adding and removing", () => {
   it("an import taken back before it added anything is started again by a redo", async () => {
     engine();
     a.pick.mockResolvedValue({ paths: ["/v/GX010001.MP4"] });
+    a.importFiles.mockResolvedValue({ id: "j1", kind: "import", project_id: "p1", target: "c1", status: "done", progress: 1, message: "", error: null } as never);
     a.undoImport.mockResolvedValue({ ok: true, removed: [] });
     renderScreen();
     await menu("Cam 1", "Add files…");
@@ -596,6 +729,7 @@ describe("Import screen", () => {
     await screen.findByRole("region", { name: "Cam 1" });
     await user.click(screen.getByRole("button", { name: "Rename Cam 1" }));
     const input = screen.getByLabelText("Camera name");
+    expect(input).toHaveAttribute("maxlength", "120"); // as a project's
     await user.clear(input);
     await user.type(input, "Stage left{Enter}");
     expect(a.patchCamera).toHaveBeenCalledWith("p1", "c1", { label: "Stage left" });
@@ -938,6 +1072,7 @@ describe("Import screen", () => {
       a.addCamera.mockResolvedValue(cam("Cam 1", [], "c9"));
       renderScreen();
       expect(await screen.findByText("No cameras yet")).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Add camera" })).toHaveLength(1);
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [], "c9")], sync: {} }));
       await userEvent.click(strip().getByRole("button", { name: "Add camera" }));
       expect(a.addCamera).toHaveBeenCalledWith("p1");
@@ -1575,7 +1710,7 @@ describe("Import screen", () => {
     });
 
     it("master offline: says to connect its drive, Continue disabled with the reason, no Start them (4)", async () => {
-      a.getProject.mockResolvedValue({ ...stuck(), master_offline: true });
+      a.getProject.mockResolvedValue({ ...stuck(), master_offline: true, master_drive_away: true });
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
       expect(strip().getByText("Connect the drive with your music.")).toBeInTheDocument();

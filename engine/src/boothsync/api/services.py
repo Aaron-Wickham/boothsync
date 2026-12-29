@@ -26,6 +26,7 @@ the master, so it runs beside the import / proxy / sync pipeline, on the queue's
 
 from __future__ import annotations
 
+import errno
 import itertools
 import logging
 import math
@@ -60,14 +61,14 @@ from boothsync.edit import video as video_mod
 from boothsync.jobs.failure import ErrorCode, JobError
 from boothsync.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn, cancel_check
 from boothsync.media.color import read_colour
-from boothsync.media.cut_off import can_decode, picture_until
+from boothsync.media.cut_off import can_decode, picture_ends_early, picture_until
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
 from boothsync.media import waveform
-from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, RoomSound, SyncResult
+from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult
 from boothsync.api.removed import Removed, put_back, take_out
-from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
+from boothsync.project.store import NotANumberError, NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.project.sync_state import current_result, current_sync, master_stamp
 from boothsync.sync.audio import cancel_with, load_audio
 from boothsync.sync.clock_place import place_camera
@@ -119,8 +120,11 @@ class ApiError(Exception):
     @property
     def job_error_code(self) -> ErrorCode | None:
         """When a job fails with one of these (boothsync.jobs.failure): its `detail` is written for the user."""
-        if self.body.get("error") == "project_offline":
+        code = self.body.get("error")
+        if code == "project_offline":
             return "file_missing"
+        if code in ("disk_full", "no_access"):
+            return code
         return "said" if self.body.get("detail") else None
 
     @property
@@ -192,8 +196,49 @@ def _offline(project_id: str) -> ApiError:
     return ApiError(404, {"error": "project_offline", "project_id": project_id})
 
 
+def still_there(project: Project, rec_id: str) -> Recording:
+    """A job's own recording. Taken out while the job waited (an import undone as it ended): there is nothing left
+    to do, and nothing that failed."""
+    try:
+        return find_recording(project, rec_id)
+    except NotFound:
+        raise JobCancelled() from None
+
+
+def new_here(rec: Recording, known: dict[str, Recording]) -> bool:
+    """Whether a recording just read isn't one the project has (`known`, by id). An id comes from where the file is, so
+    another file where a since moved one was (boothsync.locate) would get that one's: it is given its own."""
+    has = known.get(rec.id)
+    if has is None:
+        return True
+    if {Path(f).resolve() for r in (has, *has.tracks) for f in r.files} & {Path(f).resolve() for f in rec.files}:
+        return False
+    rec.id = uuid.uuid4().hex[:12]
+    return True
+
+
+def disk_refusal(exc: OSError) -> tuple[int, str] | None:
+    """(status, code) for a disk that is there and says no: full, read-only, or not BoothSync's to use."""
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+        return 507, "disk_full"
+    if exc.errno == errno.EROFS:
+        return 403, "read_only"
+    if exc.errno in (errno.EACCES, errno.EPERM):
+        return 403, "no_access"
+    return None
+
+
+_DISK_SAID = {
+    "disk_full": "The disk this project is on is full. Free some space, then try again.",
+    "read_only": "The disk this project is on is read-only, so nothing can be saved there.",
+    "no_access": "BoothSync isn't allowed to use this project's folder. Check its permissions in Finder, then try again.",
+}
+
+
 def _unreadable(project_id: str, exc: ValueError) -> ApiError:
     """A project.json that is damaged, or was written by a newer BoothSync: 409, with why."""
+    if exc.__cause__ is not None:
+        log.warning("project %s can't be read", project_id, exc_info=exc.__cause__)
     return ApiError(409, {"error": "project_unreadable", "project_id": project_id,
                           "detail": f"This project's file can't be read: {exc}"})
 
@@ -270,10 +315,19 @@ class Services:
             self._people_refreshed.discard(project_id)
         with self._analyze_submit:
             self._analysed.pop(project_id, None)
-        with self._locks_guard:
-            self._locks.pop(project_id, None)
+        # its lock stays: a job of the project may still hold it, and a second one would let two changes in at once
 
     # -- project access ----------------------------------------------------
+    def no_analysis(self, project: Project, then: str = ", then try again") -> ApiError:
+        """Why there is no music analysis: nothing to analyze yet, it failed, or it isn't ready."""
+        if project.master_audio is None:
+            said = "Add the music first."
+        else:
+            last = next((j for j in reversed(self.jobs.list(project.id)) if j.kind == "analyze"), None)
+            said = (f"The music analysis failed. Run it again{then}." if last is not None and last.status == "failed"
+                    else f"Wait for the music analysis to finish{then}.")
+        return ApiError(409, {"error": "no_analysis", "detail": said})
+
     def _lock(self, project_id: str) -> threading.Lock:
         with self._locks_guard:
             return self._locks.setdefault(project_id, threading.Lock())
@@ -283,21 +337,38 @@ class Services:
             return self.store.load(project_id)
         except KeyError:
             raise
-        except OSError:
-            raise _offline(project_id) from None
+        except OSError as exc:
+            raise self.no_disk(project_id, exc) from None
         except RegistryUnreadableError:
             raise
         except ValueError as exc:
             raise _unreadable(project_id, exc) from None
 
+    def no_disk(self, project_id: str, exc: OSError, saving: bool = False) -> ApiError:
+        """What to say when the project's file couldn't be read or written. A folder that isn't there is a drive that
+        is away, whatever the error was: macOS answers "permission denied" for one on a drive that was unplugged."""
+        try:
+            there = self.store.project_dir(project_id).is_dir()
+        except (KeyError, OSError, ValueError):
+            there = False
+        if not there:
+            return _offline(project_id)
+        if (no := disk_refusal(exc)) is not None:
+            return ApiError(no[0], {"error": no[1], "project_id": project_id, "detail": _DISK_SAID[no[1]]})
+        if not saving:
+            return _offline(project_id)
+        log.warning("project %s could not be saved", project_id, exc_info=exc)
+        return ApiError(500, {"error": "not_saved", "project_id": project_id, "detail": "The project couldn't be saved. Try again."})
+
     def mutate(self, project_id: str, fn: Callable[[Project], T]) -> T:
         """Load-modify-save under the project's lock, then announce project_changed.
-        An unreachable project folder (drive unplugged) is 404 project_offline."""
+        An unreachable project folder (drive unplugged) is 404 project_offline; a disk that is full or
+        read-only, or a folder BoothSync may not use, is said as that (no_disk)."""
         with self._lock(project_id):
             try:
                 project = self.store.load(project_id)
-            except OSError:
-                raise _offline(project_id) from None
+            except OSError as exc:
+                raise self.no_disk(project_id, exc) from None
             except RegistryUnreadableError:
                 raise
             except ValueError as exc:
@@ -305,8 +376,12 @@ class Services:
             result = fn(project)
             try:
                 self.store.save(project)
-            except OSError:
-                raise _offline(project_id) from None
+            except OSError as exc:
+                raise self.no_disk(project_id, exc, saving=True) from None
+            except NotANumberError as exc:
+                log.warning("project %s was not saved: %s", project_id, exc)
+                raise ApiError(422, {"error": "not_a_number", "project_id": project_id,
+                                     "detail": "One of the numbers isn't a real number, so nothing was saved."}) from None
         self.jobs.publish_project_changed(project_id)
         return result
 
@@ -361,7 +436,7 @@ class Services:
 
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
-            rec = find_recording(project, rec_id)
+            rec = still_there(project, rec_id)
             if self._is_room(project, rec_id):
                 return room_sound(rec, progress)
             old = Path(rec.proxy_path) if same_picture and rec.proxy_path else None
@@ -480,7 +555,7 @@ class Services:
         project_dir = self.store.project_dir(project_id)
 
         def run(progress: ProgressFn) -> None:
-            rec = find_recording(self.store.load(project_id), rec_id)
+            rec = still_there(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
                 raise JobError("no_preview", "no proxy to check")
             proxy = Path(rec.proxy_path)
@@ -547,7 +622,7 @@ class Services:
         project_dir = self.store.project_dir(project_id)
 
         def run(progress: ProgressFn) -> None:
-            rec = find_recording(self.store.load(project_id), rec_id)
+            rec = still_there(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
                 raise JobError("no_preview", "no proxy to look at")
             proxy = Path(rec.proxy_path)
@@ -839,7 +914,7 @@ class Services:
 
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
-            rec = find_recording(project, rec_id)
+            rec = still_there(project, rec_id)
             if project.master_audio is None:
                 raise JobError("no_music", "no master audio set")
             master_path = project.master_audio.path
@@ -1332,6 +1407,8 @@ class Services:
                 info = probe_file(f)
                 if info.video_codec == "av1" and not can_decode(f):
                     raise CantUse("is AV1, which this Mac can't play. Convert it to HEVC or H.264, then add that")
+                if not info.width:
+                    raise CantUse("has sound and no picture, so it can't be a camera. Add it as room sound")
             except CantUse as exc:
                 failures.append(f"{f.name} {exc.why}.")
                 continue
@@ -1345,6 +1422,8 @@ class Services:
                 continue
             if until is not None:
                 cut[str(f)] = f"{f.name} is cut short: its picture stops at about {_clock(until)}. Copy it from the card again."
+            elif (ends := picture_ends_early(f)) is not None:
+                cut[str(f)] = f"{f.name}'s picture stops at about {_clock(ends)} and its sound goes on: cuts to it after that are black."
             infos[f] = info
         if not infos:
             raise JobError("said", _not_added(failures))
@@ -1357,8 +1436,8 @@ class Services:
             if batch.undone:
                 raise JobCancelled()
             cam = find_camera(p, cam_id)
-            known = {r.id for c in sound_rows(p) for r in c.recordings}
-            new = [r for r in recordings if r.id not in known]
+            known = {r.id: r for c in sound_rows(p) for r in c.recordings}
+            new = [r for r in recordings if new_here(r, known)]
             for r in cam.recordings:  # said about an earlier import
                 r.warnings = [w for w in r.warnings if not w.startswith(NOT_ADDED)]
             cam.recordings.extend(new)

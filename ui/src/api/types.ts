@@ -59,6 +59,10 @@ export interface Recording {
   media: MediaInfo[];
   duration_s: number;
   offline: boolean;
+  /** which of `files` (or of its tracks' files) aren't there; absent when all are */
+  missing?: string[];
+  /** the first missing file's drive, or its top folder, isn't there either; absent when it is */
+  drive_away?: boolean;
   proxy_path: string | null;
   warnings: string[];
   /** User-confirmed colour profile; null when the detected one stands. */
@@ -127,6 +131,12 @@ export interface Camera {
   motion: Motion;
   /** how much of the Motion zoom this camera's cuts take; null/absent follows the mount (cameraZoom) */
   zoom?: CameraZoom | null;
+  /** how much of all Motion this camera's cuts take, %; over `zoom` when set (PATCH `zoom` clears it) */
+  motion_pct?: number | null;
+  /** metres from the speakers (0–200): the export moves its picture back by distance / 343 s */
+  mic_distance_m?: number;
+  /** in the full set's automatic edit: null/absent = by its shape (portrait or odd-shaped left out) */
+  full_set?: boolean | null;
   recordings: Recording[];
 }
 
@@ -182,6 +192,8 @@ export interface SyncResult {
   pre_accept?: { status: SyncStatus; accepted_overlaps: string[] } | null;
   /** How closely it was lined up; the engine brings older ones up to date by itself (engine boothsync/api/tighten.py). */
   sync_version?: number;
+  /** the status before an overlap was flagged; it comes back when the overlap clears */
+  pre_overlap_status?: SyncStatus | null;
 }
 
 export interface SyncSummary {
@@ -250,6 +262,8 @@ export interface Project {
   created_at: string;
   master_audio: MediaInfo | null;
   master_offline: boolean;
+  /** the music's drive isn't there; absent when it is, and the file itself is gone */
+  master_drive_away?: boolean;
   cameras: Camera[];
   /** absent when there is none */
   room_sounds?: RoomSound[];
@@ -278,6 +292,14 @@ export interface Track {
   found_by?: "waveform" | "file" | null;
   /** the user's own copy of the track */
   file?: string | null;
+  /** from its own file: the stretch it is heard in at all, its drops and its sung stretches there (master s) */
+  heard?: [number, number] | null;
+  drops?: number[];
+  /** where its low end comes back after a shorter breakdown: a drop only where the set itself has one too */
+  drop_hints?: number[];
+  sung?: [number, number][];
+  /** its own vocals were looked for, and `sung` read from them */
+  vocals_checked?: boolean;
 }
 
 export interface SoundCloudStatus {
@@ -360,7 +382,33 @@ export interface ExportQueue {
   items: ExportItem[];
 }
 
-export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour" | "looks" | "image";
+export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "locate" | "colour" | "looks" | "image";
+
+/** A missing file that is where the user pointed (engine api/locate.py). `rec_id` null: the music. */
+export interface LocateFound {
+  rec_id: string | null;
+  was: string;
+  now: string;
+}
+
+/** A missing file that isn't, and why. */
+export interface LocateLeft {
+  rec_id: string | null;
+  /** its name */
+  file: string;
+  why: "not_there" | "different" | "two_fit" | "in_use";
+  /** in_use: the camera (or room sound) that has the file; null: the music */
+  by?: string | null;
+  /** different: how long the file there is, and how long the missing one was, seconds */
+  length_s?: number | null;
+  was_s?: number | null;
+}
+
+export interface LocateAnswer {
+  project: Project;
+  found: LocateFound[];
+  left: LocateLeft[];
+}
 
 export interface PickResult {
   /** Empty when the user cancelled the picker. */
@@ -564,7 +612,7 @@ export type OverrideKey =
   | "missed_dismissed"
   | "song_maybes_dismissed"
   | "music_bounds"
-  /** section edits: {op: "move_edge" | "split" | "delete" | "set_kind", t, to?, kind?} */
+  /** section edits: {op: "move_edge" | "split" | "delete" | "set_kind", t, to?, kind?, on?}; `on`: which sections it was made on */
   | "part_edits";
 
 /** Every override list (the `restore` op's snapshot; `orphaned` flags may stay, the engine ignores them). */
@@ -589,6 +637,8 @@ export type OverrideOp =
 /** EffectiveAnalysis.model_dump(mode="json") */
 export interface AnalysisData {
   schema_version: 1;
+  /** trustworthy kicks where the beat is unsure (master s): a cut may land on one; null: made before they were kept */
+  kick_cuts?: number[] | null;
   stamp: AnalysisStamp;
   created_at: string;
   duration_s: number;
@@ -700,6 +750,11 @@ export interface ProjectDefaults {
   energy: 0.5 | 1 | 2;
   /** the shot plan new projects start on (older engines: absent) */
   plan?: ShotPlan;
+  /** with Energy and the shot plan, the Look new projects start with (older engines: absent) */
+  hero_drops?: boolean;
+  strobe?: boolean;
+  pace_from_energy?: boolean;
+  role_rules?: boolean;
   effects: EffectSettings;
   /** where every project's exports are saved; null: each project's own folder (older engines: absent) */
   export_folder?: string | null;
@@ -823,6 +878,8 @@ export interface Shot {
   zoom_dir?: "in" | "out" | null;
   /** held_frame: seconds into recording_id of the still frame shown (no camera has picture here); null otherwise */
   hold?: number | null;
+  /** another camera steps in here for one without picture */
+  stand_in?: boolean;
 }
 
 export interface CameraShare {
@@ -897,6 +954,8 @@ export interface Edit {
   /** the ranges re-cut since the edit was made, each with its own seed (absent on an older engine) */
   rerolls?: { start: number; end: number; seed: number }[];
   inputs_hash: string;
+  /** what its Motion was placed from (absent on an older engine) */
+  effects_hash?: string;
   settings: EditSettings;
   shots: Shot[];
   stats: EditStats;
@@ -1071,6 +1130,10 @@ export interface ExportSettings {
   picture_fade_s: number;
   room_fade_s: number;
   crossfade_s: number;
+  /** the last Premiere file, MP4 and Resolve or Final Cut file; the views say what became of them (last_*) */
+  last_export?: LastExport | null;
+  last_video?: LastExport | null;
+  last_editor?: LastExport | null;
 }
 
 /** What lead and tail come to once clamped to the camera's footage; null while the export is blocked. */
@@ -1289,11 +1352,6 @@ export interface EffectSetting {
   inherit_zoom?: boolean;
 }
 
-export interface Camera {
-  /** how much of all Motion this camera's cuts take, %; over `zoom` when set (PATCH `zoom` clears it) */
-  motion_pct?: number | null;
-}
-
 /** One preset (GET /api/motion): `setting` is whole, and fits any level. */
 export interface MotionPreset {
   id: string;
@@ -1447,11 +1505,6 @@ export interface RoomMic {
 export interface ExportView {
   /** every camera with sound scored as the room mic; empty with fewer than two such cameras */
   room_mics?: RoomMic[];
-}
-
-export interface Camera {
-  /** metres from the speakers (0–200): the export moves its picture back by distance / 343 s */
-  mic_distance_m?: number;
 }
 
 /** GET …/export/cameras/{cam}/mic-delay: measured from lights following the music; null with a reason when it can't be told. */
@@ -1622,6 +1675,16 @@ export interface LookupAvailability {
   detail: string | null;
 }
 
+/** One song of the last online lookup (engine acoustid.identify_songs). */
+export interface LookupResult {
+  song_id: string;
+  start: number;
+  end: number;
+  found: { artist: string | null; title: string; score: number; id: string | null } | null;
+  /** why this song couldn't be looked up; absent when it was */
+  error?: string;
+}
+
 /** GET /api/music/settings (the AcoustID key only as `acoustid_key_set`). */
 export interface MusicSettingsView {
   learn_from_answers: boolean;
@@ -1723,11 +1786,6 @@ export interface ColourView {
   reference_auto?: boolean;
   /** the cameras look clearly different while Match colour is off */
   suggest?: boolean;
-}
-
-export interface Camera {
-  /** in the full set's automatic edit: null/absent = by its shape (portrait or odd-shaped left out) */
-  full_set?: boolean | null;
 }
 
 // ---- Motion's numbers, presets and what the exports carry (engine api/edit_service.py `_motion_info`, api/export.py) ----
@@ -2162,6 +2220,7 @@ export type ProresKind = "proxy" | "lt" | "422" | "hq" | "4444" | "xq";
 export type VideoSize = "project" | "4320" | "2160" | "1440" | "1080" | "720" | "480" | "custom";
 export type VideoRate = "source" | "23.976" | "24" | "25" | "29.97" | "30" | "48" | "50" | "59.94" | "60";
 export type H264Profile = "high" | "main" | "baseline";
+export type H264Level = "auto" | "3.0" | "3.1" | "3.2" | "4.0" | "4.1" | "4.2" | "5.0" | "5.1" | "5.2";
 export type VideoSound = "aac" | "pcm16" | "pcm24" | "none";
 
 /** Where a watermark is on one shape of frame, in shares: its center across and down, its width of the shorter side. */
@@ -2217,7 +2276,7 @@ export interface Recipe {
   /** from before there were recipes: that version's rate, times this */
   old_times: number | null;
   profile: H264Profile;
-  level: string;
+  level: H264Level;
   /** seconds between whole pictures */
   keyframe_s: number;
   b_frames: boolean;

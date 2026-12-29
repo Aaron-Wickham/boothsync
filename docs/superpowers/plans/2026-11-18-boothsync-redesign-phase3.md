@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19 + TS + Vite, vitest + Testing Library (ui); FastAPI + pydantic + pytest via uv (engine).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-redesign-phase3-design.md` (calls 1–11) on the parent `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` §8 Phase 3. Audit issue numbers (#1–#12) are in `/Users/aaronwickham/Documents/GitHub/boothsync/.design-steward/2026-11-17-ds-audit/ux-audit-sync-review.md`. Mockups: the "Phase 3" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (approved). Copy below is authoritative.
+**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-redesign-phase3-design.md` (calls 1–11) on the parent `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` §8 Phase 3. Audit issue numbers (#1–#12) are in `.design-steward/2026-11-17-ds-audit/ux-audit-sync-review.md`. Mockups: the "Phase 3" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (approved). Copy below is authoritative.
 
 ## Global Constraints
 - `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`. All pass at the end of every task that touches that side.

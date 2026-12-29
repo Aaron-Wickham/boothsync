@@ -392,7 +392,7 @@ Probe rules:
   - `gp_log` with `color_confidence < 0.8` → warn: "Looks like GP-Log — confirm".
   - `gp_log` and the health check reports no LUT → error, including the LUT path.
   - Resolution below the project resolution → warn: "will be upscaled".
-  - Aspect `8:7` or `4:3` → info: "centre-cropped to 16:9 for the long-form".
+  - Aspect `8:7` or `4:3` → info: "center-cropped to 16:9 for the long-form".
   - No audio → error: "no audio — sync must be set by hand".
   - `offline` → error.
   - Every `Recording.warnings` entry is passed through as warn.
@@ -418,7 +418,7 @@ Probe rules:
 
 **Interfaces:**
 - Consumes: `api.getWaveform`, `api.nudge`, `api.setManualOffset`, `toMaster`.
-- Behaviour:
+- Behavior:
   - One row per recording, showing camera label, status badge (`ok` / `needs_review` / `manual_required` / `manual`), offset (hh:mm:ss.mmm), drift in ppm and frames-over-the-recording (`drift_ppm*1e-6*duration*fps`), and confidence.
   - Rows needing attention sort first.
   - Selecting a row shows the master waveform and the recording's waveform (mapped to master time) overlaid for a 4 s window at a chosen point, plus the proxy video frame.

@@ -16,6 +16,7 @@ Everything runs on this Mac; a file is only read.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import shutil
@@ -25,6 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from boothsync.media.audio_clip import real_numbers
+from boothsync.media.ffmpeg import TEXT, one_shot
 
 log = logging.getLogger(__name__)
 
@@ -64,16 +68,13 @@ def read_tags(path: Path) -> tuple[str | None, str]:
     """(artist, title) from the file's tags, else from its name ("Artist - Title.mp3")."""
     artist = title = None
     try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=artist,title", "-of",
-                              "default=noprint_wrappers=1", str(path)], capture_output=True, text=True, timeout=20).stdout
-        for line in out.splitlines():
-            k, _, v = line.partition("=")
-            k = k.lower().removeprefix("tag:")
-            if k == "artist" and v.strip():
-                artist = v.strip()
-            elif k == "title" and v.strip():
-                title = v.strip()
-    except (OSError, subprocess.SubprocessError):
+        # Ogg and Opus keep them with the sound, not with the file
+        out = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "format_tags:stream_tags", "-of",
+                                         "json", str(path)], capture_output=True, **TEXT, timeout=20).stdout)
+        for tags in (s.get("tags") or {} for s in (*(out.get("streams") or [])[:1], out.get("format") or {})):
+            said = {k.lower(): v.strip() for k, v in tags.items()}
+            artist, title = said.get("artist") or artist, said.get("title") or title
+    except (OSError, ValueError, subprocess.SubprocessError):
         pass
     if not title:
         stem = _LEAD_NUMBER.sub("", path.stem)
@@ -88,7 +89,7 @@ _LEAD_NUMBER = re.compile(r"^(?:\d{1,3}\s*(?:[.)_]|\s-)\s*|0\d\s+)")
 
 def _own_artist(artist: str | None, title: str) -> tuple[str | None, str]:
     """A title that reads "Artist - Title" (boothsync.tracklist.parse_line's split) drops the artist it
-    repeats ("ZUKE" / "ZUKE - San Andreas Dub"), and gives one to a file whose tags have none."""
+    repeats ("NOVA" / "NOVA - Night Bus Dub"), and gives one to a file whose tags have none."""
     from boothsync.tracklist import parse_line
 
     parsed = parse_line(title)
@@ -145,12 +146,12 @@ def _features(y: np.ndarray, beats: np.ndarray) -> np.ndarray:
 
 
 def decode(path: Path) -> np.ndarray:
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path), "-vn", "-ac", "1",
-                           "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
+    proc = one_shot(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path), "-vn", "-ac", "1",
+                           "-ar", str(SR), "-f", "f32le", "-"], timeout=600)
     if proc.returncode != 0 or not proc.stdout:
         raise ValueError(f"BoothSync can't read {path.name}.")
     raw = proc.stdout[: len(proc.stdout) - len(proc.stdout) % 4]
-    return np.frombuffer(raw, dtype="<f4").copy()
+    return real_numbers(np.frombuffer(raw, dtype="<f4").copy())
 
 
 SPAN_BEATS = 32  # the set's tempo is read over stretches this long for its slowest and fastest
@@ -177,10 +178,12 @@ def master_profile(master: Path, beat_times: np.ndarray) -> Profile:
     beats = np.asarray(beat_times, float)
     st = master.stat()
     key = (str(master), st.st_mtime_ns, st.st_size, hashlib.blake2b(beats.tobytes(), digest_size=16).digest())
-    if key not in _SET_CACHE:
+    got = _SET_CACHE.get(key)
+    if got is None:
         _SET_CACHE.clear()  # one set at a time: a profile is tens of megabytes
-        _SET_CACHE[key] = set_profile(decode(master), beats)
-    return _SET_CACHE[key]
+        got = _SET_CACHE[key] = set_profile(decode(master), beats)
+        return got  # not read back: another set may have taken its place
+    return got
 
 
 TEMPO_RANGE = (0.9, 1.1)  # a track is looked for within this much of the set's tempo(s)

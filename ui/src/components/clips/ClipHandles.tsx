@@ -10,6 +10,7 @@ import { barsBetween, BEATS_PER_BAR, dragHandle, dropAtLabel, lengthLabel, moveH
 import { timeToX, xToTime, type View } from "../../lib/timeline";
 import { topLayerOpen } from "../../ui/layers";
 import { gripShift } from "../ExportHandles";
+import { useWindowDrag } from "../useWindowDrag";
 
 interface Props {
   view: View;
@@ -36,10 +37,14 @@ const LABEL: Record<ClipEdge, string> = {
 
 export default function ClipHandles({ view, widthPx, span: shown, beats, downbeats, drops, onChange, onReveal }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  // a zoom or a scroll during a drag: the pointer is read on the scale shown now
+  const scale = useRef({ view, widthPx });
+  scale.current = { view, widthPx };
   // a drag in progress, or a move the engine hasn't answered yet
   const [local, setLocal] = useState<ClipSpanTimes | null>(null);
   const report = useEdgeDrag();
   const asked = useRef(0);
+  const startDrag = useWindowDrag();
   if (widthPx <= 0) return null;
 
   const span = local ?? shown;
@@ -78,28 +83,25 @@ export default function ClipHandles({ view, widthPx, span: shown, beats, downbea
     let at: ReturnType<typeof dragHandle> = { ...was, stopped: null };
     const toSpan = (ev: PointerEvent) => {
       const left = box.current?.getBoundingClientRect().left ?? 0;
-      return dragHandle(edge, was, ev.shiftKey && downbeats.length ? downbeats : beats, xToTime(ev.clientX - left, view, widthPx));
+      return dragHandle(edge, was, ev.shiftKey && downbeats.length ? downbeats : beats, xToTime(ev.clientX - left, scale.current.view, scale.current.widthPx));
     };
     // the picture shows the clip's first frame, or its last: at the end itself the clip is over
     const frameAt = (s: ClipSpanTimes) => (edge === "start" ? s.start : s.end - LAST_FRAME_S);
     report(frameAt(was));
-    const move = (ev: PointerEvent) => {
-      at = toSpan(ev);
-      setLocal({ start: at.start, end: at.end });
-      report(frameAt(at));
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      report(null);
-      if (ev.type === "pointerup") at = toSpan(ev);
-      if (ev.type === "pointerup" && (at.start !== was.start || at.end !== was.end || at.stopped)) send({ start: at.start, end: at.end }, at.stopped);
-      else setLocal(null);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    startDrag({
+      pointerId: e.pointerId,
+      move: (ev) => {
+        at = toSpan(ev);
+        setLocal({ start: at.start, end: at.end });
+        report(frameAt(at));
+      },
+      up: (ev) => void (at = toSpan(ev)),
+      end: (cancelled) => {
+        report(null, cancelled);
+        if (!cancelled && (at.start !== was.start || at.end !== was.end || at.stopped)) send({ start: at.start, end: at.end }, at.stopped);
+        else setLocal(null);
+      },
+    });
   };
 
   return (

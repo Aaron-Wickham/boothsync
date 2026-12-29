@@ -107,6 +107,7 @@ def fit_footage(s: Shot, start: float, end: float, c: Ctx, by_cam: dict[str, Cam
     if any(min(end, u1) - max(start, u0) > EPS for u0, u1 in c.a.grid.unsure):
         flags.append("held_unsure")
     return s.model_copy(update={"start": start, "end": end, "recording_id": rid, "alive": round(alive, 4),
+                                "stand_in": False,
                                 "flags": flags})
 
 
@@ -160,8 +161,9 @@ def make_cuts(c: Ctx, tracks: list[CamTrack], seed: int, fixed=(), *, span=None,
 def current_set_edit(c: Ctx) -> Edit | None:
     """The full set's edit when it is current (made from what the set is now), else None."""
     edit, _ = store.read_edit(c.project_dir)
-    if edit is None or not store.is_current(edit.inputs_hash, store.inputs_hash(c.a, c.project, c.videos),
-                                            store.inputs_hash(c.a, c.project, c.videos, legacy=True)):
+    if edit is None or not store.is_current(edit.inputs_hash, store.inputs_hash(c.a, c.project, c.videos, people=c.people),
+                                            (store.inputs_hash(c.a, c.project, c.videos),
+                                             store.inputs_hash(c.a, c.project, c.videos, legacy=True))):
         return None
     return edit
 

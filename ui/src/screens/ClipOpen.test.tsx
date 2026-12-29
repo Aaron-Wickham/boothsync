@@ -396,9 +396,15 @@ describe("a clip that can't be shown", () => {
 
   it("the list is read and the clip isn't in it: gone", async () => {
     a.getClips.mockResolvedValue({ clips: [] });
+    c.getEdit.mockRejectedValue(new ApiError(404, "not_found"));
     renderAt();
-    const p = await panel();
-    expect(await p.findByText("This clip is gone. It may have been deleted.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Clip not found" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to clips" })).toHaveAttribute("href", "/p/p1/clips");
+    // and nothing of an open clip is left round it: no player, no timeline, no Try again for cuts that can't come
+    expect(screen.queryByRole("region", { name: "Timeline" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+    expect(screen.queryByText(/Couldn't load your cuts/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });
 

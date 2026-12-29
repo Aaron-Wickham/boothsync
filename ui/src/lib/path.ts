@@ -26,13 +26,14 @@ export function normalizePath(raw: string): string {
 }
 
 const UNSAFE = /[/\\:*?"<>|\x00-\x1f\x7f]/g;
-const MAX_NAME = 120;
+/** The longest name a project, a camera or a room sound can be given (engine: `rename_project`, `RoomPatch`, `store.folder_name`). */
+export const NAME_LIMIT = 120;
 const stripSpaceDots = (s: string) => s.replace(/^[ .]+|[ .]+$/g, "");
 
 /** A project name as the engine names its folder (engine `store.folder_name`): path and
  * Finder-unsafe characters become "-", surrounding spaces and dots go. */
 export function projectFolderName(name: string): string {
-  return stripSpaceDots(stripSpaceDots(name.trim().replace(UNSAFE, "-")).slice(0, MAX_NAME));
+  return stripSpaceDots(stripSpaceDots(name.trim().replace(UNSAFE, "-")).slice(0, NAME_LIMIT));
 }
 
 /** The folder the engine creates for a new project `name` inside `location`; null without a usable name. */

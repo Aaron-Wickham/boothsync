@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,6 +44,7 @@ function renderHome() {
       <Routes>
         <Route path="/" element={<ProjectsHome />} />
         <Route path="/p/:id/import" element={<div>import screen {location.pathname}</div>} />
+        <Route path="/p/:id" element={<div>the project, at its next step</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -88,7 +89,7 @@ describe("ago and lengthWords", () => {
     expect(ago("2026-11-19T09:00:00Z", NOW)).toBe("3 h ago");
     expect(ago("2026-11-18T09:00:00Z", NOW)).toBe("yesterday");
     expect(ago("2026-11-14T09:00:00Z", NOW)).toBe("5 days ago");
-    expect(ago("2026-10-02T09:00:00Z", NOW)).toBe("2 Oct 2026");
+    expect(ago("2026-10-02T09:00:00Z", NOW)).toBe("Oct 2, 2026");
   });
   it("says a set's length in words", () => {
     expect(lengthWords(1884)).toBe("31 min");
@@ -232,6 +233,43 @@ describe("ProjectsHome", () => {
     expect(screen.getByRole("dialog", { name: "New project" })).toBeInTheDocument();
   });
 
+  const dropFolders = (...names: string[]) => ({
+    dataTransfer: { files: names.map((n) => new File([""], n)), items: names.map((n) => ({ kind: "file", webkitGetAsEntry: () => ({ isDirectory: !n.includes(".") }) })) },
+  });
+
+  it("a drop on the welcome: one folder makes the project; two, a file, or any while BoothSync is away make none", async () => {
+    vi.stubGlobal("boothsync", { isApp: true, pathForFile: (f: File) => `/sets/${f.name}` });
+    listProjects.mockResolvedValue([]);
+    createProject.mockResolvedValue({ id: "n1" } as Project);
+    const { container } = renderHome();
+    await screen.findByRole("heading", { name: "Make your first edit" });
+    const zone = container.querySelector(".welcome-drop")!;
+    const again = () => act(async () => void window.dispatchEvent(new Event("focus")));
+    fireEvent.drop(zone, dropFolders("012", "013"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Drop one folder at a time.");
+    fireEvent.drop(zone, dropFolders("master.wav"));
+    expect(screen.getByRole("alert")).toHaveTextContent("That's a file. Drop the folder it's in.");
+    engineLost.mockReturnValue(true);
+    await again();
+    fireEvent.drop(zone, dropFolders("012"));
+    expect(createProject).not.toHaveBeenCalled();
+    engineLost.mockReturnValue(false);
+    await again();
+    fireEvent.drop(zone, dropFolders("012"));
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("012"));
+    vi.unstubAllGlobals();
+  });
+
+  it("an older project list that answers last doesn't bring back what was removed", async () => {
+    let late!: (l: ProjectSummary[]) => void;
+    listProjects.mockReturnValueOnce(new Promise((r) => (late = r))).mockResolvedValue([summary({ id: "b", name: "Kept" })]);
+    renderHome();
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByText("Kept")).toBeInTheDocument();
+    await act(async () => late([summary({ id: "a", name: "Removed" }), summary({ id: "b", name: "Kept" })]));
+    expect(screen.queryByText("Removed")).toBeNull();
+  });
+
   it("a set folder picked on the welcome makes the project named after it and opens Import with it", async () => {
     listProjects.mockResolvedValue([]);
     vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/#014 Rooftop"] });
@@ -317,6 +355,7 @@ describe("ProjectsHome keyboard", () => {
     await userEvent.keyboard("n");
     const dialog = screen.getByRole("dialog");
     const name = within(dialog).getByLabelText("Name");
+    expect(name).toHaveAttribute("maxlength", "120");
     expect(name).toHaveFocus();
     await userEvent.keyboard("nn");
     expect(name).toHaveValue("nn");
@@ -359,6 +398,15 @@ describe("New project dialog", () => {
     expect(create).not.toHaveAttribute("title");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveClass("btn");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).not.toHaveClass("ghost");
+  });
+
+  it("a set folder with a very long name fills no more than a project's name can hold", async () => {
+    listProjects.mockResolvedValue([]);
+    pick.mockResolvedValue({ paths: [`/Volumes/T7/${"x".repeat(200)}`] });
+    renderHome();
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    await waitFor(() => expect(within(dialog).getByLabelText("Name")).toHaveValue("x".repeat(120)));
   });
 
   it("the set folder first: choosing it names the project after it, and Create opens Import with it", async () => {
@@ -563,7 +611,7 @@ describe("remove, locate and open a project folder", () => {
     expect(item).toHaveClass("danger-text");
     await userEvent.click(item);
     const dialog = screen.getByRole("dialog", { name: "Remove Warehouse set from BoothSync?" });
-    expect(dialog).toHaveTextContent("Its folder and footage stay where they are.");
+    expect(dialog).toHaveTextContent("Its folder and footage stay where they are. Any video it is saving stops.");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(remove).not.toHaveBeenCalled();
     listProjects.mockResolvedValue([summary({ id: "c3", name: "Other", home: home() })]);
@@ -638,7 +686,7 @@ describe("remove, locate and open a project folder", () => {
     const dialog = screen.getByRole("dialog", { name: "Open a project folder" });
     await userEvent.type(within(dialog).getByLabelText("Project folder"), "/Volumes/T7/Sets/009{Enter}");
     await waitFor(() => expect(openFolder).toHaveBeenCalledWith("/Volumes/T7/Sets/009"));
-    expect(await screen.findByText(/import screen/)).toBeInTheDocument();
+    expect(await screen.findByText("the project, at its next step")).toBeInTheDocument();
   });
 
   it("in the app a folder that isn't a project shows why, with the path to fix", async () => {
@@ -662,6 +710,6 @@ describe("remove, locate and open a project folder", () => {
     renderHome();
     await userEvent.click(await screen.findByRole("button", { name: "Open a project folder…" }));
     await userEvent.type(screen.getByLabelText("Project folder"), "/Sets/009{Enter}");
-    expect(await screen.findByText(/import screen/)).toBeInTheDocument();
+    expect(await screen.findByText("the project, at its next step")).toBeInTheDocument();
   });
 });

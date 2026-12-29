@@ -32,9 +32,9 @@ What was measured on real recordings as each part of BoothSync was built, newest
 - Every visible drop whose beat is confident sits exactly on a grid beat 1 (0.0 ms). \* Beat unsure around the drop: timed from its own kick, 18–51 ms from the unsure grid, and the auto-cut holds rather than cut on that grid. † Bar start unsure (beat 4 by the grid): flagged ▲ in the map for a check.
 - #012 28:15–28:46 (the stretch where the beat tracker drifted): marked "Beat unsure" 28:17.7–28:45.9, so no cut lands on it.
 - Results match the spike and the engine runs exactly (same drops, same times).
-- Song map checked in the browser at 1440×900: drop lines land on the bass return in the master waveform; analysing, ready and To check states render; `[`/`]` step through drops.
+- Song map checked in the browser at 1440×900: drop lines land on the bass return in the master waveform; analyzing, ready and To check states render; `[`/`]` step through drops.
 
-**Auto-cut, Phase 2b** (2026-11-17, Apple M5, analysis version 2b.1, both sets re-imported or re-analysed with no manual input; 2 cameras each, so the ratio run is 70 / 30):
+**Auto-cut, Phase 2b** (2026-11-17, Apple M5, analysis version 2b.1, both sets re-imported or re-analyzed with no manual input; 2 cameras each, so the ratio run is 70 / 30):
 
 | | #012 (31:36) | #013 (33:36) |
 |---|---|---|
@@ -51,7 +51,7 @@ What was measured on real recordings as each part of BoothSync was built, newest
 | No-footage shots | 0 | 1 (22:56–23:41, 0.9 s without picture) |
 | Generate time | under 0.1 s | under 0.1 s |
 
-- Grid contract (script, all four edits): every shot start is a confident beat outside Beat unsure, a timed drop or a kick cut (within 1 ms); no two neighbouring shots share a camera. Every timed drop is a shot start except #013 26:08.1 and 28:38.9 (as shown in the map), where only one camera has footage, so a cut there would repeat the camera on screen.
+- Grid contract (script, all four edits): every shot start is a confident beat outside Beat unsure, a timed drop or a kick cut (within 1 ms); no two neighboring shots share a camera. Every timed drop is a shot start except #013 26:08.1 and 28:38.9 (as shown in the map), where only one camera has footage, so a cut there would repeat the camera on screen.
 - Kick cuts measured against the drums stem: median 1–4 ms from the kick attack, 95th percentile 8–16 ms; 0–6 of about 340 are over 20 ms depending on where the attack is read, worst 36 ms.
 - Footage check: both sets are fixed cameras with steady picture (darkest sample mean luma 0.22, largest shake 2.1 px against a 6 px limit), so nothing is judged unusable and the frames at the extremes look fine. A synthetic black stretch is caught in full. The 70 / 30 mix lands 5–7 points short of the target (a majority-camera shot stops growing at 3× its nominal length).
 

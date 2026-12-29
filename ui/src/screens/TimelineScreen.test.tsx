@@ -6,7 +6,7 @@ import type { Edit, EditSettings, EditView, EngineEvent, ExportView, Project, Sh
 import { FX } from "../lib/fxFixture";
 import { NEW_GRADE } from "../lib/grading";
 import { formatTimecode } from "../lib/timecode";
-import { MINUS, type LaneInfo } from "../lib/timeline";
+import { cameraCountKey, MINUS, type LaneInfo } from "../lib/timeline";
 import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 import { drop, ready } from "../test/analysisFixtures";
 import { openView, toggleView, viewIsOn } from "../test/viewMenu";
@@ -442,6 +442,26 @@ describe("Timeline: video grid", () => {
     expect(own()).toHaveLength(0);
   });
 
+  it("its own file that can't be played, with no preview on its way, says so and can be tried again", async () => {
+    const p = set012();
+    p.cameras[0].recordings[0].proxy_path = null;
+    a.getProject.mockResolvedValue(p);
+    a.projectJobs.mockResolvedValue([]);
+    renderScreen();
+    await loaded();
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "ArrowDown" }); // 100 s: Cam 1 starts
+    const tile = within(screen.getByTestId("tile-c1"));
+    const own = () => [...document.querySelectorAll<HTMLVideoElement>('[data-testid="tile-c1"] video[data-original]')];
+    const first = own();
+    fireEvent.error(first.find((v) => v.getAttribute("aria-label"))!);
+    expect(tile.getByText("Couldn't play the original file.")).toBeInTheDocument();
+    fireEvent.click(tile.getByRole("button", { name: "Try again" }));
+    expect(tile.queryByText("Couldn't play the original file.")).toBeNull();
+    expect(own()).toHaveLength(2);
+    expect(first).not.toContain(own()[0]);
+  });
+
   it("its own files stay up until the preview that came in shows the same moment", async () => {
     const p = set012();
     p.cameras[0].recordings[0].proxy_path = null;
@@ -699,6 +719,20 @@ describe("Timeline: transport and seeking", () => {
       expect(document.body).not.toHaveClass("ws-dragging-y");
     });
 
+    it("Esc, or a window that loses focus, puts a row being dragged back", async () => {
+      renderScreen();
+      const tl = await timeline();
+      const stop = [() => fireEvent.keyDown(window, { key: "Escape" }), () => fireEvent.blur(window)];
+      for (const how of stop) {
+        dragGrip("Music", 30);
+        const during = h(tl, "--master-lane-h");
+        how();
+        fireEvent.pointerUp(window, { clientY: 130, pointerId: 1 });
+        expect(h(tl, "--master-lane-h")).not.toBe(during);
+        expect(document.body).not.toHaveClass("ws-dragging-y");
+      }
+    });
+
     it("the chevron folds a row to a line and reopens it as tall as it was", async () => {
       renderCuts();
       const tl = await timeline();
@@ -739,6 +773,15 @@ describe("Timeline: transport and seeking", () => {
       const tl = await timeline();
       await waitFor(() => expect(h(tl, "--master-lane-h")).toBe("162px")); // its 86, and the camera rows' room
       expect(h(tl, "--part-row-h")).toBe("20px");
+    });
+
+    it("Music never takes so much of the cameras' room that Cuts and Motion leave the timeline", async () => {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(230);
+      renderScreen("/p/p1/motion");
+      const tl = await timeline();
+      await screen.findByRole("separator", { name: "Music row height" });
+      // 230 less the ruler, Songs, Sections and the row that says which cameras aren't lined up: not all the cameras would lend
+      await waitFor(() => expect(h(tl, "--master-lane-h")).toBe(`${230 - 24 - 28 - 24 - 28}px`));
     });
 
     it("Row height and ⌥ + wheel scale them all; Fit height fills the timeline; View puts them back", async () => {
@@ -855,8 +898,23 @@ describe("Timeline: states", () => {
     expect(masterAudio()).toBeNull();
   });
 
+  it("the project's drive goes while it plays: it stops, and doesn't go on by itself when the drive is back", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+    const back = await a.getProject("p1");
+    a.getProject.mockRejectedValue(new ApiError(404, "project_offline", ""));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await screen.findByRole("heading", { name: "Project folder is offline" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Pause", hidden: true })).toBeNull());
+    a.getProject.mockResolvedValue(back);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
   it("master offline: play disabled and the transport says so; the waveform area is hatched", async () => {
-    a.getProject.mockResolvedValue(set012({ master_offline: true }));
+    a.getProject.mockResolvedValue(set012({ master_offline: true, master_drive_away: true }));
     renderScreen();
     await loaded();
     expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
@@ -873,6 +931,31 @@ describe("Timeline: states", () => {
     expect(empty.compareDocumentPosition(screen.getByRole("timer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to Import" })).toHaveAttribute("href", "/p/p1/import");
     expect(screen.getByTestId("master-lane")).toBeInTheDocument();
+  });
+
+  it.each(["cuts", "motion", "colour", "export"])("no cameras on %s: its panel says to add one, once, with the way there", async (step) => {
+    a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
+    renderScreen(`/p/p1/${step}`);
+    expect(await screen.findByRole("heading", { name: "Add a camera first" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Go to Import" })).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "No footage yet" })).toBeNull();
+    expect(screen.getByTestId("master-lane")).toBeInTheDocument();
+  });
+
+  it("the skeleton is the screen's shape: every row the step will show, and its panel", () => {
+    a.getProject.mockReturnValue(new Promise(() => {}));
+    window.sessionStorage.setItem(cameraCountKey("p1"), "3");
+    const rows = () => [...document.querySelectorAll<HTMLElement>("[data-sk]")].map((r) => r.dataset.sk);
+    const tall = () => [...document.querySelectorAll<HTMLElement>("[data-sk]")].reduce((n, r) => n + parseInt(r.style.height, 10), 0);
+    const { unmount } = renderCuts();
+    expect(rows()).toEqual(["songs", "sections", "music", "cuts", "motion", "cameras", "camera-0", "camera-1", "camera-2"]);
+    expect(document.querySelector(".tl-skeleton .side-panel")).not.toBeNull();
+    const onCuts = tall();
+    unmount();
+    renderScreen("/p/p1/motion");
+    expect(rows()).toEqual(["songs", "sections", "music", "cuts", "motion"]);
+    expect(tall()).toBe(onCuts); // the picture above it doesn't move from step to step
+    window.sessionStorage.removeItem(cameraCountKey("p1"));
   });
 
   it("loading: skeleton grid and lanes, transport not yet there", async () => {
@@ -1450,6 +1533,29 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   const next = () => screen.getByRole("button", { name: /^Next: / });
   const primaries = () => document.querySelectorAll(".btn.primary");
 
+  it("Color: Auto grade is the only white button until it has been used", async () => {
+    withEdit();
+    vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {}, auto: { available: true, done: null } } as never);
+    renderScreen("/p/p1/colour");
+    expect(await screen.findByRole("button", { name: "Auto grade" })).toHaveClass("primary");
+    expect(next()).toHaveTextContent("Next: Export");
+    expect(primaries()).toHaveLength(1);
+  });
+
+  it("Color: keys up to 9 pick the camera to grade, and never change a cut", async () => {
+    withEdit();
+    const more = Array.from({ length: 9 }, (_, i) => cam(`Cam ${i + 1}`, [rec(`r${i + 1}`)], `c${i + 1}`));
+    a.getProject.mockResolvedValue(set012({ cameras: more }));
+    const patch = vi.spyOn(api, "patchShots").mockResolvedValue({} as never);
+    vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {} } as never);
+    renderScreen("/p/p1/colour");
+    await screen.findByRole("region", { name: "Color" });
+    const cams = within(screen.getByRole("group", { name: "Cameras" })).getAllByRole("button");
+    fireEvent.keyDown(window, { code: "Digit9", key: "9" });
+    expect(cams[8]).toHaveAttribute("aria-pressed", "true");
+    expect(patch).not.toHaveBeenCalled();
+  });
+
   it("Color: the scopes, every camera and Before / After round the picture; a tile, or its number, is the camera graded; Next: Export", async () => {
     withEdit();
     vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {} } as never);
@@ -1478,6 +1584,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(patch).not.toHaveBeenCalled();
     expect(next()).toHaveTextContent("Next: Export");
     expect(primaries()).toHaveLength(1);
+    // from the rows' end of the page, one press to the panel
+    fireEvent.click(screen.getByRole("link", { name: "Skip to the panel" }));
+    expect(within(panel).getByRole("heading", { name: "Color" })).toHaveFocus();
     // the cuts are not changed from here
     expect(screen.queryByRole("radiogroup", { name: "Video view" })).toBeNull();
     fireEvent.click(next());
@@ -1643,6 +1752,22 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBe(t0);
     fireEvent.keyDown(document.body, { key: "ArrowRight", code: "ArrowRight" }); // not on a handle: a frame on
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(t0 + FRAME, 2);
+  });
+
+  it("Sync and back: the playhead is where it was, not at the music's start again", async () => {
+    withEdit();
+    renderScreen("/p/p1/export");
+    await loaded();
+    const at = () => Number(playhead().getAttribute("aria-valuenow"));
+    await waitFor(() => expect(at()).toBe(10));
+    fireEvent.keyDown(document.body, { key: "ArrowRight", code: "ArrowRight", shiftKey: true });
+    const left = at();
+    expect(left).toBeGreaterThan(10);
+    fireEvent.click(screen.getByRole("link", { name: /^Sync/ }));
+    await waitFor(() => expect(screen.queryByTestId("tracks")).toBeNull());
+    fireEvent.click(screen.getByRole("link", { name: /^Export/ }));
+    await loaded();
+    await waitFor(() => expect(at()).toBe(left));
   });
 
   it("Export: Show the start and Show the end zoom to the fades", async () => {
@@ -1883,15 +2008,14 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(within(strip()).queryByRole("link", { name: /drops? to check/ })).toBeNull();
   });
 
-  it("Motion: the Motion section and no cut controls; the panel says what Motion does, Next: Color is the one accent", async () => {
+  it("Motion: its own panel and no cut controls; the panel says what Motion does, Next: Color is the one accent", async () => {
     withEdit();
     renderScreen("/p/p1/motion");
     const panel = await screen.findByRole("region", { name: "Motion controls" });
-    const fx = within(await within(panel).findByTestId("effects"));
-    expect(fx.getByRole("radiogroup", { name: "Motion" })).toBeInTheDocument();
+    expect(await within(panel).findByTestId("effects")).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Re-cut all" })).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
-    expect(within(strip()).getByText("Zooms on every cut, bigger on drops", { selector: ".step-note *" })).toBeInTheDocument();
+    expect(within(strip()).getByText("Zooms, bigger on drops", { selector: ".step-note *" })).toBeInTheDocument();
     expect(within(strip()).getByRole("link", { name: "3 drops to check" })).toHaveAttribute("href", "/p/p1/drops");
     expect(next()).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);

@@ -15,6 +15,9 @@ describe("cameraNameFromPaths", () => {
     expect(cameraNameFromPaths(["/Volumes/CARD/DCIM/100GOPRO/GX010021.MP4"])).toBeNull();
     expect(cameraNameFromPaths([])).toBeNull();
   });
+  it("a folder's long name is cut where a typed one stops", () => {
+    expect(cameraNameFromPaths([`/Volumes/T7/SET 014/${"x".repeat(200)}`])).toHaveLength(120);
+  });
   it("only the engine's own name gives way", () => {
     expect(isDefaultCameraName("Cam 3")).toBe(true);
     expect(isDefaultCameraName("Stage left")).toBe(false);

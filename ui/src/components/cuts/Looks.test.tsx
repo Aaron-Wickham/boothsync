@@ -207,6 +207,15 @@ describe("Looks", () => {
     expect(a.setCutFeature).toHaveBeenCalledTimes(1);
   });
 
+  it("the user's own looks that can't be read say so, with Try again", async () => {
+    vi.spyOn(client, "getLooks").mockRejectedValueOnce(new ApiError(500, "internal", "boom")).mockResolvedValue({ looks: [] });
+    render(<Looks settings={{ ...base, plan: "even" }} actions={actions()} disabled={false} />);
+    expect(await screen.findByText("Couldn't load your own looks.")).toBeInTheDocument();
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText("Couldn't load your own looks.")).toBeNull());
+  });
+
   it("an older engine: the four Looks work, with nothing to save or preview", async () => {
     vi.spyOn(client, "getLooks").mockRejectedValue(new ApiError(404, "not_found", ""));
     const preview = vi.spyOn(client, "previewLook");

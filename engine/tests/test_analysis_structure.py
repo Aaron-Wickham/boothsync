@@ -94,7 +94,7 @@ def test_classic_build_then_drop_is_a_visible_full_drop():
 def test_kick_envelope_is_required_and_must_cover_the_set():
     grid, feats = make(build_drop())
     with pytest.raises(TypeError):
-        find_drops(feats, grid)  # noqa: the envelope is a required keyword argument
+        find_drops(feats, grid)  # the envelope is a required keyword argument
     short = np.zeros(int(feats[-1].end * RATE * 0.5), dtype=np.float32)
     with pytest.raises(ValueError):
         find_drops(feats, grid, kick_env=short, env_rate=RATE)

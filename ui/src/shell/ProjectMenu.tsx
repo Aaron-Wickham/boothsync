@@ -4,7 +4,10 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Project, ProjectSummary } from "../api/types";
 import { desktop } from "../lib/desktop";
+import { useFitProjectName } from "../lib/fitProjectName";
+import { openPath } from "../lib/openPath";
 import { describeError } from "../lib/errors";
+import { NAME_LIMIT } from "../lib/path";
 import { ago, lengthWords, RemoveProjectDialog } from "../screens/ProjectsHome";
 import { useLayer } from "../ui/layers";
 import { Popover } from "../ui/Popover";
@@ -49,6 +52,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
   const [removing, setRemoving] = useState(false);
   const [shownName, setShownName] = useState(project.name);
   useEffect(() => setShownName(project.name), [project.name]);
+  useFitProjectName(anchor, shownName);
   const app = desktop();
   // while renaming, Esc cancels the rename only (the top layer), not the whole card
   useLayer(open && renaming, () => {
@@ -56,11 +60,13 @@ export default function ProjectMenu({ project }: { project: Project }) {
     setRenaming(false);
   });
 
+  const asked = useRef(0);
   const load = () => {
+    const mine = ++asked.current;
     setList((cur) => (cur.state === "ready" ? cur : { state: "loading" }));
     api.listProjects().then(
-      (projects) => setList({ state: "ready", projects }),
-      () => setList((cur) => (cur.state === "ready" ? cur : { state: "error" })),
+      (projects) => mine === asked.current && setList({ state: "ready", projects }),
+      () => mine === asked.current && setList((cur) => (cur.state === "ready" ? cur : { state: "error" })),
     );
   };
   const close = () => {
@@ -88,9 +94,12 @@ export default function ProjectMenu({ project }: { project: Project }) {
     ? [me.home.songs ? `${me.home.songs} ${me.home.songs === 1 ? "song" : "songs"}` : null, me.home.duration_s ? lengthWords(me.home.duration_s) : null].filter(Boolean).join(" · ")
     : null;
 
+  const sending = useRef(false); // Return saves, and leaving the field saves: one request for the two
   async function save() {
+    if (sending.current) return;
     const name = draft.trim();
     if (!name || name === shownName) return setRenaming(false);
+    sending.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -101,6 +110,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
     } catch (e) {
       setError(describeError(e, "Couldn't rename it. Try again."));
     } finally {
+      sending.current = false;
       setSaving(false);
     }
   }
@@ -140,8 +150,9 @@ export default function ProjectMenu({ project }: { project: Project }) {
                   // the old name starts selected: typing replaces it
                   onFocus={(e) => e.currentTarget.select()}
                   value={draft}
-                  disabled={saving}
-                  maxLength={120}
+                  readOnly={saving} // not disabled: a name that can't be saved keeps the keyboard's focus
+                  aria-busy={saving || undefined}
+                  maxLength={NAME_LIMIT}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={onKey}
                   onBlur={() => void save()}
@@ -197,7 +208,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
               <ul className="plain" aria-labelledby={`${cardId}-recent`}>
                 {others.map((p) => (
                   <li key={p.id}>
-                    <button type="button" className="pm-row" disabled={gone(p)} title={gone(p) ? "Its drive isn't connected." : undefined} onClick={() => go(`/p/${p.id}/import`)}>
+                    <button type="button" className="pm-row" disabled={gone(p)} title={gone(p) ? "Its drive isn't connected." : undefined} onClick={() => go(openPath(p))}>
                       <Pic p={p} small />
                       <span className="pm-row-name">{p.name}</span>
                       <span className="muted pm-row-when">{gone(p) ? "offline" : ago(touched(p))}</span>

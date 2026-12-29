@@ -2,7 +2,7 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cam, job, project, rec } from "../test/fixtures";
 import type { Job } from "../api/types";
-import { groupJobs, jobsForProject, jobShort, jobTitle, overallPct, useJobStats } from "./jobs";
+import { groupJobs, jobsForProject, jobShort, jobTitle, overallPct, runningPct, useJobStats } from "./jobs";
 
 describe("overallPct and groupJobs", () => {
   const jobs = [
@@ -131,5 +131,15 @@ describe("dismissing a failed job", () => {
     expect(groupJobs([failed, again], result.current).failed.map((j) => j.id)).toEqual(["j2"]);
     expect(JSON.parse(localStorage.getItem("boothsync:jobs:dismissed")!)).toEqual(["j1"]);
     resetDismissedJobs();
+  });
+});
+
+describe("runningPct", () => {
+  it("stops at 99 until the job is done", () => {
+    expect(runningPct(0.996)).toBe(99);
+    expect(runningPct(1)).toBe(99);
+    expect(runningPct(0.5)).toBe(50);
+    expect(runningPct(-1)).toBe(0);
+    expect(overallPct([job("a", { status: "running", progress: 0.999 })])).toBe(99);
   });
 });

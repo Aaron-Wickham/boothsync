@@ -19,7 +19,6 @@ from boothsync.project.models import (
     SyncWindow,
 )
 from boothsync.sync.clock_place import (
-    SEARCH_S,
     ClockModel,
     _fit,
     _place_one,

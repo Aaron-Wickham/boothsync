@@ -50,17 +50,34 @@ def _secs(h: str | None, m: str, s: str) -> float:
     return int(h or 0) * 3600 + int(m) * 60 + int(s)
 
 
-def parse_line(line: str) -> Track | None:
+_NUMBER_DASH = re.compile(r"^\s*(\d{1,3})\s*[-–—]\s+")
+
+
+def _numbered(s: str, place: int | None) -> re.Match | None:
+    """The number a line of the list starts with. "311 - Amber" is an artist and a title, unless it is the 311th line."""
+    m = _LEAD.match(s)
+    dash = _NUMBER_DASH.match(s)
+    if m is not None and dash is not None and int(dash.group(1)) != place and not _SEP.search(s[dash.end():]):
+        return None
+    return m
+
+
+def parse_line(line: str, place: int | None = None) -> Track | None:
+    """One line of a list; `place`: which track of the list it is, from 1."""
     s = line.strip()
     if not s or s.startswith(("//", "#!")):
         return None
     t = None
+    number = False
     for _ in range(2):  # "1. 12:34 Artist - Title" or "12:34 1. Artist - Title"
         m = _TIME_AT.match(s)
-        if m and (not m.group(1) or len(m.group(2)) <= 2) and m.end() < len(s):
+        if m and (not m.group(1) or len(m.group(2)) <= 2):
+            if m.end() == len(s):
+                return None  # a time and nothing else names no track
             t = _secs(m.group(1), m.group(2), m.group(3))
             s = s[m.end():]
-        s = _LEAD.sub("", s, count=1)
+        if not number and (m := _numbered(s, place)) is not None:
+            number, s = True, s[m.end():]
     s = s.strip(" \t-–—|")
     if not s:
         return None
@@ -73,7 +90,10 @@ def parse_line(line: str) -> Track | None:
 def parse_text(text: str) -> list[Track]:
     if len(text) > MAX_TEXT:
         raise TracklistError("That list is too long. Paste one track per line.")
-    tracks = [x for x in (parse_line(l) for l in text.splitlines()) if x is not None]
+    tracks: list[Track] = []
+    for line in text.splitlines():
+        if (track := parse_line(line, len(tracks) + 1)) is not None:
+            tracks.append(track)
     if not tracks:
         raise TracklistError("No tracks found. Paste one track per line, like “Artist - Title”.")
     if len(tracks) > MAX_TRACKS:
@@ -305,11 +325,14 @@ def _match(env: np.ndarray, track: Track, covered: np.ndarray | None = None,
         if ccov is not None:
             score = np.where((ccov[m:] - ccov[:-m]) / m > FREE_MAX, -1.0, score)
         starts = np.arange(len(score)) - a
-        ok = (starts >= -a) & (starts < n)
+        # the starts before the set's own are all its first second: the best of them stands for it, and what
+        # the set holds of the track is what is left of it
+        ok = (starts > 0) & (starts < n)
+        ok[int(np.argmax(np.where(starts <= 0, score, -2.0)))] = True
         idx = np.clip(starts, 0, n - 1)
         better = ok & (score > curve[idx])
         curve[idx[better]] = score[better]
-        span[idx[better]] = L / ENV_RATE
+        span[idx[better]] = (L + np.minimum(starts[better], 0)) / ENV_RATE
     i = int(np.argmax(curve))
     if curve[i] <= -1:
         return None
@@ -391,7 +414,7 @@ KEPT_FIELDS = ("duration_s", "waveform", "found_t", "found_end", "found_score", 
 
 
 def _key(t: Track) -> str:
-    """A track as the list names it ("ZUKE – San Andreas Dub" and "ZUKE - ZUKE - San Andreas Dub" are one)."""
+    """A track as the list names it ("NOVA – Night Bus Dub" and "NOVA - NOVA - Night Bus Dub" are one)."""
     return track_name(t.artist, t.title).casefold()
 
 

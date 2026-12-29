@@ -150,7 +150,7 @@ def test_put_and_delete_the_tracklist(client):
 
 from boothsync.analysis.effective import song_names  # noqa: E402
 from boothsync.analysis.effective import EffectiveSong  # noqa: E402
-from boothsync.tracklist import keep_waveforms, locate  # noqa: E402
+from boothsync.tracklist import _match, keep_waveforms, locate  # noqa: E402
 
 
 def shape(seconds, seed):
@@ -195,10 +195,10 @@ def test_editing_a_soundcloud_list_as_text_keeps_each_tracks_waveform():
 
 def test_editing_a_list_as_text_even_unchanged_keeps_where_each_track_was_found_by_its_file():
     from boothsync.tracklist import make_tracklist
-    placed = Track(artist="ZUKE", title="San Andreas Dub", found_t=97.2, found_end=240.0, found_score=0.8, found_by="file",
-                   file="/t/zuke.mp3", heard=(90.0, 246.0), drops=[150.5], sung=[(100.0, 120.0)], vocals_checked=True)
+    placed = Track(artist="NIMO", title="Harbor Lane Dub", found_t=97.2, found_end=240.0, found_score=0.8, found_by="file",
+                   file="/t/nimo.mp3", heard=(90.0, 246.0), drops=[150.5], sung=[(100.0, 120.0)], vocals_checked=True)
     old = Tracklist(tracks=[placed, Track(artist="B", title="y")], source="files")
-    kept = keep_waveforms(make_tracklist("ZUKE – San Andreas Dub\nB – y", None), old)  # the Edit… text, as is
+    kept = keep_waveforms(make_tracklist("NIMO – Harbor Lane Dub\nB – y", None), old)  # the Edit… text, as is
     assert kept.tracks[0].model_dump(exclude={"t"}) == placed.model_dump(exclude={"t"})
     assert kept.tracks[1].found_by is None
 
@@ -246,17 +246,17 @@ def test_a_timed_list_out_of_order_names_each_song_by_its_time():
 
 def test_a_name_says_the_artist_once_when_the_title_already_starts_with_it():
     from boothsync.project.models import Track, Tracklist
-    tl = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub"), Track(artist="zuke", title="Zuke – Other"),
-                           Track(artist="Hot Meal Records", title="Ollie Lishman - DROP IT"), Track(title="Solo")])
-    assert [tl.name(i) for i in range(4)] == ["ZUKE – San Andreas Dub", "zuke – Other", "Hot Meal Records – Ollie Lishman - DROP IT", "Solo"]
+    tl = Tracklist(tracks=[Track(artist="NIMO", title="NIMO - Harbor Lane Dub"), Track(artist="nimo", title="Nimo – Other"),
+                           Track(artist="Cold Plate Records", title="Perry Nolan - TURN IT"), Track(title="Solo")])
+    assert [tl.name(i) for i in range(4)] == ["NIMO – Harbor Lane Dub", "nimo – Other", "Cold Plate Records – Perry Nolan - TURN IT", "Solo"]
 
 
 def test_editing_a_list_whose_names_repeat_the_artist_keeps_where_each_track_plays():
-    """The Edit box shows "ZUKE – San Andreas Dub" for a file tagged ZUKE / "ZUKE - San Andreas Dub":
+    """The Edit box shows "NIMO – Harbor Lane Dub" for a file tagged NIMO / "NIMO - Harbor Lane Dub":
     taking the text back keeps that track's placement."""
     from boothsync.project.models import Track, Tracklist
     from boothsync.tracklist import keep_waveforms, make_tracklist
-    old = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub", found_t=10.0, found_end=90.0,
+    old = Tracklist(tracks=[Track(artist="NIMO", title="NIMO - Harbor Lane Dub", found_t=10.0, found_end=90.0,
                                   found_by="file", drops=[40.0]), Track(artist="B", title="Two", found_t=100.0, found_end=200.0, found_by="file")])
     text = "\n".join(old.name(i) for i in range(len(old.tracks)))
     new = keep_waveforms(make_tracklist(text, None), old)
@@ -348,3 +348,12 @@ def test_a_tracks_file_drop_after_the_next_track_is_found_playing_is_not_a_drop(
     tl.tracks[0].drops = [bar_t(33), bar_t(68)]
     shown = [d.t for d in effective_analysis(st, AnalysisOverrides(), tl).drops if d.visible]
     assert shown == [bar_t(33)]
+
+
+def test_a_track_cut_off_at_the_start_scores_by_its_best_place_not_its_last_one_tried():
+    """Every place where the track starts before the set does counts as a start at 0: the best of them is kept."""
+    a, b = shape(300, 11), shape(400, 12)
+    env = np.concatenate([a[20:], b]) / 140  # the recording starts 20 s into the track
+    t = Track(title="A", duration_s=300, waveform=[int(x) for x in np.interp(np.linspace(0, 299, 1800), np.arange(300), a)])
+    start, end, score, other = _match(env, t)
+    assert start == 0.0 and score > 0.95 and score > other + 0.1

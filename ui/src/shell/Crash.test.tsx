@@ -71,3 +71,16 @@ it("only ever reloads an address of its own", () => {
   expect(ownPath("/p/a/cuts")).toBe("/p/a/cuts");
   for (const bad of [null, "https://example.com/", "//example.com/x", "/\\example.com", "/stopped?from=/"]) expect(ownPath(bad)).toBe("/");
 });
+
+it("a screen that broke is written to the console with its name, the error and where in the screen it was", () => {
+  const boom = new Error("Cannot read x");
+  const Broken = () => {
+    throw boom;
+  };
+  render(
+    <CrashBoundary where="Drops">
+      <Broken />
+    </CrashBoundary>,
+  );
+  expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Drops"), boom, expect.stringContaining("Broken"));
+});

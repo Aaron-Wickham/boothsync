@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisView, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready, song, steadyGrid } from "../test/analysisFixtures";
+import { quiet } from "../test/quiet";
 import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 import { toggleView } from "../test/viewMenu";
 
@@ -102,6 +103,14 @@ describe("Song map: layout and drawing", () => {
     expect(head()).toHaveTextContent("Songs2");
     expect(head()).toHaveTextContent("Sections");
     expect(within(head()).getByRole("button", { name: "3 to check" })).toHaveTextContent(/^3$/);
+  });
+
+  it("no songs, no sections: each row says so in one line", async () => {
+    a.getAnalysis.mockResolvedValue(ready({ songs: [], parts: [], drops: [] }));
+    renderScreen();
+    await stripReady();
+    expect(await within(strip()).findByText("No songs found")).toBeInTheDocument();
+    expect(within(strip()).getByText("No sections found")).toBeInTheDocument();
   });
 
   it("with nothing left to check the head shows the drop count", async () => {
@@ -306,9 +315,9 @@ describe("Song map: summary and keys", () => {
       "Song 2 · Drop 1: bar start unsure",
     ].forEach((name, i) => expect(rows[i]).toHaveAccessibleName(name)); // the ▲ / ┈ glyphs are aria-hidden
     expect(side()).toHaveTextContent("Beat unsure: 0:31 in 1 stretch");
-    expect(side()).toHaveTextContent("Analyzed 17 Nov, 21:14");
+    expect(side()).toHaveTextContent("Analyzed Nov 17, 21:14");
     expect(side()).not.toHaveTextContent("took 2:31"); // how long it took is the footer's tooltip
-    expect(side().querySelector(".side-footer")).toHaveAttribute("title", "Analyzed 17 Nov, 21:14 · took 2:31");
+    expect(side().querySelector(".side-footer")).toHaveAttribute("title", "Analyzed Nov 17, 21:14 · took 2:31");
     expect(side()).not.toHaveTextContent("Your edits");
   });
 
@@ -323,9 +332,9 @@ describe("Song map: summary and keys", () => {
     expect(side()).toHaveTextContent("The sound changes here, but not clearly enough to start a song. New songs become chapters.");
     expect(within(list).getByText("25:00")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Possible new song at 25:00. Play from 2 bars before." })).toBeInTheDocument();
-    fireEvent.click(within(list).getByRole("button", { name: "New song here" }));
+    fireEvent.click(within(list).getByRole("button", { name: "New song at 25:00" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "split_song", t: 1500 }]));
-    fireEvent.click(within(list).getByRole("button", { name: "Not a new song" }));
+    fireEvent.click(within(list).getByRole("button", { name: "No new song at 25:00" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "dismiss_song_maybe", t: 1500 }]));
   });
 
@@ -385,7 +394,7 @@ describe("Song map: summary and keys", () => {
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
     expect(playheadAt()).toBe(600);
     fireEvent.keyDown(window, { key: "“", code: "BracketLeft", altKey: true });
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"); // none before it
   });
 

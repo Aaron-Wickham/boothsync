@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +25,7 @@ from boothsync.export.mixdown import seq_fps
 from boothsync.export.recipe import Spec
 from boothsync.export.render import Looks, frame_command, is_still, item_at, item_graph, item_input, scaled_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
+from boothsync.media.ffmpeg import one_shot
 
 log = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ def _read_small(seq: ExportSequence, frame: int, looks: Looks, folder: Path, pro
     cmd = score_command(seq, frame, looks, folder, proxies)
     if cmd is None:
         return None
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", *cmd], capture_output=True)
+    proc = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", *cmd])
     w, h = scaled_size(seq, SCORE_W / seq.width)
     if proc.returncode != 0 or len(proc.stdout) < w * h or h < 3:
         return None
@@ -118,7 +118,7 @@ def picked_frame(seq: ExportSequence, frame: int, looks: Looks, folder: Path, wi
         cmd = frame_command(seq, frame, looks, folder, out, width, spec)
         if cmd is None:
             return None
-        proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd], capture_output=True)
+        proc = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd])
         if proc.returncode != 0 or not out.is_file():
             log.warning("couldn't draw the poster: %s", proc.stderr[-500:])
             return None
@@ -132,13 +132,18 @@ def write_poster(seq: ExportSequence, around: int, looks: Looks, dest: Path, fol
     if f is None:
         return None
     dest.parent.mkdir(parents=True, exist_ok=True)
-    cmd = frame_command(seq, f, looks, folder, dest, min(JPEG_W, seq.width))
+    part = dest.with_name(f".{dest.stem}.part{dest.suffix}")
+    cmd = frame_command(seq, f, looks, folder, part, min(JPEG_W, seq.width))
     if cmd is None:
         return None
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd], capture_output=True)
-    if proc.returncode != 0 or not dest.is_file():
-        log.warning("couldn't write the poster %s: %s", dest, proc.stderr[-500:])
-        return None
+    try:
+        proc = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd])
+        if proc.returncode != 0 or not part.is_file():
+            log.warning("couldn't write the poster %s: %s", dest, proc.stderr[-500:])
+            return None
+        os.replace(part, dest)
+    finally:
+        part.unlink(missing_ok=True)
     return dest
 
 

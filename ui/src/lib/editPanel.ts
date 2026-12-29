@@ -12,9 +12,9 @@ export type Energy = (typeof ENERGIES)[number]["value"];
 
 /** Shot plans (engine edit/plans.py): which camera roles each kind of section favours. */
 export const PLANS = [
-  { value: "club", label: "Club", help: "The DJ in builds and verses, the room on every drop, the decks while tracks blend." },
-  { value: "crowd", label: "Crowd", help: "Like Club, with more of the room and wide shots everywhere." },
-  { value: "dj", label: "DJ", help: "Like Club, with more of the DJ's face and hands everywhere." },
+  { value: "club", label: "Standard", help: "The DJ in builds and verses, the decks while tracks blend. Drops open on the DJ, then the crowd leads." },
+  { value: "crowd", label: "Crowd", help: "Like Standard, with more of the room and wide shots everywhere." },
+  { value: "dj", label: "DJ", help: "Like Standard, with more of the DJ's face and hands everywhere." },
   { value: "even", label: "Even", help: "Every camera by the mix alone; the type of section doesn't change who's on." },
 ] as const;
 export const planOf = (s: { plan?: ShotPlan }): ShotPlan => s.plan ?? "even";
@@ -25,6 +25,11 @@ const EDGE_BEATS = { min: 2, max: 32 };
 const clampBeats = (n: number) => Math.min(EDGE_BEATS.max, Math.max(EDGE_BEATS.min, Math.round(n)));
 /** The engine's rates at Normal (cadence.RATE), divided by Energy. */
 export const KIND_RATE: Record<PartKind, number> = { intro: 16, verse: 8, hook: 8, groove: 8, build: 16, drop: 4, breakdown: 16, outro: 16, mix: 16 };
+/** A verse's shots average a little over that rate and a hook's a little under it (generate.KIND_LENGTHS): only at the
+ * app's own rate, never at one the user set. */
+export const KIND_LENGTHS: Partial<Record<PartKind, number>> = { verse: 1.15, hook: 0.85 };
+/** What a section type's shots average, in beats, when nothing sets their rate. */
+export const autoBeats = (kind: PartKind, energy: number) => Math.round(scaleRate(KIND_RATE[kind], energy) * (KIND_LENGTHS[kind] ?? 1));
 /** Beats per shot outside any section, at Normal (cadence.RATE["outside"]). */
 export const OUTSIDE_RATE = 16;
 /** A build's default quarters, earliest first (cadence.BUILD_STEPS): the ramp 16 → 2. */
@@ -88,7 +93,7 @@ export function autoRateText(kind: PartKind, energy: number): string {
     const [a, , , z] = BUILD_STEPS.map((n) => clampBeats(n / energy));
     return `Auto: ${a} to ${z}, faster toward the drop.`;
   }
-  return `Auto: ${clampBeats(KIND_RATE[kind] / energy)} beats at ${energyWord(energy)}.`;
+  return `Auto: ${KIND_LENGTHS[kind] ? "about " : ""}${autoBeats(kind, energy)} beats at ${energyWord(energy)}.`;
 }
 
 export const PART_RATES: PartRate[] = [2, 4, 8, 16, 32];
@@ -204,7 +209,7 @@ export interface Block {
 /** Why Generate edit is disabled, as text; null when it can run. */
 export function generateBlock(view: EditView, analysis: AnalysisBrief): Block | null {
   if (view.status !== "blocked") return null;
-  if (view.blocked_reason === "no_synced_camera") return { text: "Sync at least one camera first.", link: true };
+  if (view.blocked_reason === "no_synced_camera") return { text: "No camera is in time with the music yet.", link: true };
   const p = analysis.phase;
   if (p === "running") return { text: `Waiting for the music analysis${analysis.pct !== null ? ` (${analysis.pct}%)` : ""}.`, link: false };
   if (p === "queued" || p === "loading") return { text: "Music analysis is queued.", link: false };

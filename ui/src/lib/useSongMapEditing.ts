@@ -20,7 +20,7 @@ import {
   type SelectFn,
   type Selection,
 } from "./songMap";
-import { applyOptimistic, boundaryDragTarget, edits, PHRASE_BARS, stepDownbeat, type Edit, type Optimistic } from "./songMapEdit";
+import { applyOptimistic, boundaryDragTarget, edits, PAUSED, PHRASE_BARS, stepDownbeat, type Edit, type Optimistic } from "./songMapEdit";
 import { useAnalysis } from "./useAnalysis";
 import { useSongMapEdits, type SongMapEdits } from "./useSongMapEdits";
 import type { Project } from "../api/types";
@@ -37,7 +37,7 @@ interface Options {
   now: () => number;
   /** it is playing now (read at key time) */
   playing?: () => boolean;
-  /** the playhead (Split at playhead reads the song under it, re-rendering only when that song changes) */
+  /** the playhead (Split here reads the song under it, re-rendering only when that song changes) */
   playhead: PlayheadStore;
 }
 
@@ -142,7 +142,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
     // the item is gone (merged, removed, re-analysed away): back to the summary. A drop or boundary
     // an edit is still creating exists only once the engine answers: keep it selected meanwhile.
     const waiting = selection && pendingSel.some((p) => p.kind === selection.kind && Math.abs(p.t - selection.t) < 1e-6);
-    if (selection && data && !resolved && !preview && !waiting) setSelection(null);
+    if (selection && data && !resolved && !preview && !waiting) setSelection((now) => (now === selection ? null : now)); // not what was picked since
   }, [selection, data, resolved, preview, pendingSel]);
   const select = useCallback<SelectFn>(
     (sel, seekT) => {
@@ -182,7 +182,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
   const rename = useCallback(
     (sel: Selection) => {
       if (base.readOnly) {
-        say("Edits are paused until the new analysis is ready.");
+        say(PAUSED);
         return;
       }
       setSelection(sel);

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from boothsync import grade_presets
 from boothsync.auto_grade import Moment, Shots, follow, look_good
@@ -122,3 +121,15 @@ def test_already_graded_footage_is_not_converted(client, rig):
     s = next(c for c in r.json()["cameras"] if c["camera_id"] == loud)
     assert (r.status_code, s["profile"], s["choice"], s["name"]) == (200, "graded", "graded", None)
     assert s["live"]["r-loud"]["original"] is None
+
+
+def test_a_replaced_presets_colour_file_goes_with_it(client, rig, tmp_path):
+    pid, *_ = rig
+    files = [client.post(f"{_base(pid)}/files", json={"paths": [str(_file(tmp_path, n, lambda c, k=k: c ** k))]}).json()["added"][0] for n, k in (("One", 1.2), ("Two", 1.4))]
+    for name, file in (("Night", files[0]), ("Other", files[0]), ("Night", files[1])):
+        client.patch(f"{_base(pid)}/look", json={"name": "file", "file": file})
+        assert _save(client, pid, name).status_code == 200
+    kept = lambda: {f.name.split(".")[0].split("-original")[0] for f in (grade_presets.files_folder() / "colour").iterdir()}  # noqa: E731
+    assert kept() == set(files)  # another preset still uses the first
+    assert _save(client, pid, "Other").status_code == 200
+    assert kept() == {files[1]}

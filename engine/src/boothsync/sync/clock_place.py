@@ -223,7 +223,9 @@ def _strong(res: SyncResult) -> bool:
         res.status in ("ok", "needs_review")
         and not any(x.level == "warn" and x.code != "overlaps_recording" for x in res.reasons)
         and res.confidence >= MIN_CONFIDENCE
-        and sum(w.inlier for w in res.windows) >= MIN_INLIER_WINDOWS
+        # a short recording can be ok on 3 or 4 check points (service.points_needed)
+        and (sum(w.inlier for w in res.windows) >= MIN_INLIER_WINDOWS
+             or (res.status == "ok" and not any(x.code == "placed_by_clock" for x in res.reasons)))
     )
 
 

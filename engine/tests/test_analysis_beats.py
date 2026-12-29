@@ -1,4 +1,3 @@
-import json
 
 import numpy as np
 import pytest
@@ -11,7 +10,7 @@ from boothsync.analysis import models
 @pytest.fixture(autouse=True)
 def home(request, tmp_path, monkeypatch):
     if request.node.get_closest_marker("slow"):
-        return  # real models, real device, real BOOTHSYNC_HOME
+        return  # real models, real device, with a copy of the weights in the test's home (conftest)
     monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(models, "ensure_beat_model", lambda: None)
     monkeypatch.setattr(models, "device", lambda: "cpu")
@@ -112,6 +111,17 @@ def test_decodes_24bit_48k_to_22050_mono(tmp_path):
     sig = B.decode_mono(p)
     assert sig.ndim == 1 and abs(len(sig) - 22050) < 50
     assert 0.3 < np.abs(sig).max() < 0.8
+
+
+def test_samples_that_are_no_numbers_are_read_as_silence(tmp_path):
+    """One such sample in a 32-bit float file used to spoil every measurement made from the music."""
+    t = np.arange(48000) / 48000
+    sig = (0.5 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+    good = B.decode_mono(make_wav(tmp_path, "good.wav", sig, sr=48000, codec="pcm_f32le"))
+    sig[[12000, 24000, 36000]] = [np.nan, np.inf, -np.inf]
+    got = B.decode_mono(make_wav(tmp_path, "bad.wav", sig, sr=48000, codec="pcm_f32le"))
+    assert np.isfinite(got).all() and len(got) == len(good)
+    assert np.mean(np.abs(got - good) > 1e-3) < 0.02  # only what is right around them is lost
 
 
 def test_decode_failure_is_error(tmp_path):

@@ -18,7 +18,12 @@ export function stepOfPath(pathname: string): TimelineStep | null {
 /** The open clip's id on /p/:id/clips/:clipId, null on any other path. */
 export function clipOfPath(pathname: string): string | null {
   const m = /^\/p\/[^/]+\/clips\/([^/]+)\/?$/.exec(pathname);
-  return m ? decodeURIComponent(m[1]) : null;
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1]; // a stray "%" is no code: as typed (no clip has it, so the screen says the clip is gone)
+  }
 }
 
 /** The step an old `/timeline?step=` link names, null when it names none. */

@@ -26,7 +26,7 @@ Facts this plan relies on (current code):
 - Lead and tail are counted from `music_span`, not the master file (user confirmed).
 - Clip speed is always 100%. Every time is an integer sequence frame; a shared cut edge is rounded once.
 - Old projects load: `Project.export_settings` defaults; no other saved field changes.
-- Voice: plain words, "cut" not "shot", "Try again", no jargon outside Details. One amber per screen state: on the Export step it is the Export button (plus the playhead and current step, as everywhere). Handles are text-coloured.
+- Voice: plain words, "cut" not "shot", "Try again", no jargon outside Details. One amber per screen state: on the Export step it is the Export button (plus the playhead and current step, as everywhere). Handles are text-colored.
 - Primitives from `ui/src/ui/` only; keys gate on `topLayerOpen()`; every existing `TIMELINE_SHORTCUTS` key keeps working; ⌥1–7 go to the seven steps.
 - Commit after each task; messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
@@ -34,7 +34,7 @@ Facts this plan relies on (current code):
 1. A cut that crosses a GoPro chapter boundary: two back-to-back clip items, the second starting at frame 0 of the next file, no gap, no overlap, total length unchanged. (Task 4)
 2. Start before the master file begins (as on #012, S ≈ −14.6 s): A1 starts at a positive sequence frame, A2 and V1 cover frame 0, nothing negative is written anywhere. (Task 4)
 3. A room camera whose sound starts later than 15 s before the music, or a camera with no audio: limits clamp the lead, the view says why, a no-audio camera can't be chosen. (Tasks 4, 5)
-4. Cuts with `no_footage` / `camera_id None`: V1 left empty there with a "No footage here" marker; neighbours untouched. (Task 4)
+4. Cuts with `no_footage` / `camera_id None`: V1 left empty there with a "No footage here" marker; neighbors untouched. (Task 4)
 5. Export when the edit is missing, blocked or stale, or the master is offline: a plain 409 with a reason, no file written; offline camera originals still export with a warning. (Task 5)
 
 ---
@@ -53,13 +53,13 @@ Facts this plan relies on (current code):
   - `ClipItem{name: str, media_id: str, start: int, end: int, src_in: int, src_out: int, params: list[Param] = []}` (end exclusive; `src_out - src_in == end - start`).
   - `Marker{frame: int, name: str, comment: str = "", color: str | None = None}`.
   - `ExportSequence{name: str, width: int, height: int, rate: Rate, duration: int, video: list[list[ClipItem]], audio: list[list[ClipItem]], media: list[Media], markers: list[Marker]}`.
-- Produces (`xmeml.py`): `write_xmeml(sequences: list[ExportSequence]) -> str` — `<?xml …?><!DOCTYPE xmeml><xmeml version="4">`, one `<sequence>` per item (a `<bin>` when more than one), each media file's full `<file>` element written once per document and referenced by id afterwards, `pathurl` = `file://localhost` + percent-encoded absolute path. Video clip items carry no audio link. Scale as the Basic Motion `scale` parameter, opacity as the Opacity filter, level as the Audio Levels filter (`effectid audiolevels`, parameter `level`); a keyframe with `ease=True` written in FCP7's smooth form (`<interpolation><name>FCPCurve</name></interpolation>`). Markers: `<marker><name/><comment/><in/><out>-1</out></marker>`; colour as Premiere's `<color>` element when set.
+- Produces (`xmeml.py`): `write_xmeml(sequences: list[ExportSequence]) -> str` — `<?xml …?><!DOCTYPE xmeml><xmeml version="4">`, one `<sequence>` per item (a `<bin>` when more than one), each media file's full `<file>` element written once per document and referenced by id afterwards, `pathurl` = `file://localhost` + percent-encoded absolute path. Video clip items carry no audio link. Scale as the Basic Motion `scale` parameter, opacity as the Opacity filter, level as the Audio Levels filter (`effectid audiolevels`, parameter `level`); a keyframe with `ease=True` written in FCP7's smooth form (`<interpolation><name>FCPCurve</name></interpolation>`). Markers: `<marker><name/><comment/><in/><out>-1</out></marker>`; color as Premiere's `<color>` element when set.
 
 - [ ] **Step 1: Write the failing tests** in `test_export_xmeml.py`:
   - `test_rate_of_ntsc_and_integer_rates` (the four mappings above).
   - `test_two_cuts_matches_golden`: a hand-built `ExportSequence` (3840×2160, 29.97; two V1 cuts from two media files with constant scale 72.3 and one with scale keys 72.3→80.98 eased; A1 one clip with level keys 0→1 at frames 0 and 30; one marker "Drop 1" at frame 45) → `write_xmeml([seq])` equals `two_cuts.xml` byte for byte.
   - `test_file_written_once`: two clip items on the same media → exactly one `<file id=… >` with children, later ones empty `<file id=…/>`.
-  - `test_pathurl_encodes_spaces_and_hash`: `/Volumes/X/BACKDRP.FM Assets/#012/GOPRO 1/GX010021.MP4` → `file://localhost/Volumes/X/BACKDRP.FM%20Assets/%23012/GOPRO%201/GX010021.MP4`.
+  - `test_pathurl_encodes_spaces_and_hash`: `/Volumes/X/Set Files/#012/GOPRO 1/GX010021.MP4` → `file://localhost/Volumes/X/Set%20Files/%23012/GOPRO%201/GX010021.MP4`.
   - `test_well_formed_and_two_sequences_make_a_bin`: `xml.etree.ElementTree.fromstring` parses; two sequences → both inside one `<bin>`.
 - [ ] **Step 2:** `cd engine && uv run pytest -q tests/test_export_xmeml.py` → FAIL (module missing).
 - [ ] **Step 3:** Implement the models and writer (stdlib `xml.etree.ElementTree` building, `ET.indent`, deterministic order). Write the golden file from the implementation only after reading it through against the structure above.
@@ -70,9 +70,9 @@ Facts this plan relies on (current code):
 
 The user agreed to computer control of Premiere Pro for this. Say so in one line before starting.
 
-- [ ] Build `scratch/premiere-check.xml` with `write_xmeml` from Task 1: two real #012 files (`~/Documents/BACKDRP.FM Assets/#012/GOPRO 1/GX010021.MP4`, `GOPRO 2/GX010023.MP4`, master `#012 Master.wav`), 3840×2160 29.97, cut A eased Scale 72.3→80.98, cut B linear Scale 80.98→72.3, V1 opacity fade 0→100 over the first second (eased, and a second variant with 11 sampled linear keys), A1 master stereo with a level fade, A2 GOPRO 1 sound with a level fade, three markers (one with a comment and colour). Files are only read.
-- [ ] In Premiere: new project in the scratchpad folder (never one of the user's), File › Import the XML, open the sequence. Record in the ledger: sequence settings (size, 29.97); scale value; whether eased keys arrive eased (Effect Controls graph) for Scale, Opacity and Volume; whether audio arrives stereo on one track or split L/R; markers' names, comments, colours; any offline media or import warnings.
-- [x] Done 2026-11-18, findings in the SDD workspace `premiere-findings.md`: keys in source frames, easing ignored (fades sampled, Motion linear), stereo as dual-mono L/R pairs with pan, no marker colours, clipitems named by file. Decide and write in the ledger: `KEYS = "eased"` (two eased keyframes per fade and per Motion cut) or `KEYS = "sampled"` (fades as linear keys every 0.1 s; Motion stays two keys, linear) — spec §4/§6.5. Fix the writer for anything Premiere read wrongly (stereo layout, marker colour, filter names) as a small follow-up commit with an updated golden.
+- [ ] Build `scratch/premiere-check.xml` with `write_xmeml` from Task 1: two real #012 files (`<set folder>/#012/GOPRO 1/GX010021.MP4`, `GOPRO 2/GX010023.MP4`, master `#012 Master.wav`), 3840×2160 29.97, cut A eased Scale 72.3→80.98, cut B linear Scale 80.98→72.3, V1 opacity fade 0→100 over the first second (eased, and a second variant with 11 sampled linear keys), A1 master stereo with a level fade, A2 GOPRO 1 sound with a level fade, three markers (one with a comment and color). Files are only read.
+- [ ] In Premiere: new project in the scratchpad folder (never one of the user's), File › Import the XML, open the sequence. Record in the ledger: sequence settings (size, 29.97); scale value; whether eased keys arrive eased (Effect Controls graph) for Scale, Opacity and Volume; whether audio arrives stereo on one track or split L/R; markers' names, comments, colors; any offline media or import warnings.
+- [x] Done 2026-11-18, findings in the SDD workspace `premiere-findings.md`: keys in source frames, easing ignored (fades sampled, Motion linear), stereo as dual-mono L/R pairs with pan, no marker colors, clipitems named by file. Decide and write in the ledger: `KEYS = "eased"` (two eased keyframes per fade and per Motion cut) or `KEYS = "sampled"` (fades as linear keys every 0.1 s; Motion stays two keys, linear) — spec §4/§6.5. Fix the writer for anything Premiere read wrongly (stereo layout, marker color, filter names) as a small follow-up commit with an updated golden.
 - [ ] Close Premiere without saving; delete the scratch project.
 
 ### Task 3: Engine — fade curves and the fade plan
@@ -107,7 +107,7 @@ The user agreed to computer control of Premiere Pro for this. Say so in one line
   - `Effective{lead_s: int, tail_s: int, start: float, end: float, lead_clamped: bool, tail_clamped: bool}`; `effective(settings, lim, music_span) -> Effective` (stored values clamped into [min, max]; stored values never rewritten).
   - `default_room_camera(project, music_span) -> str | None`: the first camera whose sound reaches the default 15 s on both ends, else the first with any sound.
   - `full_set_sequence(project: Project, shots: list[Shot], a: EffectiveAnalysis, settings: ExportSettings, room_gain_db: tuple[float, float] = (0.0, 0.0)) -> ExportSequence`. Name `"<project.name> · full set"`; clip items named by their file name; size = `project.settings` width/height; rate = project fps, else the most common camera fps (spec §6.2 of the main design).
-- Behaviour (each its own test):
+- Behavior (each its own test):
   - `test_frames_shared_edges`: frame = `round((t − start) × fps)`; each V1 item's `end` equals the next one's `start`; total = `round((end − start) × fps)`.
   - `test_drift_in_point`: in-point = `round(to_recording(sync, cut start) × fps)` frames into the recording; with drift −17.8 ppm and offset −64.68 a cut at master 1500 s lands on the exact expected frame.
   - `test_chapter_split` (Review Focus 1).
@@ -116,7 +116,7 @@ The user agreed to computer control of Premiere Pro for this. Say so in one line
   - `test_no_footage_gap` (Review Focus 4).
   - `test_fit_scale_and_motion_keys`: 5312×2988 in 3840×2160 → scale 72.289…%; a cut with `scale_from 1.0, scale_to 1.12` → two linear keys `[72.29, 80.96]` at its first and last frame (sequence frames); a cut without motion → constant `Param(scale)`, no keys; 8:7 source (2704×2366) fills width (scale = 3840/2704 × 100).
   - `test_fades_on_tracks`: model audio track 0 = master, track 1 = room (the writer turns each stereo track into an L/R pair: A1/A2 master, A3/A4 room). V1 first item has opacity keys rising over [S, S+p], last item falling; the room track has exactly two items, [S, M0+x] and [M1−x, E], from the room camera, level keys = `10^(gain_db/20) × room_gain`; A1 has level keys rising over [M0, M0+x] and falling over [M1−x, M1].
-  - `test_markers`: songs ("Song 3" when unnamed), sections by kind label ("Drop 2", "Build", "Calm", "Groove", "Mix"), drops "Drop N" (no colours: Premiere drops them), a "Colour" marker at frame 0 whose comment lists each camera: standard → "no LUT", `gp_log` → "GP-Log: apply GoPro's Log to Rec.709 LUT", `hdr_hlg`/`hdr_pq` → "HDR: tone-map to Rec.709".
+  - `test_markers`: songs ("Song 3" when unnamed), sections by kind label ("Drop 2", "Build", "Calm", "Groove", "Mix"), drops "Drop N" (no colors: Premiere drops them), a "Color" marker at frame 0 whose comment lists each camera: standard → "no LUT", `gp_log` → "GP-Log: apply GoPro's Log to Rec.709 LUT", `hdr_hlg`/`hdr_pq` → "HDR: tone-map to Rec.709".
   - `test_limits_follow_room_camera` (Review Focus 3) and `test_effective_clamps_but_keeps_stored`.
 - [ ] Steps: failing tests → FAIL → implement → `uv run pytest -q` PASS → commit `Export: the full-set sequence`.
 
@@ -171,10 +171,10 @@ The user agreed to computer control of Premiere Pro for this. Say so in one line
 - Modify: `ui/src/components/Timeline.tsx` (render the handles overlay when given), `ui/src/screens/TimelineScreen.tsx`, `ui/src/components/ProgramMonitor.tsx` or `VideoGrid.tsx` (an `opacity` prop for the preview), `ui/src/styles/app.css`
 
 **Interfaces:**
-- `exportFades.ts`: `riseCurve(u, curve)`, `pictureOpacity(t, plan)`, `roomGain`, `masterGain` — the same maths as Task 3 (tests use the same numbers as `test_outro_mirrors_intro`); `fadeRamps(plan) -> {picture: [t0,t1][], room: …, master: …}` for drawing.
-- `ExportHandles{view: TimeView, start: number, end: number, plan, onChange(edge: "start"|"end", leadOrTailS: number)}`: two text-coloured handles over the full timeline height, greyed area outside them, soft gradient over the fade spans; drag snaps to whole seconds from the music and stays within limits; focusable buttons named "Start: 15 s before the music. Use arrow keys to move." with ←/→ ±1 s and ⇧←/→ ±5 s; one PATCH per drag end (one undo step).
+- `exportFades.ts`: `riseCurve(u, curve)`, `pictureOpacity(t, plan)`, `roomGain`, `masterGain` — the same math as Task 3 (tests use the same numbers as `test_outro_mirrors_intro`); `fadeRamps(plan) -> {picture: [t0,t1][], room: …, master: …}` for drawing.
+- `ExportHandles{view: TimeView, start: number, end: number, plan, onChange(edge: "start"|"end", leadOrTailS: number)}`: two text-colored handles over the full timeline height, grayed area outside them, soft gradient over the fade spans; drag snaps to whole seconds from the music and stays within limits; focusable buttons named "Start: 15 s before the music. Use arrow keys to move." with ←/→ ±1 s and ⇧←/→ ±5 s; one PATCH per drag end (one undo step).
 - Play the intro/outro: start the audition player on `exportPreviewUrl`, then on each animation frame set the paused playhead to `X-Window-Start + position()` and the monitor's opacity to `pictureOpacity(playhead)`; Esc or a second click stops. "Show the start" / "Show the end" zoom the view to [S−10, M0+20] / [M1−20, E+10].
-- [ ] Tests first: mirror numbers match Task 3; handle keys move by 1/5 s and clamp; drag end sends one PATCH; greyed regions positioned from `start`/`end`; preview drives the playhead from a fake player's `position()`. Implement; all UI checks PASS; commit `Export step: handles and fade preview`.
+- [ ] Tests first: mirror numbers match Task 3; handle keys move by 1/5 s and clamp; drag end sends one PATCH; grayed regions positioned from `start`/`end`; preview drives the playhead from a fake player's `position()`. Implement; all UI checks PASS; commit `Export step: handles and fade preview`.
 
 ### Task 9 (controller): curve measurement, final review, check on a copy of #012
 - [ ] Copy #012 to a scratch `BOOTHSYNC_HOME`, engine on port 8766. Export, then measure the mixed level (room × gain + master) in 50 ms windows across both crossfades for both curves; keep the one within 1 dB of a straight line (if equal_gain, set `CROSSFADE_CURVE` and commit).

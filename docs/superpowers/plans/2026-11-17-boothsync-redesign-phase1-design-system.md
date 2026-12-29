@@ -12,7 +12,7 @@ Today's screens then wear the new look, and their hand-built menus, dialogs, tog
 
 **Architecture:**
 - **Look and brand:** tokens stay CSS custom properties in `ui/src/styles/tokens.css`, under the same names where the role is the same, so the whole app re-skins by value. Inter woff2 files and the logo kit live in the repo.
-- **Primitives:** small, dependency-free React components in `ui/src/ui/`, with styles in `ui/src/styles/ui.css`. They keep today's ARIA roles, names and keyboard behaviour, so existing tests keep finding them.
+- **Primitives:** small, dependency-free React components in `ui/src/ui/`, with styles in `ui/src/styles/ui.css`. They keep today's ARIA roles, names and keyboard behavior, so existing tests keep finding them.
 - **Migration:** call sites move to the primitives one family at a time, with the existing screen tests as the safety net.
 
 **Tech Stack:** React 19, TypeScript, Vite, Vitest + Testing Library, plain CSS. No new runtime dependencies.
@@ -21,18 +21,18 @@ Today's screens then wear the new look, and their hand-built menus, dialogs, tog
 - `.design-steward/2026-11-17-ds-audit/canon-report.md` (the conflicts to settle);
 - `.design-steward/2026-11-17-ds-audit/logo/kit/` (logo files).
 
-These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/boothsync/.design-steward/`, outside this worktree. Copy what a task names from there.
+These sit in the main checkout at `.design-steward/`, outside this worktree. Copy what a task names from there.
 
 ## Global Constraints
-- Work in the worktree `/Users/aaronwickham/Documents/GitHub/boothsync/.claude/worktrees/redesign` on branch `redesign/design-system`. Never touch the main checkout's files except to read `.design-steward/`.
+- Work in the worktree `.claude/worktrees/redesign` on branch `redesign/design-system`. Never touch the main checkout's files except to read `.design-steward/`.
 - **No new runtime dependencies. Offline:** no `http(s)://` URL in any CSS or HTML the app ships.
 - **Tests must pass at every commit:**
   - `cd ui && npx vitest run && npx tsc -b && npm run build`
   - `cd engine && uv run pytest -q`
   - Tests never touch `~/.boothsync`.
 - **Do not change visible copy or accessible names in this phase.** Labels, roles, `aria-label`s, test ids and the classes tests assert on stay the same. Copy changes (Voice) land with each screen's own phase. Exception: Task 2 adds the logo's accessible name inside the existing "BoothSync" brand link.
-- **Behaviour is unchanged:** every keyboard shortcut, undo and redo, every state.
-- **Colours come only from tokens.** No hex, `rgb()` or named colour outside `tokens.css`. The existing exception is `--fx-flash`'s white, which stays until Flash is removed in Phase 4.
+- **Behavior is unchanged:** every keyboard shortcut, undo and redo, every state.
+- **Colors come only from tokens.** No hex, `rgb()` or named color outside `tokens.css`. The existing exception is `--fx-flash`'s white, which stays until Flash is removed in Phase 4.
 - **Booth tokens (exact values):**
 
   | Token | Value |
@@ -61,7 +61,7 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/boothsyn
 
   `--st-manual` and `--st-offline` are re-chosen in Task 1 so that they pass the contrast test and stay distinct from accent and review.
 - **Type:**
-  - Inter, bundled locally as woff2 at weights 400, 500, 600 and 700, under the SIL OFL 1.1 with its licence file. `--font-ui: "Inter", system-ui, -apple-system, sans-serif`. Mono stays `ui-monospace`.
+  - Inter, bundled locally as woff2 at weights 400, 500, 600 and 700, under the SIL OFL 1.1 with its license file. `--font-ui: "Inter", system-ui, -apple-system, sans-serif`. Mono stays `ui-monospace`.
   - `--fs-md` 14px (body), `--fs-sm` 12px (labels), `--fs-xs` 11px, `--fs-lg` 16px, `--fs-xl` 22px.
 - **Accent (amber) is used only for:** the primary action, focus ring, playhead, selection, current step, the custom-setting dot (Phase 4) and the logo. Running status is no longer accent.
 - **Every text and background pair passes WCAG AA** (4.5:1 for text at 14px and under; 3:1 for UI marks), checked by Task 1's test.
@@ -80,7 +80,7 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/boothsyn
    - Test: Task 4, "focus returns to the trigger".
 4. **A tall Dialog scrolls inside the window.** On Timeline today the shortcut sheet runs off a 1440x900 screen.
    - Test: Task 4, "a dialog taller than the viewport scrolls its body and keeps its actions visible": assert the body has `overflow-y: auto` via the `dialog-body` class, and the actions row is outside the body.
-5. **The new palette stays readable.** Every documented text/background pair (text, muted, each status on its tint, accent-ink on accent, camera colours on surface) passes its threshold.
+5. **The new palette stays readable.** Every documented text/background pair (text, muted, each status on its tint, accent-ink on accent, camera colors on surface) passes its threshold.
    - Test: Task 1, `tokens.test.ts`.
 
 ---
@@ -119,7 +119,7 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/boothsyn
 
 **Files:**
 - Modify: `ui/src/styles/tokens.css`, `ui/src/main.tsx`
-- Create: `ui/src/styles/fonts.css`, `ui/src/assets/fonts/*` (4 woff2 + licence), `ui/src/styles/tokens.test.ts`
+- Create: `ui/src/styles/fonts.css`, `ui/src/assets/fonts/*` (4 woff2 + license), `ui/src/styles/tokens.test.ts`
 
 **Interfaces:**
 - Produces: the Global Constraints token values, plus these new tokens:
@@ -151,7 +151,7 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/boothsyn
   - Pick `--st-manual` and `--st-offline` to satisfy the tests. Suggested: manual `#FF8A4C` if it clears the 25° hue rule, otherwise a red-orange like `#FF7A59`; offline `#A1A1A8`.
   - Swap `--cam-6` to a hue clear of amber and yellow (suggested `#6FD3E8`). Keep `--cam-1..5`.
   - Update the `--hatch-*` and `--selected-bg` mixes so they use tokens only.
-  - Copy `Inter-Regular/Medium/SemiBold/Bold.woff2` from `/Users/aaronwickham/Documents/GitHub/commerce/commerce-central/commerce-central-client/node_modules/typeface-inter/Inter Web/`, and `LICENSE.txt` from its parent folder, renamed `LICENSE-Inter.txt`.
+  - Copy `Inter-Regular/Medium/SemiBold/Bold.woff2` from a local copy of the `typeface-inter` npm package (`Inter Web/`), and `LICENSE.txt` from its parent folder, renamed `LICENSE-Inter.txt`.
   - `fonts.css`: four `@font-face` rules, `font-display: swap`, `src: url("../assets/fonts/Inter-….woff2") format("woff2")`.
   - Import `./styles/fonts.css` first in `main.tsx`.
 
@@ -159,7 +159,7 @@ These sit in the main checkout at `/Users/aaronwickham/Documents/GitHub/boothsyn
 
   Run: `cd ui && npx vitest run && npx tsc -b && npm run build`. Expected: all PASS.
 
-  Screen tests do not assert colours. If any fails, it is asserting a token value; update it to the new value.
+  Screen tests do not assert colors. If any fails, it is asserting a token value; update it to the new value.
 
 - [ ] **Step 5: Commit**: `git commit -m "Design system: Booth tokens, Inter bundled, contrast test"`
 
@@ -222,7 +222,7 @@ Field:
 
 Segmented:
 - `Segmented<T>({ label, options, value, onChange, disabled, describedBy, size? })`
-- Moved from `EditControls.tsx` with the same props and behaviour (radiogroup, roving tabindex, arrow keys, commit on change). `RadioOption<T>` is exported from here.
+- Moved from `EditControls.tsx` with the same props and behavior (radiogroup, roving tabindex, arrow keys, commit on change). `RadioOption<T>` is exported from here.
 - Buttons get class `btn ghost` per DESIGN; checked shows on `--surface-3`.
 
 Switch:
@@ -231,7 +231,7 @@ Switch:
 
 Slider:
 - `Slider({ label, value, min, max, step, onChange, onCommit, disabled, describedBy, valueText?, withNumber? })`
-- A labelled `<input type="range">`. `withNumber` adds a numeric `<input type="number">` named "{label} value". `onCommit` fires on pointer up and on Enter.
+- A labeled `<input type="range">`. `withNumber` adds a numeric `<input type="number">` named "{label} value". `onCommit` fires on pointer up and on Enter.
 
 Steps:
 - [ ] **Step 1: Failing tests**, one file per component:
@@ -291,7 +291,7 @@ ConfirmDialog:
 Toast:
 - `ToastProvider` wraps `App`.
 - `useToast(): (msg: string, opts?: { action?: { label: string; onClick: () => void }; ms?: number }) => void`
-- Toasts render in a `role="status"` `aria-live="polite"` region at the bottom centre. The default is 5000 ms, and hovering pauses it.
+- Toasts render in a `role="status"` `aria-live="polite"` region at the bottom center. The default is 5000 ms, and hovering pauses it.
 
 Steps:
 - [ ] **Step 1: Failing tests**
@@ -328,7 +328,7 @@ Feedback:
 Layout:
 - `Panel({ title?, actions?, children, label? })`: a `section` with an `aria-label`, `.panel`, and an optional `.panel-head`.
 - `Disclosure({ title, summary?, defaultOpen?, children })`: a button with `aria-expanded`, the title, a muted summary and a ›/⌄ glyph.
-- `Tabs({ label, tabs: { id; label; ariaLabel?; count? }[], value, onChange, storageKey? })`: `role="tablist"` with arrow keys, matching today's `.panel-tabs` behaviour in `EditControls.tsx:308-339` including the `localStorage` key format.
+- `Tabs({ label, tabs: { id; label; ariaLabel?; count? }[], value, onChange, storageKey? })`: `role="tablist"` with arrow keys, matching today's `.panel-tabs` behavior in `EditControls.tsx:308-339` including the `localStorage` key format.
 
 Navigation and guidance:
 - `NextStepStrip({ title, children, action?: ReactNode, secondary?: ReactNode })`: `role="region"` named "Next step".
@@ -382,7 +382,7 @@ Steps:
 - Produces: no new exports. Menu names, item labels, hints and disabled reasons stay as they are.
 
 Steps:
-- [ ] **Step 1: Add the new behaviours to the existing tests (failing)**
+- [ ] **Step 1: Add the new behaviors to the existing tests (failing)**
   - `shell.test.tsx`:
     - "jobs popover closes on an outside click";
     - "jobs popover closes when the route changes".
@@ -421,7 +421,7 @@ Steps:
 
 Steps:
 - [ ] **Step 1: Failing test**
-  - In `tokens.test.ts`, add "app.css uses no literal colours, z-indexes or 0.45": no `#hex`, `rgb(`, `white` or `black` outside `var()`/`color-mix` arguments; no `z-index: <number>`; no `opacity: 0.45`.
+  - In `tokens.test.ts`, add "app.css uses no literal colors, z-indexes or 0.45": no `#hex`, `rgb(`, `white` or `black` outside `var()`/`color-mix` arguments; no `z-index: <number>`; no `opacity: 0.45`.
   - Allow-list `--fx-flash` usage.
 - [ ] **Step 2: Run, expect FAIL.**
 - [ ] **Step 3: Swap the components and edit `app.css`.** Run the full suite after each file.
@@ -456,7 +456,7 @@ Steps:
 
 1. **Character**: Booth: true black, amber, rounded, calm.
 2. **Brand**: the logo, its files and the `docs/brand/USAGE.md` link.
-3. **Colour**: every token, its value, its role and its measured ratio (copy the numbers from the Task 1 test output). Include the accent rule from Global Constraints.
+3. **Color**: every token, its value, its role and its measured ratio (copy the numbers from the Task 1 test output). Include the accent rule from Global Constraints.
 4. **Type**: Inter, the scale and the weights.
 5. **Space, size, shape**: spacing, control and row sizes, radii, z tokens.
 6. **States**
@@ -511,7 +511,7 @@ Steps:
   - text is readable;
   - amber appears only where the accent rule allows;
   - the logo shows in the app bar and the favicon in the tab.
-- [ ] **Step 4: Fix what fails** (each fix with a test where behaviour changed), then re-run Step 1.
+- [ ] **Step 4: Fix what fails** (each fix with a test where behavior changed), then re-run Step 1.
 - [ ] **Step 5: Push and open the PR**
 
   ```bash

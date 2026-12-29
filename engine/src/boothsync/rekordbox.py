@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import struct
 import threading
+import time
 import unicodedata
 from bisect import bisect_left
 from dataclasses import dataclass
@@ -154,6 +155,8 @@ def read_analysis(ext: Path) -> TrackPhrases | None:
 
 _lock = threading.Lock()
 _index: tuple[tuple, dict[str, list[Path]]] | None = None
+_looked: tuple[str, float] = ("", 0.0)  # the folder last walked, and when
+LOOK_EVERY_S = 20.0
 
 
 def _key(name: str) -> str:
@@ -162,12 +165,16 @@ def _key(name: str) -> str:
 
 def _files() -> dict[str, list[Path]]:
     """{audio file name: its analysis files}, kept until rekordbox analyses more tracks."""
-    global _index
+    global _index, _looked
     root = share_dir()
+    with _lock:
+        if _index is not None and _looked[0] == str(root) and 0 <= time.monotonic() - _looked[1] < LOOK_EVERY_S:
+            return _index[1]  # asked track by track: thousands of folders are not walked for each
     found = sorted(root.rglob("ANLZ0000.EXT")) if root.is_dir() else []
     stamp = (str(root), len(found), max((p.stat().st_mtime_ns for p in found), default=0))
     with _lock:
         if _index is not None and _index[0] == stamp:
+            _looked = (str(root), time.monotonic())
             return _index[1]
         names: dict[str, list[Path]] = {}
         for p in found:
@@ -177,7 +184,7 @@ def _files() -> dict[str, list[Path]]:
                 continue
             if name:
                 names.setdefault(_key(name), []).append(p)
-        _index = (stamp, names)
+        _index, _looked = (stamp, names), (str(root), time.monotonic())
         return names
 
 

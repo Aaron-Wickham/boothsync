@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 
 import numpy as np
@@ -9,8 +10,9 @@ import pytest
 import soundfile as sf
 from scipy.signal import butter, sosfilt
 
+from boothsync.export import render as rendering
 from boothsync.export.lufs import Loudness, measure, plan_trim, target_lufs, true_peaks
-from boothsync.export.mixdown import apply_trim, db, file_peaks, level_at, limited, measure_sequence, mix_blocks, write_mix
+from boothsync.export.mixdown import _Reader, apply_trim, db, file_peaks, level_at, limited, measure_sequence, mix_blocks, write_mix
 from boothsync.export.render import Goes, fit_peaks, render_mp4, save_sound
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Media, Param, Rate
 
@@ -156,6 +158,31 @@ def test_no_saved_file_peaks_over_the_ceiling(tmp_path, suffix):
     assert float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r)[-1]) <= -0.9
 
 
+def test_a_videos_sound_is_the_one_that_was_listened_to(tmp_path, monkeypatch):
+    """Once it fits it goes in as it is: making the same sound again would only take time."""
+    path = tmp_path / "hot.wav"
+    sf.write(str(path), hits(), SR, subtype="FLOAT")
+    made, run = [], rendering.run
+
+    def ran(cmd, *a, **k):
+        run(cmd, *a, **k)
+        made.append(cmd)
+        if cmd[-1].endswith(".m4a"):
+            shutil.copy(cmd[-1], tmp_path / "heard.m4a")
+
+    def heard(f):  # its samples, and when they start beside the picture
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-map", "0:a:0", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+        at = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=start_time,duration_ts", "-of", "csv=p=0", str(f)],
+                            capture_output=True, text=True, check=True).stdout
+        return np.frombuffer(raw, np.float32), at
+
+    monkeypatch.setattr(rendering, "run", ran)
+    out = render_mp4(_seq(path, Param(name="level", value=1.0)), tmp_path / "out.mp4", lambda _i: None, software=True).path
+    (x, at), (y, was) = heard(out), heard(tmp_path / "heard.m4a")
+    assert np.array_equal(x, y) and at == was and len(x) >= 2 * 10 * SR
+    assert made[-1][made[-1].index("-c:a") + 1] == "copy"
+
+
 def test_only_the_moments_an_encoder_takes_over_the_ceiling_are_held_down(tmp_path):
     wav = tmp_path / "mix.wav"
     x = np.full((4 * SR, 2), 0.5, dtype=np.float32)
@@ -200,3 +227,17 @@ def test_the_bar_moves_through_each_go_and_never_reaches_the_end_early():
         goes.went()
     assert said == sorted(said) and said[-1] < 1.0
     assert said[1] == pytest.approx(0.05)  # half of the first go's half
+
+
+def test_sound_that_starts_late_in_its_file_is_heard_when_it_was_recorded(tmp_path):
+    """A camera whose sound track starts after its picture: the mix keeps the silence before it."""
+    path = tmp_path / "late.mov"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=4",
+                    "-itsoffset", "0.8", "-f", "lavfi", "-i", "sine=f=440:d=3:sample_rate=48000",
+                    "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-c:a", "pcm_s16le", str(path)], check=True)
+    r = _Reader(str(path), 0.0, SR)
+    try:
+        heard = np.abs(r.read(2 * SR)[:, 0])
+    finally:
+        r.close()
+    assert np.flatnonzero(heard > 0.01)[0] / SR == pytest.approx(0.8, abs=0.03)

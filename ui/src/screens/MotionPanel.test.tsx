@@ -1,15 +1,16 @@
 /**
- * The Motion step's panel (Phase 4c Task 5): the editing ladder for Motion, from the whole set down to
- * one cut. Each level: Motion as Off / Low / Medium / High, the zoom line and where the value comes from, Reset
- * where the level has its own; no silent overwrites (Review Focus 3); a cut's Motion locks it (Review
- * Focus 4). The engine is a small fake: settings and shots live in `state`, each answer reads them.
+ * The Motion step's panel: the editing ladder, from the whole set down to one cut. Where each level's Motion comes
+ * from, no silent overwrites (Review Focus 3), a cut's Motion locks it (Review Focus 4), half saves, and the Motion
+ * row. The presets here are four plain strengths; the real ones and every number: MotionNumbers.test.tsx.
+ * The engine is a small fake: settings and shots live in `state`, each answer reads them.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Edit, EditSettings, EditView, EffectSetting, EffectSettings, EngineEvent, Project, Shot, ShotOp, SyncResult } from "../api/types";
+import type { Edit, EditSettings, EditView, EffectSetting, EffectSettings, EngineEvent, MotionCatalogue, MotionInfo, Project, Shot, ShotOp, SyncResult } from "../api/types";
 import { FX } from "../lib/fxFixture";
 import { ready } from "../test/analysisFixtures";
+import { quiet } from "../test/quiet";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -20,6 +21,7 @@ vi.mock("../api/client", async (orig) => {
       ...actual.api,
       getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn(),
       getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn(), saveDefaultsFromProject: vi.fn(), patchCamera: vi.fn(),
+      getMotion: vi.fn(), applyMotionPreset: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -27,8 +29,12 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
-import { RangeLevel, type MotionCtx } from "../components/motion/levels";
+import type { MotionCtx } from "../components/motion/levels";
+import { RangePlace } from "../components/motion/NumberLevels";
+import { NO_SWITCHES, unitNumbers } from "../lib/motionNumbers";
+import { resetMotionCatalogue } from "../lib/useMotionCatalogue";
 import { resetFxPreview } from "../lib/useProgramEffects";
+import engine from "../test/motionEngine.json";
 
 let emit: (e: EngineEvent) => void = () => {};
 const a = vi.mocked(api);
@@ -73,7 +79,16 @@ const mkEdit = (shots: Shot[]): Edit => ({
   schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots,
   stats: { alive: 64, shots: shots.length, median_shot_beats: 8, shares: [] }, notes: [],
 });
-const viewNow = (): EditView => ({ status: "ready", edit: mkEdit(state.shots), settings, effects: state.effects, footage: {}, blocked_reason: null, warning: null });
+const PRESETS = [["Off", OFF()], ["Low", ON(25)], ["Medium", ON(50)], ["High", ON(75)]] as const;
+const catalogue = { ...(engine.catalogue as unknown as MotionCatalogue), presets: PRESETS.map(([name, setting]) => ({ id: name.toLowerCase(), name, detail: "", builtin: true, setting })) };
+const motionInfo = (): MotionInfo => ({
+  preset: { id: "medium", name: "Medium" },
+  numbers: unitNumbers({ own: state.effects.motion, below: [], kind: null }, NO_SWITCHES),
+  overrides: { kinds: 0, sections: 0, songs: 0, cuts: 0 },
+  cameras: [],
+  not_carried: [],
+});
+const viewNow = (): EditView => ({ motion: motionInfo(), status: "ready", edit: mkEdit(state.shots), settings, effects: state.effects, footage: {}, blocked_reason: null, warning: null });
 const begin = (effects: Partial<EffectSettings> = {}, shots: Shot[] = SHOTS) => {
   state = { effects: { ...FX, ...effects }, shots };
 };
@@ -103,6 +118,13 @@ beforeEach(() => {
     return () => {};
   });
   begin();
+  resetMotionCatalogue();
+  a.getMotion.mockResolvedValue(catalogue);
+  a.applyMotionPreset.mockImplementation(async (_id, body) => {
+    const motion = catalogue.presets.find((p) => p.id === body.preset_id)!.setting;
+    state = { ...state, effects: { ...state.effects, motion, ...(body.clear_overrides && { kinds: {}, songs: [], parts: [] }) } };
+    return viewNow();
+  });
   a.getProject.mockResolvedValue(set012());
   a.projectJobs.mockResolvedValue([]);
   a.waveform.mockResolvedValue({ peaks: [0, 0] });
@@ -135,7 +157,11 @@ afterEach(() => {
 });
 
 type Q = ReturnType<typeof within>;
-const panel = async () => within(await screen.findByRole("region", { name: "Motion controls" }));
+const panel = async () => {
+  const p = within(await screen.findByRole("region", { name: "Motion controls" }));
+  await p.findByRole("radiogroup", { name: "Motion" }); // the presets are read
+  return p;
+};
 /** The ladder's steps; at the whole set there is nowhere to go back to, so it isn't shown. */
 const crumbNames = (p: Q) => {
   const nav = p.queryByRole("navigation", { name: "Editing level" });
@@ -154,46 +180,31 @@ const key = (code: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(wi
 const undoKey = () => key("KeyZ", { key: "z", metaKey: true });
 const part = (name: RegExp) => within(screen.getByTestId("parts-row")).getByRole("button", { name });
 const songButton = (name: RegExp) => within(screen.getByTestId("songs-row")).getByRole("button", { name });
-/** the Motion row (Off / Low / Medium / High): "Motion", or "Motion on this cut" */
-const motionRow = (p: Q, name = "Motion") => within(p.getByRole("radiogroup", { name }));
-/** one option of the row */
-const opt = (p: Q, label: string, name = "Motion") => motionRow(p, name).getByRole("radio", { name: label });
+/** the presets, at whatever level is open */
+const motionRow = (p: Q) => within(p.getByRole("radiogroup", { name: "Motion" }));
+const opt = (p: Q, label: string) => motionRow(p).getByRole("radio", { name: new RegExp(`^${label}`) });
 /** a preset click (it commits at once) */
-const pick = (p: Q, label: string, name = "Motion") => fireEvent.click(opt(p, label, name));
-const openKind = async (name: RegExp) => {
+const pick = (p: Q, label: string) => fireEvent.click(opt(p, label));
+const openKind = async (kind: string) => {
   const p = await panel();
-  fireEvent.click(p.getByRole("button", { name }));
+  fireEvent.click(p.getByRole("button", { name: `All ${kind.toLowerCase()}s` }));
   return p;
 };
 
 describe("Motion panel: whole set", () => {
-  it("opens on the whole set: Motion presets, the zoom line, section type tiles, the eye; no new-project button and no accent of its own", async () => {
+  it("opens on the whole set: the presets, a chip per section type, the eye; no accent of its own", async () => {
     renderScreen();
     const p = await panel();
     expect(crumbNames(p)).toEqual([]);
     expect(p.getByText("Editing")).toBeInTheDocument();
-    expect(opt(p, "Off")).not.toBeChecked();
     expect(opt(p, "Medium")).toBeChecked();
-    expect(motionRow(p).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
-    // plain words on screen, the figures as the tooltip
-    expect(p.getByTitle("In and out · up to 6% per 8 beats on drops")).toHaveTextContent("Bigger zooms on drops");
-    const types = within(p.getByRole("list", { name: "Zoom by section" })).getAllByRole("button").map((b) => b.textContent?.replace(/\s+/g, " ").trim());
-    expect(types).toEqual(["Intro 3%", "Groove 4%", "Build 5%", "Drop 6%", "Mix 3%"]);
+    expect(motionRow(p).getAllByRole("radio")).toHaveLength(4);
+    const types = within(p.getByRole("region", { name: "One section type" })).getAllByRole("button").map((b) => b.textContent);
+    expect(types).toEqual(["All intros", "All grooves", "All builds", "All drops", "All mixes"]);
     expect(p.getByRole("switch", { name: "Show in preview" })).toBeInTheDocument();
     expect(p.queryByRole("button", { name: "Use these settings for new projects" })).toBeNull();
-    expect(p.queryByRole("slider")).toBeNull();
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
-    // the strip's copy is unchanged
-    expect(screen.getByText("Zooms on every cut, bigger on drops")).toBeInTheDocument();
-  });
-
-  it("with nothing beneath, a strength change is sent at once as one effects patch", async () => {
-    renderScreen();
-    const p = await panel();
-    pick(p, "High");
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: ON(75) }));
-    expect(a.patchShots).not.toHaveBeenCalled();
-    await waitFor(() => expect(p.getByTitle("In and out · up to 9% per 8 beats on drops")).toBeInTheDocument());
+    expect(await screen.findByText("Medium motion")).toBeInTheDocument();
   });
 
   it("no silent overwrites: Keep sends only the whole set; Change it too clears the section; each is one undo step", async () => {
@@ -204,22 +215,21 @@ describe("Motion panel: whole set", () => {
     expect(p.getByText("Drop 1 · Song 1 has its own Motion (Low), which wins over this.")).toBeInTheDocument();
     expect(p.getByText("Off · not changed yet")).toBeInTheDocument();
     expect(opt(p, "Off")).toBeChecked(); // the pending value shows
-    expect(a.patchEffects).not.toHaveBeenCalled();
+    expect(a.applyMotionPreset).not.toHaveBeenCalled();
     fireEvent.click(p.getByRole("button", { name: "Keep Drop 1 · Song 1's" }));
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: OFF(50) }));
+    await waitFor(() => expect(a.applyMotionPreset).toHaveBeenCalledWith("p1", { preset_id: "off" }));
 
     pick(p, "Medium");
     fireEvent.click(await p.findByRole("button", { name: "Change it too" }));
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(2));
-    expect(a.patchEffects).toHaveBeenLastCalledWith("p1", { motion: ON(50), kinds: {}, songs: [], parts: [] });
+    await waitFor(() => expect(a.applyMotionPreset).toHaveBeenLastCalledWith("p1", { preset_id: "medium", clear_overrides: true }));
     expect(a.patchShots).not.toHaveBeenCalled();
 
     undoKey();
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(3));
-    expect(a.patchEffects.mock.calls[2][1]).toMatchObject({ motion: OFF(50), parts: [{ t: 505, effects: { motion: ON(25) } }] });
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
+    expect(a.patchEffects.mock.calls[0][1]).toMatchObject({ motion: OFF(50), parts: [{ t: 505, effects: { motion: ON(25) } }] });
     undoKey();
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(4));
-    expect(a.patchEffects.mock.calls[3][1]).toMatchObject({ motion: ON(50), parts: [{ t: 505, effects: { motion: ON(25) } }] });
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(2));
+    expect(a.patchEffects.mock.calls[1][1]).toMatchObject({ motion: ON(50), parts: [{ t: 505, effects: { motion: ON(25) } }] });
   });
 
   it("Change them too with a cut beneath sends the settings and the cut's clear together: one ⌘Z puts both back", async () => {
@@ -231,58 +241,27 @@ describe("Motion panel: whole set", () => {
     expect(p.getByText("2 settings below have their own Motion.")).toBeInTheDocument();
     fireEvent.click(p.getByRole("button", { name: "Change them too" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
-    expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: ON(75), kinds: {}, songs: [], parts: [] });
+    expect(a.applyMotionPreset).toHaveBeenCalledWith("p1", { preset_id: "high", clear_overrides: true });
     expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_motion", t: 550, motion: null }]);
     await waitFor(() => expect(live()).toHaveTextContent("Motion: High."));
 
     undoKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
-    expect(a.patchEffects).toHaveBeenCalledTimes(2);
-    expect(a.patchEffects.mock.calls[1][1]).toMatchObject({ motion: ON(50), kinds: { groove: ON(25) } });
+    expect(a.patchEffects).toHaveBeenCalledTimes(1);
+    expect(a.patchEffects.mock.calls[0][1]).toMatchObject({ motion: ON(50), kinds: { groove: ON(25) } });
     const restore = a.patchShots.mock.calls[1][1][0] as { op: string; edit: Edit };
     expect(restore.op).toBe("restore");
     expect(restore.edit.shots.find((s) => s.start === 500)?.motion).toEqual(ON(20));
     await waitFor(() => expect(live()).toHaveTextContent("Undid: Change Motion."));
     // that was the only step: a second ⌘Z sends nothing
     undoKey();
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchShots).toHaveBeenCalledTimes(2);
-    expect(a.patchEffects).toHaveBeenCalledTimes(2);
+    expect(a.patchEffects).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("Motion panel: zoom per camera", () => {
-  it("one row per camera with its name and Full / Half / Off, following the mount until picked; a pick saves to the camera", async () => {
-    const proj = set012();
-    proj.cameras = [{ ...proj.cameras[0], motion: "fixed" }, { ...proj.cameras[1], motion: "mobile" }];
-    a.getProject.mockImplementation(async () => ({ ...proj })); // a new object per read, as the engine answers
-    a.patchCamera.mockImplementation(async (_p, id, patch) => {
-      proj.cameras = proj.cameras.map((c) => (c.id === id ? { ...c, ...patch } : c));
-      return proj.cameras.find((c) => c.id === id)!;
-    });
-    renderScreen();
-    const p = await panel();
-    const rows = within(p.getByTestId("camera-zoom"));
-    expect(rows.getByText("Cam 1")).toBeInTheDocument();
-    const cam1 = within(rows.getByRole("radiogroup", { name: "Cam 1 zoom" }));
-    const cam2 = within(rows.getByRole("radiogroup", { name: "Cam 2 zoom" }));
-    expect(cam1.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Full", "Half", "Off"]);
-    expect(cam1.getByRole("radio", { name: "Full" })).toBeChecked(); // Fixed
-    expect(cam2.getByRole("radio", { name: "Off" })).toBeChecked(); // Handheld
-    fireEvent.click(cam2.getByRole("radio", { name: "Half" }));
-    await waitFor(() => expect(a.patchCamera).toHaveBeenCalledWith("p1", "c2", { zoom: "half" }));
-    await waitFor(() => expect(cam2.getByRole("radio", { name: "Half" })).toBeChecked());
-    await waitFor(() => expect(live()).toHaveTextContent("Cam 2: zoom half."));
-    // one step of the history, like every other change: back to its mount's own, and forward again
-    undoKey();
-    await waitFor(() => expect(a.patchCamera).toHaveBeenLastCalledWith("p1", "c2", { zoom: null, motion_pct: null }));
-    await waitFor(() => expect(live()).toHaveTextContent("Undid: Cam 2 zoom."));
-    await waitFor(() => expect(cam2.getByRole("radio", { name: "Off" })).toBeChecked());
-    key("KeyZ", { key: "z", metaKey: true, shiftKey: true });
-    await waitFor(() => expect(live()).toHaveTextContent("Redid: Cam 2 zoom."));
-    await waitFor(() => expect(cam2.getByRole("radio", { name: "Half" })).toBeChecked());
-  });
-
   it("the Motion row follows each camera's zoom: an Off camera's cuts have no wedge", async () => {
     const proj = set012();
     proj.cameras = [proj.cameras[0], { ...proj.cameras[1], zoom: "off" }];
@@ -295,19 +274,61 @@ describe("Motion panel: zoom per camera", () => {
   });
 });
 
-describe("Motion panel: a section type", () => {
-  it("shows the whole set's preset (its zoom × the type's factor) until changed; a change stores the preset; Reset falls back", async () => {
+describe("Motion panel: when it can't change", () => {
+  it("a failed save puts the preset back and says what to do", async () => {
+    a.applyMotionPreset.mockRejectedValue(new ApiError(0, "network", "down"));
     renderScreen();
-    const p = await openKind(/^Build /);
+    const p = await panel();
+    pick(p, "High");
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Not saved. Try again"));
+    expect(opt(p, "Medium")).toBeChecked();
+  });
+
+  it("without cuts the presets are drawn but off, with the reason in text", async () => {
+    a.getEdit.mockImplementation(async () => ({ ...viewNow(), status: "none", edit: null }));
+    a.generateEdit.mockRejectedValue(new ApiError(500, "internal", "boom")); // the first cuts couldn't be made
+    renderScreen();
+    const p = await panel();
+    const reason = p.getByText("Make cuts to use Motion.");
+    for (const r of motionRow(p).getAllByRole("radio")) expect(r).toBeDisabled();
+    expect(p.getByRole("radiogroup", { name: "Motion" })).toHaveAttribute("aria-describedby", reason.id);
+    expect(p.getByRole("switch", { name: "Show in preview" })).toBeEnabled();
+  });
+
+  it("a stale edit says Motion already follows the song map, and still changes", async () => {
+    a.getEdit.mockImplementation(async () => ({ ...viewNow(), status: "stale" }));
+    renderScreen();
+    const p = await panel();
+    expect(p.getByText("Motion already follows the song map. Cuts update when you click Update cuts.")).toBeInTheDocument();
+    expect(opt(p, "High")).toBeEnabled();
+  });
+
+  it("the engine being away turns the presets off, with its reason", async () => {
+    renderScreen();
+    const p = await panel();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => {
+      emit({ type: "disconnected" } as EngineEvent);
+      vi.advanceTimersByTime(3100);
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(opt(p, "High")).toBeDisabled());
+    expect(screen.getAllByText("Reconnecting…").length).toBeGreaterThan(0);
+    expect(p.getByRole("radiogroup", { name: "Motion" }).getAttribute("aria-describedby")).toBeTruthy();
+  });
+});
+
+describe("Motion panel: a section type", () => {
+  it("shows the whole set's preset until changed; a change stores the preset; Reset falls back", async () => {
+    renderScreen();
+    const p = await openKind("Build");
     expect(crumbNames(p)).toEqual(["Whole set", "All builds"]);
     expect(opt(p, "Medium")).toBeChecked();
-    expect(p.getByTitle("In and out · 5% per 8 beats")).toBeInTheDocument();
     expect(p.getByText("From Whole set: Medium")).toBeInTheDocument();
     pick(p, "Off");
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { kinds: { build: OFF(50) } }));
     expect(await p.findByText("Custom for all builds · Whole set: Medium")).toBeInTheDocument();
-    expect(p.getByText("Motion off")).toBeInTheDocument();
-    await waitFor(() => expect(live()).toHaveTextContent("All builds: Off."));
+    await waitFor(() => expect(live()).toHaveTextContent("All builds: Still."));
     fireEvent.click(p.getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenLastCalledWith("p1", { kinds: {} }));
     expect(await p.findByText("From Whole set: Medium")).toBeInTheDocument();
@@ -317,7 +338,7 @@ describe("Motion panel: a section type", () => {
     const shots = SHOTS.map((s) => (s.start === 500 ? { ...s, motion: ON(20), locked: true } : s));
     begin({ parts: [{ t: 505, effects: { motion: ON(30) } }] }, shots);
     renderScreen();
-    const p = await openKind(/^Drop /);
+    const p = await openKind("Drop");
     pick(p, "High");
     expect(p.getByText("2 settings below have their own Motion.")).toBeInTheDocument();
     fireEvent.click(p.getByRole("button", { name: "Keep theirs" }));
@@ -352,20 +373,17 @@ describe("Motion panel: precedence through the UI (Review Focus 2)", () => {
     await press(275); // 550 s: Cut 4
     p = await panel();
     expect(current(p)).toHaveTextContent("Cut 4");
-    expect(opt(p, "Off", "Motion on this cut")).not.toBeChecked();
-    expect(p.getByTitle("Zoom in 2% per 8 beats")).toBeInTheDocument();
-    expect(p.getByText("Custom for Cut 4 · Drop 1: Off")).toBeInTheDocument();
+    expect(opt(p, "Off")).not.toBeChecked();
+    expect(p.getByText("Custom for Cut 4 · Drop 1: Still")).toBeInTheDocument();
     // a section without its own: the song's preset (its zoom × the groove's factor)
     fireEvent.click(part(/^Groove, Song 1/));
     p = await panel();
     expect(opt(p, "High")).toBeChecked();
     expect(p.getByText("From Song 1: High")).toBeInTheDocument();
-    expect(p.getByTitle("In and out · 5% per 8 beats")).toBeInTheDocument();
     // a song with its own
     fireEvent.click(songButton(/^Song 1,/));
     p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set", "Song 1"]);
-    expect(p.getByTitle("In and out · up to 9% per 8 beats on drops")).toBeInTheDocument();
     expect(p.getByText("Custom for Song 1 · Whole set: Medium")).toBeInTheDocument();
   });
 
@@ -387,13 +405,12 @@ describe("Motion panel: precedence through the UI (Review Focus 2)", () => {
 });
 
 describe("Motion panel: a range", () => {
-  it("across sections: one preset shows as itself (its zoom from the smallest type to the biggest); a change writes to every section in one request", async () => {
+  it("across sections: one preset shows as itself; a change writes to every section in one request", async () => {
     renderScreen();
     await press(160, { to: 260 }); // the build to the drop's second cut
     const p = await panel();
     expect(p.getByText("Applies to 2 sections")).toBeInTheDocument();
     expect(opt(p, "Medium")).toBeChecked();
-    expect(p.getByTitle("In and out · 5–6% per 8 beats")).toBeInTheDocument();
     pick(p, "Off");
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
     expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [{ t: 355, effects: { motion: OFF(50) } }, { t: 505, effects: { motion: OFF(50) } }] });
@@ -421,11 +438,11 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     await press(230); // 460 s: Cut 3
     let p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set", "All drops", "Drop 1 · Song 1", "Cut 3"]);
-    expect(opt(p, "Off", "Motion on this cut")).not.toBeChecked();
+    expect(opt(p, "Off")).not.toBeChecked();
     expect(p.getByText("From Whole set: Medium")).toBeInTheDocument();
     expect(p.getByText("Changing Motion locks the cut.")).toBeInTheDocument();
     expect(p.queryByRole("button", { name: "Use the section's Motion" })).toBeNull();
-    pick(p, "Low", "Motion on this cut");
+    pick(p, "Low");
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_motion", t: 455, motion: ON(25) }]));
     expect(a.patchEffects).not.toHaveBeenCalled();
     expect(await p.findByText("Custom for Cut 3 · Whole set: Medium")).toBeInTheDocument();
@@ -460,7 +477,7 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     renderScreen();
     await press(230);
     const p = await panel();
-    expect(opt(p, "Off", "Motion on this cut")).toBeChecked();
+    expect(opt(p, "Off")).toBeChecked();
     expect(p.getByText("Custom for Cut 3 · Drop 1: Low")).toBeInTheDocument();
     expect(p.queryByText("A re-cut replaces this cut's Motion.")).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "Use the section's Motion" }));
@@ -474,7 +491,7 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     renderScreen();
     await press(230);
     const p = await panel();
-    expect(p.getByText("A re-cut replaces this cut's Motion.")).toBeInTheDocument();
+    expect(p.getByText("Changing Motion locks the cut. A re-cut replaces this cut's Motion.")).toBeInTheDocument();
   });
 });
 
@@ -489,7 +506,7 @@ describe("Motion panel: the timeline", () => {
     fireEvent.pointerDown(tracks, { clientX: 700, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 700, pointerId: 1 });
     expect(crumbNames(p)).toEqual([]);
-    fireEvent.click(p.getByRole("button", { name: /^Drop / }));
+    fireEvent.click(p.getByRole("button", { name: "All drops" }));
     fireEvent.pointerDown(tracks, { clientX: 700, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 700, pointerId: 1 });
     expect(crumbNames(p)).toEqual([]);
@@ -518,10 +535,12 @@ describe("Motion panel: the timeline", () => {
     expect(cut3.querySelector<HTMLElement>(".motion-wedge")?.style.height).toBe("67%");
     expect(row.getByRole("button", { name: /^Cut 1:/ }).querySelector(".motion-wedge")).toBeNull();
     // focus shows the same words
-    fireEvent.focus(cut3);
-    expect(screen.getByTestId("motion-tip")).toHaveTextContent("Zoom in 6% · from Whole set");
+    await waitFor(() => {
+      fireEvent.focus(cut3); // again if cuts or a width that landed since took the tip away
+      expect(screen.getByTestId("motion-tip")).toHaveTextContent("Zoom in 6% · from Whole set");
+    });
     fireEvent.blur(cut3);
-    expect(screen.queryByTestId("motion-tip")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("motion-tip")).toBeNull());
 
     fireEvent.click(cut3);
     const p = await panel();
@@ -567,12 +586,12 @@ describe("Motion panel: review follow-ups", () => {
     await waitFor(() => expect(a.getEdit.mock.calls.length).toBeGreaterThan(gets));
     // one undo step puts the settings back (the cuts never changed, so there is nothing to restore there); a second sends nothing
     undoKey();
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(2));
-    expect(a.patchEffects.mock.calls[1][1]).toMatchObject({ motion: ON(50) });
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
+    expect(a.patchEffects.mock.calls[0][1]).toMatchObject({ motion: ON(50) });
     await waitFor(() => expect(live()).toHaveTextContent("Undid: Change Motion."));
     undoKey();
-    await new Promise((r) => setTimeout(r, 20));
-    expect(a.patchEffects).toHaveBeenCalledTimes(2);
+    await quiet();
+    expect(a.patchEffects).toHaveBeenCalledTimes(1);
     expect(a.patchShots).toHaveBeenCalledTimes(1);
   });
 
@@ -602,11 +621,12 @@ describe("Motion panel: review follow-ups", () => {
     pick(p, "High");
     fireEvent.click(p.getByRole("button", { name: "Change them too" }));
     await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again"));
-    a.getEdit.mockRejectedValueOnce(new ApiError(500, "down"));
+    let down!: (e: unknown) => void;
+    a.getEdit.mockReturnValueOnce(new Promise((_, reject) => (down = reject)));
     fireEvent.click(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(a.getEdit).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again");
+    await waitFor(() => expect(screen.queryByTestId("fx-save")).toBeNull()); // it is reading the cuts again
+    down(new ApiError(500, "down"));
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again"));
     expect(live()).not.toHaveTextContent("Motion changed for every cut");
     expect(a.patchShots).toHaveBeenCalledTimes(1);
   });
@@ -620,26 +640,19 @@ describe("Motion panel: review follow-ups", () => {
     pick(p, "High");
     fireEvent.click(p.getByRole("button", { name: "Change them too" }));
     await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own"));
-    a.patchEffects.mockRejectedValueOnce(new ApiError(500, "nope"));
+    a.applyMotionPreset.mockRejectedValueOnce(new ApiError(500, "nope"));
     pick(p, "Low");
     fireEvent.click(await p.findByRole("button", { name: /^Keep/ })); // the cuts still have their own Motion: keep them
     await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Not saved"));
     expect(screen.getByTestId("fx-save")).toHaveAttribute("role", "alert"); // at the top of the panel, by what was clicked
+    const reads = a.getEdit.mock.calls.length;
     fireEvent.click(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" }));
-    await new Promise((r) => setTimeout(r, 50));
+    // it reads the cuts again, then sends the change that failed
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Saved"));
+    expect(a.getEdit.mock.calls.length).toBeGreaterThan(reads);
+    const sent = a.applyMotionPreset.mock.calls;
+    expect(sent.at(-1)).toEqual(sent.at(-2));
     expect(a.patchShots).toHaveBeenCalledTimes(1);
-  });
-
-  it("a stored strength that is no preset (an older project) shows as its own option, Custom, checked", async () => {
-    begin({ kinds: { build: ON(43) } });
-    renderScreen();
-    const p = await openKind(/^Build /);
-    expect(motionRow(p).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Custom", "Medium", "High"]);
-    expect(opt(p, "Custom")).toBeChecked();
-    expect(p.getByTitle("In and out · 4% per 8 beats")).toBeInTheDocument();
-    // a preset strength adds no option
-    fireEvent.click(p.getByRole("button", { name: "Whole set" }));
-    expect(motionRow(await panel()).getAllByRole("radio")).toHaveLength(4);
   });
 
   it("the lane head says cuts on the Motion step; Unlock all and its dialog are on Cuts", async () => {
@@ -663,7 +676,7 @@ describe("Motion panel: review follow-ups", () => {
     const view = viewNow();
     const c = { view, fx: view.effects, data: ready(), edit: view.edit, shots: SHOTS, disabled: false, onLevel: () => {} } as unknown as MotionCtx;
     // after the last section and the last cut (1990 s): nothing there
-    render(<RangeLevel c={c} range={{ start: 1992, end: 1998 }} />);
+    render(<RangePlace c={c} range={{ start: 1992, end: 1998 }} />);
     expect(screen.getByText("Nothing to change here.")).toBeInTheDocument();
     expect(screen.queryByText(/Applies to/)).toBeNull();
     expect(screen.queryByRole("radiogroup")).toBeNull();

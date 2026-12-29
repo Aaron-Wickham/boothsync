@@ -63,3 +63,25 @@ it("without onCommit it is live (the timeline's zoom)", () => {
   step(0.6);
   expect(live).toHaveBeenCalledWith(0.6);
 });
+
+it.each([["Esc", () => fireEvent.keyDown(window, { key: "Escape" })], ["a window that loses focus", () => (fireEvent.blur(range()), fireEvent.blur(window))]])("%s puts a drag back where it began: nothing after it counts", (_, takeAway) => {
+  const save = vi.fn();
+  const live = vi.fn();
+  render(<Slider label="Punch" max={30} value={4} onChange={live} onCommit={save} />);
+  fireEvent.pointerDown(range());
+  step(12);
+  takeAway();
+  expect(live).toHaveBeenLastCalledWith(4);
+  expect(range().value).toBe("4");
+  step(20); // the browser goes on with the drag until the button is up
+  expect(range().value).toBe("4");
+  letGo();
+  fireEvent.pointerUp(range());
+  expect(save).not.toHaveBeenCalled();
+  expect(live).toHaveBeenLastCalledWith(4);
+  // the next one is a drag again
+  fireEvent.pointerDown(range());
+  step(9);
+  letGo();
+  expect(save).toHaveBeenCalledExactlyOnceWith(9);
+});

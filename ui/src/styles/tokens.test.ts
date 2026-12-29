@@ -55,6 +55,15 @@ const hueDiff = (a: RGB, b: RGB) => {
 };
 
 describe("Booth tokens", () => {
+  test("muted words on an out-of-date panel still read (4.5:1), on every panel surface", () => {
+    const o = Number(raw["--stale-opacity"]);
+    for (const s of ["--surface", "--surface-2", "--surface-3"]) {
+      const under = get(s);
+      const seen = get("--text-muted").map((c, i) => c * o + under[i] * (1 - o)) as RGB;
+      expect(ratio(seen, under), s).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(appCss).toContain(".side-body.dim { opacity: var(--stale-opacity); }");
+  });
   test("Booth values", () => {
     const expected: Record<string, string> = {
       "--bg": "#070708", "--surface": "#111113", "--surface-2": "#18181B", "--surface-3": "#232327",
@@ -190,7 +199,7 @@ describe("Booth tokens", () => {
     const flat = (appCss + uiCss).replace(/\/\*[\s\S]*?\*\//g, "");
     const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? "";
     expect(rule(".icon-btn")).toMatch(/height:\s*var\(--icon-hit\)/);
-    for (const sel of [".ws-divider:focus-visible", ".cut-edge:focus-visible"]) expect(rule(sel), sel).toMatch(/outline:\s*2px solid var\(--accent\)/);
+    for (const sel of [".ws-divider:focus-visible", ".cut-edge:focus-visible", ".lane-grip:focus-visible"]) expect(rule(sel), sel).toMatch(/outline:\s*2px solid var\(--accent\)/);
   });
 
   test("no network URLs", () => {
@@ -211,6 +220,8 @@ describe("Booth tokens", () => {
       at("--rec", on, 3);
     }
     for (const on of ["--bg", "--surface", "--surface-2"]) at("--rec", on, 4.5);
+    // so the step bar's count of drops is white on a wash of it
+    expect(appCss).toMatch(/\.trail-step\[data-step="drops"\] \.badge \{ --c: var\(--text\);/);
     // the white button's words, at rest
     at("--accent-ink", "--accent", 4.5);
     // disabled words are exempt but must still be readable

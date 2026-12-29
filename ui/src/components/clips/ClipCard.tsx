@@ -27,6 +27,7 @@ function Poster({ projectId, clip, color }: { projectId: string; clip: Clip; col
   return (
     <span className="clip-thumb" data-testid="clip-thumb" style={{ "--thumb-cam": color } as CSSProperties}>
       {key !== null && failed !== key && <img src={api.clipThumbUrl(projectId, clip.id, key)} alt="" decoding="async" onError={() => setFailed(key)} />}
+      {key !== null && failed === key && <span className="clip-thumb-none">No picture</span>}
     </span>
   );
 }

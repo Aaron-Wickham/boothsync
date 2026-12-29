@@ -23,7 +23,9 @@ POSTER_EDGE_S = 0.02  # under one frame at 30 fps
 NAME_MAX = 80
 MAX_OPS = 100
 MAX_CLIPS = 1000
-DROP_MATCH_S = 0.05  # a clip's drop_t names a drop within this many seconds of its anchor
+DROP_MATCH_S = 0.05  # a drop asked for by time is one within this many seconds of it
+DROP_MOVED_BEATS = 0.5  # a clip keeps its drop when a new analysis moves the drop by up to this much
+SAME_CLIP_BEATS = 16  # "Add a clip for every drop" makes one clip for drops closer than this: 4 bars
 # A drop clip's shape, in bars around the drop (`drop_clip_bars`): what leads in, then how long it stays.
 LEAD_BARS, LEAD_MEDIUM_BARS, LEAD_MAX_BARS = 2, 4, 8  # no real build / a fair one (its last phrase) / at most
 BUILD_STRONG, BUILD_FAIR = 0.6, 0.4  # build.strength: a strong build is heard from where it starts
@@ -87,8 +89,8 @@ class ClipView(BaseModel):
 # ------------------------------------------------------------------ helpers
 
 def mmss(t: float) -> str:
-    t = max(0.0, t)
-    return f"{int(t // 60)}:{int(t % 60):02d}"
+    s = int(max(0.0, t))
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 def _anchor(d: EffectiveDrop) -> float:
@@ -196,7 +198,7 @@ def drop_clip_bars(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[int, int]
         lead -= 1
     while seconds() < CLIP_MIN_S and stay < room_after:
         stay += PHRASE_BARS
-    while seconds() < CLIP_MIN_S and lead < min(room_before, LEAD_MAX_BARS):
+    while seconds() < CLIP_MIN_S and lead < room_before:  # (near the set's end the lead-in makes up what is missing)
         lead += 1
     return lead, stay
 
@@ -211,6 +213,13 @@ def drop_clip_span(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[float, fl
     lo = beats[max(k - 4 * lead, 0)].t
     hi = beats[min(k + 4 * stay, len(beats) - 1)].t
     return max(0.0, lo), min(a.duration_s, hi)
+
+
+def _drop_of(a: EffectiveAnalysis, t: float) -> EffectiveDrop | None:
+    """The visible drop a clip's `drop_t` names: the nearest one, where it is now."""
+    reach = max(DROP_MATCH_S, DROP_MOVED_BEATS * _period(a))
+    best = min((d for d in a.drops if d.visible), key=lambda d: abs(_anchor(d) - t), default=None)
+    return best if best is not None and abs(_anchor(best) - t) <= reach else None
 
 
 def drop_score(drop: EffectiveDrop) -> float | None:
@@ -304,7 +313,7 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
         if c.source == "drop":
             match = None
             if a is not None and is_drop:
-                match = next((d for d in a.drops if d.visible and abs(_anchor(d) - c.drop_t) <= DROP_MATCH_S), None)
+                match = _drop_of(a, c.drop_t)
             missing = match is None
             score = drop_score(match) if match is not None else None
             if match is not None and song is not None:
@@ -451,7 +460,7 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
                 raise InvalidOp(i, f"There is no drop at {mmss(op.t)}.")
             at = _anchor(drop)
             dup = next((c for c in cur if c.source == "drop" and c.drop_t is not None
-                        and abs(c.drop_t - at) <= DROP_MATCH_S), None)
+                        and _drop_of(a, c.drop_t) is drop), None)
             if dup is not None:
                 existing, added = dup.id, None
                 continue
@@ -513,10 +522,11 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             new_ids: list[str] = []
             for drop in sorted((d for d in a.drops if d.visible), key=lambda d: d.t):
                 at = _anchor(drop)
-                if any(c.source == "drop" and c.drop_t is not None and abs(c.drop_t - at) <= DROP_MATCH_S for c in cur):
+                near = SAME_CLIP_BEATS * _period(a) - 1e-6
+                if any(c.source == "drop" and c.drop_t is not None and abs(c.drop_t - at) < near for c in cur):
                     continue
-                _check_room(i, cur, 1)
                 s, e = drop_clip_span(a, drop)
+                _check_room(i, cur, 1)
                 c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
                 cur.append(c)
                 new_ids.append(c.id)
@@ -527,9 +537,14 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             cur = [c for c in cur if c.id != op.id]
         else:
             _check_restore(i, op.clips, duration if duration is not None else (a.duration_s if a else None))
+            # the same rules as rename and set_poster; a poster outside its clip goes back to the app's own pick
+            back = [c.model_copy(update={"name": _clean_name(i, c.name),
+                                         "poster_t": c.poster_t if c.poster_t is not None and c.start <= c.poster_t <= c.end else None}) for c in op.clips]
             now_by_id = {c.id: c for c in cur}
             # the bank owns only a clip's name, fade out and poster; a clip still in the bank keeps its span, settings
             # and export state as its own edit left them. A clip coming back takes its snapshot whole.
+            if any(c.name is None and c.source == "span" for c in back):
+                raise InvalidOp(i, f"Use a name of 1 to {NAME_MAX} characters.")
             cur = [now_by_id[c.id].model_copy(update={"name": c.name, "fade_out_s": c.fade_out_s, "poster_t": c.poster_t})
-                   if c.id in now_by_id else c.model_copy() for c in op.clips]
+                   if c.id in now_by_id else c for c in back]
     return cur, added, existing

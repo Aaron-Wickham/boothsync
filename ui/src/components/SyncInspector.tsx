@@ -43,13 +43,13 @@ import { Segmented } from "../ui/Segmented";
 import { StatusDot } from "../ui/StatusDot";
 import LineUpByHand, { plainTime } from "./ManualOffset";
 import ErrorDetails from "./ErrorDetails";
-import { ProgressBar } from "./JobProgress";
+import { SyncBar, SyncLeft } from "./LiveJobs";
 import ProxyFrame from "./ProxyFrame";
 import { chooseWaveMode, chosenWaveMode, defaultWaveMode, type WaveMode } from "../lib/waveMode";
 import Waveform, { type PeakSpan } from "./Waveform";
 import RoomSpot from "./RoomSpot";
 import SyncDetails from "./SyncDetails";
-import { leftText } from "../lib/timeLeft";
+import { musicOfflineText, recGone } from "../lib/missing";
 import { findRoom, soundKey } from "../lib/roomSound";
 import SyncFineTune, { ZOOM_LABEL } from "./SyncFineTune";
 
@@ -70,8 +70,9 @@ interface Props {
   sync: SyncResult | undefined;
   queue: NudgeQueueState | undefined;
   syncJob: Job | undefined;
-  etaMin: number | null;
   readOnly: boolean;
+  /** The screen is put away (the project's drive is gone): nothing plays. */
+  away?: boolean;
   onNudge: (delta: number) => void;
   onRetryNudge: () => void;
   onDismissNudge: () => void;
@@ -126,7 +127,7 @@ function initialPoint(sync: SyncResult | undefined, durationS: number): PointSta
 }
 
 export default function SyncInspector(props: Props) {
-  const { project, camera, recording: rec, sync, queue, syncJob, etaMin, readOnly, onNudge, refetch, upsertJob, headingRef, onFixing } = props;
+  const { project, camera, recording: rec, sync, queue, syncJob, readOnly, onNudge, refetch, upsertJob, headingRef, onFixing } = props;
   const fps: Fps = useMemo(() => project.settings.fps ?? { num: 30, den: 1 }, [project.settings.fps]);
   const frame = frameOf(fps);
   const status = rowStatus(sync, syncJob);
@@ -339,8 +340,9 @@ export default function SyncInspector(props: Props) {
     cameraUrl: ranges.camera ? api.audioUrl(project.id, rec.id, ranges.camera.start, ranges.camera.end) : null,
     loop: checking || loop,
     mix: isRoom,
+    version: `${project.master_audio?.path ?? ""}|${soundKey(rec)}`,
   };
-  const specKey = `${spec.masterUrl}|${spec.cameraUrl}|${spec.loop}`;
+  const specKey = `${spec.version}|${spec.masterUrl}|${spec.cameraUrl}|${spec.loop}`;
   const specRef = useRef(spec);
   specRef.current = spec;
   const [settledKey, setSettledKey] = useState(specKey);
@@ -363,6 +365,11 @@ export default function SyncInspector(props: Props) {
       showPlayhead.current(null);
     });
   }, [player]);
+
+  const { away = false } = props;
+  useEffect(() => {
+    if (away) setPlaying(false);
+  }, [away]);
 
   /** Bumped to start the clip again from its beginning (after a move, so what changed is seen at once). */
   const [again, setAgain] = useState(0);
@@ -646,7 +653,7 @@ export default function SyncInspector(props: Props) {
   // a fine result that was placed from the camera's clock, not matched by sound, and that nobody has decided on
   const byClock = status === "ok" && placedByClock(sync) && (sync?.decision_rev ?? 0) === 0;
   // a sync without its files can only fail, and a failed job reads "couldn't sync" on a good row
-  const rerunOffline = project.master_audio && project.master_offline ? "The music is offline. Connect its drive." : rec.offline ? `${isRoom ? "These" : "This camera's"} files are offline. Connect their drive.` : null;
+  const rerunOffline = project.master_audio && project.master_offline ? musicOfflineText(project) : rec.offline ? `${isRoom ? "These" : "This camera's"} files ${recGone(rec) ? "were moved or deleted." : "are offline. Connect their drive."}` : null;
   /** one press of the two big buttons: a frame of picture, or for room sound 10 ms, where an echo starts */
   const step = isRoom ? MS10 : frame;
   const thing = isRoom ? "Room" : "Picture";
@@ -888,9 +895,9 @@ export default function SyncInspector(props: Props) {
             <div className="sync-running" role="status">
               <p className="t-heading">
                 {syncJob?.status === "queued" ? "Waiting to sync" : isRoom ? "Lining the room sound up with the music" : "Lining this camera up with the music"}
-                {etaMin != null && <span className="muted">{` ${leftText(etaMin)}`}</span>}
+                {syncJob && <SyncLeft job={syncJob} />}
               </p>
-              <ProgressBar pct={(syncJob?.progress ?? 0) * 100} label={`Sync progress for ${camera.label}, this recording`} />
+              {syncJob && <SyncBar job={syncJob} label={`Sync progress for ${camera.label}, this recording`} />}
             </div>
           )}
           {failedJob && (
@@ -984,7 +991,7 @@ export default function SyncInspector(props: Props) {
       {confirmRerun && (
         <ConfirmDialog
           title="Sync this recording again?"
-          confirmLabel="Sync again"
+          confirmLabel="Try again"
           busyLabel="Starting…"
           busy={rerunning}
           error={rerunError}

@@ -4,7 +4,7 @@ import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot, ShotPlan } from "../../api/types";
 import { beneathQuestion, reachReason, type Field } from "../../lib/cutsEdit";
 import { Looks } from "./Looks";
-import { ENERGIES, PLANS, equalPercent, kindDefault, kindOverrideIsCustom, planOf, plural, type Energy } from "../../lib/editPanel";
+import { ENERGIES, PLANS, autoBeats, equalPercent, kindDefault, kindOverrideIsCustom, planOf, plural, type Energy } from "../../lib/editPanel";
 import { cutCount, effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, type Level } from "../../lib/ladder";
 import { kindWord, partSong } from "../../lib/songMap";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions";
@@ -195,7 +195,9 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
 /** A section type's row: "Drop  8 beats", "Build  16 to 2 beats"; the changed dot when it has its own setting. */
 function kindRow(k: PartKind, c: LevelCtx) {
   const r = effectiveRate({ kind: "kind", part: k }, c.settings, c.data);
-  const value = typeof r.beats === "number" ? `${r.beats} beats` : r.beats === "ramp" && r.ramp ? `${r.ramp[0]} to ${r.ramp[1]} beats` : "Mixed";
+  // nothing sets it: what the app makes of it (a verse a little longer, a hook a little shorter)
+  const beats = r.from === "set" && k !== "build" ? autoBeats(k, c.settings.energy) : r.beats;
+  const value = typeof beats === "number" ? `${beats} beats` : r.beats === "ramp" && r.ramp ? `${r.ramp[0]} to ${r.ramp[1]} beats` : "Mixed";
   return { kind: k, name: kindWord(k), value, own: kindOverrideIsCustom(k, c.settings.energy, c.settings.kind_overrides[k], c.settings.ratios) };
 }
 
@@ -217,10 +219,12 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
   const reset = () => a.setKind(kind, { rate: null, ramp: null });
   const sendMix = (id: string, v: Ratios) => askAt(c, id, level, "ratios", v, mixWords(v), (cover) => a.setKind(kind, { ratios: v }, cover));
   const def = kindDefault(kind, s.energy);
+  // a song with its own speed shows through a section type without one: then the default has to be set, not cleared
+  const songsOwn = effectiveRate(level, { ...s, kind_overrides: { ...s.kind_overrides, [kind]: undefined } }, data).from === "song";
   const pickRamp = (which: 0 | 1, v: number) => {
     const next: [number, number] = which === 0 ? [v, ramp[1]] : [ramp[0], v];
     // the default ramp back is no custom choice: clear the override
-    const isDefault = Array.isArray(def) && next[0] === def[0] && next[1] === def[1];
+    const isDefault = !songsOwn && Array.isArray(def) && next[0] === def[0] && next[1] === def[1];
     askAt(c, "ramp", level, "rate", next, `${next[0]} to ${next[1]} beats`, (cover) => a.setKind(kind, { ramp: isDefault ? null : next }, cover));
   };
   return (
@@ -244,7 +248,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
           <RateSection>
           <RateRow
             value={rateValue}
-            onPick={(v) => v != null && askAt(c, "rate", level, "rate", v, rateWords(v), (cover) => a.setKind(kind, { rate: v === def ? null : v }, cover))}
+            onPick={(v) => v != null && askAt(c, "rate", level, "rate", v, rateWords(v), (cover) => a.setKind(kind, { rate: v === def && !songsOwn ? null : v }, cover))}
             disabled={!!blockedId}
             describedBy={blockedId}
             energy={s.energy}

@@ -4,6 +4,7 @@ import { jobStatusKey, latestJob } from "./jobs";
 import type { DisplayStatus } from "./status";
 import { toMaster } from "./syncMap";
 import { formatTimecode } from "./timecode";
+import { recGone } from "./missing";
 import { openWarn, reasonText } from "./reasons";
 import { recordingLabel, stemText } from "./recordingLabel";
 import { rowStatus, startsText } from "./syncReview";
@@ -105,6 +106,8 @@ export interface CoverageBlock {
   end: number;
   status: DisplayStatus;
   offline: boolean;
+  /** offline because its file was moved or deleted, not because its drive is away */
+  gone?: boolean;
   hasProxy: boolean;
   /** no preview yet, but its own files can be played until there is one (lib/originalPlayer) */
   original: boolean;
@@ -126,6 +129,8 @@ export interface LaneInfo {
 }
 
 const PLACED = new Set(["ok", "needs_review", "manual"]);
+/** A recording with this status has its place on the music. */
+export const isPlaced = (status: string | undefined) => !!status && PLACED.has(status);
 /** Most urgent first. "Set by hand" is last but still shown: a hand-set offset must never look automatic. */
 const URGENCY: DisplayStatus[] = ["manual_required", "needs_review", "failed", "running", "pending", "offline", "manual"];
 
@@ -175,6 +180,7 @@ function buildLanes(project: Project, jobs: Job[]): LaneInfo[] {
         end: toMaster(sync, r.duration_s),
         status,
         offline: r.offline,
+        ...(recGone(r) && { gone: true }),
         hasProxy: r.proxy_path !== null,
         original: r.proxy_path === null && playsOriginal(r),
         proxyJob: latestJob(jobs, "proxy", r.id)?.status ?? null,

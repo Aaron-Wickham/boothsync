@@ -18,7 +18,7 @@ from boothsync.paths import app_dir
 
 log = logging.getLogger(__name__)
 
-MOST = {"waveform": 40}  # files of one kind (a long set's waveform is about 2 MB); the longest unused go first
+MOST = {"waveform": 150}  # files of one kind (a long set's waveform is about 2 MB); the longest unused go first
 MOST_ELSE = 300
 
 

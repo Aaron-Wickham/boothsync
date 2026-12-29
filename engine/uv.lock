@@ -60,7 +60,7 @@ wheels = [
 [[package]]
 name = "beat-this"
 version = "1.1.0"
-source = { git = "https://github.com/CPJKU/beat_this#b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" }
+source = { git = "https://github.com/CPJKU/beat_this?rev=b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c#b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" }
 dependencies = [
     { name = "einops" },
     { name = "numpy" },
@@ -75,19 +75,25 @@ name = "boothsync"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "beat-this" },
+    { name = "certifi" },
     { name = "demucs" },
     { name = "fastapi" },
+    { name = "huggingface-hub" },
     { name = "librosa" },
     { name = "numpy" },
     { name = "pydantic" },
+    { name = "pyobjc-framework-cocoa" },
     { name = "pyobjc-framework-quartz" },
     { name = "pyobjc-framework-vision" },
+    { name = "pyyaml" },
     { name = "scipy" },
     { name = "soundfile" },
     { name = "starlette" },
     { name = "torch" },
     { name = "torchaudio" },
+    { name = "truststore" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -101,23 +107,30 @@ dev = [
     { name = "pytest" },
     { name = "pytest-timeout" },
     { name = "pytest-xdist" },
+    { name = "ruff" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "beat-this", git = "https://github.com/CPJKU/beat_this" },
+    { name = "anyio", specifier = ">=4" },
+    { name = "beat-this", git = "https://github.com/CPJKU/beat_this?rev=b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" },
+    { name = "certifi" },
     { name = "demucs", specifier = ">=4.1.0" },
     { name = "fastapi" },
+    { name = "huggingface-hub" },
     { name = "librosa", specifier = ">=0.11.0" },
     { name = "numpy" },
     { name = "pydantic", specifier = ">=2.12" },
+    { name = "pyobjc-framework-cocoa", specifier = ">=13.0" },
     { name = "pyobjc-framework-quartz", specifier = ">=13.0" },
     { name = "pyobjc-framework-vision", specifier = ">=13.0" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "scipy" },
     { name = "soundfile" },
     { name = "starlette", specifier = ">=0.39" },
     { name = "torch", specifier = ">=2.15" },
     { name = "torchaudio", specifier = ">=2.11" },
+    { name = "truststore", specifier = ">=0.10" },
     { name = "uvicorn", extras = ["standard"] },
 ]
 
@@ -131,6 +144,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "pytest-xdist" },
+    { name = "ruff", specifier = ">=0.14" },
 ]
 
 [[package]]
@@ -832,6 +846,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/71/38/74783585b1f0282fddd3faf1abd6dd20977255c27e31737eced2d7ec05f1/rotary_embedding_torch-0.8.9.tar.gz", hash = "sha256:b213f153cad1d108064d930544fb3af678d56515893d3f869a7a146f87997e3f", size = 7497, upload-time = "2025-07-27T01:26:14.675Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/94/21/05e319ebef4a8194f9c4cc09f9c3213ab846da200fa6e88699cdb7e9679a/rotary_embedding_torch-0.8.9-py3-none-any.whl", hash = "sha256:700e8de9dfbefba5f9117a66652a2520648dcc60136895f0068b6a85347cab02", size = 5872, upload-time = "2025-07-27T01:26:13.496Z" },
+]
+
+[[package]]
+name = "ruff"
+version = "0.17.8"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b5/fc/9faf7712666969381e815e9925bd8dccb8b21e81c1f8281de3c3ac0ad1dd/ruff-0.17.8.tar.gz", hash = "sha256:8e95a0096bebf3ac5d6eb70e10ec8c72be80d33591d6edd1c5c6bc999650f248", size = 6151529, upload-time = "2026-12-17T17:07:24.408Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/f0/e498d2182839a4dbc3559c74d4b962500bb6475382ae0e9a7c716b2aa689/ruff-0.17.8-py3-none-macosx_11_0_arm64.whl", hash = "sha256:c868910abb6414d441e2fd2107c26ab535f54989c9801db3779b15a4a35f92df", size = 9587024, upload-time = "2026-12-17T17:06:47.077Z" },
 ]
 
 [[package]]

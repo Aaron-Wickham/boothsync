@@ -12,7 +12,7 @@ interface Props {
   onClick: () => void;
   /** Nothing else on the screen is more pressing: the button is the screen's white one. An off button is never white. */
   primary?: boolean;
-  /** Why it is off: its tooltip, and read out. */
+  /** Why it is off, in a few words: said under it, and its description. */
   reason?: string | null;
   disabled?: boolean;
 }
@@ -24,13 +24,13 @@ export function NextStepButton({ name, onClick, primary = false, reason, disable
   if (slot === null) return null;
   const why = disabled ? reason : null;
   const el = (
-    <span className="next-pill" title={why ?? undefined}>
+    <span className="next-pill">
       <Button variant={primary && !disabled ? "primary" : "secondary"} disabled={disabled} aria-describedby={why ? whyId : undefined} onClick={onClick}>
         {`Next: ${name}`}
         <Icon name="chevronRight" />
       </Button>
       {why && (
-        <span id={whyId} className="sr-only">
+        <span id={whyId} className="next-why">
           {why}
         </span>
       )}

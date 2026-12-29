@@ -15,6 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from boothsync.kept_entries import unread_entries
 from boothsync.paths import app_dir
 from boothsync.project.models import EditSettings
 
@@ -101,7 +102,8 @@ def _write(looks: list[Look]) -> None:
     from boothsync.project.store import _atomic_write  # lazy: project.store imports the models
 
     looks_path().parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write(looks_path(), json.dumps([x.model_dump(mode="json") for x in looks], indent=2))
+    kept = unread_entries(looks_path(), Look)
+    _atomic_write(looks_path(), json.dumps([*(x.model_dump(mode="json") for x in looks), *kept], indent=2))
 
 
 def _refuse_builtin_name(name: str) -> None:

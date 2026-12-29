@@ -456,7 +456,7 @@ def test_projects_from_before_read_and_save_the_same():
 
 def test_the_saved_table_is_the_maths(tmp_path, monkeypatch):
     """A log colour through ffmpeg's own reading of the .cube is what the formula says."""
-    from boothsync.media.color import detect_color_profile, lut_for, named_log_profile, profile_named
+    from boothsync.media.color import lut_for
 
     monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path))
     px = np.array([[0.35, 0.3, 0.42], [0.6, 0.55, 0.5], [0.2, 0.25, 0.2], [0.7, 0.4, 0.35]])

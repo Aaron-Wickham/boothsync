@@ -22,6 +22,8 @@ stretch goes to a camera with good picture there (at a shot's head the camera be
 the next one starts early); where none has good picture the shot keeps its own. Then no shot shorter than
 SLIVER_BEATS beats or SLIVER_S seconds stays (the strobe's one-beat shots, `rate` 1, excepted): it becomes
 part of the shot before it or after it, whichever has good picture over it (a cut on the beat stays on it).
+What the user made stays as they made it: a locked shot, and one whose start they placed (cut "hand"), keep
+their camera over bad picture and stay however short they are, and nothing tidied beside them moves the edges.
 """
 from __future__ import annotations
 
@@ -120,19 +122,23 @@ def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
         zoom_dir = head.zoom_dir or s.zoom_dir
         grade, grade_to = (head.grade, head.grade_to) if head.grade or head.grade_to else (s.grade, s.grade_to)
         look = head.look or s.look
-        if (locked, motion, zoom_dir, grade, grade_to, look) != (head.locked, head.motion, head.zoom_dir, head.grade, head.grade_to, head.look):
+        framing = head.framing if head.framing is not None else s.framing
+        if (locked, motion, zoom_dir, grade, grade_to, look, framing) != (
+                head.locked, head.motion, head.zoom_dir, head.grade, head.grade_to, head.look, head.framing):
             for j in range(k, len(out)):
-                out[j] = out[j].model_copy(update={"locked": locked, "motion": motion, "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look})
+                out[j] = out[j].model_copy(update={"locked": locked, "motion": motion, "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look,
+                                                   "framing": framing})
             q = out[-1]
         if s.recording_id == q.recording_id:
             span = s.end - q.start
             alive = (q.alive * (q.end - q.start) + s.alive * (s.end - s.start)) / span if span > 0 else q.alive
             flags = [*q.flags, *(f for f in s.flags if f not in q.flags)]
-            out[-1] = q.model_copy(update={"end": s.end, "alive": round(alive, 4), "flags": flags, "effects": []})
+            out[-1] = q.model_copy(update={"end": s.end, "alive": round(alive, 4), "flags": flags,
+                                            "stand_in": q.stand_in and s.stand_in, "effects": []})
         else:
             out.append(s.model_copy(update={
                 "cut": "continue", "rate": None, "level": None, "locked": locked, "motion": motion,
-                "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look, "framing": head.framing}))
+                "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look, "framing": framing}))
     return out
 
 
@@ -185,7 +191,8 @@ def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[
             pieces.append(s.model_copy(update={
                 "start": x, "end": end, "camera_id": owner[rid], "recording_id": rid, "hold": None,
                 "cut": s.cut if first else "handover", "locked": s.locked, "flags": [], "effects": [],
-                "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None, "alive": 0.0,
+                "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None,
+                "alive": 0.0, "stand_in": True,
             }))
         else:
             ahead = [a for a, _ in live.values() if a > x + SLIVER]
@@ -198,7 +205,8 @@ def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[
                 pieces.append(s.model_copy(update={
                     "start": x, "end": end, "camera_id": owner[rid], "recording_id": rid, "hold": round(t, 3),
                     "cut": s.cut if first else "hold", "locked": s.locked, "flags": ["held_frame"], "effects": [],
-                    "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None, "alive": 0.0,
+                    "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None,
+                    "alive": 0.0, "stand_in": False,
                 }))
         x = pieces[-1].end
     return _merge(pieces)
@@ -243,7 +251,7 @@ def _held(x: float, end: float, before: list[Shot], live: Mapping[str, tuple[flo
 
 def _filler(s: Shot) -> bool:
     """A handed-over stretch (not a cut of the edit's own): no Motion, colour, framing or effects of its own."""
-    return s.hold is None and s.motion is None and not s.coloured and s.framing is None and not s.effects and s.alive == 0.0
+    return s.hold is None and s.motion is None and not s.coloured and s.framing is None and not s.effects and s.stand_in
 
 
 def _join(shots: list[Shot]) -> list[Shot]:
@@ -341,18 +349,35 @@ def _other(s: Shot, rid: str, owner: Mapping[str, str], t0: float, t1: float, *,
     return s.model_copy(update={
         "start": t0, "end": t1, "camera_id": owner[rid], "recording_id": rid, "hold": None,
         "cut": s.cut if first else "handover", "flags": [], "effects": [], "motion": None, "zoom_dir": None,
-        "grade": None, "grade_to": None, "look": None, "framing": None, "alive": 0.0,
+        "grade": None, "grade_to": None, "look": None, "framing": None, "alive": 0.0, "stand_in": True,
     })
+
+
+def _mine(s: Shot) -> bool:
+    """A shot the user made: locked, or its start placed by hand. Tidying leaves it alone."""
+    return s.locked or s.cut == "hand"
+
+
+def _runs_into(s: Shot | None, camera: str | None) -> bool:
+    """Whether a stretch of `camera` just before `s` would take away the start the user gave it (one camera twice in a
+    row is one shot)."""
+    return s is not None and _mine(s) and _camera_shot(s) and s.camera_id == camera
+
+
+def _runs_on(s: Shot | None, camera: str | None) -> bool:
+    """Whether a stretch of `camera` just after `s` would make a locked shot longer."""
+    return s is not None and s.locked and _camera_shot(s) and s.camera_id == camera
 
 
 def _avoid_bad(shots: list[Shot], live, owner, bad) -> list[Shot]:
     out: list[Shot] = []
     for k, s in enumerate(shots):
         rid = s.recording_id
-        if not _camera_shot(s) or rid not in live or not _bad_in(bad, rid, s.start, s.end):
+        if _mine(s) or not _camera_shot(s) or rid not in live or not _bad_in(bad, rid, s.start, s.end):
             out.append(s)
             continue
-        before = out[-1].recording_id if out and _camera_shot(out[-1]) else None
+        prev = out[-1] if out else None
+        before = prev.recording_id if prev is not None and _camera_shot(prev) else None
         nxt = shots[k + 1] if k + 1 < len(shots) else None
         after = nxt.recording_id if nxt is not None and _camera_shot(nxt) else None
         pieces: list[Shot] = []
@@ -365,7 +390,8 @@ def _avoid_bad(shots: list[Shot], live, owner, bad) -> list[Shot]:
                 x = b0
             while x < b1 - 1e-9:
                 alts = [(r, _good_until(live, bad, r, x)) for r in live if r != rid]
-                alts = [(r, e) for r, e in alts if e > x + BAD_MIN]
+                alts = [(r, e) for r, e in alts if e > x + BAD_MIN
+                        and not (x <= s.start + 1e-9 and _runs_on(prev, owner[r])) and not (e >= s.end - 1e-9 and _runs_into(nxt, owner[r]))]
                 if not alts:
                     # nobody has good picture here: the shot keeps its own until someone does
                     starts = [z for r in live if r != rid for z in _good_starts(live, bad, r, x, b1)]
@@ -416,7 +442,7 @@ def _no_slivers(shots: list[Shot], live, bad, bt: np.ndarray) -> list[Shot]:
         hit = None
         for j, (a, b) in enumerate(runs):
             t0, t1 = out[a].start, out[b - 1].end
-            if (t0, t1) in tried or not all(_camera_shot(x) for x in out[a:b]) or out[a].rate == 1:
+            if (t0, t1) in tried or not all(_camera_shot(x) for x in out[a:b]) or out[a].rate == 1 or any(map(_mine, out[a:b])):
                 continue
             if is_sliver(bt, t0, t1):
                 hit = j
@@ -428,8 +454,10 @@ def _no_slivers(shots: list[Shot], live, bad, bt: np.ndarray) -> list[Shot]:
         tried.add((t0, t1))
         prev = out[a - 1] if a > 0 else None
         nxt = out[b] if b < len(out) else None
-        can_prev = prev is not None and _camera_shot(prev) and good(live, bad, prev.recording_id, t0, t1)
-        can_next = nxt is not None and _camera_shot(nxt) and good(live, bad, nxt.recording_id, t0, t1)
+        can_prev = (prev is not None and _camera_shot(prev) and not prev.locked and not _runs_into(nxt, prev.camera_id)
+                    and good(live, bad, prev.recording_id, t0, t1))
+        can_next = (nxt is not None and _camera_shot(nxt) and not _mine(nxt) and not _runs_on(prev, nxt.camera_id)
+                    and good(live, bad, nxt.recording_id, t0, t1))
         order = ["next", "prev"] if out[a].cut in _ON_BEAT else ["prev", "next"]
         for way in order:
             if way == "prev" and can_prev:

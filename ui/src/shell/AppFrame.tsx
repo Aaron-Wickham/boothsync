@@ -1,9 +1,10 @@
+import { usePanelShown } from "../ui/Panel";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Job } from "../api/types";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useEngineCheck, useEngineLost } from "../lib/engine";
 import { attentionCount } from "../lib/attention";
-import { useAnnouncements } from "../lib/announce";
+import { useAnnouncements, useSavedElsewhere } from "../lib/announce";
 import { useJobStats } from "../lib/jobs";
 import { useSteadyStats } from "../components/useSteadyStats";
 import { isTyping } from "../lib/shortcuts";
@@ -18,7 +19,7 @@ import HelpMenu from "./HelpMenu";
 import JobsButton from "./JobsButton";
 import { NextStepSlot } from "./NextStep";
 import ProjectMenu from "./ProjectMenu";
-import { EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
+import { anyOffline, ColourNotice, EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
 import ShortcutSheet from "./ShortcutSheet";
 import StepNav from "./StepNav";
 import Logo from "../ui/Logo";
@@ -40,6 +41,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const navigate = useNavigate();
   useNoSwipeBack();
   const lost = useEngineLost();
+  const hasPanel = usePanelShown();
   const check = useEngineCheck();
   const project = state?.project ?? null;
   const jobs = state?.jobs ?? NO_JOBS;
@@ -49,6 +51,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const listed = useMemo(() => (jobs.some((j) => j.export) || exports.jobs.length ? [...jobs.filter((j) => !j.export), ...exports.jobs] : jobs), [jobs, exports.jobs]);
   const stats = useSteadyStats(useJobStats(listed, project));
   const announcement = useAnnouncements(jobs, project);
+  useSavedElsewhere(exports.items, project?.id ?? null);
   useDocumentTitle(pathname, project, jobs, stats, project ? attentionCount(project, jobs) : 0);
 
   const [jobsOpen, setJobsOpen] = useState(false);
@@ -113,13 +116,22 @@ export default function AppFrame({ projectId, state, children }: Props) {
       }}>
         Skip to content
       </a>
+      {hasPanel && (
+        // the timeline's rows come before the panel: this is the short way to the step's own controls
+        <a href="#panel" className="skip-link" onClick={(e) => {
+          e.preventDefault();
+          document.querySelector<HTMLElement>("main .side-panel .side-title")?.focus();
+        }}>
+          Skip to the panel
+        </a>
+      )}
       <header className="app-bar">
         {projectId ? (
           <>
             <Link to="/" className="brand brand-mark" aria-label="BoothSync, all projects" title="All projects">
               <Logo variant="mark" height={20} />
             </Link>
-            {project ? <ProjectMenu project={project} /> : <span className="skeleton name-skel" aria-hidden="true" />}
+            {project ? <ProjectMenu project={project} /> : state?.loading !== false && <span className="skeleton name-skel" aria-hidden="true" />}
           </>
         ) : (
           <Link to="/" className="brand">
@@ -146,7 +158,9 @@ export default function AppFrame({ projectId, state, children }: Props) {
         </div>
       </header>
       {lost && <EngineLostNotice onRetry={check} />}
-      {!lost && project && state && <OfflineNotice project={project} onCheck={state.refetch} />}
+      {!lost && project && state && !state.offline && <OfflineNotice project={project} onCheck={state.refetch} />}
+      {/* one bar at a time: a drive that is gone is why, when both are true */}
+      {!lost && project && !anyOffline(project) && <ColourNotice onColour={pathname.endsWith("/colour")} />}
       <HelpContext.Provider value={help}>
         <NextStepSlot.Provider value={nextSlot}>{children}</NextStepSlot.Provider>
       </HelpContext.Provider>

@@ -27,6 +27,13 @@ describe("motionWedges", () => {
     ]);
   });
 
+  it("a camera Keep sharp holds is drawn no taller than it goes, and one it holds still says so", () => {
+    const shots = [shot(0, 10), shot(10, 20, [], { camera_id: "c2" })];
+    const w = motionWedges(shots, view, 1000, FX, DATA, { shots }, null, { c1: 0.03, c2: 0 });
+    expect(w.map((x) => x.height)).toEqual([0.333, 0]);
+    expect(w[1].text).toBe("Stays still · Keep sharp");
+  });
+
   it("says what each cut zooms and where that comes from (the ladder's words)", () => {
     const shots = [shot(0, 10), shot(10, 20, [], { motion: { on: true, intensity: 20 }, locked: true }), shot(50, 60)];
     const fx = { ...FX, kinds: { breakdown: { on: false, intensity: 50 } } };

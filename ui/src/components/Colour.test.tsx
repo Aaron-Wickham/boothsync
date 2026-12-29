@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, colourApi } from "../api/client";
-import type { CameraColour, ColourSettings } from "../api/types";
+import { api, ApiError, colourApi } from "../api/client";
+import type { CameraColour, ColorProfile, ColourSettings } from "../api/types";
 import { useColour } from "../lib/colour";
+import { SettingStepsContext, useSettingHistory, type SettingHistory } from "../lib/settingSteps";
 import { fileSize, saveTime } from "../lib/exportVideo";
 import { ToastProvider } from "../ui/Toast";
 import { CameraColourSetting } from "./CameraColour";
@@ -112,14 +113,67 @@ describe("how a camera was filmed", () => {
 
   it("takes the maker's own color file, and says so when it can't be used", async () => {
     vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
-    const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new Error("bad")).mockResolvedValue(settings({ cameras: [state({ own_file: true, approximate: false })] }));
+    const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new ApiError(0, "network", "")).mockRejectedValueOnce(new ApiError(400, "bad_colour_file", "That file can't be used: it is empty.")).mockResolvedValue(settings({ cameras: [state({ own_file: true, approximate: false })] }));
     show(<Setting />);
     const choose = await screen.findByRole("button", { name: "Choose GoPro's color file…" });
+    fireEvent.click(choose);
+    expect(await screen.findByText(/^BoothSync isn't responding/)).toBeInTheDocument();
+    expect(screen.queryByText(/isn't a color file/)).toBeNull();
     fireEvent.click(choose);
     expect(await screen.findByText("That isn't a color file BoothSync can use. Try the .cube version.")).toBeInTheDocument();
     fireEvent.click(choose);
     await waitFor(() => expect(file).toHaveBeenLastCalledWith("p1", "gp_log", "/x/gopro.cube"));
     expect(await screen.findByText("Your color file")).toBeInTheDocument();
+  });
+});
+
+describe("undo of how a camera was filmed", () => {
+  let steps: SettingHistory;
+  function WithSteps({ recs }: { recs?: { id: string; color_override: ColorProfile | null }[] }) {
+    steps = useSettingHistory("p1", () => {});
+    const colour = useColour("p1");
+    const s = colour.view?.cameras[0];
+    return <SettingStepsContext.Provider value={steps}>{s && <CameraColourSetting projectId="p1" state={s} label="GOPRO 1" colour={colour} recs={recs} />}</SettingStepsContext.Provider>;
+  }
+  const undo = async () => {
+    await waitFor(() => expect(steps.undoLabel).not.toBeNull());
+    await act(async () => void (await steps.undo()));
+    expect(steps.undoLabel).toBeNull();
+  };
+
+  it("Add color and match: one step puts back the color it had, and the match", async () => {
+    view = settings({ cameras: [state({ profile: "standard", name: null, found: "dlog_m" }), state({ camera_id: "c2" })] });
+    const set = vi.spyOn(colourApi, "setCamera").mockResolvedValue(settings());
+    const match = vi.spyOn(api, "patchColour").mockResolvedValue({} as never);
+    show(<WithSteps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add color and match" }));
+    await undo();
+    expect(set).toHaveBeenLastCalledWith("p1", "c1", "standard");
+    expect(match).toHaveBeenCalledWith("p1", { on: false });
+  });
+
+  it("an answer to its question is taken back, for only the clips it was for", async () => {
+    view = settings({ cameras: [state({ profile: "standard", auto: "standard", name: null, ask: "standard" })] });
+    vi.spyOn(colourApi, "setCamera").mockResolvedValue(settings());
+    const clip = vi.spyOn(api, "setColor").mockResolvedValue({} as never);
+    show(<WithSteps recs={[{ id: "r1", color_override: null }, { id: "r2", color_override: "gp_log" }]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, it's right" }));
+    await undo();
+    expect(clip.mock.calls).toEqual([["p1", "r1", null]]);
+  });
+
+  it("a color file, picked and then let go", async () => {
+    vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
+    const file = vi.spyOn(colourApi, "setFile").mockImplementation(async (_p, _l, path) => settings({ cameras: [state({ own_file: path !== null })] }));
+    show(<WithSteps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose GoPro's color file…" }));
+    await undo();
+    expect(file).toHaveBeenLastCalledWith("p1", "gp_log", null);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose GoPro's color file…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop using your color file" }));
+    await waitFor(() => expect(steps.undoLabel).toBe("Stop using your color file"));
+    await act(async () => void (await steps.undo()));
+    expect(file).toHaveBeenLastCalledWith("p1", "gp_log", "/x/gopro.cube");
   });
 });
 

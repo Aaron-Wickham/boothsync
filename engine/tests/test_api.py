@@ -165,7 +165,7 @@ def test_import_files_creates_recordings_and_proxies(client, media, tmp_path):
     assert all(j["status"] == "done" for j in jobs if j["kind"] == "import")
     assert p["sync"] == {}  # no master: no sync
     # importing the same file again does not duplicate the recording
-    r = client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(media[1])]})
+    client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(media[1])]})
     wait_for(lambda: client.get(f"/api/projects/{pid}/jobs").json() and all(
         j["status"] in ("done", "failed") for j in client.get(f"/api/projects/{pid}/jobs").json()), "jobs")
     assert len(all_recs(project(client, pid))) == 1
@@ -550,6 +550,7 @@ def _fake_run(returncode=0, stdout="", stderr="", raises=None, calls=None):
     ("files", 'choose file with prompt "Add camera footage" with multiple selections allowed'),
     ("folder", 'choose folder with prompt "Choose a folder"'),
     ("audio", 'choose file with prompt "Choose the music" of type {"public.audio"}'),
+    ("locate", 'choose folder with prompt "Choose the folder they are in now"'),
     ("history", 'choose file with prompt "Choose your DJ history" of type {"xml", "txt", "csv", "nml", "cue"}'),
 ])
 def test_pick_runs_osascript_and_returns_paths(client, monkeypatch, kind, needle):

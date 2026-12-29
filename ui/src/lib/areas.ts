@@ -90,7 +90,11 @@ const MOST = 3;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const tidy = (v: number) => Math.round(v * 1e4) / 1e4;
 
-export const moveTo = (a: Area, x: number, y: number): Area => ({ ...a, x: tidy(clamp(x, -0.5, 1.5)), y: tidy(clamp(y, -0.5, 1.5)) });
+/** Its middle may go past the picture's edge, but some of the area always stays on it to take hold of. */
+export const moveTo = (a: Area, x: number, y: number): Area => {
+  const past = Math.min(a.w, a.h, 2) / 4;
+  return { ...a, x: tidy(clamp(x, -past, 1 + past)), y: tidy(clamp(y, -past, 1 + past)) };
+};
 export const sizeTo = (a: Area, w: number, h: number): Area => ({ ...a, w: tidy(clamp(w, LEAST, MOST)), h: tidy(clamp(h, LEAST, MOST)) });
 /** degrees, brought round to -180 to 180 */
 export const turnTo = (a: Area, angle: number): Area => ({ ...a, angle: Math.round(((((angle + 180) % 360) + 360) % 360) - 180) });

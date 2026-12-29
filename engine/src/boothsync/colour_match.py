@@ -14,7 +14,6 @@ never further from the reference than no match at all. Projects matched by versi
 """
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -27,7 +26,7 @@ from boothsync.camera_colour import as_normal, is_graded, picture_at, profile_of
 from boothsync.edit.models import Shot
 from boothsync.export.timeline import Lumetri
 from boothsync.looks import s_curve
-from boothsync.media.ffmpeg import read_args
+from boothsync.media.ffmpeg import one_shot, read_args
 from boothsync.media.log_curves import shoulder
 from boothsync.project.models import Camera, Project, Recording
 from boothsync.sync.service import to_recording
@@ -105,10 +104,9 @@ def edge_moments(span: tuple[float, float], spans: dict[str, tuple[float, float]
 
 def decode_frame(path: Path, t: float, width: int = FRAME_W) -> np.ndarray | None:
     """The frame at `t` s of `path`, `width` px wide, as (h, w, 3) float RGB in [0, 1]."""
-    proc = subprocess.run(
+    proc = one_shot(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", *read_args(path), "-ss", f"{max(0.0, t):.3f}", "-i", str(path),
          "-frames:v", "1", "-vf", f"scale={width}:-2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-        capture_output=True,
     )
     row = width * 3
     h = len(proc.stdout) // row

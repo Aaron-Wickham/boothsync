@@ -2,6 +2,7 @@ import type { KeyboardEvent } from "react";
 import type { Camera, Job, Project, Recording, SyncResult } from "../api/types";
 import { cameraCheck } from "../lib/syncReview";
 import { ProgressBar } from "./JobProgress";
+import { useLiveJob } from "./LiveJobs";
 import { CamPicture } from "./CameraCard";
 import RoomWave from "./RoomWave";
 import { findRoom } from "../lib/roomSound";
@@ -35,6 +36,22 @@ export function byCamera(rows: SyncRow[]): SyncRow[][] {
   const out = new Map<string, SyncRow[]>();
   for (const r of rows) out.set(r.camera.id, [...(out.get(r.camera.id) ?? []), r]);
   return [...out.values()];
+}
+
+/** Where the camera stands, with its syncs' percent as they go. */
+function CheckLine({ rows }: { rows: SyncRow[] }) {
+  const live = useLiveJob();
+  const check = cameraCheck(rows.map((r) => ({ ...r, syncJob: r.syncJob && live(r.syncJob) })));
+  return (
+    <>
+      <span className="sync-row-line t-label">
+        <StatusDot kind={check.dot} />
+        <span>{check.text}</span>
+        {rows.some((r) => r.recording.offline) && check.text !== "File missing" && <Badge tone="offline">Offline</Badge>}
+      </span>
+      {check.progress !== null && <ProgressBar pct={check.progress} label={`Sync progress for ${rows[0].camera.label}`} />}
+    </>
+  );
 }
 
 /**
@@ -81,12 +98,7 @@ export default function SyncTable({ rows, project, selected, fixing, onSelect, o
               </td>
               <td className="sync-row-main">
                 <span className="t-heading sync-row-name">{camera.label}</span>
-                <span className="sync-row-line t-label">
-                  <StatusDot kind={check.dot} />
-                  <span>{check.text}</span>
-                  {rs.some((r) => r.recording.offline) && check.text !== "File missing" && <Badge tone="offline">Offline</Badge>}
-                </span>
-                {check.progress !== null && <ProgressBar pct={check.progress} label={`Sync progress for ${camera.label}`} />}
+                <CheckLine rows={rs} />
                 {settled && (
                   <Button
                     variant="ghost"

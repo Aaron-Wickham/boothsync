@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { listOrder } from "../components/syncOrder";
-import { useSteadyStats } from "../components/useSteadyStats";
+import { LiveJobs, LiveText } from "../components/LiveJobs";
 import SyncInspector from "../components/SyncInspector";
 import SyncTable, { byCamera, type SyncRow } from "../components/SyncTable";
 import { failedSyncTargets } from "../lib/attention";
@@ -11,14 +11,15 @@ import { useColour } from "../lib/colour";
 import { LiveColourContext, liveColours } from "../lib/liveColour";
 import { describeError } from "../lib/errors";
 import { useHelpTour } from "../lib/help";
-import { latestJob, useJobStats } from "../lib/jobs";
+import { latestJob } from "../lib/jobs";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { needsAttention } from "../lib/status";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { continueGateLines, continueGateTitle, type GateNeed, nextToReview, rerunConfirmLines, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
+import { continueGateLines, continueGateTitle, type GateNeed, type StripInput, nextToReview, rerunConfirmLines, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
+import { useNudgeHistory } from "../lib/useNudgeHistory";
 import { useNudgeQueues } from "../lib/useNudgeQueue";
-import { useProjectContext } from "../lib/useProject";
+import { useProjectCore } from "../lib/useProject";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/Button";
 import { Notice } from "../ui/Notice";
@@ -27,15 +28,15 @@ import { PageHeader } from "../ui/PageHeader";
 import { Panel } from "../ui/Panel";
 import { Tour, useTour } from "../ui/Tour";
 import { SYNC_TOUR } from "./syncTour";
+import { musicOfflineText } from "../lib/missing";
 import { soundRows } from "../lib/roomSound";
 
 export default function SyncReview() {
-  const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
+  const { project, jobs, refetch, upsertJob, readOnly, offline } = useProjectCore();
   const navigate = useNavigate();
   const { view: colourView } = useColour(project.id);
   const liveColour = useMemo(() => liveColours(project.id, colourView), [project.id, colourView]);
   const [params, setParams] = useSearchParams();
-  const stats = useSteadyStats(useJobStats(jobs, project));
   const queues = useNudgeQueues(project, refetch);
   const failed = useMemo(() => failedSyncTargets(jobs), [jobs]);
   const syncActive = jobs.some((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running"));
@@ -101,6 +102,12 @@ export default function SyncReview() {
     },
     [setParams],
   );
+  const history = useNudgeHistory(
+    project,
+    queues,
+    (id) => !readOnly && latestJob(jobs, "sync", id)?.status !== "running",
+    (id) => id !== selected && select(id),
+  );
   const headingRef = useRef<HTMLHeadingElement>(null);
   const open = useCallback(
     (id: string) => {
@@ -145,7 +152,7 @@ export default function SyncReview() {
   const camsWith = (test: (r: SyncRow) => boolean) => cams.filter((rs) => rs.some(test)).length;
   const needsLineUp = (r: SyncRow) => statusOf(r) === "manual_required";
   const hasRooms = !!project.room_sounds?.length;
-  const step = syncStrip({
+  const strip: StripInput = {
     cameras: cams.length,
     rooms: hasRooms,
     attention: camsWith((r) => attentionRows.includes(r)),
@@ -154,9 +161,11 @@ export default function SyncReview() {
     running: camsWith((r) => statusOf(r) === "running"),
     notSynced: camsWith((r) => statusOf(r) === "pending" && reachable(r)),
     unreachable: camsWith((r) => statusOf(r) === "pending" && !reachable(r)),
+    offline: camsWith((r) => r.recording.offline),
     noMaster: !project.master_audio,
-    etaMin: stats.syncMin,
-  });
+    etaMin: null,
+  };
+  const step = syncStrip(strip);
   // what the soft gate lists: everything that needs you, plus never-synced recordings Sync all can't reach
   const gateRows = [...attentionRows, ...unsynced.filter((r) => !reachable(r))];
   const gateNeed = (r: SyncRow): GateNeed => {
@@ -193,7 +202,7 @@ export default function SyncReview() {
     : !project.master_audio
       ? null // the notice below says what to do
       : project.master_offline
-        ? "The music is offline. Connect its drive."
+        ? musicOfflineText(project)
       : syncActive
         ? null // the button says "Sync running…"
         : plan.count === 0
@@ -282,8 +291,11 @@ export default function SyncReview() {
       </Link>
     ) : null;
   return (
-    <>
+    <LiveJobs project={project}>
       <h1 className="sr-only">Sync</h1>
+      <p className="sr-only" role="status">
+        {history.said}
+      </p>
       <NextStepButton
         name="Drops"
         primary={step.action === "continue"}
@@ -295,7 +307,7 @@ export default function SyncReview() {
         <div className="sync-strip">
           <PageHeader
             status={step.title}
-            detail={step.body}
+            detail={<LiveText of={(s) => syncStrip({ ...strip, etaMin: s.syncMin }).body} />}
             links={
               headerSync && rerunWhy ? (
                 <span id={rerunWhyId} className="muted">
@@ -347,9 +359,9 @@ export default function SyncReview() {
               sync={sel.sync}
               queue={queues.state(sel.recording.id)}
               syncJob={sel.syncJob}
-              etaMin={sel.syncJob ? (stats.jobEta[sel.syncJob.id] ?? null) : null}
               readOnly={readOnly}
-              onNudge={(d) => queues.nudge(sel.recording.id, d)}
+              away={offline}
+              onNudge={(d) => history.nudge(sel.recording.id, d)}
               onRetryNudge={() => queues.retry(sel.recording.id)}
               onDismissNudge={() => queues.dismiss(sel.recording.id)}
               refetch={refetch}
@@ -405,7 +417,7 @@ export default function SyncReview() {
           <Lines lines={continueGateLines(gateItems)} />
         </ConfirmDialog>
       )}
-    </>
+    </LiveJobs>
   );
 }
 

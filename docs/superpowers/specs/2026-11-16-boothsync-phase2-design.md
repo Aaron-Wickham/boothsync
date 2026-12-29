@@ -50,7 +50,7 @@ Machine learning for beats (beat_this), stem separation for structure (Demucs), 
 ### 5.1 Analysis pipeline (engine, background job "analyze", runs after master is set; ~3 min)
 1. **Beats/downbeats** — beat_this (MPS). Store raw beats + downbeats.
 2. **Grid repair** — build a continuous beat grid with tempo-continuity constraints:
-   - Local tempo from inter-beat intervals; flag regions where tempo jumps implausibly (> 6% between adjacent 8-beat windows) or snaps to a ratio of the surrounding tempo (e.g. ×1.25, ×1.5, ×2, ×0.5) → re-track that region with tempo constrained to the neighbours (e.g. onset-autocorrelation + dynamic programming within ±4% of the neighbouring tempo), or interpolate beats if the region is short.
+   - Local tempo from inter-beat intervals; flag regions where tempo jumps implausibly (> 6% between adjacent 8-beat windows) or snaps to a ratio of the surrounding tempo (e.g. ×1.25, ×1.5, ×2, ×0.5) → re-track that region with tempo constrained to the neighbors (e.g. onset-autocorrelation + dynamic programming within ±4% of the neighboring tempo), or interpolate beats if the region is short.
    - Bar phase: enforce 4-beat bars between downbeat anchors; choose bar phase per stretch by majority vote of raw downbeats + low-band onset strength on beat 1; breakdowns inherit phase from the surrounding confident stretches.
    - Output: `beats[]` (time, bar index, beat-in-bar 1–4, confidence 0–1) and `tempo_curve`. Regions with confidence < threshold become `grid_unsure` spans.
 3. **Stems** — Demucs htdemucs (MPS) → drums, bass, vocals, other (cached in `analysis/stems/`, ~1.3 GB per 30 min; deletable — regenerated on demand).
@@ -65,7 +65,7 @@ Machine learning for beats (beat_this), stem separation for structure (Demucs), 
 A strip above the camera lanes: songs (with BPM), and within them parts: Calm · Groove · Build ▲ · DROP · Groove · Mix ⇄. Beat ticks at deep zoom; `grid_unsure` spans hatched with "Beat unsure". Possible drops shown as faint markers with "+" to promote. Click a part to select it (inspector panel). Drag drop markers (snap to downbeats); split/merge songs; rename parts. (Exact layout via the UX Engine design pass.)
 
 ### 5.3 Video analysis (engine, background job per recording, on proxies, ~real-time/20)
-Per 0.5 s: usable (not black / not blocked / not blown-out / not extreme shake), motion energy (frame-difference in a centre-weighted region), shake (global motion). Stored per recording in `analysis/video/<rec>.json`. Combined into an "alive" score 0–1 per camera per beat. No face/hand detection in Phase 2 (later).
+Per 0.5 s: usable (not black / not blocked / not blown-out / not extreme shake), motion energy (frame-difference in a center-weighted region), shake (global motion). Stored per recording in `analysis/video/<rec>.json`. Combined into an "alive" score 0–1 per camera per beat. No face/hand detection in Phase 2 (later).
 
 ### 5.4 Cut generator (engine, pure + deterministic: analysis + params + locks + seed → edit)
 - **Cut rate** per bar from the part type and energy, in beats per shot:
@@ -86,7 +86,7 @@ Per 0.5 s: usable (not black / not blocked / not blown-out / not extreme shake),
 Per part on/off + intensity: punch-in zoom on drop downbeat, beat pulse on kicks in drops, white flash on drop downbeat, pre-drop stutter (short video hold/repeat right before the drop), slow push-in during builds. Stored on shots; previewed in the app via CSS/WebGL transforms on the program monitor. (Premiere keyframes come in Phase 3.)
 
 ### 5.6 Preview
-Timeline gets an EDIT lane (shots coloured by camera) and a program monitor that plays the edit (switching proxies at shot boundaries, effects applied), with the existing camera grid available as a toggle.
+Timeline gets an EDIT lane (shots colored by camera) and a program monitor that plays the edit (switching proxies at shot boundaries, effects applied), with the existing camera grid available as a toggle.
 
 ### 5.7 Clip bank (user requirement, 2026-11-16)
 - Every drop marker on the song map has **"Add as clip"** (one click). Default span: from 8 bars before the drop to 16 bars after it, snapped to downbeats; the clip is named "{Song} · Drop {n}". Any selected span or part can also be added.

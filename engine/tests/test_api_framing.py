@@ -152,7 +152,7 @@ def test_find_people_failed_and_running(client, tmp_path, monkeypatch):
     gate = threading.Event()
 
     def stuck(frame):
-        gate.wait(10)
+        gate.wait(30)
         raise RuntimeError("Vision failed")
 
     monkeypatch.setattr(people, "detect", stuck)

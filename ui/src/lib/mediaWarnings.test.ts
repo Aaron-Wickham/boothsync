@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MediaInfo, Recording } from "../api/types";
 import { cam, media, project, rec } from "../test/fixtures";
-import { colourText, fpsLabel, isUrgent, recordingWarnings, soundText, specShort, warningsFor } from "./mediaWarnings";
+import { colourText, fpsLabel, isUrgent, recordingWarnings, resLabel, soundText, specShort, warningsFor } from "./mediaWarnings";
 
 const m = (over: Partial<MediaInfo>) => ({ ...media("/Volumes/T7/Sets/012/GX010044.MP4"), ...over });
 const one = (over: Partial<MediaInfo>, recOver = {}) => rec("r1", { media: [m(over)], ...recOver });
@@ -54,8 +54,17 @@ describe("warningsFor", () => {
     expect(texts(one({}, { offline: true }))[0]).toEqual({
       level: "error",
       text: "Offline. Connect the drive with /Volumes/T7/Sets/012.",
+      action: "locate",
       recId: "r1",
     });
+  });
+
+  it("a file gone from a drive that is there was moved or deleted, the first one named; a drive that is away is offline", () => {
+    const files = ["/Volumes/T7/a/GX010044.MP4", "/Volumes/T7/a/GX020044.MP4"];
+    const said = (over: Partial<Recording>) => texts(one({}, { offline: true, files, ...over }))[0].text;
+    expect(said({ missing: [files[1]] })).toBe("GX020044.MP4 was moved or deleted.");
+    expect(said({ missing: files })).toBe("GX010044.MP4 and 1 more were moved or deleted.");
+    expect(said({ missing: files, drive_away: true })).toBe("Offline. Connect the drive with /Volumes/T7/a.");
   });
 
   it("passes Recording.warnings through as warnings", () => {
@@ -116,4 +125,19 @@ describe("a camera's facts", () => {
   });
 
   it("frame rates lose their trailing zeros", () => expect(fpsLabel({ num: 24000, den: 1001 })).toBe("23.976"));
+});
+
+describe("sizes and frame rates", () => {
+  it("names 8K footage 8K", () => {
+    expect(resLabel({ width: 7680, height: 4320 })).toBe("8K");
+    expect(resLabel({ width: 8192, height: 4320 })).toBe("8K");
+    expect(resLabel({ width: 5312, height: 2988 })).toBe("5.3K");
+  });
+  it("a frame rate the file doesn't give is not known, never Infinity", () => {
+    for (const fps of [{ num: 30, den: 0 }, { num: 0, den: 0 }, { num: 0, den: 1 }]) {
+      expect(fpsLabel(fps)).toBe("Not known");
+      const r = rec("r1", { media: [m({ fps })] });
+      expect(recordingWarnings(r, P).map((w) => w.text).join()).not.toMatch(/Filmed at/);
+    }
+  });
 });

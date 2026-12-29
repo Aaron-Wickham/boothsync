@@ -1,15 +1,19 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, api: { getMotion: vi.fn(), pick: vi.fn(), getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() }, music: { settings: vi.fn(), patchSettings: vi.fn(), forget: vi.fn(), learning: vi.fn() } };
+  return { ...actual, getLooks: vi.fn(), subscribe: vi.fn(() => () => {}), api: { getMotion: vi.fn(), pick: vi.fn(), getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() }, music: { settings: vi.fn(), patchSettings: vi.fn(), forget: vi.fn(), learning: vi.fn() } };
 });
 
-import { api, music } from "../api/client";
-import type { MotionPreset, MusicSettingsView } from "../api/types";
+import { api, ApiError, getLooks, music, subscribe } from "../api/client";
+import type { EffectSettings, EngineEvent, MotionPreset, MusicSettingsView, ProjectDefaults } from "../api/types";
+import { EngineProvider } from "../lib/engine";
+import { LOOKS } from "../lib/looks";
+import { resetLooks } from "../lib/useLooks";
 import { resetMotionCatalogue } from "../lib/useMotionCatalogue";
 import engine from "../test/motionEngine.json";
+import { SLOW_MS } from "../ui/SlowNote";
 import SettingsScreen, { shortPath } from "./SettingsScreen";
 
 const PRESETS = engine.catalogue.presets as unknown as MotionPreset[];
@@ -20,11 +24,14 @@ const MUSIC: MusicSettingsView = {
   learn_from_answers: true, library_folder: null, acoustid_key_set: false, learning: LEARNING,
   library: { folder: null, indexed: 0, failed: 0 }, lookup: { ready: false, key_set: false, fpcalc: true, detail: "Enter your AcoustID key in Settings to look songs up online." },
 };
-const D = { energy: 1 as const, plan: "club" as const, effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] } };
+const D: ProjectDefaults & { effects: EffectSettings } = { energy: 1, plan: "club", effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] } };
 
 beforeEach(() => {
   vi.resetAllMocks();
   resetMotionCatalogue();
+  resetLooks();
+  vi.mocked(getLooks).mockResolvedValue({ looks: LOOKS });
+  vi.mocked(subscribe).mockReturnValue(() => {});
   a.getMotion.mockResolvedValue({ fields: [], presets: PRESETS });
   a.getDefaults.mockResolvedValue(D);
   a.health.mockResolvedValue({ ok: true, ffmpeg: "ffmpeg version 9.0.2 Copyright", ffprobe: "", gplog_lut: false, default_project_dir: "/Users/me/.boothsync/projects", analysis: { ready: true, device: "mps", detail: "" } });
@@ -33,17 +40,45 @@ beforeEach(() => {
 });
 
 describe("Settings", () => {
+  it("says so when loading takes long, and stops once it has loaded", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (d: typeof D) => void;
+      a.getDefaults.mockReturnValue(new Promise((r) => (answer = r)));
+      render(<SettingsScreen />);
+      await act(async () => vi.advanceTimersByTime(SLOW_MS));
+      expect(screen.getByText("Still loading. Your Mac is busy.")).toBeInTheDocument();
+      await act(async () => answer(D));
+      expect(screen.queryByText("Still loading. Your Mac is busy.")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a folder for every project's exports, and back to each project's own", async () => {
     a.getDefaults.mockResolvedValue({ ...D, export_folder: null });
     a.pick.mockResolvedValue({ paths: ["/Users/me/Movies/Sets"] });
     a.patchDefaults.mockResolvedValue({ ...D, export_folder: "/Users/me/Movies/Sets" });
     render(<SettingsScreen />);
-    expect(await screen.findByText("Each project’s own folder")).toBeInTheDocument();
+    expect(await screen.findByText("Each project's own folder")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Change the exports folder" }));
     await waitFor(() => expect(a.patchDefaults).toHaveBeenCalledWith({ export_folder: "/Users/me/Movies/Sets" }));
     expect(await screen.findByText("~/Movies/Sets")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Reset" })[0]);
     await waitFor(() => expect(a.patchDefaults).toHaveBeenLastCalledWith({ export_folder: null }));
+  });
+
+  it("two quick changes: the first one's answer coming last doesn't put the old value back", async () => {
+    render(<SettingsScreen />);
+    const looks = await screen.findByRole("radiogroup", { name: "Look" });
+    const answers: ((d: typeof D) => void)[] = [];
+    a.patchDefaults.mockImplementation(() => new Promise((r) => answers.push(r as never)));
+    fireEvent.click(within(looks).getByRole("radio", { name: /^Hype/ }));
+    fireEvent.click(within(looks).getByRole("radio", { name: /^DJ focus/ }));
+    const [first, second] = a.patchDefaults.mock.calls.map((c) => c[0].look!);
+    await act(async () => answers[1]({ ...D, ...second }));
+    await act(async () => answers[0]({ ...D, ...first }));
+    expect(within(looks).getByRole("radio", { name: /^DJ focus/ })).toBeChecked();
   });
 
   it("rekordbox phrases are off until turned on, and can't be without rekordbox", async () => {
@@ -59,14 +94,15 @@ describe("Settings", () => {
     m.settings.mockResolvedValue({ ...MUSIC, rekordbox_phrases: false, rekordbox_found: false });
     render(<SettingsScreen />);
     expect(await screen.findByRole("switch", { name: "Use my rekordbox phrases" })).toBeDisabled();
-    expect(screen.getByText("rekordbox isn’t on this Mac")).toBeInTheDocument();
+    expect(screen.getByText("rekordbox isn't on this Mac")).toBeInTheDocument();
   });
 
   it("shows what new projects start from, SoundCloud, and where projects live", async () => {
     render(<SettingsScreen />);
-    const plan = await screen.findByRole("radiogroup", { name: "Shot plan" });
-    expect(within(plan).getByRole("radio", { name: "Club" })).toBeChecked();
-    expect(within(screen.getByRole("radiogroup", { name: "Energy" })).getByRole("radio", { name: "Normal" })).toBeChecked();
+    const looks = await screen.findByRole("radiogroup", { name: "Look" });
+    expect(within(looks).getAllByRole("radio").map((r) => r.textContent)).toEqual(["SmoothLong shots, gentle", "ClubFaster on drops", "HypeFast, flips into drops", "DJ focusMostly on the DJ"]);
+    expect(within(looks).getByRole("radio", { name: /^Club/ })).toBeChecked();
+    expect(screen.queryByText("Shot plan")).toBeNull(); // the Look says both
     expect(within(await screen.findByRole("radiogroup", { name: "Motion" })).getByRole("radio", { name: "Subtle" })).toBeChecked();
     expect(screen.getByText("Not connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect SoundCloud…" })).toBeInTheDocument();
@@ -84,7 +120,7 @@ describe("Settings", () => {
     a.getDefaults.mockRejectedValue(new Error("down"));
     a.getMotion.mockRejectedValue(new Error("down"));
     render(<SettingsScreen />);
-    for (const name of ["Energy", "Shot plan", "Motion"]) expect(screen.getByText(name)).toBeInTheDocument(); // before anything answers
+    for (const name of ["Look", "Motion"]) expect(screen.getByText(name)).toBeInTheDocument(); // before anything answers
     expect((await screen.findAllByText("Not known yet")).length).toBeGreaterThan(0);
   });
 
@@ -106,10 +142,11 @@ describe("Settings", () => {
   });
 
   it("saves a change at once and says so", async () => {
-    a.patchDefaults.mockResolvedValue({ ...D, plan: "dj" });
+    a.patchDefaults.mockResolvedValue({ ...D, ...LOOKS[2].settings });
     render(<SettingsScreen />);
-    fireEvent.click(within(await screen.findByRole("radiogroup", { name: "Shot plan" })).getByRole("radio", { name: "DJ" }));
-    await waitFor(() => expect(a.patchDefaults).toHaveBeenCalledWith({ plan: "dj" }));
+    fireEvent.click(within(await screen.findByRole("radiogroup", { name: "Look" })).getByRole("radio", { name: /^Hype/ }));
+    // all six settings, so nothing of the Look before it stays
+    await waitFor(() => expect(a.patchDefaults).toHaveBeenCalledWith({ look: { energy: 2, plan: "crowd", hero_drops: true, strobe: true, pace_from_energy: true, role_rules: true } }));
     expect(await screen.findByText("Saved")).toBeInTheDocument();
     const motion = await screen.findByRole("radiogroup", { name: "Motion" });
     expect(within(motion).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Still", "Subtle", "Cinematic", "Club", "Bounce", "Hype", "Handheld", "Strobe"]);
@@ -123,6 +160,82 @@ describe("Settings", () => {
     const motion = await screen.findByRole("radiogroup", { name: "Motion" });
     expect(within(motion).queryByRole("radio", { checked: true })).toBeNull();
     expect(screen.getByText("Now: Custom")).toBeInTheDocument();
+  });
+
+  it("a Look lights as it is pressed, and the one that is stored lights again when it can't be saved", async () => {
+    let no!: (e: unknown) => void;
+    a.patchDefaults.mockReturnValue(new Promise((_, reject) => (no = reject)));
+    render(<SettingsScreen />);
+    const looks = within(await screen.findByRole("radiogroup", { name: "Look" }));
+    fireEvent.click(looks.getByRole("radio", { name: /^Smooth/ }));
+    expect(looks.getByRole("radio", { name: /^Smooth/ })).toBeChecked();
+    await act(async () => no(new Error("full")));
+    expect(looks.getByRole("radio", { name: /^Club/ })).toBeChecked();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("the user's own Looks come after the app's; settings that are no Look light none and say Custom", async () => {
+    const own = { id: "user-1", name: "Late night", builtin: false, settings: { ...LOOKS[1].settings, plan: "even" as const } };
+    vi.mocked(getLooks).mockResolvedValue({ looks: [...LOOKS, own] });
+    a.getDefaults.mockResolvedValue({ ...D, plan: "even" });
+    const { unmount } = render(<SettingsScreen />);
+    const tile = await screen.findByRole("radio", { name: /^Late night/ });
+    expect(tile).toBeChecked();
+    expect(tile).toHaveTextContent("Your own");
+    unmount();
+    a.getDefaults.mockResolvedValue({ ...D, strobe: true });
+    render(<SettingsScreen />);
+    const looks = await screen.findByRole("radiogroup", { name: "Look" });
+    expect(within(looks).queryByRole("radio", { checked: true })).toBeNull();
+    expect(looks).toHaveAccessibleDescription("Now: Custom");
+  });
+
+  it("only the user's own Looks couldn't be read: they come when the engine is back", async () => {
+    let emit: (e: EngineEvent) => void = () => {};
+    vi.mocked(subscribe).mockImplementation((cb) => {
+      emit = cb;
+      return () => {};
+    });
+    vi.mocked(getLooks).mockRejectedValueOnce(new ApiError(0, "network", ""));
+    render(<EngineProvider><SettingsScreen /></EngineProvider>);
+    expect(await screen.findByRole("radio", { name: /^DJ focus/ })).toBeInTheDocument();
+    vi.mocked(getLooks).mockResolvedValue({ looks: [...LOOKS, { id: "user-1", name: "Late night", builtin: false, settings: { ...LOOKS[1].settings, plan: "even" } }] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => emit({ type: "disconnected" }));
+    act(() => vi.advanceTimersByTime(3000));
+    vi.useRealTimers();
+    expect(screen.queryByRole("radio", { name: /^Late night/ })).toBeNull();
+    act(() => emit({ type: "reconnected" }));
+    expect(await screen.findByRole("radio", { name: /^Late night/ })).toBeInTheDocument();
+  });
+
+  it("the engine is back: what couldn't be read is read then, the user's own Looks too", async () => {
+    let emit: (e: EngineEvent) => void = () => {};
+    vi.mocked(subscribe).mockImplementation((cb) => {
+      emit = cb;
+      return () => {};
+    });
+    const down = new ApiError(0, "network", "");
+    a.getDefaults.mockRejectedValue(down);
+    a.health.mockRejectedValue(down);
+    a.soundcloudStatus.mockRejectedValue(down);
+    vi.mocked(getLooks).mockRejectedValue(down);
+    render(<EngineProvider><SettingsScreen /></EngineProvider>);
+    expect((await screen.findAllByText("Not known yet")).length).toBeGreaterThan(0);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => emit({ type: "disconnected" }));
+    act(() => vi.advanceTimersByTime(3000));
+    vi.useRealTimers();
+    a.getDefaults.mockResolvedValue(D);
+    a.health.mockResolvedValue({ ok: true, ffmpeg: "ffmpeg version 9.0.2 Copyright", ffprobe: "", gplog_lut: false, default_project_dir: "/Users/me/.boothsync/projects", analysis: { ready: true, device: "mps", detail: "" } });
+    a.soundcloudStatus.mockResolvedValue({ connected: false, key_help: "" });
+    vi.mocked(getLooks).mockResolvedValue({ looks: [...LOOKS, { id: "user-1", name: "Late night", builtin: false, settings: { ...LOOKS[1].settings, plan: "even" } }] });
+    act(() => emit({ type: "reconnected" }));
+    expect(await screen.findByRole("radio", { name: /^Late night/ })).toBeInTheDocument();
+    expect(within(screen.getByRole("radiogroup", { name: "Look" })).getByRole("radio", { name: /^Club/ })).toBeChecked();
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(await screen.findByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByText("Not known yet")).toBeNull();
   });
 
   it("says when the presets can't be read, and tries again", async () => {
@@ -141,6 +254,16 @@ describe("Settings", () => {
 
 describe("Settings › Music", () => {
   const music_ = () => within(screen.getByRole("region", { name: "Music" }));
+
+  it("the music folder can be taken away again", async () => {
+    m.settings.mockResolvedValue({ ...MUSIC, library_folder: "/Users/me/Music", library: { folder: "/Users/me/Music", indexed: 120, failed: 0 } });
+    m.patchSettings.mockResolvedValue(MUSIC);
+    render(<SettingsScreen />);
+    await screen.findByText("~/Music");
+    fireEvent.click(music_().getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ library_folder: null }));
+    await waitFor(() => expect(music_().queryByText("~/Music")).toBeNull());
+  });
 
   it("sets the music folder from a typed path (no app picker in a browser)", async () => {
     m.patchSettings.mockResolvedValue({ ...MUSIC, library_folder: "/Users/me/Music", library: { folder: "/Users/me/Music", indexed: 120, failed: 0 } });

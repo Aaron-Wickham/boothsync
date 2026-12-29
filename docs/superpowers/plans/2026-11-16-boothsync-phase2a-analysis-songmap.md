@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax.
 
-**Goal:** After the master is set, the app analyses the music (beat grid that follows tempo changes, drops, energy, builds/calm/mix parts, confident song boundaries) and shows it as an editable song map on the Timeline.
+**Goal:** After the master is set, the app analyzes the music (beat grid that follows tempo changes, drops, energy, builds/calm/mix parts, confident song boundaries) and shows it as an editable song map on the Timeline.
 
 **Architecture:** New engine package `boothsync.analysis` (pure functions + one background `analyze` job). Heavy ML runs once per master and is cached; everything downstream is pure and fast. User edits are stored as overrides and merged at read time. UI adds a song-map strip + part inspector to the Timeline.
 
@@ -24,7 +24,7 @@
 1. A master with a long silent intro/outro or talking → no beats/drops invented there (music start/end detected).
 2. Tempo glide during a blend (139→143 over 32 bars) → beats follow continuously, no unsure flag unless tracking fails.
 3. Re-analysis after the user edited drops/songs → user edits survive (overrides keyed by time, re-snapped to the new grid).
-4. Master replaced → old analysis invalidated (stamp by master path + mtime), song map shows "Analysing…".
+4. Master replaced → old analysis invalidated (stamp by master path + mtime), song map shows "Analyzing…".
 5. No GPU / torch missing / model download fails → clear error state with retry, rest of the app keeps working.
 
 ---
@@ -42,15 +42,15 @@
 ### Task 3: Grid repair (pure)
 **Files:** `analysis/grid.py`; tests `test_analysis_grid.py`.
 **Interfaces:** `build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: tuple[float,float]) -> Grid` where `Grid(beats: list[GridBeat(t, bar, beat_in_bar 1-4, confidence)], tempo: list[(t, bpm)], unsure: list[(start, end)], repaired: list[(start, end)], contested: list[(start, end)])`; `low_onset_envelope(master_path) -> (env, rate)`; `grid_stats(grid, raw) -> dict`. Field contracts (as built; full text in the `analysis/grid.py` module docstring): `bar` 0 before the first downbeat; `confidence` is beat *timing* (≥ 0.5 = safe to cut on the beat); `unsure` covers every beat < 0.5 (± half a beat, clipped to the music span, merged when < 2 bars apart, plus uncovered music > 1 bar at either end) — never cut inside; `repaired` = always empty (kept for schema stability); `contested` = bar phase uncertain, beat timing trusted (≥ 4 consecutive raw downbeats on another beat, or the vote-free stretch at a bar-phase change; disagreeing votes > 16 bars apart never chain; at a phase change the whole vote-free stretch is contested; merged when < 2 bars apart).
-- Tempo continuity: windows of 8 beats; flag a region where tempo jumps > 6% vs neighbours or sits near ×1.25/×1.5/×2/×0.5/×0.75 of them; re-track it constrained to ±4% of neighbouring tempo (onset autocorrelation + DP over the onset envelope), else interpolate, else mark unsure. *As built:* gaps are bridged by anchor-interpolated tempo (no DP re-track — it followed ghost hits; `repaired` is always empty); a made-up beat (bridged, discontinuity fill, or a run index without its own raw match) is never moved and is confident only if its nearest significant low-band onset peak sits where real beats' peaks of similar strength sit (≤ 12 ms half-width), no competing peak ≥ 30% as strong lies within ±0.3 beat, and its intervals are within ±3% of the anchor tempo; no peak at all → unsure. A tempo change > 15% between confident stretches leaves the transition unsure.
-- Bar phase: 4-beat bars between anchors; phase per stretch by majority vote of raw downbeats weighted by low-band onset strength on beat 1; breakdowns inherit phase from neighbouring confident stretches.
+- Tempo continuity: windows of 8 beats; flag a region where tempo jumps > 6% vs neighbors or sits near ×1.25/×1.5/×2/×0.5/×0.75 of them; re-track it constrained to ±4% of neighboring tempo (onset autocorrelation + DP over the onset envelope), else interpolate, else mark unsure. *As built:* gaps are bridged by anchor-interpolated tempo (no DP re-track — it followed ghost hits; `repaired` is always empty); a made-up beat (bridged, discontinuity fill, or a run index without its own raw match) is never moved and is confident only if its nearest significant low-band onset peak sits where real beats' peaks of similar strength sit (≤ 12 ms half-width), no competing peak ≥ 30% as strong lies within ±0.3 beat, and its intervals are within ±3% of the anchor tempo; no peak at all → unsure. A tempo change > 15% between confident stretches leaves the transition unsure.
+- Bar phase: 4-beat bars between anchors; phase per stretch by majority vote of raw downbeats weighted by low-band onset strength on beat 1; breakdowns inherit phase from neighboring confident stretches.
 - Confidence per beat from local onset agreement + raw-beat agreement; < 0.5 → part of an unsure span (merge spans < 2 bars apart).
 - [ ] Tests (synthetic raw beats): clean constant tempo → identity; glide 139→143 → continuous, no unsure; injected ×1.25 lock-up over 30 s → repaired within 20 ms or marked unsure (never wrong-and-confident); missing beats → filled; downbeat phase flip inside a breakdown → corrected to surrounding phase; beats before music start / after end dropped. Implement; commit.
 
 ### Task 4: Stems and per-bar features
 **Files:** `analysis/stems.py`, `analysis/features.py`; tests.
-**Interfaces:** `separate(master_path, out_dir, on_progress) -> Stems(paths: dict[str, Path])` (htdemucs, MPS, cached by master stamp; deletable); `bar_features(stems, grid) -> list[BarFeatures(bar, start, end, kick, bass, low, riser, vocal, loudness)]` each 0–1 normalised over the set (robust percentiles). Bars come from `grid.beats` downbeats (`bar` ≥ 1; skip bar 0 lead-in beats); carry per-bar flags `unsure` (bar overlaps a `grid.unsure` span) and `contested` (overlaps `grid.contested`) so Task 5 can keep drops off unsure bars and not rate a drop "high" on bar phase alone inside a contested span.
-- [ ] Tests: features on synthetic stems (sine bass, kick clicks) — kick/bass presence toggles where expected; normalisation; stems cache reuse (mock separation). Implement; commit.
+**Interfaces:** `separate(master_path, out_dir, on_progress) -> Stems(paths: dict[str, Path])` (htdemucs, MPS, cached by master stamp; deletable); `bar_features(stems, grid) -> list[BarFeatures(bar, start, end, kick, bass, low, riser, vocal, loudness)]` each 0–1 normalized over the set (robust percentiles). Bars come from `grid.beats` downbeats (`bar` ≥ 1; skip bar 0 lead-in beats); carry per-bar flags `unsure` (bar overlaps a `grid.unsure` span) and `contested` (overlaps `grid.contested`) so Task 5 can keep drops off unsure bars and not rate a drop "high" on bar phase alone inside a contested span.
+- [ ] Tests: features on synthetic stems (sine bass, kick clicks) — kick/bass presence toggles where expected; normalization; stems cache reuse (mock separation). Implement; commit.
 
 ### Task 5: Drops, energy, parts, songs, music span (pure)
 **Files:** `analysis/structure.py`; tests `test_analysis_structure.py`.

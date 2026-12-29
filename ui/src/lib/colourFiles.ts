@@ -1,4 +1,5 @@
 /** The user's own colour files as looks: added, taken off and re-labelled, each one step of the undo history. */
+import { useRef } from "react";
 import { api, colourApi } from "../api/client";
 import type { AddedColourFiles, ColourFile, ColourLevel, ColourLook, ColourSettings, LogProfileId } from "../api/types";
 import { useToast } from "../ui/Toast";
@@ -32,6 +33,8 @@ export function useColourFiles(colour: ColourHook) {
   const steps = useSettingSteps();
   const toast = useToast();
   const { view, run } = colour;
+  const latest = useRef(view);
+  latest.current = view;
 
   /** Pick some, copy them in, and use the first on this level. */
   const add = async (target: Target) => {
@@ -42,17 +45,20 @@ export function useColourFiles(colour: ColourHook) {
     } catch (e) {
       return void toast(describeError(e, "Couldn't open the picker. Try again.", { plainOnly: true }));
     }
+    const view = latest.current; // the picker may have been open a while: what an undo puts back is as it is now
     if (!paths.length || !view) return;
     const { look: own, back } = savedOf(view, target);
     const locked = back?.locked;
     const had = new Set(view.files?.map((f) => f.id));
     let got: AddedColourFiles | null = null;
     let why: unknown = null;
+    let used = true;
     await steps.change("Add a LUT", async () => {
       const ok = await run(async (id) => {
         try {
           got = await colourApi.addFiles(id, paths);
-          return await setLook(id, level, { name: "file", file: got.added[0], strength: 100 });
+          // copied in, whatever happens next: they show under Look, and the step takes them out again
+          return await setLook(id, level, { name: "file", file: got.added[0], strength: 100 }).catch(() => ((used = false), got!));
         } catch (e) {
           why = e;
           throw e;
@@ -61,6 +67,19 @@ export function useColourFiles(colour: ColourHook) {
       if (!ok || !got) return null;
       const { added, files = [] } = got as AddedColourFiles;
       const fresh = files.filter((f) => added.includes(f.id) && !had.has(f.id));
+      if (!used)
+        return fresh.length ? {
+          undo: () => run(async (id) => {
+            let v = view;
+            for (const f of fresh) v = await colourApi.removeFile(id, f.id);
+            return v;
+          }),
+          redo: () => run(async (id) => {
+            let v = view;
+            for (const f of fresh) v = await colourApi.putFileBack(id, f);
+            return v;
+          }),
+        } : null;
       return {
         undo: () => run(async (id) => {
           let v = await (own === null ? colourApi.followLook(id, level, locked) : target.kind === "set" ? colourApi.setLook(id, own) : colourApi.setLook(id, { ...own, ...level, locked }));
@@ -74,6 +93,7 @@ export function useColourFiles(colour: ColourHook) {
       };
     });
     if (why) toast(describeError(why, "Couldn't add that file. Try again."));
+    else if (!used) toast("Added, but not used yet. Choose it under Look.");
     else {
       const say = failedText((got as AddedColourFiles | null)?.failed ?? []);
       if (say) toast(say);

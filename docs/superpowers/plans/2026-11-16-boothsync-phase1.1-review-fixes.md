@@ -28,7 +28,7 @@
 
 ### Task 1: File naming conventions and duplicate-safe grouping
 **Files:** Modify `engine/src/boothsync/media/gopro.py`, `engine/src/boothsync/media/probe.py` (GoPro filename detection uses the shared parser). Test: `engine/tests/test_gopro.py`.
-**Interfaces:** `parse_gopro_name(filename) -> GoProName | None` now also recognises `GS` and legacy (`GOPR####` = chapter 1, `GP######` = chapter N+1… exactly: `GOPR0024` → chapter 1 file 24; `GP010024` → chapter 2 file 24; `GP020024` → chapter 3). `GoProName.prefix` for legacy is `"GOPR"` for both forms so they group together. `collect_media_files` accepts `.mp4 .mov .m4v .mkv .mts .m2ts .avi` (any case) and ignores `.lrv .thm`, `._*`, `.DS_Store`, hidden files. Non-GoPro ordering: creation_time, then natural sort of file name.
+**Interfaces:** `parse_gopro_name(filename) -> GoProName | None` now also recognizes `GS` and legacy (`GOPR####` = chapter 1, `GP######` = chapter N+1… exactly: `GOPR0024` → chapter 1 file 24; `GP010024` → chapter 2 file 24; `GP020024` → chapter 3). `GoProName.prefix` for legacy is `"GOPR"` for both forms so they group together. `collect_media_files` accepts `.mp4 .mov .m4v .mkv .mts .m2ts .avi` (any case) and ignores `.lrv .thm`, `._*`, `.DS_Store`, hidden files. Non-GoPro ordering: creation_time, then natural sort of file name.
 - [ ] Tests first: legacy chain `GOPR0024.MP4, GP010024.MP4, GP020024.MP4` → 1 recording, 3 files in order; `GS010005.360`-style ignored (not a video ext) but `GS010005.MP4` parsed; mixed case `gx010024.mp4`; natural order `clip2.mov` before `clip10.mov` when creation times equal/missing; `IMG_1234.MOV`, `DJI_0001.MP4`, `C0001.MP4`, `MVI_0042.MOV` each single recordings; `.MTS` accepted; same `GX010024.MP4` in `GOPRO 1/` and `GOPRO 2/` given to two cameras → distinct ids (already true; keep a test); `Card A/GX010001.MP4` + `Card B/GX010001.MP4` for one camera → 2 recordings.
 - [ ] Implement; run `cd engine && uv run pytest tests/test_gopro.py tests/test_probe.py -q`; full suite; commit.
 
@@ -48,7 +48,7 @@
 - `place_camera(project, camera, master_audio, rec_audio_loader, on_progress) -> dict[str, SyncResult]` for every non-manual, non-anchor recording of the camera:
   - prediction p = model.predict(rec).
   - If its current result agrees with p within 0.5 s and has ≥ 2 agreeing windows → status ok; drop `few_check_points`; add info `placed_by_clock`? No — add nothing (it simply agrees).
-  - Else fine-search windows (every 8 s, win 8 s; for clips < 10 s a single centred window of max(1.2, dur−0.6) s) with `search_s=1.5` around p; fit with fit_drift (drift forced 0 if < 3 windows). If ≥ 2 windows agree within half a frame, or a single window with score ≥ 0.3 → replace result: status ok, info reason `placed_by_clock` ("Placed using camera clock" / "Matched near where this camera's clock puts it, {delta:+.1f} s from the first guess."). Single-window case → status ok with `clock_estimate_only` info when score < 0.6 ("Very short; placed by clock").
+  - Else fine-search windows (every 8 s, win 8 s; for clips < 10 s a single centered window of max(1.2, dur−0.6) s) with `search_s=1.5` around p; fit with fit_drift (drift forced 0 if < 3 windows). If ≥ 2 windows agree within half a frame, or a single window with score ≥ 0.3 → replace result: status ok, info reason `placed_by_clock` ("Placed using camera clock" / "Matched near where this camera's clock puts it, {delta:+.1f} s from the first guess."). Single-window case → status ok with `clock_estimate_only` info when score < 0.6 ("Very short; placed by clock").
   - If audio can't confirm → status needs_review, offset = p, reason `clock_disagrees` or `clock_estimate_only` (warn) explaining.
   - Then run `review_camera` (Task 2).
 - Results carry the master stamp (Phase 1 fix) and go through the existing generation/stamp checks so they never clobber user edits.
@@ -57,8 +57,8 @@
 
 ### Task 4: Beat envelope endpoint
 **Files:** `engine/src/boothsync/api/media.py`, `engine/src/boothsync/media/waveform.py` (or new `envelope.py`). Tests: `engine/tests/test_envelope.py`.
-**Interfaces:** `GET /api/projects/{id}/envelope?source=master|<rec_id>&start=&end=&points=` → `{values: number[]}` length `points`, each 0..1 = onset envelope (same as `sync.audio.envelope` band/rectify/log-diff) max-pooled per point, normalised by the window's 99th percentile; start/end in master time for master, recording time for recordings (same convention as /waveform); ≤ 60 s span; same containment/404 rules.
-- [ ] Tests: impulse train → peaks at the impulse times (±1 point); normalisation; span limit 400; unknown rec 404. Implement; commit.
+**Interfaces:** `GET /api/projects/{id}/envelope?source=master|<rec_id>&start=&end=&points=` → `{values: number[]}` length `points`, each 0..1 = onset envelope (same as `sync.audio.envelope` band/rectify/log-diff) max-pooled per point, normalized by the window's 99th percentile; start/end in master time for master, recording time for recordings (same convention as /waveform); ≤ 60 s span; same containment/404 rules.
+- [ ] Tests: impulse train → peaks at the impulse times (±1 point); normalization; span limit 400; unknown rec 404. Implement; commit.
 
 ### Task 5: UI — reasons everywhere, clear duplicate names
 **Files:** `ui/src/api/types.ts` (SyncReason, reasons, Job kind "place"), new `ui/src/lib/recordingLabel.ts`, Sync review table/inspector, Import RecordingRow, Timeline lane head/tile, jobs list title. Tests alongside.

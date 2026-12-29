@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraShare, Edit, EditSettings, EditView, Project, Shot, SyncResult } from "../api/types";
 import { ready } from "../test/analysisFixtures";
+import { quiet } from "../test/quiet";
 import type { EngineEvent } from "../api/types";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
@@ -230,7 +231,7 @@ describe("Edit panel: generate", () => {
     renderScreen();
     p = within(await panel());
     expect(p.getByRole("button", { name: "Make cuts" })).toBeDisabled();
-    expect(p.getByText("Sync at least one camera first.")).toBeInTheDocument();
+    expect(p.getByText("No camera is in time with the music yet.")).toBeInTheDocument();
     expect(p.getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
   });
 
@@ -254,7 +255,7 @@ describe("Edit panel: generate", () => {
     expect((await shotButtons()).length).toBe(5);
     fireEvent.click(p.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(p.queryByText(/Couldn't generate/)).toBeNull());
+    await waitFor(() => expect(p.queryByText(/Couldn't make the cuts/)).toBeNull());
   });
 });
 
@@ -286,7 +287,19 @@ describe("Edit panel: stale, one camera, footage check", () => {
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
     expect(p.queryAllByRole("slider")).toHaveLength(0);
-    expect(p.getByText(/^A cut about every 4 beats/)).toHaveAttribute("title", "Liveliness 58 of 100: how much moves on screen.");
+    expect(p.queryByText(/A cut about every/)).toBeNull(); // one shot: nothing is cut
+  });
+
+  it("says how often it cuts in whole beats, and nothing where no beat was found", async () => {
+    const stats = { alive: 58, shots: 5, median_shot_beats: 7.96, shares: SHARES };
+    a.getEdit.mockResolvedValue(mkView({ edit: mkEdit(SHOTS, { stats }) }));
+    const { unmount } = renderScreen();
+    expect(within(await panel()).getByText(/^A cut about every 8 beats/)).toHaveAttribute("title", "Liveliness 58 of 100: how much moves on screen.");
+    unmount();
+    const none: Edit["notes"][number] = { code: "no_cuts", text: "No safe place to cut: no confident beats or kick hits.", camera_id: null };
+    a.getEdit.mockResolvedValue(mkView({ edit: mkEdit(SHOTS, { stats, notes: [none] }) }));
+    renderScreen();
+    expect(within(await panel()).queryByText(/A cut about every/)).toBeNull();
   });
 
   it("while the footage check runs: progress and the note, and Generate is still allowed", async () => {
@@ -492,7 +505,7 @@ describe("Shot inspector, lock and re-cut", () => {
     expect(a.patchShots).not.toHaveBeenCalled();
   });
 
-  it("1 to 6 put that camera on the shot at the playhead", async () => {
+  it("a number puts that camera on the shot at the playhead", async () => {
     a.patchShots.mockResolvedValue(mkView());
     renderScreen();
     await shotButtons();
@@ -502,6 +515,43 @@ describe("Shot inspector, lock and re-cut", () => {
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c2" }]));
     key("Digit6", { key: "6" }); // there is no camera 6
     expect(a.patchShots).toHaveBeenCalledTimes(1);
+  });
+
+  /** as many cameras, each with footage all through the first cut */
+  const many = (n: number) => {
+    const ids = Array.from({ length: n }, (_, i) => i + 1);
+    return set012({ cameras: ids.map((i) => cam(`Cam ${i}`, [rec(`r${i}`, { duration_s: 1500 })], `c${i}`)), sync: Object.fromEntries(ids.map((i) => [`r${i}`, placed(50)])) });
+  };
+  it("7 to 9 as well; one past the last camera is said", async () => {
+    a.getProject.mockResolvedValue(many(8));
+    a.patchShots.mockResolvedValue(mkView());
+    renderScreen();
+    await shotButtons();
+    await press(75);
+    key("Digit8", { key: "8" });
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c8" }]));
+    await waitFor(() => expect(live()).toHaveTextContent("Cam 8 on cut")); // said once it has landed: later, it would talk over the next
+    key("Digit9", { key: "9" });
+    await waitFor(() => expect(live()).toHaveTextContent("There is no camera 9."));
+  });
+
+  it("Timeline › Camera in the Mac menu: a camera past the ninth goes on the cut at the playhead, from another step too", async () => {
+    let choose: (id: string) => void = () => {};
+    window.boothsync = { isApp: true, onMenu: (cb: typeof choose) => ((choose = cb), () => {}), setMenuState: vi.fn() } as unknown as typeof window.boothsync;
+    try {
+      a.getProject.mockResolvedValue(many(12));
+      a.patchShots.mockResolvedValue(mkView());
+      renderScreen();
+      await shotButtons();
+      await press(75);
+      fireEvent.click(screen.getByRole("link", { name: /^Motion/ }));
+      await act(async () => choose("tl.camera12"));
+      await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c12" }]), { timeout: 3000 });
+      expect(screen.getByRole("link", { name: /^Cuts/ })).toHaveAttribute("aria-current", "page");
+      await waitFor(() => expect(window.boothsync!.setMenuState).toHaveBeenLastCalledWith(expect.objectContaining({ cameras: 12, cameraNames: many(12).cameras.map((c) => c.label) })));
+    } finally {
+      delete window.boothsync;
+    }
   });
 
   it("disabled controls say why in text", async () => {
@@ -735,7 +785,7 @@ describe("Disabled controls name their reason for every control", () => {
     a.getEdit.mockResolvedValue(mkView({ status: "blocked", blocked_reason: "no_synced_camera" }));
     renderScreen();
     const p = within(await panel());
-    const reason = "Sync at least one camera first.";
+    const reason = "No camera is in time with the music yet.";
     for (const n of ["Re-cut all", "Cam 1 Wide target"]) {
       const el = p.queryByRole("button", { name: n }) ?? p.getByRole("slider", { name: n });
       expect(el).toBeDisabled();
@@ -747,7 +797,7 @@ describe("Disabled controls name their reason for every control", () => {
     expect(within(screen.getByTestId("edit-head")).getByText(reason)).toBeInTheDocument();
     await press(75);
     const s = within(inspector());
-    for (const n of ["Lock", "Re-cut", "Split at playhead", /^Cam 2/]) {
+    for (const n of ["Lock", "Re-cut", "Split here", /^Cam 2/]) {
       expect(s.getByRole("button", { name: n })).toBeDisabled();
       expect(describedBy(s.getByRole("button", { name: n }))).toContain(reason);
     }
@@ -875,7 +925,7 @@ describe("Keys and pending changes", () => {
     undoKey(true); // redo: E1, never M1
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(3));
     undoKey(true);
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchOverrides).toHaveBeenCalledTimes(2);
   });
 });

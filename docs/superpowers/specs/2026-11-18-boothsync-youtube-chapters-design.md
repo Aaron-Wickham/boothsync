@@ -34,8 +34,8 @@ The user renders the full set from Premiere and uploads it to YouTube. In the vi
 
 ## 4. Approaches considered
 
-1. **Computed by the engine, shown in the Export panel, written beside the XML** (chosen). The engine already has the effective analysis, the export's Start and the sequence's frame maths (`Builder.frame`), so the chapters come from the same numbers as the XML markers. The GET `/export` view carries the list; POST `/export/premiere` writes the `.txt`. Cost: the view grows a little.
-2. **Computed in the UI from the song map.** The UI has the songs and the Start, but would have to copy the frame rounding and the fps choice (`default_project_fps`): two copies of the maths that must agree with the XML forever. Rejected: that is the anti-goal's main risk.
+1. **Computed by the engine, shown in the Export panel, written beside the XML** (chosen). The engine already has the effective analysis, the export's Start and the sequence's frame math (`Builder.frame`), so the chapters come from the same numbers as the XML markers. The GET `/export` view carries the list; POST `/export/premiere` writes the `.txt`. Cost: the view grows a little.
+2. **Computed in the UI from the song map.** The UI has the songs and the Start, but would have to copy the frame rounding and the fps choice (`default_project_fps`): two copies of the math that must agree with the XML forever. Rejected: that is the anti-goal's main risk.
 3. **Only a `.txt` beside the XML, nothing in the app.** Cheapest, but the user would open a file in Finder to copy it, and wouldn't see a problem (too few songs) until they're on YouTube. Rejected.
 
 ## 5. The design
@@ -47,7 +47,7 @@ The user renders the full set from Premiere and uploads it to YouTube. In the vi
 - Source: `a.songs` of the effective analysis (the song map after the user's splits, merges and names), in time order.
 - Title: the song's name (`song.name`), else `Song N`, exactly the Premiere marker's name (`music_markers` in `engine/src/boothsync/export/common.py`). One rule, used by both.
 
-### 5.2 Times (builder's maths, fixed)
+### 5.2 Times (builder's math, fixed)
 
 - Sequence frame of a song: `f = round((song.start − S) × fps)`, `S` = the export's effective Start (`effective(...).start`), `fps` = the sequence's (`project.settings.fps or default_project_fps(project)`), i.e. `Builder.frame`. The same number as the song's marker frame in the XML.
 - Seconds in the rendered video: `f / fps` (real time; 29.97 is 30000/1001). Written as whole seconds, **rounded down**, so a chapter never starts after its song does (at most one second early).

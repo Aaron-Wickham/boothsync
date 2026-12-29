@@ -60,6 +60,9 @@ describe("copy", () => {
   });
   it("Cut every: Auto help line per part kind", () => {
     expect(autoRateText("build", 1)).toBe("Auto: 16 to 2, faster toward the drop.");
+    // a verse holds a little longer than its rate and a hook a little less, as the engine cuts them
+    expect(autoRateText("verse", 1)).toBe("Auto: about 9 beats at Normal.");
+    expect(autoRateText("hook", 1)).toBe("Auto: about 7 beats at Normal.");
     expect(autoRateText("drop", 1)).toBe("Auto: 4 beats at Normal.");
     expect(autoRateText("breakdown", 2)).toBe("Auto: 8 beats at Faster.");
   });
@@ -90,7 +93,7 @@ describe("generateBlock: why Make cuts is disabled", () => {
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "running", pct: 42 })).toEqual({ text: "Waiting for the music analysis (42%).", link: false });
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "queued", pct: null })?.text).toBe("Music analysis is queued.");
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "failed", pct: null })?.text).toBe("Fix the music analysis in the song map first.");
-    expect(generateBlock(v({ blocked_reason: "no_synced_camera" }), { phase: "ready", pct: null })).toEqual({ text: "Sync at least one camera first.", link: true });
+    expect(generateBlock(v({ blocked_reason: "no_synced_camera" }), { phase: "ready", pct: null })).toEqual({ text: "No camera is in time with the music yet.", link: true });
     expect(generateBlock(v({ status: "none" }), { phase: "ready", pct: null })).toBeNull();
   });
 });

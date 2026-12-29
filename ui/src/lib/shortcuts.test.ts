@@ -11,7 +11,7 @@ describe("the shortcut sheet's groups", () => {
   });
   it("an open clip lists its own keys, its cuts' and the timeline's", () => {
     expect(titles("/p/p1/clips/c1").slice(0, 2)).toEqual(["This clip", "Timeline"]);
-    expect(keys("/p/p1/clips/c1", "This clip")).toEqual(expect.arrayContaining(["[ ]", "F", "1–6", "⇧L"]));
+    expect(keys("/p/p1/clips/c1", "This clip")).toEqual(expect.arrayContaining(["[ ]", "F", "1–9", "⇧L"]));
   });
   it("an open clip lists no key of the song and section rows, which it doesn't show", () => {
     const timeline = shortcutGroups("/p/p1/clips/c1").find((g) => g.title === "Timeline")!;

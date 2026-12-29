@@ -1,17 +1,22 @@
+import errno
 import logging
+import math
 import re
 import sys
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from boothsync import aside, paths
 from boothsync.analysis import models
 from boothsync.api import analysis, clip_edit as clip_edit_api, clips as clips_api, defaults as defaults_api, edit, export as export_api, framing as framing_api, jobs as jobs_api, media, projects, soundcloud_api, sync, system, ws
-from boothsync.api import music_features, rooms
+from boothsync.api import locate as locate_api, music_features, rooms
 from boothsync.api.edit_service import EditService
 from boothsync.api import export_features, export_queue
 from boothsync.api.export_queue import ExportQueue
@@ -20,7 +25,7 @@ from boothsync.api.services import ApiError, Services
 from boothsync.api.tighten import Tightener
 from boothsync.jobs.queue import JobQueue
 from boothsync.local_guard import LOCAL_HOSTS, OriginGuard, TokenGuard, allowed_origins, engine_port, engine_token
-from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
+from boothsync.project.store import NotANumberError, NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.media.ffmpeg import ensure_tool_path
 from boothsync.housekeeping import start_sweep
 
@@ -59,6 +64,17 @@ def configure_logging() -> None:
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     root.addHandler(handler)
     root.setLevel(logging.INFO)
+
+
+def _sendable(x):
+    """`x` as JSON can carry it: NaN, infinity and half a character (a lone surrogate) as the words for them."""
+    if isinstance(x, float) and not math.isfinite(x):
+        return str(x)
+    if isinstance(x, str):
+        return x.encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(x, dict):
+        return {_sendable(k): _sendable(v) for k, v in x.items()}
+    return [_sendable(v) for v in x] if isinstance(x, (list, tuple)) else x
 
 
 def _resolve_ui_dist(ui_dist: Path | None) -> Path:
@@ -133,9 +149,13 @@ def create_app(
     async def lifespan(app: FastAPI):
         models.warm_device()
         # half-written proxies and unused crowd stems, in every project that is there (in the background)
-        app.state.sweep = start_sweep(app.state.store)
+        closing = threading.Event()
+        app.state.sweep = start_sweep(app.state.store, closing)
         app.state.services.learner.schedule()  # learn from answers given since the model was kept
         yield
+        # it reads the list of projects as it goes: never past its own app (a drive that hangs isn't waited for)
+        closing.set()
+        app.state.sweep.join(timeout=5)
         app.state.services.learner.stop()
         app.state.tighten.stop()
         app.state.export_queue.close()  # first: what is left in line comes back after a restart
@@ -177,6 +197,29 @@ def create_app(
                              "detail": "BoothSync's list of projects can't be read. Your project folders are untouched."},
                             status_code=500)
 
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's own answer repeats the body it refused, and fails on one with a NaN in it: a bare 500
+        return JSONResponse({"detail": _sendable(jsonable_encoder(exc.errors()))}, status_code=422)
+
+    @app.exception_handler(NotANumberError)
+    async def _not_a_number(request: Request, exc: NotANumberError) -> JSONResponse:
+        log.warning("not saved: %s %s: %s", request.method, request.url.path, exc)
+        return JSONResponse({"error": "not_a_number", "detail": "One of the numbers isn't a real number, so nothing was saved."}, status_code=422)
+
+    @app.exception_handler(OSError)
+    async def _too_long(_: Request, exc: OSError) -> JSONResponse:
+        if exc.errno != errno.ENAMETOOLONG:
+            raise exc  # not one to explain away: a server error, with its traceback in the log
+        return JSONResponse({"error": "not_found", "detail": "That name or folder path is too long for this Mac."}, status_code=400)
+
+    @app.exception_handler(UnicodeEncodeError)
+    async def _half_a_character(request: Request, exc: UnicodeEncodeError) -> JSONResponse:
+        # half of an emoji (a lone surrogate) is a string to Python and to pydantic, and no file can hold it
+        log.warning("text that can't be written: %s %s", request.method, request.url.path, exc_info=exc)
+        return JSONResponse({"error": "invalid_text", "detail": "That text has a character in it that can't be saved. Take it out, then try again."},
+                            status_code=422)
+
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
         return JSONResponse(exc.body, status_code=exc.status)
@@ -184,6 +227,7 @@ def create_app(
     app.include_router(system.router)
     app.include_router(projects.router)
     app.include_router(rooms.router)
+    app.include_router(locate_api.router)
     app.include_router(media.router)
     app.include_router(sync.router)
     app.include_router(analysis.router)

@@ -4,7 +4,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from boothsync import light_changes
 from boothsync.light_changes import measured, stretches
+
+from test_export_crowd_stem import _project, _rec, _sync
 
 ROOM = np.array([25, 80, 0.45, 3, 8.0])
 CLUB = np.array([12, 50, 0.0, 25, -40.0])
@@ -81,3 +84,23 @@ def test_what_is_measured():
     assert grey[2] == 1 and abs(grey[3:]).max() < 1 and 50 < grey[0] < 56
     assert measured(np.tile([0.1, 0.05, 0.9], (100, 1)))[2] == 0
     assert measured(np.zeros((100, 3)))[2] == 0
+
+
+def _filmed(tmp_path):
+    (tmp_path / "a.mp4").write_bytes(b"not a video")
+    return _project([_rec("r", [(str(tmp_path / "a.mp4"), 600.0)])], {"r": _sync(0.0)})
+
+
+def test_a_camera_that_could_not_be_read_is_looked_at_again(tmp_path):
+    """Its drive was away: "the light never changes" was kept as the answer for good."""
+    p, kept, spans = _filmed(tmp_path), tmp_path / "analysis" / "colour" / "light.json", {"r": (0.0, 600.0)}
+    assert light_changes.find_once(p, tmp_path, (0.0, 600.0), spans) == [] and not kept.exists()
+    lit = lambda at: ROOM if at.at < 300 else CLUB  # noqa: E731
+    got = light_changes.find_once(p, tmp_path, (0.0, 600.0), spans, lit)
+    assert len(got) == 1 and abs(got[0] - 300) < 2 and kept.exists()
+    assert light_changes.find_once(p, tmp_path, (0.0, 600.0), spans, lambda at: 1 / 0) == got  # as kept
+
+
+def test_a_camera_without_a_picture_there_is_no_reason_to_look_again(tmp_path):
+    light_changes.find_once(_filmed(tmp_path), tmp_path, (0.0, 600.0), {"r": (0.0, 600.0)}, lambda at: None)
+    assert (tmp_path / "analysis" / "colour" / "light.json").exists()

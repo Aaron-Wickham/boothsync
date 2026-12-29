@@ -3,11 +3,9 @@ track confidence, DJ history import, the library job and the online lookup (netw
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 from boothsync import acoustid, library, trackfiles
 from boothsync.analysis import learning

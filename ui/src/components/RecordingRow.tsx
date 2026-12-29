@@ -4,8 +4,11 @@ import type { Camera, ColorProfile, Job, MediaInfo, MoveTo, Project, Recording }
 import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
-import { latestJob, runAgain } from "../lib/jobs";
-import { baseName, colourText, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
+import { latestJob, runAgain, runningPct } from "../lib/jobs";
+import { baseName, colourText, fpsKnown, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
+import { missingFiles } from "../lib/missing";
+import { useLocate } from "../lib/useLocate";
+import { LocateLine } from "./LocateLine";
 import { audioWarningLine } from "../lib/exportExtras";
 import { useSettingSteps } from "../lib/settingSteps";
 import { outAndBack } from "../lib/takeOut";
@@ -27,7 +30,7 @@ interface Props {
   upsertJob: (job: Job) => void;
   /** The camera's Details are open: every fact. Closed, only what needs the DJ shows. */
   open: boolean;
-  /** The recording is gone: put focus somewhere that still exists (its camera's actions button). */
+  /** The recording, or the warning that had focus, is gone: put focus somewhere that still exists (its camera's actions button). */
   onRemoved?: () => void;
 }
 
@@ -85,6 +88,10 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
   const shortName = name.replace(/\.[^.]+$/, "");
   const warnings = recordingWarnings(rec, project).filter((w) => open || isUrgent(w));
 
+  const find = useLocate(project.id, rec.id, rec.offline, onChanged, () => {
+    // its warning, and the button in it, went with the file's return
+    if (document.activeElement === document.body) onRemoved?.();
+  });
   const steps = useSettingSteps();
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -121,9 +128,15 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
     setColorBusy(true);
     setColorError(null);
     try {
-      await api.setColor(project.id, rec.id, profile);
-      setRequeuedAfter({ jobId: latestJob(jobs, "proxy", rec.id)?.id ?? null });
-      await onChanged();
+      const was = rec.color_override;
+      const before = { jobId: latestJob(jobs, "proxy", rec.id)?.id ?? null };
+      const put = async (p: ColorProfile | null) => {
+        await api.setColor(project.id, rec.id, p);
+        setRequeuedAfter(before);
+        await onChanged();
+        return true;
+      };
+      await steps.save("Change the color profile", () => put(profile), () => put(was));
     } catch (e) {
       setColorError(`Couldn't save the color profile. ${describeError(e, "Try again.")}`.trim());
     } finally {
@@ -167,7 +180,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
         <span className="grow">
           <JobProgress job={{ ...pj, message: "" }} label={`Preview for ${stem}`} />
         </span>
-        <span className="t-data">{`${Math.round(pj.progress * 100)}%${eta != null ? `, ${leftText(eta).toLowerCase()}` : ""}`}</span>
+        <span className="t-data">{`${runningPct(pj.progress)}%${eta != null ? `, ${leftText(eta).toLowerCase()}` : ""}`}</span>
       </>
     );
   } else if (room && pj?.status === "failed") preview = null; // its own line says so
@@ -215,7 +228,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
                 {`${m.width}×${m.height}${m.bit_depth != null ? `, ${m.bit_depth}-bit` : ""}`}
               </Fact>
               <Fact label="Frame rate">
-                {m.fps ? `${fpsLabel(m.fps)} a second${m.variable_fps ? ", not steady" : ""}` : "Not known"}
+                {fpsKnown(m.fps) ? `${fpsLabel(m.fps)} a second${m.variable_fps ? ", not steady" : ""}` : "Not known"}
               </Fact>
               <Fact label="Color">
                 {colourText(rec, m)}
@@ -287,6 +300,14 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
                   <span aria-hidden="true">{audioWarningLine(w.text)}</span>
                   <span className="sr-only">{w.text}</span>
                 </span>
+              )}
+              {w.action === "locate" && (
+                <>
+                  <Button busy={find.looking} busyLabel="Looking…" disabled={readOnly || find.busy} aria-label={find.looking ? undefined : `Locate ${baseName(missingFiles(rec)[0] ?? "")}`} onClick={() => void find.locate()}>
+                    Locate…
+                  </Button>
+                  <LocateLine line={find.line} className="warn-more" />
+                </>
               )}
               {w.action === "confirm-color" && (
                 <>

@@ -44,9 +44,9 @@ const heightOf = (z: number) => round3(Math.min(1, Math.abs(z) / MOTION_TOP));
 /**
  * One wedge per cut in view (the Motion row, spec §5.3). With the song map the zoom and the words come
  * from the ladder (lib/ladder), so they follow a change at once; without it, from the engine's Motion.
- * `cams`: each camera's zoom (Full / Half / Off).
+ * `cams`: each camera's zoom (Full / Half / Off). `caps`: the most Keep sharp lets each camera zoom (0.05 = 5%).
  */
-export function motionWedges(shots: Shot[], view: View, widthPx: number, fx: EffectSettings | null, data: Data | null, edit: Pick<Edit, "shots"> | null, cams?: CamZoom | null): MotionWedge[] {
+export function motionWedges(shots: Shot[], view: View, widthPx: number, fx: EffectSettings | null, data: Data | null, edit: Pick<Edit, "shots"> | null, cams?: CamZoom | null, caps?: CamZoom | null): MotionWedge[] {
   if (widthPx <= 0) return [];
   const out: MotionWedge[] = [];
   for (const s of shots) {
@@ -54,7 +54,9 @@ export function motionWedges(shots: Shot[], view: View, widthPx: number, fx: Eff
     const evs = motionEvents(s);
     const ev = evs[0];
     const camera = s.camera_id != null;
-    const z = !camera ? 0 : fx && data ? motionZoom(s, fx, data, cams) : (ev?.amount ?? 0);
+    const asked = !camera ? 0 : fx && data ? motionZoom(s, fx, data, cams) : (ev?.amount ?? 0);
+    const cap = camera ? (caps?.[s.camera_id!] ?? Infinity) : Infinity;
+    const z = Math.min(asked, cap);
     const left = timeToX(s.start, view, widthPx);
     const dir = ev && (ev.scale_to ?? 1) < (ev.scale_from ?? 1) ? "out" : "in";
     const len = s.end - s.start;
@@ -68,7 +70,7 @@ export function motionWedges(shots: Shot[], view: View, widthPx: number, fx: Eff
             dir: (e.scale_to ?? 1) < (e.scale_from ?? 1) ? "out" : "in",
           }))
         : [];
-    const line = !camera ? "No Motion · no camera" : fx && data ? cutMotionLine(s, fx, data, dir, cams) : "";
+    const line = !camera ? "No Motion · no camera" : asked > 0 && cap <= 0 ? "Stays still · Keep sharp" : fx && data ? cutMotionLine(s, fx, data, dir, cams) : "";
     out.push({
       key: String(s.start),
       shot: s,

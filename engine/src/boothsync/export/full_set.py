@@ -19,7 +19,7 @@ from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import Shot
 from boothsync.export.fades import (
-    FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_gain, room_level,
+    FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_level,
 )
 from boothsync.export.common import (
     CROWD_STEM, Builder, MediaTable, Piece, apply_colour, apply_cuts, colour_marker, flash_items, flash_transitions, gap_markers, has_sound,
@@ -81,7 +81,7 @@ def _check_span(settings: ExportSettings, music_span: tuple[float, float]) -> No
         raise SaidError("The music is too short for two crossfades; shorten the crossfade or pick longer music.")
 
 
-def _sound_reach(project: Project, camera_id: str) -> tuple[float, float] | None:
+def sound_reach(project: Project, camera_id: str) -> tuple[float, float] | None:
     project = sound_view(project)
     spans = recording_spans(project)
     cam = next((c for c in project.cameras if c.id == camera_id), None)
@@ -100,7 +100,7 @@ def room_cameras(project: Project, music_span: tuple[float, float]) -> list[Room
         kind = "room" if cam.id in rooms else "camera"
         if not cam.recordings:
             continue  # no footage at all (its only import failed): not a room-sound choice
-        reach = _sound_reach(project, cam.id)
+        reach = sound_reach(project, cam.id)
         if reach is None:
             out.append(RoomCamera(camera_id=cam.id, label=cam.label, has_sound=False, kind=kind, lead_max_s=0, tail_max_s=0))
         else:
@@ -162,7 +162,9 @@ def limits(project: Project, settings: ExportSettings, music_span: tuple[float, 
     first = min(starts) if starts else m0
     last = max(ends) if ends else m1
     room = room_camera_for(project, settings, music_span)
-    reach = _sound_reach(project, room) if room else None
+    if not starts and room is None:  # only the music: there is no picture or room to fade in before it
+        lo = hi = 0
+    reach = sound_reach(project, room) if room else None
     lead_room = tail_room = None
     if reach:
         label = next(c.label for c in sound_view(project).cameras if c.id == room)

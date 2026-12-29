@@ -30,6 +30,7 @@ describe("NextStepButton", () => {
     expect(btn).toBeDisabled();
     expect(btn).not.toHaveClass("primary");
     expect(btn).toHaveAccessibleDescription("Make your cuts first");
-    expect(btn.parentElement).toHaveAttribute("title", "Make your cuts first");
+    // said on the screen, not only to a screen reader or on hover
+    expect(screen.getByText("Make your cuts first")).not.toHaveClass("sr-only");
   });
 });

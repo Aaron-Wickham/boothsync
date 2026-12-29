@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.export.common import Builder, song_title
 from boothsync.export.full_set import effective, limits
+from boothsync.export.plain_text import one_line
 from boothsync.export.rate import export_fps
 from boothsync.project.models import ExportSettings, Project
 
@@ -81,7 +82,7 @@ def chapter_list(project: Project, a: EffectiveAnalysis, settings: ExportSetting
     ok = len(lines) >= MIN_CHAPTERS
     if not ok:
         notes.append(FEW_NOTE)
-    text = "".join(f"{ln.time} {ln.title}\n" for ln in lines)
+    text = "".join(f"{ln.time} {one_line(ln.title)}\n" for ln in lines)
     if a.tracklist_note:
         notes.append(a.tracklist_note)
     return Chapters(lines=lines, text=text, ok=ok, notes=notes)

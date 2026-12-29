@@ -7,14 +7,13 @@ import type { Clip, ClipsExportResult } from "../api/types";
 import { plural } from "./editPanel";
 import { CHANGE_TIMEOUT_COPY } from "./errors";
 import type { ErrorWords } from "./exportPanel";
+import { runningPct } from "./jobs";
+import { formatDuration } from "./timecode";
 import type { RenderState } from "./useRenders";
 import type { DotKind } from "../ui/StatusDot";
 
-/** m:ss, whole seconds floored (the engine's `mmss`, so a row reads as the export's reason does). */
-export function mmss(t: number): string {
-  const s = Math.max(0, Math.floor(t + 1e-6));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
+/** m:ss, whole seconds floored as the engine's `mmss`; h:mm:ss from an hour up, like every time in the app. */
+export const mmss = (t: number): string => formatDuration(Math.floor(t + 1e-6));
 
 /** "0:42": a clip's length on its tile (its bars are in the open clip). */
 export const clipTime = (c: Clip) => mmss(c.seconds);
@@ -35,7 +34,7 @@ export function tileName(name: string): { song: string; part: string } {
 export function clipAutoName(c: Clip): string {
   if (c.auto_name) return c.name;
   if (c.source === "drop" && c.song_label && c.drop_n !== null) return `${c.song_label} · Drop ${c.drop_n}`;
-  if (c.source === "drop" && c.drop_t !== null) return `Drop at ${Math.floor(c.drop_t / 60)}:${String(Math.floor(c.drop_t % 60)).padStart(2, "0")}`;
+  if (c.source === "drop" && c.drop_t !== null) return `Drop at ${formatDuration(Math.floor(c.drop_t))}`;
   return c.name;
 }
 
@@ -69,7 +68,7 @@ export function cardState(c: Clip, w: CardWork = {}): CardState {
   if (w.recutting) return { kind: "recutting", text: "Re-cutting…", dot: "running" };
   const job = w.render?.job ?? null;
   if (w.render?.starting || job?.status === "queued") return { kind: "waiting", text: "Waiting to save", dot: "running" };
-  if (job?.status === "running") return { kind: "saving", text: `Saving ${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%`, dot: "running" };
+  if (job?.status === "running") return { kind: "saving", text: `Saving ${runningPct(job.progress)}%`, dot: "running" };
   if (w.recutFailed) return { kind: "failed", text: "Couldn't re-cut", dot: "failed" };
   const length = lengthWords(c);
   if (length) return { kind: "length", text: length, dot: "review" };
@@ -79,7 +78,7 @@ export function cardState(c: Clip, w: CardWork = {}): CardState {
   const as = savedAs(c);
   if (as === "video" || job?.status === "done") return { kind: "saved", text: "Saved", dot: "ok" };
   if (as === "premiere") return { kind: "saved", text: "In a Premiere file", dot: "ok" };
-  return { kind: "ready", text: "Ready", dot: "idle" };
+  return { kind: "ready", text: "Not saved yet", dot: "idle" };
 }
 
 /** The words over a card's picture: the best clip to post first, then the next two when there are enough to choose from. */
@@ -143,10 +142,11 @@ export const FADE_OUT_CEIL = "4 s at most.";
 /** Done (✓) once there is a clip and every clip has been exported since it last changed. */
 export const clipsStepDone = (clips: Clip[]) => clips.length > 0 && clips.every((c) => c.export_state === "current");
 
+export const NO_CAMERA_IN_TIME = "No camera is in time yet. Sync one, then export.";
+
 const EXPORT_WORDS: Record<string, string> = {
   nothing_to_export: "No clip can go yet: each card says why.",
-  no_analysis: "Wait for the music analysis to finish, then export.",
-  no_synced_camera: "No camera is in time yet. Sync one, then export.",
+  no_synced_camera: NO_CAMERA_IN_TIME,
   master_offline: "The music is offline. Reconnect it, then export.",
   folder_missing: "The folder isn't there. Connect its drive, or change where it saves on Export.",
 };
@@ -156,7 +156,8 @@ export function clipsExportErrorText(e: unknown): ErrorWords {
   if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
   if (e.code === "timeout") return { text: "The export took too long and was stopped. Try again.", raw: null };
   if (e.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };
-  const known = EXPORT_WORDS[e.code];
+  // the engine says whether it is running or failed
+  const known = e.code === "no_analysis" ? e.detail || "Wait for the music analysis to finish, then export." : EXPORT_WORDS[e.code];
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: e.detail ? `${e.code}: ${e.detail}` : e.code };
 }
 

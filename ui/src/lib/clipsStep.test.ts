@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
 import type { Clip } from "../api/types";
-import {
+import { job } from "../test/fixtures";
+import { clipAutoName,
   addEveryDropError,
   addEveryDropText,
   NO_DROPS_YET,
@@ -44,7 +45,7 @@ describe("cardState", () => {
   const said = (over: Partial<Clip>, work: CardWork = {}) => cardState(clip(over), work).text;
   const job = (status: "queued" | "running" | "done" | "failed", progress = 0) => ({ job: { id: "j", kind: "render" as const, project_id: "p", target: "c1", status, progress, message: "", error: null }, starting: false, error: null });
   it("says what is true of the clip, in words, with a dot that matches", () => {
-    expect(cardState(clip())).toEqual({ kind: "ready", text: "Ready", dot: "idle" });
+    expect(cardState(clip())).toEqual({ kind: "ready", text: "Not saved yet", dot: "idle" });
     expect(cardState(clip({ stale: true, export_state: "current" }))).toEqual({ kind: "recut", text: "Needs a re-cut", dot: "review" });
     expect(said({ export_state: "changed" })).toBe("Changed since saved");
     expect(said({ seconds: 11.4, in_range: false })).toBe("Too short: 0:11");
@@ -100,12 +101,18 @@ describe("clipsStepDone", () => {
   });
 });
 
+it("a drop past the first hour is named by hours, as everywhere else", () => {
+  expect(clipAutoName(clip({ auto_name: false, name: "Mine", source: "drop", song_label: undefined, drop_n: null, drop_t: 3665 }))).toBe("Drop at 1:01:05");
+});
+
 describe("clipsExportErrorText", () => {
   it("says the known refusals plainly and anything else to try again, with the engine's words for Details", () => {
     const text = (e: unknown) => clipsExportErrorText(e).text;
     expect(text(new ApiError(409, "nothing_to_export", ""))).toBe("No clip can go yet: each card says why.");
     expect(text(new ApiError(409, "master_offline", ""))).toBe("The music is offline. Reconnect it, then export.");
     expect(text(new ApiError(409, "no_synced_camera", ""))).toBe("No camera is in time yet. Sync one, then export.");
+    // one that failed is not waited for: the engine's own words
+    expect(text(new ApiError(409, "no_analysis", "The music analysis failed. Run it again, then try again."))).toBe("The music analysis failed. Run it again, then try again.");
     expect(text(new ApiError(409, "no_analysis", ""))).toBe("Wait for the music analysis to finish, then export.");
     expect(clipsExportErrorText(new ApiError(0, "network", "down"))).toEqual({ text: "BoothSync isn't responding. Try again in a moment.", raw: null });
     expect(clipsExportErrorText(new ApiError(500, "export_failed", "boom"))).toEqual({ text: "Couldn't export. Try again.", raw: "export_failed: boom" });
@@ -161,4 +168,9 @@ describe("clipsChangedSince", () => {
     expect(clipsChangedSince(before, [before[0], { ...before[1], stale: true }])).toBe(true);
     expect(clipsChangedSince(before, [before[0]])).toBe(true);
   });
+});
+
+it("a time past the hour has its hours, and a video being saved never reads 100%", () => {
+  expect(mmss(3665.9)).toBe("1:01:05");
+  expect(cardState(clip(), { render: { job: job("j", { status: "running", progress: 0.996 }), starting: false, error: null } }).text).toBe("Saving 99%");
 });

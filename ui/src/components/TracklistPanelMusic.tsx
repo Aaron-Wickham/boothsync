@@ -6,11 +6,13 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, api, music } from "../api/client";
-import type { Job, MusicSettingsView, MusicTrack, Project } from "../api/types";
+import type { Job, LookupResult, MusicSettingsView, MusicTrack, Project } from "../api/types";
+import { runningPct } from "../lib/jobs";
 import { desktop } from "../lib/desktop";
 import { describeError, jobErrorReason } from "../lib/errors";
 import { normalizePath } from "../lib/path";
 import { clock, heardText } from "../lib/musicWords";
+import { useSettingSteps } from "../lib/settingSteps";
 import type { MenuItem } from "../ui/Menu";
 import { StatusDot } from "../ui/StatusDot";
 
@@ -94,6 +96,12 @@ export interface LookupSuggestion {
   name: string;
 }
 
+/** The songs that couldn't be looked up, and why the first of them couldn't. */
+export function lookupFailed(results: Pick<LookupResult, "error">[]): string | null {
+  const why = results.flatMap((r) => (r.error ? [r.error] : []));
+  return why.length ? `${why.length} ${why.length === 1 ? "song" : "songs"} couldn't be looked up. ${why[0]}` : null;
+}
+
 /** The lookup's results that found a name ("Artist – Title", or the title alone). */
 export function suggestionsOf(results: unknown[] | null | undefined): LookupSuggestion[] {
   const out: LookupSuggestion[] = [];
@@ -124,11 +132,13 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
   const fieldId = useId();
   const errId = useId();
   const app = desktop();
+  const steps = useSettingSteps();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState<null | "history" | "library" | "lookup">(null);
   const [error, setError] = useState<string | null>(null);
   const [lookupNote, setLookupNote] = useState<string | null>(null);
+  const [lookupWhy, setLookupWhy] = useState<string | null>(null);
   const [lookupLost, setLookupLost] = useState(false);
   const [suggested, setSuggested] = useState<LookupSuggestion[]>([]);
   const [named, setNamed] = useState<Set<string>>(new Set()); // suggestions used, by song id
@@ -143,9 +153,10 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
     setLookupLost(false);
     try {
       const r = await music.lookupState(projectId);
-      const results = (r?.results ?? []) as { found?: unknown }[];
+      const results = r?.results ?? [];
       const found = results.filter((x) => x.found).length;
       setLookupNote(results.length ? `Names found for ${found} of ${results.length} songs` : "No unnamed songs to look up");
+      setLookupWhy(lookupFailed(results));
       setSuggested(suggestionsOf(results));
       setNamed(new Set());
     } catch {
@@ -236,10 +247,16 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
     setNaming(sg.song_id);
     setError(null);
     try {
-      // as the song map renames a song: by a time inside it (its middle)
-      await api.patchOverrides(project.id, [{ op: "rename_song", t: Math.round(((sg.start + sg.end) / 2) * 1e4) / 1e4, name: sg.name }]);
-      setNamed((n) => new Set(n).add(sg.song_id));
-      await onChanged();
+      // the name the user had given it, for the undo; none: it goes back to the one it had by itself
+      const own = (await api.getAnalysis(project.id)).overrides?.names?.findLast((n) => !n.orphaned && n.target === "song" && Number(n.t) >= sg.start && Number(n.t) < sg.end);
+      const t = Math.round(((sg.start + sg.end) / 2) * 1e4) / 1e4; // as the song map renames a song: by a time inside it (its middle)
+      const rename = (name: string | null, used: boolean) => async () => {
+        await api.patchOverrides(project.id, [{ op: "rename_song", t, name }]);
+        setNamed((n) => (used ? new Set(n).add(sg.song_id) : new Set([...n].filter((id) => id !== sg.song_id))));
+        await onChanged();
+        return true;
+      };
+      await steps.save(`Name the song ${sg.name}`, rename(sg.name, true), rename(own ? String(own.name) : null, false));
     } catch (e) {
       setError(describeError(e, "Couldn't name that song. Try again."));
     } finally {
@@ -311,7 +328,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
       )}
       {running && (
         <p className="muted" role="status" aria-live="polite">
-          {`${running.message || "Working"} · ${Math.round(running.progress * 100)}%`}
+          {`${running.message || "Working"} · ${runningPct(running.progress)}%`}
         </p>
       )}
       {failed && (
@@ -337,6 +354,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
           {lookupNote}
         </p>
       )}
+      {lookedUp && lookupWhy && <p className="muted">{lookupWhy}</p>}
       {!running && suggested.length > 0 && (
         <ul className="tl-lookup" aria-label="Names found online">
           {suggested.map((sg) => {

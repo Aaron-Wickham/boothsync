@@ -47,7 +47,7 @@ export function FolderPath({ label, onPick, onCancel }: { label: string; onPick:
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
-      <input id={id} className="input" placeholder="Paste a folder’s path" value={text} autoFocus spellCheck={false} autoComplete="off" onChange={(e) => setText(e.target.value)} />
+      <input id={id} className="input" placeholder="Paste a folder's path" value={text} autoFocus spellCheck={false} autoComplete="off" onChange={(e) => setText(e.target.value)} />
       <div className="btn-row">
         <Button type="submit" disabled={!text.trim()}>
           Use

@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MonitorView, PersonSpot } from "../../lib/useVerticalMonitor";
 import { NOBODY_TEXT } from "../../lib/useVerticalMonitor";
 import { PHONE_BOTTOM, PHONE_TOP } from "../../lib/verticalWindow";
+import { useWindowDrag } from "../useWindowDrag";
 
 interface Props {
   view: MonitorView;
@@ -40,7 +41,9 @@ const KEY_STEP = 0.05;
 
 export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onCommit, blocked, picking = false, onPick, onPickEnd }: Props) {
   const { window: w, followed, holding, dragNote } = view;
-  const drag = useRef<{ id: number; x0: number; width: number; from: number; x: number } | null>(null);
+  const startDrag = useWindowDrag();
+  const live = useRef({ xAfterDrag, onPreview, onCommit });
+  live.current = { xAfterDrag, onPreview, onCommit };
   const [dragging, setDragging] = useState(false);
 
   // the picture box is cut to the window: where it starts and how wide it is, as shares of the whole picture
@@ -53,15 +56,6 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
     if (!dragging) picture.style.setProperty("--crop-l", String(w.left));
     picture.dataset.crop = picking ? "whole" : dragging ? "drag" : "on";
   }, [w.left, w.width, dragging, picking]);
-
-  const end = (commit: boolean) => {
-    const d = drag.current;
-    drag.current = null;
-    setDragging(false);
-    if (!d) return;
-    if (commit && d.x !== d.from) onCommit(d.x);
-    else onPreview(null);
-  };
 
   // the two a click could be on, kept while the same people are there
   const [asked, setAsked] = useState<{ who: number[]; of: string } | null>(null);
@@ -155,19 +149,24 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
       }}
       onPointerDown={(e) => {
         if (blocked || e.button !== 0) return;
-        const r = e.currentTarget.getBoundingClientRect();
-        drag.current = { id: e.pointerId, x0: e.clientX, width: r.width || 1, from: startX, x: startX };
+        const width = e.currentTarget.getBoundingClientRect().width || 1;
+        const x0 = e.clientX;
+        let x = startX;
         e.currentTarget.setPointerCapture?.(e.pointerId);
         setDragging(true);
+        startDrag({
+          pointerId: e.pointerId,
+          move: (ev) => {
+            x = live.current.xAfterDrag(startX, (ev.clientX - x0) / width);
+            live.current.onPreview(x);
+          },
+          end: (cancelled) => {
+            setDragging(false);
+            if (!cancelled && x !== startX) live.current.onCommit(x);
+            else live.current.onPreview(null);
+          },
+        });
       }}
-      onPointerMove={(e) => {
-        const d = drag.current;
-        if (!d || d.id !== e.pointerId) return;
-        d.x = xAfterDrag(d.from, (e.clientX - d.x0) / d.width);
-        onPreview(d.x);
-      }}
-      onPointerUp={() => end(true)}
-      onPointerCancel={() => end(false)}
     >
       <div className="vw-dim" style={{ left: 0, width: pct(Math.max(0, w.left)) }} />
       <div className="vw-dim" style={{ left: pct(w.left + w.width), right: 0 }} />

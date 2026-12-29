@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from boothsync.media.ffmpeg import TEXT, one_shot
 from boothsync.media.probe import audio_channels
 
 log = logging.getLogger(__name__)
@@ -99,8 +100,8 @@ def measure_file(path: Path, acc: AudioHealth | None = None) -> AudioHealth:
 
 
 def _rate(path: Path) -> int:
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate",
-                          "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    out = one_shot(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate",
+                          "-of", "csv=p=0", str(path)], **TEXT)
     try:
         return max(8000, int(out.stdout.strip().split("\n")[0]))
     except ValueError:

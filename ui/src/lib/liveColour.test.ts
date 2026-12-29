@@ -1,7 +1,7 @@
 import { wayAt, whereOf } from "./areas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ColourSettings, Shot } from "../api/types";
-import { AS_IS, canvasSize, colourAt, colourName, liveColours, loadCube, parseCube, placeColours } from "./liveColour";
+import { AS_IS, canvasSize, colourAt, colourName, colourTrouble, colourVideo, keptTables, liveColours, loadCube, parseCube, placeColours, retryColours } from "./liveColour";
 
 afterEach(() => void vi.unstubAllGlobals());
 
@@ -141,5 +141,108 @@ describe("live color", () => {
     expect(canvasSize({ w: 960, h: 540 }, { w: 1200, h: 675 }, 2)).toEqual({ w: 960, h: 540 });
     expect(canvasSize({ w: 960, h: 540 }, { w: 108, h: 192 }, 1)).toEqual({ w: 341, h: 192 });
     expect(canvasSize({ w: 960, h: 540 }, { w: 0, h: 0 }, 2)).toEqual({ w: 960, h: 540 }); // not laid out yet
+  });
+});
+
+describe("a table that can't be had", () => {
+  const table = (size = 2) => {
+    const b = new Uint8Array(20 + size ** 3 * 8);
+    b[0] = size;
+    return b;
+  };
+  const answers = (...list: (() => Response)[]) => {
+    const f = vi.fn(async () => (list.length > 1 ? list.shift()! : list[0])());
+    vi.stubGlobal("fetch", f);
+    return f;
+  };
+  const ok = () => new Response(table());
+  // the body is a whole table, so only the status says it isn't one
+  const bad = () => new Response(table(), { status: 500 });
+
+  it("is a failure whatever its body, and is asked for again next time", async () => {
+    const f = answers(bad, ok);
+    await expect(loadCube("/cube/r?v=fail1")).rejects.toThrow("500");
+    await expect(loadCube("/cube/r?v=fail1")).resolves.toMatchObject({ size: 2 });
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("the tables kept are held to a size, the last used ones staying", async () => {
+    const most = keptTables.bytes;
+    keptTables.bytes = 3 * 8 ** 3 * 8; // room for three of these
+    try {
+      const f = vi.fn(async () => new Response(table(8)));
+      vi.stubGlobal("fetch", f);
+      for (const v of ["k1", "k2", "k3"]) await loadCube(`/cube/r?v=${v}`);
+      await loadCube("/cube/r?v=k1"); // used again
+      await loadCube("/cube/r?v=k4"); // k2 has to go
+      expect(f).toHaveBeenCalledTimes(4);
+      await loadCube("/cube/r?v=k1");
+      await loadCube("/cube/r?v=k3");
+      expect(f).toHaveBeenCalledTimes(4);
+      await loadCube("/cube/r?v=k2");
+      expect(f).toHaveBeenCalledTimes(5);
+    } finally {
+      keptTables.bytes = most;
+    }
+  });
+
+  it("many small ones stay: it is their size that counts, not how many", async () => {
+    const f = answers(ok);
+    for (let i = 0; i < 60; i++) await loadCube(`/cube/r?v=many${i}`);
+    await loadCube("/cube/r?v=many0");
+    expect(f).toHaveBeenCalledTimes(60);
+  });
+
+  const playing = () => {
+    const video = document.createElement("video");
+    for (const [k, v] of Object.entries({ readyState: 4, videoWidth: 640, videoHeight: 360 })) Object.defineProperty(video, k, { value: v });
+    return [video, document.createElement("canvas")] as const;
+  };
+
+  it("says so for as long as its picture is up, and Try again gets it", async () => {
+    answers(bad, ok);
+    const stop = colourVideo(document.createElement("video"), document.createElement("canvas"), "/cube/r?v=said1");
+    expect(colourTrouble()).toBeNull();
+    await vi.waitFor(() => expect(colourTrouble()).toBe("table"));
+    retryColours();
+    await vi.waitFor(() => expect(colourTrouble()).toBeNull());
+    stop();
+  });
+
+  it("so does a section's own table, and nothing is said once the picture is gone", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.includes("said2b") ? bad() : ok())));
+    const clock = { get: () => 5, subscribe: () => () => {} };
+    const stop = colourVideo(document.createElement("video"), document.createElement("canvas"), "/cube/r?v=said2", { clock, spans: [{ start: 0, end: 10, url: "/cube/r?v=said2b" }] });
+    await vi.waitFor(() => expect(colourTrouble()).toBe("table"));
+    stop();
+    expect(colourTrouble()).toBeNull();
+  });
+
+  it("a Mac that can't draw the color says that instead", async () => {
+    answers(ok);
+    const stop = colourVideo(...playing(), "/cube/r?v=chip1");
+    await vi.waitFor(() => expect(colourTrouble()).toBe("chip"));
+    stop();
+    expect(colourTrouble()).toBeNull();
+  });
+
+  it("one that can draw the color but not the Detail on it says that", async () => {
+    const withDetail = table();
+    new DataView(withDetail.buffer).setFloat32(4, 0.5, true);
+    answers(() => new Response(withDetail));
+    const gl = new Proxy({} as Record<string, unknown>, {
+      get: (_, k) =>
+        typeof k !== "string" || k === k.toUpperCase()
+          ? k
+          : () => (k === "isContextLost" ? false : k === "getExtension" ? null : k === "getShaderParameter" || k === "getProgramParameter" ? true : {}),
+    });
+    vi.stubGlobal("OffscreenCanvas", class { width = 1; height = 1; getContext = () => gl; });
+    const [video, canvas] = playing();
+    canvas.getContext = (() => ({ canvas, drawImage: () => {} })) as never;
+    const stop = colourVideo(video, canvas, "/cube/r?v=detail1");
+    await vi.waitFor(() => expect(colourTrouble()).toBe("detail"));
+    expect(canvas.style.visibility).toBe(""); // the color itself is there
+    stop();
+    expect(colourTrouble()).toBeNull();
   });
 });

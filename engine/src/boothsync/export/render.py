@@ -44,7 +44,7 @@ import numpy as np
 from boothsync.areas import in_all
 from boothsync.export import color_chip
 from boothsync.export.bitrate import over_target, read_settled
-from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed, ThroughFailed
+from boothsync.export.encode import EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed, ThroughFailed
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, MixCancelled, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.recipe import Spec, auto_mbps, encoder_args, sound_args
@@ -55,13 +55,16 @@ from boothsync.jobs.failure import JobError, classify
 from boothsync.jobs.queue import JobCancelled
 from boothsync.media import hdr as hlg
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
+from boothsync.media.cut_off import has_picture_at, sound_stops
 from boothsync.media.expr import num, piecewise
-from boothsync.media.ffmpeg import AS_JPEG, chip_args, lut_filter
+from boothsync.media.ffmpeg import AS_JPEG, TEXT, chip_args, lut_filter, one_shot
 from boothsync.media.working import white_of
+from boothsync.paths import app_dir
 
 log = logging.getLogger(__name__)
 
 CHUNK_ITEMS = 6
+NEAR_END_S = 0.25
 
 
 @dataclass
@@ -126,20 +129,19 @@ def geometry(item: ClipItem, media: Media, w: int, h: int, off: int = 0, k: floa
     return sc, ov
 
 
-def fades(item: ClipItem, fps: float) -> list[str]:
-    """The item's Opacity ramps as fades from and to black."""
+def fades(item: ClipItem, rate: str) -> list[str]:
+    """The item's Opacity over black, straight from key to key as Premiere and Resolve draw it, so the fade has the same
+    curve everywhere and goes on as it was over a cut. The filters need the picture's frames in order from its first."""
     p = _param(item, "opacity")
     if p is None or not p.keys:
         return []
     pts = _points(item, p, 100.0)
-    out = []
-    if pts[0][1] < 99.99:
-        top = next((f for f, v in pts if v >= 99.99), pts[-1][0])
-        out.append(f"fade=t=in:st={pts[0][0] / fps:.6f}:d={max(1, top - pts[0][0]) / fps:.6f}")
-    if pts[-1][1] < 99.99:
-        top = next((f for f, v in reversed(pts) if v >= 99.99), pts[0][0])
-        out.append(f"fade=t=out:st={top / fps:.6f}:d={max(1, pts[-1][0] - top) / fps:.6f}")
-    return out
+    if min(v for _, v in pts) > 99.99:
+        return []
+    # ffmpeg's fade goes evenly with the picture's time: each frame is given the time at which it is as far as the keys say,
+    # and then its own time back. Just short of the end, which is no change at all: after it the fade would be over for good
+    level = piecewise([(f, 1 + min(0.99999, max(0.0, v / 100))) for f, v in pts], 0, "N")
+    return ["settb=AVTB", f"setpts='({level})/TB'", "fade=t=in:st=1:d=1", f"setpts='N/({rate})/TB'"]
 
 
 SPLIT_WIDTH = 0.011  # a full colour split pulls red and blue this share of the picture apart, each way
@@ -241,7 +243,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
         # 16 bits between the tables: the last one stretches the steps near white
         post = ["format=gbrp16le", *post, lut_filter(hlg.cube_file(folder, white)), hlg.IN_YUV, f"format={pix}", hlg.SAY]
     if off == 0:
-        post += fades(item, fps)
+        post += fades(item, rate_str(seq))
     post += [f"format={pix}", hlg.SAY if hdr else SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix, hdr)]
     if within is not None and within != (w, h):
         W, H = within
@@ -280,12 +282,19 @@ def pieces(seq: ExportSequence) -> list[_Piece]:
     return out
 
 
+def without_picture(seq: ExportSequence) -> int:
+    """How many frames no camera has picture for: black, or a still held in its place."""
+    media = {m.id: m for m in seq.media}
+    return sum(p.end - p.start for p in pieces(seq)
+               if p.item is None or p.item.media_id not in media or is_still(media[p.item.media_id]))
+
+
 # -- encoders and running ffmpeg ------------------------------------------------
 
 
 def _encoders() -> str:
     try:
-        return subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, check=False).stdout
+        return one_shot(["ffmpeg", "-hide_banner", "-encoders"], **TEXT).stdout
     except OSError:
         return ""
 
@@ -328,11 +337,11 @@ class Goes:
 
 
 def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Callable[[], bool] | None = None,
-              goes: Goes | None = None) -> Path:
+              goes: Goes | None = None, notes: list[str] | None = None) -> Path:
     """The sound `wav` (its own true peak at -1 dB or under) made into a compressed file by `encode`, whose true peak
     is at -1 dB or under too: an encoder's loudest hits come out up to about 1 dB over the ones it was given. Only those
     moments are held down, by as much as each needs, and the file is made again; the rest keeps its level. Answers the
-    sound the last file was made from."""
+    sound the last file was made from; one that never came under the ceiling is said in `notes`."""
     dips: dict[int, float] = {}
     top = 10 ** (PEAK_CEILING_DB / 20)
     trim = 0.0
@@ -343,7 +352,11 @@ def fit_peaks(wav: Path, work: Path, encode: Callable[[Path], Path], cancel: Cal
         peaks = file_peaks(encode(fits), goes.heard if goes is not None else None)
         if goes is not None:
             goes.went()
-        if not (peaks > top).any() or k == SAVED_TRIES:
+        if not (peaks > top).any():
+            break
+        if k == SAVED_TRIES:
+            if notes is not None:
+                notes.append(f"The loudest moments come out at {db(float(peaks.max())):.1f} dB, a little over the {PEAK_CEILING_DB:.0f} dB they are kept under.")
             break
         # the ones just under it too: the next go moves every peak a little
         near = np.flatnonzero(peaks > top * 10 ** (-SAVED_UNDER_DB / 40))
@@ -360,7 +373,7 @@ def run(cmd: list[str], cancel: Callable[[], bool] | None = None, on_frame: Call
         on_seconds: Callable[[float], None] | None = None) -> None:
     """ffmpeg with `-progress`: `on_frame(frames done)`, `on_seconds(seconds written)`; killed (RenderCancelled) when `cancel()` says so."""
     full = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *cmd]
-    proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **TEXT)
     tail: deque[str] = deque(maxlen=30)
 
     def drain() -> None:
@@ -439,7 +452,7 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
             k += 1
             if mark is not None:
                 inputs += ["-i", mark.path]
-                graph.append(mark_graph(mark, f"[{k}:v]", bare, f"[p{j}]", pix, rate_str(seq), n, fades(p.item, seq_fps(seq.rate)),
+                graph.append(mark_graph(mark, f"[{k}:v]", bare, f"[p{j}]", pix, rate_str(seq), n, fades(p.item, rate_str(seq)),
                                         lut_filter(hlg.cube_file(folder, 1.0)) if hdr else None))
                 k += 1
         labels.append(f"[p{j}]")
@@ -470,8 +483,121 @@ def _all_there(seq: ExportSequence, parts: list[_Piece]) -> None:
         raise JobError("said", f"Can't find {gone[0]} and {len(gone) - 1} more. Connect their drive, then save again.")
 
 
+def cut_short(seq: ExportSequence, parts: list[_Piece]) -> list[str]:
+    """A camera's file that is there but stops before the last picture the video takes from it (a copy that was
+    interrupted): its index is whole, so ffmpeg holds the last picture it found and says all is well. Said beside the
+    saved video, not refused: Import has warned about such a file already, and the part that is there can be used."""
+    fps = seq_fps(seq.rate)
+    until: dict[str, float] = {}
+    for p in parts:
+        if p.item is not None:
+            m = p.item.media_id
+            until[m] = max(until.get(m, 0.0), (p.item.src_in + p.end - p.start) / fps)
+    out = []
+    for m in seq.media:
+        if m.id not in until or is_still(m):
+            continue
+        # the file's own last moment is let go: a cut may ask for a frame or two more than it has
+        t = min(until[m.id], m.duration / fps) - NEAR_END_S
+        if t > 0 and not has_picture_at(Path(m.path), t):
+            out.append(f"{Path(m.path).name} stops partway, so the picture stands still or is black from there. "
+                       "Copy it from the card again, then save again.")
+    return out
+
+
+SOUND_STOPS = "stops partway, so its sound is silent from there. Copy it from the card again, then save again."
+
+
+def sound_cut_short(seq: ExportSequence) -> list[str]:
+    """What to say about files whose sound stops before the last moment the sequence plays of it, though they say it goes
+    on: to the mix the rest is silence."""
+    fps = seq_fps(seq.rate)
+    until: dict[str, float] = {}
+    for i in (i for track in seq.audio for i in track if i.enabled):
+        until[i.media_id] = max(until.get(i.media_id, 0.0), (i.src_in + i.end - i.start) / fps)
+    return [f"{Path(m.path).name} {SOUND_STOPS}" for m in seq.media
+            if m.id in until and m.audio_channels > 0 and sound_stops(Path(m.path), min(until[m.id], m.duration / fps))]
+
+
 def _reads(image: str) -> bool:
-    return subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", image, "-frames:v", "1", "-f", "null", "-"], capture_output=True).returncode == 0
+    return one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", image, "-frames:v", "1", "-f", "null", "-"]).returncode == 0
+
+
+def _told(exc: BaseException, dest: Path) -> None:
+    """Raises what went wrong at the place it saves to in words, when that is why; else nothing."""
+    if isinstance(exc, Exception) and not isinstance(exc, (RenderCancelled, MixCancelled)) and not dest.parent.is_dir():
+        raise JobError("said", "The folder it saves to is gone. Connect its drive, then save again.") from exc
+    if isinstance(exc, RuntimeError) and type(exc).__name__ == "LibsndfileError" and shutil.disk_usage(dest.parent).free < 64e6:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)) from exc  # it says only "System error."
+
+
+def work_places(where: Path) -> list[Path]:
+    """Where what is made on the way to a file in `where` can be: BoothSync's own folder, a hidden one in `where`, and
+    `where` itself (before the other two were used)."""
+    return [app_dir() / "saving", where / ".boothsync-saving", where]
+
+
+_placing = threading.Lock()  # one save doesn't tidy the hidden folder away as another is about to work in it
+
+
+def _work_folder(dest: Path, prefix: str) -> Path:
+    """A new folder for the gigabytes made on the way to `dest`: out of the folder the user looks in, which may be one
+    that is sent to iCloud or Dropbox as it fills. Always on `dest`'s own disk, so the finished file is moved there in
+    one step and never half there: BoothSync's own folder when that is on it, else a hidden one beside `dest`."""
+    ours, hidden, _ = work_places(dest.parent)
+    with _placing:
+        try:
+            # made first whichever is used: it says now, not after an hour, that nothing can be saved there
+            hidden.mkdir(exist_ok=True)
+            try:
+                ours.mkdir(parents=True, exist_ok=True)
+                if os.stat(ours).st_dev == os.stat(hidden).st_dev:
+                    made = Path(tempfile.mkdtemp(prefix=prefix, dir=str(ours)))
+                    _drop_if_empty(hidden)
+                    return made
+            except OSError:
+                log.warning("can't work in %s, so it is done beside the file", ours, exc_info=True)
+            return Path(tempfile.mkdtemp(prefix=prefix, dir=str(hidden)))
+        except OSError as exc:
+            _told(exc, dest)
+            raise
+
+
+def _drop_if_empty(folder: Path) -> None:
+    with contextlib.suppress(OSError):  # another save is in it, or it isn't there
+        folder.rmdir()
+
+
+def _clear_work(work: Path, dest: Path) -> None:
+    shutil.rmtree(work, ignore_errors=True)
+    with _placing:
+        _drop_if_empty(work_places(dest.parent)[1])
+
+
+SOUND_WORK = "boothsync-sound-"  # …and the program's number: a folder left by one that was cut off is cleared next time
+
+
+def clear_sound_folders(where: Path) -> None:
+    """Remove the working folders (up to 3 GB) that saving a sound in `where` left when BoothSync was cut off."""
+    for p in [p for place in work_places(where) for p in place.glob(f"{SOUND_WORK}*")]:
+        pid = p.name.removeprefix(SOUND_WORK).split("-")[0]
+        try:
+            if p.is_symlink() or not p.is_dir() or time.time() - p.stat().st_mtime < (3600 if pid.isdigit() else 86400):
+                continue
+            if pid.isdigit() and int(pid) != os.getpid():
+                try:
+                    os.kill(int(pid), 0)
+                    continue  # another BoothSync is at it
+                except ProcessLookupError:
+                    pass
+            shutil.rmtree(p, ignore_errors=True)
+        except OSError:
+            log.warning("could not clear %s", p, exc_info=True)
+
+
+def sound_bytes(seconds: float) -> int:
+    """What saving the sound on its own takes at its fullest: the mix (32-bit float), the two its peaks are fitted in, and the file."""
+    return round(4 * 48000 * 2 * 4 * seconds)
 
 
 def scale_for(seq: ExportSequence, spec: Spec) -> float:
@@ -532,12 +658,14 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
     parts = pieces(seq)
+    if seq.duration < 1:
+        raise JobError("said", "There's nothing to save: it has no length.")
     _all_there(seq, parts)
     if spec.mark is not None and not _reads(spec.mark.path):
         raise JobError("said", "Can't read your watermark's image. Add it again, then save.")
     chunks = [parts[i: i + CHUNK_ITEMS] for i in range(0, len(parts), CHUNK_ITEMS)]
     total = max(1, seq.duration)
-    work = Path(tempfile.mkdtemp(prefix=f"boothsync-render-{tag}", dir=str(dest.parent)))
+    work = _work_folder(dest, f"boothsync-render-{tag}")
     folder = lut_folder or work
     notes: list[str] = []
     say = progress or (lambda f, m: None)
@@ -587,7 +715,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                     color_chip.command(runs, *frame, pix, box, mark), raw)
 
         def sound() -> Path:
-            """The mix, as it goes beside the picture."""
+            """The file with the sound that goes beside the picture: an AAC already made, or the mix."""
             def halt() -> bool:
                 return stop.is_set() or (cancel is not None and cancel())
 
@@ -602,12 +730,16 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             _all_there(seq, parts)  # (the mix has silence for one that is gone)
             goes = Goes(length, lambda f: at((MIX_S + GOES_S * f) / sound_s, "Mixing the sound"))
 
-            def trial(src: Path) -> Path:  # the same sound the video gets below, on its own to be measured
-                out = work / "trial.m4a"
-                run(["-i", str(src), "-map", "0:a:0", *sound_args(spec), str(out)], halt, on_seconds=goes.written)
-                return out
+            made = work / "sound.m4a"
 
-            return fit_peaks(wav, work, trial, halt, goes) if spec.sound == "aac" else wav
+            def save(src: Path) -> Path:
+                run(["-i", str(src), "-map", "0:a:0", *sound_args(spec), str(made)], halt, on_seconds=goes.written)
+                return made
+
+            if spec.sound != "aac":
+                return wav
+            fit_peaks(wav, work, save, halt, goes, notes)
+            return made  # the last one made is the one that fits
 
         def no_sound() -> bool:
             return heard is not None and heard.done() and heard.exception() is not None
@@ -680,24 +812,24 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                 heard.result()  # what stopped the picture
             raise
         drawn_all = True
+        notes += cut_short(seq, parts)
+        if spec.sound != "none":
+            notes += sound_cut_short(seq)
         wav = heard.result() if heard is not None else None
         say(join_at, "Saving the file")
         run(["-i", str(picture), *(["-i", str(wav), "-map", "0:v:0", "-map", "1:a:0"] if wav else ["-map", "0:v:0"]),
-             "-c:v", "copy", *sound_args(spec), "-movflags", "+faststart", str(part)],
+             "-c:v", "copy", *(["-c:a", "copy"] if spec.sound == "aac" else sound_args(spec)), "-movflags", "+faststart", str(part)],
             cancel, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
         if spec.codec != "prores" and not software:  # software goes by how it looks, not by a rate
             notes += _too_big(part, spec.mbps)
         dest = land(part, dest, over)
     except BaseException as exc:
-        if isinstance(exc, Exception) and not isinstance(exc, (RenderCancelled, MixCancelled)) and not dest.parent.is_dir():
-            raise JobError("said", "The folder it saves to is gone. Connect its drive, then save again.") from exc
-        if isinstance(exc, RuntimeError) and type(exc).__name__ == "LibsndfileError" and shutil.disk_usage(dest.parent).free < 64e6:
-            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)) from exc  # it says only "System error."
+        _told(exc, dest)
         raise
     finally:
         stop.set()
         pool.shutdown(wait=True)
-        shutil.rmtree(work, ignore_errors=True)
+        _clear_work(work, dest)
     with contextlib.suppress(JobCancelled):  # too late to cancel: it is there
         say(1.0, "Done")
     return RenderResult(dest, name, round(time.monotonic() - began, 2), seq.duration, notes)
@@ -749,16 +881,20 @@ def write_mp3(wav: Path, out: Path, kbps: int, cancel: Callable[[], bool] | None
 
 def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | None = None,
                progress: Callable[[float, str], None] | None = None, tags: Tags | None = None,
-               quality: str = "high") -> Path:
+               quality: str = "high", notes: list[str] | None = None) -> Path:
     """The sequence's mix on its own, as the MP4 has it: a 24-bit .wav, an .m4a at 320 kbit/s, or an .mp3 at
     MP3_KBPS[quality] (by `dest`), with `tags` in it (a .wav has no place for the chapters). Writes `dest` only
-    when whole."""
+    when whole. What there is to say about it goes in `notes`."""
     say = progress or (lambda f, m: None)
-    work = Path(tempfile.mkdtemp(prefix="boothsync-sound-", dir=str(dest.parent)))
+    notes = [] if notes is None else notes
+    _all_there(seq, [])
+    clear_sound_folders(dest.parent)
+    work = _work_folder(dest, f"{SOUND_WORK}{os.getpid()}-")
     try:
         length = seq.duration / seq_fps(seq.rate)
         mixed = 0.7 if dest.suffix == ".wav" else MIX_S / (MIX_S + GOES_S)  # a .wav is saved in one go
         wav = write_mix(seq, work / "mix.wav", 0.0, cancel=cancel, progress=lambda f: say(mixed * f, "Mixing the sound"))
+        _all_there(seq, [])  # (the mix has silence for one that is gone)
         say(mixed, "Saving the file")
         how = {
             ".wav": ["-c:a", "pcm_s24le", "-rf64", "auto", "-ar", "48000"],
@@ -780,10 +916,14 @@ def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | Non
         if dest.suffix == ".wav":
             save(wav)
         else:
-            fit_peaks(wav, work, save, cancel, goes)
+            fit_peaks(wav, work, save, cancel, goes, notes)
+        notes += sound_cut_short(seq)
         os.replace(made, dest)
+    except Exception as exc:
+        _told(exc, dest)
+        raise
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        _clear_work(work, dest)
     say(1.0, "Done")
     return dest
 

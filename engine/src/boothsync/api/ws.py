@@ -1,9 +1,12 @@
 import asyncio
+import json
+import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.encoders import jsonable_encoder
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 
 @router.websocket("/ws")
@@ -15,7 +18,12 @@ async def events(ws: WebSocket) -> None:
 
     async def pump() -> None:
         async for event in sub:
-            await ws.send_json(jsonable_encoder(event))
+            try:
+                text = json.dumps(jsonable_encoder(event), allow_nan=False)
+            except (TypeError, ValueError):  # this one can't be sent; the ones after it can
+                log.exception("an event could not be sent")
+                continue
+            await ws.send_text(text)
 
     sender = asyncio.create_task(pump())
     try:

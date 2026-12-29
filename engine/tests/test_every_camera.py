@@ -19,7 +19,6 @@ from boothsync.project.models import Fps, Recording
 
 from conftest import make_video
 from test_api import client, media  # noqa: F401
-from test_api_export_features import _wait
 from test_import_problems import _camera, _import
 
 

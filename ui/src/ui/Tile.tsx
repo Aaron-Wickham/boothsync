@@ -122,7 +122,8 @@ export function TileGrid<T extends string | number = string>(props: ChoiceGrid<T
 function Choice<T extends string | number>({ label, describedBy, options, value, onChange, disabled, cls, style }: ChoiceGrid<T> & { cls: string; style: CSSProperties }) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
-  const none = !options.some((o) => o.value === value);
+  // nothing chosen, or what is chosen is off: the first tile that isn't takes the tab stop
+  const none = !options.some((o) => o.value === value && !o.disabled);
   const firstOn = options.findIndex((o) => !o.disabled);
   const move = (e: KeyboardEvent, i: number) => {
     if (e.altKey || e.metaKey || e.ctrlKey) return; // ⌥→ and the like belong to the screen's shortcuts
@@ -155,7 +156,7 @@ function Choice<T extends string | number>({ label, describedBy, options, value,
             className={tileClass(o)}
             title={o.title}
             disabled={disabled || o.disabled}
-            tabIndex={on || (none && i === firstOn) ? 0 : -1}
+            tabIndex={(none ? i === firstOn : on) ? 0 : -1}
             onClick={() => !on && onChange(o.value)}
             onKeyDown={(e) => move(e, i)}
             {...naming(tid, o)}

@@ -32,7 +32,7 @@ The user, a DJ who isn't technical, said of the Timeline: "this screen is quite 
   - what each thing is;
   - what to do next;
   - for any cut or effect, where its setting comes from and how to change it for the whole set, a kind of section, one section, or one cut.
-- Every existing behaviour still works: keyboard shortcuts, undo/redo, every state.
+- Every existing behavior still works: keyboard shortcuts, undo/redo, every state.
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -60,7 +60,7 @@ The user, a DJ who isn't technical, said of the Timeline: "this screen is quite 
 - Hiding power. A feature that exists today must stay reachable in at most two clicks or one key from where it's used.
 - Silent overwrites: a broad change that wipes a specific change without asking.
 - Lost hand edits: a re-roll that undoes something the user set by hand.
-- A pretty, generic app. Drops must stay the loudest thing on the timeline, and the footage and waveform stay the colour.
+- A pretty, generic app. Drops must stay the loudest thing on the timeline, and the footage and waveform stay the color.
 - Jargon on screen (ppm, drift, conf, inliers, residual, "Alive", "EDIT").
 
 ## 3. Constraints
@@ -93,7 +93,7 @@ The user, a DJ who isn't technical, said of the Timeline: "this screen is quite 
 
 **Look**
 - Look 1 · Night edit bay: today's graphite and cyan.
-- **Look 2 · Booth (chosen)**: true black, amber accent, a frequency-coloured DJ waveform. The user asked for "rounded buttons and less sharp feel", so radii go up.
+- **Look 2 · Booth (chosen)**: true black, amber accent, a frequency-colored DJ waveform. The user asked for "rounded buttons and less sharp feel", so radii go up.
 - Look 3 · Afterhours: violet with display type. More consumer than tool.
 
 **Building blocks**
@@ -185,8 +185,8 @@ UI rules:
 | Row | Lit in | Content |
 |---|---|---|
 | Songs & sections | Drops, Cuts, Motion | songs, then parts (Calm, Groove, Build ↗, Drop, Mix ⇄); numbered drop flags; suggested drops and beat warnings only when "Show" toggles are on |
-| Music | Drops (tall), others (short) | the master waveform, coloured by frequency (bass blue, mids orange, highs white), so drops stand out |
-| Cuts | Cuts (tall), Motion (dimmed) | one block per shot in its camera colour, with the camera number and length in beats; hovering or focusing says why it cut there ("on the drop", "every 8 beats in Drop 2", "held through an unclear beat") |
+| Music | Drops (tall), others (short) | the master waveform, colored by frequency (bass blue, mids orange, highs white), so drops stand out |
+| Cuts | Cuts (tall), Motion (dimmed) | one block per shot in its camera color, with the camera number and length in beats; hovering or focusing says why it cut there ("on the drop", "every 8 beats in Drop 2", "held through an unclear beat") |
 | Motion | Motion (tall), Cuts (short) | Motion as an in or out ramp under each shot, its height showing the zoom size |
 | Camera lanes | Cuts | coverage per camera; collapsed to one summary line in other steps |
 
@@ -195,7 +195,7 @@ Drop lines stay the brightest mark and run through every row.
 ## 6. The look ("Booth", rounded)
 New tokens replace today's in `ui/src/styles/tokens.css`, under the same names where the role is the same.
 
-**Colour**
+**Color**
 
 Base:
 - `--bg` #070708
@@ -338,7 +338,7 @@ Every pair is re-measured for WCAG AA in `DESIGN.md`, as today.
   - warning-line buttons at `--hit-min`;
   - "GP-Log" in plain words and changeable after choosing;
   - failure text readable, not squeezed;
-  - sync % labelled;
+  - sync % labeled;
   - "Nothing is running" with an action.
 - First-run Tour on Import.
 
@@ -374,7 +374,7 @@ Every pair is re-measured for WCAG AA in `DESIGN.md`, as today.
 - **Clips** in the step bar opens today's clip bank as a panel (list, add, rename, delete, jump) until Phase 4 product work.
 - **Engine work this phase needs:**
   1. 3-band peaks for the master waveform. Stems or a filterbank already exist for analysis; reuse them.
-  2. Shot edit ops: set length / move a cut edge (beat-snapped, neighbour absorbs), split at time, merge with next. All are undoable, and each locks the shots it touches.
+  2. Shot edit ops: set length / move a cut edge (beat-snapped, neighbor absorbs), split at time, merge with next. All are undoable, and each locks the shots it touches.
   3. Settings at the song and kind levels for cut rate, camera mix and Motion (a range writes to sections or cuts). Today there are whole-set and per-part settings, and per-shot camera.
   4. Per-shot Motion overrides (on/off and strength).
   5. "Why it cut" reasons exposed per shot. The data exists ("Why it cut" today); expose it in words for the hover.
@@ -394,7 +394,7 @@ Beat-snapped trims, per-clip cuts and effects, 9:16 auto-reframe, render for Ree
 - **Two editing levels added beyond those asked for: "This song" and "From here to here".** Cost: more engine work in Phase 4.
 - **Every hand edit to a cut locks it.** Cost: re-roll can't change a cut you only nudged. Unlock to free it.
 - **Inter replaces the system font.** It's bundled (about 300 KB, OFL). Cost: slightly bigger app; not the native Mac font.
-- **"Needs review" becomes "Needs a listen", in yellow, not amber.** Cost: one more status colour to learn.
+- **"Needs review" becomes "Needs a listen", in yellow, not amber.** Cost: one more status color to learn.
 - **Phase 1 re-skins everything before any screen is restructured.** Cost: for a while the old layouts wear the new look.
 - **The effects step is called "Motion", the effect's existing name.** The user said "movement"; Motion is what the app and PR #1 already call it. Cost: none; rename later is one copy change.
 - **Flash is removed, not hidden.** Cost: bringing it back means rebuilding it.

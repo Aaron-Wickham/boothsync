@@ -44,7 +44,7 @@ folder's `engine/.venv` (scripts/setup.sh) and picks up engine changes on its ne
 `BoothSync.command`, the app uses that engine instead of starting a second one on the same projects, and
 `BoothSync.command` says so when the app is open: whichever starts first writes itself in `engine.lock` in
 `~/.boothsync` (`src/homelock.js`, `scripts/engine-lock.sh`).
-Logs: Help › Show BoothSync's logs (`~/Library/Logs/BoothSync/engine.log`).
+Logs: Help › Show Logs (`~/Library/Logs/BoothSync/engine.log`).
 
 ## Starting and quitting
 
@@ -52,7 +52,7 @@ Logs: Help › Show BoothSync's logs (`~/Library/Logs/BoothSync/engine.log`).
   window with the icon and "Starting BoothSync…", on screen at once, because the engine takes a few seconds
   (a minute or more the first time). It closes when the main window has something to show. With the small
   installer it also shows the engine's first download, with a bar ("Downloading BoothSync's engine: 120 of
-  640 MB") and Cancel, which quits; `about/starting-preload.js` is all there is between it and main.
+  335 MB") and Cancel, which quits; `about/starting-preload.js` is all there is between it and main.
 - **An engine that doesn't start** gets 3 minutes (a cold disk is slow the first time), then a question: Try
   Again, Show Logs, Quit, and with the small installer Download Its Engine Again (`startFailure` in
   `src/rules.js`), since a damaged pack stays damaged however often the app itself is replaced.
@@ -85,7 +85,7 @@ window goes to that project (a project already in BoothSync is simply opened; a 
 why); **All Projects** goes back to the projects home. Keys the page answers (Space, Y, D, ⌥1 …) are shown in
 the menus but not taken from the page, so typing in a field still types; ⌘ shortcuts the page doesn't use
 (⌘N, ⌘O, ⌘E, ⌘,, ⇧⌘C, ⇧⌘W) and ⌘Z / ⇧⌘Z are the menu's. The page reports what is open and selected, so
-items grey out when they don't apply and Undo reads "Undo Move Drop 2". **Settings… (⌘,)** opens
+items gray out when they don't apply and Undo reads "Undo Move Drop 2". **Settings… (⌘,)** opens
 `/settings` in its own window: new-project defaults (Energy, Shot plan, Motion, where they are saved), the
 exports folder, the music folder, song lookup, drop answers, SoundCloud and the versions. The window's title bar is BoothSync's own top bar (`titleBarStyle: hiddenInset`;
 `html.is-app` styles make room for the window buttons and let the bar drag the window).
@@ -125,20 +125,20 @@ The .dmg's BoothSync.app needs nothing installed on the Mac (no Homebrew, Python
   `~/.boothsync/models` (the beat tracker's own server is slow: ~15 min). Each weight file must match the
   SHA-256 written in the script, wherever it came from, on every build: new weights mean updating the
   checksum there on purpose.
-- **The stem model is not shipped.** Demucs' `htdemucs` weights have no licence stated by their author,
+- **The stem model is not shipped.** Demucs' `htdemucs` weights have no license stated by their author,
   so they stay out of the installer (`build-models.sh` and the self-test refuse them). The engine
   downloads them once, the first time an analysis needs them (84 MB, shown on the analysis job), from
   https://huggingface.co/adefossez/HTDemucs at a pinned revision, each file checked against its SHA-256
   (`engine/src/boothsync/analysis/stem_model.py`). Offline, the analysis fails with
   `model_download_failed` and a Try again. A Mac that already has them in `~/.boothsync/models` keeps them.
-- **Licences**: `npm run licences` (first step of `npm run dist` and `npm run pack`) writes the app's
-  About › Licenses page and the website's from the lock files; see [Licences](#licences).
+- **Licenses**: `npm run licences` (first step of `npm run dist` and `npm run pack`) writes the app's
+  About › Licenses page and the website's from the lock files; see [Licenses](#licenses).
 
 Apple silicon, macOS 13 or later. About 800 MB installed, mostly PyTorch.
 
-### The small installer: the runtime pack
+### The small installer and the runtime pack
 
-**The small installer and the runtime pack.** What releases ship (`npm run dist:runtime`): the app, its screens
+This is what releases ship (`npm run dist:runtime`): the app, its screens
 and BoothSync's own code, about 120 MB. The Python libraries, ffmpeg and the models are the **runtime pack**: one
 `.tar.gz` of about 335 MB, published once per key, downloaded by the app on its first launch and kept, so most updates
 are the 120 MB only.
@@ -185,8 +185,9 @@ or `--inspect`, and loads only its own checked `app.asar`. Playwright and other 
 
 Each launch the app makes a random key, starts the engine with it (`BOOTHSYNC_TOKEN`) and gives it to its own
 windows as a cookie (`src/main.js`, `engine/src/boothsync/local_guard.py`). The engine answers nothing without
-it but `/api/health`, so no website, and no other user of the Mac, can drive or read it. It isn't a wall against the
-programs you run yourself: they can read the key from the engine's environment, and your files without it. The browser version
+it but `/api/health`, so a website open in a browser, or another user of the Mac, can't drive or read it. It is not
+a wall between programs: one running as the same user can find the key (in the engine's environment), and can read
+your files without it. The browser version
 (`BoothSync.command`) runs without a key, as before.
 
 ## Main, released once a day: the auto-release
@@ -332,7 +333,7 @@ trackers from other sites, and a strict content security policy).
   copy. The project's footage and music must be on this Mac at each release: with any of it offline no images
   are taken and the last ones stand.
   On the copy only, drops still to check are confirmed, a stale edit is made again, and a camera filmed flat
-  (log) gets its colour before the shots; its previews are then remade once, which takes a while on a long
+  (log) gets its color before the shots; its previews are then remade once, which takes a while on a long
   set. A copy made before previews were cloned is refused that: make it again with `--demo`.
 
 By hand, against any engine serving a copy of a project:
@@ -350,9 +351,9 @@ BoothSync › About BoothSync opens a small window of the app's own (`src/about.
 `npm run licences`) and Show Logs. A
 local page with no Node in it; its preload reaches only those. Esc closes it.
 
-## Licences
+## Licenses
 
-`npm run licences` (`scripts/write-licences.js`) writes both licence pages, the app's
+`npm run licences` (`scripts/write-licences.js`) writes both license pages, the app's
 (`src/about/licences.html`) and the website's (`site/licences.html`), from what ships:
 
 - every Python library the engine runs on, from `engine/uv.lock` (not the test or build tools);
@@ -364,8 +365,8 @@ local page with no Node in it; its preload reaches only those. Esc closes it.
   Node.js, LLVM, Geist, the model weights and what their authors say about them, and the libraries the
   frozen engine leaves out.
 
-Each library's licence and copyright holders are in `scripts/licences/python.json` and `npm.json`;
-the licence texts in `scripts/licences/texts/`. After adding or updating a dependency:
+Each library's license and copyright holders are in `scripts/licences/python.json` and `npm.json`;
+the license texts in `scripts/licences/texts/`. After adding or updating a dependency:
 
 ```bash
 npm run licences -- --refresh    # reads the new library's licence from engine/.venv or ui/node_modules; check the entry
@@ -375,14 +376,11 @@ npm run licences                 # after a version bump alone
 `npm test` fails when a shipped library, Electron or FFmpeg is missing from a page at its current
 version, or a page isn't what the generator writes; `npm run dist` writes them again before building.
 
-## Later: selling
+## Still open
 
-1. **Signed updates**: with a Developer ID, electron-updater (a `zip` target and the same feed host) can
-   replace the app in place instead of opening the download page.
-2. **Licensing**: the licence pages list everything shipped (above). Still to confirm before selling:
-   the Demucs weights (no licence stated for the weights themselves) and the training-data note on the
-   beat tracker's weights; Apple Vision is the OS's.
-3. **Mac only for now**: the DJ-in-frame check uses Apple Vision and separation is tuned for Apple
-   Silicon; Windows would need replacements for both.
-4. **Selling**: a licence check (e.g. a signed key verified offline, or a store like Paddle/Lemon Squeezy)
-   belongs in the main process, before the engine starts.
+- **Signed updates**: with a Developer ID, electron-updater (a `zip` target and the same feed host) can
+  replace the app in place instead of opening the download page.
+- **Model weights**: the Demucs weights have no license stated for the weights themselves, and the beat
+  tracker's come with a note about their training data. Neither is settled.
+- **Mac only for now**: the DJ-in-frame check uses Apple Vision and separation is tuned for Apple
+  silicon. Windows would need replacements for both.
