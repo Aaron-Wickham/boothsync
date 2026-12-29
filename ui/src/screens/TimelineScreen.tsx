@@ -125,7 +125,6 @@ function writeViewPref(projectId: string, v: VideoView) {
   }
 }
 
-
 /** P with a clip open: the monitor stays vertical */
 export const CLIP_VIEW_NOTE = "With a clip open the picture stays upright. Go to Cuts to see every camera.";
 /** Fit: the clip shows all of the picture */
@@ -1086,7 +1085,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             : null;
   const hasPicture = lanes.length > 0;
   const { screenRef, workRef, videoBox, screenStyle, rowsFor, bodySide, sideStack, stackName, cells } = useWorkspaceCells({ ws, hasPicture, topShown, topName, topNote: wantsCamera ? null : panelNote, stepPanel, bottom });
-
 
   // the main column: the picture, the transport and the timeline; keyed, so a panel coming, going or moving never remounts it
   const videoEl = (

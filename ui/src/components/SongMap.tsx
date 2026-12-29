@@ -126,4 +126,3 @@ export const DropLines = memo(function DropLines({ data, view, widthPx, dim }: {
   );
 });
 
-

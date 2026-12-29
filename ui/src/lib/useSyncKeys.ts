@@ -23,7 +23,6 @@ const spaceAuditions = (t: EventTarget | null) => {
   return !!t.closest('.sync-table, .inspector .side-title, [role="listbox"], .waveform, [data-space="audition"]');
 };
 
-
 interface Inputs {
   needsOffset: boolean;
   /** one frame, in seconds */
