@@ -105,6 +105,19 @@ describe("nudge queue", () => {
     expect(q.pending).toEqual([0.01, 0.01]);
   });
 
+  it("a held key is the save that is out and one more, whatever the repeats", () => {
+    let q = nudgeQueue(idle, { type: "enqueue", delta: 0.01, current: base });
+    q = nudgeQueue(q, { type: "sent" });
+    for (let i = 0; i < 15; i++) q = nudgeQueue(q, { type: "enqueue", delta: 0.01, current: base });
+    expect(q.pending).toEqual([0.01, 0.15]);
+    expect(optimistic(q)?.nudge_s).toBeCloseTo(base.nudge_s + 0.16, 9);
+    q = nudgeQueue(q, { type: "ok", result: { ...base, nudge_s: 0.01 } });
+    expect(q.pending).toEqual([0.15]);
+    // that one may be on its way before the next press is known about: it is never added to
+    q = nudgeQueue(q, { type: "enqueue", delta: 0.01, current: base });
+    expect(q.pending).toEqual([0.15, 0.01]);
+  });
+
   it("sends one at a time and confirms each from the server", () => {
     let q = nudgeQueue(idle, { type: "enqueue", delta: 0.01, current: base });
     q = nudgeQueue(q, { type: "enqueue", delta: 0.02, current: base });

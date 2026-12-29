@@ -154,7 +154,11 @@ export function nudgeQueue(state: NudgeQueueState | undefined, action: NudgeActi
       return IDLE;
     case "enqueue": {
       const fresh = !s.pending.length && !s.inFlight && !s.settling;
-      return { ...s, base: fresh ? action.current : s.base, pending: [...s.pending, action.delta], error: null, lost: [] };
+      // a second one still waiting its turn takes this one in: a held key is a save or two, not one a repeat. Never the
+      // first: it is being sent, or about to be
+      const [first, waiting] = s.pending;
+      const pending = waiting === undefined ? [...s.pending, action.delta] : [first, Number((waiting + action.delta).toFixed(9))];
+      return { ...s, base: fresh ? action.current : s.base, pending, error: null, lost: [] };
     }
     case "sent":
       return { ...s, inFlight: true };

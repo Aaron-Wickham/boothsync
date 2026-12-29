@@ -24,6 +24,8 @@ type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 /** what a Motion change is made from */
 type MotionNow = { fx: EffectSettings; d: Data; e: EditView["edit"] };
 const NO_DATA: Data = { songs: [], parts: [], drops: [] };
+/** where every cut starts and ends */
+const edgesOf = (v: EditView | null) => JSON.stringify(v?.edit?.shots.map((s) => [s.start, s.end]));
 /** a time inside the shot (its start is also the previous shot's end) */
 const mid = (shot: Shot) => (shot.start + shot.end) / 2;
 
@@ -54,7 +56,7 @@ export interface EditActions {
   toggleLockKey: (r: EditRange) => void;
   /** the project the actions act on now (a pending commit of another project is dropped) */
   projectId: () => string;
-  /** "Not saved. Retry": ask the engine for the edit again and clear the message */
+  /** Try again beside "Not saved.": reads the edit again, then sends what failed once more */
   retrySave: () => void;
   lock: (r: EditRange) => void;
   unlock: (r: EditRange) => void;
@@ -158,9 +160,13 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
   const [kind, setKind] = useState<"Saving…" | "Updating…">("Saving…");
   /** sends the generate or re-cut that failed once more, as it was */
   const genAgain = useRef<(() => void) | null>(null);
+  /** sends the change that wasn't saved once more, as it was */
+  const saveAgain = useRef<(() => void) | null>(null);
   const [generating, setGenerating] = useState(false);
   const [changed, setChanged] = useState(false);
   const [fxSave, setFxSave] = useState(false);
+  const fxRef = useRef(fxSave);
+  fxRef.current = fxSave;
   // another clip is open: none of this is about its edit
   useEffect(() => {
     setOpFail(null);
@@ -171,6 +177,7 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
     partialAt.current = null;
     setUnlockAsk(null);
     genAgain.current = null;
+    saveAgain.current = null;
     setGenerating(false);
     setChanged(false);
     setFxSave(false);
@@ -188,13 +195,14 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
   const blocked = engineLost ? ENGINE_WAIT : view?.status === "blocked" ? (generateBlock(view, analysis)?.text ?? null) : null;
   const say = useCallback((t: string) => live.current.speak(t), []);
 
-  /** run one edit request; `ok` says what happened once the answer is drawn */
+  /** run one edit request (`again`: on Try again, with the edit read afresh first: `fresh`); `ok` says what happened once the answer is drawn */
   const run = useCallback(
-    (what: "Saving…" | "Updating…", send: () => Promise<boolean>, ok: (v: EditView | null) => string, onFail?: (err: ApiError | null) => void, gen = false) => {
+    (what: "Saving…" | "Updating…", send: (fresh?: EditView) => Promise<boolean>, ok: (v: EditView | null) => string, onFail?: (err: ApiError | null) => void, gen = false, again = false) => {
       if (blocked) {
         live.current.speak(blocked);
         return;
       }
+      saveAgain.current = null;
       setKind(what);
       setFxSave(false);
       setSaveFail(null);
@@ -204,7 +212,8 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
       if (!onFail) setGenFail(null); // a later save failure must not read as a failed generate
       setGenerating(gen);
       const mine = live.current.clipId;
-      void send().then((done) => {
+      const sent = again ? live.current.edit.refetch().then((v) => send(v ?? undefined)) : send();
+      void sent.then((done) => {
         if (live.current.clipId !== mine) return; // its clip was closed: useEdit keeps the step, and says when it wasn't saved
         setGenerating(false);
         if (done) {
@@ -212,6 +221,7 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
           setGenFail(null);
           after((v) => live.current.speak(ok(v)));
         } else {
+          saveAgain.current = () => run(what, send, ok, onFail, gen, true);
           after((_v, err) => {
             if (onFail) onFail(err);
             else {
@@ -324,9 +334,9 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
   const retrySave = useCallback(() => {
     const ts = partialAt.current;
     if (!ts) {
-      setSaveFail(null);
-      setMotionPartial(null);
-      void live.current.edit.refetch();
+      const motion = fxRef.current;
+      saveAgain.current?.();
+      setFxSave(motion); // still a Motion change: its panel shows how it goes
       return;
     }
     // half saved: rebuild the clears from the fresh view (cuts that still have their own Motion) and send them, one undo step
@@ -411,10 +421,12 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
 
   /** a shot op; a refusal's plain reason goes to the control that sent it (opFail), anything else is "Not saved" */
   const opRun = useCallback(
-    (op: CutOp, ops: ShotOp[], ok: () => string, touched: (v: EditView | null) => number[]) =>
+    (op: CutOp, ops: ShotOp[], ok: () => string, touched: (v: EditView | null) => number[]) => {
+      const was = edgesOf(live.current.edit.view);
       run(
         "Saving…",
-        () => live.current.edit.applyOps(ops),
+        // the cuts are not as they were: the answer was lost, not the change, and a merge sent twice takes in one cut more
+        (fresh) => (fresh && edgesOf(fresh) !== was ? Promise.resolve(true) : live.current.edit.applyOps(ops)),
         (v) => {
           byHand(...touched(v));
           setOpTick((n) => n + 1);
@@ -431,7 +443,8 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
           live.current.speak(`Not saved. ${why}`);
         }
       },
-      ),
+      );
+    },
     [run, byHand],
   );
   /** the starts of the cuts in the answer that overlap [a, b] (what an op changed) */
