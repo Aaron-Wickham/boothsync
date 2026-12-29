@@ -1,0 +1,26 @@
+BoothSync
+Copyright (c) 2026 Aaron Wickham. All rights reserved.
+
+The source code in this repository is published so that people can read it and
+see how BoothSync works. Publishing it here does not grant a license to it.
+
+Without written permission from the copyright holder you may not copy, modify,
+merge, publish, distribute, sublicense or sell this code or any substantial
+part of it, or use it to build another product.
+
+You may download, install and use the BoothSync app as it is released at
+https://github.com/Aaron-Wickham/boothsync-releases, free of charge.
+
+Viewing this repository and forking it on GitHub, as GitHub's Terms of Service
+allow for every public repository, are not restricted by this notice.
+
+Third-party software and models that BoothSync includes or downloads stay under
+their own licenses. They are listed in the app under About > Licenses and in
+site/licences.html.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
