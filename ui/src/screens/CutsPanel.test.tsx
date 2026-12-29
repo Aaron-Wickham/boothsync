@@ -913,11 +913,14 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
     const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     key("Space", { key: " " });
-    await waitFor(() => expect(play).toHaveBeenCalled());
-    const [n, m] = [play.mock.calls.length, pause.mock.calls.length];
+    await screen.findByRole("button", { name: "Pause" });
+    // a second press would pause: playing calls play() again and again, so its count says nothing
+    const m = pause.mock.calls.length;
     key("Space", { key: " ", repeat: true });
     await act(async () => {});
-    expect([play.mock.calls.length, pause.mock.calls.length]).toEqual([n, m]);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    expect(pause.mock.calls.length).toBe(m);
+    expect(play).toHaveBeenCalled();
     const said = live().textContent;
     const program = () => screen.queryByRole("region", { name: "Program" }) !== null;
     const shown = program();
