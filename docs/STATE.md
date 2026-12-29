@@ -118,6 +118,11 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - A track file's own drop needs four bars without kick and bass (`file_drops`). A shorter or staged breakdown is only a hint (`Track.drop_hints`): it makes a drop where the set's analysis heard a full one within two bars. Hints alone added 4 to 12 false drops on #013.
 - A drop only the file has needs the set's low end to lift there, or the DJ was mixing it out.
 - With track files: #013 finds 23 of 23 confirmed drops with 2 extra, as before. #014 shows 20: two missed ones in, two false ones out. #014's have not been checked by ear.
+- Without track files (`ANALYSIS_VERSION` 4.2, against the drops as they were before the change): #013 went from 15 to 20 of 23, #014 from 8 to 18 of 20, none false. What was wrong was the proof asked for, not the hearing: all but one of the missed ones were already possible drops. The rules are in `analysis/structure.py`'s first lines.
+- A drop whose exact beat is unsure is shown now, at the grid's bar line and marked "timing is a guess"; the cut still holds through it. All four such drops on #013 were real.
+- Still missed: 13:33, 25:26 and 26:49 on #013, 21:14 and 35:28 on #014. They come back under a kick that never stopped, or after a two-bar break; the same shapes are not drops elsewhere in the sets (3:40, 18:42 and 21:20 on #013). They stay possible drops.
+- A score compares with the project's own drops, and a found drop nobody answered counts as right. To compare two versions, take the truth from the drops before the change. #014 has no answers at all: its truth is what its track files say.
+- `engine/tests/test_analysis_synthetic_sets.py` holds made-up tracks with known drops, and what a DJ does with the lows, which is not one.
 - Tracks placed before this have no hints: add their files again.
 
 **Top bar and Details**
@@ -154,7 +159,6 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 ## Still open
 - **Website extras**: each release also saves a 30-second finished vertical clip (`result.mp4`) and one clean still per camera (`cam-N.jpg`), adds the normal color to log footage in the demo copy (the copy has its own preview files, cloned, so the source project is never written), and hides the job badge in pictures. `npm run downloads` (in `desktop/`) prints installer downloads per release; `npm run og` re-renders the link preview card `site/og.jpg`. The page's buttons use the `boothsync-releases` address; the update feed keeps `multicut-releases` on purpose (older copies accept only that).
 - **Website demo set**: the pictures come from a copy of a three-camera set shown as "Friday Night Set" (`desktop/scripts/make-demo.py`, installed in `~/.boothsync-release/demo`). The source project must stay on this Mac: a release refuses to take pictures when any file is offline. A venue's "BPM614" banners are readable in the footage; swap the demo set if that matters. The page's camera-grid and phone crops are pixel positions in `site/site.css` (`.crop`): re-measure them if the Clips or Cameras screens move. The hero headline is the brand's one loud line, set in Anton (`site/fonts/Anton-Regular.woff2`, a Latin subset from Google Fonts, SIL OFL); everything else is Geist.
-- Drop detection finds 8 of #014's 18 drops by the score. It was not part of the audit's fixes and needs its own work.
 - With two cameras, the song after a locked one can still swap its camera order.
 - A color file from an earlier session can be undone only until the app restarts.
 - #013's section labels: Aaron to listen (the listening page in `.scratch` is gone; make it again first).
@@ -184,7 +188,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - The engine's download on somebody else's Mac. On this one, the public 1.0.27 installer, opened with nothing set up, fetched it from GitHub and was ready in 24 s.
 - AV1 on a real M1 or M2. This M5 was told to decode without its chip.
 - HDR on an HDR screen, and from a real HDR camera (HLG or PQ). #014's GoPro log was checked by numbers.
-- Detection was tuned on #013 only: score the next finished set with `cd engine && uv run python -m boothsync.score "<project folder>"`.
+- Detection was tuned on #013 and #014: score the next finished set with `cd engine && uv run python -m boothsync.score "<project folder>"`.
 
 ## Skipped on purpose
 - From the audit, tried and left: cameras split evenly (the best trial took time from the DJ camera for almost no gain); sound-only M4A and MP3 encoded up to 4 times (each try is a different file); `TimelineScreen.tsx` stops at about 1,200 lines; the big test files and DESIGN.md are not split.
