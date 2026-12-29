@@ -166,7 +166,7 @@ def test_a_clip_renders_to_an_mp4_beside_the_xmls(client, live, clock, monkeypat
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height", "-of", "csv=p=0",
                             str(out)], capture_output=True, text=True).stdout.split()
     assert "video,1080,1920" in probe and "audio" in probe
-    assert not list(out.parent.glob("boothsync-render-*"))
+    assert not list(out.parent.glob("*boothsync*"))
 
     # the clip reads as saved, to that video, until something in it changes
     def saved():
