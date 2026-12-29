@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, api, music } from "../api/client";
-import type { Job, MusicSettingsView, MusicTrack, Project } from "../api/types";
+import type { Job, LookupResult, MusicSettingsView, MusicTrack, Project } from "../api/types";
 import { runningPct } from "../lib/jobs";
 import { desktop } from "../lib/desktop";
 import { describeError, jobErrorReason } from "../lib/errors";
@@ -95,6 +95,12 @@ export interface LookupSuggestion {
   name: string;
 }
 
+/** The songs that couldn't be looked up, and why the first of them couldn't. */
+export function lookupFailed(results: Pick<LookupResult, "error">[]): string | null {
+  const why = results.flatMap((r) => (r.error ? [r.error] : []));
+  return why.length ? `${why.length} ${why.length === 1 ? "song" : "songs"} couldn't be looked up. ${why[0]}` : null;
+}
+
 /** The lookup's results that found a name ("Artist – Title", or the title alone). */
 export function suggestionsOf(results: unknown[] | null | undefined): LookupSuggestion[] {
   const out: LookupSuggestion[] = [];
@@ -130,6 +136,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
   const [busy, setBusy] = useState<null | "history" | "library" | "lookup">(null);
   const [error, setError] = useState<string | null>(null);
   const [lookupNote, setLookupNote] = useState<string | null>(null);
+  const [lookupWhy, setLookupWhy] = useState<string | null>(null);
   const [lookupLost, setLookupLost] = useState(false);
   const [suggested, setSuggested] = useState<LookupSuggestion[]>([]);
   const [named, setNamed] = useState<Set<string>>(new Set()); // suggestions used, by song id
@@ -144,9 +151,10 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
     setLookupLost(false);
     try {
       const r = await music.lookupState(projectId);
-      const results = (r?.results ?? []) as { found?: unknown }[];
+      const results = r?.results ?? [];
       const found = results.filter((x) => x.found).length;
       setLookupNote(results.length ? `Names found for ${found} of ${results.length} songs` : "No unnamed songs to look up");
+      setLookupWhy(lookupFailed(results));
       setSuggested(suggestionsOf(results));
       setNamed(new Set());
     } catch {
@@ -338,6 +346,7 @@ export function useMusicSources({ project, readOnly, jobs, settings, onChanged }
           {lookupNote}
         </p>
       )}
+      {lookedUp && lookupWhy && <p className="muted">{lookupWhy}</p>}
       {!running && suggested.length > 0 && (
         <ul className="tl-lookup" aria-label="Names found online">
           {suggested.map((sg) => {
