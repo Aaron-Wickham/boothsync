@@ -70,6 +70,32 @@ test("the full set's steps keep them all", () => {
     assert.equal(on(cuts, menu, label), true, label);
 });
 
+const cameraMenu = (state) => buildMenu({ ...base, state: { ...clipsState.state, screen: "cuts", ...state }, send: (id) => sent.push(id) }).find((m) => m.label === "Timeline").submenu.find((i) => i.label === "Camera").submenu;
+const sent = [];
+
+test("every camera is in Timeline › Camera by its name; the first nine show their key", () => {
+  const names = Array.from({ length: 12 }, (_, i) => `GOPRO ${i + 1}`);
+  const items = cameraMenu({ cameras: 12, cameraNames: names });
+  assert.deepEqual(items.map((i) => i.label), names);
+  assert.deepEqual(items.map((i) => i.accelerator), ["1", "2", "3", "4", "5", "6", "7", "8", "9", undefined, undefined, undefined]);
+  assert.ok(items.every((i) => i.enabled && (i.registerAccelerator === false || !i.accelerator)));
+  items[11].click();
+  assert.deepEqual(sent, ["tl.camera12"]);
+});
+
+test("Timeline › Camera: two of the same name are both there, a page without names gives numbers, no camera is one grey line", () => {
+  assert.deepEqual(cameraMenu({ cameras: 2, cameraNames: ["Phone", "Phone"] }).map((i) => i.label), ["Phone", "Phone"]);
+  assert.deepEqual(cameraMenu({ cameras: 2 }).map((i) => i.label), ["Camera 1", "Camera 2"]);
+  assert.deepEqual(cameraMenu({ cameras: 0, cameraNames: [] }).map((i) => [i.label, i.enabled]), [["Camera 1", false]]);
+});
+
+test("Timeline › Camera: a long name is cut in its middle, and an & is kept", () => {
+  const [long, and] = cameraMenu({ cameras: 2, cameraNames: [`Left ${"x".repeat(110)} Right`, "Decks & DJ"] });
+  assert.equal(long.label.length, 48);
+  assert.match(long.label, /^Left x+…x+ Right$/);
+  assert.equal(and.label, "Decks && DJ"); // the menu bar shows one
+});
+
 test("Show Tour lists the steps with a tour of their own: Export too, not the clips' list", () => {
   const tours = buildMenu({ ...base, ...clipsState }).find((m) => m.role === "help").submenu.find((i) => i.label === "Show Tour").submenu;
   assert.deepEqual(tours.map((i) => i.label), ["Import", "Sync", "Drops", "Cuts", "Motion", "Color", "Export"]);

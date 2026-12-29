@@ -1,4 +1,4 @@
-import { useMenuHandler, useMenuState } from "../lib/appMenu";
+import { SCREEN_ACTIONS, useMenuHandler, useMenuState } from "../lib/appMenu";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePlayhead, usePlayheadSelect, PlayheadStore } from "../lib/playhead";
 import { useJobStats } from "../lib/jobs";
@@ -772,7 +772,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
   /**
    * The selection on the EDIT lane: one shot or a range of whole shots, by time (lib/editSelection).
-   * Task 9 reads it for the shot / range inspector and the ⇧L, ⇧R and 1–6 keys.
+   * Task 9 reads it for the shot / range inspector and the ⇧L, ⇧R and 1–9 keys.
    */
   const [editSel, setEditSel] = useState<EditSelection | null>(null);
   const [pref, setPref] = useState<{ id: string; v: VideoView | null }>(() => ({ id: project.id, v: readViewPref(project.id) }));
@@ -1299,9 +1299,20 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     },
     [mapData, onCutEdge, speak],
   );
+  /** 1–9, and Timeline › Camera for the ones past them: camera `n` on the cut at the playhead */
+  const putCamera = (n: number) => {
+    const cam = project.cameras[n - 1];
+    const at = shotAt(shots, playhead.get());
+    if (!cam) speak(`There is no camera ${n}.`);
+    else if (!at) speak("No cut at the playhead.");
+    else if (cam.id !== at.camera_id && footageIn(blocksByCamera[cam.id], at) === "none") speak(`${cam.label} has no footage in this cut.`);
+    else actions.setCamera(at, cam.id);
+  };
+  useMenuHandler(SCREEN_ACTIONS.putCamera, step === "cuts" && hasEdit && !clipOpen ? (n) => putCamera(Number(n)) : null);
   const editKeys = {
+    putCamera,
     onColour, pickCamera: colourStage.pickCamera, hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
-    history, actions, target, cameras: project.cameras, blocks: blocksByCamera, playFrom: map.playFrom, speak, stepCutEdge: cutsHere && hasEdit ? stepCutEdge : null,
+    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak, stepCutEdge: cutsHere && hasEdit ? stepCutEdge : null,
     clipOpen, moveClip: clipStep.move, backToClips: () => navigate(`/p/${project.id}/clips`), togglePhone: () => setPhoneGuide((on) => !on),
     toggleSidePanels: ws.toggleSide, galleryOn, addClip: () => mapData && !readOnly && setAddingClip(true), clockFrom,
   };
@@ -1381,7 +1392,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       };
       if (k.onColour) {
         // Colour: a number is the camera to grade, the cuts are only gone to; the cuts' own keys do nothing here
-        if (!e.shiftKey && /^Digit[1-6]$/.test(e.code)) {
+        if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
           const cam = k.cameras[Number(e.code.slice(5)) - 1];
           return act(() => (cam ? k.pickCamera(cam.id) : k.speak(`There is no camera ${e.code.slice(5)}.`)));
         }
@@ -1412,17 +1423,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             if (picks.length > 0 && picks.every((s) => s.locked)) return k.speak("Every cut is locked. Unlock some to re-cut.");
             k.actions.rerollRange(k.target);
           });
-        if (!e.shiftKey && /^Digit[1-6]$/.test(e.code))
-          return act(() => {
-            if (e.repeat) return; // one save and one undo step a press
-            const n = Number(e.code.slice(5));
-            const cam = k.cameras[n - 1];
-            const at = shotAt(k.shots, now);
-            if (!cam) k.speak(`There is no camera ${n}.`);
-            else if (!at) k.speak("No cut at the playhead.");
-            else if (cam.id !== at.camera_id && footageIn(k.blocks[cam.id], at) === "none") k.speak(`${cam.label} has no footage in this cut.`);
-            else k.actions.setCamera(at, cam.id);
-          });
+        // one save and one undo step a press
+        if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) return act(() => !e.repeat && k.putCamera(Number(e.code.slice(5))));
         if (e.code === "KeyA" && !e.shiftKey && k.editSel) return act(() => k.playFrom(k.editSel!.start));
         if (e.code === "Comma" || e.code === "Period") {
           const dir = e.code === "Period" ? 1 : -1;
@@ -1925,6 +1927,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       rooms={project.room_sounds}
       setPlays={playing}
       onHear={hearAlone}
+      soundVersion={exportVersion}
       roomCameraId={exportHook.view?.room_camera_id ?? null}
       quiet={!!sideAmber}
       clip={clipStep.clip}
@@ -2020,7 +2023,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
     : undefined;
   const exportPanel = exportOn ? (
-    <ExportPanel project={project} exp={exportHook} now={now} onJump={seekTo} onPlay={playFades} playing={preview.playing} setPlays={playing} onHear={hearAlone} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
+    <ExportPanel project={project} exp={exportHook} now={now} onJump={seekTo} onPlay={playFades} playing={preview.playing} setPlays={playing} onHear={hearAlone} soundVersion={exportVersion} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
   ) : null;
   const lights = colour.view?.grade?.lights;
   const lightRow =
