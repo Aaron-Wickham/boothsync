@@ -83,3 +83,14 @@ it("a clip video's change is a step the screen can undo, and what shows follows"
   await act(async () => void (await landed[0].redo()));
   await waitFor(() => expect(result.current.recipe).toEqual({ size: "720" }));
 });
+
+it("a change that wasn't taken goes off the screen, also when the engine can't be read again", async () => {
+  const { result } = await mount();
+  v.get.mockRejectedValue(new Error("offline"));
+  act(() => result.current.change(size("720")));
+  expect(result.current.recipe).toMatchObject({ size: "720" });
+  await act(async () => puts[0].fail(new Error("offline")));
+  await waitFor(() => expect(result.current.error).not.toBeNull());
+  await expect(result.current.settled()).resolves.toBe(true);
+  expect(result.current.recipe).toMatchObject({ size: "1080" });
+});
