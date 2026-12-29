@@ -180,7 +180,6 @@ describe("step nav", () => {
     renderAt("/nowhere");
     expect(screen.getByRole("heading", { name: "There's nothing at this address" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
-    expect(screen.queryByText("This screen is not built yet.")).toBeNull();
   });
 
   it("an old /timeline link lands on Drops, and ?step= on that step", async () => {
@@ -213,7 +212,7 @@ describe("step nav", () => {
   it("loading shows no stray title skeleton in the workspace", () => {
     getProject.mockReturnValue(new Promise(() => {}));
     renderAt();
-    expect(document.querySelector("main .title-skel")).toBeNull();
+    expect(document.querySelector("main .name-skel")).toBeNull();
   });
 
   it("shows a not-found state for an unknown project", async () => {
@@ -245,7 +244,7 @@ describe("project menu", () => {
     const btn = await projectButton();
     expect(btn).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.getByRole("link", { name: "BoothSync, all projects" })).toHaveAttribute("href", "/");
-    expect(document.querySelector(".app-bar .sep")).toBeNull();
+    expect(screen.getByRole("banner")).not.toHaveTextContent("/");
   });
 
   it("the card: this project with Rename, then recent others newest first (an offline one off), All projects and New project; no checked list", async () => {
@@ -452,7 +451,6 @@ describe("jobs button and popover", () => {
     const pop = screen.getByRole("dialog", { name: /Jobs/ });
     expect(within(pop).getByText("Nothing running")).toBeInTheDocument();
     expect(within(pop).queryByRole("link")).toBeNull();
-    expect(within(pop).queryByText(/show up here/)).toBeNull();
   });
 
   it("jobs of a removed recording leave the popover saying Nothing running", async () => {

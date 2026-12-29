@@ -690,7 +690,7 @@ describe("Drops: the count, the way forward and the tour", () => {
     expect(panel()).toHaveTextContent("0 of 3 checked");
     expect(panel().querySelector(".panel-head")).not.toHaveTextContent(/\d/);
     expect(await screen.findByRole("link", { name: "Drops, 3 to check" })).toBeInTheDocument();
-    expect(within(screen.getByTestId("song-map-head")).queryByRole("button", { name: "3 to check" })).toBeNull();
+    expect(screen.getByTestId("song-map-head")).not.toHaveTextContent("to check");
     const go = next();
     expect(go).toBeEnabled();
     expect(go).not.toHaveClass("primary");

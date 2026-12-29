@@ -292,17 +292,17 @@ describe("Part inspector: no Motion of its own (Motion is set on the Motion step
   it("on Cuts the part's Cut every is in the Cuts panel, and the panel has no Motion", async () => {
     renderScreen("/p/p1/cuts");
     const side = await selectPart(/^Intro, Song 1/);
-    expect(side.queryByText("Motion here")).toBeNull();
+    expect(side.queryByRole("radiogroup", { name: "Motion" })).toBeNull();
     expect(screen.queryByTestId("effects")).toBeNull();
     const cuts = within(screen.getByRole("region", { name: "Edit controls" }));
     expect(cuts.getByRole("radiogroup", { name: "Cut every" })).toBeInTheDocument();
     expect(cuts.getByRole("button", { name: "Re-cut this section" })).toBeInTheDocument();
   });
 
-  it("on Motion the part has neither Motion here nor Cut every: the section is a level of the panel", async () => {
+  it("on Motion the part has neither Motion nor Cut every: the section is a level of the panel", async () => {
     renderScreen();
     const side = await selectPart(/^Intro, Song 1/);
-    expect(side.queryByText("Motion here")).toBeNull();
+    expect(side.queryByRole("radiogroup", { name: "Motion" })).toBeNull();
     expect(side.queryByRole("radiogroup", { name: "Cut every" })).toBeNull();
     const p = within(screen.getByRole("region", { name: "Motion controls" }));
     expect(within(p.getByRole("navigation", { name: "Editing level" })).getByRole("button", { current: true })).toHaveTextContent("Intro 1 · Song 1");
@@ -372,7 +372,7 @@ describe("Effects in preview", () => {
     key("KeyE", { key: "E", shiftKey: true });
     await waitFor(() => expect(s).toHaveAttribute("aria-checked", "false"));
     // off by choice: no line under the switch (only a reduced-motion Mac gets one)
-    expect(screen.queryByText(/not shown here/)).toBeNull();
+    expect(screen.queryByText(/set to reduce motion/)).toBeNull();
     expect(screen.getByTestId("tl-live")).toHaveTextContent("Effects in preview off.");
     fireEvent.click(s);
     await waitFor(() => expect(s).toHaveAttribute("aria-checked", "true"));

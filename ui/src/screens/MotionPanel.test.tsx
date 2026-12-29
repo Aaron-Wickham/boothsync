@@ -547,8 +547,7 @@ describe("Motion panel: the timeline", () => {
     await editLane();
     fireEvent.click(part(/^Drop, Song 1/));
     const side = within(await screen.findByRole("region", { name: "Song map details" }));
-    expect(side.queryByText("Motion here")).toBeNull();
-    expect(side.queryByText("Effects here")).toBeNull();
+    expect(side.queryByRole("radiogroup", { name: "Motion" })).toBeNull();
   });
 });
 

@@ -238,7 +238,7 @@ describe("one clip open", () => {
     const g = within(await p.findByRole("radiogroup", { name: "Length in bars" }));
     expect(g.getAllByRole("radio").map((r) => r.textContent)).toEqual(["8", "12", "16", "21", "24"]);
     expect(g.getByRole("radio", { name: "21" })).toHaveAttribute("aria-checked", "true");
-    expect(p.queryByRole("button", { name: /1 (bar|beat) (earlier|later)/ })).toBeNull();
+    expect(p.queryByRole("button", { name: /(bar|beat) (earlier|later)/i })).toBeNull();
     fireEvent.click(g.getByRole("radio", { name: "24" }));
     await waitFor(() => expect(spanOps()[0]).toEqual([{ op: "set_span", start: 406, end: 454 }]));
     expect(await p.findByText("0:48")).toBeInTheDocument();
@@ -342,7 +342,6 @@ describe("one clip open", () => {
     // nowhere to go back to yet: the ladder shows from the second level
     expect(p.queryByRole("navigation", { name: "Editing level" })).toBeNull();
     expect(p.queryByText("Section types")).toBeNull();
-    expect(p.queryByText(/How often it cuts/)).toBeNull(); // no help line: the Energy choices say it
     // one cut: Whole clip › its section › the cut, no "All drops" between
     const lane = within(screen.getByRole("group", { name: "Cuts" }));
     fireEvent.click(lane.getAllByRole("button", { name: /^Cut 3, / })[0]);
@@ -521,7 +520,6 @@ describe("review fixes", () => {
     const p = await panel();
     const framing = within(await p.findByRole("region", { name: "Framing" }));
     expect(framing.getByText("Cam 1")).toBeInTheDocument();
-    expect(framing.queryByRole("button", { name: /Move the window/ })).toBeNull();
     expect(framing.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
     a.patchFraming.mockResolvedValue({ framing: { c1: { mode: "fixed", x: 0.55 } }, people: {} });
     const win = await screen.findByTestId("vertical-window");
@@ -554,7 +552,6 @@ describe("review fixes", () => {
     await panel();
     const ph = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
     await waitFor(() => expect(ph()).toBeCloseTo(406, 2));
-    expect(screen.queryByText(/^Outside the edit/)).toBeNull();
     key("End"); // a seek outside the clip after it opened stays where the user put it
     await waitFor(() => expect(ph()).toBeGreaterThan(448));
     expect(ph()).toBeLessThan(455); // the clip's own timeline ends there

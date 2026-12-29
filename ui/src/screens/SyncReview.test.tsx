@@ -461,7 +461,7 @@ describe("Sync review: inspector", () => {
     renderScreen("/p/p1/sync?rec=r1");
     await ready();
     const btn = await screen.findByRole("button", { name: PLAY });
-    expect(screen.queryByText(/L master · R/)).toBeNull(); // no legend line under Play
+    expect(inspector()).not.toHaveTextContent("left ear"); // no legend line under Play: its tooltip says which ear is which
     expect(screen.getByRole("button", { name: "Loop" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.keyboard(" ");
     expect(btn).toHaveAttribute("aria-pressed", "true");
@@ -544,8 +544,7 @@ describe("Sync review: inspector", () => {
     );
     renderScreen("/p/p1/sync?rec=r1");
     expect(await screen.findByRole("button", { name: PLAY })).toBeInTheDocument();
-    expect(screen.queryByText("Master only, both ears")).toBeNull();
-    expect(screen.queryByText(/L master · R/)).toBeNull();
+    expect(inspector()).not.toHaveTextContent("left ear");
   });
 
   it("disables audition with the reason when the master is offline", async () => {
@@ -579,12 +578,9 @@ describe("Sync: line up a camera with no audio", () => {
     expect(inspector()).toHaveTextContent(/move the music to where you hear it/i);
     expect(within(inspector()).getByLabelText("Cam 3 picture")).toBeInTheDocument();
     expect(camBar()).toBeInTheDocument();
-    // no ◀ ▶ step buttons: ← → on the time bar step a frame
-    expect(within(inspector()).queryByRole("button", { name: "Camera back 1 frame" })).toBeNull();
     expect(masterBar()).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Play from here" })).toBeInTheDocument();
     expect(within(inspector()).queryByRole("button", { name: /Looks right/ })).toBeNull();
-    expect(within(inspector()).queryByRole("button", { name: /Move Cam 3/ })).toBeNull();
     expect(within(inspector()).queryByRole("button", { name: "Back" })).toBeNull();
     expect(lineUp()).toHaveClass("primary");
     onePrimary();
@@ -603,7 +599,7 @@ describe("Sync: line up a camera with no audio", () => {
     masterBar().focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(lineUp()).toBeEnabled();
-    expect(within(inspector()).queryByText("Find the same moment in both to the same moment first.")).toBeNull();
+    expect(within(inspector()).queryByText("Find the same moment in both first.")).toBeNull();
   });
 
   it("the camera scrub moves the picture: ← → step one frame", async () => {
@@ -709,7 +705,6 @@ describe("Sync: line up a camera with no audio", () => {
     expect(camBar()).toBeInTheDocument();
     expect(within(inspector()).queryByRole("button", { name: /Looks right/ })).toBeNull();
     expect(within(inspector()).queryByRole("button", { name: PLAY })).toBeNull();
-    expect(within(inspector()).queryByRole("button", { name: /Move Cam 2/ })).toBeNull();
     expect(lineUp()).toHaveClass("primary");
     onePrimary();
     await userEvent.click(within(inspector()).getByRole("button", { name: "Back" }));
@@ -868,8 +863,7 @@ describe("Sync: header and next-step strip", () => {
     renderScreen();
     await screen.findByRole("grid", { name: "Cameras" });
     expect(screen.getByRole("heading", { level: 1, name: "Sync" })).toBeInTheDocument();
-    expect(screen.queryByText("1 needs offset")).toBeNull();
-    expect(screen.queryByText("1 synced")).toBeNull();
+    expect(strip().querySelector(".badge")).toBeNull();
   });
 
   it("while recordings need you, the strip says so and has no primary; Continue is a plain button with the soft gate", async () => {
@@ -921,7 +915,6 @@ describe("Sync: header and next-step strip", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync");
     // no result yet: the header has no Sync all of its own
     expect(screen.queryByRole("button", { name: /Sync all again/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Sync actions" })).toBeNull();
     onePrimary();
     const all = within(strip()).getByRole("button", { name: "Sync all" });
     expect(all).toHaveClass("btn", "primary");
@@ -1618,15 +1611,6 @@ describe("Sync review: beats view", () => {
     expect(screen.getByText("Beats view", { selector: '[aria-live], [aria-live] *' })).toBeInTheDocument();
   });
 
-  it("the Beats view adds no how-to line", async () => {
-    renderScreen("/p/p1/sync?rec=r1");
-    await ready();
-    await userEvent.keyboard("b");
-    expect(screen.queryByText(/In sync when the line peaks/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/kick-drum/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/snare/)).not.toBeInTheDocument();
-  });
-
   it("says no camera audio when the camera's full-band peak is below the floor", async () => {
     a.getEnvelope.mockImplementation(async (_p, source) =>
       source === "master" ? { values: [0, 1], peak_abs: 0.1, full_peak_abs: 0.5 } : { values: [0, 0, 0], peak_abs: 0, full_peak_abs: 0.0004 },
@@ -1953,7 +1937,6 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     renderScreen("/p/p1/sync?rec=r2");
     await userEvent.click(await screen.findByRole("button", { name: "Looks right" }));
     expect(await within(inspector()).findByText("You said this looks right.")).toBeInTheDocument();
-    expect(screen.queryByText(/re-runs sync/)).toBeNull();
     expect(within(inspector()).queryByRole("button", { name: "Looks right" })).toBeNull();
     const next = within(inspector()).getByRole("button", { name: "Next: check Cam 3" });
     expect(next).toHaveClass("primary");

@@ -140,7 +140,7 @@ describe("Song map: layout and drawing", () => {
     const d1 = within(parts()).getByRole("button", { name: "Drop 1, Song 1, bar 201, 6:50.0, kick and bass come back." });
     expect(d1).toHaveClass("drop-flag");
     expect(d1).not.toHaveClass("possible");
-    expect(d1.querySelector(".wi.warn")).toBeNull();
+    expect(d1.querySelector(".drop-check")).toBeNull();
     const d2 = within(parts()).getByRole("button", { name: "Drop 2, Song 1, bar 401, 13:30.0, kick and bass come back. Needs a check: time not confirmed." });
     const tri = d2.querySelector(".drop-check");
     expect(tri).not.toBeNull();

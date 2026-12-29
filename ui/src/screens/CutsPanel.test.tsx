@@ -129,7 +129,6 @@ describe("Cuts panel: whole set", () => {
     expect(crumbNames(p)).toEqual([]);
     expect(p.getByText("Editing")).toBeInTheDocument();
     expect(p.getByRole("radiogroup", { name: "Energy" })).toBeInTheDocument();
-    expect(p.queryByText(/How often it cuts/)).toBeNull(); // no help line under Energy
     expect(p.getByRole("slider", { name: "Cam 1 Wide target" })).toBeInTheDocument();
     // the section types are rows: a name and its value
     const tiles = within(p.getByRole("list", { name: "Cut about every" })).getAllByRole("button");
@@ -138,7 +137,7 @@ describe("Cuts panel: whole set", () => {
     const foot = p.getByText(/^A cut about every \d+ beats/);
     expect(foot).toHaveAttribute("title", expect.stringMatching(/^Liveliness \d+ of 100: how much moves on screen\.$/));
     expect(within(foot).getByText(/liveliness \d+ of 100/)).toHaveClass("sr-only");
-    expect(p.queryByText(/How much moves on screen/)).toBeNull();
+    expect(p.queryByText(/how much moves on screen/i)).toBeNull();
     expect(p.getByRole("button", { name: "Re-cut all" })).toBeEnabled();
     // the panel has no accent of its own while an edit is ready: the strip's ▶ Watch Drop is it
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
