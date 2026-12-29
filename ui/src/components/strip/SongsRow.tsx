@@ -36,7 +36,7 @@ export function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks
   const stop = useRowStop();
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return; // a right-click opens the menu for what's under it: it never selects or drags
-    if (e.button !== 0 || widthPx <= 0) return;
+    if (widthPx <= 0) return;
     const row = e.currentTarget;
     const x = e.clientX - row.getBoundingClientRect().left;
     // the music's start and end grips (editable only): before the song starts they sit on

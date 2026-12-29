@@ -45,7 +45,7 @@ export function PartsRow({ data, view, widthPx, selection, rawSelection, onSelec
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return; // a right-click opens the menu for what's under it: it never selects or drags
-    if (e.button !== 0 || widthPx <= 0) return;
+    if (widthPx <= 0) return;
     const row = e.currentTarget;
     const box = row.getBoundingClientRect();
     const x = e.clientX - box.left;
