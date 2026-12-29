@@ -33,7 +33,7 @@ from boothsync import watermarks
 from boothsync.api import system as system_api
 from boothsync.api.edit_service import Ctx, EditService, GenerateBody, cached_people
 from boothsync.api import export_saving as saving
-from boothsync.api.export_saving import NAME_BYTES, fit as _fit, safe_name as _safe_name
+from boothsync.api.export_saving import fit as _fit, safe_name as _safe_name
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.camera_colour import as_normal, picture_at, preview_lut, profile_of, rec_lut
 from boothsync.defaults import change_defaults, load_defaults
@@ -43,7 +43,7 @@ from boothsync.edit.store import read_edit
 from boothsync.colour_files import ColourFiles, editor_notes, name_files, save_beside
 from boothsync.export.chapters import FEW_NOTE, chapter_list
 from boothsync.colour_match import CameraMatch, apply as apply_lumetri, at_strength, decode_frame, default_reference, describe, match_cameras, moments
-from boothsync.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, sequence_fingerprint, unfollowed_cameras
+from boothsync.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, unfollowed_cameras
 from boothsync.export.common import SEE_MARKERS, drop_names, not_carried, not_carried_notes, picture_lengths
 from boothsync.export.crowd_ride import Ride, crowd_ride
 from boothsync.export import color_chip
@@ -59,7 +59,7 @@ from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
 from boothsync.export.render import SOUND_STOPS, cut_short, is_still, pieces, project_looks, without_picture
 from boothsync.export.framed import Framed
-from boothsync.export.video import at_video_rate, clip_mark, cut_frame, mark, rate_of, spec_of
+from boothsync.export.video import at_video_rate, clip_mark, cut_frame, mark, spec_of
 from boothsync.export.text_outputs import text_outputs
 from boothsync.paths import app_dir
 from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
@@ -73,7 +73,7 @@ from boothsync.export.mixdown import seq_fps
 from boothsync.export.graded_clips import GradedClip, make as make_graded, older as older_graded, plan as plan_graded, size_of as graded_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri
 from boothsync.project.sync_state import current_result
-from boothsync.project.models import crowd_offset, ClipCrowd, ColourMatch, ExportSettings, LastExport, Project, Recording
+from boothsync.project.models import crowd_offset, ColourMatch, ExportSettings, LastExport, Project, Recording
 from boothsync.sync.service import to_master, to_recording
 
 log = logging.getLogger(__name__)

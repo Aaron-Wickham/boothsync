@@ -11,8 +11,7 @@ import pytest
 
 from boothsync.api import export as export_api, export_features, export_queue
 from boothsync.api.export_queue import ExportQueue
-from boothsync.api.services import ApiError
-from boothsync.export import render as rendering, video
+from boothsync.export import video
 from boothsync.export.render import RenderCancelled, RenderResult, work_places
 from boothsync.jobs.failure import JobError
 

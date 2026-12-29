@@ -11,7 +11,6 @@ import pytest
 from boothsync import areas, grade
 from boothsync.export.render import item_graph
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe as Key, Media, Param, Rate
-from boothsync.media.as_filmed import read_as
 from boothsync.project.grading import Area, Grade
 
 

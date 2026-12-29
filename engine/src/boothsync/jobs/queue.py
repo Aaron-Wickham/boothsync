@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """In-process background job queue with progress events.
 
 Work runs on a ThreadPoolExecutor (ffmpeg subprocesses and GIL-releasing numpy). Jobs
@@ -12,13 +10,15 @@ Events are appended to a log (``events_since`` for sync inspection) and pushed
 to async subscribers via ``loop.call_soon_threadsafe``.
 """
 
+from __future__ import annotations
+
 import asyncio
 import logging
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, AsyncIterator, Callable, Literal
+from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, Field
 

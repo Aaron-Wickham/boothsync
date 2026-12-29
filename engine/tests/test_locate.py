@@ -288,7 +288,7 @@ def test_a_found_recording_keeps_its_preview_and_its_place(client, media, card, 
 
 def test_a_recording_that_never_got_its_preview_gets_it_and_its_sync_once_found(client, media, tmp_path, fake):
     pid = with_master(client, media[0])
-    cam = new_camera(client, pid)
+    new_camera(client, pid)
 
     def put(p):
         p.cameras[0].recordings.append(Recording(id="a", files=[str(media[1])], media=[probe_file(media[1])], duration_s=3.0))

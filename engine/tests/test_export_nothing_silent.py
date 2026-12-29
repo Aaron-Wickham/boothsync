@@ -22,7 +22,6 @@ from conftest import make_wav
 from test_analysis_effective import bar_t
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
-from test_api_edit import gen
 from test_api_export import clock, rig, url  # noqa: F401
 from test_api_export_crowd_stem import live  # noqa: F401
 from test_api_export_features import _wait

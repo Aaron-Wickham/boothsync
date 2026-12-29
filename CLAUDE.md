@@ -19,7 +19,7 @@ The same ones CI runs:
 
 ```sh
 cd ui && npx tsc --noEmit && npx eslint src && npx vitest run
-cd engine && uv run pytest -q
+cd engine && uv run ruff check && uv run pytest -q
 cd desktop && npm test
 ```
 

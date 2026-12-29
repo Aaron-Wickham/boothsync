@@ -19,7 +19,7 @@ from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import Shot
 from boothsync.export.fades import (
-    FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_gain, room_level,
+    FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_level,
 )
 from boothsync.export.common import (
     CROWD_STEM, Builder, MediaTable, Piece, apply_colour, apply_cuts, colour_marker, flash_items, flash_transitions, gap_markers, has_sound,
