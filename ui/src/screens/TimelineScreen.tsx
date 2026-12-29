@@ -4,7 +4,7 @@ import { usePlayheadSelect } from "../lib/playhead";
 import { EmptyState } from "../ui/EmptyState";
 import { Link } from "react-router-dom";
 import { api, colourApi } from "../api/client";
-import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
+import { EditPanel, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
 import LightLane, { LightLaneHead } from "../components/LightLane";
 import MotionLane from "../components/MotionLane";
@@ -26,7 +26,6 @@ const NO_MAP = { songs: [], parts: [], drops: [] };
 const motionStatus = (p: { id: string; name: string; builtin?: boolean } | null) =>
   !p ? "Zooms, bigger on drops" : p.id === "still" ? "No motion on your cuts" : p.id === "custom" ? "Your own motion" : `${p.name}${p.builtin === false ? "" : " motion"}`;
 
-import { ClipAction } from "../components/ClipAction";
 import { ClipHead } from "../components/clips/ClipHead";
 import { ClipsGallery } from "../components/clips/ClipsGallery";
 import { ClipPanel } from "../components/clips/ClipPanel";
@@ -45,7 +44,7 @@ import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActi
 import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
-import { sidePrimary, type SongMaybeActions } from "../components/TimelineSide";
+import { sidePrimary } from "../components/TimelineSide";
 import { DropsTour } from "../components/DropsPanel";
 import { foundList } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
@@ -72,10 +71,10 @@ import { ColourClockContext, LiveColourContext } from "../lib/liveColour";
 import { failedSyncTargets } from "../lib/attention";
 import { cameraColor, shotAt } from "../lib/edit";
 import { coverageFraction, footageIn, placedBlocks } from "../lib/editPanel";
-import type { Clip, EditRange, EffectivePart, Shot } from "../api/types";
+import type { Clip, EditRange, Shot } from "../api/types";
 import { useEditActions } from "../lib/useEditActions";
 import { shotSelection, type EditSelection } from "../lib/editSelection";
-import { ENGINE_DOWN, partSpec, specFor } from "../lib/clipBank";
+import { ENGINE_DOWN, specFor } from "../lib/clipBank";
 import { clipsStepDone } from "../lib/clipsStep";
 import { beatPeriod, COPY } from "../lib/songMap";
 import { useSetTimelineStatus } from "../lib/timelineStatus";
@@ -100,6 +99,7 @@ import { useTimelineHistory } from "../lib/useTimelineHistory";
 import { useTimelineKeys } from "../lib/useTimelineKeys";
 import { useDropsSide } from "../lib/useDropsSide";
 import { useTimelineShows } from "../lib/useTimelineShows";
+import { useSectionExtras } from "../components/timeline/useSectionExtras";
 
 const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
@@ -565,37 +565,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       { label: "Play from 2 bars before", run: () => map.playFrom(s.start) },
     ];
   };
-  const projectMixNow = useMemo(() => projectMix(project, editView), [project, editView]);
-  const editSettings = editView?.settings;
-  // a part's own Cut every and Cameras show on Drops; on Cuts and Motion a section is a level of the panel
-  const partCuts = step === "drops";
-  const { playFrom: mapPlayFrom, edit: mapEdit } = map;
-  const songMaybe = useMemo<SongMaybeActions | null>(
-    () =>
-      mapData
-        ? {
-            play: (t: number) => mapPlayFrom(t),
-            accept: (t: number) => mapEdit(edits.acceptSongMaybe(mapData, t)),
-            dismiss: (t: number) => mapEdit(edits.dismissSongMaybe(mapData, t)),
-          }
-        : null,
-    [mapData, mapPlayFrom, mapEdit],
-  );
-  const partExtras = useMemo(
-    () =>
-      (editView && editSettings) || mapData
-        ? (part: EffectivePart) => (
-            // keyed by the part: a pending change flushes into its own part, never the next one
-            <Fragment key={part.start}>
-              {editView && editSettings && (
-                hasEdit && partCuts && <PartControls part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />
-              )}
-              {mapData && <ClipAction spec={partSpec(mapData, part)} ui={clipUi} />}
-            </Fragment>
-          )
-        : undefined,
-    [editView, hasEdit, editSettings, projectMixNow, shots, actions, project.id, mapData, clipUi, partCuts],
-  );
+  const { songMaybe, partExtras } = useSectionExtras({ project, step, map, editView, shots, hasEdit, actions, clipUi });
   // stable props: the EDIT lane re-renders for its own changes, not for every frame of the playhead
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
   const beatS = useMemo(() => (mapData?.grid ? beatPeriod(mapData.grid) : null), [mapData]);
