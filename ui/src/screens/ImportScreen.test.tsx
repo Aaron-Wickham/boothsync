@@ -35,10 +35,10 @@ const a = vi.mocked(api);
 const out1 = { ok: true as const, removed: { recs: ["r2"], at: 1 } };
 let emit: (e: EngineEvent) => void = () => {};
 
-const m = (over: Partial<MediaInfo>) => ({ ...media("/Users/aaronwickham/Documents/BACKDRP.FM Assets/#012/GOPRO 2/GX010044.MP4"), ...over });
+const m = (over: Partial<MediaInfo>) => ({ ...media("/Users/dj/Movies/Night Crew Assets/#012/GOPRO 2/GX010044.MP4"), ...over });
 const gp = () =>
   rec("r2", {
-    files: ["/Users/aaronwickham/Documents/BACKDRP.FM Assets/#012/GOPRO 2/GX010044.MP4", "/x/GX020044.MP4"],
+    files: ["/Users/dj/Movies/Night Crew Assets/#012/GOPRO 2/GX010044.MP4", "/x/GX020044.MP4"],
     duration_s: 1491.002,
     media: [
       m({ width: 5312, height: 4648, aspect_label: "8:7", fps: { num: 60000, den: 1001 }, bit_depth: 10, color_profile: "gp_log", color_confidence: 0.72 }),
