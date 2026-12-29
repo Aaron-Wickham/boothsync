@@ -566,13 +566,13 @@ def song_title(song, n: int) -> str:
 
 
 def music_markers(b: Builder, a: EffectiveAnalysis, duration: int, *, songs: bool) -> list[Marker]:
-    """Song starts (when `songs`), drops and sections that fall on frames [0, duration], by the names
+    """Song starts (when `songs`), drops and sections that fall on frames [0, duration), by the names
     the app shows."""
     out: list[Marker] = []
 
     def add(t: float, name: str, kind: str) -> None:
         fr = b.frame(t)
-        if 0 <= fr <= duration:
+        if 0 <= fr < duration:
             out.append(Marker(frame=fr, name=name, kind=kind))
 
     ordered = sorted(a.songs, key=lambda x: x.start)

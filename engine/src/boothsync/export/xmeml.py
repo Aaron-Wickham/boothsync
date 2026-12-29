@@ -1,19 +1,15 @@
 """FCP7 XML (xmeml v4) writer, as Premiere Pro's File > Import reads it."""
 
-import re
 import xml.etree.ElementTree as ET
 from decimal import Decimal
 from typing import NamedTuple
-from urllib.parse import quote
 
 from boothsync.export.common import WHITE
+from boothsync.export.plain_text import for_xml, url_path
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Media, Param, Rate, Transition
 
 _HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'
-# control characters XML 1.0 does not allow (tab, newline and return it does): a clip or song name
-# carrying one would make a file Premiere cannot open
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 # effect id, display name, category/type, media type, parameter display name, min, max
 _EFFECTS = {
@@ -36,7 +32,7 @@ def _num(value: object) -> str:
 
 def _text(parent: ET.Element, tag: str, value: object) -> ET.Element:
     el = ET.SubElement(parent, tag)
-    el.text = _CONTROL.sub("", value) if isinstance(value, str) else _num(value)
+    el.text = for_xml(value) if isinstance(value, str) else _num(value)
     return el
 
 
@@ -196,7 +192,7 @@ def _file(parent: ET.Element, media: Media, rate: Rate, written: set[str]) -> No
         return
     written.add(media.id)
     _text(el, "name", media.path.rsplit("/", 1)[-1])
-    _text(el, "pathurl", "file://localhost" + quote(media.path, safe="/"))
+    _text(el, "pathurl", "file://localhost" + url_path(media.path))
     _rate(el, rate)
     _text(el, "duration", media.duration)
     media_el = ET.SubElement(el, "media")

@@ -347,6 +347,7 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
                                      "detail": "An export in line has this name."})
             raise ApiError(409, {"error": "name_queued", "name": name,
                                  "detail": f"{other.project_name} is in line with this name. Change the name, or keep both."})
+        asked_name = dest
         if exists != "replace" or saving.target(c.project, folder, name, exists) != dest:
             dest = queue.free(dest)
     else:
@@ -363,10 +364,11 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
             raise ApiError(409, {"error": "nothing_to_export", "detail": "This clip can't be saved yet: it is too short or too long."})
         spec = spec_of(c.project, which, seconds)
         what = ex._fit(f"· {ex._safe_name(label)}")
-        dest = queue.free(folder / f"{ex._fit(ex._safe_name(c.project.name))} {what} {ex.now():%Y-%m-%d %H%M}{spec.suffix}")
+        asked_name = folder / f"{ex._fit(ex._safe_name(c.project.name))} {what} {ex.now():%Y-%m-%d %H%M}{spec.suffix}"
+        dest = queue.free(asked_name)
     ex.room_for(room_bytes(spec, seconds) + queue.owed(folder), folder)
     item = Item(project_id=project_id, project_name=c.project.name, clip_id=clip_id, label=label, preset=preset_name(c.project, which, export_presets.mine()),
-                made=made_of(spec, rate_of(c.project, which)), dest=str(dest), exists="replace" if clip_id is None and exists == "replace" else "both",
+                made=made_of(spec, rate_of(c.project, which)), dest=str(dest), asked=str(asked_name), exists="replace" if clip_id is None and exists == "replace" else "both",
                 bytes=round(spec.bytes(seconds)), now=not later)
     with es.project_lock(project_id):
         item, job = queue.add(item, pdir)
@@ -468,8 +470,8 @@ def _save_video(svc: Services, item: Item, copy: Path, progress) -> dict:
         raise JobError("said", few)
     keep_crowd(svc, pid, copy)
     over = item.exists == "replace" and not saving.is_original(ctx.project, dest)
-    if not over:  # something else may have taken the name while it waited
-        dest = saving.free(dest)
+    if not over and os.path.lexists(dest):  # something else may have taken the name while it waited
+        dest = saving.free(Path(item.asked or item.dest))
     spec = spec_of(ctx.project, "set" if clip_id is None else "clip", seq.duration / seq_fps(seq.rate))
     ex.room_for(room_bytes(spec, seq.duration / seq_fps(seq.rate)), dest.parent)
     looks = ex.looks_folder(copy)
