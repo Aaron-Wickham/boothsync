@@ -1,4 +1,4 @@
-import type { Camera, Job, MediaInfo, Project, Recording, SyncResult } from "../api/types";
+import type { Camera, ExportSettings, ExportView, Job, MediaInfo, Project, Recording, SyncResult } from "../api/types";
 
 export const media = (path: string): MediaInfo => ({
   path, duration_s: 100, width: 3840, height: 2160, fps: { num: 30000, den: 1001 }, video_codec: "hevc",
@@ -37,3 +37,15 @@ export function seeStepTours() {
     /* storage unavailable */
   }
 }
+
+/** What the engine sends in every export view, at its defaults: a test's own view goes over it. */
+export const EXPORT_SETTINGS: ExportSettings = {
+  lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2,
+  crowd_remove_pa: true, crowd_pa_method: "subtract", crowd_ride: true, loudness: "off", loudness_custom_lufs: -14, song_sequences: false, multicam_sequence: false, posters: true, graded_clips: false,
+  folder: null, file_name: null, poster_t: null, description_note: null, fps: "source", mp3_quality: "high", artist: null, video: null,
+};
+export const EXPORT_VIEW = {
+  last_video: null, video_done: false, last_editor: null, editor_done: false, description: null, artist: "",
+  saves: { folder: "/Users/dj/Movies/SET 012/exports", source: "project", missing: false, name: "SET 012", default_name: "SET 012" },
+  rate: { source: "29.97", value: "29.97", cameras: ["29.97"], mixed: false, uneven: false, choices: [{ id: "24", rate: "23.976", ok: true }, { id: "30", rate: "29.97", ok: true }] },
+} satisfies Partial<ExportView>;

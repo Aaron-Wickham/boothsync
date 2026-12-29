@@ -22,20 +22,20 @@ export function num(n: number, digits = 1, signed = false): string {
 
 export const metres = (m: number) => `${num(m, 0)} m`;
 
-/** The engine's settings with the newer keys filled in with its defaults (an older engine leaves them out). */
+/** The settings the Extras, Loudness and Sound only sections show. */
 export function soundSettings(s: ExportSettings) {
   return {
-    removePa: s.crowd_remove_pa ?? true,
-    paMethod: s.crowd_pa_method ?? "subtract",
-    ride: s.crowd_ride ?? true,
-    loudness: (s.loudness ?? "off") as LoudnessMode,
-    customLufs: s.loudness_custom_lufs ?? YOUTUBE_LUFS,
-    songSequences: s.song_sequences ?? false,
-    multicam: s.multicam_sequence ?? false,
-    posters: s.posters ?? true,
-    graded: s.graded_clips ?? false,
-    fps: s.fps ?? "source",
-    mp3: s.mp3_quality ?? "high",
+    removePa: s.crowd_remove_pa,
+    paMethod: s.crowd_pa_method,
+    ride: s.crowd_ride,
+    loudness: s.loudness,
+    customLufs: s.loudness_custom_lufs,
+    songSequences: s.song_sequences,
+    multicam: s.multicam_sequence,
+    posters: s.posters,
+    graded: s.graded_clips,
+    fps: s.fps,
+    mp3: s.mp3_quality,
   };
 }
 

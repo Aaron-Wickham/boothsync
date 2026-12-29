@@ -7,7 +7,7 @@ import { FX } from "../lib/fxFixture";
 import { NEW_GRADE } from "../lib/grading";
 import { formatTimecode } from "../lib/timecode";
 import { cameraCountKey, MINUS, type LaneInfo } from "../lib/timeline";
-import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
+import { cam, EXPORT_SETTINGS, EXPORT_VIEW, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 import { drop, ready } from "../test/analysisFixtures";
 import { openView, toggleView, viewIsOn } from "../test/viewMenu";
 
@@ -1514,8 +1514,8 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   const withEdit = () => a.getEdit.mockResolvedValue({ status: "ready", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
   const noEdit = () => a.getEdit.mockResolvedValue({ status: "none", edit: null, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
   const exportView = (o: Partial<ExportView> = {}): ExportView => ({
-    status: "ready", blocked_reason: null,
-    settings: { lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 },
+    ...EXPORT_VIEW, status: "ready", blocked_reason: null,
+    settings: EXPORT_SETTINGS,
     effective: { lead_s: 15, tail_s: 15, start: 85, end: 1915, lead_clamped: false, tail_clamped: false },
     limits: { lead_min: 1, lead_max: 50, tail_min: 1, tail_max: 50 },
     music: [100, 1900],
@@ -1656,6 +1656,41 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     renderScreen("/p/p1/export");
     await waitFor(() => expect(strip()).toHaveTextContent("Exported for Resolve / Final Cut"));
+  });
+
+  describe("no camera in time with the music", () => {
+    beforeEach(() => {
+      getExport.mockResolvedValue(exportView({ status: "blocked", blocked_reason: "no_synced_camera", effective: null, limits: null }));
+      a.getEdit.mockResolvedValue({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: "no_synced_camera", warning: null });
+    });
+
+    it.each([["cameras not in time", undefined], ["no cameras", { cameras: [], sync: {} }]])("%s: Next: Export is on, since the sound can be saved, and never the white one", async (_name, over) => {
+      if (over) a.getProject.mockResolvedValue(set012(over));
+      renderScreen("/p/p1/colour");
+      await waitFor(() => expect(next()).toBeEnabled());
+      expect(next()).toHaveTextContent("Next: Export");
+      expect(next()).not.toHaveClass("primary");
+    });
+
+    it("until the music is analyzed Next: Export stays off", async () => {
+      a.getEdit.mockResolvedValue({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: "no_analysis", warning: null });
+      a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
+      renderScreen("/p/p1/colour");
+      await screen.findByRole("heading", { name: "Add a camera first" });
+      await waitFor(() => expect(a.getEdit).toHaveBeenCalled());
+      expect(next()).toBeDisabled();
+      expect(next()).toHaveAccessibleDescription("Add a camera first");
+    });
+
+    it("Export with no cameras: one message, one white button, and the sound to save", async () => {
+      a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
+      renderScreen("/p/p1/export");
+      expect(await screen.findByRole("button", { name: "Save WAV" })).toBeEnabled();
+      expect(screen.getAllByRole("heading", { name: "Add a camera first" })).toHaveLength(1);
+      expect(screen.queryByRole("heading", { name: "No footage yet" })).toBeNull();
+      expect(screen.getAllByRole("link", { name: "Go to Import" })).toHaveLength(1);
+      expect(document.querySelectorAll("main .btn.primary")).toHaveLength(1);
+    });
   });
 
   it("Export before a cut exists: the panel says Make your cut first, once, with no accent", async () => {

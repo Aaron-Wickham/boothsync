@@ -24,7 +24,7 @@ const MUSIC: MusicSettingsView = {
   learn_from_answers: true, library_folder: null, acoustid_key_set: false, learning: LEARNING,
   library: { folder: null, indexed: 0, failed: 0 }, lookup: { ready: false, key_set: false, fpcalc: true, detail: "Enter your AcoustID key in Settings to look songs up online." },
 };
-const D: ProjectDefaults & { effects: EffectSettings } = { energy: 1, plan: "club", effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] } };
+const D: ProjectDefaults & { effects: EffectSettings } = { energy: 1, plan: "club", hero_drops: true, strobe: false, pace_from_energy: true, role_rules: true, effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] } };
 
 beforeEach(() => {
   vi.resetAllMocks();

@@ -8,7 +8,7 @@ import { IssueList } from "./IssueList";
 import ErrorDetails from "./ErrorDetails";
 import { Note } from "./Note";
 import { Icon } from "../ui/Icon";
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, exportFcpxml, exportPreviewUrl, getExportProgress, getLoudness, saveDescription, savePoster } from "../api/client";
 import type { ColourSettings, Exists, ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, Job, LoudnessInfo, PremiereInfo, Project, SoundFile } from "../api/types";
@@ -564,7 +564,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     save: (r) => patch({ video: r }),
   });
   const [all, setAll] = useState(false);
-  const { channelsPicked } = useExportSteps(project, exp, colour);
+  const { channelsPicked } = useExportSteps(project, exp);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
   const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, graded_clips: null, song_sequences: null, multicam_sequence: null, posters: null, video: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
   const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look, colour.view?.grade, colour.view?.files, setVideo.view?.shape, setVideo.view?.recipe.fit, setVideo.view?.framed]) : "";
@@ -604,9 +604,13 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     setTaken({ name: typeof e.data?.name === "string" ? e.data.name : "", original: e.data?.original === true, queued: e.data?.queued === true, again });
     return true;
   };
-  // the question was about the old name or folder
-  const at = view?.saves ? `${view.saves.folder}/${view.saves.name}` : "";
-  useEffect(() => setTaken(null), [at]);
+  // the question was about the old name or folder (not one asked before the panel had read them)
+  const at = view ? `${view.saves.folder}/${view.saves.name}` : "";
+  const askedAt = useRef(at);
+  useEffect(() => {
+    if (askedAt.current && askedAt.current !== at) setTaken(null);
+    askedAt.current = at || askedAt.current;
+  }, [at]);
   /** a small file on its own (the poster, the description) */
   const [side, setSide] = useState<"poster" | "description" | null>(null);
   const [sideDone, setSideDone] = useState<{ path?: string; failed?: ErrorWords } | null>(null);
@@ -722,6 +726,19 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const progress = useExportProgress(project.id, writingP);
   const writingF = fcp.busy || editors.writing === "fcp";
 
+  /** the set's sound on its own: with no camera in time with the music it is all there is to save */
+  const soundFile = (v: ExportView, rate?: ExportView["rate"]) => {
+    const { fps, mp3 } = soundSettings(v.settings);
+    return <ExportSoundFile projectId={project.id} rate={rate} fps={fps} mp3={mp3} artist={v.artist} onSound={(kind) => void startRender(SOUND, kind)} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />;
+  };
+  const refused = exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />;
+  const lostLine = lost && (
+    <p id={lostId} className="t-caption" role="status">
+      {ENGINE_WAIT}
+    </p>
+  );
+  const question = taken && !lost && <NameTaken taken={taken} onDone={() => setTaken(null)} />;
+
   let body: ReactNode;
   let foot: ReactNode;
   if (!view) {
@@ -742,6 +759,32 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       );
   } else if (view.status === "blocked" && view.blocked_reason === "no_analysis") {
     body = <NoAnalysis project={project} />;
+  } else if (view.blocked_reason === "no_synced_camera") {
+    const none = project.cameras.length === 0;
+    const b = blockedText("no_synced_camera");
+    body = (
+      <>
+        <EmptyState
+          icon={none ? "footage" : undefined}
+          title={none ? "Add a camera first" : b.title}
+          action={
+            <Link className="btn primary" to={`/p/${project.id}/${none ? "import" : "sync"}`}>
+              {none ? "Go to Import" : "Go to Sync"}
+            </Link>
+          }
+        >
+          {!none && b.body}
+        </EmptyState>
+        {soundFile(view)}
+        {refused}
+      </>
+    );
+    foot = (lostLine || question) && (
+      <>
+        {lostLine}
+        {question}
+      </>
+    );
   } else if (view.status === "blocked" || !view.effective || !view.limits) {
     const b = blockedText(view.blocked_reason);
     body = (
@@ -751,7 +794,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           action={
             b.link && (
               <Link className="next-step-link" to={`/p/${project.id}/${b.link}`}>
-                {b.link === "cuts" ? "Go to Cuts" : "Go to Sync"}
+                Go to Cuts
               </Link>
             )
           }
@@ -768,7 +811,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     const editorMine = editor && fcp.result?.path === editor.path ? fcp.result : null;
     const last = forEditor === "premiere" ? view.last_export : null;
     // the saved MP4 while nothing in it changed since
-    const video = view.video_done ? (view.last_video ?? null) : null;
+    const video = view.video_done ? view.last_video : null;
     // its line is on show (not a bar, not what went wrong): that line has the white button then
     const videoShown = !!video && (render.job ? render.job.status === "done" : !render.error);
     const mine = last && result?.path === last.path ? result : null;
@@ -778,7 +821,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     const files = mine ? savedFiles(mine.files) : [];
     body = (
       <>
-        {view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
+        <ExportFile saves={view.saves} patch={patch} disabled={lost} />
         <Ends view={view} patch={patch} music={music} />
         <RoomSound project={project} view={view} patch={patch} player={player} soundVersion={soundVersion} previewing={playing !== null || setPlays} onHear={onHear} onMicSaved={() => void exp.refetch()} onChannels={channelsPicked} />
         <Section title="Fades" className="export-check" tip="Check the fades: play the start and the end as the video will.">
@@ -811,23 +854,21 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
         )}
         {view.chapters && <ExportChapters videoTitle={project.name} chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
         {view.description && <ExportDescription description={view.description} onNote={(description_note) => void patch({ description_note })} onSave={() => void saveSide("description")} saving={side === "description"} disabled={lost} />}
-        {view.saves && (
-          <PosterSection
-            projectId={project.id}
-            t={view.settings.poster_t ?? null}
-            span={view.effective}
-            now={now}
-            onPick={(poster_t) => patch({ poster_t })}
-            onSave={() => void saveSide("poster")}
-            saving={side === "poster"}
-            disabled={lost}
-            from={pictureKey}
-          />
-        )}
+        <PosterSection
+          projectId={project.id}
+          t={view.settings.poster_t ?? null}
+          span={view.effective}
+          now={now}
+          onPick={(poster_t) => patch({ poster_t })}
+          onSave={() => void saveSide("poster")}
+          saving={side === "poster"}
+          disabled={lost}
+          from={pictureKey}
+        />
         <ExportExtras graded={sound.graded} toMake={view.graded} songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
         <VideoSection projectId={project.id} video={setVideo} onAll={() => setAll(true)} tip="The whole set as one video, ready to upload." disabled={lost} />
-        <ExportSoundFile projectId={project.id} rate={view.rate} fps={sound.fps} mp3={sound.mp3} artist={view.artist} onSound={(kind) => void startRender(SOUND, kind)} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />
-        {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
+        {soundFile(view, view.rate)}
+        {refused}
       </>
     );
     foot = (
@@ -851,7 +892,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {mine && <SavedFiles files={files} onReveal={reveal} />}
           {mine && crowdOn && (
             <p className="t-caption" title="The crowd sound is a file in the project's exports/crowd folder: Premiere plays it from there.">
-              {view.saves && view.saves.source !== "project" ? "Keep the project's folder: its crowd sound plays from there." : "Keep the crowd folder with this file."}
+              {view.saves.source !== "project" ? "Keep the project's folder: its crowd sound plays from there." : "Keep the crowd folder with this file."}
             </p>
           )}
           <IssueList issues={view.issues} onJump={onJump} />
@@ -874,12 +915,8 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {sideDone?.failed && <ErrorLine className="notice error" words={sideDone.failed} />}
           {writingP && progress && <Progress label="Export" value={runningPct(progress.progress) / 100} />}
         </div>
-        {lost && (
-          <p id={lostId} className="t-caption" role="status">
-            {ENGINE_WAIT}
-          </p>
-        )}
-        {taken && !lost && <NameTaken taken={taken} onDone={() => setTaken(null)} />}
+        {lostLine}
+        {question}
         {/* the finished video first: white until it is saved, then its Show in Finder is, until something changes */}
         <div className="btn-row export-save">
         <Button
@@ -941,7 +978,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           onReveal={reveal}
           onClose={() => setAll(false)}
           disabled={lost}
-          file={view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
+          file={<ExportFile saves={view.saves} patch={patch} disabled={lost} />}
           saves={{ now: { file_name: view.settings.file_name ?? null, folder: view.settings.folder ?? null }, put: patch }}
         />
       )}

@@ -137,3 +137,71 @@ def test_a_match_with_frames_missing_is_not_kept(client, rig, monkeypatch):
     export_api._COLOUR.clear()
     client.get(url(pid))
     assert len(asked) == n + 1
+
+
+@pytest.fixture
+def slow_match(client, rig, monkeypatch):
+    """Two cameras with pictures to measure, whose match waits until it is let go: (pid, the matches asked for, let go)."""
+    import threading
+
+    pid, *_ = rig
+    gen(client, pid)
+    asked, go = [], threading.Event()
+
+    def match(p, ref, span, spans, version):
+        asked.append(ref)
+        assert go.wait(30)
+        return [CameraMatch(ref, "reference"), *[CameraMatch(c.id, "matched", Lumetri(exposure=0.9)) for c in p.cameras if c.id != ref]]
+
+    monkeypatch.setattr(export_api, "match_cameras", match)
+    monkeypatch.setattr(export_api, "_measurable", lambda p: True)
+    export_api._COLOUR.clear()
+    yield pid, asked, go
+    go.set()
+
+
+def _measured(client, pid):
+    """The view once the background match is over."""
+    import threading
+
+    for t in threading.enumerate():
+        if t.name == "colour-suggest":
+            t.join(30)
+    return client.get(url(pid)).json()["colour"]["suggest"]
+
+
+def test_the_export_view_never_waits_for_the_color_suggestion(client, slow_match, monkeypatch):
+    pid, asked, go = slow_match
+    told = []
+    monkeypatch.setattr(client.app.state.jobs, "publish_project_changed", told.append)
+    v = client.get(url(pid)).json()  # answered while the match still waits
+    assert v["status"] == "ready" and v["colour"]["suggest"] is None and told == []
+    go.set()
+    assert _measured(client, pid) is True
+    assert told == [pid] and len(asked) == 1  # the open screens are told once, and nothing is measured again
+
+
+def test_first_requests_at_once_start_one_color_match(client, slow_match):
+    from concurrent.futures import ThreadPoolExecutor
+
+    pid, asked, go = slow_match
+    with ThreadPoolExecutor(2) as pool:
+        views = [f.result() for f in [pool.submit(lambda: client.get(url(pid)).json()) for _ in range(2)]]
+    assert [v["colour"]["suggest"] for v in views] == [None, None]
+    go.set()
+    assert _measured(client, pid) is True and len(asked) == 1
+
+
+def test_a_color_match_that_fails_leaves_no_suggestion_and_is_tried_again(client, slow_match, monkeypatch):
+    pid, asked, go = slow_match
+    go.set()
+    good = export_api.match_cameras
+
+    def broken(*a, **k):
+        raise OSError("the drive went away")
+
+    monkeypatch.setattr(export_api, "match_cameras", broken)
+    assert client.get(url(pid)).json()["colour"]["suggest"] is None
+    monkeypatch.setattr(export_api, "match_cameras", good)
+    _measured(client, pid)
+    assert _measured(client, pid) is True

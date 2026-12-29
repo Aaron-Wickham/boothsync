@@ -134,7 +134,7 @@ Settings worth knowing, in the panel above the button:
 | Poster | Saves the picture at the playhead as a thumbnail |
 | Preset | Sets the size, quality and format for where the video is going. ProRes is for more editing, and takes a lot of space |
 | Shape | The full set as filmed, or 9:16, 4:5 or 1:1. The cuts stay the same |
-| Sound only | Saves a WAV, M4A or MP3 of the same mix |
+| Sound only | Saves a WAV, M4A or MP3 of the same mix. Works without a camera |
 
 **All settings** opens every setting beside a real frame of your video: format, size, frame rate, bitrate or file size, sound and more. Save what you made as your own preset. **Test 10 seconds** saves a short piece from the moment on screen, so you can judge the quality before you save the whole set.
 

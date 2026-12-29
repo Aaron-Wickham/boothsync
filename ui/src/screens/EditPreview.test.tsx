@@ -595,6 +595,13 @@ describe("programState", () => {
     expect(screen.getByRole("img", { name: "Held frame" }).getAttribute("src")).toBe("/api/projects/p1/proxies/r1/still?t=12.500");
     expect(screen.getByText("Held frame", { selector: "span" })).toBeTruthy();
   });
+  it("a held frame that can't be read says there is no picture, never a broken one", () => {
+    const held = [shot(100, 400, "c1", { recording_id: "r1", cut: "hold", hold: 12.5, flags: ["held_frame"] })];
+    render(<ProgramOverlay state={programState(held, p, active(), 150)} projectId="p1" />);
+    fireEvent.error(screen.getByRole("img", { name: "Held frame" }));
+    expect(screen.queryByRole("img", { name: "Held frame" })).toBeNull();
+    expect(screen.getByText("No picture here")).toBeInTheDocument();
+  });
   it("is empty outside the edit", () => {
     expect(programState(SHOTS, p, active(), 50)).toMatchObject({ shot: null, cameraId: null, slate: "No cuts here. Your video starts at 0:00." });
     expect(programState(SHOTS, p, active(), 99999).slate).toBe("No cuts here. Your video ends before this.");

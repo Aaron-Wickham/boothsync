@@ -6,7 +6,7 @@
 import type { EditSettings, LookSettings, SavedLook } from "../api/types";
 import { BUILD_RAMP, KIND_RATE, planOf, rampSteps, scaleRate } from "./editPanel";
 
-/** A Style switch the engine didn't send (an older one) is at its default. */
+/** The Style switches as a new project has them (engine EditSettings). */
 export const STYLE_DEFAULTS = { hero_drops: true, strobe: false, pace_from_energy: true, role_rules: true } as const;
 
 /** The app's own (mirrors the engine's BUILTIN), so they show before, or without, the engine's list. */
@@ -27,10 +27,10 @@ type LookPart = EditSettings | (Pick<EditSettings, "energy"> & Partial<LookSetti
 export const lookSettings = (s: LookPart): LookSettings => ({
   energy: s.energy,
   plan: planOf(s),
-  hero_drops: s.hero_drops ?? STYLE_DEFAULTS.hero_drops,
-  strobe: s.strobe ?? STYLE_DEFAULTS.strobe,
-  pace_from_energy: s.pace_from_energy ?? STYLE_DEFAULTS.pace_from_energy,
-  role_rules: s.role_rules ?? STYLE_DEFAULTS.role_rules,
+  hero_drops: !!s.hero_drops,
+  strobe: !!s.strobe,
+  pace_from_energy: !!s.pace_from_energy,
+  role_rules: !!s.role_rules,
 });
 
 const KEYS = ["energy", "plan", "hero_drops", "strobe", "pace_from_energy", "role_rules"] as const;

@@ -1,6 +1,6 @@
 /**
- * The Looks the engine keeps (GET /api/looks): app-wide, so read once and shared. Until they are read, and with an
- * older engine, the app's own four stand in, and there is nothing to save or preview (`data` null).
+ * The Looks the engine keeps (GET /api/looks): app-wide, so read once and shared. Until they are read, and when
+ * they can't be, the app's own four stand in, and there is nothing to save or preview (`data` null).
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { deleteLook, getLooks, renameLook, saveLook } from "../api/client";

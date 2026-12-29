@@ -70,11 +70,11 @@ function Artist({ value, disabled, onSave }: { value: string; disabled?: boolean
 
 export function ExportSoundFile({ projectId, rate, fps, mp3, artist, onChange, onSound, renders, onReveal, disabled }: {
   projectId: string;
+  /** left out where there is no picture to export */
   rate?: ExportRates;
   fps: ExportRate;
   mp3: Mp3Quality;
-  /** absent on an older engine, which can't make an MP3 either */
-  artist?: string;
+  artist: string;
   onChange: (p: Pick<Partial<ExportSettings>, "fps" | "mp3_quality" | "artist">) => void;
   onSound: (kind: SoundFile) => void;
   renders: Renders;
@@ -93,31 +93,25 @@ export function ExportSoundFile({ projectId, rate, fps, mp3, artist, onChange, o
           <Button disabled={disabled || sound} title="Smaller, 320 kbit/s" onClick={() => onSound("m4a")}>
             Save M4A
           </Button>
-          {artist !== undefined && (
-            <Button disabled={disabled || sound} title="Plays everywhere, with the tracklist as chapters" onClick={() => onSound("mp3")}>
-              Save MP3
-            </Button>
-          )}
+          <Button disabled={disabled || sound} title="Plays everywhere, with the tracklist as chapters" onClick={() => onSound("mp3")}>
+            Save MP3
+          </Button>
         </div>
-        {artist !== undefined && (
-          <>
-            <Row label="MP3 quality" aligned>
-              <Segmented<Mp3Quality>
-                label="MP3 quality"
-                value={mp3}
-                disabled={disabled}
-                options={[
-                  { value: "standard", label: "Standard", title: "A smaller file" },
-                  { value: "high", label: "High", title: "The best an MP3 gets" },
-                ]}
-                onChange={(v) => v !== mp3 && onChange({ mp3_quality: v })}
-              />
-            </Row>
-            <Row label="Artist" aligned>
-              <Artist value={artist} disabled={disabled} onSave={(v) => onChange({ artist: v })} />
-            </Row>
-          </>
-        )}
+        <Row label="MP3 quality" aligned>
+          <Segmented<Mp3Quality>
+            label="MP3 quality"
+            value={mp3}
+            disabled={disabled}
+            options={[
+              { value: "standard", label: "Standard", title: "A smaller file" },
+              { value: "high", label: "High", title: "The best an MP3 gets" },
+            ]}
+            onChange={(v) => v !== mp3 && onChange({ mp3_quality: v })}
+          />
+        </Row>
+        <Row label="Artist" aligned>
+          <Artist value={artist} disabled={disabled} onSave={(v) => onChange({ artist: v })} />
+        </Row>
         <RenderStatus projectId={projectId} state={renders.state(SOUND)} onCancel={() => renders.cancel(SOUND)} onReveal={onReveal} label="Saving the sound" what="sound" />
       </Section>
     </>

@@ -14,7 +14,7 @@ import { LookPreview } from "./LookPreview";
 import { holdTimers, pass, quiet } from "../../test/quiet";
 import { LOOK_HOVER_MS, Looks } from "./Looks";
 
-const base: EditSettings = { energy: 1, plan: "club", ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
+const base: EditSettings = { ...LOOKS[1].settings, energy: 1, plan: "club", ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const actions = () => ({ setCutFeature: vi.fn(), say: vi.fn() }) as unknown as EditActions & { setCutFeature: ReturnType<typeof vi.fn>; say: ReturnType<typeof vi.fn> };
 const NIGHT: SavedLook = { id: "user-1", name: "Late night", builtin: false, settings: { ...LOOKS[1].settings, plan: "even", strobe: true } };
 const builtins = (): SavedLook[] => LOOKS.map(({ line: _line, ...l }) => l);
@@ -220,21 +220,6 @@ describe("Looks", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(4);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByText("Couldn't load your own looks.")).toBeNull());
-  });
-
-  it("an older engine: the four Looks work, with nothing to save or preview", async () => {
-    vi.spyOn(client, "getLooks").mockRejectedValue(new ApiError(404, "not_found", ""));
-    const preview = vi.spyOn(client, "previewLook");
-    render(
-      <>
-        <Looks settings={{ ...base, plan: "even" }} actions={actions()} disabled={false} />
-        {stage()}
-      </>,
-    );
-    await hover(/^Hype/);
-    expect(screen.getAllByRole("radio")).toHaveLength(4);
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(preview).not.toHaveBeenCalled();
   });
 });
 

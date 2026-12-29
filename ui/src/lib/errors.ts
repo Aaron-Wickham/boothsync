@@ -101,5 +101,5 @@ export function plainImportError(job: Pick<Job, "error_code">, canRetry = true):
   return canRetry ? "Couldn't read the footage. Try again." : "Couldn't read the footage.";
 }
 
-/** The engine answered, and it went wrong: worth a word where the thing is missing. (No answer at all has the app's own bar, and an older engine has no such route.) */
-export const refused = (e: unknown) => e instanceof ApiError && e.status !== 0 && e.status !== 404;
+/** The engine answered, and it went wrong: worth a word where the thing is missing. (No answer at all has the app's own bar.) */
+export const refused = (e: unknown) => e instanceof ApiError && e.status !== 0;
