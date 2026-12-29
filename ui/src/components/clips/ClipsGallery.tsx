@@ -525,6 +525,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
           <RenderAllStatus keys={saving} renders={renders} onReveal={reveal} />
           <ClipsExportOutcome projectId={projectId} exp={exp} crowdOn={hook.crowd.level !== "off"} />
         </div>
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the arrow keys go from card to card: the cards have the focus */}
         <div ref={root} role="list" className="clip-grid" aria-label="Clips" onKeyDown={onKeyDown}>
           {rows.map((c) => (
             <ClipCard

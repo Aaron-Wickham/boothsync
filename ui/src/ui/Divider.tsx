@@ -96,6 +96,7 @@ export function Divider({ orientation, label, value, min, max, sign = 1, onChang
   };
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a separator with the focus is a control
     <div
       role="separator"
       tabIndex={0}

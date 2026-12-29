@@ -69,6 +69,7 @@ export function LaneGrip({ name, px, cssVar, onChange }: Props) {
   };
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a separator with the focus is a control
     <div
       role="separator"
       tabIndex={0}

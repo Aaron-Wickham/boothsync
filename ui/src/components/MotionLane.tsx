@@ -104,6 +104,7 @@ function MotionLane({ shots, view, widthPx, fx, data, edit, cams, caps, selectio
   };
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- the cuts too narrow to be buttons are drawn: the mouse finds them here, the keys go from cut to cut
     <div
       ref={laneRef}
       className="motion-lane"
