@@ -175,13 +175,52 @@ def test_windows_outside_master_are_skipped(master900):
     assert abs(res.offset_s - 700.0) < 0.001
 
 
-def test_fewer_than_five_inliers_needs_review(master900):
-    cam = make_camera(master900, start_s=50.0, seconds=100)  # windows at 4, 34, 64, 94
+@pytest.mark.parametrize("seconds, points", [(72, 3), (100, 4), (139, 5)])
+def test_a_short_recording_that_matches_at_every_spot_it_has_room_for_is_ok(master900, seconds, points):
+    cam = make_camera(master900, start_s=50.0, seconds=seconds)
     res = sync_arrays(master900, cam, SR, FPS, _noop)
-    assert len(res.windows) == 4
+    assert len(res.windows) == points and all(w.inlier for w in res.windows)
     assert abs(res.offset_s - 50.0) < 0.001
-    assert res.confidence > 0.6
+    assert (res.status, res.reasons) == ("ok", [])
+
+
+@pytest.mark.parametrize("seconds", [8, 45, 69])
+def test_a_clip_without_check_points_to_compare_is_always_worth_a_listen(master900, seconds):
+    res = sync_arrays(master900, make_camera(master900, start_s=50.0, seconds=seconds), SR, FPS, _noop)
+    assert res.status == "needs_review" and [r.code for r in res.reasons] == ["few_check_points"]
+
+
+@pytest.mark.parametrize("seconds", [30, 100])
+def test_a_short_recording_of_music_that_comes_round_again_is_not_ok(master900, seconds):
+    loop = np.tile(master900[: 150 * SR], 3)
+    res = sync_arrays(loop, make_camera(loop, start_s=20.0, seconds=seconds), SR, FPS, _noop)
+    assert res.status == "needs_review" and "ambiguous_match" in [r.code for r in res.reasons]
+
+
+def test_a_long_recording_still_needs_five_spots(master900):
+    # ten minutes of which only the first hundred seconds are in the music: 4 spots, all agreeing
+    cam = np.concatenate([make_camera(master900, start_s=900.0, seconds=100, seed=3), noise_bursts(500, SR, seed=5)])
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
     assert res.status == "needs_review"
+    few = next(r for r in res.reasons if r.code == "few_check_points")
+    assert few.short == "Few check points"
+
+
+def _doubts(confidence, inliers, rec_len):
+    res = service._result(0.0, 0.0, confidence, [(4.0 + 30 * i, 0.0, 0.5) for i in range(len(inliers))], inliers, None, rec_len)
+    return {r.code: (r.short, r.detail) for r in res.reasons}
+
+
+def test_the_reasons_say_what_was_wrong():
+    T, F = True, False
+    # every spot agrees and it is still not sure: the sound is weak, nothing disagrees
+    assert _doubts(0.25, [T] * 4, 100) == {"low_agreement": ("Weak match", "4 of 4 check points agree, but the sound match is weak.")}
+    assert _doubts(0.5, [T] * 9 + [F], 300) == {"low_agreement": ("Weak match", "9 of 10 check points agree, but the sound match is weak.")}
+    assert _doubts(0.0, [F], 12)["low_agreement"] == ("Weak match", "The sound match is weak at every spot checked.")
+    assert _doubts(0.3, [T] * 6 + [F] * 12, 540) == {"low_agreement": ("Check points disagree", "6 of 18 check points agree.")}
+    assert _doubts(0.9, [T, T, T, F], 100) == {"few_check_points": ("Short clip, few check points", "3 of 4 check points agree. A 1:40 clip needs 4.")}
+    assert _doubts(0.9, [T] * 4, 600) == {"few_check_points": ("Few check points", "Only 4 check points in a 10:00 recording.")}
+    assert _doubts(0.9, [T], 12) == {"few_check_points": ("Short clip, few check points", "Only 1 check point in a 0:12 clip.")}
 
 
 def test_unrelated_audio_needs_review_and_json_is_finite(master900):

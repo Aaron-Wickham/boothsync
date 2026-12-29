@@ -26,13 +26,14 @@ def test_fmt_mss():
 
 def test_few_check_points_reason_copy(master900):
     cam = make_camera(master900, start_s=50.0, seconds=125)  # 2:05, 4 windows
+    cam[60 * SR : 70 * SR] = noise_bursts(10.0, SR, seed=8)  # someone shouts over the third
     res = sync_arrays(master900, cam, SR, FPS, _noop)
     assert res.status == "needs_review"
     assert _codes(res) == ["few_check_points"]
     r = res.reasons[0]
     assert r.level == "warn"
     assert r.short == "Short clip, few check points"
-    assert r.detail == "Only 4 check points in a 2:05 clip."
+    assert r.detail == "3 of 4 check points agree. A 2:05 clip needs 4."
 
 
 def test_unrelated_audio_reasons(master900):
