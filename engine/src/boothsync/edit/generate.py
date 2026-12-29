@@ -44,8 +44,8 @@ With three cameras or more a song is cut the same whatever is on screen when it 
 camera is already there, another stands in for that one shot (`stand_in`).
 
 Cut features, from the edit settings:
-- hero drops: a drop's first shot prefers the camera with the DJ in frame (the people check) or a
-  DJ / decks camera, and is never the camera that opened the song's last drop (when another can). The
+- hero drops: a drop's first shot prefers a DJ / decks camera, or without one a camera with the DJ in
+  frame (the people check), and is never the camera that opened the song's last drop (when another can). The
   shot plan's own favourite in drops opens where there is no such camera, and always under the crowd plan.
 - role rules: a crowd camera only while its crowd moves (footage check), a crowd shot no longer
   than its rate (two bars where that is less, and never over CROWD_MAX beats), and a wide shot again
@@ -668,12 +668,11 @@ class _Gen:
         plan = self.favourites(cams)
         if not self.s.hero_drops or (self.s.plan == "crowd" and plan):
             return plan, False
-        heroes = set()
-        for c in cams:
-            tr = self.by_id[c]
-            present = self._mean(tr.present, tr, t0, t1)
-            if tr.role in HERO_ROLES or (present is not None and present >= HERO_PRESENT):
-                heroes.add(c)
+        # the DJ's own cameras; only without one, any with the DJ in frame (a wide shot has the DJ in it all night)
+        heroes = {c for c in cams if self.roles[c] in HERO_ROLES}
+        if not heroes:
+            seen = {c: self._mean(self.by_id[c].present, self.by_id[c], t0, t1) for c in cams}
+            heroes = {c for c, x in seen.items() if x is not None and x >= HERO_PRESENT}
         return (heroes, True) if heroes and len(heroes) < len(cams) else (plan, False)
 
     def favourites(self, cams: list[str]) -> set[str] | None:

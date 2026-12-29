@@ -199,6 +199,10 @@ def test_hero_drops_open_on_the_dj_whatever_the_plan_favours_in_drops(plan):
     tracks, recs = rig(a, [("a", "crowd", FULL), ("b", "dj_face", FULL), ("c", "wide", FULL)])
     got = [x.camera_id for seed in range(1, 6) for x in gen(a, tracks, recs, EditSettings(plan=plan), seed).shots if x.cut == "drop"]
     assert len(got) == 40 and got.count("b") / len(got) >= 0.75, got
+    for tr in tracks:  # a wide shot has the DJ in frame all night: it is still not the DJ's camera
+        tr.present = np.full(len(tr.beat_times), 0.0 if tr.camera_id == "a" else 1.0)
+    seen = [x.camera_id for seed in range(1, 6) for x in gen(a, tracks, recs, EditSettings(plan=plan), seed).shots if x.cut == "drop"]
+    assert seen.count("b") / len(seen) >= 0.75, seen
 
 
 def test_before_any_role_is_set_the_people_check_tells_the_plan_which_camera_is_the_djs():
