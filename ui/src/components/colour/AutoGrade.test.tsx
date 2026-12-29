@@ -35,7 +35,7 @@ beforeEach(() => {
 function Block({ blocked }: { blocked: string | null }) {
   const colour = useColour("p1");
   history = useSettingHistory("p1", () => {});
-  const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined }));
+  const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined, blocks: [] }));
   return (
     <SettingStepsContext.Provider value={history}>
       <AutoGrade project={P} colour={colour} cameras={cameras} blocked={blocked} />

@@ -72,14 +72,15 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
       .then(() => colourApi.get(projectId))
       .then(
         (v) => {
+          if (now.current.projectId !== projectId) return;
           // asked again meanwhile: the newer answer is the one, unless there is nothing on screen yet
-          if (mine !== seq.current && (now.current.has || now.current.projectId !== projectId)) return;
+          if (mine !== seq.current && now.current.has) return;
           now.current.has = !!v;
           shown.current = mine;
           setView(v ?? null);
           setFailed(false);
         },
-        () => mine === seq.current && setFailed(true), // what is shown stays
+        () => mine === seq.current && now.current.projectId === projectId && setFailed(true), // what is shown stays
       );
   }, [projectId]);
   const matched = exportView ? `${exportView.colour.on}:${exportView.colour.reference_id}:${exportView.colour.strength}` : "";
@@ -95,6 +96,7 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
       setOut((n) => n + 1);
       try {
         const v = await change(projectId);
+        if (now.current.projectId !== projectId) return true; // it was the project left meanwhile
         // its own answer always shows: the refetch the change itself set off may still be on its way
         if (mine > answered.current) {
           answered.current = mine;
@@ -102,9 +104,10 @@ export function useColour(projectId: string, exportView?: ExportView | null): Co
           setView(v);
           setFailed(false);
           if (shown.current > mine) refetch(); // a later read was here first, and may hold more than this
-        }
+        } else refetch(); // a later change answered first, perhaps without this one in it
         return true;
       } catch {
+        if (now.current.projectId !== projectId) return false;
         // it passed a read, whose answer is then left out, and brought none itself: ask again
         if (mine === seq.current && asked.current > shown.current) refetch();
         return false;

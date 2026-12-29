@@ -88,10 +88,11 @@ const onPlay = vi.fn();
 const onHear = vi.fn();
 let shown = PROJECT;
 let previewing: "intro" | "outro" | null = null;
+let soundVersion = "";
 
 function Harness() {
   const exp = useExport("p1");
-  return <ExportPanel project={shown} exp={exp} now={() => now()} onPlay={onPlay} playing={previewing} onHear={onHear} player={player} />;
+  return <ExportPanel project={shown} exp={exp} now={() => now()} onPlay={onPlay} playing={previewing} onHear={onHear} soundVersion={soundVersion} player={player} />;
 }
 const tree = () => (
   <MemoryRouter>
@@ -132,6 +133,7 @@ beforeEach(() => {
   vi.mocked(getMicDelay).mockImplementation(async (_p, cam) => ({ camera_id: cam, delay_ms: null, distance_m: null, windows: [], reason: "The lights don't follow the music clearly enough to measure." }));
   player = fakePlayer();
   previewing = null;
+  soundVersion = "";
   shown = PROJECT;
   a.waveform.mockResolvedValue({ peaks: [] } as never);
 });
@@ -203,7 +205,7 @@ describe("Export panel: room sound", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
     expect(player.prime).toHaveBeenCalled();
     // GOPRO 1's recording starts at master 50 s: master 90–100 s is its 40–50 s
-    expect(player.start).toHaveBeenCalledWith({ masterUrl: api.audioUrl("p1", "r1", 40, 50), cameraUrl: null, loop: false });
+    expect(player.start).toHaveBeenCalledWith(expect.objectContaining({ masterUrl: api.audioUrl("p1", "r1", 40, 50), cameraUrl: null, loop: false }));
     const stop = await within(panel()).findByRole("button", { name: "Stop" });
     fireEvent.click(stop);
     expect(player.stop).toHaveBeenCalled();
@@ -712,9 +714,21 @@ describe("Export panel: crowd under the music", () => {
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { crowd_level: "medium" }));
     await waitFor(() => expect(within(panel()).getByText("12 dB under the music.")).toBeInTheDocument());
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" }));
-    await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=crowd", cameraUrl: null, loop: false }));
+    await waitFor(() => expect(player.start).toHaveBeenCalledWith(expect.objectContaining({ masterUrl: "/api/projects/p1/export/preview?which=crowd", cameraUrl: null, loop: false })));
     expect(within(panel()).getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
+});
+
+it("Hear asks for the mix as it is now, not the one heard before a change", async () => {
+  soundVersion = "low";
+  const r = await mount({ crowd_level: "low" });
+  const hear = () => fireEvent.click(within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" }));
+  hear();
+  fireEvent.click(await within(panel()).findByRole("button", { name: "Stop" }));
+  soundVersion = "high";
+  r.rerender(tree());
+  hear();
+  expect(player.start.mock.calls.map(([s]) => s.version)).toEqual(["low", "high"]);
 });
 
 describe("Export panel: color", () => {

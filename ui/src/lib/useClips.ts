@@ -138,6 +138,7 @@ export function useClips(projectId: string): ClipsHook {
     (keepError: boolean): Promise<void> => {
       const mine = ++seq.current;
       const id = idRef.current;
+      const crowdAsked = crowdSeq.current;
       return Promise.resolve()
         .then(() => read(() => api.getClips(id)))
         .then(
@@ -148,13 +149,11 @@ export function useClips(projectId: string): ClipsHook {
               return;
             }
             setClips(r.clips);
-            if (r.crowd) {
+            // a crowd change made since this was asked, or still on its way, is newer: its answer sets what is drawn
+            if (r.crowd && crowdOut.current === 0 && crowdAsked === crowdSeq.current) {
               crowdSaved.current = r.crowd;
-              // a crowd change still on its way is newer than this read: its answer will set what is drawn
-              if (crowdOut.current === 0) {
-                crowdRef.current = r.crowd;
-                setCrowdState(r.crowd);
-              }
+              crowdRef.current = r.crowd;
+              setCrowdState(r.crowd);
             }
             setStatus("ready");
             if (!keepError) setError(null);

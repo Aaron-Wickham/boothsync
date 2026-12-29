@@ -26,9 +26,9 @@ const STEP_WAIT_MS = 400;
 const RETRY_MS = 100;
 const RETRIES = 10;
 /** A screen's action (see SCREEN_ACTIONS), asked again for a second if its screen hasn't registered it yet (a step still mounting). */
-function runWhenReady(id: Parameters<typeof runScreenAction>[0], left = RETRIES) {
-  if (runScreenAction(id) || left <= 0) return;
-  later(() => runWhenReady(id, left - 1), RETRY_MS);
+function runWhenReady(id: Parameters<typeof runScreenAction>[0], arg?: string, left = RETRIES) {
+  if (runScreenAction(id, arg) || left <= 0) return;
+  later(() => runWhenReady(id, arg, left - 1), RETRY_MS);
 }
 
 /** ms before Copy YouTube Chapters says it is still at it */
@@ -79,6 +79,7 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
     projectName: project?.name ?? null,
     screen,
     cameras: project?.cameras.length ?? 0,
+    cameraNames: project?.cameras.map((c) => c.label) ?? [],
     tour: tour?.label ?? null,
     dialog: useDialogOpen(),
   });
@@ -158,6 +159,8 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
       }
       const k = KEY_ACTIONS[id];
       if (k) return k.step ? step(k.step, () => pressKey(k.key)) : pressKey(k.key);
+      const camera = /^tl\.camera(\d+)$/.exec(id)?.[1]; // past the ones with a key
+      if (camera) step("cuts", () => runWhenReady(SCREEN_ACTIONS.putCamera, camera));
     };
     return app.onMenu((id, arg) => {
       const undo = id === "edit.undo" || id === "edit.redo";

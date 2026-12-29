@@ -47,3 +47,14 @@ it("gives up after a few, and never asks once the screen is gone", async () => {
   await vi.advanceTimersByTimeAsync(600_000);
   expect(get.mock.calls.length).toBe(asked + 1);
 });
+
+it("an edit's answer from before the run ended doesn't stand in for its result", async () => {
+  const { result } = renderHook(() => useAnalysis("p1", { masterKey: "m" }));
+  await act(async () => {});
+  let late = (_: AnalysisView) => {};
+  get.mockReturnValueOnce(new Promise((r) => (late = r))).mockResolvedValue(failed);
+  await ended();
+  await act(async () => result.current.accept(running));
+  await act(async () => late(failed));
+  expect(result.current.view?.status).toBe("failed");
+});

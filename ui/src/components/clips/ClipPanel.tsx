@@ -93,6 +93,8 @@ interface Props {
   /** the clip is playing, and what stops it when Hear starts: one sound at a time */
   setPlays?: boolean;
   onHear?: () => void;
+  /** changes when what the full set's sound is made from does */
+  soundVersion?: string;
 }
 
 /** "Every 4 beats" (at the whole clip, the rate its cuts run at: their median length) */
@@ -300,7 +302,7 @@ export function ClipPanel(p: Props) {
         <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
         {view && edit && !stale && p.now && <ClipPoster projectId={p.projectId} clip={clip} span={span} hook={p.hook} view={view} now={p.now} off={!!p.blocked} />}
         {p.cameras && (
-          <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} rooms={p.rooms} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} setPlays={p.setPlays} onHear={p.onHear} />
+          <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} rooms={p.rooms} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} setPlays={p.setPlays} onHear={p.onHear} soundVersion={p.soundVersion} />
         )}
       </>
     );

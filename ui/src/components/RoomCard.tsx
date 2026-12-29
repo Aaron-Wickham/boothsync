@@ -7,6 +7,7 @@ import { api } from "../api/client";
 import type { Job, Project, RoomSound } from "../api/types";
 import { describeError } from "../lib/errors";
 import { lengthLabel } from "../lib/mediaWarnings";
+import { NAME_LIMIT } from "../lib/path";
 import { soundRows } from "../lib/roomSound";
 import { useSettingSteps } from "../lib/settingSteps";
 import { outAndBack, takeRecordings } from "../lib/takeOut";
@@ -177,7 +178,7 @@ export default function RoomCard({ project, room, jobs, jobEta, readOnly, onChan
                 className="input cam-label-input"
                 aria-label="Room sound name"
                 autoFocus
-                maxLength={60}
+                maxLength={NAME_LIMIT}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onFocus={(e) => e.currentTarget.select()}

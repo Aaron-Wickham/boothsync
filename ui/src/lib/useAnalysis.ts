@@ -141,11 +141,12 @@ export function useAnalysis(
 
   const accept = useCallback((v: AnalysisView) => {
     seq.current++;
-    tries.current = null;
     clearTimeout(timer.current);
     setView(v);
     setError(null);
-  }, []);
+    // a finished run's result was still on its way: this answer may be from before it, so it is asked for again
+    if (tries.current !== null) void refetch();
+  }, [refetch]);
 
   return useMemo(() => ({ view, error, refetch, reanalyze, accept }), [view, error, refetch, reanalyze, accept]);
 }

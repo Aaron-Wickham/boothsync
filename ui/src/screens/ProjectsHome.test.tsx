@@ -354,6 +354,7 @@ describe("ProjectsHome keyboard", () => {
     await userEvent.keyboard("n");
     const dialog = screen.getByRole("dialog");
     const name = within(dialog).getByLabelText("Name");
+    expect(name).toHaveAttribute("maxlength", "120");
     expect(name).toHaveFocus();
     await userEvent.keyboard("nn");
     expect(name).toHaveValue("nn");
@@ -396,6 +397,15 @@ describe("New project dialog", () => {
     expect(create).not.toHaveAttribute("title");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveClass("btn");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).not.toHaveClass("ghost");
+  });
+
+  it("a set folder with a very long name fills no more than a project's name can hold", async () => {
+    listProjects.mockResolvedValue([]);
+    pick.mockResolvedValue({ paths: [`/Volumes/T7/${"x".repeat(200)}`] });
+    renderHome();
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    await waitFor(() => expect(within(dialog).getByLabelText("Name")).toHaveValue("x".repeat(120)));
   });
 
   it("the set folder first: choosing it names the project after it, and Create opens Import with it", async () => {
