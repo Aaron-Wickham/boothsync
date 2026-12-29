@@ -199,7 +199,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   useEffect(() => {
     if (editKnown) setStatus({ hasEdit: setHasEdit });
   }, [editKnown, setHasEdit, setStatus]);
-  const { exportHook, colour, onColour, liveColour, exportPlan, exportVersion, preview, hearAlone, showFades, playFades, moveHandle, revealHandle } = useTimelineExport({ project, step, shots, setStatus, playback });
+  const { exportHook, colour, onColour, liveColour, exportPlan, exportVersion, preview, hearAlone, showFades, playFades, moveHandle, revealHandle } = useTimelineExport({ project, step, shots, setShots, setStatus, playback });
   /**
    * The selection on the EDIT lane: one shot or a range of whole shots, by time (lib/editSelection).
    * Task 9 reads it for the shot / range inspector and the ⇧L, ⇧R and 1–9 keys.

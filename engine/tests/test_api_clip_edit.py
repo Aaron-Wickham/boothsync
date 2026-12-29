@@ -450,3 +450,38 @@ def test_fresh_clip_cuts_and_lengthened_clips_use_the_bar_energy(client, clip, m
     gen(client, pid, cid, copy=True)
     ok(ops(client, pid, cid, {"op": "set_span", "start": bar_t(29), "end": bar_t(51)}))
     assert len(seen) == 2 and all(n > 0 for n in seen), seen
+
+
+def test_several_clips_are_made_one_length_at_once_with_their_own_cuts_or_without(client, clip):
+    """One has cuts of its own (they are filled from the set's), one never was opened; both keep their start."""
+    pid, _, cid = clip
+    gen(client, pid)
+    gen(client, pid, cid, copy=True)
+    plain = add_clip(client, pid, {"op": "add_span", "start": bar_t(5), "end": bar_t(13)})
+    r = ok(client.post(f"/api/projects/{pid}/clips/length", json={"ids": [cid, plain, "0123456789ab"], "seconds": 60}))
+    assert sorted(r["changed"]) == sorted([cid, plain])
+    assert r["refused"] == [{"id": "0123456789ab", "detail": "That clip is no longer in the bank."}]
+    by = {c["id"]: c for c in r["clips"]}
+    assert (by[cid]["start"], by[plain]["start"]) == (pytest.approx(bar_t(31)), pytest.approx(bar_t(5)))
+    for c in by.values():
+        assert 58 < c["end"] - c["start"] <= 60 + 1e-6
+    assert not by[cid]["stale"] and by[cid]["has_edit"] and not by[plain]["has_edit"]
+    contiguous(ok(client.get(url(pid, cid)))["edit"]["shots"], by[cid]["start"], by[cid]["end"])
+    # taken back: both are where they were
+    back = ok(client.post(f"/api/projects/{pid}/clips/length", json={"spans": r["before"]}))
+    again = {c["id"]: c for c in back["clips"]}
+    assert (again[cid]["end"], again[plain]["end"]) == (pytest.approx(bar_t(49)), pytest.approx(bar_t(13)))
+    contiguous(ok(client.get(url(pid, cid)))["edit"]["shots"], bar_t(31), bar_t(49))
+    assert client.post(f"/api/projects/{pid}/clips/length", json={"spans": r["before"], "seconds": 30}).status_code == 400
+    # shorter again, and the same length twice changes nothing
+    r = ok(client.post(f"/api/projects/{pid}/clips/length", json={"ids": [cid, plain], "seconds": 30}))
+    assert all(28 < c["end"] - c["start"] <= 30 + 1e-6 for c in r["clips"])
+    assert ok(client.post(f"/api/projects/{pid}/clips/length", json={"ids": [cid, plain], "seconds": 30}))["changed"] == []
+    for bad in ({"ids": [cid], "seconds": 10}, {"ids": [], "seconds": 30}, {"ids": [cid]}):
+        assert client.post(f"/api/projects/{pid}/clips/length", json=bad).status_code == 400
+
+
+def test_a_clip_for_every_drop_can_be_asked_for_at_a_length(client, rig):
+    pid, _ = rig
+    r = ok(client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "add_every_drop", "seconds": 60}]}))
+    assert r["clips"] and all(58 < c["end"] - c["start"] <= 60 + 1e-6 for c in r["clips"])

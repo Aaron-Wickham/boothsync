@@ -215,6 +215,29 @@ def drop_clip_span(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[float, fl
     return max(0.0, lo), min(a.duration_s, hi)
 
 
+def span_of_length(a: EffectiveAnalysis, start: float, end: float, seconds: float) -> tuple[float, float]:
+    """The clip made as long as `seconds` allows, in whole bars: it keeps its start and ends on the last bar line
+    within `seconds` of it. Where the music's grid ends first, it starts earlier instead. Without a grid it stays."""
+    bt = [b.t for b in a.grid.beats]
+    if len(bt) < 5:
+        return start, end
+    k = _nearest_beat(a, start)
+    last = len(bt) - 1
+
+    def bars(k0: int) -> int:
+        n = 0
+        while k0 + 4 * (n + 1) <= last and bt[k0 + 4 * (n + 1)] - bt[k0] <= seconds + 1e-6:
+            n += 1
+        return n
+
+    n = bars(k)
+    while k - 4 >= 0 and k + 4 * (n + 1) > last and bt[k + 4 * n] - bt[k - 4] <= seconds + 1e-6:
+        k -= 4  # the set ends: the bars it can't have after, it has before
+    if n == 0:
+        return start, end
+    return max(0.0, bt[k]), min(a.duration_s, bt[k + 4 * n])
+
+
 def _drop_of(a: EffectiveAnalysis, t: float) -> EffectiveDrop | None:
     """The visible drop a clip's `drop_t` names: the nearest one, where it is now."""
     reach = max(DROP_MATCH_S, DROP_MOVED_BEATS * _period(a))
@@ -354,6 +377,7 @@ class _Op(BaseModel):
 class AddDrop(_Op):
     op: Literal["add_drop"]
     t: float
+    seconds: float | None = Field(None, ge=CLIP_MIN_S, le=CLIP_MAX_S)  # as long as this allows (`span_of_length`), not what the music says
 
 
 class AddSpan(_Op):
@@ -393,6 +417,7 @@ class SetPoster(_Op):
 
 class AddEveryDrop(_Op):
     op: Literal["add_every_drop"]
+    seconds: float | None = Field(None, ge=CLIP_MIN_S, le=CLIP_MAX_S)
 
 
 Op = Annotated[Union[AddDrop, AddSpan, Rename, Remove, Restore, SetFadeOut, SetPoster, AddEveryDrop], Field(discriminator="op")]
@@ -466,6 +491,8 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
                 continue
             _check_room(i, cur, 1)
             s, e = drop_clip_span(a, drop)
+            if op.seconds is not None:
+                s, e = span_of_length(a, s, e, op.seconds)
             c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
             cur.append(c)
             added, existing = c.id, None
@@ -526,6 +553,8 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
                 if any(c.source == "drop" and c.drop_t is not None and abs(c.drop_t - at) < near for c in cur):
                     continue
                 s, e = drop_clip_span(a, drop)
+                if op.seconds is not None:
+                    s, e = span_of_length(a, s, e, op.seconds)
                 _check_room(i, cur, 1)
                 c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
                 cur.append(c)

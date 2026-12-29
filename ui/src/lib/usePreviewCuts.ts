@@ -27,7 +27,7 @@ export function usePreviewCuts(project: Pick<Project, "id" | "cameras" | "sync">
       const follow = previewRecordings(inside.filter((s) => framingOf(s, framing).mode === "follow"));
       const people: Record<string, PeopleSamples | null> = {};
       await Promise.all(follow.map(async (r) => void (people[r] = await api.peopleSamples(p.id, r).catch(() => null))));
-      if (on) setGot({ id, cuts: { shots, framing, people } });
+      if (on) setGot({ id, cuts: { shots, set: fromSet, framing, people } });
     })();
     return () => void (on = false);
   }, [id]);
