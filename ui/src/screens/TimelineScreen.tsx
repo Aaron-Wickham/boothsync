@@ -15,7 +15,6 @@ import { ExportPanel, type MusicEdges } from "../components/ExportPanel";
 import { blockedText, EXPORTED_AS, latestExport } from "../lib/exportPanel";
 import ExportHandles from "../components/ExportHandles";
 import { pictureOpacity } from "../lib/exportFades";
-import { exportShots } from "../lib/exportPicture";
 import { useLadderLevel } from "../lib/useLadderLevel";
 import { customMarks, motionMarks, whyText } from "../lib/ladder";
 import { useMotionPreset } from "../lib/useMotionCatalogue";
@@ -44,8 +43,6 @@ import { cameraZoomMap } from "../lib/cameraZoom";
 import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
 import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
-import type { CamChipInfo } from "../components/Lane";
-import { AFTER_SLATE, OUTSIDE_CLIP_SLATE, OUTSIDE_SLATE, programState, type ProgramState } from "../components/ProgramMonitor";
 import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
@@ -71,12 +68,11 @@ import { EdgeDragContext } from "../lib/edgeDrag";
 import { cameraGroup, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleToSlider, sliderToScale } from "../lib/laneSizes";
 import { MAIN_MIN_W, SIDE_W, TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax, workRows } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
-import { useColourStage } from "../lib/useColourStage";
 import { ColourPanel } from "../components/colour/ColourPanel";
-import { StageBar, StageCameras, StageOver, StageScopes, type StageCamera } from "../components/colour/Stage";
+import { StageBar, StageCameras, StageOver, StageScopes } from "../components/colour/Stage";
 import { ColourClockContext, LiveColourContext } from "../lib/liveColour";
 import { failedSyncTargets } from "../lib/attention";
-import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
+import { cameraColor, shotAt } from "../lib/edit";
 import { coverageFraction, footageIn, placedBlocks } from "../lib/editPanel";
 import { freshChange, redoSide, undoSide } from "../lib/history";
 import type { Clip, EditRange, EffectivePart, Shot } from "../api/types";
@@ -86,7 +82,6 @@ import { ENGINE_DOWN, partSpec, specFor } from "../lib/clipBank";
 import { useClipBank } from "../lib/useClipBank";
 import { clipsStepDone } from "../lib/clipsStep";
 import { beatPeriod, COPY, type Selection } from "../lib/songMap";
-import { useFxPreview } from "../lib/useProgramEffects";
 import { controlKeeps, isTyping } from "../lib/shortcuts";
 import { useSetTimelineStatus } from "../lib/timelineStatus";
 import { type TimelineStep } from "../lib/timelineStep";
@@ -94,7 +89,6 @@ import { stepRows } from "../lib/stepRows";
 import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
 import {
-  activeBlock,
   cameraCountKey,
   coverageEdges,
   gateText,
@@ -110,12 +104,12 @@ import {
 import { musicOfflineText } from "../lib/missing";
 import { useMasterPeaks } from "../lib/useMasterPeaks";
 import { useProjectCore } from "../lib/useProject";
-import { activeKeyAt, parseActive } from "../lib/programPicture";
 import { ClipWindow, DropCountdown, ProgramPicture } from "../components/timeline/PictureParts";
 import { DropsPanelHere, SongMapSide, TransportLive } from "../components/timeline/LiveParts";
 import { CutCameraPopover } from "../components/timeline/CutCameraPopover";
 import { useTimelinePlayback } from "../lib/useTimelinePlayback";
 import { useTimelineExport } from "../lib/useTimelineExport";
+import { useProgramView } from "../lib/useProgramView";
 
 const J_BACK_S = 5;
 const ZOOM_STEP = 2;
@@ -142,8 +136,6 @@ function writeViewPref(projectId: string, v: VideoView) {
   }
 }
 
-/** Program mode lets these recordings play (audit U4): the one on air and the next cut's, this far ahead */
-const NEXT_CUT_LEAD_S = 1;
 
 /** P with a clip open: the monitor stays vertical */
 export const CLIP_VIEW_NOTE = "With a clip open the picture stays upright. Go to Cuts to see every camera.";
@@ -185,7 +177,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // ---- the clock, the playhead, the view, seeking and playing; and the open clip they work inside ----
   const playback = useTimelinePlayback({ project, step, lanes, extent, master, masterDuration, offline, fps, frame, focus: (x) => focusAt.current(x) });
   const {
-    clock, playhead, playing, playBlocked, loadError, playError, masterBuffering, spoken, speak, pausedText, audioRef, events, fx,
+    clock, playhead, playing, playBlocked, loadError, playError, masterBuffering, spoken, speak, audioRef, events, fx,
     clipOpen, openClipId, setEdit, clipEdit, clipsHook, clipGone, openStart, openEnd, range, clockFrom, clipPlay, phoneGuide, setPhoneGuide,
     widthPx, setWidthPx, view, minS, live, following, applyView, setFollow, zoomAround, zoomAtPlayhead, pan, fit, followNow,
     setGain, stopPreview, seekTo, play, pause, toggle, onScrub, dragGuide, laneSizes, onEdgeDrag, retryLoad,
@@ -246,80 +238,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     [project.id],
   );
 
-  // the program: recomputed on every clock tick (t) and seek, never from video events
-  // on Export the program also shows what the export holds between a handle and the edit (lib/exportPicture)
-  const exportBlocks = useMemo(() => lanes.flatMap((l) => l.blocks), [lanes]);
-  const programShots = useMemo(
-    () => (step === "export" ? exportShots(shots, exportBlocks, exportPlan) : shots),
-    [step, shots, exportBlocks, exportPlan],
-  );
-  // the program is worked out where it is drawn (ProgramPicture), per playhead move; here only on demand
-  const programLive = hasEdit && videoView === "program";
-  const programAt = useCallback(
-    (x: number) => {
-      const s = programState(programShots, project, parseActive(activeKeyAt(lanes, x)), x);
-      return clipOpen && (s.slate === OUTSIDE_SLATE || s.slate === AFTER_SLATE) ? { ...s, slate: OUTSIDE_CLIP_SLATE } : s;
-    },
-    [programShots, project, lanes, clipOpen],
-  );
-  // Colour: the camera being graded is large whatever the cuts say; on the whole set (or without cuts) the picture follows them
-  const airNow = useCallback(() => (hasEdit ? programAt(playhead.get()).cameraId : null) ?? lanes.find((l) => activeBlock(l.blocks, playhead.get()))?.camera.id ?? lanes[0]?.camera.id ?? null, [hasEdit, programAt, playhead, lanes]);
-  const colourStage = useColourStage(onColour, project.id, airNow);
-  const gradedCam = colourStage.camera;
-  const colourProgramAt = useCallback(
-    (x: number): ProgramState => {
-      if (gradedCam === null && hasEdit) return { ...programAt(x), caption: null };
-      const there = parseActive(activeKeyAt(lanes, x));
-      return { shot: null, cameraId: gradedCam ?? lanes.find((l) => there[l.camera.id])?.camera.id ?? lanes[0]?.camera.id ?? null, slate: null, caption: null };
-    },
-    [gradedCam, hasEdit, programAt, lanes],
-  );
-  const stageAir = useCallback((x: number) => colourProgramAt(x).cameraId, [colourProgramAt]);
-  const stageCameras = useMemo<StageCamera[]>(
-    () =>
-      lanes.map(({ camera: c, blocks }) => ({ camera: c, blocks, n: cameraNumber(project.cameras, c.id), color: cameraColor(project.cameras, c.id), reuse: cameraReuses(project.cameras, c.id), colour: colour.view?.cameras.find((x) => x.camera_id === c.id) })),
-    [lanes, project.cameras, colour.view],
-  );
-  // with a clip open the vertical monitor frames the shot on air: the screen re-renders at a cut, never per frame
-  const airSelect = useCallback(
-    (x: number) => {
-      if (!clipOpen || !programLive) return null;
-      const p = programAt(x);
-      return p.cameraId ? p.shot : null;
-    },
-    [clipOpen, programLive, programAt],
-  );
-  const airShot = usePlayheadSelect(playhead, airSelect);
-  const fxPreview = useFxPreview();
-  const effectsOff = programLive && !fxPreview.on && shots.some((s) => s.effects.length > 0);
-  pausedText.current = () => {
-    const p = programLive ? programAt(playhead.get()) : null;
-    return p?.caption ? `Paused on ${p.caption.label}, ${p.caption.role}.` : null;
-  };
-  // Program mode plays only the camera on air and the next cut's, a second ahead (audit U4); Cameras mode plays all
-  const focusAt = useRef<(x: number) => ReadonlySet<string> | null>(() => null);
-  focusAt.current = programLive && !onColour
-    ? (x: number) => {
-        const recs = new Set<string>();
-        for (const at of [x, x + NEXT_CUT_LEAD_S]) {
-          const sh = shotAt(programShots, at);
-          if (!sh) continue;
-          if (sh.recording_id) recs.add(sh.recording_id);
-          const lane = sh.camera_id ? lanes.find((l) => l.camera.id === sh.camera_id) : undefined;
-          const b = lane ? activeBlock(lane.blocks, at) : null;
-          if (b) recs.add(b.recId);
-        }
-        return recs;
-      }
-    : () => null;
-
-  const chips = useMemo<Record<string, CamChipInfo> | undefined>(() => {
-    if (!hasEdit) return undefined;
-    const out: Record<string, CamChipInfo> = {};
-    for (const c of project.cameras) out[c.id] = { n: cameraNumber(project.cameras, c.id) ?? 0, color: cameraColor(project.cameras, c.id), reuse: cameraReuses(project.cameras, c.id) };
-    return out;
-  }, [hasEdit, project.cameras]);
-  const blocksByCamera = useMemo(() => Object.fromEntries(lanes.map((l) => [l.camera.id, l.blocks])), [lanes]);
+  const { programLive, programAt, focusAt, colourStage, colourProgramAt, stageAir, stageCameras, airShot, fxPreview, effectsOff, chips, blocksByCamera } = useProgramView({
+    project, step, lanes, shots, hasEdit, videoView, exportPlan, onColour, colour, playback,
+  });
 
   // ---- song map: analysis, state, selection, edits and their keys (lib/useSongMapEditing) ----
   const map = useSongMapEditing({
