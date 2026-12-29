@@ -1,9 +1,6 @@
 import { SCREEN_ACTIONS, useMenuHandler, useMenuState } from "../lib/appMenu";
-import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { usePlayhead, usePlayheadSelect, PlayheadStore } from "../lib/playhead";
-import { useJobStats } from "../lib/jobs";
-import { useLayer } from "../ui/layers";
-import { CutCameraTiles } from "../components/cuts/CutLevel";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePlayheadSelect, PlayheadStore } from "../lib/playhead";
 import { EmptyState } from "../ui/EmptyState";
 import { Link, useNavigate } from "react-router-dom";
 import { api, colourApi } from "../api/client";
@@ -45,11 +42,9 @@ import { changeAuto } from "../lib/autoGrade";
 import { LeftAtContext } from "../lib/leftAt";
 import { couldnt, SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
 import { FramingSection } from "../components/clips/FramingSection";
-import { VerticalWindow } from "../components/clips/VerticalWindow";
 import { useVerticalMonitor } from "../lib/useVerticalMonitor";
 import { clipMasterGain, loopTime, type ClipTimes } from "../lib/clipPlayback";
 import { cameraZoomMap } from "../lib/cameraZoom";
-import { effectFrame } from "../lib/effects";
 import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
 import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
@@ -58,18 +53,18 @@ import { AFTER_SLATE, OUTSIDE_CLIP_SLATE, OUTSIDE_SLATE, programState, type Prog
 import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
-import TimelineSide, { sidePrimary, type SongMaybeActions } from "../components/TimelineSide";
-import DropsPanel, { DropsTour, dropsUsable } from "../components/DropsPanel";
+import { sidePrimary, type SongMaybeActions } from "../components/TimelineSide";
+import { DropsTour, dropsUsable } from "../components/DropsPanel";
 import { dropsProgress, dropsTodo, foundList, openSuggestions } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
-import { edits, PAUSED, snapDownbeat } from "../lib/songMapEdit";
+import { edits, PAUSED } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { NextStepButton } from "../shell/NextStep";
 import { Panel, PanelNote, StepNote } from "../ui/Panel";
 import { Switch } from "../ui/Switch";
 import { WaitingSync } from "../components/IssueList";
-import Transport, { type VideoView } from "../components/Transport";
+import { type VideoView } from "../components/Transport";
 import RoomAudition from "../components/RoomAudition";
 import { shownRoom } from "../lib/roomSound";
 import { placedSounds, useRoomRow } from "../lib/useRoomSound";
@@ -86,15 +81,13 @@ import { useColourStage } from "../lib/useColourStage";
 import { ColourPanel } from "../components/colour/ColourPanel";
 import { StageBar, StageCameras, StageOver, StageScopes, type StageCamera } from "../components/colour/Stage";
 import { ColourClockContext, LiveColourContext, liveColours, placeColours } from "../lib/liveColour";
-import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
+import { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
 import { MasterClock } from "../lib/clock";
 import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
 import { coverageFraction, footageIn, placedBlocks } from "../lib/editPanel";
 import { freshChange, redoSide, undoSide } from "../lib/history";
-import type { AnalysisData, Clip, EditRange, EffectivePart, Grid, Shot } from "../api/types";
-import type { MonitorView } from "../lib/useVerticalMonitor";
-import type { FrameFn } from "../lib/useProgramEffects";
+import type { Clip, EditRange, EffectivePart, Shot } from "../api/types";
 import { NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions";
 import { cutTarget, extendBy, rangeSelection, shotSelection, type EditSelection } from "../lib/editSelection";
 import { ENGINE_DOWN, partSpec, specFor } from "../lib/clipBank";
@@ -103,9 +96,9 @@ import { useExport } from "../lib/useExport";
 import { useClips } from "../lib/useClips";
 import { clipsStepDone } from "../lib/clipsStep";
 import { clipBounds } from "../lib/clipHandles";
-import { beatPeriod, COPY, songAt, songName, type Selection } from "../lib/songMap";
+import { beatPeriod, COPY, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
-import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
+import { useFxPreview, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
 import { controlKeeps, isTyping } from "../lib/shortcuts";
 import { useSetTimelineStatus } from "../lib/timelineStatus";
@@ -134,9 +127,12 @@ import {
 } from "../lib/timeline";
 import { musicOfflineText } from "../lib/missing";
 import { useMasterPeaks } from "../lib/useMasterPeaks";
-import { useProjectCore, useProjectJobs } from "../lib/useProject";
+import { useProjectCore } from "../lib/useProject";
 import { audioAdapter, mediaAdapter, release } from "../lib/mediaAdapters";
-import { activeKeyAt, parseActive, sameProgram } from "../lib/programPicture";
+import { activeKeyAt, parseActive } from "../lib/programPicture";
+import { ClipWindow, DropCountdown, ProgramPicture } from "../components/timeline/PictureParts";
+import { DropsPanelHere, SongMapSide, TransportLive } from "../components/timeline/LiveParts";
+import { CutCameraPopover } from "../components/timeline/CutCameraPopover";
 
 /**
  * Followers seek at most this often while he drags the playhead. Measured on #014 with every camera showing: 50 gives
@@ -2548,173 +2544,3 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
 }
 
-// ---- the parts that read the playhead (audit U1): each renders per playhead move, the screen does not ----
-
-type GridProps = React.ComponentProps<typeof VideoGrid>;
-
-/**
- * The picture: works out which recording each camera shows and, in Program mode, the camera on air, from the
- * playhead; re-renders only when one of those changes (or, while the Export step fades it, per frame).
- */
-const ProgramPicture = memo(function ProgramPicture({
-  playhead,
-  programAt,
-  fxOn,
-  frame,
-  opacityAt,
-  ...grid
-}: Omit<GridProps, "active" | "program" | "opacity"> & {
-  playhead: PlayheadStore;
-  /** the program at a time; null outside Program mode */
-  programAt: ((t: number) => ProgramState) | null;
-  /** effects drawn on the on-air tile */
-  fxOn: boolean;
-  frame: FrameFn | null;
-  /** the picture's opacity at a time while the Export step fades it (null: full) */
-  opacityAt: ((t: number) => number | null) | null;
-}) {
-  const { lanes, fx } = grid;
-  const activeSelect = useCallback((t: number) => activeKeyAt(lanes, t), [lanes]);
-  const activeKey = usePlayheadSelect(playhead, activeSelect);
-  const active = useMemo(() => parseActive(activeKey), [activeKey]);
-  const programSelect = useCallback((t: number) => (programAt ? programAt(t) : null), [programAt]);
-  const program = usePlayheadSelect(playhead, programSelect, sameProgram);
-  const fadeSelect = useCallback((t: number) => (opacityAt ? opacityAt(t) : null), [opacityAt]);
-  const opacity = usePlayheadSelect(playhead, fadeSelect);
-  useProgramEffects(fx!, fxOn, program, playhead.get(), frame);
-  return <VideoGrid {...grid} active={active} program={program} opacity={opacity} />;
-});
-
-/** Over the video on Drops while playing: the next drop coming up, counted down in bars, so you know when to listen. */
-function DropCountdown({ playhead, data }: { playhead: PlayheadStore; data: AnalysisData }) {
-  const list = useMemo(() => foundList(data), [data]);
-  const bar = 4 * beatPeriod(data.grid);
-  // the words change once a bar: the countdown re-renders then, not per frame
-  const select = useCallback(
-    (t: number) => {
-      const i = list.findIndex((d) => d.t > t - 2 * bar);
-      const d = list[i];
-      if (!d || d.t - t > 4 * bar) return null;
-      const s = songAt(data, d.t);
-      const bars = Math.ceil((d.t - t) / bar);
-      return `${i}|${bars}|${s ? songName(s.song, s.index) : ""}`; // the name last: it can hold a "|" itself
-    },
-    [list, bar, data],
-  );
-  const key = usePlayheadSelect(playhead, select);
-  if (key === null) return null;
-  const [i, barsText, ...rest] = key.split("|");
-  const name = rest.join("|");
-  const bars = Number(barsText);
-  return (
-    <div className="drop-countdown" aria-hidden="true">
-      {`Drop ${Number(i) + 1}${name ? ` · ${name}` : ""}`}
-      <span className="muted">{bars > 0 ? ` · hits in ${bars} ${bars === 1 ? "bar" : "bars"}` : " · now"}</span>
-    </div>
-  );
-}
-
-/** A clip's 9:16 window over the program: it follows the playhead (and the person followed) every frame. */
-function ClipWindow({
-  playhead,
-  monitorAt,
-  zoomShot,
-  ...rest
-}: Omit<React.ComponentProps<typeof VerticalWindow>, "view"> & {
-  playhead: PlayheadStore;
-  monitorAt: (t: number, zoom: number) => MonitorView | null;
-  /** the on-air shot whose Motion zoom the window follows (null: Effects in preview off) */
-  zoomShot: Shot | null;
-}) {
-  const t = usePlayhead(playhead);
-  const view = monitorAt(t, zoomShot ? effectFrame(zoomShot, t).scale : 1);
-  return view ? <VerticalWindow view={view} {...rest} /> : null;
-}
-
-/** The Drops panel with "Mark drop · {time}" at the downbeat under the playhead (re-rendered once a bar). */
-const DropsPanelHere = memo(function DropsPanelHere({ playhead, grid, ...rest }: Omit<React.ComponentProps<typeof DropsPanel>, "hereT"> & { playhead: PlayheadStore; grid: Grid | null }) {
-  const select = useCallback((t: number) => (grid ? (snapDownbeat(grid, t)?.t ?? null) : null), [grid]);
-  const hereT = usePlayheadSelect(playhead, select);
-  return <DropsPanel {...rest} hereT={hereT} />;
-});
-
-/** The song map's panel: the one place on this screen that reads the jobs' live progress (the analysis' time left). */
-function SongMapSide(props: Omit<React.ComponentProps<typeof TimelineSide>, "etaMin">) {
-  const jobs = useProjectJobs();
-  const stats = useJobStats(jobs);
-  const etaMin = props.job ? (stats.jobEta[props.job.id] ?? null) : null;
-  return <TimelineSide {...props} etaMin={etaMin} />;
-}
-
-/** The transport with the playhead's timecode: renders per frame, so it stays small. */
-function TransportLive({ playhead, from, ...rest }: Omit<React.ComponentProps<typeof Transport>, "t"> & { playhead: PlayheadStore; /** what reads 0:00 */ from: number }) {
-  const t = usePlayhead(playhead);
-  return <Transport {...rest} t={t - from} />;
-}
-
-/** The right-click "Camera…": the cut's camera as picture tiles in a small popover at the pointer. Esc, a click outside or a pick closes it. */
-function CutCameraPopover({
-  x,
-  y,
-  shot,
-  project,
-  blocks,
-  blocked,
-  onPick,
-  onClose,
-}: {
-  x: number;
-  y: number;
-  shot: Shot;
-  project: React.ComponentProps<typeof CutCameraTiles>["project"];
-  blocks: React.ComponentProps<typeof CutCameraTiles>["blocks"];
-  blocked: string | null;
-  onPick: (cameraId: string) => void;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [before] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
-  const close = useRef(() => {});
-  close.current = () => {
-    onClose();
-    before?.focus();
-  };
-  useLayer(true, () => close.current());
-  const [pos, setPos] = useState({ x, y });
-  useLayoutEffect(() => {
-    const r = ref.current?.getBoundingClientRect();
-    if (r) setPos({ x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) });
-  }, [x, y]);
-  useEffect(() => {
-    const root = ref.current;
-    (root?.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? root?.querySelector<HTMLButtonElement>("button:not(:disabled)"))?.focus();
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close.current();
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, []);
-  return (
-    <div
-      ref={ref}
-      className="popover cut-camera-pop"
-      role="dialog"
-      aria-label="Choose the camera"
-      style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <CutCameraTiles
-        project={project}
-        shot={shot}
-        blocks={blocks}
-        label="Camera for this shot"
-        disabled={!!blocked}
-        onPick={(id) => {
-          onPick(id);
-          close.current();
-        }}
-      />
-      {blocked && <p className="muted field-hint">{blocked}</p>}
-    </div>
-  );
-}
