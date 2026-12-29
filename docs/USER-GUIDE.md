@@ -9,11 +9,12 @@ Most of the work is done for you. The shortest route is: add your files, check t
 - A Mac with Apple silicon (M1 or newer) on macOS 13 or later.
 - The recording from your mixer, for the whole set: WAV, AIFF, FLAC or MP3.
 - The files from each camera, ideally one folder per camera.
+- About 2 GB of free disk space for the app and its downloads, and room for your projects (see [Disk space](#disk-space)).
 - An internet connection the first time you open BoothSync, to download its engine (about 335 MB), and the first time a set is analyzed (84 MB). Each is downloaded once; a few updates bring a new engine.
 
 [Download BoothSync](https://aaron-wickham.github.io/boothsync-releases/), drag it to Applications and open it. macOS will say it can't check the app, because it isn't signed with Apple yet. Go to System Settings › Privacy & Security and choose **Open Anyway**. You do this once for each version you install.
 
-Everything stays on your Mac, and your recordings are never changed.
+Your footage and your music stay on your Mac, and your recordings are never changed. [What goes online](#what-goes-online) lists the rest.
 
 ## 1. Import
 
@@ -169,6 +170,54 @@ Clips are upright videos for Reels, TikTok and Shorts. The first time you open t
 
 Changes to a clip's cuts and length never touch your full set. Framing counts for that camera in every clip.
 
+## Which cameras work
+
+Any camera that records sound, because that sound is what BoothSync lines up. It has been tested on sets filmed with two and three cameras: GoPro HERO13 Black and DJI Osmo Pocket 3.
+
+Log footage from Sony, Canon, Nikon, Panasonic, Fujifilm, Blackmagic, Apple, Samsung and Insta360 cameras can be turned into normal color too. Those haven't been checked on real clips yet. If the color looks wrong, choose the camera maker's own color file in that camera's **Details** on Import.
+
+360 and RAW files have to be converted first.
+
+## Where your files are
+
+| What | Where |
+|---|---|
+| Your recordings | Where you left them. BoothSync reads them there and never changes them |
+| A project | In the folder you picked for it, or in `~/.boothsync/projects` if you didn't pick one. File › Show Project in Finder opens it |
+| Saved videos, clips and editor files | In the project's `exports` folder, unless you chose another with **Change…** on Export or in Settings. File › Show Exports in Finder opens it |
+| Settings, your Looks and presets | `~/.boothsync` |
+| BoothSync's engine | `~/Library/Application Support/BoothSync` |
+
+Folders that start with a dot are hidden. In Finder, press `⇧⌘G` and paste the path.
+
+### Disk space
+
+- Previews take about 2 GB for each hour of each camera.
+- A 43-minute set saved in 4K is 15 to 20 GB. ProRes and **Graded clips** take much more.
+
+### Removing BoothSync
+
+1. Copy anything you want to keep out of your projects' `exports` folders.
+2. Drag BoothSync from Applications to the Trash.
+3. Delete `~/Library/Application Support/BoothSync` and `~/Library/Logs/BoothSync`.
+4. Delete `~/.boothsync` only if you are done with your projects. It holds your settings and every project you didn't put somewhere else.
+
+**Remove from BoothSync…** on a project only takes it off the list. Its folder stays where it is.
+
+## What goes online
+
+BoothSync never sends your footage or your music. It goes online for these:
+
+| When | What | Where |
+|---|---|---|
+| While it is open | Checks for a new version | GitHub |
+| The first time you open it, and after a few updates | Downloads its engine (about 335 MB) | GitHub |
+| The first time a set is analyzed | Downloads the model that separates the music (84 MB) | Hugging Face |
+| If you add a SoundCloud link | Reads the tracklist, with your SoundCloud key if you gave one | SoundCloud |
+| If you press **Look up online** | Sends your AcoustID key and, for each unnamed song, a fingerprint of its sound and a length. A fingerprint is a string of numbers, not audio | AcoustID |
+
+**Look up online** is only there after you enter your own AcoustID key in Settings.
+
 ## Good to know
 
 - **Undo** is `⌘Z`, and redo is `⇧⌘Z`. On Import it also brings back a camera, a file or a room sound you removed. The music file has no undo.
@@ -186,3 +235,5 @@ Changes to a clip's cuts and length never touch your full set. Framing counts fo
 | The first analysis fails | Check your internet connection, then press **Try again** |
 | BoothSync isn't responding | Quit it and open it again |
 | Something else failed | Open **Details** beside the message and copy the text. Help › Show Logs has the full log |
+
+**Report a problem** on [GitHub](https://github.com/Aaron-Wickham/boothsync-releases/issues). Say which version you have (BoothSync › About BoothSync), what you did and what happened, and paste the text from **Details**. The page is public and logs can hold file and folder names, so read them before you attach one.
