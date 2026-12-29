@@ -384,6 +384,14 @@ def test_placement_yields_motion_only_and_the_hash_is_v5():
     assert h != _hash_with_salt(b"effects-v4|", a, bars_for(200), fx(motion=ON), shots_for(200))
 
 
+def test_moving_where_the_bars_start_places_the_effects_again():
+    """Pulses land on the bar's own beats, so a bar shift moves them."""
+    f = EffectSettings(beat_pulse=True)
+    a, b = (make(200, parts=[("drop", 32, 200)], drops=[dict(beat=32)], first_bar_offset=k) for k in (0, 1))
+    assert [x.t for x in a.grid.beats] == [x.t for x in b.grid.beats]
+    assert effects_hash(a, bars_for(200), f, shots_for(200)) != effects_hash(b, bars_for(200), f, shots_for(200))
+
+
 def _hash_with_salt(salt, a, bars, f, shots):
     import boothsync.edit.effects as m
     src = hashlib.sha256
