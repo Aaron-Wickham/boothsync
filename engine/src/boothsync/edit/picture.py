@@ -122,9 +122,12 @@ def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
         zoom_dir = head.zoom_dir or s.zoom_dir
         grade, grade_to = (head.grade, head.grade_to) if head.grade or head.grade_to else (s.grade, s.grade_to)
         look = head.look or s.look
-        if (locked, motion, zoom_dir, grade, grade_to, look) != (head.locked, head.motion, head.zoom_dir, head.grade, head.grade_to, head.look):
+        framing = head.framing if head.framing is not None else s.framing
+        if (locked, motion, zoom_dir, grade, grade_to, look, framing) != (
+                head.locked, head.motion, head.zoom_dir, head.grade, head.grade_to, head.look, head.framing):
             for j in range(k, len(out)):
-                out[j] = out[j].model_copy(update={"locked": locked, "motion": motion, "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look})
+                out[j] = out[j].model_copy(update={"locked": locked, "motion": motion, "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look,
+                                                   "framing": framing})
             q = out[-1]
         if s.recording_id == q.recording_id:
             span = s.end - q.start
@@ -134,7 +137,7 @@ def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
         else:
             out.append(s.model_copy(update={
                 "cut": "continue", "rate": None, "level": None, "locked": locked, "motion": motion,
-                "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look, "framing": head.framing}))
+                "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look, "framing": framing}))
     return out
 
 
