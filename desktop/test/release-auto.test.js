@@ -400,3 +400,61 @@ test("a release stops at the real-model tests, before anything is built or publi
   assert.deepEqual(run(1, 0), ["checkout", "tests", "models", "models", "models", "status 2 at: getting the analysis models"]);
   assert.deepEqual(run(0, 0), ["checkout", "tests", "models", "model-tests", "node", "status 1 at: the release notes"], "and goes on when they pass");
 });
+
+// ---- the release's own GitHub token (own_token) ----
+const tokenFile = (home, text, mode) => {
+  const f = path.join(home, "github-token");
+  fs.writeFileSync(f, text);
+  fs.chmodSync(f, mode);
+  return f;
+};
+const newHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-auto-"));
+
+test("no token file: nothing changes, and this Mac's own login is used", () => {
+  const r = sh('own_token "$HOME/github-token"; echo "code=$? gh=${GH_TOKEN:-none} git=${GIT_CONFIG_COUNT:-none}"');
+  assert.equal(r.out, "code=1 gh=none git=none");
+});
+
+test("a token file signs gh and git in with it, and never prints it", () => {
+  const home = newHome();
+  tokenFile(home, "  made-up-token-123\n\n", 0o600);
+  const r = sh(
+    'own_token "$HOME/github-token"; echo "code=$?"; echo "gh=$GH_TOKEN"; ' +
+      'git config --get-all credential.https://github.com.helper | tr "\n" "|"; echo; echo "prompt=$GIT_TERMINAL_PROMPT"',
+    home,
+  );
+  const [code, gh, helpers, prompt] = r.out.split("\n");
+  assert.equal(code, "code=0", r.err);
+  assert.equal(gh, "gh=made-up-token-123", "spaces and the line end are dropped");
+  assert.ok(helpers.endsWith("|!gh auth git-credential|"), `the keychain's login is dropped, then gh is asked: ${helpers}`);
+  assert.equal(prompt, "prompt=0", "git never stops to ask at a prompt");
+  const quiet = sh('own_token "$HOME/github-token"', home);
+  assert.equal(quiet.out + quiet.err, "", "nothing is printed");
+});
+
+test("git really gets the token for github.com, and not for another host", () => {
+  const home = newHome();
+  tokenFile(home, "made-up-token-456", 0o600);
+  // a stand-in gh that answers the way `gh auth git-credential` does, from GH_TOKEN
+  const bin = path.join(home, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "gh"), '#!/bin/bash\n[[ "$3" == "get" ]] && printf "username=x-access-token\\npassword=%s\\n" "$GH_TOKEN"\n', { mode: 0o755 });
+  const ask = (host) =>
+    sh(`export PATH="${bin}:$PATH"; own_token "$HOME/github-token"; printf "protocol=https\\nhost=${host}\\n\\n" | git credential fill 2>&1 | grep -c "password=made-up-token-456"`, home).out;
+  assert.equal(ask("github.com"), "1");
+  assert.equal(ask("example.com"), "0", "the token goes to github.com only");
+});
+
+test("a token file others can read, or an empty one, is refused", () => {
+  const open = newHome();
+  tokenFile(open, "made-up-token-789", 0o644);
+  const a = sh('own_token "$HOME/github-token"; echo "code=$? gh=${GH_TOKEN:-none}"', open);
+  assert.match(a.out, /can be read by others \(mode 644\): chmod 600 /);
+  assert.match(a.out, /code=2 gh=none$/);
+  assert.ok(!a.out.includes("made-up-token-789"), "the token is not printed");
+  const empty = newHome();
+  tokenFile(empty, "\n", 0o600);
+  const b = sh('own_token "$HOME/github-token"; echo "code=$? gh=${GH_TOKEN:-none}"', empty);
+  assert.match(b.out, /the token file is empty/);
+  assert.match(b.out, /code=2 gh=none$/);
+});
