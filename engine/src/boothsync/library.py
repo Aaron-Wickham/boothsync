@@ -245,12 +245,13 @@ def set_grid(master: Path) -> np.ndarray:
     master = Path(master).resolve()
     st = master.stat()
     key = (str(master), st.st_mtime_ns, st.st_size)
-    if key not in _SET_CACHE:
+    got = _SET_CACHE.get(key)
+    if got is None:
         _SET_CACHE.clear()
         y = trackfiles.decode(master)
         grid = np.arange(0, max(0.0, len(y) / trackfiles.SR - STEP_S), STEP_S)
-        _SET_CACHE[key] = trackfiles.detrend(trackfiles._features(y, grid), DETREND_STEPS).astype(np.float32)
-    return _SET_CACHE[key]
+        got = _SET_CACHE[key] = trackfiles.detrend(trackfiles._features(y, grid), DETREND_STEPS).astype(np.float32)
+    return got  # not read back: another set may have taken its place
 
 
 def find_in_set(master: Path, folder: str | None = None, progress=None, set_feats: np.ndarray | None = None) -> list[dict]:

@@ -19,6 +19,7 @@ import numpy as np
 from boothsync.export.lufs import PEAK_CEILING_DB, RING, Loudness, LoudnessMeter, true_peaks
 from boothsync.export.timeline import ClipItem, ExportSequence, Media, Rate
 from boothsync.media.audio_clip import real_numbers
+from boothsync.media.concat import CHAPTER_TIMELINE_AF
 
 log = logging.getLogger(__name__)
 
@@ -63,11 +64,12 @@ class _Reader:
 
         total = audio_channels(path)
         self.ch = 1 if total == 1 else 2
-        pan: list[str] = []
+        # the sound on the file's own timeline: a late start or a hole is silence, not a slide (as export/crowd_stem.py)
+        chain = [CHAPTER_TIMELINE_AF]
         if first is not None:
             self.ch = max(1, min(2, total - first))
-            pan = ["-af", f"pan=mono|c0=c{first}" if self.ch == 1 else f"pan=stereo|c0=c{first}|c1=c{first + 1}"]
-        cmd += ["-i", path, "-map", "0:a:0", "-vn", *pan, "-ac", str(self.ch), "-ar", str(sr), "-f", "f32le", "pipe:1"]
+            chain.append(f"pan=mono|c0=c{first}" if self.ch == 1 else f"pan=stereo|c0=c{first}|c1=c{first + 1}")
+        cmd += ["-i", path, "-map", "0:a:0", "-vn", "-af", ",".join(chain), "-ac", str(self.ch), "-ar", str(sr), "-f", "f32le", "pipe:1"]
         try:
             self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError:

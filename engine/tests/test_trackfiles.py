@@ -587,3 +587,14 @@ def test_a_broken_beat_is_read_near_the_sets_tempo_not_at_its_strongest_repeat(e
             y[at : at + len(hit)] += level * hit
     _, bpm = T.steady_beats(y, 131.0, (128.1, 131.1))
     assert abs(bpm - 130.0) < 0.05
+
+
+def test_a_sample_that_is_no_number_is_silence_not_the_whole_answer(tmp_path):
+    """A 32-bit float WAV can hold one, and it would spread over everything worked out from the file."""
+    import soundfile as sf
+
+    y = np.sin(np.arange(T.SR * 2) / 20).astype(np.float32)
+    y[1000], y[2000] = np.nan, np.inf
+    sf.write(tmp_path / "odd.wav", y, T.SR, subtype="FLOAT")
+    got = T.decode(tmp_path / "odd.wav")
+    assert np.isfinite(got).all() and np.abs(got).max() > 0.5

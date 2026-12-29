@@ -916,11 +916,13 @@ def _tracklist_bounds(stored: StoredAnalysis, g: Grid, tl: Tracklist | None) -> 
             out.append(db.t if db is not None else float(t.t))
         return out, True
     key = (stored.stamp.master_path, stored.stamp.master_mtime_ns, stored.created_at, len(stored.features), len(tl.tracks))
-    if key not in _K_CACHE:
+    try:
+        idx = _K_CACHE[key]
+    except KeyError:
+        idx = song_bounds_k(stored.features, len(tl.tracks))
         if len(_K_CACHE) > 16:
             _K_CACHE.clear()
-        _K_CACHE[key] = song_bounds_k(stored.features, len(tl.tracks))
-    idx = _K_CACHE[key]
+        _K_CACHE[key] = idx
     tone = [stored.features[i].start for i in idx] if idx else []
     return (tone, False) if tone else None
 

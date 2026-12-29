@@ -622,6 +622,8 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
     began = time.monotonic()
     media = {m.id: m for m in seq.media}
     parts = pieces(seq)
+    if seq.duration < 1:
+        raise JobError("said", "There's nothing to save: it has no length.")
     _all_there(seq, parts)
     if spec.mark is not None and not _reads(spec.mark.path):
         raise JobError("said", "Can't read your watermark's image. Add it again, then save.")

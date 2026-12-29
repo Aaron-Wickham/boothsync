@@ -27,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
+from boothsync.media.audio_clip import real_numbers
 from boothsync.media.ffmpeg import TEXT, one_shot
 
 log = logging.getLogger(__name__)
@@ -150,7 +151,7 @@ def decode(path: Path) -> np.ndarray:
     if proc.returncode != 0 or not proc.stdout:
         raise ValueError(f"BoothSync can't read {path.name}.")
     raw = proc.stdout[: len(proc.stdout) - len(proc.stdout) % 4]
-    return np.frombuffer(raw, dtype="<f4").copy()
+    return real_numbers(np.frombuffer(raw, dtype="<f4").copy())
 
 
 SPAN_BEATS = 32  # the set's tempo is read over stretches this long for its slowest and fastest
@@ -177,10 +178,12 @@ def master_profile(master: Path, beat_times: np.ndarray) -> Profile:
     beats = np.asarray(beat_times, float)
     st = master.stat()
     key = (str(master), st.st_mtime_ns, st.st_size, hashlib.blake2b(beats.tobytes(), digest_size=16).digest())
-    if key not in _SET_CACHE:
+    got = _SET_CACHE.get(key)
+    if got is None:
         _SET_CACHE.clear()  # one set at a time: a profile is tens of megabytes
-        _SET_CACHE[key] = set_profile(decode(master), beats)
-    return _SET_CACHE[key]
+        got = _SET_CACHE[key] = set_profile(decode(master), beats)
+        return got  # not read back: another set may have taken its place
+    return got
 
 
 TEMPO_RANGE = (0.9, 1.1)  # a track is looked for within this much of the set's tempo(s)
