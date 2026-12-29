@@ -201,3 +201,30 @@ def test_two_settings_changed_at_once_both_hold(client, monkeypatch):
     [t.join() for t in ts]
     d = defaults.load_defaults()
     assert (d.energy, d.plan, d.effects.motion) == (2, "dj", MINE)
+
+
+HYPE = {"energy": 2, "plan": "crowd", "hero_drops": True, "strobe": True, "pace_from_energy": True, "role_rules": True}
+
+
+def test_a_default_look_sets_all_six_and_new_projects_start_with_it(client):
+    r = client.patch("/api/defaults", json={"look": HYPE})
+    assert r.status_code == 200 and {k: r.json()[k] for k in HYPE} == HYPE
+    s = client.app.state.store.load(new_project(client)).edit_settings.model_dump()
+    assert {k: s[k] for k in HYPE} == HYPE
+    # the next Look leaves nothing of the last one behind
+    client.patch("/api/defaults", json={"look": {"energy": 0.5, "plan": "club", "role_rules": False}})
+    s = client.app.state.store.load(new_project(client, "Next")).edit_settings
+    assert (s.energy, s.plan, s.strobe, s.role_rules) == (0.5, "club", False, False)
+    # an older page still changes one at a time
+    client.patch("/api/defaults", json={"plan": "dj"})
+    d = defaults.load_defaults()
+    assert (d.energy, d.plan, d.role_rules) == (0.5, "dj", False)
+
+
+def test_a_projects_style_switches_carry_over_with_its_look(client):
+    pid = new_project(client)
+    mine = {"energy": 1, "plan": "dj", "hero_drops": False, "strobe": True, "pace_from_energy": False, "role_rules": False}
+    client.app.state.services.mutate(pid, lambda p: setattr(p, "edit_settings", EditSettings(**mine, ratios={"wide": 3})))
+    r = client.post(f"/api/defaults/from-project/{pid}").json()
+    assert {k: r[k] for k in mine} == mine
+    assert client.app.state.store.load(new_project(client, "Next")).edit_settings == EditSettings(**mine)

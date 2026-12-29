@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 from pydantic_core import PydanticSerializationError
 
-from boothsync.defaults import load_defaults
+from boothsync.defaults import LOOK_KEYS, load_defaults
 from boothsync.paths import app_dir
 
 from .models import EditSettings, Project, ProjectSummary, SyncSummary
@@ -317,9 +317,9 @@ class ProjectStore:
             raise ProjectExistsError(folder)
         if folder.exists():
             folder = parent / f"{base}-{project_id}"
-        start = load_defaults()  # Energy, the shot plan and effects only: ratios and part overrides never carry over
+        start = load_defaults()  # a Look's settings and effects only: ratios and part overrides never carry over
         project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc),
-                          edit_settings=EditSettings(energy=start.energy, plan=start.plan), effect_settings=start.effects)
+                          edit_settings=EditSettings(**{k: getattr(start, k) for k in LOOK_KEYS}), effect_settings=start.effects)
         folder.mkdir(parents=True, exist_ok=False)
         try:
             for sub in SUBDIRS:
