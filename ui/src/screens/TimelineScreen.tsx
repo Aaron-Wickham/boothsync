@@ -1,4 +1,4 @@
-import { SCREEN_ACTIONS, useMenuHandler, useMenuState } from "../lib/appMenu";
+import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePlayheadSelect } from "../lib/playhead";
 import { EmptyState } from "../ui/EmptyState";
@@ -47,7 +47,7 @@ import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
 import { sidePrimary, type SongMaybeActions } from "../components/TimelineSide";
 import { DropsTour } from "../components/DropsPanel";
-import { foundList, openSuggestions } from "../lib/dropsWalk";
+import { foundList } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
 import { edits, PAUSED } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
@@ -58,8 +58,7 @@ import { Switch } from "../ui/Switch";
 import { WaitingSync } from "../components/IssueList";
 import { type VideoView } from "../components/Transport";
 import RoomAudition from "../components/RoomAudition";
-import { shownRoom } from "../lib/roomSound";
-import { placedSounds, useRoomRow } from "../lib/useRoomSound";
+import { useRoomRow } from "../lib/useRoomSound";
 import { ResetRows, ShowSwitches } from "../components/TransportExtras";
 import { LayoutChoices, SideRail, SideSlot, VideoRail } from "../components/Workspace";
 import { Divider } from "../ui/Divider";
@@ -100,6 +99,7 @@ import { useCutEdges, useHeldEdges } from "../lib/useCutEdges";
 import { useTimelineHistory } from "../lib/useTimelineHistory";
 import { useTimelineKeys } from "../lib/useTimelineKeys";
 import { useDropsSide } from "../lib/useDropsSide";
+import { useTimelineShows } from "../lib/useTimelineShows";
 
 const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
@@ -667,36 +667,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         : null,
     [step, clipOpen, shots, musicSpan, masterDuration, canUse, setCamera],
   );
-  // Show suggested drops / Show beat warnings (transport): what the Songs & sections row draws
-  // off by default (parent spec §5.3): the Maybe list is where suggested drops are checked
-  const [showSuggested, setShowSuggested] = useState(false);
-  const [showWarnings, setShowWarnings] = useState(false);
-  // the same count as the Drops panel's "Suggestions · {n} left" (audit U12: one source, lib/dropsWalk)
-  const suggested = useMemo(() => (mapData ? openSuggestions(mapData).length : 0), [mapData]);
-  // the room sound: its row under the music, and hearing it as the set plays (off until asked for)
-  const room = shownRoom(project, exportHook.view);
-  const roomSounds = useMemo(() => placedSounds(project, room), [project, room]);
-  const [hearRoom, setHearRoom] = useState(false);
-  const shows = { suggested, showSuggested, onSuggested: setShowSuggested, showWarnings, onWarnings: setShowWarnings };
-  // the desktop app's menu bar: what's open and selected here, and the actions only this screen has
-  const typing = () => {
-    const a = document.activeElement as HTMLElement | null;
-    return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable);
-  };
-  useMenuState("timeline", {
-    hasEdit,
-    selection: editSel ? "cut" : (map.resolved?.kind ?? null),
-    undoLabel: history.undoLabel,
-    redoLabel: history.redoLabel,
-    showSuggested,
-    showWarnings,
-    program: hasEdit && videoView === "program",
-    effects: fxPreview.on,
-  });
-  useMenuHandler("edit.undo", () => (typing() ? void document.execCommand("undo") : history.undoLabel ? history.undo() : undefined));
-  useMenuHandler("edit.redo", () => (typing() ? void document.execCommand("redo") : history.redoLabel ? history.redo() : undefined));
-  useMenuHandler("view.suggested", () => setShowSuggested((v) => !v));
-  useMenuHandler("view.warnings", () => setShowWarnings((v) => !v));
+  const { shows, showSuggested, showWarnings, room, roomSounds, hearRoom, setHearRoom } = useTimelineShows({ project, map, exportView: exportHook.view, hasEdit, editSel, videoView, effects: fxPreview.on, history });
 
   const { onDrops, showSongMapSide, clearSelection, closeCut, openSummary, backToDrops, watchK, watchDrop } = useDropsSide({ step, map, onClips, walkable, selectShots, playhead });
   // the side panel below shows its own accent (Re-run analysis, Make it a drop): the strip then has none
