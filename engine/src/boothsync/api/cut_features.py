@@ -72,7 +72,7 @@ def shuffle(es: EditService, pid: str, body: ShuffleBody, clip: str | None = Non
         if wide is None:
             return {"start": body.start, "end": body.end, "choices": []}
         fixed, _notes = es._fixed(prev, c, Range(start=body.start, end=body.end))
-        tracks = es._tracks(c)
+        tracks = es._gen_tracks(c)
         seen = {_key(prev.shots, *wide)}
         choices = []
         first = secrets.randbits(48)
@@ -102,7 +102,7 @@ def apply(es: EditService, pid: str, body: ApplyBody, clip: str | None = None) -
         c = es._own(pid, c)
         fixed, notes = es._fixed(prev, c, Range(start=body.start, end=body.end))
         wide = reroll_window(prev, body.start, body.end)
-        edit = es._generate(c, es._tracks(c), body.seed, fixed)
+        edit = es._generate(c, es._gen_tracks(c), body.seed, fixed)
         older = [r for r in prev.rerolls if wide is None
                  or not (r.start >= wide[0] - EPS and r.end <= wide[1] + EPS)]
         edit = edit.model_copy(update={

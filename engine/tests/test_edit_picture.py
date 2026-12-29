@@ -175,3 +175,16 @@ def test_the_strobes_one_beat_shots_are_no_slivers():
     shots = [shot(0, 10, "a", "a1", cut="start"), *(shot(10 + k * 0.5, 10.5 + k * 0.5, "bca"[k % 3], "bca"[k % 3] + "1", rate=1) for k in range(6)),
              shot(13, 30, "b", "b1")]
     assert polished(shots) == shots
+
+
+def test_a_stretch_handed_over_is_known_by_its_own_mark_not_by_how_lively_it_is():
+    recs = {"a1": (0, 20), "b1": (0, 100)}
+    out = ensure_picture([shot(0, 30, "a", "a1", cut="start")], recs, OWNER)
+    assert [s.stand_in for s in out] == [False, True]
+    # a dull cut that is the edit's own (nothing moves: 0) is no stand-in, so its neighbour doesn't take its place
+    dull = [shot(0, 10, "b", "b1", cut="start"), shot(10, 20, "a", "a1", alive=0.0, cut="handover"), shot(20, 30, "b", "b1")]
+    assert [s.stand_in for s in ensure_picture(dull, recs, OWNER)] == [False, False, False]
+    # and one given its liveliness since still joins the cut on its own recording
+    lively = [out[1].model_copy(update={"alive": 0.7}), shot(30, 40, "b", "b1", grade=None, alive=0.4)]
+    joined = ensure_picture(lively, recs, OWNER)
+    assert [(s.start, s.end, s.alive, s.stand_in) for s in joined] == [(20, 40, 0.4, False)]

@@ -1,7 +1,9 @@
 """Edit routes: view, generate, settings, shot operations; stale and gone-camera behaviour."""
 from __future__ import annotations
 
+import errno
 import json
+import os
 import time
 
 import pytest
@@ -1368,3 +1370,18 @@ def test_changing_the_edit_reads_the_kept_song_map_and_never_changes_it(client, 
     p, stored = svc.load(pid), svc.stored_analysis(pid)
     kept = svc.effective(pid, stored, p.analysis_overrides, p.tracklist)
     assert calls == [] and kept.model_dump() == effective_analysis(stored, p.analysis_overrides, p.tracklist).model_dump()
+
+
+@pytest.mark.parametrize("no, status, code", [(errno.ENOSPC, 507, "disk_full"), (errno.EROFS, 403, "read_only")])
+def test_a_disk_that_refuses_the_cuts_is_said(client, rig, monkeypatch, no, status, code):
+    pid, _ = rig
+    before = gen(client, pid)
+
+    def refuse(*_a):
+        raise OSError(no, os.strerror(no))
+
+    monkeypatch.setattr("boothsync.edit.store.save_edit", refuse)
+    s = shots(before)[1]
+    r = client.patch(url(pid, "/shots"), json={"ops": [{"op": "lock", "start": s["start"], "end": s["end"]}]})
+    assert (r.status_code, r.json()["error"]) == (status, code)
+    assert "disk" in r.json()["detail"]

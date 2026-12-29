@@ -19,7 +19,7 @@ from boothsync.api.edit import get_edit_service
 from boothsync.api.edit_service import EditService, cached_people
 from boothsync.api.colour import looks_now, set_shots
 from boothsync.api.export import clip_fingerprints, colour_state
-from boothsync.api.services import ApiError, Services, find_recording, get_services, no_analysis
+from boothsync.api.services import ApiError, Services, find_recording, get_services
 from boothsync.clips import InvalidOp, OpsBody, apply_ops, clean_edges, clip_views, needs_analysis
 from boothsync.clips_thumb import first_cut, render_thumb, thumb_keys, thumb_source
 from boothsync.api.clip_edit_ops import find_clip
@@ -179,7 +179,7 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
     def apply(p: Project) -> dict:
         a = _current(svc, project_id, p)
         if a is None and needs_analysis(ops):
-            raise no_analysis(p)
+            raise svc.no_analysis(p)
         duration = a.duration_s if a is not None else (p.master_audio.duration_s if p.master_audio else None)
         try:
             clips, added, existing = apply_ops(p.clips, a, ops, duration)

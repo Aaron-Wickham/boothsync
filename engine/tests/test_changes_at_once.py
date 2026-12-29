@@ -6,7 +6,10 @@ import threading
 from boothsync.project import store as project_store
 from boothsync.project.models import Fps
 from boothsync.project.store import ProjectStore
-from test_api import client, new_project  # noqa: F401
+from boothsync.api.edit_service import LockOp
+from test_api import client, media, new_project  # noqa: F401
+from test_api_analysis import fake  # noqa: F401
+from test_api_edit import gen, rig  # noqa: F401
 
 
 def together(monkeypatch, where, name: str, *changes) -> None:
@@ -77,3 +80,18 @@ def test_the_two_do_meet(monkeypatch):
     kept = Kept()
     together(monkeypatch, kept, "read", lambda: kept.write("a"), lambda: kept.write("b"))
     assert sorted(kept.value.values()) == [0, 1]
+
+
+def test_two_changes_to_one_edit_are_both_saved(client, rig, monkeypatch):  # noqa: F811
+    from boothsync.edit import store as edit_store
+
+    pid, _ = rig
+    made = gen(client, pid)["edit"]["shots"]
+
+    def lock(k):
+        s = made[k]
+        return lambda: client.app.state.edit.patch_shots(pid, [LockOp(op="lock", start=s["start"], end=s["end"])])
+
+    together(monkeypatch, edit_store, "read_edit", lock(1), lock(4))
+    now = client.get(f"/api/projects/{pid}/edit").json()["edit"]["shots"]
+    assert now[1]["locked"] and now[4]["locked"]

@@ -1260,6 +1260,7 @@ def generate(
     # every moment shows a camera's picture: a cut past its camera's file is handed over (boothsync.edit.picture)
     shots = ensure_picture(g.run(fixed), recs, owner if owner is not None else _owner(tracks),
                            bad=bad, beats=g.beats.t if bad is not None else None, edges=edges)
+    shots = rescored(shots, tracks)
     return Edit(created_at=datetime.now(UTC), seed=seed, inputs_hash=inputs_hash, settings=s,
                 shots=shots, stats=g.stats(shots), notes=g.notes(shots))
 
@@ -1306,6 +1307,20 @@ def restat(
     not recomputed here."""
     g = _Gen(a, tracks, recs, s, 0, duration, span)
     return g.stats(shots), g.notes(shots)
+
+
+def rescored(shots: Sequence[Shot], tracks: Sequence[CamTrack]) -> list[Shot]:
+    """`shots` with how alive each handed-over stretch (`stand_in`) is: it was given its camera after the walk scored the rest."""
+    by_cam: dict[str, _Alive] = {}
+    out = []
+    for s in shots:
+        track = next((t for t in tracks if t.camera_id == s.camera_id), None) if s.stand_in else None
+        if track is not None:
+            if track.camera_id not in by_cam:
+                by_cam[track.camera_id] = _Alive(track)
+            s = s.model_copy(update={"alive": round(by_cam[track.camera_id].over(s.start, s.end), 4)})
+        out.append(s)
+    return out
 
 
 def alive_over(track: CamTrack, t0: float, t1: float) -> float:
