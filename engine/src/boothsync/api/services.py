@@ -132,6 +132,12 @@ class ApiError(Exception):
         return str(self.body.get("detail") or self.body.get("error", ""))
 
 
+def no_analysis(project: Project, then: str = ", then try again") -> ApiError:
+    """Why there is no music analysis: nothing to analyze yet, or it isn't ready."""
+    said = f"Wait for the music analysis to finish{then}." if project.master_audio is not None else "Add the music first."
+    return ApiError(409, {"error": "no_analysis", "detail": said})
+
+
 def require_path(raw: str) -> Path:
     p = Path(raw).expanduser()
     if not p.exists():

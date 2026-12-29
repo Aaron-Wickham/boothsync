@@ -31,6 +31,7 @@ from pydantic import BaseModel, PrivateAttr, ValidationError, model_serializer
 from boothsync import aside, kept
 from boothsync.edit.dj_track import TRACK_VERSION, Pin, Seen, dj_gaps, dj_track
 from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffprobe
+from boothsync.project.store import real_numbers_only
 
 log = logging.getLogger(__name__)
 
@@ -190,6 +191,7 @@ def people_path(project_dir: Path, rec_id: str) -> Path:
 def save_people(project_dir: Path, pa: PeopleAnalysis) -> Path:
     """Atomic write (temp file + rename): a failed job leaves no partial file."""
     path = people_path(project_dir, pa.rec_id)
+    real_numbers_only(pa, "the people check")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".people.", suffix=".tmp")
     try:

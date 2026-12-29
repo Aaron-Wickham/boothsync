@@ -34,7 +34,7 @@ from boothsync.api import system as system_api
 from boothsync.api.edit_service import Ctx, EditService, GenerateBody, cached_people
 from boothsync.api import export_saving as saving
 from boothsync.api.export_saving import NAME_BYTES, fit as _fit, safe_name as _safe_name
-from boothsync.api.services import ApiError, Services, get_services
+from boothsync.api.services import ApiError, Services, get_services, no_analysis
 from boothsync.camera_colour import as_normal, picture_at, preview_lut, profile_of, rec_lut
 from boothsync.defaults import change_defaults, load_defaults
 from boothsync.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
@@ -1583,7 +1583,7 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro|crowd|cli
     rides the music as its Level keys do; a mix over full scale is soft-limited."""
     c = es.context(project_id)
     if c.a is None:
-        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
+        raise no_analysis(c.project)
     project, settings = c.project, c.project.export_settings
     master = _master_path(project)
     span = c.a.music_span
@@ -1686,7 +1686,7 @@ def colour_frame(project_id: str, camera_id: str, moment: int = Query(ge=0, lt=1
     its matched Lumetri. 404 no_picture when the camera has no picture then."""
     c = es.context(project_id)
     if c.a is None:
-        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
+        raise no_analysis(c.project)
     project = c.project
     cam = next((x for x in project.cameras if x.id == camera_id), None)
     if cam is None:
@@ -1731,6 +1731,8 @@ def _exported(svc: Services, project_id: str, body: Any) -> Path:
     raw = body.get("path") if isinstance(body, dict) else None
     if not isinstance(raw, str) or not raw:
         raise ApiError(400, {"error": "invalid_body", "detail": "Send {path} of an exported file."})
+    if "\0" in raw:
+        raise ApiError(400, {"error": "outside_exports", "detail": "That file is not in this project's exports folder."})
     path = Path(raw).resolve()
     if (not path.is_relative_to(exports) or path == exports) and not any(
             path == p or path.is_relative_to(p) for p in saving.written(svc.load(project_id), project_id)):

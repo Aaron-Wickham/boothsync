@@ -42,7 +42,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from boothsync import grade_presets, look_files
 from boothsync.api import auto_colour, export as ex
 from boothsync.api.edit_service import EditService, SetColourOp
-from boothsync.api.services import ApiError, Services, find_recording, get_services
+from boothsync.api.services import ApiError, Services, find_recording, get_services, no_analysis
 from boothsync.camera_colour import camera_state, log_cameras, picture_at, profile_of
 from boothsync.colour_files import choose_file, own_names
 from boothsync.colour_match import apply as apply_match, decode_frame
@@ -256,12 +256,17 @@ def _spans(p: Project, sections: list[dict], recs: dict, drawn) -> list[dict]:
     return [{"start": a, "end": b, "recs": drawn(recs, (a + b) / 2, (a + b) / 2, None, None)} for a, b in pairwise(edges) if b - a > 1e-6]
 
 
+def _a_lock(body: dict) -> bool:
+    return body.get("locked") is None or isinstance(body["locked"], bool)
+
+
 @router.patch("/look")
 def patch_look(project_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service),
                svc: Services = Depends(get_services)) -> dict:
     """Body: any of name, strength, file; with a level for its own. {a level, name: null}: back to the wider one's.
     `locked`: for a cut, as in put_grade."""
-    if not isinstance(body, dict) or not set(body) - LEVEL - {"locked"} or set(body) - LEVEL - {"name", "strength", "file", "locked"}:
+    if (not isinstance(body, dict) or not set(body) - LEVEL - {"locked"} or set(body) - LEVEL - {"name", "strength", "file", "locked"}
+            or not _a_lock(body)):
         raise _bad("Send any of: name, strength, file, and a level.")
     at, change = _at(body), {k: v for k, v in body.items() if k not in LEVEL | {"locked"}}
     follow = change == {"name": None}
@@ -320,12 +325,12 @@ def put_grade(project_id: str, body: Any = Body(None), es: EditService = Depends
     With `end` it is what the cut's grade has become at its end; null there: the cut has one colour all through again.
     `look`: the level's own look in the same change, null for the wider one's. A camera whose Light goes back to nothing
     loses what Auto grade adds to it in each light; `lights` puts that back (or not), for undo."""
-    if not isinstance(body, dict) or "grade" not in body or not set(body) & LEVEL or set(body) - LEVEL - {"grade", "look", "locked", "lights"} or not isinstance(body.get("lights", True), bool):
+    if not isinstance(body, dict) or "grade" not in body or not set(body) & LEVEL or set(body) - LEVEL - {"grade", "look", "locked", "lights"} or not isinstance(body.get("lights", True), bool) or not _a_lock(body):
         raise _bad("Send {grade} and a level.")
     look: dict = {}
     if "look" in body:
         try:
-            look["look"] = body["look"] and ColourLook.model_validate(body["look"])
+            look["look"] = None if body["look"] is None else ColourLook.model_validate(body["look"])
         except ValidationError as exc:
             raise _said(exc) from None
     _put_grade(es, svc, project_id, _at(body), _grade(body["grade"]) if body["grade"] is not None or not body.get("end") else None, body.get("locked"), lights=body.get("lights"), **look)
@@ -634,7 +639,7 @@ def export_cube(project_id: str, camera_id: str | None = None, section_t: float 
 @router.post("/file")
 def set_file(project_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service),
              svc: Services = Depends(get_services)) -> dict:
-    if not isinstance(body, dict) or set(body) != {"profile", "path"} or body["profile"] not in LOG_PROFILES:
+    if not isinstance(body, dict) or set(body) != {"profile", "path"} or body["profile"] not in tuple(LOG_PROFILES):
         raise _bad("Send {profile, path}.")
     path = body["path"]
     if path is not None and not isinstance(path, str):
@@ -754,7 +759,7 @@ def frame(project_id: str, camera_id: str | None = None, section_t: float | None
     level = _at({"camera_id": camera_id, "section_t": section_t, "cut_t": cut_t})
     c = es.context(project_id)
     if c.a is None:
-        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
+        raise no_analysis(c.project)
     project, shots = c.project, set_shots(es, project_id)
     try:
         mood = ColourLook.model_validate({"name": name, "file": file})

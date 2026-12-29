@@ -1,3 +1,4 @@
+import errno
 import logging
 import math
 import re
@@ -24,7 +25,7 @@ from boothsync.api.services import ApiError, Services
 from boothsync.api.tighten import Tightener
 from boothsync.jobs.queue import JobQueue
 from boothsync.local_guard import LOCAL_HOSTS, OriginGuard, TokenGuard, allowed_origins, engine_port, engine_token
-from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
+from boothsync.project.store import NotANumberError, NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.media.ffmpeg import ensure_tool_path
 from boothsync.housekeeping import start_sweep
 
@@ -200,6 +201,17 @@ def create_app(
     async def _invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
         # FastAPI's own answer repeats the body it refused, and fails on one with a NaN in it: a bare 500
         return JSONResponse({"detail": _sendable(jsonable_encoder(exc.errors()))}, status_code=422)
+
+    @app.exception_handler(NotANumberError)
+    async def _not_a_number(request: Request, exc: NotANumberError) -> JSONResponse:
+        log.warning("not saved: %s %s: %s", request.method, request.url.path, exc)
+        return JSONResponse({"error": "not_a_number", "detail": "One of the numbers isn't a real number, so nothing was saved."}, status_code=422)
+
+    @app.exception_handler(OSError)
+    async def _too_long(_: Request, exc: OSError) -> JSONResponse:
+        if exc.errno != errno.ENAMETOOLONG:
+            raise exc  # not one to explain away: a server error, with its traceback in the log
+        return JSONResponse({"error": "not_found", "detail": "That name or folder path is too long for this Mac."}, status_code=400)
 
     @app.exception_handler(UnicodeEncodeError)
     async def _half_a_character(request: Request, exc: UnicodeEncodeError) -> JSONResponse:

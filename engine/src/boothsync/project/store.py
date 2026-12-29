@@ -13,7 +13,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from pydantic_core import PydanticSerializationError
 
 from boothsync.defaults import load_defaults
@@ -60,6 +60,13 @@ def _not_a_number(x, at: str = "") -> str | None:
         return None if math.isfinite(x) else at
     pairs = x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, (list, tuple)) else ()
     return next((found for k, v in pairs if (found := _not_a_number(v, f"{at}.{k}" if at else str(k))) is not None), None)
+
+
+def real_numbers_only(model: BaseModel, what: str) -> None:
+    """NotANumberError for a model with a NaN or an infinity in it: JSON has neither, so the file would be
+    saved with a null in its place and could not be read again."""
+    if (at := _not_a_number(model.model_dump())) is not None:
+        raise NotANumberError(f"{at} isn't a real number, so {what} was not saved.")
 
 
 # The project.json format this BoothSync writes. A format change adds 1 and an entry in
@@ -158,6 +165,7 @@ log = logging.getLogger(__name__)
 # One writer at a time: create and rename read the registry, change it and write it back, and two
 # at once would each write back without the other's project.
 _registry_lock = threading.Lock()
+_create_lock = threading.Lock()
 
 
 class RegistryUnreadableError(ValueError):
@@ -293,7 +301,12 @@ class ProjectStore:
         Falls back to `<name>-<id>` when `<name>` exists but is not a project. Raises
         ProjectExistsError rather than ever overwriting a project.json: when `folder` itself
         is a project folder, or `<folder>/<name>` already is one. It is on the list only once it is
-        saved; when that fails (OSError), nothing of it is left behind."""
+        saved; when that fails (OSError), nothing of it is left behind. One at a time: of two asked for at once
+        under one name, the second finds the first."""
+        with _create_lock:
+            return self._create(name, folder)
+
+    def _create(self, name: str, folder: Path | None) -> Project:
         project_id = uuid.uuid4().hex[:12]
         parent = Path(folder) if folder is not None else self.root
         if (parent / "project.json").exists():

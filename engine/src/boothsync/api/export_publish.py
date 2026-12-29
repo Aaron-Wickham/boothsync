@@ -16,6 +16,7 @@ from fastapi.responses import Response
 
 from boothsync.api import export as ex, export_saving as saving
 from boothsync.api.edit_service import Ctx, EditService, GenerateBody
+from boothsync.api.media import DAY_S
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.clips import clip_views
 from boothsync.export.clip import ClipExtras, clip_sequence, clip_window
@@ -81,7 +82,7 @@ def _picture(es: EditService, pid: str, t: float, clip_id: str | None, small: bo
 
 
 @router.get("/poster")
-def poster(project_id: str, t: float = Query(allow_inf_nan=False), clip_id: str | None = Query(None),
+def poster(project_id: str, t: float = Query(ge=-DAY_S, le=DAY_S), clip_id: str | None = Query(None),
            es: EditService = Depends(ex.get_edit_service)) -> Response:
     img, _, _ = _picture(es, project_id, t, clip_id, True)
     return Response(img, media_type="image/jpeg", headers={"Cache-Control": "no-store"})

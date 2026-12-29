@@ -36,7 +36,7 @@ from boothsync.api import export as ex, export_saving as saving
 from boothsync.api.colour import set_shots
 from boothsync.api.edit_service import EditService, GenerateBody
 from boothsync.api.export_queue import LANE, ExportQueue, Item, copy_edits, get_queue
-from boothsync.api.services import ApiError, Services, find_camera, get_services
+from boothsync.api.services import ApiError, Services, find_camera, get_services, no_analysis
 from boothsync.clips import clip_views
 from boothsync.export.clip import clip_sequence, clip_window
 from boothsync.export.crowd_stem import StemCancelled, bed_stretches, ensure_stem
@@ -69,7 +69,7 @@ def get_edit(es: EditService = Depends(ex.get_edit_service)) -> EditService:
 def room_mics(project_id: str, es: EditService = Depends(get_edit)) -> list[dict]:
     c = es.context(project_id)
     if c.a is None:
-        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
+        raise no_analysis(c.project)
     return ex.room_mic_view(c.project, c.a.music_span)
 
 
@@ -97,7 +97,7 @@ def mic_delay(project_id: str, camera_id: str, es: EditService = Depends(get_edi
     """The measured estimate (export/mic_delay.py); `delay_ms` null with a `reason` when it can't be told."""
     c = es.context(project_id)
     if c.a is None:
-        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
+        raise no_analysis(c.project)
     find_camera(c.project, camera_id)
     return estimate_delay(c.project, camera_id, c.a.music_span).model_dump(mode="json")
 
@@ -276,6 +276,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
 
 # ------------------------------------------------------------------ the MP4 render
 
+MAX_RENDERS = 500
 _RENDERS: dict[str, dict] = {}
 
 
@@ -545,6 +546,8 @@ def submit_render(svc: Services, pid: str, target: str, run: Callable[[Any], dic
         got = run(progress)
         ready.wait(5)
         _RENDERS[job_id[0]] = got
+        while len(_RENDERS) > MAX_RENDERS:
+            _RENDERS.pop(next(iter(_RENDERS)), None)
 
     job = svc.jobs.submit("render", pid, target, kept, **how)
     job_id[0] = job.id
