@@ -580,6 +580,16 @@ describe("the Color panel: looks", () => {
     expect(await screen.findByRole("button", { name: "Remove Night film.cube" })).toBeInTheDocument();
   });
 
+  it("a file that was added but couldn't be used: it is there to choose, and the words say that", async () => {
+    vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/Night film.cube"] } as never);
+    vi.spyOn(colourApi, "addFiles").mockResolvedValue({ ...settings({ files: [file] }), added: ["f1"], failed: [] } as never);
+    vi.spyOn(colourApi, "setLook").mockRejectedValue(new Error("no"));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a LUT" }));
+    expect(await screen.findByText("Added, but not used yet. Choose it under Look.")).toBeInTheDocument();
+    expect(within(screen.getByRole("radiogroup", { name: "Look" })).getByRole("radio", { name: /Night film/ })).toBeInTheDocument();
+  });
+
   it("a cut's own look is used over its section's, and let go again; a file it uses is taken off it first", async () => {
     const look = { name: "file" as const, file: "f1", strength: 100 };
     const cut = { start: 10, end: 30, locked: true, grade: NEW_GRADE, look, recs: {} };

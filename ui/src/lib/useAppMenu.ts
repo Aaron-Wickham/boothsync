@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, isTimeout } from "../api/client";
+import { describeError } from "./errors";
 import type { Project } from "../api/types";
 import { KEY_ACTIONS, SCREEN_ACTIONS, handlerFor, pressKey, runScreenAction, useMenuState } from "./appMenu";
 import { closeLayers, dialogOpen, topLayerOpen, useDialogOpen } from "../ui/layers";
@@ -54,7 +55,8 @@ async function copyChapters(pid: string, toast: ReturnType<typeof useToast>) {
       } catch {
         say = "Couldn't copy. Copy them from the Export step.";
       }
-    } else say = view.status === "blocked" ? `No chapters yet. ${blockedText(view.blocked_reason).title}.` : "No chapters yet. They come from your songs.";
+    } else if (view.blocked_reason === "no_analysis" && (await api.getAnalysis(pid)).status === "failed") say = "No chapters yet. The music analysis failed.";
+    else say = view.status === "blocked" ? `No chapters yet. ${blockedText(view.blocked_reason).title}.` : "No chapters yet. They come from your songs.";
   } catch (e) {
     say = isTimeout(e) ? "The chapters aren't ready yet. Try again in a minute." : "Couldn't get the chapters. Try again.";
   } finally {
@@ -113,7 +115,10 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
           return step("import", () => pressKey({ key: "A", code: "KeyA", shift: true }));
         case "file.trackFiles":
           if (!pid) return;
-          return void api.pick("tracks").then((r) => (r.paths.length ? api.addTrackFiles(pid, r.paths) : null)).catch(() => {});
+          return void api.pick("tracks").then(
+            (r) => (r.paths.length ? api.addTrackFiles(pid, r.paths).catch((e) => void live.current.toast(describeError(e, "Couldn't add the track files. Try again."))) : null),
+            (e) => void live.current.toast(describeError(e, "Couldn't open the picker. Try again.", { plainOnly: true })),
+          );
         case "file.soundcloud":
           return step("import", () => {
             const card = document.querySelector<HTMLElement>(".import-tracklist");
@@ -123,7 +128,7 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
             later(() => card?.querySelector<HTMLTextAreaElement>(".tracklist-field")?.focus(), 50);
           });
         case "file.reanalyze":
-          return pid ? void api.reanalyze(pid).catch(() => {}) : undefined;
+          return pid ? void api.reanalyze(pid).catch((e) => void live.current.toast(describeError(e, "Couldn't start the music analysis. Try again."))) : undefined;
         case "file.export":
           return step("export");
         case "file.chapters":

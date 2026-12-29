@@ -5,7 +5,7 @@
  */
 import "../styles/export-extras.css";
 import { useContext, useId } from "react";
-import { api, colourApi } from "../api/client";
+import { api, ApiError, colourApi } from "../api/client";
 import type { CameraColour, ColorProfile, Job, LogProfileId } from "../api/types";
 import { filmedText, isLog, isWide, type ColourHook } from "../lib/colour";
 import { describeError } from "../lib/errors";
@@ -67,8 +67,14 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       return void toast(describeError(e, "Couldn't open the picker. Try again.", { plainOnly: true }));
     }
     if (!paths.length) return;
-    const ok = await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, paths[0]));
-    toast(ok ? "Using your color file" : "That isn't a color file BoothSync can use. Try the .cube version.");
+    let why: unknown = null;
+    const ok = await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, paths[0]).catch((e) => {
+      why = e;
+      throw e;
+    }));
+    if (ok) return void toast("Using your color file");
+    const notOne = why instanceof ApiError && why.code === "bad_colour_file";
+    toast(notOne ? "That isn't a color file BoothSync can use. Try the .cube version." : describeError(why, "Couldn't use that color file. Try again."));
   };
   const dropFile = async () => {
     if (!(await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, null)))) toast("Couldn't change the color file. Try again.");

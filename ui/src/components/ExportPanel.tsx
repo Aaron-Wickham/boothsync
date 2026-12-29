@@ -24,6 +24,7 @@ import { CrowdShaping, LoudnessControl, MicDistance, RoomMicTiles } from "./Expo
 import { ExportExtras, ExportWarnings, RenderDone, RenderStatus, SavedFiles } from "./ExportPanelOut";
 import { createAuditionPlayer, type AuditionPlayer } from "../lib/audition";
 import {
+  analysisBlock,
   blockedText,
   latestExport,
   changeErrorText,
@@ -39,6 +40,9 @@ import {
   secs,
 } from "../lib/exportPanel";
 import type { ExportHook } from "../lib/useExport";
+import { describeError } from "../lib/errors";
+import { COPY } from "../lib/songMap";
+import { useAnalysis } from "../lib/useAnalysis";
 import { useColour } from "../lib/colour";
 import { SlowNote } from "../ui/SlowNote";
 import { useExportSteps } from "../lib/exportSteps";
@@ -491,6 +495,46 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
   );
 }
 
+/** Waiting for the music analysis, or why it isn't coming, with the way to run it again. */
+function NoAnalysis({ project }: { project: Project }) {
+  const analysis = useAnalysis(project.id, { masterKey: `${project.master_audio?.path ?? ""}|${project.master_offline}` });
+  const lost = useEngineLost();
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const over = analysisBlock(analysis.view, project);
+  if (!over) return <EmptyState title={blockedText("no_analysis").title}>{blockedText("no_analysis").body}</EmptyState>;
+  const again = async () => {
+    setStarting(true);
+    setError(null);
+    try {
+      await analysis.reanalyze();
+    } catch (e) {
+      setError(describeError(e, "Couldn't start the music analysis. Try again."));
+    } finally {
+      setStarting(false);
+    }
+  };
+  return (
+    <>
+      <EmptyState
+        title={over.title}
+        action={
+          <Button busy={starting} busyLabel="Starting…" disabled={lost || project.master_offline} onClick={() => void again()}>
+            {over.action}
+          </Button>
+        }
+      >
+        {project.master_offline ? COPY.rerunOffline : over.body}
+      </EmptyState>
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 interface After {
   to: "premiere" | "fcp";
   exists: Exists;
@@ -690,6 +734,8 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           <SlowNote />
         </div>
       );
+  } else if (view.status === "blocked" && view.blocked_reason === "no_analysis") {
+    body = <NoAnalysis project={project} />;
   } else if (view.status === "blocked" || !view.effective || !view.limits) {
     const b = blockedText(view.blocked_reason);
     body = (
