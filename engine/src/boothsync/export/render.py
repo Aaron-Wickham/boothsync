@@ -45,7 +45,6 @@ from boothsync.areas import in_all
 from boothsync.export import color_chip
 from boothsync.export.bitrate import over_target, read_settled
 from boothsync.export.encode import COLOUR_TAGS, EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed, ThroughFailed
-from boothsync.export.fades import CROSSFADE_CURVE, along
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, MixCancelled, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.recipe import Spec, auto_mbps, encoder_args, sound_args
@@ -58,7 +57,7 @@ from boothsync.media import hdr as hlg
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 from boothsync.media.cut_off import has_picture_at
 from boothsync.media.expr import num, piecewise
-from boothsync.media.ffmpeg import AS_JPEG, chip_args, lut_filter
+from boothsync.media.ffmpeg import AS_JPEG, TEXT, chip_args, lut_filter, one_shot
 from boothsync.media.working import white_of
 
 log = logging.getLogger(__name__)
@@ -129,35 +128,19 @@ def geometry(item: ClipItem, media: Media, w: int, h: int, off: int = 0, k: floa
     return sc, ov
 
 
-def fades(item: ClipItem, fps: float) -> list[str]:
-    """The item's Opacity ramps as fades from and to black. A cut inside a fade leaves each item a part of it: that part is
-    drawn as the whole fade begun before the item, or ending after it, so the picture goes on as it was over the cut."""
+def fades(item: ClipItem, rate: str) -> list[str]:
+    """The item's Opacity over black, straight from key to key as Premiere and Resolve draw it, so the fade has the same
+    curve everywhere and goes on as it was over a cut. The filters need the picture's frames in order from its first."""
     p = _param(item, "opacity")
     if p is None or not p.keys:
         return []
     pts = _points(item, p, 100.0)
-    out = []
-    peak = max(v for _, v in pts)
-    first = next(k for k, (_, v) in enumerate(pts) if v >= peak - 0.01)
-    last = next(k for k in reversed(range(len(pts))) if pts[k][1] >= peak - 0.01)
-    if pts[0][1] < 99.99 and (first > 0 or len(pts) == 1):
-        out.append(_fade("in", pts[0], pts[first], fps))
-    if pts[-1][1] < 99.99 and last < len(pts) - 1:
-        out.append(_fade("out", pts[last], pts[-1], fps))
-    return out
-
-
-def _fade(way: str, a: tuple[int, float], b: tuple[int, float], fps: float) -> str:
-    """The fade that has the opacity of `a` (frame, %) at its frame and that of `b` at its own."""
-    # how far into the fade each is: ffmpeg's goes evenly from one end to the other
-    u, v = (x if way == "in" else 1 - x for x in (along(p[1] / 100, CROSSFADE_CURVE) for p in (a, b)))
-    long = max(1, b[0] - a[0]) / fps / (v - u) if v - u > 1e-6 else 1000.0  # (one frame of it: held where it is)
-    begins = a[0] / fps - u * long
-    drawn = f"fade=t={way}:st={max(0.0, begins):.6f}:d={long:.6f}"
-    if begins > -1e-6:
-        return drawn
-    # ffmpeg takes no start before 0: the picture's times are moved on while it is faded, and back
-    return f"setpts=PTS+{-begins:.6f}/TB,{drawn},setpts=PTS-{-begins:.6f}/TB"
+    if min(v for _, v in pts) > 99.99:
+        return []
+    # ffmpeg's fade goes evenly with the picture's time: each frame is given the time at which it is as far as the keys say,
+    # and then its own time back. Just short of the end, which is no change at all: after it the fade would be over for good
+    level = piecewise([(f, 1 + min(0.99999, max(0.0, v / 100))) for f, v in pts], 0, "N")
+    return ["settb=AVTB", f"setpts='({level})/TB'", "fade=t=in:st=1:d=1", f"setpts='N/({rate})/TB'"]
 
 
 SPLIT_WIDTH = 0.011  # a full colour split pulls red and blue this share of the picture apart, each way
@@ -259,7 +242,7 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
         # 16 bits between the tables: the last one stretches the steps near white
         post = ["format=gbrp16le", *post, lut_filter(hlg.cube_file(folder, white)), hlg.IN_YUV, f"format={pix}", hlg.SAY]
     if off == 0:
-        post += fades(item, fps)
+        post += fades(item, rate_str(seq))
     post += [f"format={pix}", hlg.SAY if hdr else SAY_709, "setsar=1", *light_filters(list(lights), w, frames, pix, hdr)]
     if within is not None and within != (w, h):
         W, H = within
@@ -310,7 +293,7 @@ def without_picture(seq: ExportSequence) -> int:
 
 def _encoders() -> str:
     try:
-        return subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, check=False).stdout
+        return one_shot(["ffmpeg", "-hide_banner", "-encoders"], **TEXT).stdout
     except OSError:
         return ""
 
@@ -385,7 +368,7 @@ def run(cmd: list[str], cancel: Callable[[], bool] | None = None, on_frame: Call
         on_seconds: Callable[[float], None] | None = None) -> None:
     """ffmpeg with `-progress`: `on_frame(frames done)`, `on_seconds(seconds written)`; killed (RenderCancelled) when `cancel()` says so."""
     full = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *cmd]
-    proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **TEXT)
     tail: deque[str] = deque(maxlen=30)
 
     def drain() -> None:
@@ -464,7 +447,7 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
             k += 1
             if mark is not None:
                 inputs += ["-i", mark.path]
-                graph.append(mark_graph(mark, f"[{k}:v]", bare, f"[p{j}]", pix, rate_str(seq), n, fades(p.item, seq_fps(seq.rate)),
+                graph.append(mark_graph(mark, f"[{k}:v]", bare, f"[p{j}]", pix, rate_str(seq), n, fades(p.item, rate_str(seq)),
                                         lut_filter(hlg.cube_file(folder, 1.0)) if hdr else None))
                 k += 1
         labels.append(f"[p{j}]")
@@ -518,7 +501,7 @@ def _cut_short(seq: ExportSequence, parts: list[_Piece]) -> list[str]:
 
 
 def _reads(image: str) -> bool:
-    return subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", image, "-frames:v", "1", "-f", "null", "-"], capture_output=True).returncode == 0
+    return one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", image, "-frames:v", "1", "-f", "null", "-"]).returncode == 0
 
 
 def _told(exc: BaseException, dest: Path) -> None:

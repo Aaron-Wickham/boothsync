@@ -30,12 +30,6 @@ def rise(u: T, curve: Curve) -> T:
     return float(out) if np.isscalar(u) else out  # type: ignore[return-value]
 
 
-def along(v: float, curve: Curve) -> float:
-    """How far (0..1) into its rise a fade is when it has reached `v` (0..1): `rise` the other way round."""
-    s = min(1.0, max(0.0, v))
-    return math.asin(s if curve == "equal_power" else math.sqrt(s)) / (math.pi / 2)
-
-
 @dataclass(frozen=True)
 class FadePlan:
     start: float  # S
