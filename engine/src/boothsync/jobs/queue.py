@@ -28,6 +28,7 @@ ProgressFn = Callable[[float, str], None]
 
 log = logging.getLogger(__name__)
 
+MAX_FINISHED = 2000  # finished jobs kept; the oldest go first
 MAX_EVENTS = 5000  # in-memory event log is a ring buffer of this many entries
 _PROGRESS_MIN_INTERVAL_S = 0.1  # ~10 progress events/second per job
 
@@ -136,6 +137,7 @@ class JobQueue:
         job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target, label=label, retryable=retryable,
                   created_at=time.time(), work_s=work_s, weight=weight, then=then or [], export=export, later=later)  # type: ignore[arg-type]
         with self._lock:
+            self._drop_oldest()
             self._jobs[job.id] = job
             self._order.append(job.id)
             self._cancel_flags[job.id] = threading.Event()
@@ -153,6 +155,16 @@ class JobQueue:
             except RuntimeError:  # the executor shut down between the check and the submit
                 pass
         return self._cancel_unscheduled(job.id)
+
+    def _drop_oldest(self) -> None:
+        """Forget the oldest finished jobs past MAX_FINISHED (lock held by caller)."""
+        if len(self._order) < MAX_FINISHED:
+            return
+        over = len([i for i in self._order if self._jobs[i].status in _TERMINAL]) - MAX_FINISHED + 1
+        for job_id in [i for i in self._order if self._jobs[i].status in _TERMINAL and i not in self._settling][:max(0, over)]:
+            for kept in (self._jobs, self._cancel_flags, self._done_events):
+                kept.pop(job_id, None)
+            self._order.remove(job_id)
 
     def start(self, job_id: str) -> bool:
         """Let a held job run. False when it was cancelled meanwhile."""
@@ -355,6 +367,8 @@ class JobQueue:
         except JobCancelled:
             self._finalize(job_id, "cancelled", None)
         except Exception as exc:  # noqa: BLE001 - job failures are data
+            if classify(exc) != "said":  # one with words for the user explains itself
+                log.error("%s job %s (project %s) failed", job.kind, job_id, job.project_id, exc_info=exc)
             self._finalize(job_id, "failed", f"{type(exc).__name__}: {getattr(exc, 'job_error_text', exc)}", classify(exc))
         else:
             self._finalize(job_id, "done", None)

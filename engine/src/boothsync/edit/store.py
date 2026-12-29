@@ -25,6 +25,7 @@ from boothsync.edit.guard import confirmed, in_full_set
 from boothsync.edit.models import Edit
 from boothsync.edit.video import VideoAnalysis
 from boothsync.project.models import EditSettings, KindOverride, PartOverride, Project, SongOverride
+from boothsync.project.store import real_numbers_only
 from boothsync.sync.service import to_master
 
 log = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ def _path(project_dir: Path, clip_id: str | None) -> Path:
 
 def save_edit(project_dir: Path, edit: Edit, clip_id: str | None = None) -> Path:
     path = _path(project_dir, clip_id)
+    real_numbers_only(edit, "the edit")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".edit.", suffix=".tmp")
     try:

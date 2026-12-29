@@ -1,406 +1,230 @@
-"""project.json, the list of projects and the preset files, kept whole: numbers that aren't numbers, damaged
-entries, a full or read-only disk, and files a newer BoothSync wrote."""
+"""What the project's own files hold: only numbers and names that can be read back, and never one file over another."""
 from __future__ import annotations
 
-import errno
-import json
+import asyncio
+import logging
 import math
-from pathlib import Path
+import threading
+import time
 
 import pytest
-from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
-from conftest import TEST_HOSTS
-from boothsync import export_presets, grade_presets
-from boothsync.app import create_app
-from boothsync.edit import looks, motion_presets
-from boothsync.project import store as store_mod
-from boothsync.project.grading import Grade
-from boothsync.project.models import Camera, ColourLook, EffectSetting, Fps, MediaInfo, Recipe, Recording, SyncResult
-from boothsync.project.store import NotFound, ProjectOpenError, ProjectStore
+from boothsync import clips as clips_mod, music_settings
+from boothsync.analysis.store import analysis_path, load_analysis, save_analysis
+from boothsync.api import edit_service
+from boothsync.api.ws import events
+from boothsync.edit import generate
+from boothsync.edit.store import edit_path, read_edit, save_edit
+from boothsync.jobs import queue as jobs_queue
+from boothsync.jobs.failure import JobError
+from boothsync.jobs.queue import JobQueue
+from boothsync.project.models import Camera, Recording, RoomSound
+from boothsync.project.store import NotANumberError, ProjectExistsError, ProjectStore
 
-
-@pytest.fixture(autouse=True)
-def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
-    return tmp_path / "home"
-
-
-@pytest.fixture
-def store(tmp_path):
-    return ProjectStore(tmp_path / "projects")
+from test_api import client, media  # noqa: F401
+from test_api_analysis import fake  # noqa: F401
+from test_api_edit import gen
+from test_api_export import rig  # noqa: F401
+from test_api_clips import patch
 
 
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path / "projects", ui_dist=tmp_path / "none", allowed_hosts=TEST_HOSTS)) as c:
-        yield c
+# ------------------------------------------------------------------ numbers
 
 
-def _file(store, pid) -> Path:
-    return store.project_dir(pid) / "project.json"
+def test_an_edit_with_a_number_that_isnt_one_is_refused_and_the_one_before_stays(client, rig):
+    pid, *_ = rig
+    gen(client, pid)
+    folder = client.app.state.store.project_dir(pid)
+    was = edit_path(folder).read_bytes()
+    edit, _ = read_edit(folder)
+    edit.shots[1].start = math.nan
+    with pytest.raises(NotANumberError, match="shots.1.start"):
+        save_edit(folder, edit)
+    assert edit_path(folder).read_bytes() == was
+    assert read_edit(folder)[0].shots[1].start > 0
 
 
-def _with_a_recording(store, **sync) -> str:
-    p = store.create("Gig")
-    m = MediaInfo(path="/x/a.mp4", duration_s=100.0, width=1920, height=1080, fps=Fps(num=30, den=1), video_codec="h264", bit_depth=8,
-                  aspect_label="16:9", color_profile="standard", color_confidence=1.0, has_audio=True, audio_sample_rate=48000,
-                  creation_time=None, camera_model=None, is_gopro=False, variable_fps=False)
-    p.cameras = [Camera(id="c", label="Cam", recordings=[Recording(id="r1", files=[m.path], media=[m], duration_s=100.0)])]
-    p.sync["r1"] = SyncResult(**{"offset_s": 1.0, "drift_ppm": 0.0, "confidence": 1.0, "status": "ok", **sync})
-    store.save(p)
-    return p.id
+def test_an_analysis_with_a_number_that_isnt_one_is_refused_and_the_one_before_stays(client, rig):
+    pid, *_ = rig
+    folder = client.app.state.store.project_dir(pid)
+    was = analysis_path(folder).read_bytes()
+    stored = load_analysis(folder)
+    with pytest.raises(NotANumberError, match="duration_s"):
+        save_analysis(folder, stored.model_copy(update={"duration_s": math.inf}))
+    assert analysis_path(folder).read_bytes() == was
 
 
-# -- numbers that aren't numbers ----------------------------------------------
+@pytest.mark.parametrize("say", [clips_mod.mmss, edit_service._mmss, generate._mmss])
+def test_times_past_an_hour_are_said_in_hours_as_the_screens_say_them(say):
+    assert [say(t) for t in (-1, 59.99, 3599.9, 3600, 4512.4, 36000)] == ["0:00", "0:59", "59:59", "1:00:00", "1:15:12", "10:00:00"]
 
 
-@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
-def test_a_project_with_a_number_that_isnt_one_is_not_saved(store, bad):
-    pid = _with_a_recording(store)
-    before = _file(store, pid).read_bytes()
-    p = store.load(pid)
-    p.sync["r1"].nudge_s = bad
-    with pytest.raises(ValueError, match="nothing was saved"):
-        store.save(p)
-    assert _file(store, pid).read_bytes() == before
-    assert store.load(pid).sync["r1"].nudge_s == 0.0
+# ------------------------------------------------------------------ names and ids
 
 
-def test_a_change_that_makes_one_is_answered_and_the_project_still_opens(client):
-    svc = client.app.state.services
-    pid = _with_a_recording(svc.store)
-
-    def spoil(p):
-        p.sync["r1"].nudge_s = math.inf
-
-    from boothsync.api.services import ApiError
-
-    with pytest.raises(ApiError) as e:
-        svc.mutate(pid, spoil)
-    assert e.value.status == 422 and "nothing was saved" in e.value.body["detail"]
-    assert client.get(f"/api/projects/{pid}").status_code == 200
+@pytest.mark.parametrize("bad", ["", "..", ".x", "../../etc", "a/b", "a\0b"])
+def test_an_id_that_would_lead_out_of_the_project_is_refused(bad):
+    for make in (lambda i: Camera(id=i, label="x"), lambda i: RoomSound(id=i, label="x"),
+                 lambda i: Recording(id=i, files=[], media=[], duration_s=1)):
+        with pytest.raises(ValidationError):
+            make(bad)
+        assert make("r-loud").id == "r-loud"
 
 
-@pytest.mark.parametrize("method, path, body", [
-    ("POST", "sync/r1/nudge", '{"delta_s": Infinity}'),
-    ("POST", "sync/r1/nudge", '{"delta_s": 1e308}'),
-    ("POST", "sync/r1/nudge", '{"delta_s": NaN}'),
-    ("PUT", "sync/r1", '{"offset_s": -Infinity}'),
-    ("PUT", "sync/r1", '{"offset_s": 1e999}'),
-    ("PUT", "sync/r1", '{"offset_s": "\\ud800"}'),
-])
-def test_a_body_with_no_real_number_is_refused_with_a_reason(client, method, path, body):
-    pid = _with_a_recording(client.app.state.store)
-    r = client.request(method, f"/api/projects/{pid}/{path}", content=body, headers={"content-type": "application/json"})
-    assert r.status_code == 422, r.text
-    assert r.json()["detail"][0]["msg"] and r.json()["detail"][0]["loc"][0] == "body"
-    assert client.get(f"/api/projects/{pid}").json()["sync"]["r1"]["offset_s"] == 1.0
+def test_two_projects_made_at_once_under_one_name_are_one(tmp_path, monkeypatch):
+    store = ProjectStore(tmp_path / "root")
+    from boothsync.project import store as store_mod
+
+    real = store_mod._write_project
+    monkeypatch.setattr(store_mod, "_write_project", lambda *a: (time.sleep(0.2), real(*a))[1])
+    came: list = []
+
+    def make():
+        try:
+            came.append(store.create("Friday"))
+        except ProjectExistsError as exc:
+            came.append(exc)
+
+    both = [threading.Thread(target=make) for _ in range(2)]
+    [t.start() for t in both]
+    [t.join() for t in both]
+    assert sorted(type(x).__name__ for x in came) == ["Project", "ProjectExistsError"]
+    assert [d.name for d in (tmp_path / "root").iterdir() if d.is_dir()] == ["Friday"]
 
 
-def test_text_with_half_a_character_is_refused_with_a_reason(client):
-    def send(method, path, body):
-        r = client.request(method, path, content=body, headers={"content-type": "application/json"})
-        assert r.status_code == 422, (path, r.text)
-        assert "can't be saved" in r.json()["detail"]
-
-    send("POST", "/api/projects", '{"name": "\\ud83d"}')
+def test_a_name_too_long_to_rename_to_is_too_long_to_make(client):
+    r = client.post("/api/projects", json={"name": "x" * 121})
+    assert (r.status_code, r.json()["error"]) == (400, "invalid_name")
     assert client.get("/api/projects").json() == []
-    pid = client.post("/api/projects", json={"name": "Gig"}).json()["id"]
-    send("PATCH", f"/api/projects/{pid}", '{"name": "\\ud83d"}')
-    send("POST", f"/api/projects/{pid}/cameras", '{"label": "\\ud83d"}')
-    p = client.get(f"/api/projects/{pid}").json()
-    assert (p["name"], p["cameras"]) == ("Gig", [])
+    pid = client.post("/api/projects", json={"name": "x" * 120}).json()["id"]
+    assert client.post(f"/api/projects/{pid}/cameras", json={"label": "y" * 121}).status_code == 400
+    cam = client.post(f"/api/projects/{pid}/cameras", json={"label": "Booth"}).json()["id"]
+    assert client.patch(f"/api/projects/{pid}/cameras/{cam}", json={"label": "y" * 121}).status_code == 400
+    assert [c["label"] for c in client.get(f"/api/projects/{pid}").json()["cameras"]] == ["Booth"]
 
 
-@pytest.mark.parametrize("settings", [
-    {"parts": [{"t": math.inf, "effects": {}}]},
-    {"parts": [{"t": math.nan, "effects": {}}]},
-    {"songs": [{"t": math.inf, "motion": {"on": True}}]},
-    {"motion": {"on": True, "params": {"zoom_pct": math.inf}}},
-    {"motion": {"on": True, "params": {"zoom_pct": math.nan}}},
-    {"motion": {"on": True, "params": {"zoom": {"drop": -math.inf}}}},
-    {"motion": {"on": True, "params": {"zoom_pct": 10**400}}},
-])
-def test_effect_settings_take_real_numbers_only(settings):
-    from pydantic import ValidationError
+def test_a_clip_put_back_keeps_the_rules_of_a_clips_name_and_poster(client, rig):
+    pid, *_ = rig
+    clip = patch(client, pid, {"op": "add_span", "start": 20, "end": 50, "name": "One"}).json()["clips"][0]
+    kept = {k: clip[k] for k in ("id", "start", "end", "source", "created_at")}
 
-    from boothsync.project.models import EffectSettings
+    def restored(**change) -> tuple:
+        r = patch(client, pid, {"op": "restore", "clips": [kept | {"name": "One"} | change]})
+        assert r.status_code == 200, r.text
+        c = client.app.state.store.load(pid).clips[0]
+        return c.name, c.poster_t
 
-    with pytest.raises(ValidationError):
-        EffectSettings.model_validate(settings)
-
-
-# -- the list of projects -------------------------------------------------------
+    assert restored(name="a\x01b") == ("ab", None)
+    assert restored(poster_t=99999) == ("One", None)
+    assert restored(poster_t=-5) == ("One", None)
+    assert restored(poster_t=clip["start"] + 2) == ("One", clip["start"] + 2)
+    assert patch(client, pid, {"op": "restore", "clips": [kept | {"name": "\x01\x02"}]}).status_code == 400
 
 
-def _entries(home, change) -> None:
-    f = home / "projects.json"
-    raw = json.loads(f.read_text())
-    change(raw)
-    f.write_text(json.dumps(raw))
+# ------------------------------------------------------------------ track files
 
 
-@pytest.mark.parametrize("entry", [None, 5, [], "", {}, {"folder": None}, {"folder": 7, "name": 3}, {"folder": "", "created_at": 12}])
-def test_one_bad_entry_is_listed_as_offline_and_breaks_nothing(store, home, entry):
-    good = store.create("Good")
-    _entries(home, lambda raw: raw.update(bad=entry))
-    by_id = {s.id: s for s in store.list()}
-    assert by_id[good.id].offline is False and by_id["bad"].offline is True
-    assert set(store.names()) == {good.id, "bad"} and store.names()[good.id] == "Good"
-    assert store.load(good.id).name == "Good"
-    with pytest.raises(NotFound):
-        store.project_dir("bad")
-    another = store.create("Another")  # and it stays on the list when the list is written again
-    assert {s.id for s in store.list()} == {good.id, "bad", another.id}
-    copy = store.root.parent / "elsewhere"
-    store.project_dir(another.id).rename(copy)
-    assert store.open(copy)[1] is True
-    store.forget("bad")
-    assert {s.id for s in store.list()} == {good.id, another.id}
+def test_two_track_files_of_one_name_are_both_kept(client):
+    pid = client.post("/api/projects", json={"name": "x"}).json()["id"]
+
+    def put(data: bytes) -> str:
+        return client.put(f"/api/projects/{pid}/tracklist/upload", params={"name": "01 Intro.mp3"}, content=data).json()["path"]
+
+    first, second, again = put(b"one"), put(b"two"), put(b"one")
+    assert first != second and again == first
+    assert (open(first, "rb").read(), open(second, "rb").read()) == (b"one", b"two")
+    assert first.endswith("/01 Intro.mp3") and second.endswith("/01 Intro.mp3")  # the song is found by its name
+    folder = client.app.state.store.project_dir(pid) / "tracks"
+    assert not [p for p in folder.rglob("*.part")]
 
 
-def test_an_entry_that_lost_its_folder_can_be_removed_in_the_app(client, home):
-    client.post("/api/projects", json={"name": "Good"})
-    _entries(home, lambda raw: raw.update(bad=None))
-    assert [p["offline"] for p in client.get("/api/projects").json()] == [False, True]
-    assert client.get("/api/projects/bad").status_code == 404
-    assert client.delete("/api/projects/bad").status_code == 200
-    assert client.delete("/api/projects/bad").status_code == 404
-    assert len(client.get("/api/projects").json()) == 1
+# ------------------------------------------------------------------ settings, jobs, events
 
 
-def test_an_entry_with_no_date_or_one_without_a_time_zone_still_sorts(store, home):
-    a, b, c = store.create("A"), store.create("B"), store.create("C")
-    _file(store, b.id).unlink()  # offline: its date is the list's
-    _file(store, c.id).unlink()
+def test_two_music_settings_changed_at_once_both_hold(monkeypatch):
+    real = music_settings.load_settings
 
-    def change(raw):
-        raw[b.id]["created_at"] = "2024-05-01T10:00:00"
-        raw[c.id]["created_at"] = None
+    def slow(*a):
+        got = real(*a)
+        time.sleep(0.2)
+        return got
 
-    _entries(home, change)
-    assert [s.id for s in store.list()] == [a.id, b.id, c.id]
-
-
-def test_a_project_whose_own_date_has_no_time_zone_still_sorts(store):
-    a, b = store.create("A"), store.create("B")
-    f = _file(store, b.id)
-    f.write_text(json.dumps({**json.loads(f.read_text()), "created_at": "2024-05-01T10:00:00"}))
-    assert [s.id for s in store.list()] == [a.id, b.id]
+    monkeypatch.setattr(music_settings, "load_settings", slow)
+    both = [threading.Thread(target=music_settings.update_settings, kwargs=c) for c in ({"acoustid_key": "k1"}, {"learn_from_answers": False})]
+    [t.start() for t in both]
+    [t.join() for t in both]
+    assert (real().acoustid_key, real().learn_from_answers) == ("k1", False)
 
 
-@pytest.mark.parametrize("text", ["[]", "null", "5", '"x"', "", "{", "true"])
-def test_a_project_file_that_holds_something_else_is_damaged_and_breaks_nothing(client, text):
-    store = client.app.state.store
-    good, bad = store.create("Good"), store.create("Bad")
-    _file(store, bad.id).write_text(text)
-    assert {s.id: s.offline for s in store.list()} == {good.id: False, bad.id: True}
-    assert len(client.get("/api/projects").json()) == 2
-    r = client.get(f"/api/projects/{bad.id}")
-    assert r.status_code == 409 and r.json()["error"] == "project_unreadable"
-    assert r.json()["detail"].startswith("This project's file can't be read: it's damaged.")
-    folder = store.project_dir(bad.id)
-    store.forget(bad.id)
-    with pytest.raises(ProjectOpenError) as e:
-        store.open(folder)
-    assert e.value.code == "project_unreadable"
+def test_with_no_music_the_answer_is_to_add_it(client):
+    pid = client.post("/api/projects", json={"name": "x"}).json()["id"]
+    p = f"/api/projects/{pid}"
+    answers = [client.post(f"{p}/edit/generate", json={}), client.get(f"{p}/export/room-mics"), client.get(f"{p}/music/drops"),
+               client.patch(f"{p}/clips", json={"ops": [{"op": "add_drop", "t": 5}]})]
+    assert [(r.status_code, r.json()["error"], r.json()["detail"]) for r in answers] == [(409, "no_analysis", "Add the music first.")] * 4
 
 
-def test_a_list_that_went_missing_comes_back_from_its_backup(store, home):
-    a = store.create("A")
-    (home / "projects.json").unlink()
-    assert [s.id for s in store.list()] == [a.id]
-    b = store.create("B")
-    for name in ("projects.json", "projects.json.bak"):
-        assert set(json.loads((home / name).read_text())) == {a.id, b.id}
+def test_a_failed_jobs_traceback_is_in_the_log_unless_its_words_say_it(caplog):
+    q = JobQueue()
 
+    def broken(progress):
+        raise ZeroDivisionError("odd")
 
-def test_an_empty_list_never_replaces_a_good_backup(store, home):
-    a = store.create("A")
-    store.forget(a.id)
-    assert store.list() == []
-    assert a.id in json.loads((home / "projects.json.bak").read_text())
+    def said(progress):
+        raise JobError("said", "Turn the camera on.")
 
-
-# -- a copy of the last good project file, and files from a newer BoothSync ----------------
-
-
-def test_a_save_leaves_a_copy_of_the_project_beside_it(store):
-    p = store.create("Gig")
-    p.name = "Gig 2"
-    store.save(p)
-    f = _file(store, p.id)
-    assert json.loads(f.with_name("project.json.bak").read_text())["name"] == "Gig 2"
-    f.write_text("{")
-    with pytest.raises(ValueError, match="project.json.bak"):  # and says so when the file itself is damaged
-        store.load(p.id)
-    assert json.loads(f.with_name("project.json.bak").read_text())["name"] == "Gig 2"
-
-
-def test_a_save_that_cannot_keep_its_copy_is_still_a_save(store, monkeypatch):
-    p = store.create("Gig")
-    real = store_mod._atomic_write
-
-    def write(path, text):
-        if path.name == "project.json.bak":
-            raise OSError(errno.ENOSPC, "full")
-        real(path, text)
-
-    monkeypatch.setattr(store_mod, "_atomic_write", write)
-    p.name = "Gig 2"
-    store.save(p)
-    assert store.load(p.id).name == "Gig 2"
-
-
-def test_a_setting_only_a_newer_boothsync_has_is_said_to_be_that(client):
-    store = client.app.state.store
-    p = store.create("Gig")
-    f = _file(store, p.id)
-    raw = json.loads(f.read_text())
-    raw["export_settings"]["video"] = {"sparkle": 3}
-    f.write_text(json.dumps(raw))
-    r = client.get(f"/api/projects/{p.id}")
-    assert r.status_code == 409 and r.json()["error"] == "project_unreadable"
-    assert "made by a newer BoothSync" in r.json()["detail"] and "damaged" not in r.json()["detail"]
-    store.forget(p.id)
-    with pytest.raises(ProjectOpenError, match="made by a newer BoothSync"):
-        store.open(f.parent)
-
-
-NEWER = {"id": "new-1", "name": "From the future", "sparkle": {"x": 1}}
-
-
-def _save_grade(name, tmp_path):
-    return grade_presets.save(name, Grade(), ColourLook(name="mono"), None, tmp_path)
-
-
-KEPT = {
-    "looks": (looks.looks_path, lambda t: looks.save_look("Mine", looks.LookSettings.model_validate({**looks.BUILTIN[0].settings.model_dump(), "energy": 2})),
-              lambda x: looks.rename_look(x.id, "Ours"), lambda x: looks.delete_look(x.id)),
-    "motion": (motion_presets.presets_path, lambda t: motion_presets.save_preset("Mine", EffectSetting(on=True)),
-               lambda x: motion_presets.rename_preset(x.id, "Ours"), lambda x: motion_presets.delete_preset(x.id)),
-    "export": (export_presets._path, lambda t: export_presets.save("Mine", Recipe()),
-               lambda x: export_presets.change(x.id, name="Ours"), lambda x: export_presets.remove(x.id)),
-    "grade": (grade_presets._path, lambda t: _save_grade("Mine", t),
-              lambda x: grade_presets.rename(x.id, "Ours"), lambda x: grade_presets.remove(x.id)),
-}
-
-
-@pytest.mark.parametrize("kind", KEPT)
-def test_presets_this_version_cannot_read_are_kept(kind, tmp_path):
-    path, save, rename, remove = KEPT[kind]
-    path().parent.mkdir(parents=True, exist_ok=True)
-    path().write_text(json.dumps([NEWER, 5]))
-    x = save(tmp_path)
-    assert rename(x).name == "Ours"
-    assert [e for e in json.loads(path().read_text()) if e in (NEWER, 5)] == [NEWER, 5]
-    assert remove(x) is True
-    assert json.loads(path().read_text()) == [NEWER, 5]
-
-
-@pytest.mark.parametrize("kind", KEPT)
-@pytest.mark.parametrize("text", ["[{", '{"version": 2, "presets": []}'])
-def test_a_preset_file_this_version_cannot_read_at_all_is_put_aside(kind, text, tmp_path):
-    path, save, _rename, _remove = KEPT[kind]
-    path().parent.mkdir(parents=True, exist_ok=True)
-    path().write_text(text)
-    save(tmp_path)
-    assert len(json.loads(path().read_text())) == 1
-    assert path().with_name(path().name + ".unread").read_text() == text
-
-
-def test_a_colour_file_a_newer_preset_uses_stays():
-    folder = grade_presets.files_folder() / grade_presets.FOLDER
-    folder.mkdir(parents=True)
-    kept, gone = (folder / f"{i}.cube" for i in ("0123456789ab", "ba9876543210"))
-    for f in (kept, gone):
-        f.write_text("x")
-    mine = [{"id": f"g{k}", "name": f"Mine {k}", "grade": {}, "file": {"id": f.stem, "name": "Night"}} for k, f in enumerate((kept, gone))]
-    grade_presets._path().write_text(json.dumps([*mine, {**NEWER, "file": mine[0]["file"]}]))
-    assert grade_presets.remove("g0") is True and grade_presets.remove("g1") is True
-    assert kept.is_file() and not gone.exists()
-
-
-# -- a full disk, a read-only one, a folder it may not write in -----------------------------
-
-
-SAID = {
-    errno.ENOSPC: (507, "disk_full", "full"),
-    errno.EDQUOT: (507, "disk_full", "full"),
-    errno.EROFS: (403, "read_only", "read-only"),
-    errno.EACCES: (403, "no_access", "isn't allowed"),
-    errno.EPERM: (403, "no_access", "isn't allowed"),
-    errno.EIO: (500, "not_saved", "couldn't be saved"),
-}
-
-
-@pytest.mark.parametrize("no", SAID)
-def test_a_save_the_disk_refuses_says_why(client, monkeypatch, no):
-    pid = client.post("/api/projects", json={"name": "Gig"}).json()["id"]
-
-    def write(path, text):
-        raise OSError(no, "no")
-
-    monkeypatch.setattr(store_mod, "_atomic_write", write)
-    r = client.patch(f"/api/projects/{pid}/settings", json={"width": 1920})
-    status, code, words = SAID[no]
-    assert (r.status_code, r.json()["error"]) == (status, code)
-    assert words in r.json()["detail"] and r.json()["detail"].endswith(".")
-
-
-def test_a_save_into_a_folder_that_went_away_is_offline(client, monkeypatch, tmp_path):
-    r = client.post("/api/projects", json={"name": "Gig", "folder": str(tmp_path / "drive")})
-    pid = r.json()["id"]
-
-    def write(path, text):
-        (tmp_path / "drive").rename(tmp_path / "unplugged")
-        raise PermissionError(errno.EACCES, "no")  # what macOS says when /Volumes/X itself is gone
-
-    monkeypatch.setattr(store_mod, "_atomic_write", write)
-    r = client.patch(f"/api/projects/{pid}/settings", json={"width": 1920})
-    assert (r.status_code, r.json()["error"]) == (404, "project_offline")
-
-
-def test_a_project_it_may_not_read_is_not_called_offline(client):
-    store = client.app.state.store
-    p = store.create("Gig")
-    f = _file(store, p.id)
-    f.chmod(0)
     try:
-        r = client.get(f"/api/projects/{p.id}")
-        s = client.patch(f"/api/projects/{p.id}/settings", json={"width": 1920})
+        with caplog.at_level(logging.ERROR):
+            for fn in (broken, said):
+                assert q.wait(q.submit("proxy", "p1", None, fn).id, 10)
     finally:
-        f.chmod(0o644)
-    assert (r.status_code, r.json()["error"]) == (403, "no_access") == (s.status_code, s.json()["error"])
+        q.shutdown()
+    assert [r.exc_info[0] for r in caplog.records if r.exc_info] == [ZeroDivisionError]
 
 
-# -- making a project where it can't be ------------------------------------------------------
-
-
-def test_a_project_that_cannot_be_made_leaves_nothing_on_the_list(client, tmp_path):
-    closed = tmp_path / "closed"
-    closed.mkdir()
-    closed.chmod(0o555)
+def test_the_oldest_finished_jobs_are_forgotten(monkeypatch):
+    monkeypatch.setattr(jobs_queue, "MAX_FINISHED", 3, raising=False)
+    q = JobQueue()
+    go = threading.Event()
     try:
-        r = client.post("/api/projects", json={"name": "Gig", "folder": str(closed)})
+        first = q.submit("proxy", "p1", None, lambda progress: go.wait(10))
+        ids = []
+        for _ in range(6):
+            ids.append(q.submit("sync", "p1", None, lambda progress: None, lane="sync").id)
+            assert q.wait(ids[-1], 10)
+        assert [j.id for j in q.list("p1")] == [first.id, *ids[-3:]]
+        assert set(q._done_events) == {first.id, *ids[-3:]}
     finally:
-        closed.chmod(0o755)
-    assert (r.status_code, r.json()["error"]) == (403, "no_access")
-    assert "Choose another" in r.json()["detail"]
-    assert client.get("/api/projects").json() == [] and list(closed.iterdir()) == []
+        go.set()
+        q.shutdown()
 
 
-def test_a_disk_that_fills_while_a_project_is_made_leaves_nothing(client, tmp_path, monkeypatch):
-    real = store_mod._atomic_write
+def test_an_event_that_cant_be_sent_doesnt_stop_the_ones_after_it():
+    q = JobQueue()
+    sent: list[str] = []
 
-    def write(path, text):
-        if path.name == "project.json":
-            raise OSError(errno.ENOSPC, "full")
-        real(path, text)
+    class Socket:
+        app = type("A", (), {"state": type("S", (), {"jobs": q})})
 
-    monkeypatch.setattr(store_mod, "_atomic_write", write)
-    r = client.post("/api/projects", json={"name": "Gig", "folder": str(tmp_path / "new")})
-    assert (r.status_code, r.json()["error"]) == (507, "disk_full")
-    assert client.get("/api/projects").json() == []
-    assert not (tmp_path / "new" / "Gig").exists()  # so the same name works once there's room
+        async def accept(self):
+            q._publish({"type": "bad", "x": math.nan})
+            q.publish_project_changed("p1")
+
+        async def send_json(self, data):
+            import json
+            await self.send_text(json.dumps(data, allow_nan=False))
+
+        async def send_text(self, text):
+            sent.append(text)
+
+        async def receive_text(self):
+            from fastapi import WebSocketDisconnect
+            await asyncio.sleep(0.2)
+            raise WebSocketDisconnect()
+
+    try:
+        asyncio.run(events(Socket()))
+    finally:
+        q.shutdown()
+    assert len(sent) == 1 and '"p1"' in sent[0]

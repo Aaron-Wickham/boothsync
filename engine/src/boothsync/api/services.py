@@ -61,7 +61,7 @@ from boothsync.edit import video as video_mod
 from boothsync.jobs.failure import ErrorCode, JobError
 from boothsync.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn, cancel_check
 from boothsync.media.color import read_colour
-from boothsync.media.cut_off import can_decode, picture_until
+from boothsync.media.cut_off import can_decode, picture_ends_early, picture_until
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
@@ -132,6 +132,12 @@ class ApiError(Exception):
         return str(self.body.get("detail") or self.body.get("error", ""))
 
 
+def no_analysis(project: Project, then: str = ", then try again") -> ApiError:
+    """Why there is no music analysis: nothing to analyze yet, or it isn't ready."""
+    said = f"Wait for the music analysis to finish{then}." if project.master_audio is not None else "Add the music first."
+    return ApiError(409, {"error": "no_analysis", "detail": said})
+
+
 def require_path(raw: str) -> Path:
     p = Path(raw).expanduser()
     if not p.exists():
@@ -194,6 +200,15 @@ def _stamp_key(stamp: AnalysisStamp) -> tuple:
 
 def _offline(project_id: str) -> ApiError:
     return ApiError(404, {"error": "project_offline", "project_id": project_id})
+
+
+def still_there(project: Project, rec_id: str) -> Recording:
+    """A job's own recording. Taken out while the job waited (an import undone as it ended): there is nothing left
+    to do, and nothing that failed."""
+    try:
+        return find_recording(project, rec_id)
+    except NotFound:
+        raise JobCancelled() from None
 
 
 def disk_refusal(exc: OSError) -> tuple[int, str] | None:
@@ -406,7 +421,7 @@ class Services:
 
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
-            rec = find_recording(project, rec_id)
+            rec = still_there(project, rec_id)
             if self._is_room(project, rec_id):
                 return room_sound(rec, progress)
             old = Path(rec.proxy_path) if same_picture and rec.proxy_path else None
@@ -525,7 +540,7 @@ class Services:
         project_dir = self.store.project_dir(project_id)
 
         def run(progress: ProgressFn) -> None:
-            rec = find_recording(self.store.load(project_id), rec_id)
+            rec = still_there(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
                 raise JobError("no_preview", "no proxy to check")
             proxy = Path(rec.proxy_path)
@@ -592,7 +607,7 @@ class Services:
         project_dir = self.store.project_dir(project_id)
 
         def run(progress: ProgressFn) -> None:
-            rec = find_recording(self.store.load(project_id), rec_id)
+            rec = still_there(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
                 raise JobError("no_preview", "no proxy to look at")
             proxy = Path(rec.proxy_path)
@@ -884,7 +899,7 @@ class Services:
 
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
-            rec = find_recording(project, rec_id)
+            rec = still_there(project, rec_id)
             if project.master_audio is None:
                 raise JobError("no_music", "no master audio set")
             master_path = project.master_audio.path
@@ -1377,6 +1392,8 @@ class Services:
                 info = probe_file(f)
                 if info.video_codec == "av1" and not can_decode(f):
                     raise CantUse("is AV1, which this Mac can't play. Convert it to HEVC or H.264, then add that")
+                if not info.width:
+                    raise CantUse("has sound and no picture, so it can't be a camera. Add it as room sound")
             except CantUse as exc:
                 failures.append(f"{f.name} {exc.why}.")
                 continue
@@ -1390,6 +1407,8 @@ class Services:
                 continue
             if until is not None:
                 cut[str(f)] = f"{f.name} is cut short: its picture stops at about {_clock(until)}. Copy it from the card again."
+            elif (ends := picture_ends_early(f)) is not None:
+                cut[str(f)] = f"{f.name}'s picture stops at about {_clock(ends)} and its sound goes on: cuts to it after that are black."
             infos[f] = info
         if not infos:
             raise JobError("said", _not_added(failures))

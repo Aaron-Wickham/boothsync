@@ -534,3 +534,17 @@ def test_rename_song_changes_the_chapter_title(client, rig3):
     assert r.status_code == 200, r.text
     v = client.get(url(pid)).json()
     assert v["chapters"]["lines"][0]["title"] == "Opener"
+
+
+def test_a_room_sound_that_ended_before_the_music_did_is_said_so(client, rig, clock):
+    pid, _, quiet = rig
+
+    def shorter(p):
+        loud = next(r for c in p.cameras if c.id != quiet for r in c.recordings)
+        loud.duration_s -= 200
+
+    client.app.state.services.mutate(pid, shorter)
+    gen(client, pid)
+    client.patch(url(pid, "/settings"), json={"tail_s": 600})
+    warnings = client.post(url(pid, "/premiere")).json()["warnings"]
+    assert "The tail was shortened from 600 s to 1 s: the room sound (GOPRO 1) stops before the music does." in warnings

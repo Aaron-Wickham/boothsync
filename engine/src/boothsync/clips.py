@@ -89,8 +89,8 @@ class ClipView(BaseModel):
 # ------------------------------------------------------------------ helpers
 
 def mmss(t: float) -> str:
-    t = max(0.0, t)
-    return f"{int(t // 60)}:{int(t % 60):02d}"
+    s = int(max(0.0, t))
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 def _anchor(d: EffectiveDrop) -> float:
@@ -525,8 +525,8 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
                 near = SAME_CLIP_BEATS * _period(a) - 1e-6
                 if any(c.source == "drop" and c.drop_t is not None and abs(c.drop_t - at) < near for c in cur):
                     continue
-                _check_room(i, cur, 1)
                 s, e = drop_clip_span(a, drop)
+                _check_room(i, cur, 1)
                 c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
                 cur.append(c)
                 new_ids.append(c.id)
@@ -537,9 +537,14 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             cur = [c for c in cur if c.id != op.id]
         else:
             _check_restore(i, op.clips, duration if duration is not None else (a.duration_s if a else None))
+            # the same rules as rename and set_poster; a poster outside its clip goes back to the app's own pick
+            back = [c.model_copy(update={"name": _clean_name(i, c.name),
+                                         "poster_t": c.poster_t if c.poster_t is not None and c.start <= c.poster_t <= c.end else None}) for c in op.clips]
             now_by_id = {c.id: c for c in cur}
             # the bank owns only a clip's name, fade out and poster; a clip still in the bank keeps its span, settings
             # and export state as its own edit left them. A clip coming back takes its snapshot whole.
+            if any(c.name is None and c.source == "span" for c in back):
+                raise InvalidOp(i, f"Use a name of 1 to {NAME_MAX} characters.")
             cur = [now_by_id[c.id].model_copy(update={"name": c.name, "fade_out_s": c.fade_out_s, "poster_t": c.poster_t})
-                   if c.id in now_by_id else c.model_copy() for c in op.clips]
+                   if c.id in now_by_id else c for c in back]
     return cur, added, existing

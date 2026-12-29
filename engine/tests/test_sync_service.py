@@ -223,10 +223,10 @@ def test_the_reasons_say_what_was_wrong():
     assert _doubts(0.9, [T], 12) == {"few_check_points": ("Short clip, few check points", "Only 1 check point in a 0:12 clip.")}
 
 
-def test_unrelated_audio_needs_review_and_json_is_finite(master900):
+def test_unrelated_audio_gets_no_made_up_place_and_json_is_finite(master900):
     cam = make_camera(noise_bursts(400.0, SR, seed=77), start_s=0.0, seconds=300)
     res = sync_arrays(master900, cam, SR, FPS, _noop)
-    assert res.status == "needs_review"
+    assert (res.status, res.offset_s, res.windows) == ("manual_required", 0.0, [])
     json.loads(res.model_dump_json())
 
 

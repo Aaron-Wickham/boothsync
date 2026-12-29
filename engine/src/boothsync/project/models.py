@@ -3,12 +3,24 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator, model_serializer, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator, model_serializer, model_validator
 
 from boothsync.project.grading import AutoGrade, ColourFile, Grade, Strict
 
 # A time the user gave: never NaN or infinity, which project.json can only hold as null (and then can't be opened).
 Seconds = Annotated[float, Field(allow_inf_nan=False)]
+
+
+def _file_name(v: str) -> str:
+    if not v or v.startswith(".") or "/" in v or "\0" in v or len(v) > 200:
+        raise ValueError("an id that can't be a file name")
+    return v
+
+
+# An id that names files in the project's folder (previews, checks, a clip's edit): never one that leads out of it.
+FileId = Annotated[str, AfterValidator(_file_name)]
+# A camera's share of the shots. Far more than any screen sets, and still a number that can be worked with.
+Share = Annotated[int, Field(le=1_000_000)]
 
 
 class Fps(BaseModel):
@@ -101,7 +113,7 @@ class RoomTrack(BaseModel):
 
 
 class Recording(BaseModel):
-    id: str
+    id: FileId
     files: list[str]
     media: list[MediaInfo]
     duration_s: float
@@ -146,7 +158,7 @@ MOUNT_ZOOM: dict[str, CameraZoom] = {"fixed": "full", "gimbal": "half", "mobile"
 
 
 class Camera(BaseModel):
-    id: str
+    id: FileId
     label: str
     role: Role = "other"
     motion: Motion = "fixed"
@@ -179,7 +191,7 @@ class RoomSound(BaseModel):
     like a camera and offered beside the cameras as the room sound (boothsync.room). Its recordings share
     `Project.sync` with the cameras'."""
 
-    id: str
+    id: FileId
     label: str
     recordings: list[Recording] = Field(default_factory=list)
     # how far the recorder was from the speakers (m): its sound is played distance / 343 s later than sync
@@ -416,7 +428,7 @@ class PartOverride(BaseModel):
 
     t: Seconds
     rate: CutRate | None = None  # beats per shot; replaces the computed rate (Energy not applied)
-    ratios: dict[str, int] | None = None  # replaces the global shot-size targets inside the part
+    ratios: dict[str, Share] | None = None  # replaces the global shot-size targets inside the part
 
 
 class KindOverride(BaseModel):
@@ -425,7 +437,7 @@ class KindOverride(BaseModel):
 
     rate: CutRate | None = None
     ramp: tuple[CutRate, CutRate] | None = None  # (start, end): a build's first and last quarter
-    ratios: dict[str, int] | None = None
+    ratios: dict[str, Share] | None = None
 
 
 class SongOverride(BaseModel):
@@ -434,7 +446,7 @@ class SongOverride(BaseModel):
 
     t: Seconds
     rate: CutRate | None = None
-    ratios: dict[str, int] | None = None
+    ratios: dict[str, Share] | None = None
 
 
 class EditSettings(BaseModel):
@@ -445,7 +457,7 @@ class EditSettings(BaseModel):
     # only. A project saved before plans existed reads "even" (its cuts stay as made); a new one
     # starts from the defaults ("club")
     plan: Literal["club", "crowd", "dj", "even"] = "even"
-    ratios: dict[str, int] = Field(default_factory=dict)  # global shot-size targets
+    ratios: dict[str, Share] = Field(default_factory=dict)  # global shot-size targets
     part_overrides: list[PartOverride] = Field(default_factory=list)
     kind_overrides: Annotated[dict[PartKind, KindOverride], BeforeValidator(legacy_kind_keys)] = Field(default_factory=dict)
     song_overrides: list[SongOverride] = Field(default_factory=list)
@@ -578,17 +590,6 @@ class EffectSettings(BaseModel):
     # never zoom a camera past its own pixels (guard.zoom_caps); off: every camera zooms as far as asked
     keep_sharp: bool = True
 
-    @classmethod
-    def _untouched_2c_takes_the_new_defaults(cls, v):
-        """A 2c dict nobody edited (punch_in and push_in on, pulse / flash / stutter off, all at 50, no
-        parts, no motion) was never a choice, so it becomes {} and the new defaults apply."""
-        if isinstance(v, dict) and "motion" not in v and not v.get("parts"):
-            def is_(kind: str, on: bool) -> bool:
-                return v.get(kind) == {"on": on, "intensity": 50}
-            if (is_("punch_in", True) and is_("push_in", True) and is_("pulse", False)
-                    and is_("flash", False) and is_("stutter", False)):
-                return {}
-        return v
 
     @field_validator("parts")
     @classmethod
@@ -627,7 +628,7 @@ class Clip(BaseModel):
     resolved at read time (boothsync.clips), so it survives a re-analysis and is never deleted
     automatically. `name` None = automatic (drop clips only); `drop_t` is the drop's anchor time."""
 
-    id: str  # 12 hex chars
+    id: FileId  # 12 hex chars
     start: Seconds
     end: Seconds
     name: str | None = None

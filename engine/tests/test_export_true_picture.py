@@ -174,3 +174,24 @@ def test_a_half_copied_camera_file_is_said(tmp_path, codec):
     for src in (240, 450):  # it stops in the middle of the cut, or before it
         assert notes(src) == ["cam.mov stops partway, so the picture stands still or is black from there. "
                               "Copy it from the card again, then save again."]
+
+
+@pytest.mark.parametrize("way", ["in", "out"])
+@pytest.mark.parametrize("cuts", [(), (20,)])
+def test_a_fade_has_the_curve_the_editors_are_given(tmp_path, way, cuts):
+    """Premiere and Resolve draw a straight line from key to key: so does the saved video."""
+    cam = _video(tmp_path / "c.mp4", "color=c=white:", 5)
+    n, long = 90, 45
+    media = [Media(id="m", path=str(cam), duration=150, width=W, height=H)]
+    keys = _fade_keys(0, long, lambda f: rise(f / long, CROSSFADE_CURVE)) if way == "in" else _fade_keys(n - long, n, lambda f: rise((n - f) / long, CROSSFADE_CURVE))
+    edges = [0, *(cuts if way == "in" else [n - c for c in cuts]), n]
+    items = []
+    for a, b in zip(edges, edges[1:]):
+        mine = [k for k in keys if a <= k.frame <= b]
+        for at in (a, b):  # as an item cut inside a fade is keyed: at its own edges too
+            if keys[0].frame < at < keys[-1].frame and at not in [k.frame for k in mine]:
+                mine.append(Keyframe(frame=at, value=float(np.interp(at, [k.frame for k in keys], [k.value for k in keys]))))
+        items.append(_item(a, b, src=a, keys=sorted(mine, key=lambda k: k.frame) if len(mine) > 1 else ()))
+    got = _luma(render_mp4(_seq(items, media, n), tmp_path / "x.mp4", lambda _: None).path)
+    want = 255 * np.interp(np.arange(n), [k.frame for k in keys], [k.value / 100 for k in keys])
+    assert np.abs(got - want).max() < 6

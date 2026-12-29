@@ -30,10 +30,11 @@ import soundfile as sf
 from boothsync.edit.footage import recording_spans
 from boothsync.export.fades import CROSSFADE_CURVE, rise
 from boothsync.media.audio_clip import soft_limit
+from boothsync.media.cut_off import sound_stops
 from boothsync.media.probe import audio_channels
 from boothsync.project.models import Project, Recording
 from boothsync.room import sound_view
-from boothsync.sync.service import to_master
+from boothsync.sync.service import to_master, to_recording
 
 log = logging.getLogger(__name__)
 
@@ -189,6 +190,7 @@ class _RecStream:
         self._src = -1
         self._decoded = channels  # the channels ffmpeg is asked for from the open file
         self._last: tuple[int, np.ndarray] | None = None
+        self.lost = False  # a file that was there went away while it was read
 
     def close(self) -> None:
         if self._proc is not None:
@@ -220,6 +222,8 @@ class _RecStream:
             src = self.sources[self._src]
             want = min(hi, src.end) - at
             got = self._pull(want)
+            if len(got) < want and src.path is not None and not src.path.is_file():
+                self.lost = True
             out[at - i0: at - i0 + len(got)] = got
             # a file whose sound ends before its picture: silence up to the next chapter
             at += want
@@ -384,6 +388,11 @@ class Bed:
         """Some of what was asked for so far could not be read (a file is away)."""
         return any(s.unread for s in self._streams.values())
 
+    @property
+    def lost(self) -> bool:
+        """A file went away (a drive unplugged) while it was read: what came after is silence that isn't its sound."""
+        return any(s.lost for s in self._streams.values()) or (self._master is not None and not self._master.path.is_file())
+
     def heard(self, t0: float, t1: float) -> bool:
         """Whether the camera has any sound over master [t0, t1]."""
         return any(s.b > t0 and s.a < t1 for s in self.stretches)
@@ -508,6 +517,25 @@ def bed_channels(stretches: list[Stretch]) -> int:
     return 2
 
 
+def stops_early(project: Project, camera_id: str | None, t0: float, t1: float) -> list[str]:
+    """The camera's files (their names) whose sound stops before the last moment of master [t0, t1] taken from them, though
+    they say it goes on (a copy that was interrupted): the bed is silent from there."""
+    out = []
+    view = sound_view(project)
+    for s in bed_stretches(project, camera_id):
+        a, b = max(s.a, t0), min(s.b, t1)
+        if b <= a:
+            continue
+        sync = view.sync[s.rec.id]
+        ra, rb = to_recording(sync, a), to_recording(sync, b)
+        sources, _ = _sources(s.rec, STEM_SR)
+        for src in sources:
+            if src.path is not None and src.start < rb * STEM_SR and src.end > ra * STEM_SR and src.path.name not in out \
+                    and sound_stops(src.path, min(rb * STEM_SR, src.end) / STEM_SR - src.start / STEM_SR):
+                out.append(src.path.name)
+    return out
+
+
 # -- the file -------------------------------------------------------------------
 
 
@@ -561,7 +589,7 @@ def render_stem(project: Project, camera_id: str | None, t0: float, seconds: flo
                 master: Path | None = None, progress: Callable[[float], None] | None = None) -> Stem | None:
     """Write the camera's bed over master [t0, t0 + seconds] to `dest` (16-bit WAV at `sr`, stereo when
     the camera is). The file appears only once it is whole. None, and no file, when the camera has no
-    sound there or none of it can be read. `cancel` is asked between blocks: True stops the render
+    sound there, none of it can be read, or its file went away meanwhile. `cancel` is asked between blocks: True stops the render
     (StemCancelled); `progress` is told the fraction done after each block."""
     total = max(1, math.ceil(seconds * sr - 1e-9))
     part = dest.with_name(f"{dest.name}.{os.getpid()}-{threading.get_ident()}.part")  # two renders never share one
@@ -582,7 +610,7 @@ def render_stem(project: Project, camera_id: str | None, t0: float, seconds: flo
                     fh.write(block)
                     if progress is not None:
                         progress(min(1.0, (i + len(block)) / total))
-            if peak <= 0.0 and bed.unread:
+            if bed.lost or peak <= 0.0 and bed.unread:  # half a bed must not be kept as the whole one
                 part.unlink(missing_ok=True)
                 return None
             os.replace(part, dest)

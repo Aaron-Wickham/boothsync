@@ -10,7 +10,6 @@ import json
 import logging
 import math
 import os
-import subprocess
 import tempfile
 import threading
 from contextlib import contextmanager
@@ -22,7 +21,8 @@ from pydantic import BaseModel
 
 from boothsync.late import late
 from boothsync.analysis import models
-from boothsync.media.ffmpeg import FFmpegError
+from boothsync.media.audio_clip import real_numbers
+from boothsync.media.ffmpeg import FFmpegError, one_shot
 
 resample_poly = late("scipy.signal", "resample_poly")
 
@@ -91,16 +91,15 @@ def decode_mono(path: Path, sr: int = BEAT_SR) -> np.ndarray:
 
 
 def _decode(path: Path, sr: int) -> np.ndarray:
-    proc = subprocess.run(
+    proc = one_shot(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
          "-vn", "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"],
-        capture_output=True,
+        timeout=1800,
     )
     if proc.returncode != 0 or not proc.stdout:
         raise FFmpegError(proc.stderr.decode("utf-8", "replace")[-2000:] or "no audio decoded")
     raw = proc.stdout[: len(proc.stdout) - len(proc.stdout) % 4]
-    # a float file may hold a sample that is no number: silence, or one would spoil everything measured from it
-    return np.nan_to_num(np.frombuffer(raw, dtype="<f4"), nan=0.0, posinf=0.0, neginf=0.0)
+    return real_numbers(np.frombuffer(raw, dtype="<f4").copy())
 
 
 def _load_model(dev: str):

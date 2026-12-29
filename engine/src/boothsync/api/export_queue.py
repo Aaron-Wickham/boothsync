@@ -56,6 +56,7 @@ class Item(BaseModel):
     preset: str | None = None  # the preset's name, when it is as the preset has it
     made: dict = Field(default_factory=dict)  # size, format… as the Export screen says them
     dest: str
+    asked: str | None = None  # the name asked for, when `dest` is a " (n)" of it
     exists: str = "both"
     bytes: int = 0
     now: bool = False  # Save, not Add to queue
@@ -129,6 +130,7 @@ class ExportQueue:
         self._lock = threading.RLock()
         self.line: list[Item] = []  # what is being saved, then what waits, in order
         self.past: list[Item] = []  # done and failed, newest last
+        self._unread: list = []  # what a newer BoothSync wrote, or is damaged: carried along, its copy kept
         self.paused = False
         self._jobs: dict[str, str] = {}  # item -> its job
         self._loose: list[str] = []  # jobs of the same lane that aren't exports to keep (graded clips)
@@ -144,7 +146,7 @@ class ExportQueue:
 
     def _save(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
-        saving.write_over(self.root / "line.json", json.dumps({"items": [i.model_dump(mode="json") for i in [*self.past, *self.line]]}, indent=1).encode())
+        saving.write_over(self.root / "line.json", json.dumps({"items": [i.model_dump(mode="json") for i in [*self.past, *self.line]] + self._unread}, indent=1).encode())
 
     def _changed(self) -> None:
         try:
@@ -154,14 +156,27 @@ class ExportQueue:
         self.svc.jobs.announce({"type": "exports"})
 
     def _load(self) -> None:
+        file = self.root / "line.json"
         try:
-            raw = json.loads((self.root / "line.json").read_text("utf-8"))
-            items = [Item.model_validate(x) for x in raw["items"]]
+            listed = json.loads(file.read_text("utf-8"))["items"]
+            if not isinstance(listed, list):
+                raise TypeError("items is no list")
         except FileNotFoundError:
             return
-        except (OSError, ValueError, KeyError, TypeError, ValidationError):
+        except (OSError, ValueError, KeyError, TypeError):
             log.warning("the export queue can't be read; starting an empty one", exc_info=True)
+            try:
+                shutil.copy2(file, file.with_name("line.json.unread"))
+            except OSError:
+                log.warning("could not keep the queue that can't be read", exc_info=True)
             return
+        items: list[Item] = []
+        for x in listed:
+            try:
+                items.append(Item.model_validate(x))
+            except ValidationError:
+                log.warning("an export in the queue can't be read; it is left as it is", exc_info=True)
+                self._unread.append(x)
         for i in items:
             if i.status == "running":  # cut off: nothing half-made stays
                 clear_parts(i)
@@ -174,7 +189,7 @@ class ExportQueue:
             else:
                 self.past.append(i)
         self.paused = bool(self.line)
-        kept = {i.id for i in items if i.status != "done"}
+        kept = {i.id for i in items if i.status != "done"} | {str(x.get("id")) for x in self._unread if isinstance(x, dict)}
         for p in self.root.iterdir():  # a copy whose item was never written, or is done
             if p.is_dir() and not p.is_symlink() and p.name not in kept:
                 shutil.rmtree(p, ignore_errors=True)
@@ -208,6 +223,12 @@ class ExportQueue:
             shutil.rmtree(folder, ignore_errors=True)
             raise ApiError(409, {"error": "cannot_queue", "detail": f"Couldn't add it: {exc.strerror or exc}."}) from None
         with self._lock:
+            if item.exists != "replace" and (self.claimed(Path(item.dest)) is not None or os.path.lexists(item.dest)):
+                item.dest = str(self.free(Path(item.asked or item.dest)))  # another save took the name while this one's copy was made
+            elif item.exists == "replace" and (other := self.claimed(Path(item.dest))) is not None:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise ApiError(409, {"error": "name_queued", "name": Path(item.dest).name,
+                                     "detail": f"{other.project_name} is in line with this name. Change the name, or keep both."})
             self._put(item)
             job = self._submit(item) if item.now or not self.paused else None
             self._changed()
@@ -297,7 +318,7 @@ class ExportQueue:
             out = []
             for i in [*self.line, *reversed(self.past)]:
                 job = self._jobs.get(i.id)
-                out.append(i.model_dump(mode="json", exclude={"exists", "now"}) | {"file": Path(i.path or i.dest).name, "job": self.svc.jobs.get(job).model_dump(mode="json") if job else None})
+                out.append(i.model_dump(mode="json", exclude={"exists", "now", "asked"}) | {"file": Path(i.path or i.dest).name, "job": self.svc.jobs.get(job).model_dump(mode="json") if job else None})
             return {"paused": self.paused, "items": out}
 
     def go_on(self) -> None:
@@ -336,7 +357,7 @@ class ExportQueue:
             if not self.folder(item).is_dir():
                 raise ApiError(409, {"error": "copy_gone", "detail": "Its copy is gone. Add it again."})
             if self.claimed(Path(item.dest)) is not None:
-                item.dest = str(self.free(Path(item.dest)))
+                item.dest = str(self.free(Path(item.asked or item.dest)))
             self.past.remove(item)
             item.status, item.error, item.error_code, item.ended_at, item.now = "waiting", None, None, None, True
             self._put(item)

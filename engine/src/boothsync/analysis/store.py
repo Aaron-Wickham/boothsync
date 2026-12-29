@@ -25,6 +25,7 @@ from boothsync.analysis.features import BarFeatures
 from boothsync.analysis.grid import Grid
 from boothsync.analysis.structure import Drop, Part, Song
 from boothsync.project.models import MediaInfo
+from boothsync.project.store import real_numbers_only
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +130,7 @@ def grid_stats(g: Grid, span: tuple[float, float]) -> GridStats:
 def save_analysis(project_dir: Path, analysis: StoredAnalysis) -> Path:
     """Atomic write (temp file + rename): a reader never sees a half-written analysis."""
     path = analysis_path(project_dir)
+    real_numbers_only(analysis, "the music analysis")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".analysis.", suffix=".tmp")
     try:

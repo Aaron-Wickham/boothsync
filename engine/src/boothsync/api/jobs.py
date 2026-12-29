@@ -53,6 +53,8 @@ def active_jobs(request: Request, svc: Services = Depends(get_services)) -> list
             targets[job.project_id] = _targets(svc, job.project_id)
         where = targets[job.project_id].get(job.target or "")
         title = TITLES.get(job.kind, "Working")
+        if job.kind == "render":
+            title = {"audio": "Saving the sound", "graded": "Making graded clips"}.get(job.target or "", title)
         out.append({**job.model_dump(), "project_name": names.get(job.project_id, ""),
                     "title": f"{title}: {where}" if where else title})
     for e in exports:

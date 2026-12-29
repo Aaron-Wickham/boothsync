@@ -253,9 +253,9 @@ def _read(path: Path, start: float, end: float, points: int,
 # ------------------------------------------------------------------ one stretch, decoded
 
 def _samples(path: Path, span: list[str], ended: list | None = None):
-    """The file's sound (`span`: ffmpeg's -ss/-t; none: all of it, silence kept where it starts late or has a gap) as 8 kHz mono int16, in chunks. FFmpegError when it can't be
+    """The file's sound (`span`: ffmpeg's -ss/-t; none: all of it), silence kept where it starts late or has a gap, as 8 kHz mono int16, in chunks. FFmpegError when it can't be
     read at all. `ended` is given (exit code, what ffmpeg said) once it is done."""
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *span, "-i", str(path), "-vn", *(() if span else ("-af", CHAPTER_TIMELINE_AF)), "-ac", "1", "-ar", str(PEAK_SR), "-f", "s16le", "-"]
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *span, "-i", str(path), "-vn", "-af", CHAPTER_TIMELINE_AF, "-ac", "1", "-ar", str(PEAK_SR), "-f", "s16le", "-"]
     # stderr goes to a temp file, never a pipe: a chatty ffmpeg (a damaged file warns per packet)
     # would fill a pipe nobody reads while stdout is drained, and both sides would wait for ever.
     with tempfile.TemporaryFile() as err:

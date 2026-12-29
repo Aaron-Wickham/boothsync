@@ -373,3 +373,65 @@ def test_a_save_is_cancelled_while_the_crowd_sound_is_made(client, pid, renders,
     until(lambda: not line(client)["items"], 5)
     assert not renders.began
 
+
+
+def test_one_entry_that_cannot_be_read_costs_only_itself(client, pid, renders):
+    for name in "ab":
+        called(client, pid, name)
+        save(client, pid, later=True)
+    until(lambda: renders.began)
+    root = client.app.state.export_queue.root
+    b = next(i["id"] for i in line(client)["items"] if i["file"] == "b.mp4")
+    client.app.state.export_queue.close()
+    raw = json.loads((root / "line.json").read_text())
+    odd = next(i for i in raw["items"] if i["id"] == b)
+    odd["status"] = "somewhere new"  # as a newer BoothSync could write it
+    (root / "line.json").write_text(json.dumps(raw))
+    again(client, renders)
+    assert names(client) == ["a.mp4"]
+    called(client, pid, "c")
+    save(client, pid, later=True)  # the list is written again
+    kept = json.loads((root / "line.json").read_text())["items"]
+    assert odd in kept and (root / b / "project.json").is_file()
+
+
+def test_a_list_that_cannot_be_read_is_kept_aside(client, pid, renders):
+    root = client.app.state.export_queue.root
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "line.json").write_text("{half")
+    again(client, renders)
+    called(client, pid, "c")
+    save(client, pid, later=True)
+    assert (root / "line.json.unread").read_text() == "{half"
+
+
+def test_saves_asked_for_at_once_each_get_a_name(client, pid, renders, monkeypatch):
+    called(client, pid, "set")
+    inner = []
+
+    def meanwhile(**k):  # another is asked for and put in line after this one picked its name
+        if not inner:
+            inner.append(None)
+            inner.append(save(client, pid).status_code)
+        return export_queue.Item(**k)
+
+    monkeypatch.setattr(export_features, "Item", meanwhile)
+    assert save(client, pid).status_code == 200 and inner[-1] == 200
+    want = ["set (2).mp4", "set.mp4"]
+    assert sorted(names(client)) == want
+    renders.go.release(2)
+    until(lambda: len(names(client, "done")) == 2)
+    assert sorted(names(client, "done")) == want
+
+
+def test_a_numbered_name_that_was_taken_meanwhile_gets_the_next_number(client, pid, renders):
+    called(client, pid, "set")
+    for _ in range(2):
+        save(client, pid)
+    until(lambda: renders.began)
+    assert names(client) == ["set.mp4", "set (2).mp4"]
+    exports = client.app.state.store.project_dir(pid) / "exports"
+    (exports / "set (2).mp4").write_bytes(b"someone else's")
+    renders.go.release(2)
+    until(lambda: len(names(client, "done")) == 2)
+    assert sorted(names(client, "done")) == ["set (3).mp4", "set.mp4"] and (exports / "set (2).mp4").read_bytes() == b"someone else's"

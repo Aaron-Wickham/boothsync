@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import io
-import subprocess
 import wave
 from pathlib import Path
 
 import numpy as np
 
-from boothsync.media.ffmpeg import FFmpegError
+from boothsync.media.concat import CHAPTER_TIMELINE_AF  # sound that starts late in its file, or has a hole in it, stays in its place
+from boothsync.media.ffmpeg import FFmpegError, one_shot
+
+def real_numbers(x: np.ndarray) -> np.ndarray:
+    """`x` (float samples, changed in place) with silence for every one that isn't a number or is infinite: a 32-bit float
+    recording can hold some, and a single one spreads over everything worked out from the rest."""
+    if x.size and not (np.isfinite(x.max()) and np.isfinite(x.min())):
+        x[~np.isfinite(x)] = 0.0
+    return x
+
 
 CLIP_SR = 48000
 MAX_CLIP_S = 30.0
@@ -33,13 +41,12 @@ def clip_samples(path: Path, start: float, end: float, sr: int = CLIP_SR, channe
         from boothsync.media.probe import audio_channels
 
         ch = 1 if audio_channels(path) == 1 else 2  # ffmpeg's own upmix would lower a mono file 3 dB
-    proc = subprocess.run(
+    proc = one_shot(
         [
             "ffmpeg", "-hide_banner", "-loglevel", "error",
             "-ss", f"{t0:.6f}", "-t", f"{end - t0:.6f}",
-            "-i", str(path), "-vn", "-ac", str(ch), "-ar", str(sr), "-f", "s16le", "-",
+            "-i", str(path), "-vn", "-af", CHAPTER_TIMELINE_AF, "-ac", str(ch), "-ar", str(sr), "-f", "s16le", "-",
         ],
-        capture_output=True,
     )
     if proc.returncode != 0 and not proc.stdout:
         raise FFmpegError(proc.stderr.decode("utf-8", "replace")[-2000:])
