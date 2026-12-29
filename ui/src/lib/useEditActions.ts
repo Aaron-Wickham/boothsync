@@ -9,7 +9,7 @@ import { cutMotionOp, kindMotionChange, partsMotionChange, setMotionChange, song
 import { presetName } from "./motionPresets";
 import { songName } from "./songMap";
 import { clockWords, clampTyped, generateBlock, plural, withPartOverride, planWord, type AnalysisBrief, type Energy } from "./editPanel";
-import type { EditHook, GenerateOptions } from "./useEdit";
+import type { Built, EditHook, GenerateOptions } from "./useEdit";
 
 export const ENGINE_WAIT = "Reconnecting…";
 export const ALL_LOCKED = "Every cut is locked. Unlock some to re-cut.";
@@ -21,6 +21,8 @@ export const shotsIn = (shots: Shot[], r: EditRange): Shot[] => shots.filter((s)
 /** A shot op the engine can refuse with a plain reason; the control that sent it shows the reason. */
 export type CutOp = "set_length" | "move_edge" | "split" | "merge_next" | "set_motion";
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
+/** what a Motion change is made from */
+type MotionNow = { fx: EffectSettings; d: Data; e: EditView["edit"] };
 const NO_DATA: Data = { songs: [], parts: [], drops: [] };
 /** a time inside the shot (its start is also the previous shot's end) */
 const mid = (shot: Shot) => (shot.start + shot.end) / 2;
@@ -117,6 +119,8 @@ export interface EditActions {
 
 interface Args {
   edit: EditHook;
+  /** the clip whose edit it is, when it is one: what is held here (a failure, the cuts set by hand) goes when another opens */
+  clipId?: string | null;
   project: Pick<Project, "cameras" | "id">;
   shots: Shot[];
   engineLost: boolean;
@@ -132,9 +136,9 @@ export const motionPartialText = (n: number) => `Motion changed, but ${n === 1 ?
 const reasonOf = (e: ApiError | null) => (!e || e.status === 0 ? "Retry" : (plainDetail(e) ?? "Retry"));
 
 /** The edit verbs: each runs one request on useEdit, then (once the new view has been drawn) announces the result. */
-export function useEditActions({ edit, project, shots, engineLost, analysis, speak, data }: Args): EditActions {
-  const live = useRef({ edit, shots, project, speak, data: data ?? NO_DATA });
-  live.current = { edit, shots, project, speak, data: data ?? NO_DATA };
+export function useEditActions({ edit, clipId = null, project, shots, engineLost, analysis, speak, data }: Args): EditActions {
+  const live = useRef({ edit, clipId, shots, project, speak, data: data ?? NO_DATA });
+  live.current = { edit, clipId, shots, project, speak, data: data ?? NO_DATA };
   const [opFail, setOpFail] = useState<{ op: CutOp; reason: string } | null>(null);
   const [opTick, setOpTick] = useState(0);
   const [handCuts, setHandCuts] = useState<number[]>([]);
@@ -150,10 +154,25 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const partialAt = useRef<number[] | null>(null);
   const [unlockAsk, setUnlockAsk] = useState<{ range: EditRange; k: number; all: boolean } | null>(null);
   const [kind, setKind] = useState<"Saving…" | "Updating…">("Saving…");
-  const lastGen = useRef<GenerateOptions>({});
+  /** sends the generate or re-cut that failed once more, as it was */
+  const genAgain = useRef<(() => void) | null>(null);
   const [generating, setGenerating] = useState(false);
   const [changed, setChanged] = useState(false);
   const [fxSave, setFxSave] = useState(false);
+  // another clip is open: none of this is about its edit
+  useEffect(() => {
+    setOpFail(null);
+    setHandCuts([]);
+    setGenFail(null);
+    setSaveFail(null);
+    setMotionPartial(null);
+    partialAt.current = null;
+    setUnlockAsk(null);
+    genAgain.current = null;
+    setGenerating(false);
+    setChanged(false);
+    setFxSave(false);
+  }, [clipId]);
 
   // announcements wait for the render that carries the answer: `after` runs in an effect, with the view and error as drawn
   const [tick, setTick] = useState<{ id: number; fn: (v: EditView | null, err: ApiError | null) => void } | null>(null);
@@ -182,7 +201,9 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       setOpFail(null);
       if (!onFail) setGenFail(null); // a later save failure must not read as a failed generate
       setGenerating(gen);
+      const mine = live.current.clipId;
       void send().then((done) => {
+        if (live.current.clipId !== mine) return; // its clip was closed: useEdit keeps the step, and says when it wasn't saved
         setGenerating(false);
         if (done) {
           setChanged(true);
@@ -205,12 +226,12 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   const doGenerate = useCallback(
     (opts: GenerateOptions, ok: (v: EditView | null) => string) => {
-      lastGen.current = opts;
       run(
         "Updating…",
         () => live.current.edit.generate(opts),
         ok,
         (err) => {
+          genAgain.current = () => doGenerate(opts, ok);
           setGenFail({ detail: err?.detail ?? "" });
           live.current.speak("Couldn't make the cuts. Your last cuts are unchanged.");
         },
@@ -237,12 +258,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   );
   const rerollAll = useCallback(() => reroll("all"), [reroll]);
   const rerollRange = useCallback((r: EditRange) => reroll(r), [reroll]);
-  const retryGenerate = useCallback(() => {
-    const o = lastGen.current;
-    if (o.keepSeed) updateEdit();
-    else if (o.reroll) reroll(o.reroll);
-    else generate();
-  }, [generate, updateEdit, reroll]);
+  const retryGenerate = useCallback(() => genAgain.current?.(), []);
 
   const lockOp = useCallback(
     (r: EditRange, locking: boolean) => {
@@ -267,6 +283,8 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   );
   const setCamera = useCallback(
     (shot: Shot, cameraId: string) => {
+      // the camera it has already: nothing to save or undo (while something saves, the cut drawn may not be the one to come)
+      if (shot.camera_id === cameraId && !live.current.edit.saving) return;
       const cam = live.current.project.cameras.find((c) => c.id === cameraId);
       run(
         "Saving…",
@@ -347,10 +365,10 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const cancelUnlock = useCallback(() => setUnlockAsk(null), []);
 
   const settings = useCallback(
-    (patch: EditSettingsPatch, ok: string, label?: string) => run("Updating…", () => live.current.edit.setSettings(patch, label), () => ok),
+    (patch: Built<EditSettingsPatch>, ok: string, label?: string) => run("Updating…", () => live.current.edit.setSettings(patch, label), () => ok),
     [run],
   );
-  /** a patch built against the settings now, named against them (the undo label: "Change all drops") */
+  /** a patch named against the settings now (the undo label: "Change all drops"), and built against the ones saved when its turn comes: a list holds what the change before it left */
   const ladder = useCallback(
     (build: (s: EditSettings, d: Data) => EditSettingsPatch, ok?: string) => {
       const view = live.current.edit.view;
@@ -358,7 +376,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const d = live.current.data;
       const patch = build(view.settings, d);
       const label = settingsLabel(patch, { settings: view.settings, data: d });
-      settings(patch, ok ?? `${label.replace(/^Change /, "Changed ")}.`, label);
+      settings((v) => build(v.settings, d), ok ?? `${label.replace(/^Change /, "Changed ")}.`, label);
     },
     [settings],
   );
@@ -443,10 +461,9 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   );
   const setPart = useCallback<EditActions["setPart"]>(
     (part, change) => {
-      const cur = live.current.edit.view?.settings.part_overrides ?? [];
       const ratios = change.ratios ? Object.fromEntries(Object.entries(change.ratios).map(([k, v]) => [k, clampTyped(v)])) : change.ratios;
-      const next = withPartOverride(cur, part, "ratios" in change ? { ...change, ratios } : change);
-      settings({ part_overrides: next }, "ratios" in change ? "Section camera mix changed." : "Section cut rate changed.", "ratios" in change ? "Change camera mix" : "Change section cut rate");
+      const next = (s: EditSettings) => withPartOverride(s.part_overrides, part, "ratios" in change ? { ...change, ratios } : change);
+      settings((v) => ({ part_overrides: next(v.settings) }), "ratios" in change ? "Section camera mix changed." : "Section cut rate changed.", "ratios" in change ? "Change camera mix" : "Change section cut rate");
     },
     [settings],
   );
@@ -471,25 +488,36 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   // ---- Motion ----
   const clampFx = (x: EffectSetting): EffectSetting => ({ ...x, intensity: Math.min(100, Math.max(0, Math.round(x.intensity))) });
   const words = (x: EffectSetting, what?: string) => what ?? presetName(x);
-  /** one Motion change: the settings patch and the cuts it clears, one request or one undo step */
+  /** the Motion settings, data and edit now (a change is named against them) */
+  const motionNow = useCallback((): MotionNow | null => {
+    const v = live.current.edit.view;
+    return v ? { fx: v.effects, d: live.current.data, e: v.edit } : null;
+  }, []);
+  /** one Motion change: the settings patch and the cuts it clears, one request or one undo step, made from the edit as saved when its turn comes */
   const motionRun = useCallback(
-    (change: MotionChange, label: string, ok: string, preset?: MotionPreset, cover = false) => {
-      const ops = change.cuts.map((t) => cutMotionOp(t, null));
-      if (!Object.keys(change.patch).length && !ops.length) return;
+    (make: (m: MotionNow) => MotionChange, label: string, ok: string, preset?: MotionPreset, cover = false) => {
+      const m = motionNow();
+      if (!m) return;
+      const first = make(m);
+      if (!Object.keys(first.patch).length && !first.cuts.length) return;
+      let cuts = first.cuts;
+      const later = (v: EditView) => make({ fx: v.effects, d: m.d, e: v.edit });
+      const patch = (v: EditView) => later(v).patch;
+      const ops = (v: EditView) => (cuts = later(v).cuts).map((t) => cutMotionOp(t, null));
       let partial = false;
       run(
         "Saving…",
         () =>
           preset ? live.current.edit.applyMotionPreset(preset, cover, ops, label, () => (partial = true))
-          : (ops.length ? live.current.edit.setEffectsAndOps(change.patch, ops, label, () => (partial = true)) : live.current.edit.setEffects(change.patch, label)),
+          : (cuts.length ? live.current.edit.setEffectsAndOps(patch, ops, label, () => (partial = true)) : live.current.edit.setEffects(patch, label)),
         () => ok,
         (err) => {
           // the settings took, the cuts' clears did not: not "Not saved"
           setGenFail(null);
           if (partial) {
-            partialAt.current = change.cuts;
-            setMotionPartial(ops.length);
-            live.current.speak(motionPartialText(ops.length));
+            partialAt.current = cuts;
+            setMotionPartial(cuts.length);
+            live.current.speak(motionPartialText(cuts.length));
             return;
           }
           const r = reasonOf(err);
@@ -499,13 +527,8 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       );
       setFxSave(true);
     },
-    [run],
+    [run, motionNow],
   );
-  /** the Motion settings, data and edit now (a change is built against them) */
-  const motionNow = useCallback(() => {
-    const v = live.current.edit.view;
-    return v ? { fx: v.effects, d: live.current.data, e: v.edit } : null;
-  }, []);
   const motionSet = useCallback<EditActions["motionSet"]>(
     (setting, cover = false, what) => {
       const m = motionNow();
@@ -513,30 +536,26 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const next = clampFx(setting);
       const cur = m.fx.motion;
       const ok = what ? `${what}.` : next.on !== cur.on ? `Motion ${next.on ? "on" : "off"}.` : `Motion: ${presetName(next)}.`;
-      motionRun(setMotionChange(m.fx, m.d, m.e, next, cover), "Change Motion", ok);
+      motionRun((x) => setMotionChange(x.fx, x.d, x.e, next, cover), "Change Motion", ok);
     },
     [motionRun, motionNow],
   );
   const motionPreset = useCallback<EditActions["motionPreset"]>(
     (preset, cover = false) => {
-      const m = motionNow();
-      if (m) motionRun(setMotionChange(m.fx, m.d, m.e, preset.setting, cover), "Change Motion", `Motion: ${preset.name}.`, preset, cover);
+      motionRun((x) => setMotionChange(x.fx, x.d, x.e, preset.setting, cover), "Change Motion", `Motion: ${preset.name}.`, preset, cover);
     },
-    [motionRun, motionNow],
+    [motionRun],
   );
   const motionClear = useCallback(() => {
-    const m = motionNow();
-    if (m) motionRun(setMotionChange(m.fx, m.d, m.e, m.fx.motion, true), "Clear own Motion", "Everything uses the same Motion again.");
-  }, [motionRun, motionNow]);
+    motionRun((x) => setMotionChange(x.fx, x.d, x.e, x.fx.motion, true), "Clear own Motion", "Everything uses the same Motion again.");
+  }, [motionRun]);
   const motionKind = useCallback<EditActions["motionKind"]>(
     (k, setting, cover = false, what) => {
-      const m = motionNow();
-      if (!m) return;
       const next = setting && clampFx(setting);
       const name = kindName(k);
-      motionRun(kindMotionChange(m.fx, m.d, m.e, k, next, cover), `${next ? "Change" : "Reset"} Motion for ${name.toLowerCase()}`, next ? `${name}: ${words(next, what)}.` : `${name}: Motion reset.`);
+      motionRun((x) => kindMotionChange(x.fx, x.d, x.e, k, next, cover), `${next ? "Change" : "Reset"} Motion for ${name.toLowerCase()}`, next ? `${name}: ${words(next, what)}.` : `${name}: Motion reset.`);
     },
-    [motionRun, motionNow],
+    [motionRun],
   );
   const motionSong = useCallback<EditActions["motionSong"]>(
     (id, setting, cover = false, what) => {
@@ -546,7 +565,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       if (i < 0) return;
       const next = setting && clampFx(setting);
       const name = songName(m.d.songs[i], i);
-      motionRun(songMotionChange(m.fx, m.d, m.e, id, next, cover), `${next ? "Change" : "Reset"} Motion for ${name}`, next ? `${name}: ${words(next, what)}.` : `${name}: Motion reset.`);
+      motionRun((x) => songMotionChange(x.fx, x.d, x.e, id, next, cover), `${next ? "Change" : "Reset"} Motion for ${name}`, next ? `${name}: ${words(next, what)}.` : `${name}: Motion reset.`);
     },
     [motionRun, motionNow],
   );
@@ -555,19 +574,22 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const m = motionNow();
       if (!m || !parts.length) return;
       // each section its own setting: one change after the other, against the list the last one left
-      let fx: EffectSettings = m.fx;
-      const cuts: number[] = [];
-      for (const p of parts) {
-        const s = setting(p);
-        const c = partsMotionChange(fx, [p], m.e, s && clampFx(s), cover);
-        fx = { ...fx, parts: c.patch.parts ?? fx.parts };
-        cuts.push(...c.cuts);
-      }
+      const make = (x: MotionNow): MotionChange => {
+        let fx: EffectSettings = x.fx;
+        const cuts: number[] = [];
+        for (const p of parts) {
+          const s = setting(p);
+          const c = partsMotionChange(fx, [p], x.e, s && clampFx(s), cover);
+          fx = { ...fx, parts: c.patch.parts ?? fx.parts };
+          cuts.push(...c.cuts);
+        }
+        return { patch: { parts: fx.parts }, cuts };
+      };
       const first = parts.length === 1 ? m.d.parts.find((x) => Math.abs(x.start - parts[0].start) < EPS && Math.abs(x.end - parts[0].end) < EPS) : undefined;
       const name = first ? sectionName(first, m.d, true) : plural(parts.length, "section");
       const s0 = setting(parts[0]);
       const reset = parts.every((p) => setting(p) == null);
-      motionRun({ patch: { parts: fx.parts }, cuts }, `${reset ? "Reset" : "Change"} Motion for ${name}`, reset || !s0 ? `${name}: Motion reset.` : `${name}: ${words(clampFx(s0), what)}.`);
+      motionRun(make, `${reset ? "Reset" : "Change"} Motion for ${name}`, reset || !s0 ? `${name}: Motion reset.` : `${name}: ${words(clampFx(s0), what)}.`);
     },
     [motionRun, motionNow],
   );

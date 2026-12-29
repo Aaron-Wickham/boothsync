@@ -72,13 +72,14 @@ import { projectSteps, topOf, useStepQueue } from "./queuedSteps";
 import { useAbortScope } from "./useAbortScope";
 import { supersede } from "./seq";
 
-/** One crowd change: the camera and level to …/clips/crowd, the sound (PA, ride, loudness) to …/export/clip-audio. */
-async function sendCrowd(id: string, patch: Partial<ClipCrowd>): Promise<ClipCrowd> {
+/** One crowd change (`onFirst`: the first of two is saved, whatever comes of the second): the camera and level to …/clips/crowd, the sound (PA, ride, loudness) to …/export/clip-audio. */
+async function sendCrowd(id: string, patch: Partial<ClipCrowd>, onFirst: (r: ClipCrowd) => void): Promise<ClipCrowd> {
   const entries = Object.entries(patch);
   const sound = Object.fromEntries(entries.filter(([k]) => CLIP_AUDIO_KEYS.includes(k))) as Partial<ClipCrowd>;
   const crowd = Object.fromEntries(entries.filter(([k]) => !CLIP_AUDIO_KEYS.includes(k))) as Partial<ClipCrowd>;
   if (!Object.keys(sound).length) return api.patchClipCrowd(id, crowd);
   const first = Object.keys(crowd).length ? await api.patchClipCrowd(id, crowd) : null;
+  if (first) onFirst(first);
   return { ...first, ...(await patchClipAudio(id, sound)) };
 }
 
@@ -332,6 +333,10 @@ export function useClips(projectId: string): ClipsHook {
         return run.finally(() => {
           inFlight.current--;
           setPending((n) => n - 1);
+          if (inFlight.current === 0 && staleGet.current) {
+            staleGet.current = false;
+            void load(true);
+          }
         });
       });
     },
@@ -357,7 +362,9 @@ export function useClips(projectId: string): ClipsHook {
       crowdRef.current = next;
       setCrowdState(next);
       crowdOut.current++;
-      const send = () => gate.track(() => sendCrowd(id, patch));
+      const send = () => gate.track(() => sendCrowd(id, patch, (r) => {
+        if (id === idRef.current) crowdSaved.current = { ...crowdSaved.current, ...r };
+      }));
       const run = crowdChain.current.then(send, send);
       crowdChain.current = run.catch(() => undefined);
       return run

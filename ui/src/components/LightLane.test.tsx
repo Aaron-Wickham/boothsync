@@ -38,7 +38,7 @@ it("a drag moves the change, shows where, and saves once when let go", () => {
   pointer("pointerup", 990);
   expect(onMove).toHaveBeenCalledTimes(1);
   expect(onMove).toHaveBeenCalledWith(50, 95);
-  expect(onEdgeDrag).toHaveBeenLastCalledWith(null);
+  expect(onEdgeDrag).toHaveBeenLastCalledWith(null, false);
 });
 
 it("goes no nearer the first cut than a stretch may be, however late that is", () => {
@@ -58,16 +58,40 @@ it("a click on a change, and a drag taken away, save nothing", () => {
   pointer("pointercancel", 700);
   expect(onMove).not.toHaveBeenCalled();
   expect(edge()).toHaveStyle({ left: "500px" });
+  press();
+  pointer("pointermove", 700);
+  fireEvent.keyDown(window, { key: "Escape" });
+  pointer("pointerup", 700);
+  expect(onMove).not.toHaveBeenCalled();
+  expect(onEdgeDrag).toHaveBeenLastCalledWith(null, true); // taken away: the playhead goes back
 });
 
-it("the arrow keys move it, Delete joins", () => {
+it("the arrow keys move it and save once, when they are still; Delete joins", () => {
+  vi.useFakeTimers();
   show();
   fireEvent.keyDown(edge(), { key: "ArrowRight" });
-  expect(onMove).toHaveBeenLastCalledWith(50, 51);
-  fireEvent.keyDown(edge(), { key: "ArrowLeft", shiftKey: true });
-  expect(onMove).toHaveBeenLastCalledWith(50, 40);
+  fireEvent.keyDown(edge(), { key: "ArrowRight" });
+  fireEvent.keyDown(edge(), { key: "ArrowRight", shiftKey: true });
+  expect(edge()).toHaveStyle({ left: "620px" });
+  expect(onMove).not.toHaveBeenCalled();
+  act(() => void vi.advanceTimersByTime(400));
+  expect(onMove.mock.calls).toEqual([[50, 62]]);
+  vi.useRealTimers();
+  fireEvent.keyDown(edge(), { key: "ArrowRight" });
+  fireEvent.blur(edge()); // leaving it saves at once
+  expect(onMove).toHaveBeenCalledTimes(2);
   fireEvent.keyDown(edge(), { key: "Delete" });
   expect(onMove).toHaveBeenLastCalledWith(50, null);
+});
+
+it("keeps its keys to itself, also while a change saves: the playhead does not step", () => {
+  const screenKey = vi.fn();
+  window.addEventListener("keydown", screenKey);
+  show(at(0, 50), { disabled: true });
+  for (const key of ["ArrowLeft", "ArrowRight", "Delete"]) fireEvent.keyDown(edge(), { key });
+  expect(screenKey).not.toHaveBeenCalled();
+  expect(onMove).not.toHaveBeenCalled();
+  window.removeEventListener("keydown", screenKey);
 });
 
 it("stays as it is while nothing can be changed", () => {

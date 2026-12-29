@@ -152,10 +152,12 @@ describe("Song map markers: section menu and delete", () => {
     renderScreen();
     await loaded();
     fireEvent.pointerDown(parts(), { clientX: 175, pointerId: 1, button: 0 }); // the build
+    fireEvent.pointerCancel(window, { pointerId: 1 }); // let go: the keys wait while a press is down
     await waitFor(() => expect(parts().querySelector('.part[aria-current="true"]')).not.toBeNull());
     key("Backspace", { code: "Backspace" });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "delete_part", t: 355 }]));
     fireEvent.pointerDown(songsRow(), { clientX: 700, pointerId: 1, button: 0 }); // Song 2
+    fireEvent.pointerCancel(window, { pointerId: 1 });
     await waitFor(() => expect(songsRow().querySelector('.song[aria-current="true"]')).not.toBeNull());
     key("Delete", { code: "Delete" });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "merge_songs", t: 1000 }])); // joins Song 1

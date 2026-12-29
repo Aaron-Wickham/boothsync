@@ -102,6 +102,7 @@ describe("useLaneSizes", () => {
       h.result.current.toggleFold(CAMERAS);
     });
     act(() => h.result.current.resetRows());
-    expect(h.result.current.sizes).toEqual({ ...DEFAULT_SIZES, headW: 200 });
+    expect(h.result.current.sizes).toEqual({ ...DEFAULT_SIZES, folded: ["room"], headW: 200 });
+    expect(foldedRows(h.result.current.sizes, true)).toEqual([]); // Room too, which starts folded
   });
 });

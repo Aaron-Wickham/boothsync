@@ -217,10 +217,12 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
   const reset = () => a.setKind(kind, { rate: null, ramp: null });
   const sendMix = (id: string, v: Ratios) => askAt(c, id, level, "ratios", v, mixWords(v), (cover) => a.setKind(kind, { ratios: v }, cover));
   const def = kindDefault(kind, s.energy);
+  // a song with its own speed shows through a section type without one: then the default has to be set, not cleared
+  const songsOwn = effectiveRate(level, { ...s, kind_overrides: { ...s.kind_overrides, [kind]: undefined } }, data).from === "song";
   const pickRamp = (which: 0 | 1, v: number) => {
     const next: [number, number] = which === 0 ? [v, ramp[1]] : [ramp[0], v];
     // the default ramp back is no custom choice: clear the override
-    const isDefault = Array.isArray(def) && next[0] === def[0] && next[1] === def[1];
+    const isDefault = !songsOwn && Array.isArray(def) && next[0] === def[0] && next[1] === def[1];
     askAt(c, "ramp", level, "rate", next, `${next[0]} to ${next[1]} beats`, (cover) => a.setKind(kind, { ramp: isDefault ? null : next }, cover));
   };
   return (
@@ -244,7 +246,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
           <RateSection>
           <RateRow
             value={rateValue}
-            onPick={(v) => v != null && askAt(c, "rate", level, "rate", v, rateWords(v), (cover) => a.setKind(kind, { rate: v === def ? null : v }, cover))}
+            onPick={(v) => v != null && askAt(c, "rate", level, "rate", v, rateWords(v), (cover) => a.setKind(kind, { rate: v === def && !songsOwn ? null : v }, cover))}
             disabled={!!blockedId}
             describedBy={blockedId}
             energy={s.energy}

@@ -141,6 +141,28 @@ describe("VerticalWindow", () => {
     expect(onCommit).toHaveBeenCalledWith(0.5);
   });
 
+  it("Esc or a window that loses focus takes a drag back: nothing is sent, and Esc goes no further", () => {
+    const screenKey = vi.fn();
+    window.addEventListener("keydown", screenKey);
+    for (const takeAway of [() => fireEvent.keyDown(document.body, { key: "Escape" }), () => fireEvent.blur(window)]) {
+      const onPreview = vi.fn();
+      const onCommit = vi.fn();
+      const { unmount } = render(<VerticalWindow view={VIEW} phone={false} startX={0.4} xAfterDrag={(x, dx) => x + dx} onPreview={onPreview} onCommit={onCommit} blocked={null} />);
+      const el = screen.getByTestId("vertical-window");
+      el.getBoundingClientRect = () => ({ width: 1000, left: 0 }) as DOMRect;
+      fireEvent.pointerDown(el, { clientX: 500, pointerId: 1, button: 0 });
+      fireEvent.pointerMove(el, { clientX: 600, pointerId: 1 });
+      takeAway();
+      expect(onPreview).toHaveBeenLastCalledWith(null);
+      expect(el).not.toHaveClass("dragging");
+      fireEvent.pointerUp(el, { clientX: 600, pointerId: 1 });
+      expect(onCommit).not.toHaveBeenCalled();
+      unmount();
+    }
+    expect(screenKey).not.toHaveBeenCalled(); // the screen would have closed the clip
+    window.removeEventListener("keydown", screenKey);
+  });
+
   it("← → move the focused window a twentieth of the picture, sent at once; blocked, it takes no focus or keys", () => {
     const onCommit = vi.fn();
     const { rerender } = render(<VerticalWindow view={VIEW} phone={false} startX={0.4} xAfterDrag={(x, dx) => Math.round((x + dx) * 100) / 100} onPreview={vi.fn()} onCommit={onCommit} blocked={null} />);

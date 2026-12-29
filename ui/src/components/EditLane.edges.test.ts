@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stepEdge } from "./EditLane";
+import { snapEdge, stepEdge } from "./EditLane";
 
 const grid = { beats: [0, 1, 2, 3, 4, 5, 6].map((t) => ({ t })) } as Parameters<typeof stepEdge>[0];
 
@@ -8,8 +8,11 @@ describe("stepEdge (a focused cut edge and ← →)", () => {
     expect(stepEdge(grid, 3, 1, 0, 6)).toBe(4);
     expect(stepEdge(grid, 3, -1, 0, 6)).toBe(2);
   });
-  it("keeps a beat on each side: it stops before the neighbour's edge", () => {
-    expect(stepEdge(grid, 5, 1, 0, 6)).toBeNull();
-    expect(stepEdge(grid, 1, -1, 0, 6)).toBeNull();
+  it("keeps two beats on each side, the shortest cut the engine takes", () => {
+    expect(stepEdge(grid, 4, 1, 0, 6)).toBeNull();
+    expect(stepEdge(grid, 2, -1, 0, 6)).toBeNull();
+    expect(snapEdge(grid, 6, 0, 6)).toBe(4);
+    expect(snapEdge(grid, 0, 0, 6)).toBe(2);
+    expect(snapEdge(grid, 2, 0, 3)).toBeNull(); // three beats: no room for two cuts
   });
 });
