@@ -14,7 +14,7 @@
 .scopes > canvas:last-child { object-fit: fill; opacity: 0.7; /* white where all three meet: quieter than the picture */ }
 
 /* every camera stays in sight: as much on each tile as fits the column (data-tier, lib/stageFit.ts) */
-.stage-cams { display: flex; flex-direction: column; gap: var(--sp-1); padding: 2px; overflow: hidden; }
+.stage-cams { display: flex; flex-direction: column; gap: var(--sp-1); padding: 2px 2px var(--sp-3); /* below: the button that folds the picture away reaches in */ overflow: hidden; }
 .stage-cams.measure { position: fixed; top: 0; left: 0; height: auto; visibility: hidden; pointer-events: none; }
 .stage-cam-list { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .stage-cam { flex: none; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-1); text-align: left; color: var(--text); background: var(--surface-2); border: 0; border-radius: var(--r-md); cursor: pointer; }
@@ -28,7 +28,7 @@
 .stage-cams[data-tier="named"] .stage-cam > .t-caption { display: none; }
 :is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-list { display: grid; grid-template-columns: repeat(var(--cols), var(--tile-w)); grid-auto-rows: var(--tile-h); gap: var(--tile-gap); }
 :is([data-tier="compact"], [data-tier="overflow"]) .stage-cam { position: relative; display: block; padding: 0; border-radius: var(--r-sm); }
-:is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-pic { height: 100%; aspect-ratio: auto; }
+:is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-pic { height: 100%; aspect-ratio: auto; background: none; } /* dark: the tile's own gray still shows on the black page */
 :is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-name { position: absolute; top: var(--sp-1); left: var(--sp-1); padding: 0; }
 :is([data-tier="compact"], [data-tier="overflow"]) :is(.stage-cam-name > span:last-child, .stage-cam > .t-caption) { display: none; } /* the button's own name says them */
 .stage-cams[data-tier="overflow"] .stage-cam-list { position: relative; flex: 1 1 0; margin: -2px; padding: 2px; overflow-y: auto; scrollbar-width: none; /* the line under it says there is more */ }

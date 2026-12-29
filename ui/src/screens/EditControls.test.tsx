@@ -525,6 +525,7 @@ describe("Shot inspector, lock and re-cut", () => {
     a.getProject.mockResolvedValue(many(8));
     a.patchShots.mockResolvedValue(mkView());
     renderScreen();
+    await shotButtons();
     await press(75);
     key("Digit8", { key: "8" });
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c8" }]));
@@ -539,6 +540,7 @@ describe("Shot inspector, lock and re-cut", () => {
       a.getProject.mockResolvedValue(many(12));
       a.patchShots.mockResolvedValue(mkView());
       renderScreen();
+      await shotButtons();
       await press(75);
       fireEvent.click(screen.getByRole("link", { name: /^Motion/ }));
       await act(async () => choose("tl.camera12"));

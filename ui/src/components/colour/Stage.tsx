@@ -93,7 +93,7 @@ function useStageFit(box: RefObject<HTMLDivElement | null>, n: number, words: st
       const { offsetWidth: w, offsetHeight: h } = el;
       if (!w || !h) return; // not on screen
       const { full, named } = heights(w);
-      const next: Fit = full <= h ? FULL : named <= h ? { tier: "named" } : stageFit(n, w - RING, h - RING);
+      const next: Fit = full <= h ? FULL : named <= h ? { tier: "named" } : stageFit(n, w - PAD.w, h - PAD.h);
       setFit((cur) => (sameFit(cur, next) ? cur : next));
     };
     measure();
@@ -103,8 +103,8 @@ function useStageFit(box: RefObject<HTMLDivElement | null>, n: number, words: st
   }, [box, n, words]);
   return fit;
 }
-/** the column's own padding, both sides: room for the ring of the one picked */
-const RING = 4;
+/** the column's own padding (.stage-cams), both sides together */
+const PAD = { w: 4, h: 14 };
 
 /** Every camera at this moment, live. Press one to grade it. `airAt`: the camera that is large at a time. */
 export function StageCameras({ cameras, playhead, airAt, onPick }: { cameras: StageCamera[]; playhead: PlayheadStore; airAt: (t: number) => string | null; onPick: (id: string) => void }) {
