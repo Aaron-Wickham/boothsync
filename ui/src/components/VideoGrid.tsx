@@ -31,6 +31,7 @@ export interface VideoEvents {
 
 /** Slate for the active recording when it has no playable proxy, by cause. */
 function proxySlate(b: CoverageBlock): string {
+  if (b.gone) return "The file was moved or deleted.";
   if (b.offline) return "Offline. Connect the drive.";
   if (b.proxyJob === "running" || b.proxyJob === "queued") return "The preview is still being made. It plays when it's ready.";
   if (b.proxyJob === "failed") return "Couldn't make the preview. Try again from the jobs list.";

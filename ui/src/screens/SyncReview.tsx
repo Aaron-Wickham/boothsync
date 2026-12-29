@@ -27,6 +27,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { Panel } from "../ui/Panel";
 import { Tour, useTour } from "../ui/Tour";
 import { SYNC_TOUR } from "./syncTour";
+import { musicOfflineText } from "../lib/missing";
 import { soundRows } from "../lib/roomSound";
 
 export default function SyncReview() {
@@ -194,7 +195,7 @@ export default function SyncReview() {
     : !project.master_audio
       ? null // the notice below says what to do
       : project.master_offline
-        ? "The music is offline. Connect its drive."
+        ? musicOfflineText(project)
       : syncActive
         ? null // the button says "Sync running…"
         : plan.count === 0

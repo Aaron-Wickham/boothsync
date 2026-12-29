@@ -54,8 +54,17 @@ describe("warningsFor", () => {
     expect(texts(one({}, { offline: true }))[0]).toEqual({
       level: "error",
       text: "Offline. Connect the drive with /Volumes/T7/Sets/012.",
+      action: "locate",
       recId: "r1",
     });
+  });
+
+  it("a file gone from a drive that is there was moved or deleted, the first one named; a drive that is away is offline", () => {
+    const files = ["/Volumes/T7/a/GX010044.MP4", "/Volumes/T7/a/GX020044.MP4"];
+    const said = (over: Partial<Recording>) => texts(one({}, { offline: true, files, ...over }))[0].text;
+    expect(said({ missing: [files[1]] })).toBe("GX020044.MP4 was moved or deleted.");
+    expect(said({ missing: files })).toBe("GX010044.MP4 and 1 more were moved or deleted.");
+    expect(said({ missing: files, drive_away: true })).toBe("Offline. Connect the drive with /Volumes/T7/a.");
   });
 
   it("passes Recording.warnings through as warnings", () => {

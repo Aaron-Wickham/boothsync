@@ -1,5 +1,9 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { Project } from "../api/types";
+import { LocateLine } from "../components/LocateLine";
+import type { Project, Recording } from "../api/types";
+import { missingFiles, musicGone, offlineRecordings, recGone } from "../lib/missing";
+import { useLocate } from "../lib/useLocate";
+import { Button } from "../ui/Button";
 import { useEngineEvents } from "../lib/engine";
 import { ENGINE_LOST_COPY } from "../lib/errors";
 import { colourTrouble, onColourTrouble, retryColours } from "../lib/liveColour";
@@ -34,47 +38,61 @@ export function missingLocations(paths: string[]): string[] {
   return [...byRoot.keys()];
 }
 
-const CHECK_FEEDBACK_MS = 3000;
-
 function stillMissing(p: Project | null): boolean {
   return p === null || anyOffline(p);
 }
 
+/** What can't be read, and where it was: a drive to connect, or files that were moved or deleted. */
+function offlineWords(project: Project, offline: Recording[]): { parts: string[]; where: string[] } {
+  const parts: string[] = [];
+  const n = offline.length;
+  const gone = offline.filter(recGone);
+  const some = `${n} ${n === 1 ? "recording" : "recordings"}`;
+  const is = n === 1 ? "is" : "are";
+  if (n) parts.push(gone.length === n ? `${some} ${n === 1 ? "was" : "were"} moved or deleted` : `${some} ${is} offline`);
+  const lost = musicGone(project);
+  if (project.master_offline) parts.push(lost ? "The music was moved or deleted" : "The music is offline");
+  // some on a drive, some gone: no one drive brings them all back
+  const mixed = gone.length > 0 && gone.length < n;
+  const where = missingLocations([
+    ...(mixed ? [] : offline.filter((r) => !recGone(r)).flatMap(missingFiles)),
+    ...(!mixed && project.master_offline && !lost && project.master_audio ? [project.master_audio.path] : []),
+  ]);
+  return { parts, where };
+}
+
 export function OfflineNotice({ project, onCheck }: { project: Project; onCheck: () => Promise<Project | null> }) {
   const [checking, setChecking] = useState(false);
-  const [still, setStill] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
-
-  const offline = soundRows(project).flatMap((c) => c.recordings).filter((r) => r.offline);
-  if (!offline.length && !project.master_offline) return null;
+  const offline = offlineRecordings(project);
+  const on = offline.length > 0 || project.master_offline;
+  const find = useLocate(project.id, undefined, on, onCheck);
+  if (!on) return null;
 
   async function check() {
     setChecking(true);
-    setStill(false);
+    find.say(null);
     const fresh = await onCheck();
     setChecking(false);
-    if (stillMissing(fresh)) {
-      setStill(true);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setStill(false), CHECK_FEEDBACK_MS);
-    }
+    if (stillMissing(fresh)) find.say({ text: offline.some(recGone) || musicGone(project) ? "Still not there." : "Still offline.", refused: false });
   }
 
-  const parts: string[] = [];
-  if (offline.length) parts.push(`${offline.length} ${offline.length === 1 ? "recording is" : "recordings are"} offline`);
-  if (project.master_offline) parts.push("The music is offline");
-  const where = missingLocations([
-    ...offline.flatMap((r) => r.files),
-    ...(project.master_offline && project.master_audio ? [project.master_audio.path] : []),
-  ]);
+  const { parts, where } = offlineWords(project, offline);
   return (
-    <Notice bar tone="warning" role="status" action={{ label: checking ? "Checking…" : "Check again", disabled: checking, onClick: () => void check() }}>
+    <Notice
+      bar
+      tone="warning"
+      role="status"
+      action={
+        <div className="row">
+          <Button busy={checking} busyLabel="Checking…" disabled={find.busy} onClick={() => void check()}>
+            Check again
+          </Button>
+          <Button busy={find.looking} busyLabel="Looking…" disabled={checking || find.busy} aria-label={find.looking ? undefined : "Locate the missing files"} onClick={() => void find.locate()}>
+            Locate…
+          </Button>
+        </div>
+      }
+    >
       {parts.join(". ")}.{where.length > 0 && (where.length > 1 ? " Connect " : " Connect the drive with ")}
       {where.map((d, i) => (
         <Fragment key={d}>
@@ -85,7 +103,7 @@ export function OfflineNotice({ project, onCheck }: { project: Project; onCheck:
         </Fragment>
       ))}
       {where.length > 0 && "."}
-      {still && <span className="muted"> Still offline.</span>}
+      <LocateLine line={find.line} />
     </Notice>
   );
 }

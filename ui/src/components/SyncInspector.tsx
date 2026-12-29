@@ -51,6 +51,7 @@ import Waveform, { type PeakSpan } from "./Waveform";
 import RoomSpot from "./RoomSpot";
 import SyncDetails from "./SyncDetails";
 import { leftText } from "../lib/timeLeft";
+import { musicOfflineText, recGone } from "../lib/missing";
 import { findRoom, soundKey } from "../lib/roomSound";
 import SyncFineTune, { ZOOM_LABEL } from "./SyncFineTune";
 
@@ -655,7 +656,7 @@ export default function SyncInspector(props: Props) {
   // a fine result that was placed from the camera's clock, not matched by sound, and that nobody has decided on
   const byClock = status === "ok" && placedByClock(sync) && (sync?.decision_rev ?? 0) === 0;
   // a sync without its files can only fail, and a failed job reads "couldn't sync" on a good row
-  const rerunOffline = project.master_audio && project.master_offline ? "The music is offline. Connect its drive." : rec.offline ? `${isRoom ? "These" : "This camera's"} files are offline. Connect their drive.` : null;
+  const rerunOffline = project.master_audio && project.master_offline ? musicOfflineText(project) : rec.offline ? `${isRoom ? "These" : "This camera's"} files ${recGone(rec) ? "were moved or deleted." : "are offline. Connect their drive."}` : null;
   /** one press of the two big buttons: a frame of picture, or for room sound 10 ms, where an echo starts */
   const step = isRoom ? MS10 : frame;
   const thing = isRoom ? "Room" : "Picture";

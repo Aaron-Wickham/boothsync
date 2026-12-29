@@ -6,6 +6,9 @@ import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
 import { latestJob, runAgain, runningPct } from "../lib/jobs";
 import { baseName, colourText, fpsKnown, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
+import { missingFiles } from "../lib/missing";
+import { useLocate } from "../lib/useLocate";
+import { LocateLine } from "./LocateLine";
 import { audioWarningLine } from "../lib/exportExtras";
 import { useSettingSteps } from "../lib/settingSteps";
 import { outAndBack } from "../lib/takeOut";
@@ -27,7 +30,7 @@ interface Props {
   upsertJob: (job: Job) => void;
   /** The camera's Details are open: every fact. Closed, only what needs the DJ shows. */
   open: boolean;
-  /** The recording is gone: put focus somewhere that still exists (its camera's actions button). */
+  /** The recording, or the warning that had focus, is gone: put focus somewhere that still exists (its camera's actions button). */
   onRemoved?: () => void;
 }
 
@@ -85,6 +88,10 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
   const shortName = name.replace(/\.[^.]+$/, "");
   const warnings = recordingWarnings(rec, project).filter((w) => open || isUrgent(w));
 
+  const find = useLocate(project.id, rec.id, rec.offline, onChanged, () => {
+    // its warning, and the button in it, went with the file's return
+    if (document.activeElement === document.body) onRemoved?.();
+  });
   const steps = useSettingSteps();
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -293,6 +300,14 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
                   <span aria-hidden="true">{audioWarningLine(w.text)}</span>
                   <span className="sr-only">{w.text}</span>
                 </span>
+              )}
+              {w.action === "locate" && (
+                <>
+                  <Button busy={find.looking} busyLabel="Looking…" disabled={readOnly || find.busy} aria-label={find.looking ? undefined : `Locate ${baseName(missingFiles(rec)[0] ?? "")}`} onClick={() => void find.locate()}>
+                    Locate…
+                  </Button>
+                  <LocateLine line={find.line} className="warn-more" />
+                </>
               )}
               {w.action === "confirm-color" && (
                 <>

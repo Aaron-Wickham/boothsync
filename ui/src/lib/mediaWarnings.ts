@@ -5,8 +5,8 @@ export interface Warning {
   text: string;
   /** Set by warningsFor so the caller can place the warning under its own recording. */
   recId?: string;
-  /** What the row offers next to the warning: say whether it is log. */
-  action?: "confirm-color";
+  /** What the row offers next to the warning: say whether it is log, or find the file again. */
+  action?: "confirm-color" | "locate";
   /** shown on the camera's row too: footage is missing */
   urgent?: true;
 }
@@ -110,7 +110,15 @@ export function recordingWarnings(rec: Recording, project: Project): Warning[] {
   const out: Warning[] = [];
   const m = rec.media[0];
   const pf = project.settings.fps;
-  if (rec.offline) out.push({ level: "error", text: `Offline. Connect the drive with ${dirName(rec.files[0] ?? "")}.` });
+  if (rec.offline) {
+    const gone = rec.missing?.length ? rec.missing : rec.files;
+    const more = gone.length > 1 ? ` and ${gone.length - 1} more were` : " was";
+    out.push({
+      level: "error",
+      text: rec.missing?.length && !rec.drive_away ? `${baseName(gone[0])}${more} moved or deleted.` : `Offline. Connect the drive with ${dirName(gone[0] ?? "")}.`,
+      action: "locate",
+    });
+  }
   // a sound file has no picture to warn about
   if (m && (m.width > 0 || m.height > 0)) {
     if (fpsKnown(m.fps) && fpsKnown(pf) && !sameFps(m.fps, pf)) out.push({ level: "warn", text: `Filmed at ${fpsLabel(m.fps)} frames a second. It will be matched to the project's ${fpsLabel(pf)}.` });

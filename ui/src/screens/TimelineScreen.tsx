@@ -131,6 +131,7 @@ import {
   type LaneInfo,
   type View,
 } from "../lib/timeline";
+import { musicOfflineText } from "../lib/missing";
 import { useMasterPeaks } from "../lib/useMasterPeaks";
 import { useProjectCore, useProjectJobs } from "../lib/useProject";
 
@@ -533,7 +534,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     master === "unset"
       ? "Add the music to play."
       : master === "offline"
-        ? "The music is offline. Connect its drive."
+        ? musicOfflineText(project)
         : loadError
           ? "Couldn't load the music."
           : null;
@@ -2182,6 +2183,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           fps={fps}
           masterDuration={masterDuration}
           master={master}
+          masterNote={musicOfflineText(project)}
           peaks={peaks}
           room={roomRow}
           selectedCam={selectedCam}

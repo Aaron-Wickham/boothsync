@@ -199,6 +199,7 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 /* full width, under the app bar and in view with it: every screen as tall as the window makes room (--notice-h) */
 .notice-bar { border-radius: 0; position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); }
 .notice .path { max-width: 360px; }
+.locate-line { margin: 0; overflow-wrap: anywhere; }
 .shortcut-sheet > * + * { margin-top: var(--sp-4); }
 .shortcut-sheet .disclosure .shortcut-group { margin-top: var(--sp-4); }
 .shortcut-group + .shortcut-group { margin-top: var(--sp-4); }
@@ -1027,12 +1028,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .settings-screen .ui-row { --label-w: 104px; }
 .settings-screen .settings-row > .ui-row-value { flex-wrap: nowrap; }
 /* the choices' place while the settings load: as tall as what comes, so nothing jumps */
-.settings-choice-wait { height: var(--row-h); max-width: 420px; }
+.settings-look-wait { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); grid-auto-rows: calc(var(--look-strip-h) + 56px); gap: var(--sp-2); }
 .settings-motion-wait { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); grid-auto-rows: 80px; gap: var(--sp-2); }
-.settings-screen .settings-motion { align-items: flex-start; }
-.settings-screen .settings-motion > .ui-row-label { line-height: var(--row-h); }
-.settings-screen .settings-motion > .ui-row-value > .grow { min-width: 0; }
-.motion-custom { margin-top: var(--sp-1); }
+.settings-screen .settings-tiles { align-items: flex-start; }
+.settings-screen .settings-tiles > .ui-row-label { line-height: var(--row-h); }
+.settings-screen .settings-tiles > .ui-row-value > .grow { min-width: 0; }
+.tiles-custom { margin-top: var(--sp-1); }
 /* left ellipsis: the start of a long path gives way, its end (the folder) stays */
 .settings-row .path { min-width: 0; font: var(--type-label); color: var(--text); }
 .settings-row .soundcloud-key { flex: 1; min-width: 0; }

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
-import type { EngineEvent, Job, Project, ProjectSummary } from "../api/types";
+import type { EngineEvent, Job, LocateAnswer, LocateLeft, Project, ProjectSummary } from "../api/types";
 import { cam, job, project, rec, sync, seeStepTours } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -14,7 +14,7 @@ vi.mock("../api/client", async (orig) => {
       // the Sync route renders the real screen
       proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(), getEnvelope: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), getAnalysis: vi.fn(),
-      listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(), renameProject: vi.fn(),
+      listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(), locate: vi.fn(), renameProject: vi.fn(),
       getPremiere: vi.fn(async () => ({ installed: false, name: null })),
       soundcloudStatus: async () => ({ connected: false, key_help: "" }),
     },
@@ -787,7 +787,7 @@ describe("notices", () => {
   });
 
   it("hides the offline notice while the engine is lost", async () => {
-    getProject.mockResolvedValue(project({ master_offline: true }));
+    getProject.mockResolvedValue(project({ master_offline: true, master_drive_away: true }));
     renderAt();
     await screen.findByText(/The music is offline/);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -801,7 +801,7 @@ describe("notices", () => {
   });
 
   it("names offline master audio", async () => {
-    getProject.mockResolvedValue(project({ master_offline: true }));
+    getProject.mockResolvedValue(project({ master_offline: true, master_drive_away: true }));
     renderAt();
     expect(await screen.findByText(/The music is offline/)).toBeInTheDocument();
   });
@@ -842,6 +842,105 @@ describe("notices", () => {
     await send({ type: "reconnected" });
     act(() => vi.advanceTimersByTime(5000));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("Locate, from the bar", () => {
+  const gone = (id: string, file: string, over = {}) => rec(id, { offline: true, files: [file], missing: [file], ...over });
+  const two = () => project({ cameras: [cam("Cam 1", [gone("r1", "/Volumes/T7/a/A.MP4"), gone("r2", "/Volumes/T7/a/B.MP4")])] });
+  const bar = async (words: RegExp) => within((await screen.findByText(words)).closest(".notice") as HTMLElement);
+  const press = (b: ReturnType<typeof within>) => userEvent.click(b.getByRole("button", { name: "Locate the missing files" }));
+  const found = (rec_id: string, file: string) => ({ rec_id, was: `/Volumes/T7/a/${file}`, now: `/Volumes/T7/b/${file}` });
+  const left = (over: Partial<LocateLeft>): LocateLeft => ({ rec_id: "r1", file: "A.MP4", why: "not_there", ...over });
+  const answers = (a: Pick<LocateAnswer, "found" | "left">, after: Project) => vi.mocked(api.locate).mockImplementation(async () => {
+    getProject.mockResolvedValue(after);
+    return { project: after, ...a };
+  });
+
+  it("files gone from a drive that is there were moved or deleted: no folder to connect", async () => {
+    getProject.mockResolvedValue(two());
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    expect(b.queryByText("/Volumes/T7/a")).toBeNull();
+  });
+
+  it("some gone, some on a drive that is away: offline, and no one folder is named", async () => {
+    getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [gone("r1", "/Volumes/T7/a/A.MP4"), gone("r2", "/Volumes/T8/B.MP4", { drive_away: true })])] }));
+    renderAt();
+    const b = await bar(/2 recordings are offline/);
+    expect(document.querySelector(".notice .path")).toBeNull();
+    expect(b.getByRole("button", { name: "Locate the missing files" })).toBeEnabled();
+  });
+
+  it("everything found: the bar goes and a toast says how many", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/b"] });
+    answers({ found: [found("r1", "A.MP4"), found("r2", "B.MP4")], left: [] }, twoCams());
+    renderAt();
+    await press(await bar(/2 recordings were moved or deleted/));
+    expect(await screen.findByText("Found 2 files")).toBeInTheDocument();
+    expect(api.pick).toHaveBeenCalledWith("locate");
+    expect(api.locate).toHaveBeenCalledWith("p1", ["/Volumes/T7/b"], undefined);
+    await waitFor(() => expect(screen.queryByText(/moved or deleted/)).toBeNull());
+  });
+
+  it("some found: the toast counts them and the bar keeps the rest", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/b"] });
+    answers({ found: [found("r2", "B.MP4")], left: [left({})] }, project({ cameras: [cam("Cam 1", [gone("r1", "/Volumes/T7/a/A.MP4"), rec("r2")])] }));
+    renderAt();
+    await press(await bar(/2 recordings were moved or deleted/));
+    expect(await screen.findByText("Found 1 of 2 files")).toBeInTheDocument();
+    expect(await screen.findByText(/1 recording was moved or deleted/)).toBeInTheDocument();
+  });
+
+  it("none found: says where it looked, and the line stays", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/Sets 2026"] });
+    answers({ found: [], left: [left({}), left({ rec_id: "r2", file: "B.MP4" })] }, two());
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    await press(b);
+    expect(await b.findByText("None of them are in Sets 2026.")).toHaveAttribute("role", "status");
+    // asking again says what it finds now
+    await userEvent.click(b.getByRole("button", { name: "Check again" }));
+    expect(await b.findByText("Still not there.")).toBeInTheDocument();
+    expect(b.queryByText(/None of them/)).toBeNull();
+  });
+
+  it("the picker closed: nothing is looked for and nothing is said", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: [] });
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    await press(b);
+    await waitFor(() => expect(b.getByRole("button", { name: "Locate the missing files" })).toBeEnabled());
+    expect(api.locate).not.toHaveBeenCalled();
+    expect(document.querySelector(".locate-line")).toBeNull();
+  });
+
+  it("while it looks both buttons wait, and a look that fails says so", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/b"] });
+    let fail!: (e: unknown) => void;
+    vi.mocked(api.locate).mockReturnValue(new Promise((_, no) => (fail = no)));
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    await press(b);
+    expect(await b.findByRole("button", { name: "Looking…" })).toBeDisabled();
+    expect(b.getByRole("button", { name: "Check again" })).toBeDisabled();
+    await act(async () => fail(new ApiError(500, "boom", "")));
+    expect(await b.findByRole("alert")).toHaveTextContent("Couldn't look there. Try again.");
+    expect(b.getByRole("button", { name: "Locate the missing files" })).toBeEnabled();
+  });
+
+  it("a picker that can't open says so", async () => {
+    getProject.mockResolvedValue(two());
+    vi.mocked(api.pick).mockRejectedValue(new ApiError(500, "picker_failed", ""));
+    renderAt();
+    const b = await bar(/2 recordings were moved or deleted/);
+    await press(b);
+    expect(await b.findByRole("alert")).toHaveTextContent("Couldn't open the picker. Try again.");
   });
 });
 

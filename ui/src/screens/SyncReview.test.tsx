@@ -1183,15 +1183,26 @@ describe("Sync review: review fixes", () => {
   });
 
   it("keeps Sync all again off while the master is offline, and says why", async () => {
-    a.getProject.mockResolvedValue(set012({ master_offline: true }));
+    a.getProject.mockResolvedValue(set012({ master_offline: true, master_drive_away: true }));
     renderScreen();
     const item = await syncAllAgain();
     expect(item).toBeDisabled();
     expect(item).toHaveAccessibleDescription("The music is offline. Connect its drive.");
   });
 
-  it("keeps Try again automatically off while the music or the camera is offline, and says why", async () => {
+  it("says the music or the camera's files were moved or deleted when their drive is there", async () => {
+    const base = set012();
     a.getProject.mockResolvedValue(set012({ master_offline: true }));
+    const { unmount } = renderScreen("/p/p1/sync?rec=r2");
+    expect(await syncAllAgain()).toHaveAccessibleDescription("The music was moved or deleted.");
+    unmount();
+    a.getProject.mockResolvedValue(set012({ cameras: base.cameras.map((c) => ({ ...c, recordings: c.recordings.map((r) => (r.id === "r2" ? { ...r, offline: true, missing: r.files } : r)) })) }));
+    renderScreen("/p/p1/sync?rec=r2");
+    expect(await screen.findByRole("button", { name: "Try again automatically" })).toHaveAttribute("title", "This camera's files were moved or deleted.");
+  });
+
+  it("keeps Try again automatically off while the music or the camera is offline, and says why", async () => {
+    a.getProject.mockResolvedValue(set012({ master_offline: true, master_drive_away: true }));
     const { unmount } = renderScreen("/p/p1/sync?rec=r2");
     let again = await screen.findByRole("button", { name: "Try again automatically" });
     expect(again).toBeDisabled();
