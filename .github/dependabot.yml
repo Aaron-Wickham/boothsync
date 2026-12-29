@@ -16,7 +16,7 @@ updates:
     groups:
       small: { update-types: [minor, patch] }
   - package-ecosystem: github-actions
-    directory: /
+    directories: [/, /.github/actions/*]
     schedule: { interval: monthly }
     commit-message: { prefix: chore, include: scope }
     groups:

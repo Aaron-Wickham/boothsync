@@ -1,5 +1,4 @@
-# Checks on every pull request (and on main): the same three commands README.md gives under "Tests",
-# plus the UI's type check and lint. Nothing here releases anything; releases are built by the Mac
+# Checks on every pull request (and on main): the ones CLAUDE.md lists under "Checks", plus shellcheck. Nothing here releases anything; releases are built by the Mac
 # set up with `npm run setup-auto-release` (desktop/README.md).
 name: CI
 
@@ -57,23 +56,12 @@ jobs:
         working-directory: engine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: ffmpeg
-        run: |
-          /home/linuxbrew/.linuxbrew/bin/brew install --quiet ffmpeg
-          echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: engine/uv.lock
-      # uv.lock is for Macs only (pyproject.toml: tool.uv.environments), so the same versions are installed from
-      # it by hand, without Apple's libraries. torch is the build without a graphics card.
-      - name: Libraries
-        run: |
-          uv export --frozen --no-hashes --no-emit-project --group dev | sed -e '/^ *#/d' -e 's/ ;.*//' -e '/^pyobjc/d' > "$RUNNER_TEMP/libraries.txt"
-          uv venv --python 3.12
-          uv pip install --torch-backend cpu -r "$RUNNER_TEMP/libraries.txt"
-          uv pip install --no-deps -e .
-      # the real-model tests stay off (BOOTHSYNC_SLOW_TESTS): they need the 170 MB of models
+      - uses: ./.github/actions/engine
+      - name: Lint
+        if: matrix.part == 1 # the same answer in every part
+        run: .venv/bin/ruff check
+      # the real-model tests stay off (BOOTHSYNC_SLOW_TESTS): they need the 170 MB of models.
+      # The release runs them (desktop/scripts/auto-release.sh)
       - name: Tests
         # every sixth file, largest first, so the parts take about as long as each other
         run: |
@@ -103,6 +91,37 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Tests
         run: npm test
+      - name: Claude Code's release-note hook
+        working-directory: .
+        run: node --test .claude/hooks/release-note.test.js
+
+  browser:
+    name: Browser (the built UI on the real engine)
+    # ui/e2e: Google Chrome comes with GitHub's Linux; it draws WebGL in software there (ui/playwright.config.ts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/engine
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      - name: Tests
+        run: npm run e2e
+        working-directory: ui
+      - name: Keep what a failed test saw (npx playwright show-trace)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-traces
+          path: ui/node_modules/.cache/e2e-results
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
 
   scripts:
     name: Shell scripts (shellcheck)
