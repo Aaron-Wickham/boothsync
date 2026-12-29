@@ -8,13 +8,13 @@ from boothsync.colour_match import (
     MODEL, Sample, apply, default_reference, describe, frame_stats, is_small, match_cameras, solve, to_display,
     to_linear, CameraMatch,
 )
-from boothsync.export.clip import ClipExtras, _crowd_items
+from boothsync.export.clip import _crowd_items
 from boothsync.export.fades import fade_plan, master_gain, room_gain, room_level
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Lumetri, Media, Param, Rate
 from boothsync.export.xmeml import write_xmeml
-from boothsync.project.models import Camera, ClipCrowd, ColourMatch, ExportSettings, Project
+from boothsync.project.models import Camera, ClipCrowd, ColourMatch, ExportSettings
 
-from test_export_full_set import FPS, S, E, SPAN, _basic, _media, _project, _rec, _seq, _shot, _sync, f
+from test_export_full_set import FPS, S, E, SPAN, _basic, _project, _rec, _seq, _shot, _sync, f
 
 
 # -- the level function -------------------------------------------------------------------------------

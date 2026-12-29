@@ -7,7 +7,7 @@ import collections
 import numpy as np
 import pytest
 from test_edit_cadence import P
-from test_edit_cut_variety import A, KIND, SPAN, THREE, TWO, beats, free_drop_shots, run, start_beat
+from test_edit_cut_variety import A, KIND, SPAN, THREE, TWO, beats, run, start_beat
 from test_edit_generate import FULL, check_valid, no_repeats, rig
 
 from boothsync.analysis.features import BarFeatures

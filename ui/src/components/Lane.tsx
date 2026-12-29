@@ -9,7 +9,7 @@ import { shotAt } from "../lib/edit";
 import { footageIn } from "../lib/editPanel";
 import { textWidth } from "../lib/songMap";
 import { camRow, HEAD_W } from "../lib/laneSizes";
-import { fitsAfterName, headWidthFor, TrackHead } from "./TrackHead";
+import { fitsAfterName, headWidthFor, nameLines, TrackHead } from "./TrackHead";
 import { blockGeometry, xToTime, type LaneInfo, type View } from "../lib/timeline";
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import CamChip from "./CamChip";
@@ -36,6 +36,10 @@ interface HeadProps {
 }
 
 const LINE_UP = "Line up";
+const LINE_UP_W = Math.ceil(textWidth(LINE_UP, 12)) + 8;
+const linksOut = (lane: LaneInfo) => Object.values(lane.unsyncedStatus).includes("manual_required");
+/** More than two lines go in small type, which takes fewer (.lane-head.long). */
+const linesOf = (lane: LaneInfo, headW: number, fontPx?: number) => nameLines(lane.camera.label, headW, linksOut(lane) ? LINE_UP_W : 0, fontPx);
 const DOT_W = 8;
 
 /**
@@ -55,7 +59,7 @@ export const LaneHead = memo(function LaneHead({ lane, projectId, selected, chip
     <TrackHead
       row={camRow(camera.id)}
       testId={`lane-head-${camera.id}`}
-      className={`lane-head${selected ? " selected" : ""}`}
+      className={`lane-head${selected ? " selected" : ""}${linesOf(lane, headW) > 2 ? " long" : ""}`}
       icon={chip ? <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} /> : "camera"}
       name={camera.label}
       title={[camera.label, role, missing].filter(Boolean).join(" · ")}
@@ -80,9 +84,19 @@ const AUTO_MAX = 220;
 /** The label column's width when nobody has dragged it: the design's, or as wide as the longest camera name needs, up to
  *  AUTO_MAX (a longer name takes a second line, so the column never eats the tracks). */
 export function autoHeadW(lanes: LaneInfo[]): number {
-  const offset = Math.ceil(textWidth(LINE_UP, 12)) + 8;
-  const widest = lanes.map((l) => headWidthFor(l.camera.label) + (Object.values(l.unsyncedStatus).includes("manual_required") ? offset : 0));
+  const widest = lanes.map((l) => headWidthFor(l.camera.label) + (linksOut(l) ? LINE_UP_W : 0));
   return Math.min(AUTO_MAX, Math.max(HEAD_W.def, ...widest));
+}
+
+const LINE_PX = 13;
+/** The least each camera's row can be so that its name shows whole (px); a one-line name asks for nothing. */
+export function nameFloors(lanes: LaneInfo[], headW: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const l of lanes) {
+    const lines = linesOf(l, headW);
+    if (lines > 1) out[camRow(l.camera.id)] = (lines > 2 ? linesOf(l, headW, 12) : lines) * LINE_PX + 2;
+  }
+  return out;
 }
 
 /** The cut the rows show, and what "Use" does; `onUse` null while the cut can't change. */

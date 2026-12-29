@@ -24,9 +24,9 @@ from boothsync.clips import clip_views
 from boothsync.clips_framing import WINDOW_H, WINDOW_W, fit
 from boothsync.edit.models import Edit, Shot
 from boothsync.export.common import (
-    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, apply_cuts, colour_marker, flash_items, flash_transitions, gap_markers, held_markers,
-    held_recording, item_name, lights_of, merge_keys, Motion, motion_frames, motion_of, music_markers, shot_recording, snap,
-    still_item, still_problems, video_item, zoom_at,
+    CROWD_STEM, Builder, MediaTable, apply_colour, apply_cuts, colour_marker, flash_items, flash_transitions, gap_markers, held_markers,
+    held_recording, item_name, lights_of, merge_keys, motion_of, music_markers, shot_recording, snap,
+    still_item, still_problems, video_item,
 )
 from boothsync.export.crowd_ride import Ride
 from boothsync.export.framed import Framed, Framer, People, framing_of
@@ -37,8 +37,7 @@ from boothsync.room import find_room
 from boothsync.export.fades import KEY_STEP_S, fade_keys, rise
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Param, rate_of
 from boothsync.export.xmeml import write_xmeml
-from boothsync.project.models import Clip, Framing, Project, Recording, framing_for
-from boothsync.sync.service import to_master, to_recording
+from boothsync.project.models import Clip, Project
 
 FADE_IN_FRAMES = 2
 

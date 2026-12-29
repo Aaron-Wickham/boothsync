@@ -843,6 +843,20 @@ describe("Sync: the preview frame", () => {
     await waitFor(() => expect([...inspector().querySelectorAll("video")].map((v) => v.getAttribute("src"))).toContain("/api/projects/p1/originals/r1/0"));
   });
 
+  it("an original file that can't be played says so, and Try again opens it once more", async () => {
+    const p = set012();
+    p.cameras[0].recordings[0].proxy_path = null;
+    a.getProject.mockResolvedValue(p);
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("button", { name: PLAY });
+    const video = within(inspector()).getByLabelText("Cam 1 picture");
+    fireEvent.error(video);
+    expect(within(inspector()).getByText("Couldn't play the original file.")).toBeInTheDocument();
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Try again" }));
+    expect(within(inspector()).queryByText("Couldn't play the original file.")).toBeNull();
+    expect(within(inspector()).getByLabelText("Cam 1 picture")).not.toBe(video);
+  });
+
   it("with no preview made yet, the slate says 'No preview yet.' (no 'proxy')", async () => {
     const p = set012();
     p.cameras[0].recordings[0].proxy_path = null;
@@ -901,7 +915,7 @@ describe("Sync: header and next-step strip", () => {
     const cont = screen.getByRole("button", { name: "Next: Drops" });
     expect(cont).toBeDisabled();
     expect(cont).toHaveAccessibleDescription("Waiting for sync");
-    expect(cont.closest(".next-pill")).toHaveAttribute("title", "Waiting for sync");
+    expect(cont.closest(".next-pill")).toHaveTextContent("Waiting for sync");
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync");
     expect(screen.queryByRole("dialog")).toBeNull();

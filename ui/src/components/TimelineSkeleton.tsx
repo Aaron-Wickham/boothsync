@@ -1,7 +1,9 @@
 import type { CSSProperties } from "react";
 import { useLocation, useParams } from "react-router-dom";
+import { camerasPx, camRow, DEFAULT_SIZES, defaultHeight, defaultPx, FOLDED_PX, RULER_PX } from "../lib/laneSizes";
+import { cameraCountKey } from "../lib/timeline";
+import { loadLayout, workRows } from "../lib/useWorkspaceLayout";
 import { Icon } from "../ui/Icon";
-import { cameraCountKey, gridLayout } from "../lib/timeline";
 
 const DEFAULT_CAMERAS = 2;
 const MAX_REMEMBERED = 12;
@@ -17,50 +19,88 @@ function lastCameraCount(id: string): number {
   }
 }
 
-/** Loading layout for the Timeline in its final shape: tiles, a disabled transport, ruler, master lane and on Cuts one lane per camera. */
+/**
+ * Loading layout for the timeline steps in their final shape, laid out as this Mac last had it: the picture, the
+ * transport, every row of the timeline and the step's panel. The Clips page is a wall of tiles.
+ */
 export default function TimelineSkeleton() {
   const { id = "" } = useParams();
-  const n = lastCameraCount(id);
-  const lanes = useLocation().pathname.endsWith("/cuts") ? n : 0;
-  const layout = gridLayout(Math.max(1, n));
-  return (
-    <div className="tl-skeleton" aria-hidden="true">
-      {n > 0 && (
-        <div className="video-grid" style={{ "--cols": layout.cols, "--rows": layout.rows } as CSSProperties}>
-          {layout.cells.slice(0, n).map((c, i) => (
-            <span key={i} className="skeleton sk-tile" style={{ gridColumn: `${c.col} / span 2` }} />
-          ))}
-        </div>
-      )}
-      <div className="transport sk-transport-bar">
-        <button type="button" className="btn play-btn" disabled tabIndex={-1}>
-          <Icon name="play" />
-        </button>
-        <span className="skeleton sk-tc" />
+  const { pathname } = useLocation();
+  if (pathname.endsWith("/clips"))
+    return (
+      <div className="tl-skeleton clip-grid" aria-hidden="true">
+        {Array.from({ length: 10 }, (_, i) => (
+          <span key={i} className="skeleton clip-skeleton" />
+        ))}
       </div>
-      <div className="timeline panel">
-        <div className="tl-heads">
-          <div className="tl-head ruler-head" />
-          <div className="tl-head master-head">
-            <span className="skeleton sk-head-label" />
-          </div>
-          {Array.from({ length: lanes }, (_, i) => (
-            <div key={i} className="tl-head">
-              <span className="skeleton sk-head-label" />
+    );
+  const n = lastCameraCount(id);
+  const cameras = Array.from({ length: n }, (_, i) => String(i));
+  const onCuts = pathname.endsWith("/cuts");
+  const L = loadLayout();
+  const picture = n > 0 && !L.videoCollapsed;
+  // every row the step will show, top to bottom; off Cuts the music has the camera rows' room, less the one that says what is wrong
+  const rows: [string, number][] = [
+    ["songs", defaultPx("songs")],
+    ["sections", defaultPx("sections")],
+    ["music", defaultPx("music") + (onCuts ? 0 : camerasPx(DEFAULT_SIZES, cameras))],
+    ...(n > 0 ? ([["cuts", defaultPx("cuts")], ["motion", defaultPx("motion")]] as [string, number][]) : []),
+    ...(onCuts && n > 1 ? ([["cameras", FOLDED_PX]] as [string, number][]) : []),
+    ...(onCuts ? cameras.map((c): [string, number] => [`camera-${c}`, defaultPx(camRow(c))]) : []),
+  ];
+  return (
+    <div className="tl-screen tl-skeleton" aria-hidden="true" style={{ "--side-w": `${L.sideW}px` } as CSSProperties}>
+      <div className="tl-work" data-side={L.side} data-panel={L.sideCollapsed ? "rail" : "open"} data-auto={picture && L.videoH === null ? "" : undefined} style={{ gridTemplateRows: workRows(L.videoH, picture) }}>
+        {picture && (
+          <div className="ws-pic">
+            <div className="ws-video">
+              <span className="skeleton sk-pic-one" />
             </div>
-          ))}
-        </div>
-        <div className="tl-tracks">
-          <div className="tl-ruler" />
-          <div className="tl-master">
-            <span className="skeleton sk-fill" />
           </div>
-          {Array.from({ length: lanes }, (_, i) => (
-            <div key={i} className="tl-lane">
-              <span className="skeleton sk-fill" />
-            </div>
-          ))}
+        )}
+        {picture && <div className="ws-hrow sk-hrow" />}
+        <div className="ws-trans">
+          <div className="transport">
+            <button type="button" className="btn play-btn" disabled tabIndex={-1}>
+              <Icon name="play" />
+            </button>
+            <span className="skeleton sk-tc" />
+          </div>
         </div>
+        <div className="ws-tl">
+          <div className="timeline panel" style={{ "--tl-default-h": `${defaultHeight(cameras, n > 0, n > 0)}px` } as CSSProperties}>
+            <div className="tl-heads">
+              <div className="tl-head ruler-head" style={{ height: RULER_PX }} />
+              {rows.map(([row, height]) => (
+                <div key={row} className="tl-head" data-sk={row} style={{ height }}>
+                  <span className="skeleton sk-head-label" />
+                </div>
+              ))}
+            </div>
+            <div className="tl-tracks">
+              <div className="tl-ruler" />
+              {rows.map(([row, height]) => (
+                <div key={row} className="sk-track" style={{ height }}>
+                  {row !== "cameras" && <span className="skeleton sk-fill" />}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        {!L.sideCollapsed && (
+          <div className="ws-side-slot" data-side={L.side}>
+            <div className="panel side-panel">
+              <div className="panel-head">
+                <span className="skeleton sk-title" />
+              </div>
+              <div className="panel-body stack-gap">
+                <span className="skeleton sk-block" />
+                <span className="skeleton sk-block" />
+                <span className="skeleton sk-block" />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

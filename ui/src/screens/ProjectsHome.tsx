@@ -221,7 +221,7 @@ export default function ProjectsHome() {
   /** a project folder was opened: a located project is back in the grid; any other one opens */
   const opened = (project: Project, locate?: ProjectSummary) => {
     setOpening(null);
-    if (!locate) return navigate(`/p/${project.id}/import`);
+    if (!locate) return navigate(`/p/${project.id}`); // which goes on to its next step (App)
     refresh(true);
     toast(project.id === locate.id ? `Found ${project.name}.` : `${project.name} is in your projects now.`);
   };

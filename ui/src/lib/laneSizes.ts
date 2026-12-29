@@ -19,6 +19,8 @@ export interface LaneSizes {
   folded: string[];
   /** the row names' column (px); null: the default */
   headW: number | null;
+  /** the least a row can be so its name shows whole (px), by row id; worked out from the names, never stored */
+  floor?: Record<string, number>;
 }
 
 /** The fold of the whole camera group, in `folded` beside the rows' own ids. */
@@ -58,7 +60,9 @@ export const clampHeadW = (w: number) => Math.round(clamp(w, HEAD_W.min, HEAD_W.
 export const isFolded = (s: LaneSizes, id: string) => s.folded.includes(id) !== (id === "room");
 /** The rows folded now, for the timeline's `data-folded`. */
 export const foldedRows = (s: LaneSizes, room: boolean): string[] => [...s.folded.filter((id) => id !== "room"), ...(room && isFolded(s, "room") ? ["room"] : [])];
-const openPx = (s: LaneSizes, row: RowId, scale = s.scale) => clampRow((s.rows[row] ?? defaultPx(row)) * scale);
+/** The shortest an open row can be: its name still shows whole. */
+export const minPx = (s: LaneSizes, row: RowId) => Math.max(ROW_PX.min, s.floor?.[row] ?? 0);
+const openPx = (s: LaneSizes, row: RowId, scale = s.scale) => Math.max(minPx(s, row), clampRow((s.rows[row] ?? defaultPx(row)) * scale));
 /** How tall a row is now (px). */
 export const rowPx = (s: LaneSizes, row: RowId) => (isFolded(s, row) ? FOLDED_PX : openPx(s, row));
 
@@ -93,8 +97,10 @@ export const PROBLEM_PX = CAMERA_PX;
 export const LIGHT_PX = 24;
 
 /** The timeline's height with every row at the design's size: what it gets until the picture's divider is dragged. */
-export const defaultHeight = (cameraIds: readonly string[], cuts: boolean, motion: boolean, songs = true, room = false) =>
-  RULER_PX + (cameraGroup(cameraIds) ? FOLDED_PX : 0) + rowsShown(DEFAULT_SIZES, cameraIds, cuts, motion, songs, room).reduce((n, r) => n + rowPx(DEFAULT_SIZES, r), 0);
+export const defaultHeight = (cameraIds: readonly string[], cuts: boolean, motion: boolean, songs = true, room = false, floor?: LaneSizes["floor"]) => {
+  const s = { ...DEFAULT_SIZES, floor };
+  return RULER_PX + (cameraGroup(cameraIds) ? FOLDED_PX : 0) + rowsShown(s, cameraIds, cuts, motion, songs, room).reduce((n, r) => n + rowPx(s, r), 0);
+};
 
 /**
  * Every open row taller or shorter together, so `rows` fill `room` px exactly: the rows keep their proportions,
@@ -171,7 +177,7 @@ export interface RowTools extends LaneSizesApi {
 }
 export const RowToolsContext = createContext<RowTools | null>(null);
 
-export function useLaneSizes(projectId: string): LaneSizesApi {
+export function useLaneSizes(projectId: string, nameFloor?: (headW: number | null) => Record<string, number>): LaneSizesApi {
   const [entry, setEntry] = useState(() => ({ projectId, sizes: load(projectId) }));
   // another project under the same screen: its own rows, before anything is drawn
   let cur = entry;
@@ -179,7 +185,8 @@ export function useLaneSizes(projectId: string): LaneSizesApi {
     cur = { projectId, sizes: load(projectId) };
     setEntry(cur);
   }
-  const { sizes } = cur;
+  const stored = cur.sizes;
+  const sizes = useMemo(() => (nameFloor ? { ...stored, floor: nameFloor(stored.headW) } : stored), [stored, nameFloor]);
   // a change still settling when the screen goes is written then
   useEffect(() => flushStorage, []);
   const update = useCallback(
@@ -205,7 +212,11 @@ export function useLaneSizes(projectId: string): LaneSizesApi {
           return { ...c, rows };
         }),
       toggleFold: (id) => update((c) => ({ ...c, folded: c.folded.includes(id) ? c.folded.filter((x) => x !== id) : [...c.folded, id] })),
-      fit: (rows, room) => update((c) => fitRows(c, rows, room)),
+      fit: (rows, room) =>
+        update((c) => {
+          const { floor: _names, ...next } = fitRows({ ...c, floor: sizes.floor }, rows, room);
+          return next;
+        }),
       // Room starts folded: listed, it is open (isFolded)
       resetRows: () => update((c) => ({ ...DEFAULT_SIZES, folded: ["room"], headW: c.headW })),
       setHeadW: (w) => update((c) => ({ ...c, headW: w === null ? null : clampHeadW(w) })),

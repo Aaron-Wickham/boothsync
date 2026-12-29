@@ -33,7 +33,7 @@ from boothsync import watermarks
 from boothsync.api import system as system_api
 from boothsync.api.edit_service import Ctx, EditService, GenerateBody, cached_people
 from boothsync.api import export_saving as saving
-from boothsync.api.export_saving import NAME_BYTES, fit as _fit, safe_name as _safe_name
+from boothsync.api.export_saving import fit as _fit, safe_name as _safe_name
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.camera_colour import as_normal, picture_at, preview_lut, profile_of, rec_lut
 from boothsync.defaults import change_defaults, load_defaults
@@ -43,8 +43,8 @@ from boothsync.edit.store import read_edit
 from boothsync.colour_files import ColourFiles, editor_notes, name_files, save_beside
 from boothsync.export.chapters import FEW_NOTE, chapter_list
 from boothsync.colour_match import CameraMatch, apply as apply_lumetri, at_strength, decode_frame, default_reference, describe, match_cameras, moments
-from boothsync.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, sequence_fingerprint, unfollowed_cameras
-from boothsync.export.common import SEE_MARKERS, drop_names, not_carried, not_carried_notes
+from boothsync.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, unfollowed_cameras
+from boothsync.export.common import SEE_MARKERS, drop_names, not_carried, not_carried_notes, picture_lengths
 from boothsync.export.crowd_ride import Ride, crowd_ride
 from boothsync.export import color_chip
 from boothsync.export.crowd_stem import Bed, Stem, Stretch, bed_stretches, edge_gain, ensure_stem, stops_early
@@ -59,7 +59,7 @@ from boothsync.export.xmeml import write_xmeml
 from boothsync.export.extras import song_sequences, stacked_sequence
 from boothsync.export.render import SOUND_STOPS, cut_short, is_still, pieces, project_looks, without_picture
 from boothsync.export.framed import Framed
-from boothsync.export.video import at_video_rate, clip_mark, cut_frame, mark, rate_of, spec_of
+from boothsync.export.video import at_video_rate, clip_mark, cut_frame, mark, spec_of
 from boothsync.export.text_outputs import text_outputs
 from boothsync.paths import app_dir
 from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
@@ -73,7 +73,7 @@ from boothsync.export.mixdown import seq_fps
 from boothsync.export.graded_clips import GradedClip, make as make_graded, older as older_graded, plan as plan_graded, size_of as graded_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri
 from boothsync.project.sync_state import current_result
-from boothsync.project.models import crowd_offset, ClipCrowd, ColourMatch, ExportSettings, LastExport, Project, Recording
+from boothsync.project.models import crowd_offset, ColourMatch, ExportSettings, LastExport, Project, Recording
 from boothsync.sync.service import to_master, to_recording
 
 log = logging.getLogger(__name__)
@@ -450,7 +450,7 @@ class Built(NamedTuple):
     notes: list[str]  # further warnings
     fingerprint: str  # the export's fingerprint (last_export.fingerprint)
     loud: dict | None  # the loudness landing (land_loudness; None when off or not rendering)
-    edit: Any  # the cuts it was built from
+    edit: Any  # the cuts it was built from (None: a sound with no camera)
 
 
 class Steps:
@@ -490,13 +490,15 @@ def export_steps(settings: ExportSettings) -> list[str]:
 
 def _sequence(es: EditService, pid: str, render: bool = False,
               steps: Callable[[str, float], None] | None = None, to_file: bool = False, video: bool = False,
-              cancel: Callable[[], bool] | None = None) -> Built:
-    """The full set's sequence, its XML and what goes with them (Built).
+              cancel: Callable[[], bool] | None = None, sound: bool = False) -> Built:
+    """The full set's sequence, its XML and what goes with them (Built). `sound`: only its sound is wanted, so it needs no
+    camera (EditService.for_sound).
     `render`: also write what the XML points at (held frames' stills, the crowd stem); without it they
     are only named. `to_file`: for an XML, where a room sound is the recorder's own file (full_set_sequence's
     `room_file`), not for the MP4 or its loudness. `video`: at the saved video's frame rate, not the editors' files'. `steps`: told the step and its fraction done as the crowd sound renders (Steps). `cancel`: asked meanwhile (StemCancelled, MixCancelled)."""
     step = steps or (lambda _s, _f=0.0: None)
-    edit, c = es.current(pid)
+    edit, c = es.for_sound(pid) if sound else es.current(pid)
+    shots = edit.shots if edit is not None else []
     if video:
         c = dataclasses.replace(c, project=at_video_rate(c.project, "set"))
     master = _master_path(c.project)
@@ -544,9 +546,9 @@ def _sequence(es: EditService, pid: str, render: bool = False,
     framed = framed_for(c.project, c.project_dir) if video else None
 
     def sequence(bed: Stem | None, problems: list[str]) -> ExportSequence:
-        return full_set_sequence(project, edit.shots, c.a, settings, gains,
+        return full_set_sequence(project, shots, c.a, settings, gains,
                                  channels=audio_channels, crowd_db=cdb,
-                                 colour=colour_lumetri(c.project, edit.shots, span),
+                                 colour=colour_lumetri(c.project, shots, span),
                                  stills=c.project_dir / "exports" / "stills" if render else None,
                                  crowd_stem=bed, problems=problems,
                                  ride=ride_for(c.a, settings.crowd_ride) if cdb is not None else None, room_file=to_file, framed=framed)
@@ -569,7 +571,7 @@ def _sequence(es: EditService, pid: str, render: bool = False,
         step("Loudness", 0.0)
         loud, said = land_loudness(seq, settings.loudness, settings.loudness_custom_lufs, cancel)
         notes += said
-    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(drawn, edit.shots, c.a), loud, edit)
+    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(drawn, shots, c.a), loud, edit)
 
 
 def _at_most(tracks: list[list[ClipItem]]) -> bool:
@@ -1135,7 +1137,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
         seqs.append(stacked_sequence(c.project, seq, c.a, start, fps,
                                      colour_lumetri(c.project, shots, c.a.music_span), audio_channels))
     coloured = files_of(cut, c, seqs, shots)
-    xml = write_xmeml(seqs)
+    xml = write_xmeml(picture_lengths(seqs))
     stamp = now()
     folder = saving.save_folder(c.project, c.project_dir)
     path = saving.write_main(c.project, folder, f"{saving.stem_of(c.project)}.xml", xml, exists)
@@ -1475,7 +1477,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     stamp = now()
     what = f"· {_safe_name(seqs[0].name)}" if len(seqs) == 1 else "clips"
     coloured = name_files(project, c.project_dir, seqs, extras.colour)
-    path = _create(exports, project.name, stamp, write_xmeml(seqs), what)
+    path = _create(exports, project.name, stamp, write_xmeml(picture_lengths(seqs)), what)
     saving.remember(project_id, path)
     if exports != saving.own_exports(c.project_dir):
         saving.note_stems(c.project_dir, path, seqs)

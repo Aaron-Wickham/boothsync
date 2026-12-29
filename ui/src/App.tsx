@@ -1,6 +1,9 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { api } from "./api/client";
+import { EditorExports } from "./lib/editorExport";
 import { EngineProvider } from "./lib/engine";
+import { openPath } from "./lib/openPath";
 import { stepOfSearch, TIMELINE_STEPS, useTimelineStep } from "./lib/timelineStep";
 import ImportScreen from "./screens/ImportScreen";
 import ProjectsHome from "./screens/ProjectsHome";
@@ -26,6 +29,24 @@ function NotFound() {
   );
 }
 
+/** /p/:id with no step (the Mac's Open and Open Recent, a folder just opened): on to the project's next step, as from its card on Home. */
+function OpenAtStep() {
+  const { id = "" } = useParams();
+  const [to, setTo] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const go = (path: string) => live && setTo(path);
+    api.listProjects().then(
+      (list) => go(openPath(list.find((p) => p.id === id) ?? { id, home: undefined })),
+      () => go(openPath({ id, home: undefined })),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return to ? <Navigate to={to} replace /> : null;
+}
+
 /** Old links: /p/:id/timeline lands on Drops, /p/:id/timeline?step=X on step X (replacing the old address). */
 function TimelineRedirect() {
   const { id = "" } = useParams();
@@ -43,6 +64,7 @@ export default function App() {
     <CrashBoundary whole>
       <EngineProvider>
         <ToastProvider>
+          <EditorExports />
           <Routes>
             {DesignShowcase && (
               <Route path="/_design" element={<Suspense fallback={null}><DesignShowcase /></Suspense>} />
@@ -55,7 +77,7 @@ export default function App() {
             </Route>
             <Route path="/p/:id/timeline" element={<TimelineRedirect />} />
             <Route path="/p/:id" element={<ProjectShell />}>
-              <Route index element={<Navigate to="import" replace />} />
+              <Route index element={<OpenAtStep />} />
               <Route path="import" element={<ImportScreen />} />
               <Route path="sync" element={<SyncReview />} />
               <Route element={<TimelineLayout />}>

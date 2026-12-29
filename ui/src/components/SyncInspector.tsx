@@ -5,7 +5,6 @@ import { api, ApiError } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
-import { runningPct } from "../lib/jobs";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { checkedByUser, openWarn, placedByClock, reasonText } from "../lib/reasons";
@@ -44,13 +43,12 @@ import { Segmented } from "../ui/Segmented";
 import { StatusDot } from "../ui/StatusDot";
 import LineUpByHand, { plainTime } from "./ManualOffset";
 import ErrorDetails from "./ErrorDetails";
-import { ProgressBar } from "./JobProgress";
+import { SyncBar, SyncLeft } from "./LiveJobs";
 import ProxyFrame from "./ProxyFrame";
 import { chooseWaveMode, chosenWaveMode, defaultWaveMode, type WaveMode } from "../lib/waveMode";
 import Waveform, { type PeakSpan } from "./Waveform";
 import RoomSpot from "./RoomSpot";
 import SyncDetails from "./SyncDetails";
-import { leftText } from "../lib/timeLeft";
 import { musicOfflineText, recGone } from "../lib/missing";
 import { findRoom, soundKey } from "../lib/roomSound";
 import SyncFineTune, { ZOOM_LABEL } from "./SyncFineTune";
@@ -72,7 +70,6 @@ interface Props {
   sync: SyncResult | undefined;
   queue: NudgeQueueState | undefined;
   syncJob: Job | undefined;
-  etaMin: number | null;
   readOnly: boolean;
   /** The screen is put away (the project's drive is gone): nothing plays. */
   away?: boolean;
@@ -130,7 +127,7 @@ function initialPoint(sync: SyncResult | undefined, durationS: number): PointSta
 }
 
 export default function SyncInspector(props: Props) {
-  const { project, camera, recording: rec, sync, queue, syncJob, etaMin, readOnly, onNudge, refetch, upsertJob, headingRef, onFixing } = props;
+  const { project, camera, recording: rec, sync, queue, syncJob, readOnly, onNudge, refetch, upsertJob, headingRef, onFixing } = props;
   const fps: Fps = useMemo(() => project.settings.fps ?? { num: 30, den: 1 }, [project.settings.fps]);
   const frame = frameOf(fps);
   const status = rowStatus(sync, syncJob);
@@ -898,9 +895,9 @@ export default function SyncInspector(props: Props) {
             <div className="sync-running" role="status">
               <p className="t-heading">
                 {syncJob?.status === "queued" ? "Waiting to sync" : isRoom ? "Lining the room sound up with the music" : "Lining this camera up with the music"}
-                {etaMin != null && <span className="muted">{` ${leftText(etaMin)}`}</span>}
+                {syncJob && <SyncLeft job={syncJob} />}
               </p>
-              <ProgressBar pct={runningPct(syncJob?.progress ?? 0)} label={`Sync progress for ${camera.label}, this recording`} />
+              {syncJob && <SyncBar job={syncJob} label={`Sync progress for ${camera.label}, this recording`} />}
             </div>
           )}
           {failedJob && (

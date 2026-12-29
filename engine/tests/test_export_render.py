@@ -20,7 +20,7 @@ from boothsync.export import encode, render as rendering
 from boothsync.export.bitrate import read_bitrate
 from boothsync.export.posters import frame_score, write_poster
 from boothsync.export.recipe import Spec, auto_mbps
-from boothsync.export.render import Look, RenderCancelled, aac_args, piecewise, render_mp4, value_at
+from boothsync.export.render import Look, RenderCancelled, aac_args, piecewise, render_mp4, value_at, work_places
 from boothsync.jobs.failure import JobError
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
 
@@ -133,7 +133,8 @@ def test_a_stopped_render_leaves_nothing(src):
                     params=[Param(name="scale", value=fit(1920, 1080) * 100)])
     with pytest.raises(RenderCancelled):
         render_mp4(_clip(path, [item], 60), d / "stopped.mp4", lambda i: None, cancel=lambda: True)
-    assert not list(d.glob("stopped*")) and not list(d.glob("boothsync-render-*"))
+    assert not list(d.glob("stopped*")) and not list(d.glob("*boothsync*"))
+    assert not list(work_places(d)[0].iterdir())
 
 
 def test_piecewise_expression_matches_straight_lines():
@@ -499,7 +500,8 @@ def test_the_sound_is_made_while_the_picture_is_drawn_and_either_stops_the_other
     with pytest.raises(ValueError if fails == "sound" else render.RenderFailed, match=f"no {fails}"):
         render_mp4(seq, out, lambda _: None)
     assert stopped == (["sound"] if fails == "picture" else [])
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["cam.mp4"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["cam.mp4", "home"]  # (BoothSync's own folder, where it works)
+    assert list(render.work_places(tmp_path)[0].iterdir()) == []
 
 
 def test_sound_that_fails_while_software_draws_says_why(tmp_path, monkeypatch):

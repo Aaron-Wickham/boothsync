@@ -40,8 +40,8 @@ export interface Renders {
   /** queued or running */
   active: (key: string) => boolean;
   /** `sound`: the kind of file, for SOUND. `exists`: what to do when the full set's file is there; resolves to the
-   * engine's refusal when it asks (file_exists), for the panel to ask with. */
-  start: (key: string, sound?: SoundFile, exists?: Exists) => Promise<ApiError | null>;
+   * engine's refusal when it asks (file_exists), for the panel to ask with. `onJob` hears the job, once it has started. */
+  start: (key: string, sound?: SoundFile, exists?: Exists, onJob?: (job: Job) => void) => Promise<ApiError | null>;
   /** Put the set or a clip at the end of the line, as it is now. True once it is there, "waiting" when the line waits for Continue; as `start` when refused. */
   queue: (key: string, exists?: Exists) => Promise<ApiError | Queued | false>;
   /** save the 10 seconds from `t` (TEST) */
@@ -92,12 +92,13 @@ export function useRenders(projectId: string): Renders {
   }, [live, started, projectId]);
 
   const start = useCallback(
-    async (key: string, sound: SoundFile = "wav", exists: Exists = "ask") => {
+    async (key: string, sound: SoundFile = "wav", exists: Exists = "ask", onJob?: (job: Job) => void) => {
       setStarting((s) => ({ ...s, [key]: true }));
       setErrors(({ [key]: _gone, ...rest }) => rest);
       try {
         const job = await startRender(projectId, key === FULL_SET ? { full_set: true, exists } : key === SOUND ? { audio: sound, exists } : key === GRADED ? { graded: true } : { clip_id: key });
         setStarted((s) => ({ ...s, [key]: job }));
+        onJob?.(job);
       } catch (e) {
         if (e instanceof ApiError && e.code === "file_exists") return e;
         setErrors((cur) => ({ ...cur, [key]: exportErrorText(e) }));

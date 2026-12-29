@@ -259,12 +259,6 @@ export interface ProjectCoreValue extends Omit<ProjectState, "jobs"> {
   jobs: Job[];
 }
 
-export interface ProjectContextValue extends ProjectState {
-  project: Project;
-  /** Engine unreachable: last known data is shown; disable mutating controls. */
-  readOnly: boolean;
-}
-
 /**
  * The project without the progress ticks: its value changes when the project, a job's state, or the
  * load state changes. Read it with `useProjectCore()`.
@@ -289,16 +283,4 @@ export function useProjectJobs(): Job[] {
   const v = useContext(JobsContext);
   if (!v) throw new Error("useProjectJobs must be used inside ProjectShell");
   return v;
-}
-
-/**
- * The project with live jobs, as before the two were split: `jobs` carries progress, so the caller
- * re-renders with every batch of job events. Kept for the screens that draw progress themselves
- * (Import, Sync); a screen that doesn't should move to `useProjectCore()`.
- */
-export function useProjectContext(): ProjectContextValue {
-  const core = useContext(ProjectContext);
-  const jobs = useContext(JobsContext);
-  if (!core || !jobs) throw new Error("useProjectContext must be used inside ProjectShell");
-  return useMemo(() => ({ ...core, jobs, jobStatuses: core.jobStatuses }), [core, jobs]);
 }

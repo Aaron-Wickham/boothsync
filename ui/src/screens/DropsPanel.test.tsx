@@ -351,7 +351,7 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     renderScreen();
     await screen.findByRole("heading", { name: "Nothing imported yet" });
     expect(next()).toBeDisabled();
-    expect(next()).toHaveAccessibleDescription("Add the music and your cameras first");
+    expect(next()).toHaveAccessibleDescription("Add the music first");
   });
 
   it("Add it makes a maybe a confirmed drop and opens the next; Y does the same", async () => {

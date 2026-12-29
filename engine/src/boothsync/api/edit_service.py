@@ -30,7 +30,7 @@ from boothsync.edit.effects import anchors_of, effects_hash, place_effects
 from boothsync.edit.picture import ensure_picture
 from boothsync.edit import people as people_mod
 from boothsync.edit.footage import PERSON_ROLES, CamTrack, covers, footage_tracks, most_overlap, recording_spans, recording_owner
-from boothsync.edit.generate import BeatGrid, alive_over, generate, reroll_range, reroll_window, rescored, restat, same_cut
+from boothsync.edit.generate import BeatGrid, alive_over, reroll_range, reroll_window, rescored, restat, same_cut
 from boothsync.edit.models import Edit, EditNote, Reroll, Shot
 from boothsync.edit.video import VideoAnalysis, load_video, video_path
 from boothsync.export.common import not_carried
@@ -558,6 +558,12 @@ class EditService:
             raise ApiError(409, {"error": "no_synced_camera",
                                  "detail": "No camera is in time with the music yet. Sync one, then try again."})
 
+    def for_sound(self, pid: str) -> tuple[Edit | None, Ctx]:
+        """What the set's sound on its own is saved from: `current`, or no edit when no camera is in time with the music.
+        There is nothing to cut then, and the music can be saved without it."""
+        c = self._ctx(pid)
+        return (None, c) if c.blocked == "no_synced_camera" else self.current(pid)
+
     # ------------------------------------------------------------ footage status
 
     def _footage(self, pid: str, c: Ctx) -> dict[str, str]:
@@ -853,7 +859,8 @@ class EditService:
                 try:
                     owner.edit_settings = EditSettings.model_validate(merged)
                 except ValueError as exc:
-                    err = getattr(exc, "errors", lambda: [{"loc": (), "msg": str(exc)}])()[0]
+                    said = str(exc)
+                    err = getattr(exc, "errors", lambda: [{"loc": (), "msg": said}])()[0]
                     where = ".".join(str(x) for x in err.get("loc", ()))
                     raise ApiError(400, {"error": "invalid_settings", "detail": f"{where}: {err.get('msg')}"}) from None
                 for kind, o in owner.edit_settings.kind_overrides.items():
@@ -890,7 +897,8 @@ class EditService:
                           else motion_presets.switched(fx, body))
                     owner.effect_settings = fx
                 except ValueError as exc:
-                    err = getattr(exc, "errors", lambda: [{"loc": (), "msg": str(exc)}])()[0]
+                    said = str(exc)
+                    err = getattr(exc, "errors", lambda: [{"loc": (), "msg": said}])()[0]
                     where = ".".join(str(x) for x in err.get("loc", ()))
                     raise ApiError(400, {"error": "invalid_body", "detail": f"{where}: {err.get('msg')}"}) from None
 

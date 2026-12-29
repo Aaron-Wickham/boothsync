@@ -48,7 +48,7 @@ function MotionTilesLoading() {
 
 /** The Motion new projects start on: the same presets as the Motion step, the user's own after the app's. */
 function MotionDefault({ effects, onPick }: { effects: EffectSettings; onPick: (motion: EffectSetting) => Promise<unknown> }) {
-  const cat = useMotionCatalogue(true);
+  const cat = useMotionCatalogue();
   const presets = cat.data?.presets;
   if (!presets) return cat.failed ? <CheckFailed what="the Motion presets" onRetry={cat.retry} /> : <MotionTilesLoading />;
   const now = presetOf({ own: effects.motion, below: [], kind: null }, effects, presets);

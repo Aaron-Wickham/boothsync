@@ -29,6 +29,9 @@ export interface VideoEvents {
   onSeeked: (recId: string) => void;
 }
 
+/** `failed`: a recording's own files, beside its preview */
+const ownKey = (recId: string) => `own:${recId}`;
+
 /** Slate for the active recording when it has no playable proxy, by cause. */
 function proxySlate(b: CoverageBlock): string {
   if (b.gone) return "The file was moved or deleted.";
@@ -73,6 +76,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
   const name = `${camera.label}, ${roleLabel(camera.role)}`;
   const [stalled, setStalled] = useState(false);
   const [seeking, setSeeking] = useState(false);
+  /** what couldn't be played: a recording's preview by its id, its own files by `ownKey` */
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   /** recordings with a picture to show */
   const [ready, setReady] = useState<ReadonlySet<string>>(new Set());
@@ -132,12 +136,13 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
     if (own.current?.recId !== recId || el.seeking || el.readyState < 2) return;
     if (Math.abs(el.currentTime - own.current.player.currentTime) < SAME_MOMENT_S) setHeld(null);
   };
-  const without = (id: string) => (cur: ReadonlySet<string>) => new Set([...cur].filter((x) => x !== id));
+  const without = (id: string) => (cur: ReadonlySet<string>) => new Set([...cur].filter((x) => x !== id && x !== ownKey(id)));
   const active = blocks.find((b) => b.recId === activeRec) ?? null;
   /** the recording under the playhead has a picture to play: its preview, or its own files */
-  const plays = !!active && (active.hasProxy || (active.original && !failed.has(active.recId)));
+  const ownBad = !!active && failed.has(ownKey(active.recId));
+  const plays = !!active && (active.hasProxy || (active.original && !ownBad));
   const loading = useSlowLoad(plays && !failed.has(active.recId) && !ready.has(active.recId), `${activeRec}:${tries}`);
-  const showOwn = !!active && !failed.has(active.recId) && (active.original || held === active.recId);
+  const showOwn = !!active && !ownBad && (active.original || held === active.recId);
   const handing = showOwn && !active?.original;
   useEffect(() => {
     if (!handing) return;
@@ -151,14 +156,19 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
 
   let slate: string | null = null;
   let retry: (() => void) | null = null;
+  let ownFailed = false;
   if (!blocks.length) slate = Object.values(lane.unsyncedStatus).includes("running") ? "Syncing…" : "Not synced";
   else if (!active) slate = "No footage here";
-  else if (!plays && !active.hasProxy) slate = proxySlate(active);
+  else if (!plays && !active.hasProxy) {
+    // its own file was tried: said unless a preview is on its way to take over
+    ownFailed = active.original && active.proxyJob !== "running" && active.proxyJob !== "queued";
+    slate = ownFailed ? "Couldn't play the original file." : proxySlate(active);
+  }
   else if (failed.has(active.recId)) {
     slate = "Couldn't load the preview.";
   } else if (loading) slate = loading === "slow" ? "The preview is taking long to load." : "Loading the preview…";
   else if (stalled) slate = "Buffering";
-  if (active?.hasProxy && (failed.has(active.recId) || loading === "slow")) {
+  if (active && (ownFailed || (active.hasProxy && failed.has(active.recId)) || loading === "slow")) {
     const id = active.recId;
     retry = () => {
       setFailed(without(id));
@@ -224,7 +234,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
         {/* only the one under the playhead: these are big files, and a browser opens six at a time */}
         {active && showOwn && (
           <OriginalVideo
-            key={`original-${active.recId}`}
+            key={`original-${active.recId}-${tries}`}
             projectId={projectId}
             recording={camera.recordings.find((r) => r.id === active.recId)!}
             cube={colours[active.recId]?.original ?? null}
@@ -251,7 +261,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
             }}
             onError={() => {
               setSeeking(false);
-              setFailed((cur) => new Set(cur).add(active.recId));
+              setFailed((cur) => new Set(cur).add(ownKey(active.recId)));
             }}
           />
         )}

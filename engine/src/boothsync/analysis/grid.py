@@ -5,10 +5,8 @@ made trustworthy is reported as an `unsure` span instead.
 
 Pipeline (all pure numpy; the only I/O is `low_onset_envelope` / `kick_onset_envelope` /
 `band_onset_envelopes`). Memory: those three decode the whole file at once (ffmpeg, mono float32:
-a 35-min set is ~67 MB at ENV_SR, ~185 MB at ALIGN_SR) and work on it whole -- the low band in
-float64 (~4 full-length arrays, ~0.5 GB at 8 kHz), the kick envelope in float32 with float64
-running sums, the band envelopes in 60 s blocks. Measured on the real masters: ~2.3-2.6 GB peak
-for a process that separated, enveloped and gridded two sets in turn (separation itself streams).
+a 35-min set is ~67 MB at ENV_SR, ~185 MB at ALIGN_SR) and work on it in 60 s blocks, so what they
+add to it grows with the frames of the envelope only, not with the samples.
 1. Period prior: robust local mode of raw inter-beat intervals (never the plain median, which the
    50 fps frame quantisation of beat_this biases). The local prior (+-60 s) is confined to +-15% of
    the set-wide mode, so a long lock-up or a stretch of half-beat extras cannot drag it to x1.25 /
@@ -107,6 +105,7 @@ Output contract (`Grid`):
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -229,6 +228,28 @@ class _State:
 
 # ---------------------------------------------------------------------------------- envelope
 
+BLOCK_S = 60  # the low-band and kick envelopes take this much of the signal at a time ...
+BLOCK_PAD_S = 2  # ... the low band with this much more either side: its filter's ringing is long gone by then
+
+
+def _energies(blocks: Iterable[np.ndarray], size: int, centres: np.ndarray,
+              windows: list[tuple[int, int]]) -> tuple[list[np.ndarray], float]:
+    """The energy of a signal of `size` samples, given in `blocks`, in each window (from, to) of samples
+    around each of `centres` (ascending), and in all of it. Read off one running sum that goes on from
+    block to block, so it is the same number however the signal is cut up."""
+    out = [np.zeros(len(centres)) for _ in windows]
+    a, total = 0, 0.0
+    for y in blocks:
+        b = a + len(y)
+        c = np.cumsum(np.concatenate([[total], np.square(y)]))  # c[i]: the energy before sample a + i
+        for e, (d0, d1) in zip(out, windows):
+            for d, sign in ((d1, 1.0), (d0, -1.0)):
+                i = int(np.searchsorted(centres, a - d, "right")) if a > 0 else 0
+                j = int(np.searchsorted(centres, b - d, "right")) if b < size else len(centres)
+                e[i:j] += sign * c[np.clip(centres[i:j] + d, 0, size) - a]
+        a, total = b, float(c[-1])
+    return out, total
+
 
 def low_onset_from_signal(x: np.ndarray, sr: int, rate: int = ENV_RATE) -> np.ndarray:
     """Low-band (40-200 Hz) onset strength at `rate` frames/s; frame i is time i / rate."""
@@ -248,30 +269,46 @@ def kick_onset_from_signal(x: np.ndarray, sr: int, rate: int = ENV_RATE) -> np.n
     n = int(len(x) * rate / sr)
     if len(x) < sr // 10:
         return np.zeros(max(1, n), dtype=np.float32)
-    y = sosfilt(butter(4, KICK_LP, btype="lowpass", fs=sr, output="sos").astype(np.float32), x)
+    sos = butter(4, KICK_LP, btype="lowpass", fs=sr, output="sos").astype(np.float32)
+
+    def low() -> Iterator[np.ndarray]:
+        state = np.zeros((len(sos), 2), dtype=np.float32)
+        for a in range(0, len(x), BLOCK_S * sr):
+            y, state = sosfilt(sos, x[a : a + BLOCK_S * sr], zi=state)
+            yield y
+
     w = max(1, int(round(KICK_WIN * sr)))
-    c = np.concatenate([[0.0], np.cumsum(np.square(y), dtype=np.float64)])
     centres = np.round(np.arange(n) * sr / rate).astype(np.int64)
-    pre = (c[np.clip(centres, 0, len(y))] - c[np.clip(centres - w, 0, len(y))]) / w
-    post = (c[np.clip(centres + w, 0, len(y))] - c[np.clip(centres, 0, len(y))]) / w
-    floor = 0.01 * float(c[-1] / len(y)) + 1e-12
-    return np.maximum(np.log10(post + floor) - np.log10(pre + floor), 0.0).astype(np.float32)
+    (pre, post), total = _energies(low(), len(x), centres, [(-w, 0), (0, w)])
+    floor = 0.01 * (total / len(x)) + 1e-12
+    for e in (pre, post):  # in place: a frame a millisecond is many
+        e /= w
+        e += floor
+        np.log10(e, out=e)
+    post -= pre
+    return np.maximum(post, 0.0, out=post).astype(np.float32)
 
 
 def band_onset_from_signal(x: np.ndarray, sr: int, band: tuple[float, float], rate: int = ENV_RATE) -> np.ndarray:
     """Onset strength (positive log-energy slope, 20 ms windows) of `band` at `rate` frames/s."""
-    x = np.asarray(x, dtype=np.float64)
+    x = np.asarray(x)
     if len(x) < sr // 10:
         return np.zeros(max(1, int(len(x) * rate / sr)), dtype=np.float32)
-    y = sosfiltfilt(butter(4, band, btype="bandpass", fs=sr, output="sos"), x)
+    sos = butter(4, band, btype="bandpass", fs=sr, output="sos")
+
+    def in_band() -> Iterator[np.ndarray]:
+        block, pad = BLOCK_S * sr, BLOCK_PAD_S * sr
+        for a in range(0, len(x), block):
+            lo = max(0, a - pad)
+            y = sosfiltfilt(sos, np.asarray(x[lo : a + block + pad], dtype=np.float64))
+            yield y[a - lo : a - lo + block]
+
     hop = sr / rate
     n = int(len(x) / hop)
     half = int(round(hop))  # 20 ms energy window centred on the frame
-    c = np.concatenate([[0.0], np.cumsum(y * y)])
     centres = np.round(np.arange(n) * hop).astype(np.int64)
-    lo = np.clip(centres - half, 0, len(y))
-    hi = np.clip(centres + half, 0, len(y))
-    e = (c[hi] - c[lo]) / (2 * half)
+    (e,), _ = _energies(in_band(), len(x), centres, [(-half, half)])
+    e /= 2 * half
     le = np.log10(e + 0.01 * float(np.mean(e)) + 1e-12)
     d = np.zeros(n)
     d[1:-1] = (le[2:] - le[:-2]) / 2

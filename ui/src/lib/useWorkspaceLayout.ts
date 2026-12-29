@@ -103,6 +103,13 @@ export function presetLayout(p: Exclude<LayoutPreset, "custom">, cur: WorkspaceL
   }
 }
 
+/**
+ * The workspace's rows: the notice, the picture (its set height, or by default whatever the timeline leaves), the
+ * divider, the transport, the timeline. `picture`: there is one to show, not folded away.
+ */
+export const workRows = (videoH: number | null, picture: boolean) =>
+  `auto ${!picture ? "auto" : `minmax(${VIDEO_H.min}px, ${videoH === null ? "1fr" : `${videoH}px`})`} auto auto ${!picture || videoH !== null ? `minmax(${TIMELINE_MIN_H}px, 1fr)` : "auto"}`;
+
 export interface WorkspaceApi {
   layout: WorkspaceLayout;
   /** the remembered hand-made arrangement (My layout), null until there is one */

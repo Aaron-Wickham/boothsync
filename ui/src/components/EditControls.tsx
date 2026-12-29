@@ -289,7 +289,7 @@ export interface EditPanelProps {
   /** the step the panel is shown on: Cuts has the generator controls, Motion the Motion ladder */
   step: PanelStep;
   /** the editing ladder: on Cuts (with an edit) the CutsPanel in place of Re-cut, Energy and the mix; on Motion the MotionPanel */
-  ladder?: (blockedId: string | undefined, engineDown: boolean) => ReactNode;
+  ladder?: (blockedId: string | undefined) => ReactNode;
   /** the playhead to a moment (a row of "things to look at") */
   onJump?: (t: number) => void;
 }
@@ -508,7 +508,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         </Notice>
       )}
 
-      {!onCuts && ladder?.(bid, engineDown)}
+      {!onCuts && ladder?.(bid)}
 
       {onCuts && !edit && !block && plain}
 
@@ -532,7 +532,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           <IssueList issues={view.issues} onJump={(t) => onJump?.(t)} />
           <div className={stale ? "stale-dim" : undefined}>
             {ladder ? (
-              ladder(bid, engineDown)
+              ladder(bid)
             ) : (
               <div className="sections">
                 {plain}

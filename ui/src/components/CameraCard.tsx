@@ -568,7 +568,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
       </div>
       {colour && filmed && (open || filmed.found || filmed.stale || filmed.ask) && (
         <div className="cam-recs">
-          <CameraColourSetting projectId={project.id} state={filmed} label={view.label} colour={colour} readOnly={readOnly} closed={!open} recIds={recs.map((r) => r.id)} />
+          <CameraColourSetting projectId={project.id} state={filmed} label={view.label} colour={colour} readOnly={readOnly} closed={!open} recs={recs} />
         </div>
       )}
       {recs.length > 0 && (

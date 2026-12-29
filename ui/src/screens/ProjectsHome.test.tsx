@@ -44,6 +44,7 @@ function renderHome() {
       <Routes>
         <Route path="/" element={<ProjectsHome />} />
         <Route path="/p/:id/import" element={<div>import screen {location.pathname}</div>} />
+        <Route path="/p/:id" element={<div>the project, at its next step</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -685,7 +686,7 @@ describe("remove, locate and open a project folder", () => {
     const dialog = screen.getByRole("dialog", { name: "Open a project folder" });
     await userEvent.type(within(dialog).getByLabelText("Project folder"), "/Volumes/T7/Sets/009{Enter}");
     await waitFor(() => expect(openFolder).toHaveBeenCalledWith("/Volumes/T7/Sets/009"));
-    expect(await screen.findByText(/import screen/)).toBeInTheDocument();
+    expect(await screen.findByText("the project, at its next step")).toBeInTheDocument();
   });
 
   it("in the app a folder that isn't a project shows why, with the path to fix", async () => {
@@ -709,6 +710,6 @@ describe("remove, locate and open a project folder", () => {
     renderHome();
     await userEvent.click(await screen.findByRole("button", { name: "Open a project folder…" }));
     await userEvent.type(screen.getByLabelText("Project folder"), "/Sets/009{Enter}");
-    expect(await screen.findByText(/import screen/)).toBeInTheDocument();
+    expect(await screen.findByText("the project, at its next step")).toBeInTheDocument();
   });
 });
