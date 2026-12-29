@@ -202,9 +202,7 @@ export function ClipPanel(p: Props) {
         <Notice tone="error" action={{ label: "Try again", onClick: p.onRetryClips }}>
           Couldn't load clips.
         </Notice>
-      ) : p.status === "ready" ? (
-        <p className="t-label">This clip is gone. It may have been deleted.</p>
-      ) : null;
+      ) : null; // read, and not there: the screen says so in place of all this
   } else {
     const span = p.span ?? clip;
     const edit = view?.edit ?? null;

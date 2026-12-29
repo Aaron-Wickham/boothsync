@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import PlayheadLine from "./PlayheadLine";
 import { usePlayheadSelect, type PlayheadStore } from "../lib/playhead";
 import type { Fps, Grid } from "../api/types";
@@ -28,7 +28,7 @@ import { panAtEdge, useWindowDrag } from "./useWindowDrag";
 import { Divider } from "../ui/Divider";
 import type { RoomRow } from "../lib/useRoomSound";
 import { cameraProblems, toLineUp } from "../lib/cameraRows";
-import { CAMERAS, cameraGroup, camerasPx, camRow, DEFAULT_SIZES, defaultHeight, LIGHT_PX, PROBLEM_PX, ROW_PX, rowPx, foldedRows, HEAD_W, isFolded, laneVars, rowVar, RowToolsContext, type LaneSizesApi, type RowTools } from "../lib/laneSizes";
+import { CAMERAS, cameraGroup, camerasPx, camRow, DEFAULT_SIZES, defaultHeight, LIGHT_PX, PROBLEM_PX, ROW_PX, rowPx, rowsShown, RULER_PX, foldedRows, HEAD_W, isFolded, laneVars, rowVar, RowToolsContext, type LaneSizesApi, type RowTools } from "../lib/laneSizes";
 import { Icon } from "../ui/Icon";
 
 export type MasterState = "ok" | "offline" | "unset";
@@ -248,6 +248,10 @@ function Timeline(props: Props) {
   const root = useRef<HTMLElement>(null);
   const size = useCanvasSize(tracks);
   const ruler = useRef<HTMLDivElement>(null);
+  /** how much of the rows the timeline can show (px); 0: not laid out */
+  const [shownH, setShownH] = useState(0);
+  const rootSize = useCanvasSize(root);
+  useLayoutEffect(() => setShownH(root.current?.clientHeight ?? 0), [rootSize]);
   usePlayheadAria(ruler, playhead, playing, fps, clockFrom);
   const live = useRef(props);
   live.current = props;
@@ -361,7 +365,10 @@ function Timeline(props: Props) {
   const lineUp = useMemo(() => (cameraUse ? [] : toLineUp(lanes)), [cameraUse, lanes]);
   const wrong = problems.length > 0 || lineUp.length > 0;
   // rows that aren't shown lend their height to the music: the timeline is as tall on every step, so the picture never moves
-  const lent = cameraUse || isFolded(sizes, "music") ? 0 : Math.max(ROW_PX.min - rowPx(sizes, "music"), camerasPx(sizes, cameraIds) - (wrong ? PROBLEM_PX : 0) - (light ? LIGHT_PX : 0));
+  // but never so tall that the rows under it leave the timeline
+  const others = RULER_PX + rowsShown(sizes, [], !!edit, !!edit?.motion, songRows, !!room).reduce((n, r) => n + rowPx(sizes, r), 0) + (wrong ? PROBLEM_PX : 0) + (light ? LIGHT_PX : 0);
+  const spare = shownH > 0 ? Math.max(0, shownH - others) : Infinity;
+  const lent = cameraUse || isFolded(sizes, "music") ? 0 : Math.max(ROW_PX.min - rowPx(sizes, "music"), Math.min(spare, camerasPx(sizes, cameraIds) - (wrong ? PROBLEM_PX : 0) - (light ? LIGHT_PX : 0)));
   const tools = useMemo<RowTools | null>(() => (sizing ? { ...sizing, cameraIds, lent } : null), [sizing, cameraIds, lent]);
   const group = !!sizing && cameraGroup(cameraIds);
   const camsFolded = group && isFolded(sizing.sizes, CAMERAS);
@@ -371,7 +378,7 @@ function Timeline(props: Props) {
     ...(lent ? { "--master-lane-h": `${rowPx(sizes, "music") + lent}px` } : null),
     "--lane-head-w": `${headW}px`,
     // the timeline's own height until the picture's divider is dragged: its rows as designed, whatever they are now
-    "--tl-default-h": `${defaultHeight(cameraIds, !!edit, !!edit?.motion, songRows, !!room)}px`,
+    "--tl-default-h": `${defaultHeight(cameraIds, !!edit, !!edit?.motion, songRows, !!room, sizes.floor)}px`,
   } as CSSProperties;
 
   return (

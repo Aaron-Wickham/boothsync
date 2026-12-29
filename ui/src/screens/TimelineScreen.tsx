@@ -66,7 +66,7 @@ import { edits, PAUSED, snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { NextStepButton } from "../shell/NextStep";
-import { PanelNote, StepNote } from "../ui/Panel";
+import { Panel, PanelNote, StepNote } from "../ui/Panel";
 import { Switch } from "../ui/Switch";
 import { WaitingSync } from "../components/IssueList";
 import Transport, { type VideoView } from "../components/Transport";
@@ -79,7 +79,7 @@ import { Divider } from "../ui/Divider";
 import { EdgeDragContext } from "../lib/edgeDrag";
 import { autoHeadW, nameFloors } from "../components/Lane";
 import { cameraGroup, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleToSlider, sliderToScale, useLaneSizes } from "../lib/laneSizes";
-import { MAIN_MIN_W, SIDE_W, TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax } from "../lib/useWorkspaceLayout";
+import { MAIN_MIN_W, SIDE_W, TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax, workRows } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import { useColour } from "../lib/colour";
 import { useColourStage } from "../lib/useColourStage";
@@ -1767,7 +1767,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
   const beatS = useMemo(() => (mapData?.grid ? beatPeriod(mapData.grid) : null), [mapData]);
   const dropLines = useMemo(() => <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />, [mapData, view, widthPx, ms.dim]);
-  const editNote = clipGone ? "No clip here." : editLaneNote(editView, edit.error);
+  const editNote = editLaneNote(editView, edit.error);
   // the Cuts row: why each cut is there, and the selected cut's edges drag (not while the edit can't change)
   const cutWhy = useMemo(() => (cutsHere && mapData ? (sh: Shot) => whyText(sh, mapData) : undefined), [cutsHere, mapData]);
   const cutEdges = useMemo(
@@ -1779,7 +1779,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     ? {
         chips,
         onRetryMotion: motionFailed ? actions.retrySave : undefined,
-        head: <EditLaneHead view={editView} error={motionFailed || clipGone ? null : edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} genShown={step === "cuts" && !clipOpen && !ws.layout.sideCollapsed} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
+        head: <EditLaneHead view={editView} error={motionFailed ? null : edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} genShown={step === "cuts" && !clipOpen && !ws.layout.sideCollapsed} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -2221,7 +2221,24 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const L = ws.layout;
   const onLeft = L.side === "left";
   const topName = onClips ? "Clip" : onExport ? "Export" : onColour ? "Color" : step === "motion" ? "Motion" : "Cuts";
-  const topShown = lanes.length > 0 && master !== "unset" && !!topPanel;
+  // no cameras: the steps that need one say so where their panel would be (Drops works from the music alone)
+  const wantsCamera = lanes.length === 0 && master !== "unset" && !onDrops;
+  const stepPanel = wantsCamera ? (
+    <Panel title={onClips ? "Clips" : topName} icon={onClips ? "clips" : onExport ? "export" : onColour ? "colour" : step === "motion" ? "motion" : "cuts"}>
+      <EmptyState
+        icon="footage"
+        title="Add a camera first"
+        action={
+          <Link className="btn primary" to={`/p/${project.id}/import`}>
+            Go to Import
+          </Link>
+        }
+      />
+    </Panel>
+  ) : (
+    topPanel
+  );
+  const topShown = wantsCamera || (lanes.length > 0 && master !== "unset" && !!topPanel);
   const rows = stepRows(step, clipOpen);
   const timelineEl = (
         <Timeline
@@ -2350,7 +2367,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             : null;
   // the side column (audit U14): the step's panel, stacked over the song map's or the cut's when one shows, runs the
   // window's height beside the picture and the timeline (never a box squeezed in beside the picture)
-  const sideStack = [...(topShown ? [{ name: topName, el: <PanelNote.Provider value={panelNote}>{topPanel}</PanelNote.Provider> }] : []), ...(bottom ? [bottom] : [])];
+  const sideStack = [...(topShown ? [{ name: topName, el: <PanelNote.Provider value={wantsCamera ? null : panelNote}>{stepPanel}</PanelNote.Provider> }] : []), ...(bottom ? [bottom] : [])];
   const bodySide = sideStack.length > 0;
   const stackName = sideStack.map((x) => x.name).join(" · ");
   // a dot on a folded panel's rail when something new opened in it meanwhile
@@ -2402,10 +2419,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const videoBox = useRef<HTMLDivElement>(null);
   const screenStyle = { "--side-w": `${L.sideW}px` } as React.CSSProperties;
   const hasPicture = lanes.length > 0;
-  /** the picture row: a set height, or (by default) whatever the timeline leaves */
-  const picRow = (h: number | null) => (h !== null ? `minmax(${VIDEO_H.min}px, ${h}px)` : `minmax(${VIDEO_H.min}px, 1fr)`);
-  const rowsFor = (h: number | null) =>
-    `auto ${!hasPicture || L.videoCollapsed ? "auto" : picRow(h)} auto auto ${!hasPicture || L.videoCollapsed || h !== null ? `minmax(${TIMELINE_MIN_H}px, 1fr)` : "auto"}`;
+  const rowsFor = (h: number | null) => workRows(h, hasPicture && !L.videoCollapsed);
 
 
   // the main column: the picture, the transport and the timeline; keyed, so a panel coming, going or moving never remounts it
@@ -2565,7 +2579,21 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           <Link to={`/p/${project.id}/import`}>Go to Import</Link>
         </div>
       )}
-      {lanes.length === 0 && (
+      {clipGone && (
+        <div className="panel panel-body stack-gap tl-empty" role="status">
+          <EmptyState
+            icon="clips"
+            title="Clip not found"
+            hint="It may have been deleted."
+            action={
+              <Link className="btn primary" to={`/p/${project.id}/clips`}>
+                Back to clips
+              </Link>
+            }
+          />
+        </div>
+      )}
+      {lanes.length === 0 && !wantsCamera && (
         // an empty project's later steps (audit U20): one clear way back to Import, never an empty timeline
         <div className="panel panel-body stack-gap tl-empty" role="status">
           <EmptyState
@@ -2599,8 +2627,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onAdding={setAddingClip}
         />
       )}
-      {clipOpen && lanes.length > 0 && master !== "unset" && <ClipHead projectId={project.id} clip={clipNow} hook={clipsHook} blocked={clipUi.blocked} say={speak} onOpen={openClip} />}
-      {!galleryOn && (lanes.length > 0 || master !== "unset") && (
+      {clipOpen && !clipGone && lanes.length > 0 && master !== "unset" && <ClipHead projectId={project.id} clip={clipNow} hook={clipsHook} blocked={clipUi.blocked} say={speak} onOpen={openClip} />}
+      {!galleryOn && !clipGone && (lanes.length > 0 || master !== "unset") && (
         <div ref={workRef} className={bodySide ? "tl-work" : "tl-work solo"} style={workStyle} data-side={L.side} data-panel={panelState} data-auto={hasPicture && !L.videoCollapsed && L.videoH === null ? "" : undefined}>
           {workNodes}
         </div>

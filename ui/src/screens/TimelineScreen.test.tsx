@@ -6,7 +6,7 @@ import type { Edit, EditSettings, EditView, EngineEvent, ExportView, Project, Sh
 import { FX } from "../lib/fxFixture";
 import { NEW_GRADE } from "../lib/grading";
 import { formatTimecode } from "../lib/timecode";
-import { MINUS, type LaneInfo } from "../lib/timeline";
+import { cameraCountKey, MINUS, type LaneInfo } from "../lib/timeline";
 import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 import { drop, ready } from "../test/analysisFixtures";
 import { openView, toggleView, viewIsOn } from "../test/viewMenu";
@@ -775,6 +775,15 @@ describe("Timeline: transport and seeking", () => {
       expect(h(tl, "--part-row-h")).toBe("20px");
     });
 
+    it("Music never takes so much of the cameras' room that Cuts and Motion leave the timeline", async () => {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(230);
+      renderScreen("/p/p1/motion");
+      const tl = await timeline();
+      await screen.findByRole("separator", { name: "Music row height" });
+      // 230 less the ruler, Songs, Sections and the row that says which cameras aren't lined up: not all the cameras would lend
+      await waitFor(() => expect(h(tl, "--master-lane-h")).toBe(`${230 - 24 - 28 - 24 - 28}px`));
+    });
+
     it("Row height and ⌥ + wheel scale them all; Fit height fills the timeline; View puts them back", async () => {
       renderCuts();
       const tl = await timeline();
@@ -922,6 +931,31 @@ describe("Timeline: states", () => {
     expect(empty.compareDocumentPosition(screen.getByRole("timer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to Import" })).toHaveAttribute("href", "/p/p1/import");
     expect(screen.getByTestId("master-lane")).toBeInTheDocument();
+  });
+
+  it.each(["cuts", "motion", "colour", "export"])("no cameras on %s: its panel says to add one, once, with the way there", async (step) => {
+    a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
+    renderScreen(`/p/p1/${step}`);
+    expect(await screen.findByRole("heading", { name: "Add a camera first" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Go to Import" })).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "No footage yet" })).toBeNull();
+    expect(screen.getByTestId("master-lane")).toBeInTheDocument();
+  });
+
+  it("the skeleton is the screen's shape: every row the step will show, and its panel", () => {
+    a.getProject.mockReturnValue(new Promise(() => {}));
+    window.sessionStorage.setItem(cameraCountKey("p1"), "3");
+    const rows = () => [...document.querySelectorAll<HTMLElement>("[data-sk]")].map((r) => r.dataset.sk);
+    const tall = () => [...document.querySelectorAll<HTMLElement>("[data-sk]")].reduce((n, r) => n + parseInt(r.style.height, 10), 0);
+    const { unmount } = renderCuts();
+    expect(rows()).toEqual(["songs", "sections", "music", "cuts", "motion", "cameras", "camera-0", "camera-1", "camera-2"]);
+    expect(document.querySelector(".tl-skeleton .side-panel")).not.toBeNull();
+    const onCuts = tall();
+    unmount();
+    renderScreen("/p/p1/motion");
+    expect(rows()).toEqual(["songs", "sections", "music", "cuts", "motion"]);
+    expect(tall()).toBe(onCuts); // the picture above it doesn't move from step to step
+    window.sessionStorage.removeItem(cameraCountKey("p1"));
   });
 
   it("loading: skeleton grid and lanes, transport not yet there", async () => {
