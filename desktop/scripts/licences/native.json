@@ -132,8 +132,8 @@
     },
     {
       "name": "Demucs, model htdemucs",
-      "licence": "Not stated by their author",
-      "note": "The stem separation weights are not part of BoothSync: the first analysis downloads them once (84 MB) from their author's page. Their author doesn't state a license for them: \"The license of the weights is not clear\" (Demucs README). The Demucs code BoothSync runs them with is under the MIT license (listed with the Python libraries).",
+      "licence": "Research use, says their author",
+      "note": "The stem separation weights are not part of BoothSync: the first analysis downloads them once (84 MB) from their author's page. They have no license of their own. Their author wrote that they \"are not covered by the MIT license, and are provided only for scientific purposes\" (Demucs issue 327, 2022); they were trained in part on MUSDB18-HQ, a research dataset. BoothSync is free and uses them only on your Mac, to hear which parts of your own set are drums, bass and vocals. The Demucs code BoothSync runs them with is under the MIT license (listed with the Python libraries).",
       "source": "https://huggingface.co/adefossez/HTDemucs"
     }
   ],
