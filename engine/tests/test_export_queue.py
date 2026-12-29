@@ -13,7 +13,7 @@ from boothsync.api import export as export_api, export_features, export_queue
 from boothsync.api.export_queue import ExportQueue
 from boothsync.api.services import ApiError
 from boothsync.export import render as rendering, video
-from boothsync.export.render import RenderCancelled, RenderResult
+from boothsync.export.render import RenderCancelled, RenderResult, work_places
 from boothsync.jobs.failure import JobError
 
 from test_api import client, media  # noqa: F401
@@ -180,12 +180,16 @@ def test_after_a_restart_the_line_waits_for_continue(client, pid, renders):
     cut_off = line(client)["items"][0]["id"]
     (exports / f"boothsync-render-{cut_off}-xyz").mkdir(parents=True)
     (exports / "boothsync-render-someoneelse-xyz").mkdir()
+    ours, hidden, _ = work_places(exports)  # where it works now: BoothSync's own folder, or a hidden one on another disk
+    for place in (ours, hidden):
+        (place / f"boothsync-render-{cut_off}-xyz").mkdir(parents=True)
     (exports / "a.mp4.part.mp4").write_bytes(b"half")
     again(client, renders)
     v = line(client)
     assert v["paused"] and names(client, "waiting") == ["a.mp4", "b.mp4"]
     assert sorted(p.name for p in exports.glob("*render*")) == ["boothsync-render-someoneelse-xyz"]
     assert not (exports / "a.mp4.part.mp4").exists()
+    assert not list(ours.glob(f"*{cut_off}*")) and not hidden.exists()
     # a save now runs, and doesn't wake the rest
     called(client, pid, "now")
     n = len(renders.began)

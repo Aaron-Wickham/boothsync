@@ -59,6 +59,7 @@ from boothsync.media.cut_off import has_picture_at, sound_stops
 from boothsync.media.expr import num, piecewise
 from boothsync.media.ffmpeg import AS_JPEG, TEXT, chip_args, lut_filter, one_shot
 from boothsync.media.working import white_of
+from boothsync.paths import app_dir
 
 log = logging.getLogger(__name__)
 
@@ -530,20 +531,55 @@ def _told(exc: BaseException, dest: Path) -> None:
         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)) from exc  # it says only "System error."
 
 
+def work_places(where: Path) -> list[Path]:
+    """Where what is made on the way to a file in `where` can be: BoothSync's own folder, a hidden one in `where`, and
+    `where` itself (before the other two were used)."""
+    return [app_dir() / "saving", where / ".boothsync-saving", where]
+
+
+_placing = threading.Lock()  # one save doesn't tidy the hidden folder away as another is about to work in it
+
+
 def _work_folder(dest: Path, prefix: str) -> Path:
-    try:
-        return Path(tempfile.mkdtemp(prefix=prefix, dir=str(dest.parent)))
-    except OSError as exc:
-        _told(exc, dest)
-        raise
+    """A new folder for the gigabytes made on the way to `dest`: out of the folder the user looks in, which may be one
+    that is sent to iCloud or Dropbox as it fills. Always on `dest`'s own disk, so the finished file is moved there in
+    one step and never half there: BoothSync's own folder when that is on it, else a hidden one beside `dest`."""
+    ours, hidden, _ = work_places(dest.parent)
+    with _placing:
+        try:
+            # made first whichever is used: it says now, not after an hour, that nothing can be saved there
+            hidden.mkdir(exist_ok=True)
+            try:
+                ours.mkdir(parents=True, exist_ok=True)
+                if os.stat(ours).st_dev == os.stat(hidden).st_dev:
+                    made = Path(tempfile.mkdtemp(prefix=prefix, dir=str(ours)))
+                    _drop_if_empty(hidden)
+                    return made
+            except OSError:
+                log.warning("can't work in %s, so it is done beside the file", ours, exc_info=True)
+            return Path(tempfile.mkdtemp(prefix=prefix, dir=str(hidden)))
+        except OSError as exc:
+            _told(exc, dest)
+            raise
+
+
+def _drop_if_empty(folder: Path) -> None:
+    with contextlib.suppress(OSError):  # another save is in it, or it isn't there
+        folder.rmdir()
+
+
+def _clear_work(work: Path, dest: Path) -> None:
+    shutil.rmtree(work, ignore_errors=True)
+    with _placing:
+        _drop_if_empty(work_places(dest.parent)[1])
 
 
 SOUND_WORK = "boothsync-sound-"  # …and the program's number: a folder left by one that was cut off is cleared next time
 
 
 def clear_sound_folders(where: Path) -> None:
-    """Remove the working folders (up to 3 GB) that saving a sound left in `where` when BoothSync was cut off."""
-    for p in where.glob(f"{SOUND_WORK}*"):
+    """Remove the working folders (up to 3 GB) that saving a sound in `where` left when BoothSync was cut off."""
+    for p in [p for place in work_places(where) for p in place.glob(f"{SOUND_WORK}*")]:
         pid = p.name.removeprefix(SOUND_WORK).split("-")[0]
         try:
             if p.is_symlink() or not p.is_dir() or time.time() - p.stat().st_mtime < (3600 if pid.isdigit() else 86400):
@@ -793,7 +829,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
     finally:
         stop.set()
         pool.shutdown(wait=True)
-        shutil.rmtree(work, ignore_errors=True)
+        _clear_work(work, dest)
     with contextlib.suppress(JobCancelled):  # too late to cancel: it is there
         say(1.0, "Done")
     return RenderResult(dest, name, round(time.monotonic() - began, 2), seq.duration, notes)
@@ -887,7 +923,7 @@ def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | Non
         _told(exc, dest)
         raise
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        _clear_work(work, dest)
     say(1.0, "Done")
     return dest
 
