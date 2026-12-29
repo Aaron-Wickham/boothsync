@@ -1656,7 +1656,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const ladder = useMemo(
     () =>
       step === "motion" && editView
-        ? (blockedId: string | undefined, engineDown: boolean) => (
+        ? (blockedId: string | undefined) => (
             <MotionPanel
               view={editView}
               data={mapData ?? null}
@@ -1665,7 +1665,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               actions={actions}
               asker={asker}
               defaults={defaults}
-              engineDown={engineDown}
               blockedId={blockedId}
               project={project}
               readOnly={readOnly}
@@ -2049,7 +2048,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       // the clip's own Motion: the slot for the Motion panel's clip form (components/motion), on this clip's edit
       motion={
         clipView && (
-          <MotionPanel view={clipView} data={mapData ?? null} level={cuts.level} onLevel={cuts.setLevel} actions={clipActions} asker={asker} defaults={defaults} engineDown={readOnly} scope="clip" project={project} readOnly={readOnly} />
+          <MotionPanel view={clipView} data={mapData ?? null} level={cuts.level} onLevel={cuts.setLevel} actions={clipActions} asker={asker} defaults={defaults} scope="clip" project={project} readOnly={readOnly} />
         )
       }
     />

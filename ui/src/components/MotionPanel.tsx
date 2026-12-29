@@ -18,7 +18,7 @@ import type { Asker } from "./cuts/Ask";
 import { PreviewSwitch } from "./motion/controls";
 import { useMotionCatalogue } from "../lib/useMotionCatalogue";
 import { CutPlace, KindPlace, RangePlace, SectionPlace, SetPlace, SongPlace } from "./motion/NumberLevels";
-import { CutLevel, KindLevel, NoEditWhy, RangeLevel, SectionLevel, SetLevel, SongLevel, type MotionCtx } from "./motion/levels";
+import { NoEditWhy, type MotionCtx } from "./motion/levels";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 const NO_DATA: Data = { songs: [], parts: [], drops: [] };
@@ -34,8 +34,6 @@ export interface MotionPanelProps {
   asker: Asker;
   /** "Use these settings for new projects" */
   defaults: SaveDefaults;
-  /** the engine can't be reached: saving new-project settings waits too */
-  engineDown: boolean;
   /** the visible reason the edit's controls are disabled */
   blockedId?: string;
   /** whose ladder: the full set's (default) or a clip's ("Whole clip", no song or section type level) */
@@ -46,7 +44,7 @@ export interface MotionPanelProps {
   readOnly?: boolean;
 }
 
-function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker, defaults, engineDown, blockedId, scope = "set", project, readOnly = false }: MotionPanelProps) {
+function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker, defaults, blockedId, scope = "set", project, readOnly = false }: MotionPanelProps) {
   const want = inScope(asked, scope);
   const uid = useId();
   const edit = view.edit;
@@ -58,7 +56,7 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
   const levelKey = JSON.stringify(level);
   const noEditId = `${uid}-noedit`;
   // read here too, so the names of presets below are right as soon as they are known
-  useMotionCatalogue(!!view.motion);
+  useMotionCatalogue();
   const ctx: MotionCtx = {
     view,
     fx: view.effects,
@@ -79,29 +77,27 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
   const state = a.fxSave ? (a.busy ?? (!a.saveFail && !a.motionPartial && a.changed ? "Saved" : "")) : "";
   const failed = a.fxSave && !a.busy && (!!a.saveFail || !!a.motionPartial);
 
-  // an engine without Motion's numbers keeps the older panel: a strength, the style switches, a zoom per camera
-  const numbers = !!view.motion;
   let body;
   switch (level.kind) {
     case "set":
-      body = numbers ? <SetPlace c={ctx} defaults={defaults} noEdit={!edit ? <NoEditWhy id={noEditId} /> : undefined} /> : <SetLevel c={ctx} defaults={defaults} engineDown={engineDown} noEdit={!edit ? <NoEditWhy id={noEditId} /> : undefined} />;
+      body = <SetPlace c={ctx} defaults={defaults} noEdit={!edit ? <NoEditWhy id={noEditId} /> : undefined} />;
       break;
     case "kind":
-      body = numbers ? <KindPlace c={ctx} kind={level.part} /> : <KindLevel c={ctx} kind={level.part} />;
+      body = <KindPlace c={ctx} kind={level.part} />;
       break;
     case "song":
-      body = numbers ? <SongPlace c={ctx} songId={level.songId} /> : <SongLevel c={ctx} songId={level.songId} />;
+      body = <SongPlace c={ctx} songId={level.songId} />;
       break;
     case "section":
-      body = numbers ? <SectionPlace c={ctx} partId={level.partId} /> : <SectionLevel c={ctx} partId={level.partId} />;
+      body = <SectionPlace c={ctx} partId={level.partId} />;
       break;
     case "range": {
       const range = { start: Math.min(level.start, level.end), end: Math.max(level.start, level.end) };
-      body = numbers ? <RangePlace c={ctx} range={range} /> : <RangeLevel c={ctx} range={range} />;
+      body = <RangePlace c={ctx} range={range} />;
       break;
     }
     case "cut":
-      body = !cut ? null : numbers ? <CutPlace c={ctx} shot={cut} /> : <CutLevel c={ctx} shot={cut} />;
+      body = cut && <CutPlace c={ctx} shot={cut} />;
       break;
   }
   return (

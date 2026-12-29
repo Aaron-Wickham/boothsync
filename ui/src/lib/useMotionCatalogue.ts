@@ -56,19 +56,19 @@ async function remove(id: string): Promise<void> {
   if (state.data) set({ ...state, data: { ...state.data, presets: state.data.presets.filter((p) => p.id !== id) } });
 }
 
-/** `on` false: an older engine without Motion's numbers; nothing is asked for. */
-export function useMotionCatalogue(on: boolean) {
+/** Motion's presets and limits, read once for the whole app. */
+export function useMotionCatalogue() {
   const s = useSyncExternalStore(subscribe, () => state);
   useEffect(() => {
-    if (on && !state.data && !state.failed) load();
-  }, [on]);
+    if (!state.data && !state.failed) load();
+  }, []);
   return { ...s, retry: load, save, rename, remove };
 }
 
 /** Which preset the whole set's (or the clip's) Motion is, as it stands on screen: the engine's answer only until the
- *  presets are read. Null on an older engine. */
+ *  presets are read. Null with no edit view yet. */
 export function useMotionPreset(view: EditView | null | undefined): { id: string; name: string } | null {
-  const { data } = useMotionCatalogue(!!view?.motion);
+  const { data } = useMotionCatalogue();
   if (!view?.motion) return null;
   if (!data) return view.motion.preset;
   return presetOf({ own: view.effects.motion, below: [], kind: null }, view.effects, data.presets) ?? { id: "custom", name: "Custom" };

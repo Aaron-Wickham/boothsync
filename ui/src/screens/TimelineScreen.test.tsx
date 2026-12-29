@@ -1974,12 +1974,11 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(within(strip()).queryByRole("link", { name: /drops? to check/ })).toBeNull();
   });
 
-  it("Motion: the Motion section and no cut controls; the panel says what Motion does, Next: Color is the one accent", async () => {
+  it("Motion: its own panel and no cut controls; the panel says what Motion does, Next: Color is the one accent", async () => {
     withEdit();
     renderScreen("/p/p1/motion");
     const panel = await screen.findByRole("region", { name: "Motion controls" });
-    const fx = within(await within(panel).findByTestId("effects"));
-    expect(fx.getByRole("radiogroup", { name: "Motion" })).toBeInTheDocument();
+    expect(await within(panel).findByTestId("effects")).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Re-cut all" })).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     expect(within(strip()).getByText("Zooms, bigger on drops", { selector: ".step-note *" })).toBeInTheDocument();
