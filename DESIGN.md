@@ -380,7 +380,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **In use**: the app bar's Help (`shell/HelpMenu.tsx`), a round "?" icon button named "Help". On a screen with a tour it is a menu (title "Help (?)"): the tour first ("Show the Export tour", registered through `useHelpTour` in `lib/help.tsx`), then "Keyboard shortcuts" (`?`). With no tour it opens the shortcut sheet directly (title "Keyboard shortcuts (?)").
 
 ### Popover
-- **Purpose**: a non-modal panel under its trigger (the jobs list, an InfoTip). It is drawn above the timeline's rows, and closes or moves with its trigger when the layout changes.
+- **Purpose**: a non-modal panel under its trigger (the jobs list, an InfoTip). It is drawn above the timeline's rows, and closes or moves with its trigger when the layout changes. It opens under its trigger, over it when there is no room, and beside it when there is none there either (`placePopover`): never over the app bar's steps.
 - **Look**: `.popover` one surface up, no edge, `--r-md`, `--shadow-pop`.
 - **Closing**: Esc, a click outside it and its trigger, or a route change. Esc returns focus to the trigger.
 - **Focus**: goes to the popover as it opens (Tab then walks what is in it), and back to the trigger when it closes with the focus inside.
@@ -512,7 +512,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Dividers follow the pointer.** A drag writes sizes straight to the grid (no React render per move) and saves once on release; `measure` reads the real size and limit at the start, so there is no dead zone. Double-click resets. Until the picture divider is dragged, the timeline has room for every row at its default height, up to half the height, and the picture takes the rest; sizing or folding a row never changes that, so the edge being dragged stays under the pointer. One arrangement serves all six steps (`boothsync:layout:all`), so the picture and the timeline never move when you change step.
 - **The picture** is centered with `--r-lg` corners; the camera's name on it is a dark translucent pill (`--tile-cap-bg`).
 - **Projects open where the music starts**, not at 0:00.
-- **Tour cards sit beside their target** (`placeCard` in `ui/Tour.tsx`): next to a panel, above a full-width row, never on the rows under it.
+- **Tour cards sit beside their target** (`placeCard` in `ui/Tour.tsx`): next to a panel, above a full-width row, never on the rows under it. At a timeline row it starts past the names, so it covers none of them.
 ### Calm screens (every screen follows these)
 - **No drop-downs or pick-one menus for a choice.** A short choice is a Segmented row; a choice with a name or a picture is Tiles; an on/off view option is a Switch in the View menu. A ⋯ menu holds rare actions only.
 - **No − / + steppers, and no sliders for a choice.** Sliders are for continuous amounts in five places: the moment shown in All settings, the timeline's zoom (in time, and the rows' height), how much Motion there is (under Fine-tune, each with its number to type), how strong the camera match and the look are, and grading (Color: Light, the wheels' brightness, an area's light and softness, and one color's shade, saturation, brightness and range). Everything else is presets as a Segmented row; fine control by dragging the thing itself (a handle on the timeline, a cut's edge, the Camera mix bar, the camera's line on the Sync waveform). A saved value that isn't a preset shows as its own extra option.
