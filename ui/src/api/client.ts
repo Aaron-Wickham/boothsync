@@ -661,7 +661,7 @@ export const music = {
 };
 
 // ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
-import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLevel, ColourLook, ColourSettings, Grade, GradeBack, GradeDraft, GradePreset, LogProfileId } from "./types";
+import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLevel, ColourLook, ColourSettings, Grade, GradeBack, GradeDraft, GradePreset, LogProfileId, OwnFileChanged } from "./types";
 
 export const colourApi = {
   get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
@@ -701,7 +701,9 @@ export const colourApi = {
   madeFor: (id: string, fileId: string, made_for: LogProfileId | null) => request<ColourSettings>("PATCH", `${base(id)}/colour/files/${seg(fileId)}`, { made_for }, LONG),
   removeFile: (id: string, fileId: string) => request<ColourSettings>("DELETE", `${base(id)}/colour/files/${seg(fileId)}`, undefined, LONG),
   /** The maker's own colour file for a log curve, for every project; null = BoothSync's own. */
-  setFile: (id: string, profile: LogProfileId, path: string | null) => request<ColourSettings>("POST", `${base(id)}/colour/file`, { profile, path }, LONG),
+  setFile: (id: string, profile: LogProfileId, path: string | null) => request<OwnFileChanged>("POST", `${base(id)}/colour/file`, { profile, path }, LONG),
+  /** Undo: the file an earlier change says it `replaced` is used again. 404 file_gone once the engine has started again. */
+  putOwnFileBack: (id: string, profile: LogProfileId, replaced: string) => request<OwnFileChanged>("POST", `${base(id)}/colour/file`, { profile, replaced }, LONG),
 };
 const levelQuery = (level: ColourLevel) => Object.fromEntries(Object.entries(level).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
 /** One moment of the set (or of a level) with a look on it, for its tile (`v` changes when the picture does). */

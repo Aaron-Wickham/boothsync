@@ -23,6 +23,7 @@ from boothsync.api.export_queue import ExportQueue
 from boothsync.api.export_watch import ExportRegistry, ExportWatch
 from boothsync.api.services import ApiError, Services
 from boothsync.api.tighten import Tightener
+from boothsync.colour_files import forget_replaced
 from boothsync.jobs.queue import JobQueue
 from boothsync.local_guard import LOCAL_HOSTS, OriginGuard, TokenGuard, allowed_origins, engine_port, engine_token
 from boothsync.project.store import NotANumberError, NotFound, ProjectStore, RegistryUnreadableError
@@ -148,6 +149,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         models.warm_device()
+        forget_replaced()  # color files kept for an undo: no screen's history goes back past here
         # half-written proxies and unused crowd stems, in every project that is there (in the background)
         closing = threading.Event()
         app.state.sweep = start_sweep(app.state.store, closing)

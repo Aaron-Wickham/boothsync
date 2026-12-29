@@ -19,7 +19,8 @@ Routes under /api/projects/{project_id}/colour:
 - POST /pick                   a spot in the picture -> the white balance that makes it grey, and its hue
 - POST /files, PATCH and DELETE /files/{id}: the user's colour files, as looks (boothsync.look_files)
 - GET  /export.cube            the grade as a colour file
-- POST /file                   {profile, path | null}: the maker's own .cube for a log curve (null: BoothSync's)
+- POST /file                   {profile, path | null}: the maker's own .cube for a log curve (null: BoothSync's); {profile, replaced}: back to
+                                  the one an earlier answer says it replaced, kept until the engine next starts
 - GET  /cube/{rec_id}          -> the table the app draws the recording with (boothsync.grade.packed): its colour, match and
                                   look. ?of=preview (its proxy) or original (its own files); ?v= is its key (a camera's
                                   `live`), so it may be kept; ?before=true for its own colour alone
@@ -44,7 +45,7 @@ from boothsync.api import auto_colour, export as ex
 from boothsync.api.edit_service import EditService, SetColourOp
 from boothsync.api.services import ApiError, Services, find_recording, get_services
 from boothsync.camera_colour import camera_state, log_cameras, picture_at, profile_of
-from boothsync.colour_files import choose_file, own_names
+from boothsync.colour_files import choose_file, own_names, use_again
 from boothsync.colour_match import apply as apply_match, decode_frame
 from boothsync.edit.footage import recording_spans
 from boothsync.edit.models import Shot
@@ -639,14 +640,21 @@ def export_cube(project_id: str, camera_id: str | None = None, section_t: float 
 @router.post("/file")
 def set_file(project_id: str, body: Any = Body(None), es: EditService = Depends(ex.get_edit_service),
              svc: Services = Depends(get_services)) -> dict:
-    if not isinstance(body, dict) or set(body) != {"profile", "path"} or body["profile"] not in tuple(LOG_PROFILES):
-        raise _bad("Send {profile, path}.")
-    path = body["path"]
+    """Body {profile, path}, or {profile, replaced} for an undo: the file an earlier answer's `replaced` names. The view,
+    with `replaced`: the id of the file this one took the place of, null when there was none."""
+    if (not isinstance(body, dict) or set(body) not in ({"profile", "path"}, {"profile", "replaced"})
+            or body["profile"] not in tuple(LOG_PROFILES)):
+        raise _bad("Send {profile, path} or {profile, replaced}.")
+    path, back = body.get("path"), body.get("replaced")
     if path is not None and not isinstance(path, str):
         raise _bad("path: a file, or null")
+    if "replaced" in body and not isinstance(back, str):
+        raise _bad("replaced: an earlier file's id")
     p = svc.load(project_id)  # 404 early
     try:
-        choose_file(body["profile"], Path(path) if path is not None else None)
+        was = use_again(body["profile"], back) if back is not None else choose_file(body["profile"], Path(path) if path is not None else None)
+    except LookupError:
+        raise ApiError(404, {"error": "file_gone", "detail": "That color file's copy is gone. Choose the file again."}) from None
     except ValueError as exc:
         raise ApiError(400, {"error": "bad_colour_file", "detail": f"That file can't be used: {exc}."}) from None
     except OSError as exc:
@@ -654,7 +662,7 @@ def set_file(project_id: str, body: Any = Body(None), es: EditService = Depends(
     for cam in p.cameras:
         if any(profile_of(r) == body["profile"] for r in cam.recordings):
             svc.remake_stale_previews(project_id, cam.id)
-    return _view(es, svc, project_id)
+    return _view(es, svc, project_id) | {"replaced": was}
 
 
 # -- colour while playing -----------------------------------------------------------------------------

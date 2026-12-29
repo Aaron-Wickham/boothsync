@@ -113,7 +113,7 @@ describe("how a camera was filmed", () => {
 
   it("takes the maker's own color file, and says so when it can't be used", async () => {
     vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
-    const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new ApiError(0, "network", "")).mockRejectedValueOnce(new ApiError(400, "bad_colour_file", "That file can't be used: it is empty.")).mockResolvedValue(settings({ cameras: [state({ own_file: true, approximate: false })] }));
+    const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new ApiError(0, "network", "")).mockRejectedValueOnce(new ApiError(400, "bad_colour_file", "That file can't be used: it is empty.")).mockResolvedValue({ ...settings({ cameras: [state({ own_file: true, approximate: false })] }), replaced: null });
     show(<Setting />);
     const choose = await screen.findByRole("button", { name: "Choose GoPro's color file…" });
     fireEvent.click(choose);
@@ -129,8 +129,9 @@ describe("how a camera was filmed", () => {
 
 describe("undo of how a camera was filmed", () => {
   let steps: SettingHistory;
+  const failed = vi.fn();
   function WithSteps({ recs }: { recs?: { id: string; color_override: ColorProfile | null }[] }) {
-    steps = useSettingHistory("p1", () => {});
+    steps = useSettingHistory("p1", failed);
     const colour = useColour("p1");
     const s = colour.view?.cameras[0];
     return <SettingStepsContext.Provider value={steps}>{s && <CameraColourSetting projectId="p1" state={s} label="GOPRO 1" colour={colour} recs={recs} />}</SettingStepsContext.Provider>;
@@ -162,18 +163,77 @@ describe("undo of how a camera was filmed", () => {
     expect(clip.mock.calls).toEqual([["p1", "r1", null]]);
   });
 
-  it("a color file, picked and then let go", async () => {
-    vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
-    const file = vi.spyOn(colourApi, "setFile").mockImplementation(async (_p, _l, path) => settings({ cameras: [state({ own_file: path !== null })] }));
-    show(<WithSteps />);
-    fireEvent.click(await screen.findByRole("button", { name: "Choose GoPro's color file…" }));
-    await undo();
-    expect(file).toHaveBeenLastCalledWith("p1", "gp_log", null);
-    fireEvent.click(await screen.findByRole("button", { name: "Choose GoPro's color file…" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Stop using your color file" }));
-    await waitFor(() => expect(steps.undoLabel).toBe("Stop using your color file"));
-    await act(async () => void (await steps.undo()));
-    expect(file).toHaveBeenLastCalledWith("p1", "gp_log", "/x/gopro.cube");
+  describe("the user's own color file", () => {
+    /** the engine's side: the file in use, and the ones it keeps for an undo */
+    let used: string | null;
+    let kept: string[];
+    const answer = (to: string | null) => {
+      const replaced = used === null ? null : `k${kept.push(used) - 1}`;
+      used = to;
+      view = settings({ cameras: [state({ own_file: used !== null })] });
+      return { ...view, replaced };
+    };
+    beforeEach(() => {
+      kept = [];
+      vi.spyOn(colourApi, "setFile").mockImplementation(async (_p, _l, path) => answer(path));
+      vi.spyOn(colourApi, "putOwnFileBack").mockImplementation(async (_p, _l, id) => answer(kept[Number(id.slice(1))]));
+    });
+    const step = async (dir: "undo" | "redo") => act(async () => void (await steps[dir]()));
+
+    it("one from an earlier session, stopped: undo puts it back, redo stops it again", async () => {
+      used = "last week's.cube";
+      view = settings({ cameras: [state({ own_file: true })] });
+      show(<WithSteps />);
+      fireEvent.click(await screen.findByRole("button", { name: "Stop using your color file" }));
+      await waitFor(() => expect(steps.undoLabel).toBe("Stop using your color file"));
+      expect(used).toBeNull();
+      await step("undo");
+      expect(used).toBe("last week's.cube");
+      expect(await screen.findByRole("button", { name: "Stop using your color file" })).toBeInTheDocument();
+      await step("redo");
+      expect(used).toBeNull();
+      await step("undo");
+      expect(used).toBe("last week's.cube");
+    });
+
+    it("one picked over another: undo puts the other back, redo the new one", async () => {
+      used = null;
+      vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
+      show(<WithSteps />);
+      const choose = await screen.findByRole("button", { name: "Choose GoPro's color file…" });
+      used = "another project's.cube"; // chosen elsewhere since this screen was read
+      fireEvent.click(choose);
+      await waitFor(() => expect(steps.undoLabel).toBe("Use your color file"));
+      expect(used).toBe("/x/gopro.cube");
+      await step("undo");
+      expect(used).toBe("another project's.cube");
+      await step("redo");
+      expect(used).toBe("/x/gopro.cube");
+    });
+
+    it("the first one: undo goes back to none", async () => {
+      used = null;
+      vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
+      show(<WithSteps />);
+      fireEvent.click(await screen.findByRole("button", { name: "Choose GoPro's color file…" }));
+      await waitFor(() => expect(steps.undoLabel).toBe("Use your color file"));
+      await step("undo");
+      expect(used).toBeNull();
+      await step("redo");
+      expect(used).toBe("/x/gopro.cube");
+    });
+
+    it("a copy the engine no longer has: the step goes, and says it was removed", async () => {
+      used = "last week's.cube";
+      view = settings({ cameras: [state({ own_file: true })] });
+      vi.mocked(colourApi.putOwnFileBack).mockRejectedValue(new ApiError(404, "file_gone", ""));
+      show(<WithSteps />);
+      fireEvent.click(await screen.findByRole("button", { name: "Stop using your color file" }));
+      await waitFor(() => expect(steps.undoLabel).toBe("Stop using your color file"));
+      await step("undo");
+      expect(steps.undoLabel).toBeNull();
+      expect(failed).toHaveBeenCalledWith("undo", "Stop using your color file", true);
+    });
   });
 });
 

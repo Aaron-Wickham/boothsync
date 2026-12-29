@@ -2023,6 +2023,10 @@ export interface AddedColourFiles extends ColourSettings {
   added: string[];
   failed: { name: string; why: string }[];
 }
+/** POST /colour/file: `replaced` is the id of the user's file this change took the place of, for an undo; null = there was none. */
+export interface OwnFileChanged extends ColourSettings {
+  replaced: string | null;
+}
 /** POST /colour/draft: a level's grade that isn't saved, on the recording on screen. */
 export interface GradeDraft extends ColourLevel {
   rec_id: string;
