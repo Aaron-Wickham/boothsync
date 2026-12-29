@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -146,4 +146,24 @@ test("the changelog's section wins over the pull requests' lines; another versio
   const log = "# Changelog\n\n## 1.0.9 (2027-01-02)\n\n- As written.\n";
   assert.deepEqual(run(log, "Title\n\nRelease note: As merged.", "1.0.9"), ["As written."]);
   assert.deepEqual(run(log, "Title\n\nRelease note: As merged.", "1.0.10"), ["As merged."]);
+});
+
+test("a \"none\" line beside real notes doesn't hide them", () => {
+  assert.deepEqual(releaseNotesIn("Release note: Clips export faster.\nRelease note: none"), ["Clips export faster."]);
+  assert.equal(releaseNotesIn("Release note: none\nRelease note: None."), null);
+});
+
+test("Dependabot's pull requests add nothing", () => {
+  const commits = [{ subject: "Merge pull request #90 from a/dependabot/npm", body: "chore(deps-dev): bump electron from 1 to 2" }, { subject: "chore(deps): bump vite (#91)", body: "" }];
+  assert.deepEqual(itemsFrom(commits, () => "Bumps electron."), []);
+});
+
+test("the check on a pull request: a note or \"none\" passes, neither is refused", () => {
+  const check = (body) => spawnSync(process.execPath, [path.join(__dirname, "..", "scripts", "check-release-note.js")], { encoding: "utf8", env: { ...process.env, PR_BODY: body } });
+  assert.equal(check("Release note: Clips export faster.\n\nMore").status, 0);
+  assert.equal(check("Release note: none").status, 0);
+  const none = check("Fixes things. $(touch x) `x`");
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /Release note:/);
+  assert.equal(check("").status, 1);
 });

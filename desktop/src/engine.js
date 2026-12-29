@@ -11,10 +11,17 @@ const http = require("node:http");
 const { spawn } = require("node:child_process");
 const { app } = require("electron");
 const { engineCommand } = require("./config");
-const { rotateLog, tailLog } = require("./logfile");
+const { claim, homeDir, release } = require("./homelock");
+const { rotateLog } = require("./logfile");
 const { enginePlan, scratchRun } = require("./rules");
 
 const BROWSER_PORT = 8765; // scripts/start.sh, and the app's own when free
+const START_MS = 180_000; // a first start reads PyTorch from a cold disk; the build's own test allows 120 s
+
+/** A failure whose message is written for the person reading it (the rest is in the logs). */
+function plainError(message) {
+  return Object.assign(new Error(message), { plain: true });
+}
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -105,8 +112,11 @@ async function waitHealthy(port, ms, child) {
 }
 
 class Engine {
-  constructor(cfg, onExit) {
+  constructor(cfg, onExit, { startMs = START_MS, commandMs = START_MS } = {}) {
     this.cfg = cfg;
+    this.startMs = startMs;
+    this.commandMs = commandMs;
+    this.home = homeDir();
     this.onExit = onExit;
     this.child = null;
     this.port = null;
@@ -116,12 +126,49 @@ class Engine {
     this.logPath = path.join(app.getPath("logs"), "engine.log");
   }
 
-  /** The port the app talks to. Throws with the log's tail when the engine doesn't come up. */
+  use(port) {
+    release(this.home); // no engine of ours
+    this.port = port;
+    this.shared = true;
+    this.ready = true;
+    return port;
+  }
+
+  /**
+   * Take BoothSync's folder for this app's engine (homelock.js). When BoothSync.command has it, its engine is used
+   * instead, once it answers: returns its port, or null when the folder is ours.
+   */
+  async otherEngine() {
+    const end = Date.now() + this.commandMs;
+    for (;;) {
+      const has = claim(this.home);
+      if (!has || this.stopping) return null;
+      if (has.kind === "app") throw plainError("BoothSync is already open. Use that window, or quit it first.");
+      const code = (await healthy(has.port)) ? await probe(has.port, crypto.randomUUID()) : null;
+      if (code >= 200 && code < 300) return has.port;
+      if (Date.now() > end) throw plainError("BoothSync is already running from BoothSync.command, but it isn't answering. Close its Terminal window, then try again.");
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+
+  /** The port the app talks to. Throws when the engine doesn't come up; what it printed is in the logs. */
   async start() {
     this.stopping = false;
     this.ready = false;
     this.shared = false;
     this.child = null;
+    const other = await this.otherEngine();
+    if (other !== null) return this.use(other);
+    if (this.stopping) throw Object.assign(new Error("quitting"), { stopped: true });
+    try {
+      return await this.run();
+    } catch (err) {
+      release(this.home);
+      throw err;
+    }
+  }
+
+  async run() {
     // an engine already on the usual port is used only if it takes any key (BoothSync.command's has none).
     // It is asked with a made-up one: this launch's own never goes to a program that isn't its engine. One that refuses is a leftover or someone else's: ours starts beside it.
     // a scratch run never asks: its engine is always its own
@@ -132,19 +179,14 @@ class Engine {
       probe: up ? await probe(BROWSER_PORT, crypto.randomUUID()) : null,
       free: up ? false : await portFree(BROWSER_PORT),
     });
-    if (plan === "adopt") {
-      this.port = BROWSER_PORT;
-      this.shared = true;
-      this.ready = true;
-      return this.port;
-    }
+    if (plan === "adopt") return this.use(BROWSER_PORT);
     // the usual port when it's free: the page's address stays the same from launch to launch, so what
     // it remembers (tours seen, tabs, view choices: stored per address) is kept from one launch to the
     // next; a random one only when something else has it
     this.port = plan === "usual" ? BROWSER_PORT : (scratch?.port && (await portFree(scratch.port)) ? scratch.port : await freePort());
     const { cmd, args, cwd, env } = engineCommand(this.cfg, this.port);
     if (!fs.existsSync(cmd)) {
-      throw new Error(this.cfg.mode === "bundled" || this.cfg.mode === "runtime"
+      throw plainError(this.cfg.mode === "bundled" || this.cfg.mode === "runtime"
         ? "Part of BoothSync is missing. Download it again and replace the copy in Applications."
         : `BoothSync's engine isn't set up at ${cmd}. Run scripts/setup.sh in the BoothSync folder.`);
     }
@@ -180,10 +222,10 @@ class Engine {
       }
       ended(null, "error");
     });
-    if (!(await waitHealthy(this.port, 90_000, child))) {
+    if (!(await waitHealthy(this.port, this.startMs, child))) {
       const stopped = this.stopping; // the app is quitting: not a failure to report
       await this.stop();
-      const err = new Error(`BoothSync's engine didn't start.\n\n${this.tail()}`);
+      const err = new Error("BoothSync's engine didn't start.");
       err.stopped = stopped;
       throw err;
     }
@@ -191,23 +233,23 @@ class Engine {
     return this.port;
   }
 
-  tail(lines = 15) {
-    return tailLog(this.logPath, lines);
-  }
-
   /**
    * Stop the engine this app started. Only the engine is asked: it puts its exports back in line and stops
    * its own ffmpeg. (Told at the same moment, an ffmpeg would end first, and its export would look failed.)
-   * After 5 s the whole group goes; what is left of it once the engine is gone goes in `ended` above.
+   * After `graceMs` the whole group goes; what is left of it once the engine is gone goes in `ended` above.
    */
-  stop() {
+  stop(graceMs = 5000) {
     this.stopping = true;
     const child = this.child;
-    if (!child || !child.pid || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+    if (!child || !child.pid || child.exitCode !== null || child.signalCode !== null) {
+      release(this.home);
+      return Promise.resolve();
+    }
     return new Promise((resolve) => {
-      const kill = setTimeout(() => killGroup(child.pid, "SIGKILL") || child.kill("SIGKILL"), 5000);
+      const kill = setTimeout(() => killGroup(child.pid, "SIGKILL") || child.kill("SIGKILL"), graceMs);
       child.once("exit", () => {
         clearTimeout(kill);
+        release(this.home);
         resolve();
       });
       child.kill("SIGTERM");
@@ -216,6 +258,7 @@ class Engine {
 
   /** The last resort, when the app is going down without a clean quit: no waiting. */
   killNow() {
+    release(this.home);
     const child = this.child;
     if (this.shared || !child || !child.pid || child.exitCode !== null || child.signalCode !== null) return;
     this.stopping = true;

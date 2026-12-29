@@ -6,3 +6,5 @@ build/bin/
 build/models/
 build/models-home/
 build/pyinstaller/
+build/runtime/
+build/.updating

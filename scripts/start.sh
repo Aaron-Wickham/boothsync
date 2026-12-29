@@ -8,6 +8,8 @@ PORT="${BOOTHSYNC_PORT:-8765}"
 URL="http://127.0.0.1:$PORT"
 HOME_DIR="$(cd "$ROOT/engine" && uv run python -m boothsync.paths)"
 LOG="$HOME_DIR/engine.log"
+LOCK="$HOME_DIR/engine.lock"
+source "$ROOT/scripts/engine-lock.sh"  # one engine at a time on the same projects
 
 open_browser() {
   if [ "${BOOTHSYNC_NO_OPEN:-}" = "1" ]; then
@@ -16,6 +18,14 @@ open_browser() {
     open "$URL"
   fi
 }
+
+# the app's own engine is already on these projects: a second one could lose what the first saves
+app_is_open() { [[ "$(engine_lock_holder "$LOCK")" == *" app" ]]; }
+stop_for_app() {
+  echo "BoothSync is open in the app. Use its window, or quit it first." >&2
+  exit 1
+}
+if app_is_open; then stop_for_app; fi
 
 healthy() { curl -fs --max-time 2 "$URL/api/health" >/dev/null 2>&1; }
 
@@ -45,6 +55,13 @@ fi
 
 mkdir -p "$HOME_DIR"
 
+if ! engine_lock_take "$LOCK" "$PORT"; then
+  if app_is_open; then stop_for_app; fi
+  echo "BoothSync is already starting in another window ($(engine_lock_holder "$LOCK"))." >&2
+  exit 1
+fi
+trap 'engine_lock_release "$LOCK"' EXIT
+
 # Background waiter: poll /api/health for up to 30 s, then open the browser.
 (
   for _ in $(seq 1 60); do
@@ -57,7 +74,7 @@ mkdir -p "$HOME_DIR"
   echo "BoothSync engine did not answer on $URL within 30 s. Check $LOG." >&2
 ) &
 WAITER=$!
-trap 'kill "$WAITER" 2>/dev/null || true' EXIT
+trap 'kill "$WAITER" 2>/dev/null || true; engine_lock_release "$LOCK"' EXIT
 trap 'exit 130' INT TERM
 
 echo "Starting BoothSync engine on $URL (log: $LOG). Press Ctrl-C to stop."

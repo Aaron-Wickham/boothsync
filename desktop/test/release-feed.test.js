@@ -44,20 +44,14 @@ test("no https address or no .dmg is an error", (t) => {
   assert.throws(() => feedFor({ version: "1", base: "https://x/", dmgPath: path.join(dir, "none.dmg") }), /Run npm run dist/);
 });
 
-test("the command writes dist/latest.json as before, now with the checksum", (t) => {
-  const dist = path.join(__dirname, "..", "dist");
+test("the command writes latest.json beside the .dmg, with its checksum", (t) => {
+  const dist = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-dist-")); // never the real one: a build may be in it
+  t.after(() => fs.rmSync(dist, { recursive: true, force: true }));
   const version = "0.0.0-feedtest";
   const dmg = path.join(dist, `BoothSync-${version}-arm64.dmg`);
   const latest = path.join(dist, "latest.json");
-  const before = fs.existsSync(latest) ? fs.readFileSync(latest) : null;
-  fs.mkdirSync(dist, { recursive: true });
   fs.writeFileSync(dmg, "dmg");
-  t.after(() => {
-    fs.rmSync(dmg, { force: true });
-    if (before) fs.writeFileSync(latest, before);
-    else fs.rmSync(latest, { force: true });
-  });
-  const r = spawnSync(process.execPath, [path.join(__dirname, "..", "scripts", "write-feed.js"), "https://example.com/d/", "Notes"], { encoding: "utf8", env: { ...process.env, BOOTHSYNC_VERSION: version } });
+  const r = spawnSync(process.execPath, [path.join(__dirname, "..", "scripts", "write-feed.js"), "https://example.com/d/", "Notes"], { encoding: "utf8", env: { ...process.env, BOOTHSYNC_VERSION: version, BOOTHSYNC_DIST: dist } });
   assert.equal(r.status, 0, r.stderr);
   const feed = JSON.parse(fs.readFileSync(latest, "utf8"));
   assert.equal(feed.sha256, crypto.createHash("sha256").update("dmg").digest("hex"));

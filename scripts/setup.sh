@@ -17,12 +17,13 @@ need ffprobe "Run: brew install ffmpeg"
 need uv "Run: brew install uv"
 need node "Run: brew install node"
 
+# the versions in the lock files, which setup never changes
 echo "Syncing engine dependencies..."
-(cd "$ROOT/engine" && uv sync)
+(cd "$ROOT/engine" && uv sync --frozen)
 
 if [ -f "$ROOT/ui/package.json" ]; then
   echo "Installing UI dependencies..."
-  (cd "$ROOT/ui" && npm install)
+  (cd "$ROOT/ui" && npm ci)
 fi
 
 echo "Downloading analysis models (beat_this, Demucs; ~170 MB, one time)..."

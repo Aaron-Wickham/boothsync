@@ -10,6 +10,8 @@
 #   - the engine answered within BOOTHSYNC_SMOKE_WAIT seconds (default 120: a cold start imports PyTorch);
 #   - "ok" is true, ffmpeg and ffprobe were found, and the analysis libraries are all there;
 #   - boothsync-color finds the graphics chip and draws with it;
+#   - the ffmpeg that ships saves a second of each kind of video a save makes. The engine's tests run on Homebrew's,
+#     which has encoders this one doesn't (libx264, libx265);
 #   - PyTorch itself imported (the engine logs "torch unavailable" when it didn't: the one sign that a
 #     part the spec leaves out, engine/packaging/boothsync-engine.spec, was needed after all).
 # `npm run dist` runs it right after the freeze, so a broken engine never reaches the installer.
@@ -22,6 +24,7 @@ COLOR="${BOOTHSYNC_SMOKE_COLOR:-$HERE/build/bin/boothsync-color}"
 [[ -x "$ENGINE" ]] || { echo "smoke test: no engine at $ENGINE (run scripts/build-engine.sh)" >&2; exit 1; }
 "$COLOR" --check || { echo "smoke test FAILED: the color program ($COLOR) doesn't run on this Mac" >&2; exit 1; }
 
+FFMPEG="${BOOTHSYNC_SMOKE_FFMPEG:-$HERE/build/bin/ffmpeg}"
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/boothsync-smoke.XXXXXX")"
 LOG="$SCRATCH/engine.log"
 EPID=""
@@ -33,6 +36,15 @@ cleanup() {
   rm -rf "$SCRATCH"
 }
 trap cleanup EXIT
+
+# what a save asks of ffmpeg (engine/src/boothsync/export/recipe.py), with a color table on the way
+printf 'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n' >"$SCRATCH/plain.cube"
+for video in "h264_videotoolbox -b:v 8M -pix_fmt yuv420p" "hevc_videotoolbox -profile:v main10 -b:v 8M -tag:v hvc1 -pix_fmt p010le" "prores_ks -profile:v hq -pix_fmt yuv422p10le"; do
+  # shellcheck disable=SC2086 # the words of $video are its arguments
+  "$FFMPEG" -v error -nostdin -y -f lavfi -i testsrc2=s=1280x720:r=30:d=1 -f lavfi -i sine=d=1 \
+    -vf "lut3d=file=$SCRATCH/plain.cube" -c:v $video -c:a aac -shortest "$SCRATCH/save.mov" >"$SCRATCH/ffmpeg.log" 2>&1 \
+    || { echo "smoke test FAILED: the ffmpeg that ships can't save ${video%% *}" >&2; cat "$SCRATCH/ffmpeg.log" >&2; exit 1; }
+done
 
 # an engine without BoothSync's own code (the small installer's) is given it, as the app does
 if [[ -e "$(dirname "$ENGINE")/.apart" ]]; then

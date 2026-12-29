@@ -6,7 +6,8 @@
 //   - a merged pull request ("Merge pull request #12 …") or a squashed one ("Title (#12)"): the
 //     "Release note:" lines of its description (written for the people using BoothSync), else its title;
 //   - a commit pushed straight to main: the "Release note:" lines of its message, else its first line.
-// "Release note: none" (a docs or tooling change nobody using the app would notice) adds nothing.
+// "Release note: none" (a docs or tooling change nobody using the app would notice) adds nothing. Beside other notes it
+// doesn't hide them. Dependabot's own pull requests ("chore(deps): …", .github/dependabot.yml) count as "none".
 // `**Release note:** …`, `- Release note: …` and `Release notes: …` read the same as the plain form.
 // When GitHub can't be asked for a pull request's description (offline, gh signed out), its title is NOT
 // used: it may be a "none" change. Its commit message's own "Release note:" lines still count.
@@ -16,15 +17,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
+const DEPENDABOT = /^chore\(deps(-dev)?\): /;
 const NOTE = /^[ \t]*(?:[-*+>][ \t]+)?[*_]{0,2}release notes?[*_]{0,2}[ \t]*:[*_]{0,2}[ \t]*(.+?)[ \t]*$/gim;
 
-/** The "Release note:" lines of a description or commit message; [] when it has none; null when it says "none". */
+/** The "Release note:" lines of a description or commit message; [] when it has none; null when all they say is "none". */
 function releaseNotesIn(body) {
   const lines = [...String(body || "").matchAll(NOTE)]
     .map((m) => m[1].replace(/[*_]{2}$/, "").trim())
     .filter(Boolean);
-  if (lines.some((l) => /^none\.?$/i.test(l))) return null;
-  return lines;
+  const notes = lines.filter((l) => !/^none\.?$/i.test(l));
+  return lines.length && !notes.length ? null : notes;
 }
 
 /** What a commit on main is: { pr, title } (pr: its pull request's number, or null). */
@@ -54,6 +56,7 @@ function notesFrom(commits, prBody) {
     const { pr, title } = describe(commit);
     const own = releaseNotesIn(`${commit.subject || ""}\n${commit.body || ""}`);
     if (own === null) continue; // the commit itself says "none"
+    if (DEPENDABOT.test(title) && !own.length) continue;
     if (pr === null) {
       add(own.length ? own : [title]);
       continue;

@@ -10,15 +10,17 @@
     "start": "npm --prefix ../ui run build && electron .",
     "pack": "node scripts/write-licences.js && ./scripts/build-color.sh --optional && npm --prefix ../ui run build && node scripts/write-engine-json.js repo && electron-builder --dir --config electron-builder.repo.js",
     "install-local": "npm run pack && node scripts/install-local.js",
-    "dist": "node scripts/write-licences.js && npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-color.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && ./scripts/smoke-engine.sh && node scripts/write-engine-json.js bundled && electron-builder --config electron-builder.bundled.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
-    "dist:runtime": "node scripts/write-licences.js && npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-color.sh && BOOTHSYNC_CODE_APART=1 ./scripts/build-engine.sh && ./scripts/build-models.sh && ./scripts/smoke-engine.sh && node scripts/runtime-pack.js pack && electron-builder --config electron-builder.runtime.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
+    "dist": "node scripts/write-licences.js && npm --prefix ../ui run build && ./scripts/ffmpeg.sh && ./scripts/build-color.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && ./scripts/smoke-engine.sh && node scripts/write-engine-json.js bundled && electron-builder --config electron-builder.bundled.js && ./scripts/smoke-app.sh && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
+    "dist:runtime": "node scripts/write-licences.js && npm --prefix ../ui run build && ./scripts/ffmpeg.sh && ./scripts/build-color.sh && BOOTHSYNC_CODE_APART=1 ./scripts/build-engine.sh && ./scripts/build-models.sh && ./scripts/smoke-engine.sh && node scripts/runtime-pack.js pack && electron-builder --config electron-builder.runtime.js && ./scripts/smoke-app.sh && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
     "test": "node --test test/",
     "feed": "node scripts/write-feed.js",
     "licences": "node scripts/write-licences.js",
     "downloads": "node scripts/downloads.js",
     "og": "electron scripts/make-og.js",
     "smoke": "./scripts/smoke-engine.sh",
+    "smoke-app": "./scripts/smoke-app.sh",
     "auto-release": "./scripts/auto-release.sh",
+    "pull-release": "./scripts/pull-release.sh",
     "setup-auto-release": "./scripts/setup-auto-release.sh",
     "art": "electron scripts/make-art.js"
   },
@@ -33,6 +35,13 @@
       "src/**/*",
       "package.json"
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "extraResources": [
       {
         "from": "build/engine.json",
@@ -53,7 +62,7 @@
     }
   },
   "devDependencies": {
-    "electron": "45.2.3",
+    "electron": "45.8.2",
     "electron-builder": "26.18.1"
   },
   "overrides": {

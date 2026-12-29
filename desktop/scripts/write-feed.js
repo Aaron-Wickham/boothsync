@@ -45,8 +45,9 @@ module.exports = { feedFor, checksumLine, sha256File };
 if (require.main === module) {
   const pkg = require("../package.json");
   const version = process.env.BOOTHSYNC_VERSION || process.env.MULTICUT_VERSION || pkg.version; // the auto-release numbers each build
-  const dmgPath = path.join(__dirname, "..", "dist", `BoothSync-${version}-arm64.dmg`);
+  const dist = process.env.BOOTHSYNC_DIST || path.join(__dirname, "..", "dist"); // the tests write into a folder of their own
+  const dmgPath = path.join(dist, `BoothSync-${version}-arm64.dmg`);
   const feed = feedFor({ version, base: process.argv[2], notes: process.argv[3] || "", dmgPath });
-  fs.writeFileSync(path.join(__dirname, "..", "dist", "latest.json"), JSON.stringify(feed, null, 2) + "\n");
+  fs.writeFileSync(path.join(dist, "latest.json"), JSON.stringify(feed, null, 2) + "\n");
   console.log("dist/latest.json:", feed);
 }

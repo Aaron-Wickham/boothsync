@@ -147,3 +147,5 @@ body.starting { -webkit-app-region: drag; }
 .starting progress::-webkit-progress-bar { background: var(--border); border-radius: 1px; }
 .starting progress::-webkit-progress-value { background: var(--accent); border-radius: 1px; }
 .starting progress[hidden], .working[hidden] { display: none; }
+.starting .button { margin-top: 12px; -webkit-app-region: no-drag; }
+.starting .button[hidden] { display: none; }
