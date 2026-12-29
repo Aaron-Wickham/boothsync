@@ -46,7 +46,7 @@ const set012 = (): Project =>
     sync: { r1: placed(0), r2: placed(5) },
   });
 
-const base: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
+const base: EditSettings = { energy: 1, hero_drops: true, strobe: false, pace_from_energy: true, role_rules: true, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const shot = (start: number, end: number, camera_id: string, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
 });
@@ -159,7 +159,7 @@ describe("Cuts panel: Style", () => {
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
     const restore = a.patchShots.mock.calls[0][1][0] as { op: string; edit: Edit };
     expect(restore.op).toBe("restore");
-    expect(restore.edit.settings.strobe).toBeUndefined();
+    expect(restore.edit.settings.strobe).toBe(false);
   });
 
   it("a help line only where the name doesn't say it", async () => {

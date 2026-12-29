@@ -102,6 +102,20 @@ const panel = () => screen.getAllByRole("region", { name: "Color" })[0]; // the 
 const tool = async (name: string) => fireEvent.click(await screen.findByRole("radio", { name }));
 const match = async () => (show(), await screen.findByRole("switch", { name: "Match camera color" }));
 
+describe("the Color panel: how a camera was filmed", () => {
+  it("a change is sent, and is one step to take back", async () => {
+    view = settings({ cameras: [{ ...filmed("c1"), ask: "standard" }, filmed("c2"), filmed("c3")] });
+    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(async () => view);
+    show();
+    fireEvent.click((await within(await screen.findByRole("region", { name: "How it was filmed" })).findAllByRole("radio", { name: "Graded" }))[0]);
+    await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", "graded"));
+    await waitFor(() => expect(steps.undoLabel).toBe("Change how GOPRO 1 was filmed"));
+    await act(async () => void (await steps.undo()));
+    expect(set).toHaveBeenLastCalledWith("p1", "c1", null);
+    expect(steps.undoLabel).toBeNull();
+  });
+});
+
 describe("the Color panel: matching", () => {
   const matched: ColourView = {
     on: true,

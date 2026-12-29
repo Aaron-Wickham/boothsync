@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineEvent, ExportSettings, ExportView } from "../api/types";
+import { EXPORT_SETTINGS, EXPORT_VIEW } from "../test/fixtures";
 
 const h = vi.hoisted(() => ({ handler: null as null | ((e: unknown) => void) }));
 vi.mock("./engine", () => ({ useEngineEvents: (fn: (e: unknown) => void) => void (h.handler = fn) }));
@@ -15,10 +16,10 @@ import { LOAD_TRIES, useExport } from "./useExport";
 const mocked = api as unknown as Record<"getExport" | "patchExport" | "exportPremiere" | "patchColour", ReturnType<typeof vi.fn>>;
 
 const settings = (o: Partial<ExportSettings> = {}): ExportSettings => ({
-  lead_s: 5, tail_s: 5, room_camera_id: "c1", crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 2, crossfade_s: 1, ...o,
+  ...EXPORT_SETTINGS, lead_s: 5, tail_s: 5, room_camera_id: "c1", crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 2, crossfade_s: 1, ...o,
 });
 const view = (s: ExportSettings, o: Partial<ExportView> = {}): ExportView => ({
-  status: "ready", blocked_reason: null, settings: s, effective: null, limits: null, music: [10, 200], cameras: [], room_camera_id: s.room_camera_id,
+  ...EXPORT_VIEW, status: "ready", blocked_reason: null, settings: s, effective: null, limits: null, music: [10, 200], cameras: [], room_camera_id: s.room_camera_id,
   last_export: null, done: false, chapters: null, crowd: null, colour: { on: false, reference_id: null, cameras: [] }, ...o,
 });
 

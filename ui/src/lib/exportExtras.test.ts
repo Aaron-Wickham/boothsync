@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audioWarningLine, loudnessLine, loudnessTitle, loweredTarget, metres, micReason, num, peakLowerDb, savedFiles, soundSettings, warningLine } from "./exportExtras";
+import { audioWarningLine, loudnessLine, loudnessTitle, loweredTarget, metres, micReason, num, peakLowerDb, savedFiles, warningLine } from "./exportExtras";
 
 describe("export extras: words", () => {
   it("numbers use a real minus, and a plus only when asked", () => {
@@ -26,12 +26,6 @@ describe("export extras: words", () => {
     expect(loudnessTitle(info, "off")).toBe("Now −18.2 LUFS, loudest moment −0.8 dB.");
     expect(loudnessTitle(info, "youtube")).toBe("Now −18.2 LUFS, loudest moment −0.8 dB. Your export: −14 LUFS, loudest moment −1 dB.");
     expect(loudnessLine({ ...info, measured_lufs: null })).toBe("The mix is silent");
-  });
-
-  it("an older engine's settings read as the defaults", () => {
-    expect(soundSettings({ lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 })).toEqual({
-      removePa: true, paMethod: "subtract", ride: true, loudness: "off", customLufs: -14, songSequences: false, multicam: false, posters: true, graded: false,  fps: "source", mp3: "high",
-    });
   });
 
   it("the written files, in a fixed order, posters last", () => {

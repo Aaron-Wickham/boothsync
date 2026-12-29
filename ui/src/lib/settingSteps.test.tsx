@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { ColourSettings, ColourView } from "../api/types";
-import { colourStep, matchBefore } from "./exportSteps";
+import type { ColourView } from "../api/types";
+import { matchBefore } from "./exportSteps";
 import { couldnt, useSettingHistory } from "./settingSteps";
 
 const setup = () => {
@@ -86,11 +86,5 @@ describe("what takes an Export change back", () => {
     expect(matchBefore({ ...was, reference_auto: false }, { reference_id: "c2" })).toEqual({ reference_id: "c1" });
     expect(matchBefore(was, { strength: 20 })).toEqual({ strength: 80 });
     expect(matchBefore(was, { on: false })).toEqual({ on: true });
-  });
-  it("how a camera was filmed is a step; a color file kept for every project is not", () => {
-    const was = { look: { name: "natural", strength: 100 }, cameras: [{ camera_id: "c1", choice: null, own_file: false }] } as unknown as ColourSettings;
-    const run = vi.fn();
-    expect(colourStep(was, { ...was, cameras: [{ ...was.cameras[0], choice: "log" }] }, run)?.label).toBe("How it was filmed");
-    expect(colourStep(was, { ...was, cameras: [{ ...was.cameras[0], own_file: true }] }, run)).toBeNull();
   });
 });

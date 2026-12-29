@@ -234,7 +234,9 @@ def crowd_db(project: Project, master: Path, cam: str | None, level: str, span: 
 
 
 _COLOUR: dict[str, list[CameraMatch]] = {}
-_COLOUR_LOCK = threading.Lock()
+_COLOUR_LOCK = threading.Lock()  # held for a look-up only, never while cameras are measured
+_MATCHING: dict[str, threading.Lock] = {}  # one per match being worked out: a second asker waits for that one
+_SUGGESTING: set[str] = set()  # the matches being worked out in the background, for the suggestion
 
 
 def _mtime(path: Path | None) -> int:
@@ -250,10 +252,12 @@ def colour_reference(project: Project, shots) -> str | None:
     return chosen if chosen in ids else default_reference(project, shots)
 
 
-def colour_matches(project: Project, ref: str | None, span: tuple[float, float]) -> list[CameraMatch]:
-    """Each camera against the reference (kept, in memory and on disk, by the pictures, their syncs and the music span)."""
-    if ref is None:
-        return []
+def _match_version(project: Project) -> int:
+    return project.colour_match.version if project.colour_match.on else 2  # off: what turning it on would do
+
+
+def _match_key(project: Project, ref: str, span: tuple[float, float]) -> str:
+    """What a match depends on: the pictures, their syncs and the music span."""
     recs = []
     for cam in project.cameras:
         for r in cam.recordings:
@@ -264,18 +268,43 @@ def colour_matches(project: Project, ref: str | None, span: tuple[float, float])
             sync = project.sync.get(r.id)
             recs.append((cam.id, r.id, r.proxy_path, stamp, [(f, _mtime(Path(f))) for f in r.files], sync.model_dump(mode="json") if sync else None,
                          profile_of(r), str(rec_lut(r)), _mtime(rec_lut(r))))
-    version = project.colour_match.version if project.colour_match.on else 2  # off: what turning it on would do
-    key = repr((ref, tuple(round(x, 3) for x in span), recs, version))
-    with _COLOUR_LOCK:  # two askers at once: worked out once
+    return repr((ref, tuple(round(x, 3) for x in span), recs, _match_version(project)))
+
+
+def _match_file(project: Project, key: str) -> Path:
+    return app_dir() / "colour-match" / f"{project.id}-{hashlib.sha256(key.encode()).hexdigest()[:16]}.json"
+
+
+def _known_matches(project: Project, key: str) -> list[CameraMatch] | None:
+    """The match if it was worked out before, in memory or on disk; never measures."""
+    with _COLOUR_LOCK:
         if key not in _COLOUR:
-            kept = app_dir() / "colour-match" / f"{project.id}-{hashlib.sha256(key.encode()).hexdigest()[:16]}.json"
-            found = _kept_matches(kept)
+            found = _kept_matches(_match_file(project, key))
             if found is None:
-                found = match_cameras(project, ref, span, recording_spans(project), version=version)
-                if all(m.sure for m in found):  # a drive that dropped out is no reason to remember it
-                    _keep_matches(kept, project.id, found)
+                return None
             _COLOUR[key] = found
         return _COLOUR[key]
+
+
+def colour_matches(project: Project, ref: str | None, span: tuple[float, float]) -> list[CameraMatch]:
+    """Each camera against the reference, kept in memory and on disk. Measured the first time: seconds, a frame at a time."""
+    if ref is None:
+        return []
+    key = _match_key(project, ref, span)
+    with _COLOUR_LOCK:
+        turn = _MATCHING.setdefault(key, threading.Lock())
+    with turn:  # two askers at once: worked out once
+        found = _known_matches(project, key)
+        if found is None:
+            found = match_cameras(project, ref, span, recording_spans(project), version=_match_version(project))
+            if all(m.sure for m in found):  # a drive that dropped out is no reason to remember it
+                _keep_matches(_match_file(project, key), project.id, found)
+            with _COLOUR_LOCK:
+                _COLOUR[key] = found
+    with _COLOUR_LOCK:
+        if _COLOUR.get(key) is found:
+            _MATCHING.pop(key, None)
+    return found
 
 
 def _kept_matches(path: Path) -> list[CameraMatch] | None:
@@ -910,7 +939,7 @@ def _view(es: EditService, pid: str) -> dict:
     view["room_mics"] = room_mic_view(project, span)
     at, drop_name = crowd_moment(c.a)
     view["crowd"] = {"at": at, "drop_name": drop_name}
-    view["colour"] = _colour_view(project, edit.shots if reason is None else [], span)
+    view["colour"] = _colour_view(project, edit.shots if reason is None else [], span, lambda: es.svc.jobs.publish_project_changed(pid))
     view["issues"] = es.issues(edit, c) if reason is None else []
     try:
         lim = limits(project, settings, span)
@@ -972,26 +1001,52 @@ def _measurable(project: Project) -> bool:
         return False
 
 
-def colour_suggest(project: Project, shots, span: tuple[float, float]) -> bool:
-    """Match colour is off and the cameras clearly differ (the measurements of boothsync.colour_match)."""
+def _differ(matches: list[CameraMatch]) -> bool:
+    return any(abs(m.lumetri.temperature) >= VISIBLE[0] or abs(m.lumetri.tint) >= VISIBLE[1] or abs(m.lumetri.exposure) >= VISIBLE[2]
+               for m in matches if m.lumetri is not None)
+
+
+def colour_suggest(project: Project, shots, span: tuple[float, float], changed: Callable[[], None]) -> bool | None:
+    """Match colour is off and the cameras clearly differ (the measurements of boothsync.colour_match). Never waited
+    for: None until they are measured, in the background, and `changed` is called once they turn out to differ."""
     if project.colour_match.on or len(project.cameras) < 2 or not _measurable(project):
         return False
-    for m in colour_matches(project, colour_reference(project, shots), span):
-        lum = m.lumetri
-        if lum is not None and (abs(lum.temperature) >= VISIBLE[0] or abs(lum.tint) >= VISIBLE[1]
-                                or abs(lum.exposure) >= VISIBLE[2]):
-            return True
-    return False
+    ref = colour_reference(project, shots)
+    if ref is None:
+        return False
+    key = _match_key(project, ref, span)
+    known = _known_matches(project, key)
+    if known is not None:
+        return _differ(known)
+
+    def measure() -> None:
+        try:
+            differ = _differ(colour_matches(project, ref, span))
+        except Exception:
+            log.warning("could not compare the cameras' color", exc_info=True)  # tried again the next time it is asked for
+            return
+        finally:
+            with _COLOUR_LOCK:
+                _SUGGESTING.discard(key)
+        if differ:
+            changed()
+
+    with _COLOUR_LOCK:
+        if key in _SUGGESTING:
+            return None
+        _SUGGESTING.add(key)
+    threading.Thread(target=measure, name="colour-suggest", daemon=True).start()
+    return None
 
 
-def _colour_view(project: Project, shots, span: tuple[float, float]) -> dict:
+def _colour_view(project: Project, shots, span: tuple[float, float], changed: Callable[[], None]) -> dict:
     """The switch, the reference and (only when on: it decodes frames) each camera's line; `suggest` when
-    it is off and the cameras clearly differ."""
+    it is off and the cameras clearly differ (null while they are being compared)."""
     ref = colour_reference(project, shots)
     out: dict[str, Any] = {"on": project.colour_match.on, "reference_id": ref, "cameras": [],
                            "reference_auto": project.colour_match.reference_id is None or project.colour_match.reference_id != ref,
                            "strength": project.colour_match.strength,
-                           "suggest": colour_suggest(project, shots, span)}
+                           "suggest": colour_suggest(project, shots, span, changed)}
     if project.colour_match.on:
         for m in colour_matches(project, ref, span):
             out["cameras"].append({"camera_id": m.camera_id, "status": m.status, "line": describe(m),

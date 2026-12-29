@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Sequence
+import shutil
+import uuid
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -44,20 +46,71 @@ def _save_names(names: dict[str, str]) -> None:
     _atomic_write(_names_path(), json.dumps({"files": names}, indent=2))
 
 
-def choose_file(profile: str, source: Path | None) -> None:
+def _replaced_dir(profile: str) -> Path:
+    """Where the files the user stopped using for `profile` wait for an undo, each in a folder named by its id."""
+    return paths.app_dir() / "luts" / "replaced" / profile
+
+
+def forget_replaced() -> None:
+    """Delete every file kept for an undo. For the engine's start: the screens' undo history begins again with it."""
+    shutil.rmtree(paths.app_dir() / "luts" / "replaced", ignore_errors=True)
+
+
+def _put_by(profile: str) -> str | None:
+    """Keep a copy of the file in use for `profile`, under its own name. Its id, None when there is none."""
+    if not own_cube_path(profile).is_file():
+        return None
+    made = uuid.uuid4().hex
+    folder = _replaced_dir(profile) / made
+    folder.mkdir(parents=True)
+    try:
+        shutil.copy2(own_cube_path(profile), folder / Path(own_names()[profile]).name)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return made
+
+
+def _use(profile: str, name: str, put: Callable[[Path], None]) -> str | None:
+    """`put` the new file in place of the one in use, which is kept first: its id."""
+    was = _put_by(profile)
+    try:
+        put(own_cube_path(profile))
+    except BaseException:
+        if was is not None:
+            shutil.rmtree(_replaced_dir(profile) / was, ignore_errors=True)
+        raise
+    _save_names({**own_names(), profile: name})
+    return was
+
+
+def choose_file(profile: str, source: Path | None) -> str | None:
     """Use the colour file at `source` (media/colour_file.py) for every camera filmed in `profile`, from now on and in every project (a copy
-    is kept in BoothSync's folder); None goes back to BoothSync's own maths. ValueError when it can't be used."""
+    is kept in BoothSync's folder); None goes back to BoothSync's own maths. ValueError when it can't be used.
+    Returns the id of the copy it took the place of, for `use_again` until the engine next starts; None when there was none."""
     if profile not in LOG_PROFILES:
         raise ValueError("that isn't a log curve")
-    names = own_names()
-    dest = own_cube_path(profile)
-    if source is None:
-        dest.unlink(missing_ok=True)
-        names.pop(profile, None)
-    else:
-        keep(source, dest)
-        names[profile] = source.name
-    _save_names(names)
+    if source is not None:
+        return _use(profile, source.name, lambda dest: keep(source, dest))
+    was = _put_by(profile)
+    own_cube_path(profile).unlink(missing_ok=True)
+    _save_names(own_names())
+    return was
+
+
+def use_again(profile: str, replaced: str) -> str | None:
+    """Undo of `choose_file`: the copy it kept is the one in use again. Answers as it does; LookupError when the copy is gone."""
+    folder = _replaced_dir(profile) / replaced
+    kept = next((f for f in folder.iterdir() if f.is_file()), None) if re.fullmatch(r"[0-9a-f]{32}", replaced) and folder.is_dir() else None
+    if kept is None:
+        raise LookupError(replaced)
+
+    def put(dest: Path) -> None:
+        tmp = dest.with_name(f".{dest.name}.tmp")
+        shutil.copy2(kept, tmp)
+        tmp.replace(dest)
+
+    return _use(profile, kept.name, put)
 
 
 def _file_name(text: str) -> str:

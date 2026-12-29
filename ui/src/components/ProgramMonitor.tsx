@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { api } from "../api/client";
 import type { Project, Shot } from "../api/types";
 import { shotAt } from "../lib/edit";
@@ -58,6 +58,17 @@ export function programState(shots: Shot[], project: Pick<Project, "cameras"> & 
   return { shot, cameraId: id, slate: null, caption }; // the tile's own slate explains it
 }
 
+/** A held frame's picture; the app says so when there is none (its drive is away, or nothing was filmed there). */
+function HeldFrame({ src }: { src: string }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  if (broken !== src) return <img className="program-still" src={src} alt="Held frame" draggable={false} onError={() => setBroken(src)} />;
+  return (
+    <div className="slate">
+      <span>No picture here</span>
+    </div>
+  );
+}
+
 /** Caption and program slates over the stacked tiles. The tiles themselves are in VideoGrid (they never unmount). */
 export function ProgramOverlay({ state, effectsOff = false, projectId }: { state: ProgramState; effectsOff?: boolean; projectId?: string }) {
   const c = state.caption;
@@ -65,7 +76,7 @@ export function ProgramOverlay({ state, effectsOff = false, projectId }: { state
   const still = state.still && projectId ? api.stillUrl(projectId, state.still.recId, state.still.t, colourName(colourAt(colours[state.still.recId], state.shot ? (state.shot.start + state.shot.end) / 2 : 0)?.preview)) : null;
   return (
     <div className="program-overlay">
-      {still && <img className="program-still" src={still} alt="Held frame" draggable={false} />}
+      {still && <HeldFrame src={still} />}
       {state.slate && (
         <div className="slate">
           <span>{state.slate}</span>

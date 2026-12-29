@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExportView } from "../api/types";
+import { EXPORT_SETTINGS, EXPORT_VIEW } from "../test/fixtures";
 import {
   CROSSFADE_CURVE,
   fadePlan,
@@ -21,9 +22,10 @@ const plan: FadePlan = { start: -14.6, end: 1899.33, musicStart: 0.4, musicEnd: 
 const close = (a: number, b: number) => expect(a).toBeCloseTo(b, 9);
 
 const view = (o: Partial<ExportView> = {}): ExportView => ({
+  ...EXPORT_VIEW,
   status: "ready",
   blocked_reason: null,
-  settings: { lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 },
+  settings: EXPORT_SETTINGS,
   effective: { lead_s: 15, tail_s: 15, start: -14.6, end: 1899.33, lead_clamped: false, tail_clamped: false },
   limits: { lead_min: 1, lead_max: 40, tail_min: 1, tail_max: 30 },
   music: [0.4, 1884.33],

@@ -11,7 +11,6 @@ import type { DjPick, Framing, PeopleBox, PeopleSamples, PeopleState, Project, S
 import { shotAt } from "./edit";
 import { clampX, halfWindow, type PathPoint } from "./framing";
 import type { Level } from "./ladder";
-import { readPeople } from "./peopleData";
 import { headsOf, whoAt } from "./pickDj";
 import type { FrameFn } from "./useProgramEffects";
 import type { FramingHook } from "./useFraming";
@@ -228,7 +227,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       const old = () => gen.current.n !== peopleGen; // asked again since: that answer is the one to draw
       api.peopleSamples(projectId, recId).then(
         (p) => {
-          if (!old()) setSamples((s) => ({ ...s, [recId]: readPeople(p) ?? "missing" }));
+          if (!old()) setSamples((s) => ({ ...s, [recId]: p }));
         },
         (e) => {
           if (old()) return;
@@ -326,7 +325,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       framing: { mode: f.mode, x },
       people,
       picked: f.mode === "follow" && (cams[cam.id]?.dj ?? []).some((p) => p.rec_id === recId),
-      canPick: f.mode === "follow" && !!shot && shot === targetShot && !!got && got !== "missing" && !got.untracked,
+      canPick: f.mode === "follow" && !!shot && shot === targetShot && !!got && got !== "missing",
       // framed Fixed: this recording has no people data (people data still loading draws Fixed for a moment,
       // unsaid once the camera is done)
       fallback: f.mode === "follow" && (got === "missing" || (got === undefined && people !== "done")),

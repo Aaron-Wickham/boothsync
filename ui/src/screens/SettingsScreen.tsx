@@ -93,7 +93,7 @@ function LookDefault({ defaults, onPick }: { defaults: ProjectDefaults; onPick: 
   const [picked, setPicked] = useState<LookSettings | null>(null);
   const last = useRef<LookSettings | null>(null);
   const id = useId();
-  const now = lookOf(picked ?? { ...defaults, plan: defaults.plan ?? "club" }, looks);
+  const now = lookOf(picked ?? defaults, looks);
   const pick = async (look: LookSettings) => {
     last.current = look;
     setPicked(look);
