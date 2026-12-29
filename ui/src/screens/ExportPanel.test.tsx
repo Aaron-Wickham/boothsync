@@ -111,10 +111,16 @@ const tree = () => (
   </MemoryRouter>
 );
 
+/** The settings have loaded: the panel's heading is there before them, over gray bars. */
+async function settingsHere() {
+  await screen.findByRole("heading", { name: "Export" });
+  await waitFor(() => expect(panel().querySelector(".skeleton")).toBeNull());
+}
+
 async function mount(s: Partial<ExportSettings> = {}) {
   state = { ...DEFAULTS, ...s };
   const r = render(tree());
-  await screen.findByRole("heading", { name: "Export" });
+  await settingsHere();
   return r;
 }
 
@@ -867,7 +873,7 @@ describe("Export panel: where the music starts and ends", () => {
         </ToastProvider>
       </MemoryRouter>,
     );
-    await screen.findByRole("heading", { name: "Export" });
+    await settingsHere();
     expect(within(panel()).getByText("1:40 – 31:40")).toBeInTheDocument();
     expect(within(panel()).queryByRole("button", { name: "Change" })).toBeNull();
     fireEvent.click(within(panel()).getByRole("button", { name: "Start at playhead" }));
@@ -888,7 +894,7 @@ describe("Export panel: where the music starts and ends", () => {
         </ToastProvider>
       </MemoryRouter>,
     );
-    await screen.findByRole("heading", { name: "Export" });
+    await settingsHere();
     expect(within(panel()).getByText("1:40 – 31:40")).toHaveAttribute("title", "Set by you");
     fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Back to what BoothSync found/ }));
@@ -1382,7 +1388,7 @@ describe("Export panel: Save as MP4", () => {
     a.cancelJob.mockResolvedValue(job({ status: "cancelled" }));
     state = { ...DEFAULTS };
     const r = render(jobsTree());
-    await screen.findByRole("heading", { name: "Export" });
+    await settingsHere();
     const go = within(panel()).getByRole("button", { name: "Save as MP4" });
     fireEvent.click(go);
     await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { full_set: true, exists: "ask" }));
@@ -1440,7 +1446,7 @@ describe("Export panel: Save as MP4", () => {
     jobs = [job({ status: "failed", error: "ffmpeg exited 1" })];
     state = { ...DEFAULTS };
     const r = render(jobsTree());
-    await screen.findByRole("heading", { name: "Export" });
+    await settingsHere();
     const box = within(panel()).getByRole("group", { name: "Video" });
     expect(box).toHaveTextContent("Couldn't save the video. Try again.");
     expect(within(box).getByText("ffmpeg exited 1")).toBeInTheDocument();
@@ -1455,7 +1461,7 @@ describe("Export panel: Save as MP4", () => {
     vi.mocked(startRender).mockRejectedValue(new ApiError(409, "edit_stale", "stale"));
     state = { ...DEFAULTS };
     render(jobsTree());
-    await screen.findByRole("heading", { name: "Export" });
+    await settingsHere();
     fireEvent.click(within(panel()).getByRole("button", { name: "Save as MP4" }));
     expect(await within(panel()).findByRole("alert")).toHaveTextContent(/Update it on Cuts|out of date/);
   });
@@ -1485,7 +1491,7 @@ describe("Export panel: graded clips", () => {
     a.projectJobs.mockImplementation(async () => [job({ status: "queued" })]);
     vi.mocked(startRender).mockResolvedValue(job({}));
     const r = render(jobsTree());
-    await screen.findByRole("heading", { name: "Export" });
+    await settingsHere();
     return r;
   };
   const waiting = () => waitFor(() => expect(localStorage.getItem("boothsync:editor-wait:p1")).toContain("g1"));
