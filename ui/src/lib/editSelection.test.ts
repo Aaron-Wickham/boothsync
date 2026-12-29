@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Shot } from "../api/types";
 import { cutTarget, extendBy, extendTo, rangeSelection, selectedShots, shotSelection } from "./editSelection";

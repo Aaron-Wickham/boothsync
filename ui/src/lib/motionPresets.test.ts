@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it } from "vitest";
 import type { EffectSetting, EffectSettings, Shot } from "../api/types";
 import { effectFrame, flashAt, motionEvents } from "./effects";

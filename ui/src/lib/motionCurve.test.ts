@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Motion everywhere follows one even-speed curve, the one Premiere draws between the export's Scale keys:
  * the program monitor (effectFrame), a clip's follow path (verticalWindow.motionOf / zoomAtFrame), and each

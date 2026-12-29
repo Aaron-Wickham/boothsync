@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { FX } from "./fxFixture";
 import { describe, expect, it } from "vitest";
 import type { AnalysisData, Camera, Edit, EditSettings, Shot } from "../api/types";

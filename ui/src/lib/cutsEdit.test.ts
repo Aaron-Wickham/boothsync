@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AnalysisData, EditSettings, EffectiveDrop, EffectivePart, EffectiveSong, PartKind } from "../api/types";
 import { beneathQuestion, energyPatch, kindPatch, partsPatch, rangePatch, reachable, reachReason, setMixPatch, songPatch, storedRate } from "./cutsEdit";

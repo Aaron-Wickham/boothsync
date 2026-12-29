@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { job } from "../test/fixtures";
 import { keepLostJobs, resetDismissedJobs, runAgain } from "./jobs";

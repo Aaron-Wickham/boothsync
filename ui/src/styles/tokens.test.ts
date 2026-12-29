@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");

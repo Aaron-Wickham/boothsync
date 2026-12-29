@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Clip } from "../api/types";
 import { analysisData } from "../test/analysisFixtures";

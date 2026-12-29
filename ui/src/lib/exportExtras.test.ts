@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { audioWarningLine, loudnessLine, loudnessTitle, loweredTarget, metres, micReason, num, peakLowerDb, savedFiles, soundSettings, warningLine } from "./exportExtras";
 

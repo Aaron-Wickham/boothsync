@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { PeopleBox } from "../api/types";
 import { followPath } from "./framing";
