@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { cam, project, rec } from "../test/fixtures";
 import type { ExportView } from "../api/types";
+import { quiet } from "../test/quiet";
 import { ColourMatchSection, CompareCameras } from "./ColourMatch";
 
 const p = project({ cameras: [cam("GOPRO 1", [rec("r1")], "c1"), cam("GOPRO 2", [rec("r2")], "c2"), cam("Empty", [], "c3")] });
@@ -20,9 +21,9 @@ describe("Compare cameras: the 16 measured moments as a strip", () => {
     fireEvent.click(moments[3]);
     expect(within(strip).getByRole("radio", { name: "Moment 4 of 16" })).toBeChecked();
     expect(screen.getByRole("img", { name: "GOPRO 2, matched" })).toHaveAttribute("src", expect.stringContaining("camera_id=c2&moment=3"));
-    fireEvent.keyDown(strip, { key: "ArrowRight" });
+    fireEvent.keyDown(within(strip).getByRole("radio", { checked: true }), { key: "ArrowRight" });
     expect(within(strip).getByRole("radio", { name: "Moment 5 of 16" })).toBeChecked();
-    fireEvent.keyDown(strip, { key: "End" });
+    fireEvent.keyDown(within(strip).getByRole("radio", { checked: true }), { key: "End" });
     expect(within(strip).getByRole("radio", { name: "Moment 16 of 16" })).toBeChecked();
     expect(screen.getByText("Moment 16 of 16")).toBeInTheDocument();
   });
@@ -40,12 +41,13 @@ describe("Compare cameras: the 16 measured moments as a strip", () => {
 
 describe("the color suggestion", () => {
   const view = (colour: ExportView["colour"]) => ({ colour }) as ExportView;
-  it("cameras that look clearly different while matching is off: one line, and the switch turns it on", () => {
+  it("cameras that look clearly different while matching is off: one line, and the switch turns it on", async () => {
     const onChange = vi.fn().mockResolvedValue(true);
     render(<ColourMatchSection project={p} view={view({ on: false, reference_id: null, cameras: [], suggest: true })} onChange={onChange} />);
     expect(screen.getByText("Your cameras look different.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "Match camera color" }));
     expect(onChange).toHaveBeenCalledWith({ on: true });
+    await quiet();
   });
   it("nothing when they match, or when matching is on (never turned on by itself)", () => {
     const onChange = vi.fn();

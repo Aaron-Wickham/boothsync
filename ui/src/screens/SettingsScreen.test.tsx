@@ -303,7 +303,7 @@ describe("Settings › Music", () => {
       render(<SettingsScreen />);
       expect(await music_().findByText("Based on 26 answers · learning…")).toBeInTheDocument();
       expect(music_().getByRole("button", { name: "Forget" })).toBeInTheDocument();
-      await vi.advanceTimersByTimeAsync(5000);
+      await act(() => vi.advanceTimersByTimeAsync(5000));
       expect(await music_().findByText("Based on 26 answers · in use")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();

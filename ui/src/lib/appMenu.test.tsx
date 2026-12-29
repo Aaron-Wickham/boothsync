@@ -6,6 +6,7 @@ import { BUTTON_FALLBACKS, KEY_ACTIONS, SCREEN_ACTIONS, pressKey, runScreenActio
 import { api, ApiError } from "../api/client";
 import { topLayerOpen, useLayer } from "../ui/layers";
 import { ToastProvider } from "../ui/Toast";
+import { holdTimers, pass } from "../test/quiet";
 import { screenOf, useAppMenu } from "./useAppMenu";
 
 let menuCb: ((id: string, arg?: string) => void) | null = null;
@@ -56,8 +57,7 @@ describe("the desktop menu bar, page side", () => {
   it("reports what is open, merged from each screen, for the menu to grey out and name Undo", async () => {
     app();
     mount();
-    await act(() => new Promise((r) => setTimeout(r, 80)));
-    expect(setMenuState).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p1", screen: "drops", undoLabel: "Move Drop 2", hasEdit: true, tour: "Show the Drops tour" }));
+    await waitFor(() => expect(setMenuState).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p1", screen: "drops", undoLabel: "Move Drop 2", hasEdit: true, tour: "Show the Drops tour" })));
   });
 
   it("a key action presses the key the screens answer; a screen's own action wins; steps navigate", async () => {
@@ -212,8 +212,10 @@ describe("the menu with something open on the page", () => {
     const keys: string[] = [];
     const on = (e: KeyboardEvent) => keys.push(topLayerOpen() ? `${e.code} behind a layer` : e.code);
     window.addEventListener("keydown", on);
+    holdTimers();
     await act(async () => menuCb!(id));
-    for (let i = 0; i < 8; i++) await act(() => new Promise((r) => setTimeout(r, 25)));
+    await pass(1000);
+    vi.useRealTimers();
     window.removeEventListener("keydown", on);
     return keys;
   };
@@ -238,8 +240,7 @@ describe("the menu with something open on the page", () => {
     const v = open(true, closed);
     expect(await press("go.nextDrop")).toEqual([]);
     expect(closed).not.toHaveBeenCalled();
-    await act(() => new Promise((r) => setTimeout(r, 80)));
-    expect(setMenuState).toHaveBeenLastCalledWith(expect.objectContaining({ dialog: true }));
+    await waitFor(() => expect(setMenuState).toHaveBeenLastCalledWith(expect.objectContaining({ dialog: true })));
     v.unmount();
   });
 });

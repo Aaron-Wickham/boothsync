@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { quiet } from "../test/quiet";
 import { api, ApiError, colourApi, exportsApi, isAborted, onProjectRemoved, ownChanges, previewLook, removeProject, savePoster, setTimeoutsForTest, subscribe, TIMEOUTS, withAbort } from "./client";
 
 afterEach(() => {
@@ -388,7 +389,7 @@ describe("request timeouts and aborts (U6)", () => {
     let settled = false;
     void withAbort(ctl2.signal, () => api.patchShots("p1", [])).catch(() => (settled = true));
     ctl2.abort();
-    await new Promise((r) => setTimeout(r, 10));
+    await quiet();
     expect(settled).toBe(false);
   });
 

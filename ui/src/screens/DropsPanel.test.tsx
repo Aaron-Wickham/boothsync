@@ -205,6 +205,7 @@ describe("Drops panel: is it a drop?", () => {
     fireEvent.click(within(answers()).getByRole("button", { name: "Later" }));
     expect(within(toastRegion()).queryByText("Drop at 6:50 removed")).toBeNull();
     expect(within(toastRegion()).queryByRole("button", { name: "Undo" })).toBeNull();
+    await quiet();
   });
 
   it("an answer that wasn't saved: back to that drop, the message names it, and it can be discarded", async () => {

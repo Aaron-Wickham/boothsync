@@ -91,6 +91,7 @@ beforeEach(() => {
 afterEach(() => {
   speech.gapMs = 1000;
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -238,6 +239,7 @@ describe("Song map editing: dragging a drop", () => {
     fireEvent.pointerUp(window, { clientX: 450, pointerId: 1 });
     playTo(1500);
     expect(inView()).not.toBe(at);
+    await quiet();
   });
 
   it("a song start drags as one merge + split, one undo step", async () => {
@@ -811,6 +813,7 @@ describe("Song map editing: fix round 1", () => {
     expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1");
     expect(dropAt(520)).toHaveAttribute("aria-current", "true");
     fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+    await quiet();
   });
 
   it("no beat grid: D and S say why, menus offer no edits", async () => {
@@ -845,7 +848,9 @@ describe("Song map editing: fix round 1", () => {
     await loaded();
     await selectDrop(/^Drop 1, Song 1/);
     key("ArrowRight", { altKey: true });
-    // the click comes after the answer is drawn and before React runs that drawing's effects
+    // the click comes after the answer is drawn and before React runs that drawing's effects: React goes at its own pace,
+    // as in the app, not a test's
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
     await new Promise<void>((clicked) => {
       const seen = new MutationObserver(() => {
         if (!head().textContent?.includes("Saved")) return;

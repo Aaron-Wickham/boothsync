@@ -40,6 +40,7 @@ vi.mock("../lib/audition", () => ({ createAuditionPlayer: () => audition }));
 
 import { api, ApiError, colourApi, subscribe } from "../api/client";
 import App from "../App";
+import { quiet } from "../test/quiet";
 import VideoGrid from "../components/VideoGrid";
 
 const a = vi.mocked(api);
@@ -1499,6 +1500,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     fireEvent.keyDown(window, { code: "Digit9", key: "9" });
     expect(cams[8]).toHaveAttribute("aria-pressed", "true");
     expect(patch).not.toHaveBeenCalled();
+    await quiet();
   });
 
   it("Color: the scopes, every camera and Before / After round the picture; a tile, or its number, is the camera graded; Next: Export", async () => {

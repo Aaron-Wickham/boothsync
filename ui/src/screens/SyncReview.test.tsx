@@ -36,6 +36,7 @@ const player = vi.hoisted(() => ({
 vi.mock("../lib/audition", () => ({ createAuditionPlayer: () => player }));
 
 import { api, subscribe } from "../api/client";
+import { quiet } from "../test/quiet";
 import App from "../App";
 
 const a = vi.mocked(api);
@@ -527,6 +528,7 @@ describe("Sync review: inspector", () => {
     expect(a.nudge).toHaveBeenCalledTimes(1);
     expect(a.nudge.mock.calls[0][2]).toBeCloseTo(0.05, 6);
     expect(wave).not.toHaveTextContent("ms later");
+    await quiet();
   });
 
   it("Space with focus on the check points auditions", async () => {

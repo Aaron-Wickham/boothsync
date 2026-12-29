@@ -123,7 +123,6 @@ describe("useExport", () => {
     mocked.patchExport.mockResolvedValueOnce(view(settings({ lead_s: 6 })));
     await act(async () => void (await result.current.patch({ lead_s: 6 })));
     const first = result.current.tops.undoAt!;
-    await new Promise((r) => setTimeout(r, 5));
     mocked.patchExport.mockResolvedValueOnce(view(settings({ lead_s: 6, tail_s: 7 })));
     await act(async () => void (await result.current.patch({ tail_s: 7 })));
     expect(result.current.tops.undoAt!).toBeGreaterThan(first);
@@ -178,7 +177,7 @@ describe("useExport", () => {
     await waitFor(() => expect(result.current.view?.done).toBe(true));
 
     mocked.exportPremiere.mockRejectedValueOnce(new ApiError(409, "edit_stale", ""));
-    await expect(result.current.exportNow()).rejects.toMatchObject({ code: "edit_stale" });
+    await act(() => expect(result.current.exportNow()).rejects.toMatchObject({ code: "edit_stale" }));
   });
 
   it("exportNow waits its turn: a change still saving lands first, then the export is written", async () => {

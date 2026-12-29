@@ -15,6 +15,7 @@ import { AllSettings } from "../components/AllSettings";
 import { useExportVideo } from "../lib/useExportVideo";
 import { useRenders } from "../lib/useRenders";
 import { OWN, RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";
+import { holdTimers, pass } from "../test/quiet";
 import { ToastProvider } from "../ui/Toast";
 
 const v = vi.mocked(videoApi);
@@ -74,9 +75,11 @@ describe("All settings", () => {
     expect(asks(first)).toMatchObject({ which: "clip", clipId: "k1", t: 12 });
     fireEvent.load(first);
     expect(screen.getByRole("img", { name: "The video at 0:12" })).toBe(first);
+    holdTimers();
     pick("Channels", "Mono");
     await waitFor(() => expect(sent()).toMatchObject({ mono: true }));
-    await act(() => new Promise((r) => setTimeout(r, 200)));
+    await pass(2000); // longer than a new picture waits before it is asked for
+    vi.useRealTimers();
     expect(document.querySelectorAll(".all-stage img")).toHaveLength(1);
     pick("Video size", "1080p");
     const second = await coming();

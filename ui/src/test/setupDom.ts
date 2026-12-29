@@ -4,13 +4,15 @@ import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, expect } from "vitest";
 
 // React says what is wrong with a component in the console and goes on: a key used twice, a
-// tag inside one that can't hold it, a value React can't write. In a test that is a failure. (Not "wrapped in act": it is
-// about the test, and comes and goes with how busy the Mac is.)
-const REACT = /same key|unique "key"|validateDOMNesting|cannot be a (?:child|descendant)|React does not recognize|Received `|uncontrolled|Cannot update a component|change in the order of Hooks|Maximum update depth|Invalid (?:DOM property|hook call)|unmounted component/;
+// tag inside one that can't hold it, a value React can't write. In a test that is a failure. So is an update no test
+// waited for ("not wrapped in act"): the test ended, or looked, before the screen was done. Wait for what it shows.
+const REACT = /same key|unique "key"|validateDOMNesting|cannot be a (?:child|descendant)|React does not recognize|Received `|uncontrolled|Cannot update a component|change in the order of Hooks|Maximum update depth|Invalid (?:DOM property|hook call)|unmounted component|\bact\(/;
 const warned: string[] = [];
 const say = console.error;
 console.error = (...args: unknown[]) => {
-  const text = args.map(String).join(" ");
+  // React fills its %s itself (the component's name): so does this, or the name is lost past the cut below
+  const rest = args.slice(1);
+  const text = [String(args[0]).replace(/%s/g, () => String(rest.shift() ?? "")), ...rest.map(String)].join(" ");
   if (REACT.test(text)) warned.push(text.slice(0, 400));
   say(...args);
 };

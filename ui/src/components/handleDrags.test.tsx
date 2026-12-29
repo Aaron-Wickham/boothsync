@@ -5,6 +5,7 @@ import type { ExportLimits } from "../api/types";
 import { EdgeDragContext } from "../lib/edgeDrag";
 import type { FadePlan } from "../lib/exportFades";
 import ClipHandles from "./clips/ClipHandles";
+import { quiet } from "../test/quiet";
 import ExportHandles from "./ExportHandles";
 
 const onChange = vi.fn();
@@ -46,10 +47,11 @@ describe.each([
     expect(screenKey).not.toHaveBeenCalled(); // an Esc here would have closed the clip
   });
 
-  it("let go, it saves once", () => {
+  it("let go, it saves once", async () => {
     start();
     fireEvent.pointerUp(window, { clientX: at + 50, pointerId: 1 });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenLastCalledWith(null, false);
+    await quiet();
   });
 });

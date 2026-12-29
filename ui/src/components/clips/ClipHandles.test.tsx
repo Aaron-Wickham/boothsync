@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { quiet } from "../../test/quiet";
 import ClipHandles from "./ClipHandles";
 
-it("a zoom during a drag: the edge goes where the pointer is on the scale shown now", () => {
+it("a zoom during a drag: the edge goes where the pointer is on the scale shown now", async () => {
   const onChange = vi.fn().mockResolvedValue(undefined);
   const beats = Array.from({ length: 201 }, (_, i) => i / 2);
   const at = (end: number) => (
@@ -14,4 +15,5 @@ it("a zoom during a drag: the edge goes where the pointer is on the scale shown 
   fireEvent.pointerMove(window, { pointerId: 1, clientX: 300 });
   fireEvent.pointerUp(window, { pointerId: 1, clientX: 300 });
   expect(onChange).toHaveBeenCalledWith({ start: 15, end: 40 }, null);
+  await quiet();
 });

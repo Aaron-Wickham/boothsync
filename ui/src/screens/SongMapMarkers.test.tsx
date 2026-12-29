@@ -18,6 +18,7 @@ vi.mock("../api/client", async (orig) => {
 });
 
 import { api, subscribe } from "../api/client";
+import { quiet } from "../test/quiet";
 import App from "../App";
 
 const a = vi.mocked(api);
@@ -265,6 +266,7 @@ describe("Song map markers: what floats stays on the timeline", () => {
     fireEvent.pointerMove(window, { clientX: 260, pointerId: 1 });
     expect((await within(strip()).findByRole("status")).parentElement).toHaveClass("float-line");
     fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+    await quiet();
   });
 });
 

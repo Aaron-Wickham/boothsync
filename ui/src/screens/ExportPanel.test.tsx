@@ -22,6 +22,7 @@ import { ExportPanel } from "../components/ExportPanel";
 import type { AuditionPlayer } from "../lib/audition";
 import { useExport } from "../lib/useExport";
 import { JobsContext } from "../lib/useProject";
+import { quiet } from "../test/quiet";
 import { ToastProvider } from "../ui/Toast";
 
 const a = vi.mocked(api);
@@ -800,6 +801,7 @@ describe("Export panel: where the music starts and ends", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Back to what BoothSync found/ }));
     expect(set).toHaveBeenLastCalledWith("start", null);
+    await quiet();
   });
 });
 
@@ -1353,6 +1355,7 @@ describe("Export panel: Save as MP4", () => {
     jobs = [job({ status: "cancelled" })];
     r.rerender(jobsTree());
     expect(within(panel()).getByRole("group", { name: "Video" })).toHaveTextContent("Video stopped");
+    await quiet();
   });
 
   it("a refused start says what to do", async () => {

@@ -15,6 +15,7 @@ vi.mock("../api/client", async (orig) => {
 import { exportsApi, subscribe } from "../api/client";
 import { EngineProvider } from "../lib/engine";
 import AppFrame from "./AppFrame";
+import { quiet } from "../test/quiet";
 import { moved } from "./ExportsList";
 
 let emit: (e: EngineEvent) => void = () => {};
@@ -102,6 +103,7 @@ describe("exports in the Jobs list", () => {
     fireEvent.pointerMove(grip, { pointerId: 1, clientY: 50 });
     fireEvent.pointerUp(grip, { pointerId: 1 });
     expect(exportsApi.order).toHaveBeenLastCalledWith(["b", "d", "c"]);
+    await quiet();
   });
 
   it("another project's failed export isn't counted on this one", async () => {
