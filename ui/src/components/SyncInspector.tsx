@@ -342,8 +342,9 @@ export default function SyncInspector(props: Props) {
     cameraUrl: ranges.camera ? api.audioUrl(project.id, rec.id, ranges.camera.start, ranges.camera.end) : null,
     loop: checking || loop,
     mix: isRoom,
+    version: `${project.master_audio?.path ?? ""}|${soundKey(rec)}`,
   };
-  const specKey = `${spec.masterUrl}|${spec.cameraUrl}|${spec.loop}`;
+  const specKey = `${spec.version}|${spec.masterUrl}|${spec.cameraUrl}|${spec.loop}`;
   const specRef = useRef(spec);
   specRef.current = spec;
   const [settledKey, setSettledKey] = useState(specKey);

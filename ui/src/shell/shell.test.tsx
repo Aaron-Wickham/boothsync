@@ -283,6 +283,7 @@ describe("project menu", () => {
     await user.click(await projectButton());
     await user.click(within(card()).getByRole("button", { name: "Rename" }));
     const field = within(card()).getByRole("textbox", { name: "Project name" }) as HTMLInputElement;
+    expect(field).toHaveAttribute("maxlength", "120");
     // the old name starts selected, so typing replaces it
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
     await user.clear(field);

@@ -50,10 +50,30 @@ describe("Clip panel: crowd sound", () => {
     expect(screen.getByText("6 dB under the music.")).toBeInTheDocument();
     expect(screen.getByText("Same in every clip")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
-    await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=clip&clip_id=k1", cameraUrl: null, loop: false }));
+    await waitFor(() => expect(player.start).toHaveBeenCalledWith(expect.objectContaining({ masterUrl: "/api/projects/p1/export/preview?which=clip&clip_id=k1", cameraUrl: null, loop: false })));
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(player.stop).toHaveBeenCalled();
   });
+});
+
+it("Hear asks for a new mix after another level, or a new length", () => {
+  crowd = { camera_id: "c1", level: "high", custom_db: -15 };
+  const el = (clip: Clip) => <ClipCrowdSection projectId="p1" clip={clip} cameras={CAMS} hook={{ crowd, setCrowd } as unknown as ClipsHook} roomCameraId="c2" off={false} player={player} />;
+  const { rerender } = render(el(CLIP));
+  const hear = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  };
+  hear();
+  hear();
+  crowd = { ...crowd, level: "low" };
+  rerender(el(CLIP));
+  hear();
+  rerender(el({ ...CLIP, end: 140 }));
+  hear();
+  const [a, again, low, longer] = player.start.mock.calls.map(([s]) => s.version);
+  expect(again).toBe(a); // nothing changed: the clip already here plays
+  expect(new Set([a, low, longer]).size).toBe(3);
 });
 
 describe("Clip panel: one sound at a time", () => {

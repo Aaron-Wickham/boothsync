@@ -154,6 +154,28 @@ describe("menu actions a screen does itself (U13)", () => {
     expect(clicked).not.toHaveBeenCalled();
   });
 
+  it("cameras 1 to 9 are the screens' own keys; the ones after wait until Cuts can take them", async () => {
+    app();
+    vi.useFakeTimers();
+    const put = vi.fn();
+    const pressed: string[] = [];
+    const on = (e: KeyboardEvent) => pressed.push(e.code);
+    window.addEventListener("keydown", on);
+    function Cuts({ ready }: { ready: boolean }) {
+      useMenuHandler(SCREEN_ACTIONS.putCamera, ready ? put : null);
+      return null;
+    }
+    const at = (ready: boolean) => <MemoryRouter initialEntries={["/p/p1/cuts"]}><Frame /><Cuts ready={ready} /></MemoryRouter>;
+    const view = render(at(false));
+    act(() => menuCb!("tl.camera9"));
+    act(() => menuCb!("tl.camera10"));
+    expect(pressed).toEqual(["Digit9"]);
+    view.rerender(at(true)); // the cuts have loaded
+    await act(async () => void vi.advanceTimersByTime(150));
+    expect(put.mock.calls).toEqual([["10"]]);
+    window.removeEventListener("keydown", on);
+  });
+
   it("every fallback's label is still the text of a button in the file that draws it", async () => {
     // a renamed button fails here, instead of its menu item quietly doing nothing
     const fs = await import("node:fs");

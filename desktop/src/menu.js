@@ -13,6 +13,18 @@ const TIMELINE = new Set(["drops", "cuts", "motion", "colour", "export", "clips"
 // the steps whose tour opens as soon as you are there: the Clips tour is an open clip's, not the list's
 const TOURS = STEPS.filter(([id]) => id !== "clips");
 
+// the cameras with a key: 1 to 9 (ui/src/lib/appMenu.ts has the same)
+const CAMERA_KEYS = 9;
+const NAME_SHOWN = 48; // a native menu can't wrap: a longer camera name keeps its start and its end
+
+/** A camera's name as a menu item: "&" would be read as a shortcut mark and vanish, so it is doubled. */
+function cameraLabel(name, n) {
+  const all = [...(typeof name === "string" && name.trim() ? name.trim() : `Camera ${n}`)];
+  const half = (NAME_SHOWN - 1) / 2;
+  const shown = all.length > NAME_SHOWN ? [...all.slice(0, Math.ceil(half)), "…", ...all.slice(-Math.floor(half))] : all;
+  return shown.join("").replace(/&/g, "&&");
+}
+
 /**
  * @param {object} o
  * @param {(id: string, arg?: string) => void} o.send   to the page
@@ -175,8 +187,9 @@ function buildMenu(o) {
         {
           label: "Camera",
           enabled: setEdit,
-          submenu: Array.from({ length: Math.max(1, Math.min(6, s.cameras || 0)) }, (_, i) =>
-            item(`Camera ${i + 1}`, `tl.camera${i + 1}`, { ...key(String(i + 1)), enabled: setEdit && i < (s.cameras || 0) })),
+          // every camera by its name, in camera order; past the ninth there is no key
+          submenu: Array.from({ length: Math.max(1, s.cameras || 0) }, (_, i) =>
+            item(cameraLabel(s.cameraNames?.[i], i + 1), `tl.camera${i + 1}`, { ...(i < CAMERA_KEYS ? key(String(i + 1)) : {}), enabled: setEdit && i < (s.cameras || 0) })),
         },
         { type: "separator" },
         { label: "Clips", enabled: false },

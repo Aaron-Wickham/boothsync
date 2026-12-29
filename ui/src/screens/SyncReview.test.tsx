@@ -424,6 +424,26 @@ describe("Sync review: inspector", () => {
     expect(player.stop).toHaveBeenCalled();
   });
 
+  it("plays the clip again only while the sound is the same: other channels or other music are fetched", async () => {
+    const heard = async (change: (p: Project) => Project) => {
+      a.getProject.mockResolvedValue(change(set012()));
+      const view = renderScreen("/p/p1/sync?rec=r1");
+      await ready();
+      await screen.findByRole("button", { name: PLAY });
+      await userEvent.keyboard(" ");
+      await waitFor(() => expect(player.start).toHaveBeenCalled());
+      const { version } = (player.start.mock.calls.at(-1) as unknown[])[0] as { version: string };
+      view.unmount();
+      player.start.mockClear();
+      return version;
+    };
+    const first = await heard((p) => p);
+    expect(await heard((p) => p)).toBe(first);
+    const channels = await heard((p) => ({ ...p, cameras: p.cameras.map((c) => ({ ...c, recordings: c.recordings.map((r) => ({ ...r, audio_pair: 2 })) })) }));
+    const music = await heard((p) => ({ ...p, master_audio: { ...p.master_audio!, path: "/other.wav" } }));
+    expect(new Set([first, channels, music]).size).toBe(3);
+  });
+
   it("Space after a ⌥→ nudge auditions, it does not nudge again", async () => {
     a.nudge.mockImplementation(async (_p, _r, d) => ({ ...cam1Sync, nudge_s: d }));
     renderScreen("/p/p1/sync?rec=r1");

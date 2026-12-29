@@ -1,3 +1,5 @@
+import { NAME_LIMIT } from "../lib/path";
+
 /** Folders a camera writes its clips into: never a name a person gave the camera. */
 const CARD_FOLDER = /^(DCIM|PRIVATE|M4ROOT|CLIP|STREAM|AVCHD|BDMV|\d{3}[A-Z0-9_]{5})$/i;
 /** Places, not names: a path that ends here has no folder worth a camera's name. */
@@ -18,7 +20,7 @@ export function cameraNameFromPaths(paths: string[]): string | null {
   const name = parts[parts.length - 1]?.trim();
   // /Volumes/T7 and /Users/me are places too: a name needs a folder under them
   if (!name || PLACE.test(name) || parts.length < 3) return null;
-  return name.slice(0, 60);
+  return name.slice(0, NAME_LIMIT);
 }
 
 /** The engine's own name for a new camera ("Cam 3"): one nobody typed, so the footage's folder may replace it. */

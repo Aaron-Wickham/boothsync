@@ -113,6 +113,19 @@ describe("audition player", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("a clip made from something else since is fetched again under the same address; one that isn't is kept", async () => {
+    let size = 4000;
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(size) })));
+    const p = createAuditionPlayer();
+    const lengths = () => created[0].sources.map((s) => s.buffer!.duration);
+    const hear = (version: string) => p.start({ masterUrl: "/export/preview?which=crowd", cameraUrl: null, loop: false, version });
+    await hear("low");
+    size = 5000; // the level changed: the engine mixes another clip
+    await hear("low");
+    await hear("high");
+    expect(lengths()).toEqual([4, 4, 5]);
+  });
+
   it("dispose closes the context", async () => {
     const p = createAuditionPlayer();
     await p.start({ masterUrl: "/audio?source=master", cameraUrl: null, loop: true });

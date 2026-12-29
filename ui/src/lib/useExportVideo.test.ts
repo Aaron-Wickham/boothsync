@@ -94,3 +94,14 @@ it("a change that wasn't taken goes off the screen, also when the engine can't b
   await expect(result.current.settled()).resolves.toBe(true);
   expect(result.current.recipe).toMatchObject({ size: "1080" });
 });
+
+it("a project opened while the last one's change saves still gets its own settings", async () => {
+  const { result, rerender } = renderHook(({ id }) => useExportVideo(id, "clip"), { initialProps: { id: "p1" } });
+  await waitFor(() => expect(result.current.view).not.toBeNull());
+  act(() => result.current.change(size("720")));
+  await waitFor(() => expect(puts).toHaveLength(1));
+  v.get.mockResolvedValue(as("2160"));
+  rerender({ id: "p2" });
+  await act(async () => puts[0].done(as("720")));
+  await waitFor(() => expect(result.current.recipe).toEqual({ size: "2160" }));
+});

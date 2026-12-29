@@ -504,7 +504,7 @@ describe("Shot inspector, lock and re-cut", () => {
     expect(a.patchShots).not.toHaveBeenCalled();
   });
 
-  it("1 to 6 put that camera on the shot at the playhead", async () => {
+  it("a number puts that camera on the shot at the playhead", async () => {
     a.patchShots.mockResolvedValue(mkView());
     renderScreen();
     await shotButtons();
@@ -514,6 +514,42 @@ describe("Shot inspector, lock and re-cut", () => {
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c2" }]));
     key("Digit6", { key: "6" }); // there is no camera 6
     expect(a.patchShots).toHaveBeenCalledTimes(1);
+  });
+
+  /** as many cameras, each with footage all through the first cut */
+  const many = (n: number) => {
+    const ids = Array.from({ length: n }, (_, i) => i + 1);
+    return set012({ cameras: ids.map((i) => cam(`Cam ${i}`, [rec(`r${i}`, { duration_s: 1500 })], `c${i}`)), sync: Object.fromEntries(ids.map((i) => [`r${i}`, placed(50)])) });
+  };
+  it("7 to 9 as well; one past the last camera is said", async () => {
+    a.getProject.mockResolvedValue(many(8));
+    a.patchShots.mockResolvedValue(mkView());
+    renderScreen();
+    await shotButtons();
+    await press(75);
+    key("Digit8", { key: "8" });
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c8" }]));
+    key("Digit9", { key: "9" });
+    await waitFor(() => expect(live()).toHaveTextContent("There is no camera 9."));
+  });
+
+  it("Timeline › Camera in the Mac menu: a camera past the ninth goes on the cut at the playhead, from another step too", async () => {
+    let choose: (id: string) => void = () => {};
+    window.boothsync = { isApp: true, onMenu: (cb: typeof choose) => ((choose = cb), () => {}), setMenuState: vi.fn() } as unknown as typeof window.boothsync;
+    try {
+      a.getProject.mockResolvedValue(many(12));
+      a.patchShots.mockResolvedValue(mkView());
+      renderScreen();
+      await shotButtons();
+      await press(75);
+      fireEvent.click(screen.getByRole("link", { name: /^Motion/ }));
+      await act(async () => choose("tl.camera12"));
+      await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c12" }]), { timeout: 3000 });
+      expect(screen.getByRole("link", { name: /^Cuts/ })).toHaveAttribute("aria-current", "page");
+      await waitFor(() => expect(window.boothsync!.setMenuState).toHaveBeenLastCalledWith(expect.objectContaining({ cameras: 12, cameraNames: many(12).cameras.map((c) => c.label) })));
+    } finally {
+      delete window.boothsync;
+    }
   });
 
   it("disabled controls say why in text", async () => {

@@ -10,7 +10,7 @@ import { droppedFolder } from "../lib/droppedFolder";
 import { desktop } from "../lib/desktop";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
-import { normalizePath, projectFolder, truncateMiddle } from "../lib/path";
+import { NAME_LIMIT, normalizePath, projectFolder, truncateMiddle } from "../lib/path";
 import { isTyping } from "../lib/shortcuts";
 import { STEP_LABEL, STEP_PATHS } from "../lib/steps";
 import { topLayerOpen } from "../ui/layers";
@@ -537,7 +537,7 @@ function OpenFolderDialog({ locate, path: startPath = "", error: startError, onC
 /** /Users/me/… → ~/… */
 const homeShort = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
 /** The last part of a folder path: a set folder's name becomes the project's. */
-const folderBase = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
+const folderBase = (p: string) => p.replace(/\/+$/, "").split("/").pop()?.slice(0, NAME_LIMIT) ?? "";
 
 /**
  * New project: the set folder first (its name becomes the project's, and Import sorts it straight
@@ -680,7 +680,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
               placeholder="Friday at Panorama Bar"
               title="The set's name, for example Friday at Panorama Bar"
               aria-describedby={describedBy}
-              maxLength={120} // as renaming it allows
+              maxLength={NAME_LIMIT}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />

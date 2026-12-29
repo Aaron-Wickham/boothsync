@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { Project, ProjectSummary } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
+import { NAME_LIMIT } from "../lib/path";
 import { ago, lengthWords, RemoveProjectDialog } from "../screens/ProjectsHome";
 import { useLayer } from "../ui/layers";
 import { Popover } from "../ui/Popover";
@@ -148,7 +149,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
                   value={draft}
                   readOnly={saving} // not disabled: a name that can't be saved keeps the keyboard's focus
                   aria-busy={saving || undefined}
-                  maxLength={120}
+                  maxLength={NAME_LIMIT}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={onKey}
                   onBlur={() => void save()}
