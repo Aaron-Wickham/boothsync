@@ -396,9 +396,14 @@ describe("a clip that can't be shown", () => {
 
   it("the list is read and the clip isn't in it: gone", async () => {
     a.getClips.mockResolvedValue({ clips: [] });
+    c.getEdit.mockRejectedValue(new ApiError(404, "not_found"));
     renderAt();
     const p = await panel();
+    await waitFor(() => expect(c.getEdit).toHaveBeenCalled());
     expect(await p.findByText("This clip is gone. It may have been deleted.")).toBeInTheDocument();
+    // and the timeline offers no Try again for cuts that can't come
+    expect(screen.queryByText(/Couldn't load your cuts/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });
 

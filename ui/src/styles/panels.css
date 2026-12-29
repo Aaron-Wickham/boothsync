@@ -79,7 +79,7 @@
 .cut-lock-mark { display: inline-flex; color: var(--text-muted); }
 .ask-answers { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* an out-of-date edit's controls */
-.stale-dim { opacity: 0.55; transition: opacity var(--t-fast); }
+.stale-dim { opacity: var(--disabled-opacity); transition: opacity var(--t-fast); }
 .stale-dim:hover, .stale-dim:focus-within { opacity: 1; }
 
 /* ---- Song map panel ---- */
@@ -116,7 +116,8 @@
 .drops-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .drop-card { border-radius: var(--r-md); background: var(--surface-2); }
 .drop-card.on { background: var(--surface-3); }
-.drop-card.answered { opacity: 0.55; }
+.drop-card.answered .drop-card-song { color: var(--text-muted); }
+.drop-card.answered .drop-frame { opacity: var(--disabled-opacity); } /* the picture only: its words still have to read */
 .drop-card-main { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-2); background: none; border: 0; border-radius: var(--r-md); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .drop-card.answered .drop-card-main { cursor: default; }
 .drop-card:not(.on):not(.answered) .drop-card-main:hover { background: var(--surface-3); }

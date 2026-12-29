@@ -26,7 +26,7 @@ import {
   type AnalysisBrief,
 } from "../lib/editPanel";
 import { recordingLabel, labelText } from "../lib/recordingLabel";
-import { ALL_LOCKED, shotsIn, type EditActions } from "../lib/useEditActions";
+import { ALL_LOCKED, SAVE_AGAIN, shotsIn, type EditActions } from "../lib/useEditActions";
 import { Segmented, type RadioOption } from "../ui/Segmented";
 import ConfirmDialog from "./ConfirmDialog";
 import { ProgressBar } from "./JobProgress";
@@ -383,8 +383,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
     : (a.busy ??
       (a.saveFail ? (
         <>
-          {a.saveFail === "Retry" ? "Not saved. " : `Not saved. ${a.saveFail}`}
-          {a.saveFail === "Retry" && (
+          {a.saveFail === SAVE_AGAIN ? "Not saved. " : `Not saved. ${a.saveFail}`}
+          {a.saveFail === SAVE_AGAIN && (
             <Button variant="danger" size="sm" onClick={a.retrySave}>
               Try again
             </Button>

@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useState, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useEffect, useId, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { Icon, type IconName } from "./Icon";
 import { IconButton } from "./Button";
 
@@ -45,9 +45,29 @@ export function StepNote({ status, detail, links }: StepNoteProps) {
   );
 }
 
+/** How many side panels are on screen: the app frame's "Skip to the panel" is there while one is. */
+let panels = 0;
+const watchers = new Set<() => void>();
+const addPanels = (by: number) => {
+  panels += by;
+  for (const w of watchers) w();
+};
+export const usePanelShown = () =>
+  useSyncExternalStore(
+    (w) => {
+      watchers.add(w);
+      return () => void watchers.delete(w);
+    },
+    () => panels > 0,
+  );
+
 /** A side panel: a 48px header (the layout drags by it), a body that scrolls, and a foot for its buttons. */
 export function Panel({ title, label, icon, count, actions, onClose, foot, children, className, titleRef }: PanelProps) {
   const note = useContext(PanelNote);
+  useEffect(() => {
+    addPanels(1);
+    return () => addPanels(-1);
+  }, []);
   return (
     <section className={className ? `panel side-panel ${className}` : "panel side-panel"} aria-label={label ?? title}>
       <div className="panel-head">

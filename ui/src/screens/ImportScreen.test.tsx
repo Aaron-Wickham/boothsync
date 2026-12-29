@@ -35,10 +35,10 @@ const a = vi.mocked(api);
 const out1 = { ok: true as const, removed: { recs: ["r2"], at: 1 } };
 let emit: (e: EngineEvent) => void = () => {};
 
-const m = (over: Partial<MediaInfo>) => ({ ...media("/Users/aaronwickham/Documents/BACKDRP.FM Assets/#012/GOPRO 2/GX010044.MP4"), ...over });
+const m = (over: Partial<MediaInfo>) => ({ ...media("/Users/dj/Movies/Night Crew Assets/#012/GOPRO 2/GX010044.MP4"), ...over });
 const gp = () =>
   rec("r2", {
-    files: ["/Users/aaronwickham/Documents/BACKDRP.FM Assets/#012/GOPRO 2/GX010044.MP4", "/x/GX020044.MP4"],
+    files: ["/Users/dj/Movies/Night Crew Assets/#012/GOPRO 2/GX010044.MP4", "/x/GX020044.MP4"],
     duration_s: 1491.002,
     media: [
       m({ width: 5312, height: 4648, aspect_label: "8:7", fps: { num: 60000, den: 1001 }, bit_depth: 10, color_profile: "gp_log", color_confidence: 0.72 }),
@@ -128,6 +128,38 @@ describe("Import screen: room sound", () => {
     const row = await screen.findByRole("region", { name: "H5 crowd" });
     expect(card("Cam 2").compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("Couldn't read notes.wav.")).toBeInTheDocument();
+  });
+});
+
+describe("Import screen: undo of the project format and a color profile", () => {
+  const undo = () => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true });
+
+  it("⌘Z puts the frame rate back", async () => {
+    let now: Partial<Project["settings"]> = {};
+    const one = () => set012({ cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: sync("ok") }, settings: { ...set012().settings, width: 3840, height: 2160, fps: { num: 30000, den: 1001 }, ...now } });
+    a.getProject.mockImplementation(async () => one());
+    a.patchSettings.mockImplementation(async (_p, patch) => {
+      now = { ...now, ...patch };
+      return one();
+    });
+    renderScreen();
+    await screen.findByRole("region", { name: "Cam 1" });
+    await masterMenu("Project format…");
+    const rate = (name: string) => within(screen.getByRole("radiogroup", { name: "Frame rate" })).getByRole("radio", { name });
+    await userEvent.click(rate("25"));
+    await waitFor(() => expect(rate("25")).toBeChecked());
+    undo();
+    await waitFor(() => expect(rate("29.97")).toBeChecked());
+  });
+
+  it("⌘Z puts a recording's color back to what was found", async () => {
+    a.setColor.mockResolvedValue({} as never);
+    renderScreen();
+    const c = within(await screen.findByRole("region", { name: "Cam 2" }));
+    await userEvent.click(await c.findByRole("button", { name: "No, normal color" }));
+    await waitFor(() => expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", "standard"));
+    undo();
+    await waitFor(() => expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", null));
   });
 });
 
@@ -439,6 +471,7 @@ describe("Import screen: undo of adding and removing", () => {
   it("an import taken back before it added anything is started again by a redo", async () => {
     engine();
     a.pick.mockResolvedValue({ paths: ["/v/GX010001.MP4"] });
+    a.importFiles.mockResolvedValue({ id: "j1", kind: "import", project_id: "p1", target: "c1", status: "done", progress: 1, message: "", error: null } as never);
     a.undoImport.mockResolvedValue({ ok: true, removed: [] });
     renderScreen();
     await menu("Cam 1", "Add files…");
@@ -938,6 +971,7 @@ describe("Import screen", () => {
       a.addCamera.mockResolvedValue(cam("Cam 1", [], "c9"));
       renderScreen();
       expect(await screen.findByText("No cameras yet")).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Add camera" })).toHaveLength(1);
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [], "c9")], sync: {} }));
       await userEvent.click(strip().getByRole("button", { name: "Add camera" }));
       expect(a.addCamera).toHaveBeenCalledWith("p1");

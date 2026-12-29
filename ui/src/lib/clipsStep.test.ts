@@ -45,7 +45,7 @@ describe("cardState", () => {
   const said = (over: Partial<Clip>, work: CardWork = {}) => cardState(clip(over), work).text;
   const job = (status: "queued" | "running" | "done" | "failed", progress = 0) => ({ job: { id: "j", kind: "render" as const, project_id: "p", target: "c1", status, progress, message: "", error: null }, starting: false, error: null });
   it("says what is true of the clip, in words, with a dot that matches", () => {
-    expect(cardState(clip())).toEqual({ kind: "ready", text: "Ready", dot: "idle" });
+    expect(cardState(clip())).toEqual({ kind: "ready", text: "Not saved yet", dot: "idle" });
     expect(cardState(clip({ stale: true, export_state: "current" }))).toEqual({ kind: "recut", text: "Needs a re-cut", dot: "review" });
     expect(said({ export_state: "changed" })).toBe("Changed since saved");
     expect(said({ seconds: 11.4, in_range: false })).toBe("Too short: 0:11");

@@ -15,7 +15,7 @@ from boothsync.edit.effects import effect_drops, place_effects
 from boothsync.edit.generate import generate
 from boothsync.edit.models import Shot
 from boothsync.edit.picture import ensure_picture, one_camera_shots, whole_shots
-from boothsync.project.models import EditSettings, EffectSetting, EffectSettings
+from boothsync.project.models import EditSettings, EffectSetting, EffectSettings, Framing
 
 A = long_set(1600)  # ~13 min at 120 bpm, a drop every 256 beats
 
@@ -105,6 +105,17 @@ def test_back_to_back_shots_on_one_camera_merge_keeping_the_first_ones_start_cut
     held = Shot(start=8.0, end=9.0, camera_id="b", recording_id="b-r", cut="hold", hold=3.0, flags=["held_frame"])
     nxt = Shot(start=9.0, end=10.0, camera_id="b", recording_id="b-r", cut="hold")
     assert one_camera_shots([c, held, nxt]) == [c, held, nxt]
+
+
+def test_shots_made_one_keep_the_framing_either_had():
+    own = Framing(x=0.2)
+    a = Shot(start=0.0, end=4.0, camera_id="a", recording_id="a-1", cut="drop")
+    b = Shot(start=4.0, end=6.0, camera_id="a", recording_id="a-1", cut="beat", framing=own)
+    c = Shot(start=6.0, end=8.0, camera_id="a", recording_id="a-2", cut="beat")
+    out = one_camera_shots([a, b, c])
+    assert [(s.end, s.cut, s.framing) for s in out] == [(6.0, "drop", own), (8.0, "continue", own)]
+    first = one_camera_shots([a.model_copy(update={"framing": Framing(x=0.8)}), b])
+    assert first[0].framing == Framing(x=0.8)  # the first one's own wins
 
 
 def test_the_cameras_next_file_carries_the_shot_on_as_one_with_one_continuous_move():

@@ -414,7 +414,7 @@ describe("Cuts panel: one cut", () => {
     expect(p.getByText("Choosing a camera locks the cut.")).toBeInTheDocument();
     expect(p.getByRole("button", { name: "Lock" })).toHaveAttribute("aria-pressed", "false");
     expect(p.getByTestId("shot-effects").closest(".ui-row")).toHaveTextContent(/^Motion/);
-    expect(p.getByRole("button", { name: "Split at playhead" })).not.toHaveClass("primary");
+    expect(p.getByRole("button", { name: "Split here" })).not.toHaveClass("primary");
     fireEvent.click(p.getByRole("button", { name: "Drop 1 · Song 1" }));
     expect(current(p)).toHaveTextContent("Drop 1 · Song 1");
   });
@@ -449,12 +449,12 @@ describe("Cuts panel: one cut", () => {
     await waitFor(() => expect(p.queryByRole("alert")).toBeNull());
   });
 
-  it("Split at playhead uses the playhead and says why when it's outside; Merge with next is off on the last cut", async () => {
+  it("Split here uses the playhead and says why when it's outside; Merge with next is off on the last cut", async () => {
     a.patchShots.mockResolvedValue(mkView());
     renderScreen();
     await press(230); // selects and seeks to 460 s
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "Split at playhead" }));
+    fireEvent.click(p.getByRole("button", { name: "Split here" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "split", t: 460 }]));
     fireEvent.click(p.getByRole("button", { name: "Merge with next" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "merge_next", t: 455 }]));
@@ -463,7 +463,7 @@ describe("Cuts panel: one cut", () => {
     expect(p.getByText("This is the last cut.")).toBeInTheDocument();
   });
 
-  it("Split at playhead is off when the playhead is outside the cut", async () => {
+  it("Split here is off when the playhead is outside the cut", async () => {
     renderScreen();
     await press(230);
     const p = await panel();
@@ -471,7 +471,7 @@ describe("Cuts panel: one cut", () => {
     act(() => {
       key("End");
     });
-    await waitFor(() => expect(p.getByRole("button", { name: "Split at playhead" })).toBeDisabled());
+    await waitFor(() => expect(p.getByRole("button", { name: "Split here" })).toBeDisabled());
     expect(p.getByText("Move the playhead inside this cut.")).toBeInTheDocument();
   });
 
@@ -568,10 +568,10 @@ describe("Cuts panel: review fixes", () => {
     fireEvent.pointerMove(window, { clientX: 760, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 760, pointerId: 1 });
     expect(current(p)).toHaveTextContent("Cut 3");
-    // a cut: selected, and the playhead goes where it was clicked (so Split at playhead works)
+    // a cut: selected, and the playhead goes where it was clicked (so Split here works)
     await press(240);
     expect(current(p)).toHaveTextContent("Cut 3");
-    expect(p.getByRole("button", { name: "Split at playhead" })).toBeEnabled();
+    expect(p.getByRole("button", { name: "Split here" })).toBeEnabled();
   });
 
   it("Faster: a kind can't reach 32, and says why; Calmer: not 2", async () => {
@@ -682,6 +682,8 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     expect(handle("Start of cut")).toBeInTheDocument();
     expect(handle("End of cut")).toBeInTheDocument();
     expect(handle("End of cut")).not.toHaveClass("primary");
+    // a screen reader says where the edge is
+    expect(handle("End of cut")).toHaveAttribute("aria-valuetext", "8:20.0");
     // they cover a narrow cut whole, so a right-click on one opens the cut's menu too
     fireEvent.contextMenu(handle("End of cut"), { clientX: 200, clientY: 40 });
     expect(screen.getByRole("menu", { name: "Cut actions" })).toBeInTheDocument();
@@ -957,7 +959,7 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     // the drag left the playhead at the edge; put it back inside the cut
     await press(230);
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "Split at playhead" }));
+    fireEvent.click(p.getByRole("button", { name: "Split here" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenLastCalledWith("p1", [{ op: "split", t: 460 }]));
     await waitFor(() => expect(screen.getAllByRole("button", { name: /^Cut \d+, / })).toHaveLength(8));
     const shots = await shotButtons();

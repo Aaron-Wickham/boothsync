@@ -5,7 +5,7 @@ describe("menuIcon", () => {
   it("names the icon from the item's words", () => {
     expect(menuIcon("Delete song")).toBe("delete");
     expect(menuIcon("Remove drop 2")).toBe("delete");
-    expect(menuIcon("Split song here")).toBe("split");
+    expect(menuIcon("Split here")).toBe("split");
     expect(menuIcon("Merge with previous")).toBe("merge");
     expect(menuIcon("Rename Song 1")).toBe("rename");
     expect(menuIcon("Try another")).toBe("reroll");

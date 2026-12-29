@@ -1782,7 +1782,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     expect(dialog).toHaveTextContent("Sync this recording again?");
     expect(dialog).toHaveTextContent("Your moves (1 frame later) will be replaced.");
     expect(dialog).not.toHaveTextContent(/nudge|ms\b| f\b/);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Sync again" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
     expect(a.resyncOne).toHaveBeenCalledWith("p1", "r1");
   });
 

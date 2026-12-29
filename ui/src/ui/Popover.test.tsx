@@ -44,6 +44,29 @@ describe("Popover", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("takes the focus as it opens, and gives it back when it closes with the focus inside", async () => {
+    function Card() {
+      const anchor = useRef<HTMLButtonElement>(null);
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button ref={anchor} onClick={() => setOpen(true)}>View</button>
+          <Popover anchorRef={anchor} open={open} onClose={() => setOpen(false)} label="View">
+            <button onClick={() => setOpen(false)}>Pick</button>
+          </Popover>
+        </>
+      );
+    }
+    render(<MemoryRouter><Card /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "View" }));
+    expect(screen.getByRole("dialog", { name: "View" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Pick" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "View" })).toHaveFocus();
+  });
+
   it("stays under its anchor when a change made in it moves the anchor", async () => {
     let top = 100;
     vi.spyOn(HTMLButtonElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(500, top, 100, 30));

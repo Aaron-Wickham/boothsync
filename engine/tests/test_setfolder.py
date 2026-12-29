@@ -61,11 +61,11 @@ def test_cameras_by_subfolder_master_by_name_and_tracks(tmp_path):
 
 def test_a_track_files_mix_in_its_name_never_makes_it_the_master(tmp_path):
     root = tmp_path / "set"
-    wav(root, "Jaycon live.wav", 9)
+    wav(root, "Guest live.wav", 9)
     wav(root / "Tracks", "Southpoint_SHUFFA - Mix & Blend.wav", 3.6)  # "Mix", but a third of the set's length
-    wav(root / "Tracks", "Ollie Lishman - DROP IT DOWN (Extended Mix).wav", 8)  # long, but "Mix" in brackets
+    wav(root / "Tracks", "Perry Nolan - TURN IT DOWN (Extended Mix).wav", 8)  # long, but "Mix" in brackets
     plan = sort_folder(root)
-    assert plan["master"]["path"].endswith("Jaycon live.wav")
+    assert plan["master"]["path"].endswith("Guest live.wav")
     assert len(plan["tracks"]) == 1  # the 8 s one is past TRACK_MAX_S here: left out, counted
 
 

@@ -144,6 +144,34 @@ def test_drop_span_clamps_to_zero_and_to_duration():
     assert e <= a.duration_s and e == pytest.approx(a.grid.beats[-1].t)
 
 
+def test_a_drop_near_the_end_still_makes_a_clip_of_15_seconds():
+    a = effective_analysis(stored140(drop_bars=(33, 119), bpm=174), AnalysisOverrides())
+    s, e = drop_clip_span(a, a.drops[-1])
+    assert 15.0 <= e - s <= 17.0 and s < a.drops[-1].t < e == a.grid.beats[-1].t
+
+
+def test_a_drop_clip_keeps_its_drop_when_a_new_analysis_moves_it_a_little(a):
+    d = a.drops[0]
+    moved = a.model_copy(update={"drops": [d.model_copy(update={"t": d.t + 0.06, "anchor_t": d.t + 0.06}), *a.drops[1:]]})
+    c = clip(*drop_clip_span(a, d), source="drop", name=None, drop_t=d.t)
+    assert clip_views([c], moved)[0].drop_missing is False
+    # ... so adding that drop again finds the clip it has
+    cur, added, existing = apply_ops([c], moved, ops({"op": "add_drop", "t": d.t + 0.06}), a.duration_s)
+    assert (len(cur), added, existing) == (1, None, c.id)
+    away = a.model_copy(update={"drops": [d.model_copy(update={"t": d.t + 2 * P, "anchor_t": d.t + 2 * P})]})
+    assert clip_views([c], away)[0].drop_missing is True  # two beats on is another drop
+
+
+def test_every_drop_makes_one_clip_of_two_drops_on_top_of_each_other(a):
+    d1, d2 = a.drops
+    twin = d1.model_copy(update={"id": "x", "t": d1.t + 2 * P, "anchor_t": d1.t + 2 * P})
+    far = d1.model_copy(update={"id": "y", "t": d1.t + 16 * P, "anchor_t": d1.t + 16 * P})
+    for extra, want in ((twin, [d1.t, d2.t]), (far, [d1.t, far.t, d2.t])):
+        x = a.model_copy(update={"drops": [d1, extra, d2]})
+        cur, _, _ = apply_ops([], x, ops({"op": "add_every_drop"}), a.duration_s)
+        assert [c.drop_t for c in cur] == pytest.approx(want)
+
+
 def test_snap_goes_to_downbeats(a):
     assert snap_span(a, bt(10) + 0.3 * P, bt(20) - 0.2 * P) == (bt(10), bt(20))
 
