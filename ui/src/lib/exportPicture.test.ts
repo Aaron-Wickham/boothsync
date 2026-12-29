@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Shot } from "../api/types";
 import type { FadePlan } from "./exportFades";

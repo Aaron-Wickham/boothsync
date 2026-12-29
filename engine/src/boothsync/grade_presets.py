@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from boothsync.kept_entries import unread_entries
 from boothsync.look_files import FOLDER, table_path
 from boothsync.paths import app_dir
 from boothsync.project.grading import ColourFile, Grade
@@ -69,7 +70,8 @@ def _write(presets: list[Preset]) -> None:
     from boothsync.project.store import _atomic_write  # lazy: project.store imports the models
 
     _path().parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write(_path(), json.dumps([x.model_dump(mode="json") for x in presets], indent=2))
+    kept = unread_entries(_path(), Preset)
+    _atomic_write(_path(), json.dumps([*(x.model_dump(mode="json") for x in presets), *kept], indent=2))
 
 
 def _named(preset: dict) -> Preset:
@@ -109,8 +111,19 @@ def save(name: str, grade: Grade, look: ColourLook | None, file: ColourFile | No
             _copy(new.file.id, project_dir, files_folder())
         if old is not None:
             new = new.model_copy(update={"id": old.id})
-        _write([new if x is old else x for x in have] if old is not None else [*have, new])
+        kept = [new if x is old else x for x in have] if old is not None else [*have, new]
+        _write(kept)
+        if old is not None:
+            _drop_file(old, kept)
     return new
+
+
+def _drop_file(gone: Preset, kept: list[Preset]) -> None:
+    """The colour file of a preset that isn't there any more, unless another uses it."""
+    others = json.dumps(unread_entries(_path(), Preset))  # one this version can't read may use it too
+    if gone.file is not None and gone.file.id not in others and not any(x.file is not None and x.file.id == gone.file.id for x in kept):
+        for f in (files_folder() / FOLDER).glob(f"{gone.file.id}*"):
+            f.unlink(missing_ok=True)
 
 
 def give_file(preset: Preset, project_dir: Path) -> None:
@@ -142,7 +155,5 @@ def remove(preset_id: str) -> bool:
             return False
         kept = [x for x in have if x is not old]
         _write(kept)
-        if old.file is not None and not any(x.file is not None and x.file.id == old.file.id for x in kept):
-            for f in (files_folder() / FOLDER).glob(f"{old.file.id}*"):
-                f.unlink(missing_ok=True)
+        _drop_file(old, kept)
     return True

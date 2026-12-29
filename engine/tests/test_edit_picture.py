@@ -95,3 +95,96 @@ def test_the_pass_is_idempotent():
     recs = {"a1": (0, 15), "a2": (50, 100), "b1": (0, 25)}
     once = ensure_picture(shots, recs, OWNER)
     assert ensure_picture(once, recs, OWNER) == once
+
+
+# ------------------------------------------------------------------ bad picture and slivers
+
+ALL = {"a1": (0, 100), "b1": (0, 100), "c1": (0, 100)}
+OWNERS = {"a1": "a", "b1": "b", "c1": "c"}
+BEATS = [i * 0.5 for i in range(201)]
+
+
+def polished(shots, bad=None, recs=ALL):
+    return ensure_picture(shots, recs, OWNERS, bad=bad or {}, beats=BEATS)
+
+
+def cams(out):
+    return [(s.start, s.end, s.camera_id, s.cut, s.locked) for s in out]
+
+
+def test_bad_picture_goes_to_the_camera_that_stays_good_the_longest():
+    shots = [shot(0, 40, "a", "a1", cut="start")]
+    recs = {"a1": (0, 100), "b1": (0, 24), "c1": (0, 100)}
+    out = polished(shots, {"a1": [(20, 30)]}, recs)
+    assert cams(out) == [(0, 20, "a", "start", False), (20, 40, "c", "handover", False)]  # (b would run out at 24)
+
+
+def test_bad_picture_at_a_cuts_edge_goes_to_the_camera_beside_it():
+    recs = {"a1": (0, 100), "b1": (0, 60), "c1": (0, 200)}  # c is good the longest, and on neither side
+    shots = [shot(0, 10, "b", "b1", cut="start"), shot(10, 30, "a", "a1"), shot(30, 40, "b", "b1")]
+    # at the head the camera before runs on, for as long as it is good
+    assert cams(polished(shots, {"a1": [(10, 14)]}, recs)) == [(0, 40, "b", "start", False)]
+    out = polished(shots, {"a1": [(26, 30)]}, recs)
+    assert cams(out) == [(0, 10, "b", "start", False), (10, 26, "a", "beat", False), (26, 40, "b", "handover", False)]
+
+
+@pytest.mark.parametrize("kept", [{"locked": True}, {"cut": "hand"}])
+def test_a_cut_the_user_made_keeps_its_camera_over_bad_picture(kept):
+    shots = [shot(0, 10, "b", "b1", cut="start"), shot(10, 30, "a", "a1", **kept), shot(30, 40, "c", "c1")]
+    for bad in ((10, 14), (18, 22), (26, 30), (0, 100)):
+        assert polished(shots, {"a1": [bad]}) == shots
+
+
+@pytest.mark.parametrize("kept", [{"locked": True}, {"cut": "hand"}])
+def test_a_short_cut_the_user_made_stays(kept):
+    shots = [shot(0, 10, "b", "b1", cut="start"), shot(10, 10.4, "a", "a1", **kept), shot(10.4, 40, "c", "c1")]
+    assert polished(shots) == shots
+
+
+@pytest.mark.parametrize("kept", [{"locked": True}, {"cut": "hand"}])
+def test_what_is_tidied_beside_a_cut_the_user_made_leaves_its_edges(kept):
+    mine = shot(20, 30, "c", "c1", **kept)
+    # a sliver before it goes to the cut before, though a cut on the beat would go to the one after
+    out = polished([shot(0, 19.6, "a", "a1", cut="start"), shot(19.6, 20, "b", "b1"), mine, shot(30, 40, "a", "a1")])
+    assert cams(out)[0] == (0, 20, "a", "start", False) and out[1] == mine
+    # ... and stays where that would run its camera into it
+    shots = [shot(0, 19.6, "c", "c1", cut="start"), shot(19.6, 20, "b", "b1"), mine, shot(30, 40, "a", "a1")]
+    assert polished(shots) == shots
+    # bad picture before it goes to another camera than its own
+    out = polished([shot(0, 20, "a", "a1", cut="start"), mine, shot(30, 40, "a", "a1")], {"a1": [(16, 20)]})
+    assert cams(out)[:2] == [(0, 16, "a", "start", False), (16, 20, "b", "handover", False)] and out[2] == mine
+
+
+def test_tidying_after_a_locked_cut_never_makes_it_longer():
+    mine = shot(0, 20, "c", "c1", cut="start", locked=True)
+    out = polished([mine, shot(20, 20.4, "b", "b1", cut="handover"), shot(20.4, 40, "a", "a1")])
+    assert out[0] == mine and cams(out)[1:] == [(20, 40, "a", "handover", False)]
+    out = polished([mine, shot(20, 40, "a", "a1")], {"a1": [(20, 24)]})
+    assert out[0] == mine and cams(out)[1:] == [(20, 40, "b", "beat", False)]
+
+
+def test_a_sliver_on_the_beat_joins_the_cut_after_it_and_one_off_it_the_cut_before():
+    for cut, want in (("beat", [(0, 10, "a"), (10, 30, "c")]), ("handover", [(0, 10.4, "a"), (10.4, 30, "c")])):
+        shots = [shot(0, 10, "a", "a1", cut="start"), shot(10, 10.4, "b", "b1", cut=cut), shot(10.4, 30, "c", "c1")]
+        out = polished(shots)
+        assert [x[:3] for x in cams(out)] == want
+        assert out[1].cut == "beat"
+
+
+def test_the_strobes_one_beat_shots_are_no_slivers():
+    shots = [shot(0, 10, "a", "a1", cut="start"), *(shot(10 + k * 0.5, 10.5 + k * 0.5, "bca"[k % 3], "bca"[k % 3] + "1", rate=1) for k in range(6)),
+             shot(13, 30, "b", "b1")]
+    assert polished(shots) == shots
+
+
+def test_a_stretch_handed_over_is_known_by_its_own_mark_not_by_how_lively_it_is():
+    recs = {"a1": (0, 20), "b1": (0, 100)}
+    out = ensure_picture([shot(0, 30, "a", "a1", cut="start")], recs, OWNER)
+    assert [s.stand_in for s in out] == [False, True]
+    # a dull cut that is the edit's own (nothing moves: 0) is no stand-in, so its neighbour doesn't take its place
+    dull = [shot(0, 10, "b", "b1", cut="start"), shot(10, 20, "a", "a1", alive=0.0, cut="handover"), shot(20, 30, "b", "b1")]
+    assert [s.stand_in for s in ensure_picture(dull, recs, OWNER)] == [False, False, False]
+    # and one given its liveliness since still joins the cut on its own recording
+    lively = [out[1].model_copy(update={"alive": 0.7}), shot(30, 40, "b", "b1", grade=None, alive=0.4)]
+    joined = ensure_picture(lively, recs, OWNER)
+    assert [(s.start, s.end, s.alive, s.stand_in) for s in joined] == [(20, 40, 0.4, False)]

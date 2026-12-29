@@ -11,6 +11,7 @@ import csv
 import io
 
 from boothsync.export.common import song_title
+from boothsync.export.plain_text import for_srt, for_vtt, for_xml, one_line
 from boothsync.export.timeline import ExportSequence, Rate
 from boothsync.export.xmeml import drop_frame
 
@@ -63,15 +64,15 @@ def song_cues(seq: ExportSequence, a, start: float) -> list[tuple[float, float, 
 
 
 def tracklist_text(cues: list[tuple[float, float, str]]) -> str:
-    return "".join(f"{clock(a)} {title}\n" for a, _b, title in cues)
+    return "".join(f"{clock(a)} {one_line(title)}\n" for a, _b, title in cues)
 
 
 def srt_text(cues: list[tuple[float, float, str]]) -> str:
-    return "\n".join(f"{i}\n{clock(a, True)} --> {clock(b, True)}\n{title}\n" for i, (a, b, title) in enumerate(cues, 1))
+    return "\n".join(f"{i}\n{clock(a, True)} --> {clock(b, True)}\n{for_srt(title)}\n" for i, (a, b, title) in enumerate(cues, 1))
 
 
 def vtt_text(cues: list[tuple[float, float, str]]) -> str:
-    body = "\n".join(f"{clock(a, True, '.')} --> {clock(b, True, '.')}\n{title}\n" for a, b, title in cues)
+    body = "\n".join(f"{clock(a, True, '.')} --> {clock(b, True, '.')}\n{for_vtt(title)}\n" for a, b, title in cues)
     return "WEBVTT\n\n" + body
 
 
@@ -81,8 +82,8 @@ def markers_csv(seq: ExportSequence) -> str:
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(["seconds", "timecode", "frame", "kind", "name", "comment"])
     for m in sorted(seq.markers, key=lambda x: x.frame):
-        w.writerow([f"{m.frame / fps:.3f}", timecode(m.frame, seq.rate), m.frame, m.kind or "note", m.name,
-                    m.comment.replace("\n", " · ")])
+        w.writerow([f"{m.frame / fps:.3f}", timecode(m.frame, seq.rate), m.frame, m.kind or "note", one_line(m.name),
+                    for_xml(m.comment).replace("\n", " · ")])
     return buf.getvalue()
 
 

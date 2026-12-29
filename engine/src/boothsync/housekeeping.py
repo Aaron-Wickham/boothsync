@@ -18,9 +18,9 @@ from boothsync.media.proxy import sweep_parts
 log = logging.getLogger(__name__)
 
 
-def sweep_projects(store) -> dict[str, int]:
+def sweep_projects(store, stop: threading.Event | None = None) -> dict[str, int]:
     """Tidy every registered project now. Returns {"parts": n, "stems": n, "skipped": n} (skipped:
-    offline projects)."""
+    offline projects). `stop`, once set, ends it before the next project."""
     counts = {"parts": 0, "stems": 0, "skipped": 0}
     try:
         ids = list(store.names())
@@ -28,6 +28,8 @@ def sweep_projects(store) -> dict[str, int]:
         log.warning("startup sweep skipped: the project list can't be read", exc_info=True)
         return counts
     for pid in ids:
+        if stop is not None and stop.is_set():
+            break
         try:
             folder = Path(store.project_dir(pid))
             if not folder.is_dir():
@@ -44,8 +46,9 @@ def sweep_projects(store) -> dict[str, int]:
     return counts
 
 
-def start_sweep(store) -> threading.Thread:
-    """`sweep_projects` on a daemon thread: the engine answers at once, however many projects there are."""
-    t = threading.Thread(target=sweep_projects, args=(store,), name="boothsync-startup-sweep", daemon=True)
+def start_sweep(store, stop: threading.Event | None = None) -> threading.Thread:
+    """`sweep_projects` on a daemon thread: the engine answers at once, however many projects there are. Set `stop`
+    and join it when the app closes."""
+    t = threading.Thread(target=sweep_projects, args=(store, stop), name="boothsync-startup-sweep", daemon=True)
     t.start()
     return t

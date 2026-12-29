@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +35,7 @@ log = logging.getLogger(__name__)
 STEP_S = 1.0  # a file and the set are described once a second
 MAX_SECONDS = 9 * 60  # a file is described over its first this-many seconds (a long one's start is enough)
 SAVE_EVERY = 25
+RETRY_AFTER_S = 24 * 3600
 WINDOW_STEPS = 28  # a track is compared over 28-second stretches (16 bars at 140 BPM) ...
 DETREND_STEPS = 8  # ... of how its sound moves (each step less its 8-second mean: boothsync.trackfiles.detrend)
 STRETCH = np.arange(0.92, 1.0801, 0.02)  # track seconds a set second: the DJ's pitch, -8 % .. +8 %
@@ -61,7 +63,8 @@ def _key(path: Path, st: os.stat_result) -> str:
 def load_manifest() -> dict[str, dict]:
     try:
         raw = json.loads(_manifest_path().read_text(encoding="utf-8"))
-        return raw.get("files", {}) if isinstance(raw, dict) else {}
+        files = raw.get("files") if isinstance(raw, dict) else None
+        return {p: e for p, e in files.items() if isinstance(e, dict)} if isinstance(files, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -100,6 +103,23 @@ def describe(path: Path) -> dict:
             "duration_s": round(len(y) / trackfiles.SR, 2)}
 
 
+def _can_be_read(path: Path) -> bool:
+    """Whether the file's bytes come off its disk: when they don't, it is the disk that failed, not the file."""
+    try:
+        with open(path, "rb") as f:
+            while f.read(1 << 20):
+                pass
+        return True
+    except OSError:
+        return False
+
+
+def _try_again(entry: dict) -> bool:
+    """A file that failed is read again a day later, or right away when its disk was what failed."""
+    tried = entry.get("tried")
+    return not isinstance(tried, (int, float)) or not 0 <= time.time() - tried < RETRY_AFTER_S
+
+
 def index_folder(folder: Path, progress=None, describe_fn=None) -> dict:
     """Bring the index up to date with `folder` (module docstring). Returns counts: files, new (read
     now), kept (already described), failed. `progress(f, message)` may raise to cancel: what was read
@@ -124,7 +144,7 @@ def index_folder(folder: Path, progress=None, describe_fn=None) -> dict:
             continue
         k = _key(p, st)
         e = files.get(str(p))
-        if e is not None and e.get("key") == k and (e.get("error") or (d / f"{k}.npz").is_file()):
+        if e is not None and e.get("key") == k and (not _try_again(e) if e.get("error") else (d / f"{k}.npz").is_file()):
             kept += 1
             continue
         todo.append((p, k))
@@ -142,7 +162,8 @@ def index_folder(folder: Path, progress=None, describe_fn=None) -> dict:
             except Exception as exc:  # noqa: BLE001 - one unreadable file doesn't stop the index
                 if type(exc).__name__ == "JobCancelled":
                     raise
-                files[str(p)] = {"key": k, "error": str(exc)[:200] or type(exc).__name__}
+                files[str(p)] = {"key": k, "error": str(exc)[:200] or type(exc).__name__,
+                                 "tried": time.time() if _can_be_read(p) else 0}
                 failed += 1
             if (n + 1) % SAVE_EVERY == 0:
                 with _lock:
@@ -224,12 +245,13 @@ def set_grid(master: Path) -> np.ndarray:
     master = Path(master).resolve()
     st = master.stat()
     key = (str(master), st.st_mtime_ns, st.st_size)
-    if key not in _SET_CACHE:
+    got = _SET_CACHE.get(key)
+    if got is None:
         _SET_CACHE.clear()
         y = trackfiles.decode(master)
         grid = np.arange(0, max(0.0, len(y) / trackfiles.SR - STEP_S), STEP_S)
-        _SET_CACHE[key] = trackfiles.detrend(trackfiles._features(y, grid), DETREND_STEPS).astype(np.float32)
-    return _SET_CACHE[key]
+        got = _SET_CACHE[key] = trackfiles.detrend(trackfiles._features(y, grid), DETREND_STEPS).astype(np.float32)
+    return got  # not read back: another set may have taken its place
 
 
 def find_in_set(master: Path, folder: str | None = None, progress=None, set_feats: np.ndarray | None = None) -> list[dict]:

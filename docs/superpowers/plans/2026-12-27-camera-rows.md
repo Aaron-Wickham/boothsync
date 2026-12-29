@@ -4,7 +4,7 @@
 
 **Goal:** camera rows only where they help: use and switching in Cuts, one row for problems elsewhere.
 
-**Architecture:** `lib/cameraRows.ts` holds the maths (problems, spans in use). `Timeline` gets `cams: "use" | "problems"` and moves the hidden rows' height to Music, so its total height and the picture never change. `CameraUse.tsx` and `CameraProblems.tsx` draw the two forms.
+**Architecture:** `lib/cameraRows.ts` holds the math (problems, spans in use). `Timeline` gets `cams: "use" | "problems"` and moves the hidden rows' height to Music, so its total height and the picture never change. `CameraUse.tsx` and `CameraProblems.tsx` draw the two forms.
 
 **Tech Stack:** React, TypeScript, Vitest.
 
@@ -23,7 +23,7 @@
 - The cut can't change now (saving, stale, engine away): no Use button.
 - Dragging the Music row on Drops: the height saved must not include the borrowed room.
 
-### Task 1: maths, `ui/src/lib/cameraRows.ts` + test
+### Task 1: math, `ui/src/lib/cameraRows.ts` + test
 Produces `cameraProblems(lanes, span): CameraProblem[]`, `toLineUp(lanes)`, `inUse(shots, cameraId)`, `camerasPx(sizes, ids)` (in laneSizes).
 - [ ] failing tests, code, passing tests, commit
 ### Task 2: rows, `Timeline.tsx`, `Lane.tsx`, `CameraUse.tsx`, `CameraProblems.tsx`, `TrackHead.tsx`, `app.css`

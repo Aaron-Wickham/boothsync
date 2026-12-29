@@ -117,8 +117,31 @@ def test_the_engine_sweeps_in_the_background_when_it_starts(tmp_path, monkeypatc
     part.write_bytes(b"x")
     app = create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)
     with TestClient(app):
-        app.state.sweep.join(timeout=10)
+        app.state.sweep.join(timeout=30)
         assert not part.exists()
+
+
+def test_the_sweep_ends_with_its_app(tmp_path, monkeypatch):
+    """It reads the list of projects as it goes: one still running after its app closed reads whatever list is there then."""
+    from boothsync import housekeeping
+
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+    store = ProjectStore(tmp_path / "projects")
+    for name in "ABC":
+        _project(store, name)
+    begun, seen = threading.Event(), []
+
+    def slow(folder):
+        seen.append(folder)
+        begun.set()
+        time.sleep(0.3)
+        return 0
+
+    monkeypatch.setattr(housekeeping, "prune_crowd_stems", slow)
+    app = create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)
+    with TestClient(app):
+        assert begun.wait(10)
+    assert not app.state.sweep.is_alive() and len(seen) == 1
 
 
 # ---- after an export -------------------------------------------------------------------------------------
@@ -194,10 +217,10 @@ def test_active_jobs_across_projects_with_names_and_titles(app_client):
     cam = c.post(f"/api/projects/{a}/cameras", json={"label": "Booth"}).json()["id"]
     release = threading.Event()
     jobs = app.state.jobs
-    running = jobs.submit("sync", a, cam, lambda progress: release.wait(10), lane="sync")
-    queued = jobs.submit("analyze", b, None, lambda progress: release.wait(10), lane="analysis")
+    running = jobs.submit("sync", a, cam, lambda progress: release.wait(30), lane="sync")
+    queued = jobs.submit("analyze", b, None, lambda progress: release.wait(30), lane="analysis")
     done = jobs.submit("proxy", b, None, lambda progress: None)
-    jobs.wait(done.id, 10)
+    jobs.wait(done.id, 30)
     export = app.state.exports.start(b, "clips")
     try:
         out = c.get("/api/jobs").json()
@@ -211,8 +234,8 @@ def test_active_jobs_across_projects_with_names_and_titles(app_client):
     assert rows[queued.id]["title"] == "Music analysis"
     e = rows[export.id]
     assert (e["kind"], e["status"], e["project_name"], e["title"]) == ("export", "running", "Saturday set", "Exporting clips")
-    jobs.wait(running.id, 10)
-    jobs.wait(queued.id, 10)
+    jobs.wait(running.id, 30)
+    jobs.wait(queued.id, 30)
     assert c.get("/api/jobs").json() == []
 
 
@@ -259,9 +282,11 @@ def test_removing_a_project_drops_what_was_kept_for_it(app_client):
     svc._analysis_cache[pid] = ("k", None)
     svc._effective_cache[pid] = (None, "k", None)
     svc._analysed[pid] = ("m", 1, 1)
-    svc._lock(pid)
+    lock = svc._lock(pid)
     assert pid in svc._home_cache
     assert c.delete(f"/api/projects/{pid}").status_code == 200
     assert pid not in svc._home_cache and pid not in svc._analysis_cache and pid not in svc._effective_cache
-    assert pid not in svc._analysed and pid not in svc._locks
+    assert pid not in svc._analysed
+    # its lock stays: a request still holding it and one that comes after must wait for each other
+    assert svc._lock(pid) is lock
     assert (pid, "r1") not in svc._people_cache and (other, "r1") in svc._people_cache

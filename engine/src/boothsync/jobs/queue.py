@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """In-process background job queue with progress events.
 
 Work runs on a ThreadPoolExecutor (ffmpeg subprocesses and GIL-releasing numpy). Jobs
@@ -12,13 +10,15 @@ Events are appended to a log (``events_since`` for sync inspection) and pushed
 to async subscribers via ``loop.call_soon_threadsafe``.
 """
 
+from __future__ import annotations
+
 import asyncio
 import logging
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, AsyncIterator, Callable, Literal
+from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, Field
 
@@ -28,6 +28,7 @@ ProgressFn = Callable[[float, str], None]
 
 log = logging.getLogger(__name__)
 
+MAX_FINISHED = 2000  # finished jobs kept; the oldest go first
 MAX_EVENTS = 5000  # in-memory event log is a ring buffer of this many entries
 _PROGRESS_MIN_INTERVAL_S = 0.1  # ~10 progress events/second per job
 
@@ -36,10 +37,13 @@ class JobCancelled(Exception):
     """Raised from a job's ProgressFn once the job has been cancelled."""
 
 
+JobKind = Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "tracks", "render",
+                  "library", "history", "lookup"]
+
+
 class Job(BaseModel):
     id: str
-    kind: Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "tracks", "render",
-                  "library", "history", "lookup"]
+    kind: JobKind
     project_id: str
     target: str | None = None
     label: str | None = None  # what it works on, in words, when `target` alone doesn't say (a clip's name)
@@ -55,7 +59,7 @@ class Job(BaseModel):
     ended_at: float | None = None
     work_s: float | None = None
     weight: float = 1.0  # how heavy each of those seconds is: a preview of 5.3K takes about twice one of 4K
-    then: list[str] = Field(default_factory=list)  # the kinds of job this one starts for the same recording when it is done
+    then: list[JobKind] = Field(default_factory=list)  # the kinds of job this one starts for the same recording when it is done
     export: str | None = None  # the export of the queue it saves (boothsync.api.export_queue)
     later: bool = False  # it was added to that queue, not saved right away
     retryable: bool = False  # POST /api/jobs/{id}/retry can run it again
@@ -129,13 +133,14 @@ class JobQueue:
     # -- public API -------------------------------------------------------
     def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any],
                lane: str = "default", retryable: bool = False, label: str | None = None,
-               work_s: float | None = None, then: list[str] | None = None, weight: float = 1.0,
+               work_s: float | None = None, then: list[JobKind] | None = None, weight: float = 1.0,
                held: bool = False, export: str | None = None, later: bool = False) -> Job:
         """`held`: it waits, as queued, until `start`."""
         executor = self._lanes[lane]
         job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target, label=label, retryable=retryable,
                   created_at=time.time(), work_s=work_s, weight=weight, then=then or [], export=export, later=later)  # type: ignore[arg-type]
         with self._lock:
+            self._drop_oldest()
             self._jobs[job.id] = job
             self._order.append(job.id)
             self._cancel_flags[job.id] = threading.Event()
@@ -153,6 +158,16 @@ class JobQueue:
             except RuntimeError:  # the executor shut down between the check and the submit
                 pass
         return self._cancel_unscheduled(job.id)
+
+    def _drop_oldest(self) -> None:
+        """Forget the oldest finished jobs past MAX_FINISHED (lock held by caller)."""
+        if len(self._order) < MAX_FINISHED:
+            return
+        over = len([i for i in self._order if self._jobs[i].status in _TERMINAL]) - MAX_FINISHED + 1
+        for job_id in [i for i in self._order if self._jobs[i].status in _TERMINAL and i not in self._settling][:max(0, over)]:
+            for kept in (self._jobs, self._cancel_flags, self._done_events):
+                kept.pop(job_id, None)
+            self._order.remove(job_id)
 
     def start(self, job_id: str) -> bool:
         """Let a held job run. False when it was cancelled meanwhile."""
@@ -355,6 +370,8 @@ class JobQueue:
         except JobCancelled:
             self._finalize(job_id, "cancelled", None)
         except Exception as exc:  # noqa: BLE001 - job failures are data
+            if classify(exc) != "said":  # one with words for the user explains itself
+                log.error("%s job %s (project %s) failed", job.kind, job_id, job.project_id, exc_info=exc)
             self._finalize(job_id, "failed", f"{type(exc).__name__}: {getattr(exc, 'job_error_text', exc)}", classify(exc))
         else:
             self._finalize(job_id, "done", None)

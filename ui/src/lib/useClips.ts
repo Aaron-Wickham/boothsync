@@ -72,13 +72,14 @@ import { projectSteps, topOf, useStepQueue } from "./queuedSteps";
 import { useAbortScope } from "./useAbortScope";
 import { supersede } from "./seq";
 
-/** One crowd change: the camera and level to …/clips/crowd, the sound (PA, ride, loudness) to …/export/clip-audio. */
-async function sendCrowd(id: string, patch: Partial<ClipCrowd>): Promise<ClipCrowd> {
+/** One crowd change (`onFirst`: the first of two is saved, whatever comes of the second): the camera and level to …/clips/crowd, the sound (PA, ride, loudness) to …/export/clip-audio. */
+async function sendCrowd(id: string, patch: Partial<ClipCrowd>, onFirst: (r: ClipCrowd) => void): Promise<ClipCrowd> {
   const entries = Object.entries(patch);
   const sound = Object.fromEntries(entries.filter(([k]) => CLIP_AUDIO_KEYS.includes(k))) as Partial<ClipCrowd>;
   const crowd = Object.fromEntries(entries.filter(([k]) => !CLIP_AUDIO_KEYS.includes(k))) as Partial<ClipCrowd>;
   if (!Object.keys(sound).length) return api.patchClipCrowd(id, crowd);
   const first = Object.keys(crowd).length ? await api.patchClipCrowd(id, crowd) : null;
+  if (first) onFirst(first);
   return { ...first, ...(await patchClipAudio(id, sound)) };
 }
 
@@ -137,6 +138,7 @@ export function useClips(projectId: string): ClipsHook {
     (keepError: boolean): Promise<void> => {
       const mine = ++seq.current;
       const id = idRef.current;
+      const crowdAsked = crowdSeq.current;
       return Promise.resolve()
         .then(() => read(() => api.getClips(id)))
         .then(
@@ -147,13 +149,11 @@ export function useClips(projectId: string): ClipsHook {
               return;
             }
             setClips(r.clips);
-            if (r.crowd) {
+            // a crowd change made since this was asked, or still on its way, is newer: its answer sets what is drawn
+            if (r.crowd && crowdOut.current === 0 && crowdAsked === crowdSeq.current) {
               crowdSaved.current = r.crowd;
-              // a crowd change still on its way is newer than this read: its answer will set what is drawn
-              if (crowdOut.current === 0) {
-                crowdRef.current = r.crowd;
-                setCrowdState(r.crowd);
-              }
+              crowdRef.current = r.crowd;
+              setCrowdState(r.crowd);
             }
             setStatus("ready");
             if (!keepError) setError(null);
@@ -332,6 +332,10 @@ export function useClips(projectId: string): ClipsHook {
         return run.finally(() => {
           inFlight.current--;
           setPending((n) => n - 1);
+          if (inFlight.current === 0 && staleGet.current) {
+            staleGet.current = false;
+            void load(true);
+          }
         });
       });
     },
@@ -357,7 +361,9 @@ export function useClips(projectId: string): ClipsHook {
       crowdRef.current = next;
       setCrowdState(next);
       crowdOut.current++;
-      const send = () => gate.track(() => sendCrowd(id, patch));
+      const send = () => gate.track(() => sendCrowd(id, patch, (r) => {
+        if (id === idRef.current) crowdSaved.current = { ...crowdSaved.current, ...r };
+      }));
       const run = crowdChain.current.then(send, send);
       crowdChain.current = run.catch(() => undefined);
       return run

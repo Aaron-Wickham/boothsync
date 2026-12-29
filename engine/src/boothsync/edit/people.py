@@ -14,6 +14,8 @@ imports anywhere and tests replace `detect` without it.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import os
@@ -31,6 +33,7 @@ from pydantic import BaseModel, PrivateAttr, ValidationError, model_serializer
 from boothsync import aside, kept
 from boothsync.edit.dj_track import TRACK_VERSION, Pin, Seen, dj_gaps, dj_track
 from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffprobe
+from boothsync.project.store import real_numbers_only
 
 log = logging.getLogger(__name__)
 
@@ -190,6 +193,7 @@ def people_path(project_dir: Path, rec_id: str) -> Path:
 def save_people(project_dir: Path, pa: PeopleAnalysis) -> Path:
     """Atomic write (temp file + rename): a failed job leaves no partial file."""
     path = people_path(project_dir, pa.rec_id)
+    real_numbers_only(pa, "the people check")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".people.", suffix=".tmp")
     try:
@@ -202,6 +206,14 @@ def save_people(project_dir: Path, pa: PeopleAnalysis) -> Path:
         Path(tmp).unlink(missing_ok=True)
         raise
     return path
+
+
+def people_print(pa: PeopleAnalysis) -> str:
+    """The same for two checks that found the same people (what the cuts read: the samples, not the poses)."""
+    if "print" not in pa._memo:
+        doc = [[[b.x, b.y, b.w, b.h, b.conf] for b in s] for s in pa.samples]
+        pa._memo["print"] = hashlib.sha1(json.dumps([pa.rate, doc]).encode()).hexdigest()
+    return pa._memo["print"]
 
 
 def load_people(project_dir: Path, rec_id: str, proxy: Path) -> PeopleAnalysis | None:
@@ -413,7 +425,7 @@ def _trace(proxy: Path, size: tuple[int, int], gap: tuple[int, int, Seen, Seen],
     got = subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{a / rate + LAG_S:.3f}", "-i", str(proxy), "-an",
          "-vf", f"fps={TRACE_RATE},scale={w}:{h}{f',{lut_filter(lut)}' if lut else ''}", "-frames:v", str(n),
-         "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"], capture_output=True, check=True).stdout
+         "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"], capture_output=True, check=True, timeout=300).stdout
     frames = np.frombuffer(got, np.uint8).reshape(-1, h, w, 4)
     if len(frames) < n:
         return {}

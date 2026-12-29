@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Split today's Timeline into step routes over one mounted screen (Drops, Cuts, Motion, Clips), make Drops the first job (Found / Maybe / Missed one?), and give the Music row a frequency-coloured waveform. Cuts and Motion keep today's controls in their step panels until 4b/4c.
+**Goal:** Split today's Timeline into step routes over one mounted screen (Drops, Cuts, Motion, Clips), make Drops the first job (Found / Maybe / Missed one?), and give the Music row a frequency-colored waveform. Cuts and Motion keep today's controls in their step panels until 4b/4c.
 
 **Architecture:** One `TimelineScreen` mounted under a layout route for `drops|cuts|motion|clips`; a `step` value from the URL selects the side panel, the strip and which rows are lit. Pure helpers (`dropsWalk.ts`, `stepRows.ts`) own the Drops lists and row emphasis. Engine adds banded peaks, a "not a drop" song-map edit and "missed drop" moments.
 
 **Tech Stack:** React 19 + TS + Vite, vitest + Testing Library (ui); FastAPI + pydantic + numpy + pytest via uv (engine).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-redesign-phase4-design.md` (calls 1–4, 8, 10 and the 4a engine line) on the parent `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` §5.1, §5.3, §8 Phase 4. Inventory of what must keep working: `/Users/aaronwickham/Documents/GitHub/boothsync/.design-steward/2026-11-17-ds-audit/timeline-inventory.md`. Mockups: the "Phase 4" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (P4Drops, P4DropsMaybe, P4DropsMissed are approved; the Cuts/Motion boards are for 4b/4c).
+**Spec:** `docs/superpowers/specs/2026-11-18-boothsync-redesign-phase4-design.md` (calls 1–4, 8, 10 and the 4a engine line) on the parent `docs/superpowers/specs/2026-11-17-boothsync-redesign-design.md` §5.1, §5.3, §8 Phase 4. Inventory of what must keep working: `.design-steward/2026-11-17-ds-audit/timeline-inventory.md`. Mockups: the "Phase 4" row of https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz (P4Drops, P4DropsMaybe, P4DropsMissed are approved; the Cuts/Motion boards are for 4b/4c).
 
 ## Global Constraints
 - `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`. All pass at the end of every task that touches that side.
@@ -24,7 +24,7 @@
 2. "Not a drop" on a maybe, then ⌘Z: it's back on the Maybe list; after a re-analysis the dismissal still applies (time-keyed). (Tasks 1, 4.)
 3. Old links: `/p/:id/timeline`, `/p/:id/timeline?step=clips` land on the right step. (Task 2.)
 4. A project with no analysis yet, or analysis running: the Drops panel shows the state plainly and nothing crashes; Missed one? with no low-band data shows only the skip buttons and D. (Task 4.)
-5. The banded waveform request fails or is unavailable: the Music row falls back to today's single-colour waveform. (Task 3.)
+5. The banded waveform request fails or is unavailable: the Music row falls back to today's single-color waveform. (Task 3.)
 
 ---
 
@@ -33,7 +33,7 @@
 **Files:** `engine/src/boothsync/media/waveform.py`, `engine/src/boothsync/api/media.py`, `engine/src/boothsync/project/models.py` (AnalysisOverrides), `engine/src/boothsync/analysis/effective.py` (op + apply + view), the analysis API/view module that serves `GET /api/projects/{id}/analysis`; tests in `engine/tests/` beside the existing waveform / analysis-effective / api-analysis tests. UI types/client: `ui/src/api/types.ts`, `ui/src/api/client.ts` (+ `client.test.ts`).
 
 **Interfaces — Produces:**
-- `GET /api/projects/{id}/waveform?source=master&start&end&points&bands=1` → `{"peaks": [...], "bands": {"low": [...], "mid": [...], "high": [...]}}` — each band `points` floats in [0, 1], the bucket's RMS of that band normalised by the request's loudest bucket across all bands. Bands: low < 150 Hz, mid 150–2000 Hz, high > 2000 Hz (on the 8 kHz decode). Without `bands`, unchanged.
+- `GET /api/projects/{id}/waveform?source=master&start&end&points&bands=1` → `{"peaks": [...], "bands": {"low": [...], "mid": [...], "high": [...]}}` — each band `points` floats in [0, 1], the bucket's RMS of that band normalized by the request's loudest bucket across all bands. Bands: low < 150 Hz, mid 150–2000 Hz, high > 2000 Hz (on the 8 kHz decode). Without `bands`, unchanged.
 - `AnalysisOverrides.drops_dismissed: list[DropRef]` (default empty); op `{"op": "dismiss_possible", "t": float}` and its inverse via the existing undo/`restore` path. A dismissed possible drop gets `dismissed: true` in the effective view (it stays a possible drop; it is not removed). A dismissal re-snaps by time like other overrides; promoting a dismissed one clears the dismissal.
 - Effective view gains `missed: [{ t: float, bar: int, song_id: str | null }]`: downbeat times where the low band's 2-bar mean rises ≥ 2× over the previous 8 bars and stays up ≥ 4 bars, not within 8 bars of any drop or possible drop; at most 8, loudest jump first. Computed from the stored analysis features where available (reuse the stems/filterbank features the analysis already has; if none, empty list).
 - TS: `WaveformResult.bands?: { low: number[]; mid: number[]; high: number[] }`; `api.waveform(…, { bands: true })`; `EffectiveDrop.dismissed: boolean`; `AnalysisView` effective `missed: MissedMoment[]`; `SongMapOp` union gains `dismiss_possible`.
@@ -54,7 +54,7 @@
 
 **Files:** `ui/src/components/Timeline.tsx`, `Lane.tsx`, `Waveform.tsx` or the master-lane renderer, `ui/src/lib/useMasterPeaks.ts`, create `ui/src/lib/stepRows.ts` (+ test), `ui/src/components/Transport.tsx`, `ui/src/styles/app.css`, `ui/src/styles/tokens.css` only if a token is missing. Tests: `TimelineScreen.test.tsx`, `stepRows.test.ts`.
 
-**Interfaces — Produces:** `stepRows(step): Record<"sections" | "music" | "cuts" | "motion" | "cameras", { lit: boolean; size: "tall" | "short" | "line" }>` per parent §5.3 (Drops: sections+music lit, music tall, cuts dim short, motion dim short, cameras line; Cuts: cuts tall lit, cameras lit full, music short, motion short dim; Motion: motion tall lit, cuts short, cameras line; Clips: sections+music lit, others dim, cameras line). Dimmed rows keep their content and focusability. A Motion row placeholder shows each shot's Motion as a wedge from existing effect data (no Flash drawn). Master waveform requests `bands` and draws bass `--wave-low`, mids `--wave-mid`, highs `--wave-high` stacked per bucket; falls back to the single-colour path on error or missing bands. Transport gains "↶ Undo" / "↷ Redo" buttons (named "Undo {what}" via the existing history labels if available, else "Undo"/"Redo"), disabled with a reason when empty, wired to the one history; "Show suggested drops (n)" and "Show beat warnings" toggles in the transport (moved from wherever they live today; same state).
+**Interfaces — Produces:** `stepRows(step): Record<"sections" | "music" | "cuts" | "motion" | "cameras", { lit: boolean; size: "tall" | "short" | "line" }>` per parent §5.3 (Drops: sections+music lit, music tall, cuts dim short, motion dim short, cameras line; Cuts: cuts tall lit, cameras lit full, music short, motion short dim; Motion: motion tall lit, cuts short, cameras line; Clips: sections+music lit, others dim, cameras line). Dimmed rows keep their content and focusability. A Motion row placeholder shows each shot's Motion as a wedge from existing effect data (no Flash drawn). Master waveform requests `bands` and draws bass `--wave-low`, mids `--wave-mid`, highs `--wave-high` stacked per bucket; falls back to the single-color path on error or missing bands. Transport gains "↶ Undo" / "↷ Redo" buttons (named "Undo {what}" via the existing history labels if available, else "Undo"/"Redo"), disabled with a reason when empty, wired to the one history; "Show suggested drops (n)" and "Show beat warnings" toggles in the transport (moved from wherever they live today; same state).
 
 - [ ] Tests for Review Focus 1 and 5, row lit/dim attributes per step (`data-lit`), undo/redo buttons mirror ⌘Z/⇧⌘Z, toggles keep working.
 - [ ] Run FAIL → implement → PASS. Commit "Timeline rows follow the step; banded waveform; Undo and Redo on the transport".

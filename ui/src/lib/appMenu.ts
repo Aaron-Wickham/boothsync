@@ -18,6 +18,8 @@ export interface MenuState {
   /** drop | possible | song | boundary | part | range | unsure | contested | cut | null */
   selection?: string | null;
   cameras?: number;
+  /** in camera order: Timeline › Camera lists them */
+  cameraNames?: string[];
   undoLabel?: string | null;
   redoLabel?: string | null;
   showSuggested?: boolean;
@@ -65,21 +67,24 @@ export function useMenuState(key: string, state: MenuState) {
 }
 
 /** by action; the one mounted last has it */
-const handlers = new Map<string, (() => void)[]>();
+const handlers = new Map<string, ((arg?: string) => boolean)[]>();
 
-/** Run `fn` for menu action `id` while mounted (the screen that owns the action). */
-export function useMenuHandler(id: string, fn: (() => void) | null) {
+/** Run `fn` for menu action `id` while mounted (the screen that owns the action); null while it can't be done. */
+export function useMenuHandler(id: string, fn: ((arg?: string) => void) | null) {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
     if (!desktop()) return;
-    const run = () => ref.current?.();
+    const run = (arg?: string) => {
+      ref.current?.(arg);
+      return !!ref.current;
+    };
     handlers.set(id, [...(handlers.get(id) ?? []), run]);
     return () => void handlers.set(id, (handlers.get(id) ?? []).filter((x) => x !== run));
   }, [id]);
 }
 
-export function handlerFor(id: string): (() => void) | undefined {
+export function handlerFor(id: string): ((arg?: string) => boolean) | undefined {
   return handlers.get(id)?.at(-1);
 }
 
@@ -92,6 +97,8 @@ export function handlerFor(id: string): (() => void) | undefined {
 export const SCREEN_ACTIONS = {
   /** Cuts: re-cut every unlocked cut */
   rerollAll: "cuts.rerollAll",
+  /** Cuts: put a camera (its number is the argument) on the cut at the playhead, for the ones without a key */
+  putCamera: "cuts.putCamera",
   /** Drops: play every drop, one after another */
   watchAll: "drops.watchAll",
   /** Import: open the tracklist for editing (its text field) */
@@ -114,13 +121,10 @@ export function buttonByLabel(start: string): HTMLButtonElement | null {
   return [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => !b.disabled && b.textContent?.replace(/^[^A-Za-z]+/, "").trim().startsWith(start)) ?? null;
 }
 
-/** Do a screen's action: its registered handler, else its fallback button. False when neither is there. */
-export function runScreenAction(id: ScreenAction): boolean {
+/** Do a screen's action: its registered handler, else its fallback button. False when neither is there, or it can't be done yet. */
+export function runScreenAction(id: ScreenAction, arg?: string): boolean {
   const own = handlers.get(id)?.at(-1);
-  if (own) {
-    own();
-    return true;
-  }
+  if (own) return own(arg);
   const fb = BUTTON_FALLBACKS[id];
   const btn = fb ? buttonByLabel(fb.label) : null;
   btn?.click();
@@ -146,6 +150,9 @@ export function pressKey(k: KeySpec) {
 }
 
 const K = (key: string, code: string, mods: Partial<KeySpec> = {}): KeySpec => ({ key, code, ...mods });
+
+/** Cameras 1 to 9 have a key; the ones after are chosen by `SCREEN_ACTIONS.putCamera` (desktop/src/menu.js shows the keys). */
+export const CAMERA_KEYS = 9;
 
 /** Menu actions that are a key the screens already answer: id -> (key, the step it belongs to, if any). */
 export const KEY_ACTIONS: Record<string, { key: KeySpec; step?: string }> = {
@@ -180,5 +187,5 @@ export const KEY_ACTIONS: Record<string, { key: KeySpec; step?: string }> = {
   "tl.reroll": { key: K("R", "KeyR", { shift: true }) },
   "tl.addClip": { key: K("c", "KeyC") },
   "help.shortcuts": { key: K("?", "Slash", { shift: true }) },
-  ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`tl.camera${n}`, { key: K(String(n), `Digit${n}`), step: "cuts" }])),
+  ...Object.fromEntries(Array.from({ length: CAMERA_KEYS }, (_, i) => [`tl.camera${i + 1}`, { key: K(String(i + 1), `Digit${i + 1}`), step: "cuts" }])),
 };

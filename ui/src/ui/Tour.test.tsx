@@ -26,6 +26,33 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("a tour card at a timeline row", () => {
+  it("starts past the names, so it covers none of them", () => {
+    const row = { left: 24, right: 744, top: 500, bottom: 540 };
+    expect(placeCard(row, 280, 100, 1100, 700, 12, 256)).toEqual({ top: 392, left: 256 });
+    expect(placeCard(row, 280, 100, 1100, 700)).toEqual({ top: 392, left: 24 }); // anything else: at its own edge
+  });
+  it("a row's name and track are one target: the card is above both, right of the name", () => {
+    const boxes: Record<string, DOMRect> = { name: new DOMRect(24, 500, 220, 32), track: new DOMRect(244, 500, 500, 32) };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return boxes[this.id] ?? new DOMRect(0, 0, 280, 100);
+    });
+    vi.stubGlobal("innerWidth", 1100);
+    vi.stubGlobal("innerHeight", 700);
+    render(
+      <>
+        <div id="name" className="r" />
+        <div id="track" className="r" />
+        <Tour id="t2" steps={[{ target: ".r", title: "The row", body: "One" }]} onClose={() => {}} />
+      </>,
+    );
+    const card = screen.getByRole("dialog");
+    expect(card.style.left).toBe("256px");
+    expect(card.style.top).toBe("388px");
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("Tour", () => {
   it("rings the step's target and Back returns to the previous step", async () => {
     const box = { x: 10, y: 20, top: 20, left: 10, width: 100, height: 30, bottom: 50, right: 110, toJSON: () => ({}) } as DOMRect;

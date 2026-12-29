@@ -4,6 +4,7 @@ import type { ExportLimits } from "../api/types";
 import { fadeRamps, handleChip, handleLabel, moveBy, secondsFromTime, type Edge, type FadePlan, type Span } from "../lib/exportFades";
 import { timeToX, xToTime, type View } from "../lib/timeline";
 import { topLayerOpen } from "../ui/layers";
+import { useWindowDrag } from "./useWindowDrag";
 
 interface Props {
   view: View;
@@ -39,10 +40,14 @@ const GRIP_HALF = 6;
 
 export default function ExportHandles({ view, widthPx, plan, limits, onChange, onReveal }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  // a zoom or a scroll during a drag: the pointer is read on the scale shown now
+  const scale = useRef({ view, widthPx });
+  scale.current = { view, widthPx };
   // a value the engine hasn't answered yet (keys) or a drag in progress, per edge
   const [local, setLocal] = useState<Partial<Record<Edge, number>>>({});
   const report = useEdgeDrag();
   const asked = useRef<Record<Edge, number>>({ start: 0, end: 0 });
+  const startDrag = useWindowDrag();
   if (widthPx <= 0) return null;
 
   const fromMusic: Record<Edge, number> = {
@@ -92,32 +97,29 @@ export default function ExportHandles({ view, widthPx, plan, limits, onChange, o
     let at = was;
     const toS = (clientX: number) => {
       const left = box.current?.getBoundingClientRect().left ?? 0;
-      return secondsFromTime(edge, xToTime(clientX - left, view, widthPx), plan, limits);
+      return secondsFromTime(edge, xToTime(clientX - left, scale.current.view, scale.current.widthPx), plan, limits);
     };
     const tAt = (s: number) => (edge === "start" ? plan.musicStart - s : plan.musicEnd + s);
     report(tAt(was));
-    const move = (ev: PointerEvent) => {
-      at = toS(ev.clientX);
-      setLocal((l) => ({ ...l, [edge]: at }));
-      report(tAt(at));
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      report(null);
-      if (ev.type === "pointerup") at = toS(ev.clientX);
-      if (ev.type === "pointerup" && at !== was) send(edge, at);
-      else
-        setLocal((l) => {
-          const next = { ...l };
-          delete next[edge];
-          return next;
-        });
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    startDrag({
+      pointerId: e.pointerId,
+      move: (ev) => {
+        at = toS(ev.clientX);
+        setLocal((l) => ({ ...l, [edge]: at }));
+        report(tAt(at));
+      },
+      up: (ev) => void (at = toS(ev.clientX)),
+      end: (cancelled) => {
+        report(null, cancelled);
+        if (!cancelled && at !== was) send(edge, at);
+        else
+          setLocal((l) => {
+            const next = { ...l };
+            delete next[edge];
+            return next;
+          });
+      },
+    });
   };
 
   const span = ([a, b]: Span, cls: string, key: string) => {

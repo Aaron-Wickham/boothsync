@@ -17,6 +17,7 @@ import { SettingStepsContext, useSettingHistory, type SettingHistory } from "../
 import { useExport } from "../../lib/useExport";
 import { cam, project, rec, sync } from "../../test/fixtures";
 import { ToastProvider } from "../../ui/Toast";
+import { holdTimers, pass, quiet } from "../../test/quiet";
 import { ColourPanel } from "./ColourPanel";
 
 const P = project({ cameras: [cam("GOPRO 1", [rec("r1")], "c1"), cam("GOPRO 2", [rec("r2")], "c2"), cam("Phone", [rec("r3")], "c3")], sync: { r1: sync("ok"), r2: sync("ok"), r3: sync("ok") } });
@@ -87,7 +88,7 @@ function Inner({ blocked }: { blocked: string | null }) {
   const c = useColour("p1");
   const exp = useExport("p1", true);
   const stage = useColourStage(true, "p1", () => "c2");
-  const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined }));
+  const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined, blocks: [] }));
   return <ColourPanel project={P} colour={c} exp={exp} stage={stage} cameras={cameras} playhead={playhead} seekTo={(t) => playhead.set(t)} shots={cuts} data={cuts.length ? DATA : null} blocked={blocked} />;
 }
 const show = (blocked: string | null = null) =>
@@ -101,6 +102,20 @@ const show = (blocked: string | null = null) =>
 const panel = () => screen.getAllByRole("region", { name: "Color" })[0]; // the Light tool has a section called Colour too
 const tool = async (name: string) => fireEvent.click(await screen.findByRole("radio", { name }));
 const match = async () => (show(), await screen.findByRole("switch", { name: "Match camera color" }));
+
+describe("the Color panel: how a camera was filmed", () => {
+  it("a change is sent, and is one step to take back", async () => {
+    view = settings({ cameras: [{ ...filmed("c1"), ask: "standard" }, filmed("c2"), filmed("c3")] });
+    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(async () => view);
+    show();
+    fireEvent.click((await within(await screen.findByRole("region", { name: "How it was filmed" })).findAllByRole("radio", { name: "Graded" }))[0]);
+    await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", "graded"));
+    await waitFor(() => expect(steps.undoLabel).toBe("Change how GOPRO 1 was filmed"));
+    await act(async () => void (await steps.undo()));
+    expect(set).toHaveBeenLastCalledWith("p1", "c1", null);
+    expect(steps.undoLabel).toBeNull();
+  });
+});
 
 describe("the Color panel: matching", () => {
   const matched: ColourView = {
@@ -212,6 +227,7 @@ describe("the Color panel: grading", () => {
     fireEvent.change(box, { target: { value } });
     fireEvent.keyDown(box, { key: "Enter" });
     fireEvent.blur(box);
+    await quiet(); // saved, and drawn
   };
 
   it("grades the whole set until a camera is chosen; a camera starts on the one that is showing", async () => {
@@ -362,6 +378,7 @@ describe("the Color panel: grading", () => {
       const dj = vi.spyOn(api, "djAt").mockRejectedValue(missing("no_people"));
       vi.spyOn(api, "findPeople").mockResolvedValue({ jobs: [], no_proxy: [] });
       vi.spyOn(api, "getFraming").mockResolvedValue({ framing: {}, people: { c2: "running" } } as never);
+      holdTimers();
       show();
       await tool("Areas");
       fireEvent.click(await screen.findByRole("switch", { name: "Follow the DJ" }));
@@ -370,7 +387,8 @@ describe("the Color panel: grading", () => {
       expect(screen.queryByText("Looking for the DJ on GOPRO 2…")).toBeNull();
       expect(screen.getByRole("switch", { name: "Follow the DJ" })).toBeEnabled();
       dj.mockResolvedValue({ x: 0.4, y: 0.3 });
-      await new Promise((r) => setTimeout(r, 1700));
+      await pass(5000); // it asks again every second and a half while it looks
+      vi.useRealTimers();
       expect(setGrade).not.toHaveBeenCalled();
     });
 
@@ -476,6 +494,17 @@ describe("the Color panel: grading", () => {
     expect(setGrade.mock.calls[1].slice(1, 3)).toMatchObject([{ cut_t: 20, end: true }, { contrast: 30 }]);
   });
 
+  it("with nothing to copy, save or reset, the ⋯ menu says why on each", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Grade actions" }));
+    const menu = await screen.findByRole("menu");
+    for (const name of [/^Copy grade/, /^Save as a LUT/, /^Reset every tool/]) {
+      const item = within(menu).getByRole("menuitem", { name });
+      expect(item).toBeDisabled();
+      expect(item).toHaveAccessibleDescription("Nothing is changed here yet");
+    }
+  });
+
   it("a grade copied elsewhere is pasted on this level", async () => {
     copyGrade({ ...NEW_GRADE, vibrance: 12 });
     show();
@@ -524,6 +553,15 @@ describe("the Color panel: Detail and presets", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith("p1", { camera_id: null }, "Night"));
     expect(await screen.findByRole("radio", { name: "Night" })).toBeChecked();
     expect(screen.queryByRole("button", { name: "Save as a preset" })).toBeNull();
+  });
+
+  it("presets that can't be read say so, with Try again", async () => {
+    vi.spyOn(colourApi, "presets").mockRejectedValueOnce(new ApiError(500, "internal", "boom")).mockResolvedValue({ presets: [night] });
+    show();
+    const say = await screen.findByText("Couldn't load your presets.");
+    fireEvent.click(within(say.closest<HTMLElement>(".notice")!).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("radio", { name: "Night" })).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load your presets.")).toBeNull();
   });
 
   it("one is used in one step, and undo gives back the grade, the look and the project's files", async () => {
@@ -578,6 +616,16 @@ describe("the Color panel: looks", () => {
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", { name: "file", file: "f1", strength: 100 }));
     expect(await screen.findByText("bad.cube can't be used: it is empty.")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Remove Night film.cube" })).toBeInTheDocument();
+  });
+
+  it("a file that was added but couldn't be used: it is there to choose, and the words say that", async () => {
+    vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/Night film.cube"] } as never);
+    vi.spyOn(colourApi, "addFiles").mockResolvedValue({ ...settings({ files: [file] }), added: ["f1"], failed: [] } as never);
+    vi.spyOn(colourApi, "setLook").mockRejectedValue(new Error("no"));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a LUT" }));
+    expect(await screen.findByText("Added, but not used yet. Choose it under Look.")).toBeInTheDocument();
+    expect(within(screen.getByRole("radiogroup", { name: "Look" })).getByRole("radio", { name: /Night film/ })).toBeInTheDocument();
   });
 
   it("a cut's own look is used over its section's, and let go again; a file it uses is taken off it first", async () => {

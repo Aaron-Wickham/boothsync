@@ -57,6 +57,10 @@ export interface GenerateOptions {
   copy?: boolean;
 }
 
+/** A change, or how to make it from the edit as it is when the request's turn comes (so none is built on a list another change has replaced). */
+export type Built<T> = T | ((v: EditView) => T);
+const built = <T extends object>(b: Built<T>, v: EditView | null, none: T): T => (typeof b === "function" ? (v ? b(v) : none) : b);
+
 export interface EditHook {
   /** The last GET / answer; null before the first one. */
   view: EditView | null;
@@ -71,17 +75,17 @@ export interface EditHook {
   /** Generate, re-cut or Update edit. Resolves true when the engine took it. */
   generate: (opts?: GenerateOptions) => Promise<boolean>;
   /** Send a settings patch at once (the caller debounces drags, Ruling 12); regenerates an existing edit. */
-  setSettings: (patch: EditSettingsPatch, label?: string) => Promise<boolean>;
+  setSettings: (patch: Built<EditSettingsPatch>, label?: string) => Promise<boolean>;
   /** Save effect settings (any kinds; `parts` replaces the list). The cut is untouched; the engine places the effects again. */
-  setEffects: (patch: EffectSettingsPatch, label?: string) => Promise<boolean>;
+  setEffects: (patch: Built<EffectSettingsPatch>, label?: string) => Promise<boolean>;
   /**
    * Effect settings and shot ops together, one undo step (Motion's "Change them too": the patch, then
    * the cuts' `set_motion` clears). Either may be empty; undo puts both back. `onPartial` is called when
    * the settings took but the ops failed (still one undo step; the edit is fetched again).
    */
-  setEffectsAndOps: (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => Promise<boolean>;
+  setEffectsAndOps: (patch: Built<EffectSettingsPatch>, ops: Built<ShotOp[]>, label: string, onPartial?: () => void) => Promise<boolean>;
   /** A Motion preset for the whole set or clip, then `ops`, one undo step. `clear`: songs, section types and sections lose their own. */
-  applyMotionPreset: (preset: MotionPreset, clear: boolean, ops: ShotOp[], label: string, onPartial?: () => void) => Promise<boolean>;
+  applyMotionPreset: (preset: MotionPreset, clear: boolean, ops: Built<ShotOp[]>, label: string, onPartial?: () => void) => Promise<boolean>;
   /** Shot ops, all or nothing, one undo step; `label` overrides the default undo label. */
   applyOps: (ops: ShotOp[], label?: string) => Promise<boolean>;
   /** Keep one of Shuffle's choices for [range]: the range cut again from `seed`, one undo step. */
@@ -108,8 +112,11 @@ export interface EditHook {
    * the one history still reaches them. Empty for the set's edit.
    */
   parked: ParkedTops[];
-  /** Undo or redo a step of a clip that is not open, through that clip's own edit routes. */
-  stepParked: (clipId: string, dir: "undo" | "redo") => Promise<boolean>;
+  /**
+   * Undo or redo a step of a clip that is not open, through that clip's own edit routes: all of it or none. "half": its
+   * Motion settings went, its cuts did not, and the settings could not be put back (the step is still there to try again).
+   */
+  stepParked: (clipId: string, dir: "undo" | "redo") => Promise<boolean | "half">;
 }
 
 /** A closed clip's next undo / redo step. */
@@ -514,64 +521,75 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   );
 
   const setSettings = useCallback(
-    async (patch: EditSettingsPatch, label?: string) => {
-      return change(() => label ?? settingsLabel(patch), (t) => ({
-        call: () => t.calls.patchEditSettings(patch),
-        optimistic: (v) => applySettingsOptimistic(v, patch),
-      }));
+    async (make: Built<EditSettingsPatch>, label?: string) => {
+      return change((prev) => label ?? settingsLabel(built(make, prev, {})), (t) => {
+        const patch = built(make, t.view, {});
+        return {
+          call: () => t.calls.patchEditSettings(patch),
+          optimistic: (v) => applySettingsOptimistic(v, patch),
+        };
+      });
     },
     [change],
   );
 
   const setEffects = useCallback(
-    async (patch: EffectSettingsPatch, label?: string) => {
-      return change(() => label ?? EFFECTS_LABEL, (t) => ({
-        call: () => t.calls.patchEffects(patch),
-        optimistic: (v) => ({ ...v, effects: { ...v.effects, ...patch } }),
-      }));
+    async (make: Built<EffectSettingsPatch>, label?: string) => {
+      return change(() => label ?? EFFECTS_LABEL, (t) => {
+        const patch = built(make, t.view, {});
+        return {
+          call: () => t.calls.patchEffects(patch),
+          optimistic: (v) => ({ ...v, effects: { ...v.effects, ...patch } }),
+        };
+      });
     },
     [change],
   );
 
-  /** Effect settings, then shot ops, as one undo step: `first` (null: only the ops) sends the settings, `patch` draws them. */
+  /** Effect settings, then shot ops, as one undo step: `send` sends the settings (left out: they are patched, when there are any), `make` draws them. */
   const effectsThenOps = useCallback(
-    (first: ((c: EditCalls) => Promise<EditView>) | null, patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => {
-      const both = first !== null && ops.length > 0;
+    (send: ((c: EditCalls) => Promise<EditView>) | null, make: Built<EffectSettingsPatch>, makeOps: Built<ShotOp[]>, label: string, onPartial?: () => void) => {
       let took = false;
-      return change(() => label, (t) => ({
-        // the settings first, then the cuts: a failure after the first leaves the engine changed (still one step back)
-        call: async () => {
-          let v: EditView | null = null;
-          if (first) {
-            v = await first(t.calls);
-            took = true;
-          }
-          if (ops.length) {
-            try {
-              v = await t.calls.patchShots(ops);
-            } catch (e) {
-              if (took) onPartial?.();
-              throw e;
+      return change(() => label, (t) => {
+        const patch = built(make, t.view, {});
+        const ops = built(makeOps, t.view, []);
+        // neither (another change got there first): an empty patch, so the request still has an answer
+        const first = send ?? (Object.keys(patch).length || !ops.length ? (c: EditCalls) => c.patchEffects(patch) : null);
+        const both = first !== null && ops.length > 0;
+        return {
+          // the settings first, then the cuts: a failure after the first leaves the engine changed (still one step back)
+          call: async () => {
+            let v: EditView | null = null;
+            if (first) {
+              v = await first(t.calls);
+              took = true;
             }
-          }
-          return v!;
-        },
-        partial: () => both && took,
-        recordPartial: true,
-        quietPartial: !!onPartial,
-        refusable: !both,
-        optimistic: (v) => applyOpsOptimistic({ ...v, effects: { ...v.effects, ...patch } }, ops),
-      }));
+            if (ops.length) {
+              try {
+                v = await t.calls.patchShots(ops);
+              } catch (e) {
+                if (took) onPartial?.();
+                throw e;
+              }
+            }
+            return v!;
+          },
+          partial: () => both && took,
+          recordPartial: true,
+          quietPartial: !!onPartial,
+          refusable: !both,
+          optimistic: (v) => applyOpsOptimistic({ ...v, effects: { ...v.effects, ...patch } }, ops),
+        };
+      });
     },
     [change],
   );
   const setEffectsAndOps = useCallback(
-    async (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) =>
-      effectsThenOps(Object.keys(patch).length ? (c) => c.patchEffects(patch) : null, patch, ops, label, onPartial),
+    async (patch: Built<EffectSettingsPatch>, ops: Built<ShotOp[]>, label: string, onPartial?: () => void) => effectsThenOps(null, patch, ops, label, onPartial),
     [effectsThenOps],
   );
   const applyMotionPreset = useCallback(
-    async (preset: MotionPreset, clear: boolean, ops: ShotOp[], label: string, onPartial?: () => void) =>
+    async (preset: MotionPreset, clear: boolean, ops: Built<ShotOp[]>, label: string, onPartial?: () => void) =>
       effectsThenOps(
         (c) => c.applyMotionPreset(clear ? { preset_id: preset.id, clear_overrides: true } : { preset_id: preset.id }),
         { motion: preset.setting, ...(clear && { kinds: {}, songs: [], parts: [] }) },
@@ -662,12 +680,12 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
 
   /** A closed clip's step: its edit is read as it is now, then the step is sent through its own routes. */
   const stepParked = useCallback(
-    (clip: string, dir: "undo" | "redo"): Promise<boolean> => {
+    (clip: string, dir: "undo" | "redo"): Promise<boolean | "half"> => {
       const pid = idRef.current;
       const mine = scopeOf(pid, clip);
       const target = topOf(projectSteps(parkedRef.current.get(clip) ?? NO_STACKS, queuedNow().filter((q) => q.scope === mine))[dir]);
       if (!target) return Promise.resolve(false);
-      return hold({ ...target, kind: dir, scope: mine }, () => enqueue(async (): Promise<boolean> => {
+      return hold({ ...target, kind: dir, scope: mine }, () => enqueue(async (): Promise<boolean | "half"> => {
         const entry = topOf((parkedRef.current.get(clip) ?? NO_STACKS)[dir]);
         if (entry?.at !== target.at || pid !== idRef.current || clip === clipRef.current) return false;
         const c = boundCalls(pid, clip);
@@ -676,7 +694,17 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
           if (!cur.edit) return false;
           const { op, effects, effectsMoved, cutMoved } = restorePlan(entry, cur);
           if (effectsMoved) await c.patchEffects(effects);
-          if (cutMoved || !effectsMoved) await c.patchShots([op]);
+          if (cutMoved || !effectsMoved) {
+            try {
+              await c.patchShots([op]);
+            } catch (e) {
+              if (!effectsMoved) return false;
+              // the settings went and the cuts did not: the settings go back too. Not after a request that ran out of
+              // time: the engine may have taken the cuts after all
+              if (asApiError(e).code === "timeout") return "half";
+              return await c.patchEffects(cur.effects).then(() => false, () => "half" as const);
+            }
+          }
           if (pid !== idRef.current) return false;
           const now = parkedRef.current.get(clip);
           if (now) setParked(clip, moveEntry(now, dir, entry, { ...entry, snap: snapshotOf(cur) }));

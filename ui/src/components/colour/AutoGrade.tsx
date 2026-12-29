@@ -67,7 +67,7 @@ export function AutoGrade({ project, colour, cameras, blocked }: { project: Proj
               );
             })}
           </ul>
-          {dark.length > 0 && <p className="t-caption">{`${dark.join(", ")}: 8-bit log, so dark parts are lifted only a little.`}</p>}
+          {dark.length > 0 && <p className="t-caption">{`${dark.join(", ")}: dark parts stay a little dark, to keep them clean.`}</p>}
           {kept > 0 && (
             <div className="auto-kept">
               <span className="t-caption">{`Kept ${kept} ${kept === 1 ? "change" : "changes"} you made.`}</span>

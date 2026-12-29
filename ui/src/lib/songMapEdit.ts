@@ -21,7 +21,8 @@ export const EDGE_PAN_PX = 24;
 /** ⌥⇧ arrows move by a phrase. */
 export const PHRASE_BARS = 8;
 
-export const PAUSED = "Edits are paused until the new analysis is ready.";
+/** True of every way a map can be read-only: a new analysis on its way or failed, or a map that couldn't be read. */
+export const PAUSED = "Edits are paused until the song map is up to date.";
 
 // ---- snapping ---------------------------------------------------------------------------------------
 
@@ -186,6 +187,10 @@ export interface Edit {
   optimistic?: Optimistic;
   /** the time the edit aims at (for rejection copy) */
   target?: number;
+  /** what a refusal names it by ("Drop at 6:50"), when the screen has moved on since */
+  about?: string;
+  /** selected again when it isn't saved (else the selection from before, when `select` changed it) */
+  back?: Selection;
 }
 
 const dropLabel = (a: AnalysisData, d: EffectiveDrop) => `Drop ${dropNumber(a, d)}`;
@@ -463,6 +468,11 @@ export function moveEdge<P extends { start: number; end: number }>(parts: P[], f
 
 /** "Not saved: …" for the engine details the Copy table knows; otherwise the engine's own words. */
 export function rejectionText(detail: string, edit: Edit, g: Grid): string {
+  const text = plainRejection(detail, edit, g);
+  return edit.about ? text.replace(/^(Not saved|Couldn't make that change)/, `${edit.about} not saved`) : text;
+}
+
+function plainRejection(detail: string, edit: Edit, g: Grid): string {
   const at = edit.target ?? 0;
   if (/already a drop/.test(detail)) {
     const b = snapDownbeat(g, at);

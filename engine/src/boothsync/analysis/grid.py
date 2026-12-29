@@ -5,14 +5,14 @@ made trustworthy is reported as an `unsure` span instead.
 
 Pipeline (all pure numpy; the only I/O is `low_onset_envelope` / `kick_onset_envelope` /
 `band_onset_envelopes`). Memory: those three decode the whole file at once (ffmpeg, mono float32:
-a 35-min set is ~67 MB at ENV_SR, ~185 MB at ALIGN_SR) and work on it whole -- the low band in
-float64 (~4 full-length arrays, ~0.5 GB at 8 kHz), the kick envelope in float32 with float64
-running sums, the band envelopes in 60 s blocks. Measured on the real masters: ~2.3-2.6 GB peak
-for a process that separated, enveloped and gridded two sets in turn (separation itself streams).
+a 35-min set is ~67 MB at ENV_SR, ~185 MB at ALIGN_SR) and work on it in 60 s blocks, so what they
+add to it grows with the frames of the envelope only, not with the samples.
 1. Period prior: robust local mode of raw inter-beat intervals (never the plain median, which the
    50 fps frame quantisation of beat_this biases). The local prior (+-60 s) is confined to +-15% of
    the set-wide mode, so a long lock-up or a stretch of half-beat extras cannot drag it to x1.25 /
-   x2. Runs more than 15% from the set-wide mode are never tracked (their music ends unsure). The
+   x2. A stretch further off than that (a set going from 128 to 174 BPM) is followed at its own tempo
+   when it lasts a minute or more, keeps that tempo, and the low-band onsets sit on its raw beats and not
+   between them (`_Prior._zones`); without that evidence it is never tracked (its music ends unsure). The
    +-60 s prior also lags an *instant* tempo step: after a step of more than ~6-7% (the run
    tolerance), runs near the step on the minority side are rejected, so up to tens of seconds
    around it are bridged and come out onset-confirmed per beat or unsure (never
@@ -105,6 +105,7 @@ Output contract (`Grid`):
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -145,6 +146,11 @@ CENTRE_MAX = 0.006  # s: clamp on the learned centre of where real beats' onset 
 ERR_MAX = 0.018  # s: worst-case error a confident made-up beat may have (under the 20 ms bar)
 COMPETE_BEATS = 0.3  # ... searched within this fraction of a beat either side
 ANCHOR_DEV = 0.03  # made-up beat intervals must stay this close to the anchor tempo
+ZONE_MIN_S = 60.0  # s: a tempo more than 15% from the set's own must last this long to be another track's (`_Prior`)
+ZONE_STEP = 0.03  # ... with no jump of more than this in 5 s
+ZONE_STEADY = 0.6  # ... kept by at least this share of its raw intervals
+ZONE_AGREE = 0.3  # ... with its low-band onsets this much more on its raw beats than between them (-1..1)
+ZONE_REPEATS = 1.25  # ... and repeating this much more after its beat than after a beat of the set's tempo
 TEMPO_JUMP = 0.15  # confident tempi either side of a transition may differ by at most this
 JUNCTION_DEV = 0.02  # runs whose edge tempi differ more than this meet at a tempo kink
 RUN_MISS_MADE_UP = 3  # unmatched run indices count as made up from a streak this long
@@ -222,6 +228,28 @@ class _State:
 
 # ---------------------------------------------------------------------------------- envelope
 
+BLOCK_S = 60  # the low-band and kick envelopes take this much of the signal at a time ...
+BLOCK_PAD_S = 2  # ... the low band with this much more either side: its filter's ringing is long gone by then
+
+
+def _energies(blocks: Iterable[np.ndarray], size: int, centres: np.ndarray,
+              windows: list[tuple[int, int]]) -> tuple[list[np.ndarray], float]:
+    """The energy of a signal of `size` samples, given in `blocks`, in each window (from, to) of samples
+    around each of `centres` (ascending), and in all of it. Read off one running sum that goes on from
+    block to block, so it is the same number however the signal is cut up."""
+    out = [np.zeros(len(centres)) for _ in windows]
+    a, total = 0, 0.0
+    for y in blocks:
+        b = a + len(y)
+        c = np.cumsum(np.concatenate([[total], np.square(y)]))  # c[i]: the energy before sample a + i
+        for e, (d0, d1) in zip(out, windows):
+            for d, sign in ((d1, 1.0), (d0, -1.0)):
+                i = int(np.searchsorted(centres, a - d, "right")) if a > 0 else 0
+                j = int(np.searchsorted(centres, b - d, "right")) if b < size else len(centres)
+                e[i:j] += sign * c[np.clip(centres[i:j] + d, 0, size) - a]
+        a, total = b, float(c[-1])
+    return out, total
+
 
 def low_onset_from_signal(x: np.ndarray, sr: int, rate: int = ENV_RATE) -> np.ndarray:
     """Low-band (40-200 Hz) onset strength at `rate` frames/s; frame i is time i / rate."""
@@ -241,30 +269,46 @@ def kick_onset_from_signal(x: np.ndarray, sr: int, rate: int = ENV_RATE) -> np.n
     n = int(len(x) * rate / sr)
     if len(x) < sr // 10:
         return np.zeros(max(1, n), dtype=np.float32)
-    y = sosfilt(butter(4, KICK_LP, btype="lowpass", fs=sr, output="sos").astype(np.float32), x)
+    sos = butter(4, KICK_LP, btype="lowpass", fs=sr, output="sos").astype(np.float32)
+
+    def low() -> Iterator[np.ndarray]:
+        state = np.zeros((len(sos), 2), dtype=np.float32)
+        for a in range(0, len(x), BLOCK_S * sr):
+            y, state = sosfilt(sos, x[a : a + BLOCK_S * sr], zi=state)
+            yield y
+
     w = max(1, int(round(KICK_WIN * sr)))
-    c = np.concatenate([[0.0], np.cumsum(np.square(y), dtype=np.float64)])
     centres = np.round(np.arange(n) * sr / rate).astype(np.int64)
-    pre = (c[np.clip(centres, 0, len(y))] - c[np.clip(centres - w, 0, len(y))]) / w
-    post = (c[np.clip(centres + w, 0, len(y))] - c[np.clip(centres, 0, len(y))]) / w
-    floor = 0.01 * float(c[-1] / len(y)) + 1e-12
-    return np.maximum(np.log10(post + floor) - np.log10(pre + floor), 0.0).astype(np.float32)
+    (pre, post), total = _energies(low(), len(x), centres, [(-w, 0), (0, w)])
+    floor = 0.01 * (total / len(x)) + 1e-12
+    for e in (pre, post):  # in place: a frame a millisecond is many
+        e /= w
+        e += floor
+        np.log10(e, out=e)
+    post -= pre
+    return np.maximum(post, 0.0, out=post).astype(np.float32)
 
 
 def band_onset_from_signal(x: np.ndarray, sr: int, band: tuple[float, float], rate: int = ENV_RATE) -> np.ndarray:
     """Onset strength (positive log-energy slope, 20 ms windows) of `band` at `rate` frames/s."""
-    x = np.asarray(x, dtype=np.float64)
+    x = np.asarray(x)
     if len(x) < sr // 10:
         return np.zeros(max(1, int(len(x) * rate / sr)), dtype=np.float32)
-    y = sosfiltfilt(butter(4, band, btype="bandpass", fs=sr, output="sos"), x)
+    sos = butter(4, band, btype="bandpass", fs=sr, output="sos")
+
+    def in_band() -> Iterator[np.ndarray]:
+        block, pad = BLOCK_S * sr, BLOCK_PAD_S * sr
+        for a in range(0, len(x), block):
+            lo = max(0, a - pad)
+            y = sosfiltfilt(sos, np.asarray(x[lo : a + block + pad], dtype=np.float64))
+            yield y[a - lo : a - lo + block]
+
     hop = sr / rate
     n = int(len(x) / hop)
     half = int(round(hop))  # 20 ms energy window centred on the frame
-    c = np.concatenate([[0.0], np.cumsum(y * y)])
     centres = np.round(np.arange(n) * hop).astype(np.int64)
-    lo = np.clip(centres - half, 0, len(y))
-    hi = np.clip(centres + half, 0, len(y))
-    e = (c[hi] - c[lo]) / (2 * half)
+    (e,), _ = _energies(in_band(), len(x), centres, [(-half, half)])
+    e /= 2 * half
     le = np.log10(e + 0.01 * float(np.mean(e)) + 1e-12)
     d = np.zeros(n)
     d[1:-1] = (le[2:] - le[:-2]) / 2
@@ -366,24 +410,74 @@ def _mode(vals: np.ndarray) -> float:
     return float(m)
 
 
-class _Prior:
-    """Local beat-period prior: mode of raw IBIs in +-60 s, kept within 15% of the global mode."""
+def _repeats(x: np.ndarray, rate: int, period: float) -> float:
+    """How strongly an onset envelope repeats after one and two beats of `period` (each -1..1, the best lag within
+    3%, summed): the correlation of the envelope with itself that much later."""
+    x = np.asarray(x, float) - float(np.mean(x)) if len(x) else np.zeros(0)
+    power = float(np.dot(x, x))
+    if power <= 0:
+        return 0.0
+    out = 0.0
+    for beats in (1, 2):
+        lag = beats * period * rate
+        lags = range(max(1, int(round(0.97 * lag))), int(round(1.03 * lag)) + 1)
+        out += max((float(np.dot(x[k:], x[:-k])) / power for k in lags if k < len(x)), default=0.0)
+    return out
 
-    def __init__(self, b: np.ndarray):
+
+class _Prior:
+    """Local beat-period prior: mode of raw IBIs in +-60 s, kept within 15% of the global mode, except over a
+    zone where the raw beats keep another tempo for long and the onsets say it is real (`_zones`)."""
+
+    def __init__(self, b: np.ndarray, env: np.ndarray | None = None, rate: int = ENV_RATE):
         ibi = np.diff(b)
         mid = (b[1:] + b[:-1]) / 2
         ok = (ibi > 0.2) & (ibi < 1.5)
-        ibi, mid = ibi[ok], mid[ok]
+        at, ibi, mid = b[:-1][ok], ibi[ok], mid[ok]
         self.global_p = _mode(ibi) if len(ibi) else 0.5
         g = self.global_p
-        band = (ibi > 0.85 * g) & (ibi < 1.15 * g)
-        ibi, mid = ibi[band], mid[band]
         self.ts = np.arange(b[0], b[-1] + 5.0, 5.0)
-        ps = []
-        for t in self.ts:
-            m = np.abs(mid - t) < 60.0
-            ps.append(_mode(ibi[m]) if m.sum() >= 8 else g)
-        self.ps = np.array(ps)
+        band = (ibi > 0.85 * g) & (ibi < 1.15 * g)
+        self.ps = self._local(ibi[band], mid[band], g)
+        if env is not None and not band.all():
+            free = self._local(ibi, mid, g)
+            for i, j in self._zones(free, at, ibi, mid, env, rate):
+                self.ps[i:j] = free[i:j]
+
+    def _local(self, ibi: np.ndarray, mid: np.ndarray, g: float) -> np.ndarray:
+        """The mode of the intervals within 60 s of each of `ts` (`g` where there are too few)."""
+        lo, hi = np.searchsorted(mid, self.ts - 60.0, "right"), np.searchsorted(mid, self.ts + 60.0, "left")
+        return np.array([_mode(ibi[i:j]) if j - i >= 8 else g for i, j in zip(lo, hi)])
+
+    def _zones(self, free: np.ndarray, at: np.ndarray, ibi: np.ndarray, mid: np.ndarray, env: np.ndarray,
+               rate: int) -> list[tuple[int, int]]:
+        """Index ranges of `ts` whose own tempo (`free`) is outside the 15% band and still the music's: it runs on
+        without a jump for ZONE_MIN_S, most raw intervals there keep it, the low-band onsets sit on its raw beats
+        and not between them, and they repeat at its beat more than at the set's. Under a tracker locked onto x1.25 /
+        x1.5 / x0.75 of the tempo the music still repeats at the set's beat, however long it lasts. Twice or half the set's tempo
+        isn't one either: the tracker follows those at the set's own tempo."""
+        g = self.global_p
+        octave = [np.abs(free / (k * g) - 1) <= TEMPO_DEV for k in (0.5, 2.0)]
+        out_of_band = (np.abs(free / g - 1) >= 0.15) & ~octave[0] & ~octave[1]
+        zones = []
+        for i, j in _segments(out_of_band):
+            jumps = np.flatnonzero(np.abs(np.diff(np.log(free[i:j]))) > ZONE_STEP) + i + 1
+            edges = [i, *jumps, j]
+            for lo, hi in zip(edges[:-1], edges[1:]):
+                if (hi - lo) * 5.0 < ZONE_MIN_S:
+                    continue
+                here = (mid >= self.ts[lo] - 2.5) & (mid < self.ts[hi - 1] + 2.5)
+                p = np.interp(mid[here], self.ts[lo:hi], free[lo:hi])
+                steady = np.abs(ibi[here] / p - 1) <= 0.08
+                if not len(steady) or steady.mean() < ZONE_STEADY:
+                    continue
+                a, bb = _onsets(env, rate, at[here][steady], p[steady], _env_bias(env, rate, at[here], steady))
+                if not a.sum() - bb.sum() >= ZONE_AGREE * (a.sum() + bb.sum()) > 0:
+                    continue
+                x = env[max(0, int(self.ts[lo] * rate)) : int(self.ts[hi - 1] * rate)]
+                if _repeats(x, rate, float(np.median(p))) > ZONE_REPEATS * max(_repeats(x, rate, g), 0.0):
+                    zones.append((lo, hi))
+        return zones
 
     def __call__(self, t: float) -> float:
         return float(np.interp(t, self.ts, self.ps))
@@ -1023,7 +1117,7 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
     whole = [(s0, s1)] if s1 > s0 else []
     if len(b) < MIN_RUN:
         return Grid(unsure=whole)
-    prior = _Prior(b)
+    prior = _Prior(b, env, env_rate)
     runs = _select_runs(_track_runs(b, prior), prior)
     if not runs:
         return Grid(unsure=whole)

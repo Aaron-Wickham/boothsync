@@ -61,6 +61,14 @@ it("an oval's corner is on its line: taken and let go where it is, nothing chang
   expect(onDrag.mock.calls.at(-1)![0]).toMatchObject({ w: 0.5, h: 0.6 });
 });
 
+it("a handle can be taken from just outside it", async () => {
+  const { onCommit } = await show();
+  const width = document.querySelectorAll(".area-hit")[0];
+  expect(Number(width.getAttribute("r"))).toBeGreaterThanOrEqual(12); // 24px across
+  pull(width, [160, 70], [170, 70]);
+  expect(onCommit.mock.calls.at(-1)![0]).toEqual({ ...area, w: 0.6 });
+});
+
 it("goes by the keys, a held one saved once", async () => {
   const { onCommit } = await show();
   vi.useFakeTimers();
@@ -82,4 +90,19 @@ it("one that follows the DJ is drawn, taken and let go where they are now", asyn
   expect(onCommit.mock.calls[0][0]).toEqual({ ...area, x: 0.6, y: 0.4, follow: [0.5, 0.5] });
   pull(screen.getByRole("slider", { name: "Width" }), [170, 70], [190, 70]);
   expect(onCommit.mock.calls.at(-1)![0]).toMatchObject({ w: 0.6, follow: [0.5, 0.5] });
+});
+
+it.each([["Esc", () => fireEvent.keyDown(window, { key: "Escape" })], ["a window that loses focus", (el: Element) => (fireEvent.blur(el), fireEvent.blur(window))]])("%s puts it back where it was, and the rest of the press does nothing", async (_, takeAway) => {
+  const { onDrag, onCommit } = await show();
+  const el = screen.getByRole("slider", { name: "Move the area" });
+  fireEvent.pointerDown(el, { clientX: 100, clientY: 60, button: 0, pointerId: 1 });
+  fireEvent.pointerMove(el, { clientX: 120, clientY: 50, pointerId: 1 });
+  takeAway(el);
+  expect(onDrag).toHaveBeenLastCalledWith(area);
+  fireEvent.pointerMove(el, { clientX: 160, clientY: 50, pointerId: 1 });
+  fireEvent.pointerUp(el, { clientX: 160, clientY: 50, pointerId: 1 });
+  expect(onDrag).toHaveBeenCalledTimes(2);
+  expect(onCommit).not.toHaveBeenCalled();
+  pull(el, [100, 60], [120, 50]);
+  expect(onCommit).toHaveBeenCalledTimes(1);
 });

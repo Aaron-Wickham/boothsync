@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AnalysisData, EffectiveDrop, EffectivePart, EffectiveSong, EffectSettings, PartKind, Shot } from "../api/types";
 import { effectiveMotion, motionAt, motionBeneath, type Level } from "./ladder";

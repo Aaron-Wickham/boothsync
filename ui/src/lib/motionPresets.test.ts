@@ -1,22 +1,15 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it } from "vitest";
 import type { EffectSetting, EffectSettings, Shot } from "../api/types";
 import { effectFrame, flashAt, motionEvents } from "./effects";
 import { cutMotionLine, effectiveMotion, motionZoom } from "./ladder";
-import { learnPresets, motionChoice, motionPick, presetName } from "./motionPresets";
+import { learnPresets, presetName } from "./motionPresets";
 
 const own: EffectSetting = { on: true, intensity: 50, params: { zoom: { drop: 12 }, ease: "snap" } };
 
 describe("a zoom given in %", () => {
-  it("shows as Custom, and picking it changes nothing", () => {
-    const c = motionChoice(own);
-    expect(c.options.find((o) => o.value === c.value)?.label).toBe("Custom");
+  it("is called Custom", () => {
     expect(presetName(own)).toBe("Custom");
-    expect(motionPick(own, c.value)).toBe(own);
-  });
-  it("gives way to a strength, which leaves the other numbers", () => {
-    expect(motionPick(own, 25)).toEqual({ on: true, intensity: 25, params: { ease: "snap" } });
-    expect(motionPick({ on: false, intensity: 50 }, 75)).toEqual({ on: true, intensity: 75 });
-    expect(motionPick(own, 0)).toEqual({ ...own, on: false });
   });
 });
 

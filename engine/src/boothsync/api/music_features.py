@@ -6,9 +6,8 @@ App-wide (no project):
                                            with `learning`, `library` and `lookup` status
   PATCH  /api/music/settings               {learn_from_answers?, library_folder?, acoustid_key?} ("" clears the key)
   GET    /api/music/learning               how many drop answers there are (every project's) and whether the
-                                           model learned from them is in use (boothsync.analysis.learning)
-  POST   /api/music/learning/train         learn again from every project's answers now (it also does on its
-                                           own, in the background, a few seconds after an answer changes)
+                                           model learned from them is in use (boothsync.analysis.learning). It is
+                                           learned again in the background, a few seconds after an answer changes
   DELETE /api/music/learning               forget what was learned and the answers so far (the analysis' own
                                            scores stand; each project keeps its answers)
 Per project:
@@ -92,7 +91,10 @@ def get_settings(svc: Services = Depends(get_services)) -> dict:
 
 @router.patch("/api/music/settings")
 def patch_settings(body: SettingsPatch, svc: Services = Depends(get_services)) -> dict:
-    changes = body.model_dump(exclude_unset=True)
+    # null is an answer only where there can be nothing: no folder, no key
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in ("library_folder", "acoustid_key")}
+    if not changes:
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send a setting to change."})
     if changes.get("library_folder"):
         folder = Path(changes["library_folder"]).expanduser()
         if not folder.is_dir():
@@ -113,12 +115,6 @@ def get_learning(svc: Services = Depends(get_services)) -> dict:
     return _learning_view(svc)
 
 
-@router.post("/api/music/learning/train")
-def train_learning(svc: Services = Depends(get_services)) -> dict:
-    learning.retrain(svc.store)
-    return _learning_view(svc)
-
-
 @router.delete("/api/music/learning")
 def forget_learning(svc: Services = Depends(get_services)) -> dict:
     learning.forget(svc.store)
@@ -131,7 +127,7 @@ def _effective(svc: Services, project_id: str):
     project = svc.load(project_id)
     stored = svc.stored_analysis(project_id)
     if stored is None or project.master_audio is None or not is_current(stored, project.master_audio):
-        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish."})
+        raise svc.no_analysis(project, "")
     return project, stored, svc.effective(project_id, stored, project.analysis_overrides, project.tracklist)
 
 

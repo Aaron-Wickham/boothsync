@@ -28,6 +28,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, ApiError, renderResult, startRender, subscribe } from "../api/client";
 import App from "../App";
+import { quiet } from "../test/quiet";
 import { resetFxPreview } from "../lib/useProgramEffects";
 
 const a = vi.mocked(api);
@@ -212,6 +213,7 @@ async function more(l: ReturnType<typeof within>, name: string) {
   await l.findAllByRole("listitem");
   fireEvent.click(l.getByRole("button", { name: "More for your clips" }));
   fireEvent.click(await screen.findByRole("menuitem", { name }));
+  await quiet(); // the answer, and the list read again after it
 }
 const addEvery = (l: ReturnType<typeof within>) => more(l, "Add a clip for every drop");
 const exportAll = (l: ReturnType<typeof within>) => more(l, "Export all to Premiere");
@@ -429,10 +431,13 @@ describe("Clips: MP4 renders and written files", () => {
     await waitFor(() => expect(vi.mocked(startRender).mock.calls.map(([, w]) => w)).toEqual([{ clip_id: "c" }, { clip_id: "d" }]));
     act(() => emit({ type: "job", job: job({ id: "j-c", status: "done", progress: 1 }) }));
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "running", progress: 0.5 }) }));
-    expect(await l.findByRole("progressbar", { name: "Saving MP4s" })).toHaveAttribute("aria-valuenow", "75");
+    expect(await l.findByRole("progressbar", { name: "Saving clips" })).toHaveAttribute("aria-valuenow", "75");
     expect(l.getByText("Saving 2 of 2")).toBeInTheDocument();
+    // the last file is still being finished: not 100% until it is saved
+    act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "running", progress: 1 }) }));
+    await waitFor(() => expect(l.getByRole("progressbar", { name: "Saving clips" })).toHaveAttribute("aria-valuenow", "99"));
     act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "done", progress: 1 }) }));
-    expect(await l.findByText("2 MP4s saved")).toBeInTheDocument();
+    expect(await l.findByText("2 clips saved")).toBeInTheDocument();
   });
 
   it("a clip export lists its poster frames and keeps the crowd folder line only with the crowd on", async () => {

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 import type { SyncResult } from "../api/types";
@@ -345,7 +346,7 @@ describe("sync readout", () => {
   it("where the camera starts and how sure, in plain words", () => {
     const s = fitted({ offset_s: -64.68, drift_ppm: -17.84, nudge_s: 2 * (1001 / 30000), confidence: 0.951 });
     expect(syncReadout(s)).toBe("Starts 1:05 before the music · 95% sure");
-    expect(syncReadout(fitted({ offset_s: 3725.5, drift_ppm: 0, confidence: 1 }))).toBe("Starts 62:06 after the music · 100% sure");
+    expect(syncReadout(fitted({ offset_s: 3725.5, drift_ppm: 0, confidence: 1 }))).toBe("Starts 1:02:06 after the music · 100% sure");
   });
 });
 

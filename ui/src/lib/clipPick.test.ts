@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { analysisData } from "../test/analysisFixtures";
 import { dragPick, dropsIn, firstPick, movePick, pickTooShort, songView } from "./clipPick";
@@ -30,6 +31,10 @@ describe("Add a clip: the part picked", () => {
     expect(movePick(p, "end", 155, view)).toEqual({ start: 150, end: 165 });
     expect(movePick(p, "end", 290, view)).toEqual({ start: 150, end: 210 });
     expect(movePick(p, "start", 90, view)).toEqual({ start: 120, end: 180 });
+  });
+  it("stays in the view when the part is too short to be 15 s there", () => {
+    expect(movePick({ start: 0, end: 5 }, "start", 3, { start: 0, end: 300 })).toEqual({ start: 0, end: 5 });
+    expect(movePick({ start: 290, end: 300 }, "end", 295, { start: 0, end: 300 })).toEqual({ start: 290, end: 300 });
   });
   it("starts from 30 s in the middle, and knows a part too short", () => {
     expect(firstPick(view)).toEqual({ start: 185, end: 215 });

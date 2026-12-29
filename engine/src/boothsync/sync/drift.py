@@ -46,17 +46,20 @@ def fit_drift(
 
     best: np.ndarray | None = None
     best_key = (-1, -1.0)
-    for i in range(n):
-        for j in range(i + 1, n):
-            dx = x[j] - x[i]
-            if dx == 0:
-                continue
-            b = (y[j] - y[i]) / dx
-            a = y[i] - b * x[i]
-            inl = np.abs(y - (a + b * x)) <= thr
-            key = (int(inl.sum()), float(s[inl].sum()))
+    for i in range(n - 1):  # all the lines through point i at once: a four-hour recording has 115,000 pairs
+        dx = x[i + 1 :] - x[i]
+        ok = dx != 0
+        b = (y[i + 1 :][ok] - y[i]) / dx[ok]
+        near = np.abs(y - ((y[i] - b * x[i])[:, None] + b[:, None] * x)) <= thr
+        counts = near.sum(axis=1)
+        for k in np.flatnonzero(counts >= best_key[0]):
+            key = (int(counts[k]), float(s[near[k]].sum()))
             if key > best_key:
-                best_key, best = key, inl
+                best_key, best = key, near[k].copy()
+                if key[0] == n:
+                    break
+        if best_key[0] == n:
+            break  # every point is on this line: no other can hold more of them
     if best is None:  # a single window (or all at the same rec_t)
         a0 = float(np.median(y))
         best = np.abs(y - a0) <= thr

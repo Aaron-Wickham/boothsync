@@ -26,7 +26,7 @@ import {
   type AnalysisBrief,
 } from "../lib/editPanel";
 import { recordingLabel, labelText } from "../lib/recordingLabel";
-import { ALL_LOCKED, shotsIn, type EditActions } from "../lib/useEditActions";
+import { ALL_LOCKED, SAVE_AGAIN, shotsIn, type EditActions } from "../lib/useEditActions";
 import { Segmented, type RadioOption } from "../ui/Segmented";
 import ConfirmDialog from "./ConfirmDialog";
 import { ProgressBar } from "./JobProgress";
@@ -289,7 +289,7 @@ export interface EditPanelProps {
   /** the step the panel is shown on: Cuts has the generator controls, Motion the Motion ladder */
   step: PanelStep;
   /** the editing ladder: on Cuts (with an edit) the CutsPanel in place of Re-cut, Energy and the mix; on Motion the MotionPanel */
-  ladder?: (blockedId: string | undefined, engineDown: boolean) => ReactNode;
+  ladder?: (blockedId: string | undefined) => ReactNode;
   /** the playhead to a moment (a row of "things to look at") */
   onJump?: (t: number) => void;
 }
@@ -383,8 +383,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
     : (a.busy ??
       (a.saveFail ? (
         <>
-          {a.saveFail === "Retry" ? "Not saved. " : `Not saved. ${a.saveFail}`}
-          {a.saveFail === "Retry" && (
+          {a.saveFail === SAVE_AGAIN ? "Not saved. " : `Not saved. ${a.saveFail}`}
+          {a.saveFail === SAVE_AGAIN && (
             <Button variant="danger" size="sm" onClick={a.retrySave}>
               Try again
             </Button>
@@ -459,7 +459,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         </Button>
       )}
       <p className="t-caption" title={`Liveliness ${Math.round(edit.stats.alive)} of 100: how much moves on screen.`}>
-        {`A cut about every ${plural(edit.stats.median_shot_beats, "beat")}`}
+        {/* one shot has no pace, and without a beat (the engine's no_cuts) there is nothing to count in */}
+        {edit.stats.shots > 1 && !edit.notes.some((n) => n.code === "no_cuts") && `A cut about every ${plural(Math.max(1, Math.round(edit.stats.median_shot_beats)), "beat")}`}
         <span className="sr-only">{` · liveliness ${Math.round(edit.stats.alive)} of 100`}</span>
       </p>
     </>
@@ -507,7 +508,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         </Notice>
       )}
 
-      {!onCuts && ladder?.(bid, engineDown)}
+      {!onCuts && ladder?.(bid)}
 
       {onCuts && !edit && !block && plain}
 
@@ -531,7 +532,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           <IssueList issues={view.issues} onJump={(t) => onJump?.(t)} />
           <div className={stale ? "stale-dim" : undefined}>
             {ladder ? (
-              ladder(bid, engineDown)
+              ladder(bid)
             ) : (
               <div className="sections">
                 {plain}

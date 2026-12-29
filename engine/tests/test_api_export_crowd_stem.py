@@ -151,7 +151,7 @@ def test_the_changed_since_export_check_builds_nothing(client, live, clock, monk
     client.post(url(pid, "/premiere"))
     for name in ("full_set_sequence", "write_xmeml", "ensure_stem", "_measured_gain", "master_peak_db"):
         monkeypatch.setattr(export_api, name, lambda *a, _n=name, **k: pytest.fail(f"{_n} ran for a view"))
-    monkeypatch.setattr(export_api.subprocess, "run", lambda *a, **k: pytest.fail("a process ran for a view"))
+    monkeypatch.setattr(export_api, "one_shot", lambda *a, **k: pytest.fail("a process ran for a view"))
     assert client.get(url(pid)).json()["done"] is True
     assert client.patch(url(pid, "/settings"), json={"crowd_level": "low"}).json()["done"] is False
     assert client.patch(url(pid, "/settings"), json={"crowd_level": "medium"}).json()["done"] is True

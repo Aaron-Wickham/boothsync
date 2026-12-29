@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { RoomSound } from "../api/types";
 import { cam, media, project, rec, sync } from "../test/fixtures";

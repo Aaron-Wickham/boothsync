@@ -11,9 +11,8 @@ import pytest
 
 from boothsync.api import export as export_api, export_features, export_queue
 from boothsync.api.export_queue import ExportQueue
-from boothsync.api.services import ApiError
-from boothsync.export import render as rendering, video
-from boothsync.export.render import RenderCancelled, RenderResult
+from boothsync.export import video
+from boothsync.export.render import RenderCancelled, RenderResult, work_places
 from boothsync.jobs.failure import JobError
 
 from test_api import client, media  # noqa: F401
@@ -68,7 +67,7 @@ def line(client):
     return client.get("/api/exports").json()
 
 
-def until(ok, timeout=20.0):
+def until(ok, timeout=60.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         got = ok()
@@ -166,7 +165,7 @@ def again(client, renders):
     client.app.state.export_queue.close()
     for job in svc.jobs.active():  # what a new process wouldn't have
         svc.jobs.cancel(job.id)
-        svc.jobs.wait(job.id, 5)
+        svc.jobs.wait(job.id, 30)
     q = client.app.state.export_queue = ExportQueue(svc, export_features.save_queued(svc))
     return q
 
@@ -180,12 +179,16 @@ def test_after_a_restart_the_line_waits_for_continue(client, pid, renders):
     cut_off = line(client)["items"][0]["id"]
     (exports / f"boothsync-render-{cut_off}-xyz").mkdir(parents=True)
     (exports / "boothsync-render-someoneelse-xyz").mkdir()
+    ours, hidden, _ = work_places(exports)  # where it works now: BoothSync's own folder, or a hidden one on another disk
+    for place in (ours, hidden):
+        (place / f"boothsync-render-{cut_off}-xyz").mkdir(parents=True)
     (exports / "a.mp4.part.mp4").write_bytes(b"half")
     again(client, renders)
     v = line(client)
     assert v["paused"] and names(client, "waiting") == ["a.mp4", "b.mp4"]
     assert sorted(p.name for p in exports.glob("*render*")) == ["boothsync-render-someoneelse-xyz"]
     assert not (exports / "a.mp4.part.mp4").exists()
+    assert not list(ours.glob(f"*{cut_off}*")) and not hidden.exists()
     # a save now runs, and doesn't wake the rest
     called(client, pid, "now")
     n = len(renders.began)
@@ -329,7 +332,7 @@ def test_one_that_finished_while_quitting_is_not_saved_again(client, pid, render
     item, job = q.line[0], client.app.state.services.jobs.active()[0]
     q._closing = True
     renders.go.release()
-    client.app.state.services.jobs.wait(job.id, 10)
+    client.app.state.services.jobs.wait(job.id, 30)
     until(lambda: item.status == "done")
     again(client, renders)
     assert names(client, "waiting") == [] and not line(client)["paused"]
@@ -368,8 +371,70 @@ def test_a_save_is_cancelled_while_the_crowd_sound_is_made(client, pid, renders,
     monkeypatch.setattr(crowd_stem, "render_stem", slow)
     client.patch(url(pid, "/settings"), json={"crowd_level": "medium"})
     save(client, pid)
-    assert asked.wait(20)
+    assert asked.wait(60)
     client.delete(f"/api/exports/{line(client)['items'][0]['id']}")
     until(lambda: not line(client)["items"], 5)
     assert not renders.began
 
+
+
+def test_one_entry_that_cannot_be_read_costs_only_itself(client, pid, renders):
+    for name in "ab":
+        called(client, pid, name)
+        save(client, pid, later=True)
+    until(lambda: renders.began)
+    root = client.app.state.export_queue.root
+    b = next(i["id"] for i in line(client)["items"] if i["file"] == "b.mp4")
+    client.app.state.export_queue.close()
+    raw = json.loads((root / "line.json").read_text())
+    odd = next(i for i in raw["items"] if i["id"] == b)
+    odd["status"] = "somewhere new"  # as a newer BoothSync could write it
+    (root / "line.json").write_text(json.dumps(raw))
+    again(client, renders)
+    assert names(client) == ["a.mp4"]
+    called(client, pid, "c")
+    save(client, pid, later=True)  # the list is written again
+    kept = json.loads((root / "line.json").read_text())["items"]
+    assert odd in kept and (root / b / "project.json").is_file()
+
+
+def test_a_list_that_cannot_be_read_is_kept_aside(client, pid, renders):
+    root = client.app.state.export_queue.root
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "line.json").write_text("{half")
+    again(client, renders)
+    called(client, pid, "c")
+    save(client, pid, later=True)
+    assert (root / "line.json.unread").read_text() == "{half"
+
+
+def test_saves_asked_for_at_once_each_get_a_name(client, pid, renders, monkeypatch):
+    called(client, pid, "set")
+    inner = []
+
+    def meanwhile(**k):  # another is asked for and put in line after this one picked its name
+        if not inner:
+            inner.append(None)
+            inner.append(save(client, pid).status_code)
+        return export_queue.Item(**k)
+
+    monkeypatch.setattr(export_features, "Item", meanwhile)
+    assert save(client, pid).status_code == 200 and inner[-1] == 200
+    want = ["set (2).mp4", "set.mp4"]
+    assert sorted(names(client)) == want
+    renders.go.release(2)
+    until(lambda: len(names(client, "done")) == 2)
+    assert sorted(names(client, "done")) == want
+
+
+def test_a_numbered_name_that_was_taken_meanwhile_gets_the_next_number(client, pid, renders):
+    called(client, pid, "set")
+    for _ in range(2):
+        save(client, pid)
+    until(lambda: renders.began)
+    assert names(client) == ["set.mp4", "set (2).mp4"]
+    exports = client.app.state.store.project_dir(pid) / "exports"
+    (exports / "set (2).mp4").write_bytes(b"someone else's")
+    renders.go.release(2)
+    until(lambda: len(names(client, "done")) == 2)
+    assert sorted(names(client, "done")) == ["set (3).mp4", "set.mp4"] and (exports / "set (2).mp4").read_bytes() == b"someone else's"

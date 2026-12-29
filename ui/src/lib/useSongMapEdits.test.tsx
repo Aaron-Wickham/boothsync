@@ -79,3 +79,23 @@ describe("useSongMapEdits: an undo the engine refuses (U13)", () => {
     expect(hook.result.current.undoAt!).toBeGreaterThan(first);
   });
 });
+
+it("a change that can't be saved can be discarded: later edits and Undo work again", async () => {
+  const { hook } = mount();
+  patchOverrides.mockResolvedValue(ready());
+  act(() => hook.result.current.submit(edit("First")));
+  await waitFor(() => expect(hook.result.current.save.kind).toBe("saved"));
+  patchOverrides.mockRejectedValue(new ApiError(500, "http_500", ""));
+  act(() => {
+    hook.result.current.submit(edit("Second"));
+    hook.result.current.submit(edit("Built on it"));
+  });
+  await waitFor(() => expect(hook.result.current.save.kind).toBe("failed"));
+  act(() => hook.result.current.discard());
+  expect(hook.result.current.save.kind).toBe("idle");
+  expect(hook.result.current.undoLabel).toBe("First");
+  patchOverrides.mockClear().mockResolvedValue(ready());
+  act(() => hook.result.current.undo());
+  await waitFor(() => expect(hook.result.current.redoLabel).toBe("First"));
+  expect(patchOverrides).toHaveBeenCalledTimes(1);
+});

@@ -41,7 +41,7 @@ export function Dialog({ title, onClose, children, actions, describedBy, dismiss
   useLayer(true, () => can.current && close.current(), true);
 
   return createPortal(
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && dismissible && onClose()}>
+    <div className="overlay" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && dismissible && onClose()}>
       <div ref={ref} className={wide ? "panel dialog wide" : "panel dialog"} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy}>
         <h2 id={titleId}>{title}</h2>
         <div className="dialog-body">{children}</div>

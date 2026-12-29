@@ -149,9 +149,23 @@ export function canvasSize(video: { w: number; h: number }, box: { w: number; h:
   return { w: Math.max(1, Math.round(video.w * k)), h: Math.max(1, Math.round(video.h * k)) };
 }
 
-const cubes = new Map<string, Promise<Cube>>();
-/** as many tables as are kept, the last used ones; more than the cameras that play at once */
-const KEPT = 24;
+/** name -> its table, and how big it is once it is here */
+const cubes = new Map<string, { table: Promise<Cube>; bytes: number }>();
+/** How much of the tables is kept, the last used ones: one with many areas is a hundred times a plain one. A test makes it smaller. */
+export const keptTables = { bytes: 256 * 1024 * 1024 };
+/** the chip keeps the same, but never fewer than the cameras that play at once: they would be sent again for every frame */
+const ON_CHIP = 8;
+/** Drop the tables used longest ago until the rest fit, leaving `least`. */
+function trim<K, V>(kept: Map<K, V>, bytesOf: (k: K, v: V) => number, least: number, drop: (k: K, v: V) => void) {
+  let sum = 0;
+  for (const [k, v] of kept) sum += bytesOf(k, v);
+  for (const [k, v] of kept) {
+    if (sum <= keptTables.bytes || kept.size <= least) return;
+    sum -= bytesOf(k, v);
+    kept.delete(k);
+    drop(k, v);
+  }
+}
 
 /** Every colour where it is. */
 const asIs: Cube = { size: 2, rgba: Uint16Array.from({ length: 32 }, (_, i) => (i % 4 === 3 || (i >> 2) & (1 << (i % 4)) ? 0x3c00 : 0)) };
@@ -163,17 +177,23 @@ export function loadCube(url: string): Promise<Cube> {
   if (had) {
     cubes.delete(tag);
     cubes.set(tag, had); // the last used is the last to go
-    return had;
+    return had.table;
   }
-  const p = fetch(url).then(async (r) => {
+  const forget = () => {
+    if (cubes.get(tag) === kept) cubes.delete(tag);
+  };
+  const table = fetch(url).then(async (r) => {
     if (!r.ok) throw new Error(`colour ${r.status}`);
-    if (r.headers.get("cache-control") === "no-store") cubes.delete(tag); // not the colour of that name: shown, not kept
-    return parseCube(await r.arrayBuffer());
+    if (r.headers.get("cache-control") === "no-store") forget(); // not the colour of that name: shown, not kept
+    const cube = parseCube(await r.arrayBuffer());
+    kept.bytes = cube.rgba.byteLength + (cube.way?.points.byteLength ?? 0);
+    trim(cubes, (_, k) => k.bytes, 1, () => {});
+    return cube;
   });
-  cubes.set(tag, p);
-  p.catch(() => cubes.delete(tag)); // asked for again next time
-  while (cubes.size > KEPT) cubes.delete(cubes.keys().next().value!);
-  return p;
+  const kept = { table, bytes: 0 };
+  cubes.set(tag, kept);
+  table.catch(forget); // asked for again next time
+  return table;
 }
 
 const VERTEX = `#version 300 es
@@ -279,11 +299,7 @@ class Painter {
       this.reads(gl.TEXTURE_3D, gl.NEAREST);
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, cube.size, cube.size, cube.size * (areas.length + 1), 0, gl.RGBA, gl.HALF_FLOAT, cube.rgba);
       this.textures.set(cube.rgba, t);
-      while (this.textures.size > KEPT) {
-        const [old, tex] = this.textures.entries().next().value!;
-        gl.deleteTexture(tex);
-        this.textures.delete(old);
-      }
+      trim(this.textures, (rgba) => rgba.byteLength, ON_CHIP, (_, tex) => gl.deleteTexture(tex));
     } else {
       gl.bindTexture(gl.TEXTURE_3D, t);
       this.textures.delete(cube.rgba);
@@ -303,6 +319,11 @@ class Painter {
     const t = this.textures.get(cube.rgba);
     if (t) this.gl.deleteTexture(t);
     this.textures.delete(cube.rgba);
+  }
+
+  /** The chip can't draw Detail: the colour is right, without it. */
+  get noDetail(): boolean {
+    return this.passes === false;
   }
 
   private detail(): DetailPasses | false {
@@ -375,6 +396,31 @@ function getPainter(): Painter | null {
 
 /** Whether the pictures can be drawn in their colour here at all. */
 export const canShowColour = () => getPainter() !== null;
+
+/** Why a picture on screen isn't in its whole colour: this Mac can't draw it, or not its Detail, or a table didn't come. */
+export type ColourTrouble = "chip" | "detail" | "table";
+interface Trouble {
+  /** the tables that didn't come, by address */
+  tables: Set<string>;
+  /** what the chip couldn't draw */
+  drawing: "chip" | "detail" | null;
+  /** ask again for the tables that didn't come */
+  retry: () => void;
+}
+/** one for each picture that is up */
+const troubles = new Set<Trouble>();
+const toldTrouble = new Set<() => void>();
+const troubleChanged = () => toldTrouble.forEach((tell) => tell());
+export function colourTrouble(): ColourTrouble | null {
+  const all = [...troubles];
+  return all.some((t) => t.drawing === "chip") ? "chip" : all.some((t) => t.tables.size) ? "table" : all.some((t) => t.drawing) ? "detail" : null;
+}
+export function onColourTrouble(tell: () => void): () => void {
+  toldTrouble.add(tell);
+  return () => void toldTrouble.delete(tell);
+}
+/** Ask again for every table that didn't come. */
+export const retryColours = () => troubles.forEach((t) => t.retry());
 
 // ---- the Colour step: how the pictures show, and a grade that isn't saved yet. Kept out of React: a drag changes them 60 times a second ----
 
@@ -467,6 +513,27 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
   let before: Cube | null = null;
   let frame = 0;
   const follows = typeof video.requestVideoFrameCallback === "function";
+  const trouble: Trouble = {
+    tables: new Set(),
+    drawing: null,
+    retry: () => {
+      if (trouble.tables.has(url)) loadOwn();
+      if (more.before && trouble.tables.has(more.before)) loadBefore();
+      for (const [u, c] of finer) if (c === false) get({ url: u });
+    },
+  };
+  troubles.add(trouble);
+  const missing = (of: string, is: boolean) => {
+    if (!on || is === trouble.tables.has(of)) return;
+    if (is) trouble.tables.add(of);
+    else trouble.tables.delete(of);
+    troubleChanged();
+  };
+  const drew = (drawing: Trouble["drawing"]) => {
+    if (drawing === trouble.drawing) return;
+    trouble.drawing = drawing;
+    troubleChanged();
+  };
   const hide = () => {
     canvas.style.visibility = "hidden";
     video.style.opacity = "";
@@ -478,10 +545,10 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
   let span = spanAt(spans, clock?.get() ?? 0);
   const get = (s: { url: string } | null | undefined) => {
     if (!s || finer.get(s.url) || finer.get(s.url) === null) return;
-    finer.set(s.url, null);
+    if (!finer.has(s.url)) finer.set(s.url, null); // one that failed keeps the picture drawn while it is asked for again
     loadCube(s.url).then(
-      (c) => finer.set(s.url, c),
-      () => finer.set(s.url, false),
+      (c) => (finer.set(s.url, c), missing(s.url, false)),
+      () => (finer.set(s.url, false), missing(s.url, true)),
     ).then(draw);
   };
   const both = (s: (typeof spans)[number] | null) => {
@@ -519,7 +586,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     if (!on || !now || video.hidden || video.readyState < 2 || !video.videoWidth) return;
     const p = getPainter();
     const onto = p && canvas.getContext("2d", { alpha: false });
-    if (!p || !onto) return hide();
+    if (!p || !onto) return drew("chip"), hide();
     const { w, h } = canvasSize({ w: video.videoWidth, h: video.videoHeight }, { w: canvas.clientWidth, h: canvas.clientHeight }, window.devicePixelRatio || 1);
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
@@ -528,8 +595,9 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     try {
       p.paint(video, now.cube, onto, { left: split ? before : null, warn: stage.warn, view: now.cube.detail && viewOf(canvas), toward: now.toward, t });
     } catch {
-      return hide();
+      return drew("chip"), hide();
     }
+    drew(now.cube.detail && p.noDetail ? "detail" : null);
     canvas.style.visibility = "";
     video.style.opacity = "0";
   };
@@ -564,23 +632,36 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
   const unfollow = clock && (spans.length || more.draft) ? clock.subscribe(moved) : null;
   ahead();
   next();
-  loadCube(url).then(
-    (c) => {
-      cube = c;
-      draw();
-    },
-    () => on && hide(),
-  );
-  if (more.before)
-    loadCube(more.before).then(
+  function loadOwn() {
+    loadCube(url).then(
+      (c) => {
+        cube = c;
+        missing(url, false);
+        draw();
+      },
+      () => {
+        missing(url, true);
+        if (on) hide();
+      },
+    );
+  }
+  function loadBefore() {
+    const from = more.before!;
+    loadCube(from).then(
       (c) => {
         before = c;
+        missing(from, false);
         if (stage.compare !== "after") draw();
       },
-      () => undefined, // Before then shows the grade: better than no picture
+      () => missing(from, true), // Before then shows the grade: better than no picture
     );
+  }
+  loadOwn();
+  if (more.before) loadBefore();
   return () => {
     on = false;
+    troubles.delete(trouble);
+    if (trouble.tables.size || trouble.drawing) troubleChanged();
     unfollow?.();
     redraw.delete(draw);
     if (follows) video.cancelVideoFrameCallback(frame);

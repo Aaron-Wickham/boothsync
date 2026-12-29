@@ -35,7 +35,8 @@ export function ChoiceTiles<T extends string | number>({
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const none = !options.some((o) => o.value === value);
+  // nothing chosen, or what is chosen is off: the first tile that isn't takes the tab stop
+  const none = !options.some((o) => o.value === value && !o.disabled);
   const firstOn = options.findIndex((o) => !o.disabled);
   const move = (e: React.KeyboardEvent, i: number) => {
     if (e.altKey || e.metaKey || e.ctrlKey) return; // ⌥→ and the like belong to the screen's shortcuts
@@ -63,7 +64,7 @@ export function ChoiceTiles<T extends string | number>({
             className="choice-tile"
             title={o.title}
             disabled={disabled || o.disabled}
-            tabIndex={on || (none && i === firstOn) ? 0 : -1}
+            tabIndex={(none ? i === firstOn : on) ? 0 : -1}
             onClick={() => !on && onChange(o.value)}
             onKeyDown={(e) => move(e, i)}
           >

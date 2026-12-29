@@ -1,7 +1,8 @@
 /** The Export panel's words and limits, kept apart from the component so they read as plain rules. */
 import { ApiError } from "../api/client";
-import type { ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, LastExport, Project, RoomCamera } from "../api/types";
+import type { AnalysisView, ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, LastExport, Project, RoomCamera } from "../api/types";
 import { timeoutText } from "./errors";
+import { COPY, mapState } from "./songMap";
 import { toMaster, toRecording } from "./syncMap";
 import { soundRows } from "./roomSound";
 
@@ -110,7 +111,7 @@ export function roomListen(project: Project, cameraId: string, m0: number): { re
 }
 
 /** What the panel and the strip say while the export can't run. */
-export function blockedText(reason: ExportBlockedReason | null): { title: string; body: string; link?: "cuts" | "sync" } {
+export function blockedText(reason: ExportBlockedReason | null): { title: string; body: string; link?: "cuts" } {
   switch (reason) {
     case "no_edit":
       return { title: "Make your cut first", body: "Export takes your cut from the Cuts step.", link: "cuts" };
@@ -119,7 +120,7 @@ export function blockedText(reason: ExportBlockedReason | null): { title: string
     case "no_analysis":
       return { title: "Waiting for the music analysis", body: "Export can start once the music analysis is done." };
     case "no_synced_camera":
-      return { title: "Sync a camera first", body: "Export needs at least one camera in time with the music.", link: "sync" };
+      return { title: "Sync a camera first", body: "A video needs one in time with the music." };
     case "master_offline":
       return { title: "The music is offline", body: "Reconnect its drive, then export." };
     case "music_too_short":
@@ -127,6 +128,15 @@ export function blockedText(reason: ExportBlockedReason | null): { title: string
     default:
       return { title: "Export isn't ready yet", body: "Make your cut first, then export.", link: "cuts" };
   }
+}
+
+/** The export waits for a music analysis that isn't coming: it failed, was canceled or is out of date. Null while one is on its way. */
+export function analysisBlock(v: AnalysisView | null, project: Pick<Project, "master_audio" | "master_offline">): { title: string; body: string; action: string } | null {
+  const ms = mapState(v, { masterSet: !!project.master_audio, masterOffline: project.master_offline, engineLost: false });
+  const next = ms.failure?.action ?? ms.note?.action;
+  if (!v || ms.live || (next !== "retry" && next !== "rerun")) return null;
+  const why = ms.failure && ms.failure.text !== COPY.failed ? ms.failure.text : "Export needs it.";
+  return { title: ms.failure ? "The music analysis failed" : ms.phase === "idle" ? "The music analysis was canceled" : "The music analysis is out of date", body: why, action: next === "retry" ? "Try again" : "Re-run analysis" };
 }
 
 /** A failure in plain words, and the engine's raw code and detail for a "Details" disclosure (null when the line says it all). */

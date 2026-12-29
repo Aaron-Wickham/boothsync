@@ -13,6 +13,8 @@ import pytest
 import soundfile as sf
 from scipy.signal import butter, fftconvolve, resample_poly, sosfiltfilt
 
+from home_guard import RealHomeGuard
+
 
 def _run(args: list[str]) -> None:
     subprocess.run(
@@ -25,7 +27,7 @@ def _run(args: list[str]) -> None:
 # Hosts a test app accepts: the real loopback names plus TestClient's "testserver".
 TEST_HOSTS = ["127.0.0.1", "localhost", "testserver"]
 
-_WAV_SUBTYPES = {"pcm_s16le": "PCM_16", "pcm_s24le": "PCM_24", "pcm_s32le": "PCM_32"}
+_WAV_SUBTYPES = {"pcm_s16le": "PCM_16", "pcm_s24le": "PCM_24", "pcm_s32le": "PCM_32", "pcm_f32le": "FLOAT"}
 
 
 def make_wav(tmp_path: Path, name: str, samples: np.ndarray, sr: int = 48000, codec: str = "pcm_s16le") -> Path:
@@ -187,45 +189,67 @@ def video_factory(tmp_path):
     return _make
 
 
-# The user's real app dir. Tests must never write there (the project
-# registry lives at app_dir()/projects.json); see _isolated_home and the session guard.
+# The user's real app folder, whose projects.json lists their real projects. pytest_configure gives the whole run a
+# scratch one instead, and the guard refuses whatever still reaches for the real one (see home_guard).
 _REAL_HOME = Path.home() / ".boothsync"
-_REAL_HOMES = (_REAL_HOME,)
+_GUARD = RealHomeGuard(_REAL_HOME)
 
 
-def _registry_stamp():
-    stamps = []
-    for home in _REAL_HOMES:
-        try:
-            st = (home / "projects.json").stat()
-            stamps.append((st.st_mtime_ns, st.st_size))
-        except FileNotFoundError:
-            stamps.append(None)
-    return stamps
+def _use_scratch_home(config) -> None:
+    """BOOTHSYNC_HOME for the whole run. Each test has its own on top (_isolated_home); this is what is left between
+    tests, for a thread that outlives its test. It is not put back at the end: such a thread may outlive the run too."""
+    folder = Path(tempfile.mkdtemp(prefix="boothsync-tests-home-"))
+    config.add_cleanup(lambda: shutil.rmtree(folder, ignore_errors=True))
+    os.environ["BOOTHSYNC_HOME"] = str(folder)
+    os.environ["BOOTHSYNC_REKORDBOX"] = str(folder / "no-rekordbox")  # nor this Mac's own rekordbox library
 
 
-def pytest_sessionstart(session):
-    session.config._boothsync_registry_stamp = _registry_stamp()
+def pytest_runtest_logfinish(nodeid, location):
+    """Between two tests, with everything the last one set undone: where a thread left over from it is now."""
+    from boothsync import paths
+
+    if _GUARD.holds(paths.app_dir()):
+        _GUARD.report(f"after {nodeid} the engine's home was the real one")
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error):
+    """What a pytest-xdist worker's guard found, brought to the process that decides whether the run passed."""
+    _GUARD.problems.extend(getattr(node, "workeroutput", {}).get("boothsync_real_home", []))
 
 
 def pytest_sessionfinish(session, exitstatus):
-    before = getattr(session.config, "_boothsync_registry_stamp", None)
-    if _registry_stamp() != before:
-        session.exitstatus = pytest.ExitCode.TESTS_FAILED
-        tr = session.config.pluginmanager.get_plugin("terminalreporter")
-        if tr is not None:
-            tr.write_line(f"FAILED: the test run changed a real projects.json in {' or '.join(map(str, _REAL_HOMES))}", red=True)
+    if hasattr(session.config, "workeroutput"):
+        session.config.workeroutput["boothsync_real_home"] = list(_GUARD.problems)
+    if not _GUARD.problems:
+        return
+    session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    tr = session.config.pluginmanager.get_plugin("terminalreporter")
+    if tr is not None:
+        tr.write_line(f"\nFAILED: the tests reached for the real {_REAL_HOME}:", red=True)
+        for line in _GUARD.problems[:20]:
+            tr.write_line(f"  {line}", red=True)
+
+
+@pytest.fixture(scope="session")
+def _model_weights():
+    """A copy of the model weights already on this Mac, for the slow tests: the real folder is only read. With none
+    there, the engine fetches them into the copy."""
+    folder = Path(tempfile.mkdtemp(prefix="boothsync-tests-models-"))
+    if (_REAL_HOME / "models").is_dir():
+        shutil.copytree(_REAL_HOME / "models", folder, symlinks=True, dirs_exist_ok=True)
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
 def _isolated_home(request, tmp_path, monkeypatch):
-    """Every test gets its own BOOTHSYNC_HOME, so nothing reaches the real ~/.boothsync.
-
-    Slow (real-model) tests keep the real home: they need the cached model weights.
-    """
+    """Every test gets its own BOOTHSYNC_HOME; a slow (real-model) one has the model weights in it."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(home))
     if request.node.get_closest_marker("slow"):
-        return
-    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+        home.mkdir()
+        (home / "models").symlink_to(request.getfixturevalue("_model_weights"))
 
 
 @pytest.fixture(autouse=True)
@@ -269,6 +293,12 @@ exec "%s" "${args[@]}"
 
 
 def pytest_configure(config):
+    _use_scratch_home(config)  # first: nothing of the engine is imported yet
+    _GUARD.install()
+    _use_software_ffmpeg(config)
+
+
+def _use_software_ffmpeg(config) -> None:
     """GitHub runs these on Linux, without Apple's video hardware (and on its virtual Macs that can hang). ffmpeg
     reads, and makes previews, in software there; a real Mac uses its own."""
     real = shutil.which("ffmpeg")

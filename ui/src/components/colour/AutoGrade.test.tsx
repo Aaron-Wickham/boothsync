@@ -1,5 +1,5 @@
 /** Auto grade in the Colour panel: when it can be pressed, what it says of each camera, and its place in the undo history. */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AutoDone, AutoGraded, ColourSettings } from "../../api/types";
 
@@ -35,7 +35,7 @@ beforeEach(() => {
 function Block({ blocked }: { blocked: string | null }) {
   const colour = useColour("p1");
   history = useSettingHistory("p1", () => {});
-  const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined }));
+  const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined, blocks: [] }));
   return (
     <SettingStepsContext.Provider value={history}>
       <AutoGrade project={P} colour={colour} cameras={cameras} blocked={blocked} />
@@ -56,10 +56,10 @@ describe("Auto grade", () => {
     expect(within(list).getAllByRole("listitem").map((x) => x.textContent)).toEqual([expect.stringContaining("Others match this"), expect.stringContaining("Matched")]);
     expect(ask).toHaveBeenCalledWith("p1", {});
     expect(history.undoLabel).toBe("Auto grade");
-    await history.undo();
+    await act(() => history.undo());
     expect(put).toHaveBeenLastCalledWith("p1", STATE(0));
     await within(block).findByRole("button", { name: "Auto grade" });
-    await history.redo();
+    await act(() => history.redo());
     expect(put).toHaveBeenLastCalledWith("p1", STATE(1));
     await within(block).findByText("Matched");
   });

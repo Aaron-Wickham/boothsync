@@ -14,6 +14,7 @@ import math
 import os
 import re
 import tempfile
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -25,13 +26,14 @@ from boothsync.edit.guard import confirmed, in_full_set
 from boothsync.edit.models import Edit
 from boothsync.edit.video import VideoAnalysis
 from boothsync.project.models import EditSettings, KindOverride, PartOverride, Project, SongOverride
+from boothsync.project.store import real_numbers_only
 from boothsync.sync.service import to_master
 
 log = logging.getLogger(__name__)
 
 
 _CLIP_ID = re.compile(r"[A-Za-z0-9_-]+")
-GENERATOR_VERSION: int | None = 4  # hashed with the settings (`_settings_doc`)
+GENERATOR_VERSION: int | None = 5  # hashed with the settings (`_settings_doc`)
 _FEATURES = ("hero_drops", "strobe", "pace_from_energy", "role_rules")
 
 
@@ -51,6 +53,7 @@ def _path(project_dir: Path, clip_id: str | None) -> Path:
 
 def save_edit(project_dir: Path, edit: Edit, clip_id: str | None = None) -> Path:
     path = _path(project_dir, clip_id)
+    real_numbers_only(edit, "the edit")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".edit.", suffix=".tmp")
     try:
@@ -156,6 +159,8 @@ def _settings_doc(s: EditSettings) -> dict:
     # ... and the generator's own version is: an edit made by an older one is made again (same seed,
     # locks kept). v2: half-rate shots on phrase lines, punch-ins, hero drop openers, strobe, energy
     # pace, role rules. v3: the same camera never jumps (no two shots in a row on one camera, no punch-ins). v4: shot lengths vary around the pace, drops cut at 4 beats and open on a longer shot, less back-and-forth between two cameras.
+    # v5: drops open on the DJ (one in a bar-start-unsure stretch too), verses and hooks have their own shot lengths, the
+    # people check stands in for a missing role, no strobe on a camera at 0 %, no sliver after a drop at the very end.
     # (None hashes as before versions existed.)
     if GENERATOR_VERSION is not None:
         doc["generator"] = GENERATOR_VERSION
@@ -167,25 +172,28 @@ def project_settings(project: Project) -> EditSettings:
 
 
 def inputs_hash(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAnalysis | None], *,
-                legacy: bool = False) -> str:
+                people: Mapping[str, str] | None = None, legacy: bool = False) -> str:
     """sha256 of everything an edit is generated from: the analysis stamp, the effective drops,
     parts and grid, the sync mapping and duration of every placed recording, camera ids (and what
-    they are), the footage-check versions and the settings. `legacy`: as hashed before the drop,
-    part and song ids left it (an edit saved then still reads current: `is_current`)."""
-    return doc_hash(inputs_doc(a, project, videos, project_settings(project), legacy=legacy))
+    they are), the footage-check versions, the people checks and the settings. `people` None: as hashed
+    before the people checks were in it; `legacy`: and before the drop, part and song ids left it (an edit
+    saved then still reads current: `is_current`)."""
+    return doc_hash(inputs_doc(a, project, videos, project_settings(project), people=people, legacy=legacy))
 
 
-def is_current(edit_hash: str, current: str, legacy: str) -> bool:
-    """An edit's `inputs_hash` against the current one, or the legacy one it would have been saved
-    with before ids left the hash (`legacy` "" when not known)."""
-    return edit_hash == current or (bool(legacy) and edit_hash == legacy)
+def is_current(edit_hash: str, current: str, legacy: Collection[str]) -> bool:
+    """An edit's `inputs_hash` against the current one, or one it would have been saved with by an earlier
+    BoothSync (`legacy_hashes`; empty when not known)."""
+    return edit_hash == current or edit_hash in legacy
 
 
 def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAnalysis | None],
-               settings: EditSettings, window: tuple[float, float] | None = None, *, legacy: bool = False) -> dict:
+               settings: EditSettings, window: tuple[float, float] | None = None, *,
+               people: Mapping[str, str] | None = None, legacy: bool = False) -> dict:
     """What `inputs_hash` hashes. With a `window` (lo, hi) in master time, only what touches it:
     drops and kicks inside it, parts, songs and unsure stretches overlapping it, the grid beats in
-    it, and the recordings whose placed span overlaps it (a clip's hash)."""
+    it, and the recordings whose placed span overlaps it (a clip's hash). `people`: recording id ->
+    `people_print` of its people check, for those that have one."""
     lo, hi = window if window is not None else (-math.inf, math.inf)
 
     def inside(t: float) -> bool:
@@ -223,8 +231,8 @@ def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAn
         drops = [[d.id, *x] for d, x in zip((d for d in a.drops if inside(d.t)), drops, strict=True)]
         parts = [[p.id, p.kind, p.start, p.end, p.song_id] for p in a.parts if overlaps(p.start, p.end)]
         songs = [[s.id, *x] for s, x in zip((s for s in a.songs if overlaps(s.start, s.end)), songs, strict=True)]
-    return {
-        "stamp": a.stamp.model_dump(mode="json"),
+    doc = {
+        "stamp": a.stamp.as_made(),
         "duration": a.duration_s,
         # timing and kind only: renaming a song or part must not make the edit stale; `confirmed`
         # only where the cut generator reads it (a drop in an unsure stretch). No ids: a drop, part
@@ -240,6 +248,9 @@ def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAn
         "recordings": placed,
         "settings": _settings_doc(settings),
     }
+    if people is not None:  # who is in frame tells the cuts which camera is the DJ's: a check that comes in later moves them
+        doc["people"] = {p[1]: people[p[1]] for p in placed if p[1] in people}
+    return doc
 
 
 def doc_hash(doc: dict) -> str:

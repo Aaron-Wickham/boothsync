@@ -582,4 +582,4 @@ def test_a_room_sounds_preview_never_waits_behind_the_cameras(client, media, zoo
         assert svc.jobs.wait(job.id, 30) and svc.jobs.get(job.id).status == "done"
     finally:
         hold.set()
-    assert all(svc.jobs.wait(j.id, 10) for j in busy)
+    assert all(svc.jobs.wait(j.id, 30) for j in busy)

@@ -1,13 +1,17 @@
+import filecmp
 import os
+import threading
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
 from boothsync.api.removed import Removed
 from boothsync.api.services import (
     ApiError, Services, find_camera, get_services, project_view, require_path,
+    disk_refusal,
 )
 from boothsync.jobs.queue import Job
 from boothsync.media.ffmpeg import FFmpegError
@@ -16,12 +20,20 @@ from boothsync.project.models import (
     AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, MediaInfo, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
     standard_fps,
 )
-from boothsync.project.store import ProjectExistsError, ProjectOpenError
+from boothsync.project.store import NotFound, ProjectExistsError, ProjectOpenError
 from boothsync.project.sync_state import is_stale, pending_result
 from boothsync.analysis.beats import decode_mono
 from boothsync.tracklist import LOCATE_SR, TracklistError, keep_waveforms, locate, make_tracklist, master_envelope, merge_found
 
 router = APIRouter(prefix="/api/projects")
+
+
+NAME_MAX = 120
+
+
+def _name_fits(name: str | None) -> None:
+    if name is not None and len(name) > NAME_MAX:
+        raise ApiError(400, {"error": "invalid_name", "detail": "That name is too long."})
 
 
 class NewProject(BaseModel):
@@ -131,13 +143,27 @@ def project_thumb(project_id: str, svc: Services = Depends(get_services)):
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
+_NOT_MADE = {
+    "disk_full": "The disk that folder is on is full. Free some space, or choose another folder.",
+    "read_only": "The disk that folder is on is read-only. Choose another folder.",
+    "no_access": "BoothSync isn't allowed to make a project in that folder. Choose another folder.",
+    "not_made": "A project can't be made in that folder. Choose another folder.",
+}
+
+
 @router.post("")
 def create_project(body: NewProject, svc: Services = Depends(get_services)) -> Project:
+    _name_fits(body.name)
+    if body.folder and "\0" in body.folder:
+        raise ApiError(400, {"error": "not_made", "detail": _NOT_MADE["not_made"]})
     folder = Path(body.folder).expanduser() if body.folder else None
     try:
         return project_view(svc.store.create(body.name, folder))
     except ProjectExistsError as exc:
         raise ApiError(409, {"error": "project_exists", "folder": str(exc.folder)}) from None
+    except OSError as exc:
+        status, code = disk_refusal(exc) or (400, "not_made")
+        raise ApiError(status, {"error": code, "detail": _NOT_MADE[code]}) from None
 
 
 class OpenBody(BaseModel):
@@ -168,7 +194,8 @@ def open_project(body: OpenBody, svc: Services = Depends(get_services)) -> Proje
 def remove_project(project_id: str, svc: Services = Depends(get_services)) -> dict:
     """Remove the project from BoothSync's list, and nothing else: its folder, footage and exports
     are not touched (POST /open with `folder` brings it back). Its running jobs stop."""
-    svc.store.project_dir(project_id)  # 404 for an unknown project
+    if project_id not in svc.store.names():  # one whose folder the list has lost can go too
+        raise NotFound(f"unknown project: {project_id}")
     for job in svc.jobs.list(project_id):
         if job.status in ("queued", "running"):
             svc.jobs.cancel(job.id)
@@ -192,8 +219,7 @@ def rename_project(project_id: str, body: ProjectPatch, svc: Services = Depends(
     name = " ".join(body.name.split())
     if not name:
         raise ApiError(400, {"error": "invalid_name", "detail": "Give the project a name."})
-    if len(name) > 120:
-        raise ApiError(400, {"error": "invalid_name", "detail": "That name is too long."})
+    _name_fits(name)
 
     def set_it(p: Project) -> None:
         p.name = name
@@ -303,6 +329,8 @@ def _find_again(project_id: str, project: Project, svc: Services) -> Project:
 
 @router.post("/{project_id}/cameras")
 def add_camera(project_id: str, body: CameraCreate | None = None, svc: Services = Depends(get_services)) -> Camera:
+    _name_fits(body.label if body else None)
+
     def add(p: Project) -> Camera:
         label = body.label if body and body.label else None
         if label is None:
@@ -381,6 +409,7 @@ def sort_set_folder(project_id: str, body: FolderBody, svc: Services = Depends(g
 
 @router.patch("/{project_id}/cameras/{cam_id}")
 def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services = Depends(get_services)) -> Camera:
+    _name_fits(body.label)
     # null is an answer only where nothing picked is a state of its own (an undo of the first pick)
     changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in ("zoom", "motion_pct", "full_set")}
 
@@ -519,8 +548,7 @@ async def upload_track_file(project_id: str, name: str, request: Request, svc: S
         raise ApiError(400, {"error": "not_audio", "detail": f"{base or 'That file'} isn't an audio file BoothSync reads."})
     folder = svc.store.project_dir(project_id) / "tracks"
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / base
-    tmp = folder / f".{base}.part"
+    tmp = folder / f".{uuid.uuid4().hex}.part"
     size = 0
     try:
         with open(tmp, "wb") as f:
@@ -528,13 +556,29 @@ async def upload_track_file(project_id: str, name: str, request: Request, svc: S
                 size += len(chunk)
                 if size > UPLOAD_MAX:
                     raise ApiError(413, {"error": "too_big", "detail": f"{base} is over 400 MB."})
-                f.write(chunk)
+                await run_in_threadpool(f.write, chunk)  # a slow disk holds up this file, not the whole app
         if size == 0:
             raise ApiError(400, {"error": "empty", "detail": f"{base} is empty."})
-        tmp.replace(dest)
+        dest = await run_in_threadpool(_keep_track_file, folder, base, tmp)
     finally:
         tmp.unlink(missing_ok=True)
     return {"path": str(dest)}
+
+
+_keeping = threading.Lock()
+
+
+def _keep_track_file(folder: Path, base: str, tmp: Path) -> Path:
+    """Where the uploaded file is now. The same file again takes the first one's place; another file of that
+    name goes into a folder of its own ("2", "3"...), under its own name: that is what the song is found by."""
+    with _keeping:
+        n, dest = 1, folder / base
+        while dest.exists() and not filecmp.cmp(dest, tmp, shallow=False):
+            n += 1
+            dest = folder / str(n) / base
+        dest.parent.mkdir(exist_ok=True)
+        tmp.replace(dest)
+        return dest
 
 
 @router.delete("/{project_id}/tracklist")

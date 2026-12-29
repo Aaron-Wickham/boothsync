@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { LightSpan } from "../api/types";
+import { quiet } from "../test/quiet";
 import LightLane from "./LightLane";
 
 const at = (...starts: number[]): LightSpan[] => starts.map((start, i) => ({ start, end: starts[i + 1] ?? null, cameras: {} }));
@@ -27,7 +28,7 @@ it("names each stretch, and joins one with the one before it", () => {
   expect(within(screen.getByTestId("light-lane")).queryByRole("button", { name: "Join with Light 0" })).toBeNull();
 });
 
-it("a drag moves the change, shows where, and saves once when let go", () => {
+it("a drag moves the change, shows where, and saves once when let go", async () => {
   show();
   press();
   pointer("pointermove", 700);
@@ -38,15 +39,17 @@ it("a drag moves the change, shows where, and saves once when let go", () => {
   pointer("pointerup", 990);
   expect(onMove).toHaveBeenCalledTimes(1);
   expect(onMove).toHaveBeenCalledWith(50, 95);
-  expect(onEdgeDrag).toHaveBeenLastCalledWith(null);
+  expect(onEdgeDrag).toHaveBeenLastCalledWith(null, false);
+  await quiet();
 });
 
-it("goes no nearer the first cut than a stretch may be, however late that is", () => {
+it("goes no nearer the first cut than a stretch may be, however late that is", async () => {
   show(at(20, 50));
   press();
   pointer("pointermove", 100);
   expect(onEdgeDrag).toHaveBeenLastCalledWith(25);
   pointer("pointerup", 100);
+  await quiet();
 });
 
 it("a click on a change, and a drag taken away, save nothing", () => {
@@ -58,16 +61,42 @@ it("a click on a change, and a drag taken away, save nothing", () => {
   pointer("pointercancel", 700);
   expect(onMove).not.toHaveBeenCalled();
   expect(edge()).toHaveStyle({ left: "500px" });
+  press();
+  pointer("pointermove", 700);
+  fireEvent.keyDown(window, { key: "Escape" });
+  pointer("pointerup", 700);
+  expect(onMove).not.toHaveBeenCalled();
+  expect(onEdgeDrag).toHaveBeenLastCalledWith(null, true); // taken away: the playhead goes back
 });
 
-it("the arrow keys move it, Delete joins", () => {
+it("the arrow keys move it and save once, when they are still; Delete joins", async () => {
+  vi.useFakeTimers();
   show();
   fireEvent.keyDown(edge(), { key: "ArrowRight" });
-  expect(onMove).toHaveBeenLastCalledWith(50, 51);
-  fireEvent.keyDown(edge(), { key: "ArrowLeft", shiftKey: true });
-  expect(onMove).toHaveBeenLastCalledWith(50, 40);
+  fireEvent.keyDown(edge(), { key: "ArrowRight" });
+  fireEvent.keyDown(edge(), { key: "ArrowRight", shiftKey: true });
+  expect(edge()).toHaveStyle({ left: "620px" });
+  expect(onMove).not.toHaveBeenCalled();
+  act(() => void vi.advanceTimersByTime(400));
+  expect(onMove.mock.calls).toEqual([[50, 62]]);
+  await quiet();
+  vi.useRealTimers();
+  fireEvent.keyDown(edge(), { key: "ArrowRight" });
+  fireEvent.blur(edge()); // leaving it saves at once
+  expect(onMove).toHaveBeenCalledTimes(2);
   fireEvent.keyDown(edge(), { key: "Delete" });
   expect(onMove).toHaveBeenLastCalledWith(50, null);
+  await quiet();
+});
+
+it("keeps its keys to itself, also while a change saves: the playhead does not step", () => {
+  const screenKey = vi.fn();
+  window.addEventListener("keydown", screenKey);
+  show(at(0, 50), { disabled: true });
+  for (const key of ["ArrowLeft", "ArrowRight", "Delete"]) fireEvent.keyDown(edge(), { key });
+  expect(screenKey).not.toHaveBeenCalled();
+  expect(onMove).not.toHaveBeenCalled();
+  window.removeEventListener("keydown", screenKey);
 });
 
 it("stays as it is while nothing can be changed", () => {

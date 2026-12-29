@@ -109,6 +109,7 @@ export default function SetFolderDrop({
     if (!initialFolder || readInitial.current) return;
     readInitial.current = true;
     void read(initialFolder);
+    // read() is new on every render, and this reads once
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFolder]);
 
@@ -125,6 +126,7 @@ export default function SetFolderDrop({
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setOver(false);
+    if (readOnly || reading) return;
     const file = e.dataTransfer.files[0];
     const app = desktop();
     if (!file) return;
@@ -139,6 +141,8 @@ export default function SetFolderDrop({
 
   const steps = useSettingSteps();
   const rooms = plan?.rooms ?? [];
+  /** no music in the project, and none ticked: room sound and track files can't come in */
+  const needsMusic = !project.master_audio && !(useMaster && plan?.master);
   async function start() {
     if (!plan || starting) return;
     setStarting(true);
@@ -197,8 +201,9 @@ export default function SetFolderDrop({
         };
       });
     }
-    // after the music: a sound file is the music while there is none
-    if ((useMaster && plan.master && done.master) || project.master_audio) {
+    // after the music: a sound file is the music while there is none, and the tracks are found in it
+    const hasMusic = (useMaster && plan.master && done.master) || !!project.master_audio;
+    if (hasMusic) {
       // all at once: the parts of one long recording become one
       const add = rooms.flatMap((_, i) => (useRooms[i] && !done.rooms[i] ? [i] : []));
       if (add.length) {
@@ -214,8 +219,10 @@ export default function SetFolderDrop({
           failed.push("the room sound");
         }
       }
-    }
-    if (useTracks && plan.tracks.length && !done.tracks && (useMaster ? plan.master : project.master_audio)) {
+    } else if (!needsMusic && rooms.some((_, i) => useRooms[i] && !done.rooms[i])) failed.push("the room sound");
+    if (!hasMusic) {
+      if (!needsMusic && useTracks && plan.tracks.length && !done.tracks) failed.push("the track files");
+    } else if (useTracks && plan.tracks.length && !done.tracks) {
       try {
         await api.addTrackFiles(project.id, plan.tracks);
         done.tracks = true;
@@ -238,8 +245,8 @@ export default function SetFolderDrop({
 
   // what Start import would still add: ticked rows that are not in yet
   const chosen = plan ? include.filter((on, i) => on && !added.cams[i]).length : 0;
-  const roomsLeft = rooms.some((_, i) => useRooms[i] && !added.rooms[i]);
-  const nothing = plan !== null && chosen === 0 && !roomsLeft && !(useMaster && plan.master && !added.master) && !(useTracks && plan.tracks.length && !added.tracks);
+  const roomsLeft = !needsMusic && rooms.some((_, i) => useRooms[i] && !added.rooms[i]);
+  const nothing = plan !== null && chosen === 0 && !roomsLeft && !(useMaster && plan.master && !added.master) && !(!needsMusic && useTracks && plan.tracks.length && !added.tracks);
   const addedMark = (
     <span className="row muted set-plan-added">
       <Icon name="check" />
@@ -255,7 +262,7 @@ export default function SetFolderDrop({
           className={`set-drop-zone${over ? " over" : ""}`}
           onDragOver={(e) => {
             e.preventDefault();
-            setOver(true);
+            setOver(!readOnly && !reading);
           }}
           onDragLeave={() => setOver(false)}
           onDrop={onDrop}
@@ -316,24 +323,24 @@ export default function SetFolderDrop({
             {rooms.map((r, i) => (
               <li key={r.files[0]}>
                 <label className="check">
-                  <input type="checkbox" checked={useRooms[i] ?? false} disabled={!!added.rooms[i] || starting} onChange={(e) => setUseRooms((cur) => cur.map((v, j) => (j === i ? e.target.checked : v)))} />
+                  <input type="checkbox" checked={!needsMusic && (useRooms[i] ?? false)} disabled={!!added.rooms[i] || starting || needsMusic} onChange={(e) => setUseRooms((cur) => cur.map((v, j) => (j === i ? e.target.checked : v)))} />
                   <span className="set-plan-kind">Room sound</span>{" "}
                   <span title={r.files.map(baseName).join(", ")}>{r.label}</span>{" "}
                   <span className="muted">
                     {r.files.length > 1 && `${plural(r.files.length, "file")} · `}
                     <span className="mono">{formatDuration(r.duration_s)}</span>
                   </span>
-                  {added.rooms[i] && addedMark}
+                  {added.rooms[i] ? addedMark : needsMusic && <span className="muted">Needs the music</span>}
                 </label>
               </li>
             ))}
             {plan.tracks.length > 0 && (
               <li>
                 <label className="check">
-                  <input type="checkbox" checked={useTracks} disabled={added.tracks || starting} onChange={(e) => setUseTracks(e.target.checked)} />
+                  <input type="checkbox" checked={!needsMusic && useTracks} disabled={added.tracks || starting || needsMusic} onChange={(e) => setUseTracks(e.target.checked)} />
                   <span className="set-plan-kind">Tracks</span>{" "}
-                  <span>{plural(plan.tracks.length, "track file")}</span>
-                  {added.tracks && addedMark}
+                  <span>{plural(plan.tracks.length, "track file")}</span>{" "}
+                  {added.tracks ? addedMark : needsMusic && <span className="muted">Needs the music</span>}
                 </label>
               </li>
             )}

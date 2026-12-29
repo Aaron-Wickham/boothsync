@@ -63,3 +63,16 @@ def test_one_is_kept_in_the_project_whatever_happens_to_the_file(tmp_path):
     bad.write_text("LUT_3D_SIZE 33\n0 0 0\n")
     with pytest.raises(ValueError):
         lf.add(project, bad)
+
+
+@pytest.mark.parametrize(("name", "log"), [
+    ("Vlog Warm", None), ("Travel vlog pack 3", None), ("My_Vlog_Look", None), ("V-Log to Rec709", "vlog"), ("V-Log Warm", "vlog"), ("VLog Teal", "vlog"),
+    ("VLOG", "vlog"), ("Panasonic Vlog Film", "vlog"), ("vlog_to_709", "vlog"), ("Vlog V-Gamut", "vlog")])
+def test_a_look_for_vlogs_is_not_one_for_v_log(name, log):
+    assert lf.named_log(name) == log
+
+
+def test_a_folder_gives_all_its_colour_files(tmp_path):
+    for i in range(lf.MOST + 5):
+        (tmp_path / f"{i:04d}.cube").write_bytes(b"x")
+    assert len(lf.in_folder(tmp_path)) == lf.MOST + 5

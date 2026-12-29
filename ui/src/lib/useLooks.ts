@@ -1,13 +1,15 @@
 /**
- * The Looks the engine keeps (GET /api/looks): app-wide, so read once and shared. Until they are read, and with an
- * older engine, the app's own four stand in, and there is nothing to save or preview (`data` null).
+ * The Looks the engine keeps (GET /api/looks): app-wide, so read once and shared. Until they are read, and when
+ * they can't be, the app's own four stand in, and there is nothing to save or preview (`data` null).
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { deleteLook, getLooks, renameLook, saveLook } from "../api/client";
+import { refused } from "./errors";
 import type { LookSettings, SavedLook } from "../api/types";
 
 let state: SavedLook[] | null = null;
 let asked = false;
+let failed = false;
 const listeners = new Set<() => void>();
 const set = (next: SavedLook[] | null) => {
   state = next;
@@ -21,11 +23,16 @@ const subscribe = (l: () => void) => {
 function load() {
   if (asked) return;
   asked = true;
+  failed = false;
   Promise.resolve()
     .then(() => getLooks())
     .then(
       (r) => set(r.looks),
-      () => void (asked = false), // asked again the next time the panel opens
+      (e) => {
+        failed = refused(e);
+        asked = false;
+        set(state);
+      }, // asked again the next time the panel opens
     );
 }
 
@@ -48,11 +55,13 @@ async function remove(id: string): Promise<void> {
 export function useLooks() {
   const data = useSyncExternalStore(subscribe, () => state);
   useEffect(load, []);
-  return { data, own: data?.filter((l) => !l.builtin) ?? [], save, rename, remove };
+  const lost = useSyncExternalStore(subscribe, () => failed);
+  return { data, failed: lost, again: load, own: data?.filter((l) => !l.builtin) ?? [], save, rename, remove };
 }
 
 /** For tests: forget what was read. */
 export const resetLooks = () => {
   asked = false;
+  failed = false;
   set(null);
 };

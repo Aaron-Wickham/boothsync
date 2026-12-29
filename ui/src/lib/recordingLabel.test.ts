@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { cam, project, rec, sync } from "../test/fixtures";
 import { recordingLabel } from "./recordingLabel";
@@ -60,4 +61,11 @@ describe("recordingLabel", () => {
     const c = cam("Cam 1", [r1, r2]);
     expect(recordingLabel(r1, c).suffix).toBe("Card A");
   });
+});
+
+it("a repeat's number has the right ending", () => {
+  const rs = Array.from({ length: 23 }, (_, i) => rec(`r${String(i).padStart(2, "0")}`, { files: ["GX010024.MP4"] }));
+  const c = cam("Cam 1", rs);
+  const n = (i: number) => recordingLabel(rs[i - 1], c).suffix;
+  expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23].map(n)).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd"]);
 });

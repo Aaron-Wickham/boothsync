@@ -15,7 +15,6 @@ Lights with their own latency (a sound-to-light box, DMX) would add theirs: the 
 from __future__ import annotations
 
 import math
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +23,7 @@ from pydantic import BaseModel
 from boothsync import kept
 from boothsync.edit.footage import recording_spans
 from boothsync.media.audio_clip import clip_samples
+from boothsync.media.ffmpeg import TEXT, one_shot
 from boothsync.project.models import Project
 from boothsync.sync.service import to_master, to_recording
 
@@ -48,8 +48,8 @@ class DelayEstimate(BaseModel):
 
 def _brightness(path: Path, r0: float, seconds: float) -> tuple[np.ndarray, float] | None:
     """Mean brightness of each frame over recording [r0, r0 + seconds] and the file's frame rate."""
-    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
-                            "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    probe = one_shot(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
+                      "-of", "csv=p=0", str(path)], **TEXT)
     try:
         first = next((x for x in probe.stdout.split() if x.strip()), "")  # ffprobe may print the stream twice
         num, _, den = first.partition("/")
@@ -58,9 +58,9 @@ def _brightness(path: Path, r0: float, seconds: float) -> tuple[np.ndarray, floa
         return None
     if not fps or not math.isfinite(fps):
         return None
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, r0):.3f}",
-                           "-t", f"{seconds:.3f}", "-i", str(path), "-vf", "scale=32:18,format=gray", "-f", "rawvideo",
-                           "-"], capture_output=True)
+    proc = one_shot(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, r0):.3f}",
+                     "-t", f"{seconds:.3f}", "-i", str(path), "-vf", "scale=32:18,format=gray", "-f", "rawvideo",
+                     "-"], timeout=300)
     if proc.returncode != 0 or len(proc.stdout) < 32 * 18 * 10:
         return None
     frames = np.frombuffer(proc.stdout[: len(proc.stdout) // 576 * 576], dtype=np.uint8).reshape(-1, 576)

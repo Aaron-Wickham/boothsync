@@ -71,14 +71,33 @@ def forget() -> None:
         pass
 
 
+def _ours(url: str) -> bool:
+    try:
+        to = urllib.parse.urlsplit(url)
+        return to.scheme == "https" and to.hostname in HOSTS and to.username is None and to.port in (None, 443)
+    except ValueError:
+        return False
+
+
+class _StaysOnSoundCloud(urllib.request.HTTPRedirectHandler):
+    """A redirect carries the key's token with it: followed to SoundCloud's own addresses, and nowhere else."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _ours(newurl):
+            raise SoundCloudError("SoundCloud sent a link BoothSync won't follow. Try again.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _request(req: urllib.request.Request, timeout: float):
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.build_opener(_StaysOnSoundCloud).open(req, timeout=timeout) as r:
             return json.loads(r.read(8_000_000))
     except urllib.error.HTTPError as e:
         raise _http(e) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise SoundCloudError("Couldn't reach SoundCloud. Check the connection and try again.") from None
+    except SoundCloudError:
+        raise
     except ValueError:
         raise SoundCloudError("SoundCloud sent something BoothSync couldn't read. Try again.") from None
 
@@ -131,12 +150,7 @@ def _token(timeout: float) -> str:
 def get(url: str, timeout: float = 15.0):
     """GET an API URL (absolute, or a path under API) with the key's token."""
     full = f"{API}{url}" if url.startswith("/") else url
-    try:
-        to = urllib.parse.urlsplit(full)
-        ok = to.scheme == "https" and to.hostname in HOSTS and to.username is None and to.port in (None, 443)
-    except ValueError:
-        ok = False
-    if not ok:  # a page's next_href names where to go next: never anywhere but SoundCloud
+    if not _ours(full):  # a page's next_href names where to go next: never anywhere but SoundCloud
         raise SoundCloudError("SoundCloud sent a link BoothSync won't follow. Try again.")
     req = urllib.request.Request(full, headers={"Authorization": f"OAuth {_token(timeout)}", "Accept": "application/json"})
     return _request(req, timeout)

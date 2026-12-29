@@ -110,3 +110,48 @@ def test_people_are_found_after_the_proxy_and_footage_check(client, tmp_path, mo
     svc._video_after_proxy(pid, "r1")(SimpleNamespace(status="done"))
     assert asked == ["r1", "r1"]
     assert Path(proxy).exists()
+
+
+def test_shuffle_cuts_from_the_same_cameras_a_re_cut_does(client, rig, monkeypatch):
+    """A camera the automatic edit leaves out (still waiting for its sync check, say) is left out of Shuffle too."""
+    pid, _ = rig
+    gen(client, pid)
+    es = client.app.state.edit
+    real_ctx, real_make, used = es.context, es._generate, []
+
+    def ctx(*a):
+        c = real_ctx(*a)
+        c.auto = dict(list(c.auto.items())[:-1])
+        return c
+
+    monkeypatch.setattr(es, "context", ctx)
+    monkeypatch.setattr(es, "_own", lambda pid, c: c)
+    monkeypatch.setattr(es, "_generate", lambda c, tracks, *a: (used.append(({t.camera_id for t in tracks}, {t.camera_id for t in es._gen_tracks(c)}, {t.camera_id for t in es._tracks(c)})), real_make(c, tracks, *a))[1])
+    span = {"start": 40.0, "end": 90.0}
+    seed = client.post(url(pid, "/shuffle"), json=span).json()["choices"][0]["seed"]
+    assert client.post(url(pid, "/shuffle/apply"), json=span | {"seed": seed}).status_code == 200
+    assert len(used) > 1 and all(got == gen_ for got, gen_, _ in used)
+    assert used[0][1] < used[0][2]  # one camera really is left out
+
+
+def test_a_people_check_that_comes_in_after_the_cut_moves_the_edit_on(client, rig, tmp_path, monkeypatch):
+    """Who is in frame tells the plan which camera is the DJ's, so the cut made without it is out of date."""
+    from boothsync.edit.people import Box, PeopleAnalysis, save_people
+
+    monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "0")
+    pid, _ = rig
+    svc = client.app.state.services
+    proxy = tmp_path / "p.mp4"
+    proxy.write_bytes(b"x")
+    svc.mutate(pid, lambda p: setattr(p.cameras[0].recordings[0], "proxy_path", str(proxy)))
+    rec = svc.load(pid).cameras[0].recordings[0]
+    gen(client, pid)
+    assert client.get(url(pid)).json()["status"] == "ready"
+    found = PeopleAnalysis(rec_id=rec.id, proxy_mtime_ns=Path(rec.proxy_path).stat().st_mtime_ns,
+                           samples=[[Box(x=0.5, w=0.2, h=0.6, conf=0.9)]] * 40)
+    save_people(svc.store.project_dir(pid), found)
+    assert client.get(url(pid)).json()["status"] == "stale"
+    assert gen(client, pid, keep_seed=True)["status"] == "ready"
+    # the same people with more worked out about them (a later version's gaps traced) cut the same: still current
+    save_people(svc.store.project_dir(pid), found.model_copy(update={"traced": True, "poses": found.samples}))
+    assert client.get(url(pid)).json()["status"] == "ready"

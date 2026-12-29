@@ -30,4 +30,13 @@ describe("Section", () => {
     render(<Section title="Pace" storageKey="boothsync:test-fold">Body</Section>);
     expect(screen.getByText("Body")).toBeVisible();
   });
+
+  it("a click on a section held open neither folds it nor is remembered", async () => {
+    const ui = (hold: boolean) => <Section title="Fine-tune" collapsible storageKey="boothsync:test-fold" hold={hold}>Body</Section>;
+    const { rerender } = render(ui(true));
+    await userEvent.click(screen.getByRole("button", { name: "Fine-tune" }));
+    expect(localStorage.getItem("boothsync:test-fold")).toBeNull();
+    rerender(ui(false));
+    expect(screen.getByText("Body")).toBeVisible();
+  });
 });

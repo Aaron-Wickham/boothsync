@@ -3,6 +3,8 @@ import { Icon } from "./Icon";
 
 interface RowBase {
   label: string;
+  /** The trade's own word for it, muted under the plain one, so someone who knows it finds it. */
+  term?: string;
   /** Before the label: a camera's number, a small picture. */
   lead?: ReactNode;
   /** The label takes the panel's one label column (--label-w), so controls under each other start on one line. */
@@ -30,7 +32,14 @@ interface ButtonRow extends RowBase {
 
 /** One line of a panel: a label at the left, its value or control at the right. At least 32px tall. */
 export function Row(props: PlainRow | ButtonRow) {
-  const { label, lead, aligned, dot, children, className } = props;
+  const { lead, term, aligned, dot, children, className } = props;
+  const label = term ? (
+    <>
+      {props.label} <span className="ui-term">{term}</span>
+    </>
+  ) : (
+    props.label
+  );
   const cls = ["ui-row", aligned && "aligned", props.onClick && "opens", className].filter(Boolean).join(" ");
   const changed = dot && (
     <span className="ui-row-dot">

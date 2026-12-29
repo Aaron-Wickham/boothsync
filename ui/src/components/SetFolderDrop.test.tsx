@@ -218,6 +218,56 @@ describe("SetFolderDrop", () => {
     expect(a.importFiles).not.toHaveBeenCalled();
   });
 
+  const withRoom = { ...plan, rooms: [{ label: "ZOOM0001", files: ["/v/ZOOM0001.WAV"], duration_s: 3600 }] };
+
+  it("without the music, room sound and track files can't come in: their rows say so", async () => {
+    a.sortFolder.mockResolvedValue(withRoom);
+    const { region } = await showPlan();
+    await userEvent.click(region.getByRole("checkbox", { name: /Music Master/ }));
+    const room = region.getByRole("checkbox", { name: /ZOOM0001/ });
+    const tracks = region.getByRole("checkbox", { name: /track files/ });
+    for (const row of [room, tracks]) {
+      expect(row).toBeDisabled();
+      expect(row).not.toBeChecked();
+      expect(row).toHaveAccessibleName(/Needs the music/);
+    }
+    await userEvent.click(region.getByRole("checkbox", { name: /Music Master/ }));
+    expect(room).toBeChecked();
+    expect(tracks).toBeChecked();
+  });
+
+  it("the music failing takes the room sound and tracks with it, and the message names all three; Try again adds them", async () => {
+    a.sortFolder.mockResolvedValue(withRoom);
+    a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [], added: ["z1"] });
+    a.setMaster.mockRejectedValueOnce(new Error("boom"));
+    const { region } = await showPlan();
+    await userEvent.click(region.getByRole("button", { name: "Start import" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add the music, the room sound, the track files. Try again, or add them by hand below.");
+    expect(a.addTrackFiles).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(a.addTrackFiles).toHaveBeenCalledTimes(1));
+    expect(a.addSounds).toHaveBeenCalledTimes(1);
+  });
+
+  it("nothing is taken from a drop while it can't be changed or another folder is being read", async () => {
+    vi.stubGlobal("boothsync", { isApp: true, pathForFile: (f: File) => `/sets/${f.name}` });
+    let first!: (p: FolderPlan) => void;
+    a.sortFolder.mockReturnValueOnce(new Promise((r) => (first = r)));
+    const at = (readOnly: boolean) => <SetFolderDrop project={project} readOnly={readOnly} onChanged={() => Promise.resolve()} />;
+    const { rerender, container } = render(at(true));
+    const zone = () => container.querySelector(".set-drop-zone")!;
+    const dropIt = (name: string) => fireEvent.drop(zone(), { dataTransfer: { files: [new File([""], name)] } });
+    dropIt("012");
+    expect(a.sortFolder).not.toHaveBeenCalled();
+    rerender(at(false));
+    dropIt("012");
+    dropIt("013");
+    expect(a.sortFolder).toHaveBeenCalledTimes(1);
+    first({ ...plan, folder: "/sets/012" });
+    expect(await screen.findByRole("region", { name: /Found in “012”/ })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
   it("the cameras are one step to take back, the room sound another; the music stays", async () => {
     a.sortFolder.mockResolvedValue({ ...plan, rooms: [{ label: "ZOOM0001", files: ["/v/ZOOM0001.WAV"], duration_s: 3600 }] });
     a.addSounds.mockResolvedValue({ project, music: false, rooms: ["h5"], unreadable: [], added: ["z1"] });

@@ -9,16 +9,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 from boothsync.api import export as export_api
 from boothsync.api.edit_service import EditService
 
+from conftest import make_wav
 from test_api import client, media, new_camera  # noqa: F401
 from test_api_analysis import fake, wait_status, with_master  # noqa: F401
 from test_api_edit import gen
 from test_api_export import add_rec, clock, rig, rig3, url  # noqa: F401
 from test_api_export_crowd_stem import live  # noqa: F401
-from test_analysis_effective import bar_t
+from test_analysis_effective import bar_t, make_stored
 
 
 def test_every_full_set_export_writes_its_text_files(client, rig3, clock):
@@ -59,8 +61,9 @@ def test_a_loudness_target_trims_every_sound_item(client, live, clock, monkeypat
     body = client.post(url(pid, "/premiere")).json()
     loud = body["loudness"]
     assert loud["target"] == -14.0 and loud["measured_lufs"] is not None
-    assert loud["true_peak_db"] <= -1.0 + 1e-6
-    assert loud["lufs"] == pytest.approx(-14.0, abs=0.05) or loud["peak_limited"]
+    # this camera's peaks leave no room to reach -14: the trim stops at the ceiling, and says so
+    assert loud["peak_limited"] is True and loud["true_peak_db"] == pytest.approx(-1.0, abs=0.01)
+    assert loud["lufs"] == pytest.approx(loud["measured_lufs"] + loud["trim_db"], abs=0.02) and loud["lufs"] < -14.0
 
     def levels(path):
         root = ET.fromstring(Path(path).read_text("utf-8").split("<!DOCTYPE xmeml>")[1])
@@ -119,8 +122,7 @@ def test_clip_audio_settings(client, rig):
 
 def test_room_mic_scores_need_two_cameras_with_sound(client, rig):
     pid, *_ = rig
-    assert client.get(url(pid, "/room-mics")).json() == []  # one camera has sound: nothing to choose
-    assert client.get(url(pid)).json()["room_mics"] == []
+    assert client.get(url(pid)).json()["room_mics"] == []  # one camera has sound: nothing to choose
 
 
 def _wait(client, pid, job_id, timeout=60.0):
@@ -164,7 +166,7 @@ def test_a_clip_renders_to_an_mp4_beside_the_xmls(client, live, clock, monkeypat
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height", "-of", "csv=p=0",
                             str(out)], capture_output=True, text=True).stdout.split()
     assert "video,1080,1920" in probe and "audio" in probe
-    assert not list(out.parent.glob("boothsync-render-*"))
+    assert not list(out.parent.glob("*boothsync*"))
 
     # the clip reads as saved, to that video, until something in it changes
     def saved():
@@ -439,7 +441,8 @@ def test_hardware_that_fails_twice_at_different_times_still_ends_in_software(mon
     from boothsync.export.timeline import Media, Rate, ExportSequence
     from boothsync.grade import Look
 
-    clips = [gc.GradedClip(tmp_path / "g" / f"{n}.mov", Media(id=str(n), path="x.mp4", duration=9, width=64, height=36), Look(), 0, 9, 64, 36) for n in range(2)]
+    (tmp_path / "x.mp4").write_bytes(b"x")
+    clips = [gc.GradedClip(tmp_path / "g" / f"{n}.mov", Media(id=str(n), path=str(tmp_path / "x.mp4"), duration=9, width=64, height=36), Look(), 0, 9, 64, 36) for n in range(2)]
     seq = ExportSequence(name="s", width=64, height=36, rate=Rate(timebase=25, ntsc=False), duration=9)
 
     def run(cmd, cancel, tick):
@@ -466,3 +469,160 @@ def test_replacing_an_export_takes_its_old_colour_files_with_it_and_nothing_else
     client.put(f"/api/projects/{pid}/colour/grade", json={"camera_id": cam, "grade": {}})
     body = client.post(url(pid, "/premiere"), json={"exists": "replace"}).json()
     assert not any(p.exists() for p in old if str(p) not in body["files"]["colour"]) and mine.read_text() == "mine"
+
+
+# ------------------------------------------------------------------ no picture
+
+
+def _waits_for_a_check(p):
+    p.sync["r-room"] = p.sync["r-room"].model_copy(update={"status": "needs_review"})
+
+
+def test_a_video_with_no_picture_is_refused_and_says_what_to_do(client, live, clock, monkeypatch):
+    """The camera's sync waits for a check, so the cut is made without it: that was saved, black, as Done."""
+    pid, *_ = live
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 0.0)
+    client.app.state.services.mutate(pid, _waits_for_a_check)
+    gen(client, pid)
+    cid = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "add_span", "start": bar_t(4), "end": bar_t(16)}]}).json()["added"]
+    for body in ({"full_set": True}, {"clip_id": cid}):
+        job = client.post(url(pid, "/render"), json=body)
+        assert job.status_code == 200, job.text
+        done = _wait(client, pid, job.json()["id"], 120)
+        assert done["status"] == "failed" and done["error_code"] == "said"
+        assert "No camera has picture " in done["error"] and "Check the sync of GOPRO 1 in the Sync step" in done["error"]
+    assert not list((client.app.state.store.project_dir(pid) / "exports").glob("*.mp4"))
+    # an editor's file is still written, and says so
+    said = client.post(url(pid, "/premiere")).json()["warnings"]
+    assert any(w.startswith("No camera has picture ") for w in said)
+    said = client.post(url(pid, "/fcpxml"), json={"ids": [cid]}).json()["warnings"]
+    assert any(w.startswith("No camera has picture ") for w in said)
+
+
+def test_mostly_without_picture_is_said_beside_the_saved_video(client, live):
+    """A camera that stopped partway, with nothing left to check: the video can be made, and says how much it lacks."""
+    from boothsync.export.timeline import ClipItem, ExportSequence, Media, Rate
+
+    pid, *_ = live
+    p = client.app.state.services.load(pid)
+
+    def seq(end, still=0):
+        items = [ClipItem(name="a", media_id="m", start=0, end=end, src_in=0, src_out=end)]
+        if still:
+            items.append(ClipItem(name="s", media_id="s", start=end, end=end + still, src_in=0, src_out=still))
+        return ExportSequence(name="s", width=640, height=360, rate=Rate(timebase=25, ntsc=False), duration=2500, video=[items],
+                              media=[Media(id="m", path="/a.mp4", duration=2500), Media(id="s", path="/held.png", duration=1)])
+
+    assert export_api.little_picture(p, seq(1250)) == (None, False)
+    assert export_api.little_picture(p, seq(1000, still=1500)) == ("No camera has picture for 1:00 of this video's 1:40.", False)
+    assert export_api.little_picture(p, seq(0, still=2500)) == ("No camera has picture in this video.", True)
+    _waits_for_a_check(p)
+    assert export_api.little_picture(p, seq(1250)) == (None, False)
+    assert export_api.little_picture(p, seq(1000))[1] is True
+
+
+# ---- a set with no beat in it (talking, a silent file): the music has no span of its own
+
+
+@pytest.fixture
+def beatless(client, media, fake, live):
+    from datetime import datetime, timezone
+
+    from boothsync.analysis.grid import Grid
+    from boothsync.analysis.store import GridStats, StoredAnalysis
+
+    pid, *_ = live
+    made = fake.make()
+    fake.make = lambda: StoredAnalysis(stamp=made.stamp, created_at=datetime.now(timezone.utc), duration_s=245.0,
+                                       music_span=(0.0, 0.0), grid=Grid(), grid_stats=GridStats())
+    assert client.post(f"/api/projects/{pid}/analysis").status_code == 200
+    from test_api import wait_for
+
+    wait_for(lambda: client.get(f"/api/projects/{pid}/analysis").json().get("music_span") == [0.0, 245.0], "the silent analysis", 20)
+    gen(client, pid)
+    return pid
+
+
+def test_a_set_with_no_music_in_it_is_exported_whole(client, beatless, clock, monkeypatch):
+    from types import SimpleNamespace
+
+    from boothsync.api import export_features as features
+    from boothsync.export.render import seq_fps
+
+    pid = beatless
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 0.0)
+    v = client.get(url(pid)).json()
+    assert v["music"] == [0.0, 245.0] and v["status"] != "blocked", v
+    for kind in ("/premiere", "/fcpxml"):
+        r = client.post(url(pid, kind))
+        assert r.status_code == 200, (kind, r.text)
+    lengths = []
+
+    def fake_render(seq, dest, *a, **k):
+        lengths.append(seq.duration / seq_fps(seq.rate))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"mp4")
+        return SimpleNamespace(path=dest, seconds=1.0, encoder="fake", frames=10, notes=[])
+
+    monkeypatch.setattr(features, "render_mp4", fake_render)
+    r = client.post(url(pid, "/render"), json={"full_set": True})
+    assert r.status_code == 200, r.text
+    done = _wait(client, pid, r.json()["id"], 60)
+    assert done["status"] == "done", done["error"]
+    assert lengths[0] >= 245
+
+
+def test_music_too_short_for_its_fades_is_said_by_every_export(client, live, clock):
+    pid, *_ = live
+    ops = [{"op": "set_music_start", "t": 10.0}, {"op": "set_music_end", "t": 21.0}]
+    assert client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": ops}).status_code == 200
+    client.patch(url(pid, "/settings"), json={"crossfade_s": 8.0})
+    gen(client, pid)
+    for path, body in (("/premiere", None), ("/fcpxml", None), ("/render", {"full_set": True}), ("/render", {"graded": True}),
+                       ("/render", {"audio": "wav"}), ("/video/test", {"which": "set"})):
+        r = client.post(url(pid, path), json=body)
+        if r.status_code == 200:  # said by the job
+            done = _wait(client, pid, r.json()["id"], 60)
+            assert done["status"] == "failed" and "too short for two crossfades" in done["error"], (path, done)
+        else:
+            assert r.status_code == 409 and "too short for two crossfades" in r.json().get("detail", ""), (path, body, r.text)
+
+
+@pytest.mark.parametrize("how, status, code", [("gone", 404, "project_offline"), ("damaged", 409, "project_unreadable")])
+def test_every_export_says_when_the_project_cannot_be_read(client, live, how, status, code):
+    pid, *_ = live
+    folder = client.app.state.store.project_dir(pid)
+    if how == "gone":
+        folder.rename(folder.with_name("unplugged"))
+    else:
+        (folder / "project.json").write_text("{")
+    for method, path, body in (
+        ("POST", "/premiere", None), ("POST", "/fcpxml", None), ("POST", "/poster", {}), ("POST", "/clips", {"ids": "all"}),
+        ("POST", "/render", {"full_set": True}), ("GET", "/renders/a.mp4", None), ("POST", "/reveal", {"path": "/nowhere/x.xml"}),
+    ):
+        r = client.request(method, url(pid, path), json=body)
+        assert (r.status_code, r.json().get("error")) == (status, code), (path, r.text)
+
+
+@pytest.mark.parametrize("camera", ["none", "not in time"])
+def test_a_set_with_only_its_music_saves_its_sound(client, media, fake, camera):
+    length = make_stored().duration_s
+    make_wav(Path(media[0]).parent, Path(media[0]).name, np.full((int(length * 48000), 2), 0.1, np.float32))
+    pid = with_master(client, media[0], name="Gig")
+    wait_status(client, pid, "ready")
+    if camera != "none":
+        add_rec(client, pid, new_camera(client, pid, label="GOPRO 1"), "r")
+        client.app.state.services.mutate(pid, lambda p: p.sync.clear())
+    assert client.get(url(pid)).json()["blocked_reason"] == "no_synced_camera"
+    job = client.post(url(pid, "/render"), json={"audio": "wav"})
+    assert job.status_code == 200, job.text
+    done = _wait(client, pid, job.json()["id"], 60)
+    assert done["status"] == "done", done
+    out = Path(client.get(url(pid, f"/render/{job.json()['id']}")).json()["path"])
+    x, sr = sf.read(str(out))
+    assert out.name == "Gig.wav" and abs(x[len(x) // 2]).max() > 0.05
+    # there is nothing but the music, so it has no silence for a picture to fade in
+    m0, m1 = client.get(url(pid)).json()["music"]
+    assert len(x) / sr == pytest.approx(m1 - m0, abs=0.1)
+    r = client.post(url(pid, "/render"), json={"full_set": True})  # a video still needs one
+    assert r.status_code == 409 and r.json()["error"] == "no_synced_camera"

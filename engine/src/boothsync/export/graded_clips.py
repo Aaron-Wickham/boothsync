@@ -22,7 +22,7 @@ from boothsync.export.render import (
 from boothsync.export.recipe import PRORES, Spec, encoder_args
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
 from boothsync.grade import Look, key, look_filters
-from boothsync.jobs.failure import classify
+from boothsync.jobs.failure import JobError, classify
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 
 log = logging.getLogger(__name__)
@@ -188,6 +188,8 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
                 log.warning("ProRes in hardware failed, using software: %s", exc)
                 soft = True
                 run(_command(c, seq, luts, encoder_args(PLAIN_422, seq_fps(seq.rate), True)[1], part), stop, tick)
+            if not Path(c.media.path).is_file():  # to ffmpeg that is no error: it holds the last picture it had
+                raise JobError("said", f"Can't find {Path(c.media.path).name}. Connect its drive, then try again.")
             os.replace(part, c.path)
             made.append(c.path)
             tick(c.frames)

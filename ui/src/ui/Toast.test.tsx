@@ -45,6 +45,23 @@ describe("Toast", () => {
     expect(screen.queryByText("Cut locked.")).toBeNull();
   });
 
+  it("a fourth message pushes out the oldest plain one, never one with an Undo", () => {
+    function Three() {
+      const toast = useToast();
+      return (
+        <>
+          <button onClick={() => toast("Drop removed.", { action: { label: "Undo", onClick: () => {} } })}>Remove</button>
+          {["One", "Two", "Three"].map((m) => <button key={m} onClick={() => toast(`${m} saved.`)}>{m}</button>)}
+        </>
+      );
+    }
+    render(<ToastProvider><Three /></ToastProvider>);
+    for (const name of ["Remove", "One", "Two", "Three"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(screen.queryByText("One saved.")).toBeNull();
+    expect(screen.getByText("Three saved.")).toBeInTheDocument();
+  });
+
   it("a mouseleave without a mouseenter does not leave a second timer running", () => {
     render(
       <ToastProvider>
@@ -104,7 +121,7 @@ describe("Toast", () => {
     expect(region.querySelectorAll(".toast")).toHaveLength(2);
   });
 
-  it("sits in the bottom right corner, just above a side panel's button row there", () => {
+  it("sits in the bottom right corner, just above a side panel's button row there", async () => {
     const foot = document.createElement("div");
     foot.className = "drops-foot";
     document.body.appendChild(foot);
@@ -121,6 +138,10 @@ describe("Toast", () => {
     rect({ right: window.innerWidth, bottom: window.innerHeight, top: window.innerHeight - 52 });
     fireEvent.click(screen.getByRole("button", { name: "Fire" }));
     expect(document.querySelector<HTMLElement>(".toast-region")!.style.bottom).toBe("60px");
+    // another step with no footer there, while the toast is up
+    foot.remove();
+    await act(async () => {}); // the change is told after the step is drawn
+    expect(document.querySelector<HTMLElement>(".toast-region")!.style.bottom).toBe("16px");
     foot.remove();
   });
 });

@@ -2,15 +2,17 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { Project, Tracklist } from "../api/types";
-import { project } from "../test/fixtures";
+import { job, project } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, removeTracklist: vi.fn(), restoreTracklist: vi.fn(), api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn(), uploadTrackFile: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn() }, music: { settings: vi.fn(), tracks: vi.fn(), importHistory: vi.fn(), findInLibrary: vi.fn(), lookup: vi.fn(), lookupState: vi.fn() } };
+  return { ...actual, removeTracklist: vi.fn(), restoreTracklist: vi.fn(), api: { setTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn(), uploadTrackFile: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn() }, music: { settings: vi.fn(), tracks: vi.fn(), importHistory: vi.fn(), findInLibrary: vi.fn(), lookup: vi.fn(), lookupState: vi.fn() } };
 });
 
 import { api, music, removeTracklist, restoreTracklist } from "../api/client";
 import { ToastProvider } from "../ui/Toast";
+import { SettingStepsContext } from "../lib/settingSteps";
+import { quiet } from "../test/quiet";
 import TracklistPanel from "./TracklistPanel";
 
 const a = vi.mocked(api);
@@ -76,6 +78,7 @@ const openAddFrom = async () => fireEvent.click(await screen.findByRole("button"
 const addFrom = async (name: string) => {
   await openAddFrom();
   fireEvent.click(await screen.findByRole("menuitem", { name }));
+  await quiet(); // what it asks for is answered
 };
 const closeMenu = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
@@ -89,16 +92,17 @@ describe("Tracklist", () => {
     expect(screen.getByRole("heading", { name: /Tracklist/ })).toHaveTextContent(/^Tracklist 2$/);
   });
 
-  it("shows each SoundCloud track at the time it was found by its sound; one not found is muted", () => {
+  it("shows each SoundCloud track at the time it was found by its sound; one not found is muted", async () => {
     show(project({ tracklist: list({ source: "https://soundcloud.com/x/sets/y", tracks: [
-      { artist: "K.ONE", title: "TTML", t: null, waveform: [1, 2], found_t: 597 },
-      { artist: "Empire Of The Sun", title: "Alive", t: null, waveform: [1, 2], found_t: null },
+      { artist: "Q.TWO", title: "RRXL", t: null, waveform: [1, 2], found_t: 597 },
+      { artist: "Palace By The Sea", title: "Alive", t: null, waveform: [1, 2], found_t: null },
       { artist: null, title: "Track 3", t: null },
     ] }) }));
     expect(screen.getByRole("heading", { name: /Tracklist/ })).toHaveTextContent("Tracklist 1/3");
-    expect(rows()).toEqual(["9:57K.ONE – TTML", "–Empire Of The Sun – Alive", "–Track 3"]);
+    expect(rows()).toEqual(["9:57Q.TWO – RRXL", "–Palace By The Sea – Alive", "–Track 3"]);
     expect(screen.getAllByRole("listitem")[1]).toHaveClass("missing");
     expect(screen.getAllByRole("listitem")[1]).toHaveAttribute("title", "Not found in the set");
+    await quiet();
   });
 
   it("is optional: says what it does in one line, and sends what was pasted", async () => {
@@ -196,9 +200,9 @@ describe("Tracklist", () => {
     await addFrom("Add track files…");
     await waitFor(() => expect(a.pick).toHaveBeenCalledWith("tracks"));
     await waitFor(() => expect(a.addTrackFiles).toHaveBeenCalledWith("p1", ["/Users/me/Downloads/set"]));
-    const job = { id: "j1", kind: "tracks", project_id: "p1", target: null, status: "running", progress: 0.4, message: "Finding TTML", error: null } as const;
+    const job = { id: "j1", kind: "tracks", project_id: "p1", target: null, status: "running", progress: 0.4, message: "Finding RRXL", error: null } as const;
     rerender(<TracklistPanel project={p} readOnly={false} onChanged={vi.fn()} jobs={[job]} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Finding TTML · 40%");
+    expect(screen.getByRole("status")).toHaveTextContent("Finding RRXL · 40%");
     await openAddFrom();
     expect(await screen.findByRole("menuitem", { name: "Finding track files…" })).toBeDisabled();
     closeMenu();
@@ -210,24 +214,25 @@ describe("Tracklist", () => {
     expect(screen.getByRole("menuitem", { name: "Remove tracklist…" })).toBeDisabled();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     const done = project({ master_audio: { path: "/m.wav" } as never, tracklist: list({ tracks: [
-      { artist: "K.ONE", title: "TTML", t: null, file: "/x/ttml.mp3", found_t: 664, found_by: "file" },
+      { artist: "Q.TWO", title: "RRXL", t: null, file: "/x/ttml.mp3", found_t: 664, found_by: "file" },
       { artist: "B", title: "y", t: null, file: "/x/y.mp3", found_t: 100, found_by: "file" },
     ] }) });
     rerender(<TracklistPanel project={done} readOnly={false} onChanged={vi.fn()} jobs={[{ ...job, status: "done", progress: 1 }]} />);
     expect(screen.getByRole("heading", { name: /Tracklist/ })).toHaveTextContent("Tracklist 2/2");
-    expect(rows()).toEqual(["1:40B – y", "11:04K.ONE – TTML"]);
+    expect(rows()).toEqual(["1:40B – y", "11:04Q.TWO – RRXL"]);
     expect(screen.getAllByRole("listitem")[1]).toHaveAttribute("title", "Placed by its file");
     fireEvent.click(screen.getByRole("button", { name: "Tracklist actions" }));
     expect(await screen.findByRole("menuitem", { name: "Add more track files…" })).toBeEnabled();
   });
 
-  it("names the track files that play nowhere in the set, and counts them", () => {
+  it("names the track files that play nowhere in the set, and counts them", async () => {
     const tracks = [{ artist: "jWave", title: "Don't Stop", t: null, file: "/m/a.mp3", found_t: 794, found_by: "file" as const }];
     const not_found = [{ artist: "Dale Howard", title: "Dale Howard - Reckonize", t: null, file: "/m/b.mp3" }];
     show(project({ tracklist: list({ tracks, not_found, source: "files" }) }));
     expect(screen.getByRole("heading", { name: "Tracklist 1/2" })).toBeInTheDocument();
     const lost = screen.getByRole("region", { name: "Not found in the set" });
     expect(within(lost).getByText("Dale Howard – Reckonize")).toBeInTheDocument();
+    await quiet();
   });
 
   it("dropped track files are copied into the project, then found; anything else is refused with what to drop", async () => {
@@ -358,6 +363,7 @@ describe("Tracklist: music sources and match confidence", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await waitFor(() => expect(mu.importHistory).toHaveBeenCalledWith("p1", { path: "/Users/me/set.cue" }));
     expect(screen.queryByLabelText("DJ history file")).toBeNull();
+    await quiet();
   });
 
   it("Choose… opens the app's DJ-history picker (rekordbox, Serato, Traktor, CUE), not a plain file picker", async () => {
@@ -383,7 +389,11 @@ describe("Tracklist: music sources and match confidence", () => {
       { song_id: "s4", start: 700, end: 760.5, found: { artist: null, title: "Untitled Dub", score: 0.7, id: "r2" } },
     ] });
     a.patchOverrides.mockResolvedValue({} as never);
-    const changed = show(withMaster());
+    a.getAnalysis.mockResolvedValue({ status: "ready", overrides: { names: [{ target: "song", t: 400, name: "Mine", orphaned: false }] } } as never);
+    const changed = vi.fn().mockResolvedValue(undefined);
+    let undo: () => Promise<boolean> = async () => false;
+    const save = vi.fn(async (_label: string, apply: () => Promise<boolean>, revert: () => Promise<boolean>) => { undo = revert; return apply(); });
+    render(<SettingStepsContext.Provider value={{ save, change: vi.fn() }}><TracklistPanel project={withMaster()} readOnly={false} onChanged={changed} /></SettingStepsContext.Provider>);
     const list = await screen.findByRole("list", { name: "Names found online" });
     expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["5:00Disclosure – LatchUse this name", "11:40Untitled DubUse this name"]);
     fireEvent.click(within(list).getByRole("button", { name: "Use this name: Disclosure – Latch" }));
@@ -391,11 +401,35 @@ describe("Tracklist: music sources and match confidence", () => {
     expect(await within(list).findByRole("button", { name: "Named Disclosure – Latch" })).toBeDisabled();
     expect(changed).toHaveBeenCalled();
     expect(within(list).getByRole("button", { name: "Use this name: Untitled Dub" })).toBeEnabled();
+    // its undo puts back the name the user had given it
+    await act(async () => void (await undo()));
+    expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "rename_song", t: 400, name: "Mine" }]);
+    expect(within(list).getByRole("button", { name: "Use this name: Disclosure – Latch" })).toBeEnabled();
   });
 
-  it("a list from a DJ history says where it came from and how sure its times are, in one line", () => {
+  it("a lookup that failed for some songs says how many and why, once", async () => {
+    const looked = (over: object[]) => ({ available: { ready: true, key_set: true, fpcalc: true, detail: null }, results: over as never });
+    const why = "Couldn't reach AcoustID. Check the connection and try again.";
+    mu.settings.mockResolvedValue({ ...SETTINGS, acoustid_key_set: true, lookup: { ready: true, key_set: true, fpcalc: true, detail: null } });
+    mu.lookupState.mockResolvedValue(looked([
+      { song_id: "s2", start: 300, end: 500, found: { artist: null, title: "Night Bus Dub", score: 0.9, id: "r1" } },
+      { song_id: "s3", start: 500, end: 700, found: null, error: why },
+      { song_id: "s4", start: 700, end: 760, found: null, error: why },
+    ]));
+    const done = job("l", { kind: "lookup", target: null, status: "done", progress: 1 });
+    render(
+      <ToastProvider>
+        <TracklistPanel project={withMaster()} readOnly={false} onChanged={vi.fn().mockResolvedValue(undefined)} jobs={[done]} />
+      </ToastProvider>,
+    );
+    expect(await screen.findByText(`2 songs couldn't be looked up. ${why}`)).toBeInTheDocument();
+    expect(screen.getByText("Names found for 1 of 3 songs")).toBeInTheDocument();
+  });
+
+  it("a list from a DJ history says where it came from and how sure its times are, in one line", async () => {
     show(withMaster({ tracklist: list({ alignment: { format: "rekordbox_xml", offset_s: 12, confidence: "medium", anchors: 2, spread_s: 3, timed: true } }) }));
     const line = screen.getByText("From rekordbox · times fairly sure");
     expect(line).toHaveAttribute("title", "2 tracks placed in the set agree, within 3 s.");
+    await quiet();
   });
 });

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Two rules nothing else catches: pictures are icons, never typed characters, and text sizes are type tokens. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -57,6 +58,10 @@ describe("one design language", () => {
     expect(hits(files, GLYPH)).toEqual([]);
   });
 
+  it("one apostrophe, the straight one", () => {
+    expect(hits(Object.entries(code).map(([f, s]): [string, string] => [f, strip(s)]).filter(([f]) => !/language\.test/.test(f)), /\u2019/)).toEqual([]);
+  });
+
   it("says color, not colour, wherever people read it (code names keep theirs)", () => {
     // words: a capital, or a space on either side, inside quotes or between tags
     const word = /(?:["'`>][^"'`<>]*\s|["'`>])Colour(?:s|ed)?(?![\w-])|["'`>][^"'`<>=]*\scolour(?:s|ed)?(?=[\s.,?!'"`<…])[^"'`<>=]*["'`<]/;
@@ -76,6 +81,12 @@ describe("one design language", () => {
       .map(([f, s]): [string, string] => [f, strip(s)]);
     expect(word.test('text: "Looks flat and gr' + 'ey, like log"') && word.test('head: "Cancel' + 'led"') && !word.test('status === "cancel' + 'led"')).toBe(true);
     expect(hits(files, word).filter((l) => !/: className=/.test(l))).toEqual([]);
+  });
+
+  it("a timing token brings its own easing: one more after it and the browser drops the whole transition", () => {
+    const again = /var\(--t-(?:fast|med|slow)\) +(?:linear|ease|step|cubic-bezier)/;
+    expect(again.test("transition: width var(--t-med) linear")).toBe(true);
+    expect(hits(Object.entries(styles).map(([f, s]) => [f, strip(s, false)]), again)).toEqual([]);
   });
 
   it("no typed icon glyph in CSS, `content` included", () => {

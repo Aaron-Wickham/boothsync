@@ -6,8 +6,9 @@ import { playsOriginal } from "../lib/originalPlayer";
 import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "../api/types";
 import { describeError, plainImportError } from "../lib/errors";
 import { MOTIONS, roleOptions } from "../lib/cameraOptions";
-import { latestJob } from "../lib/jobs";
+import { latestJob, runningPct } from "../lib/jobs";
 import { specShort } from "../lib/mediaWarnings";
+import { NAME_LIMIT } from "../lib/path";
 import { cameraNameFromPaths, isDefaultCameraName } from "./cameraName";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { ChoiceTiles } from "../ui/ChoiceTiles";
@@ -59,7 +60,7 @@ export function cameraStatus(project: Project, camera: Camera, jobs: Job[], impo
     return { label: recs.some((r) => latestJob(jobs, "proxy", r.id)?.status === "failed") ? (room ? "Can't be read" : "Preview failed") : "Sync failed", tone: "failed" };
   if (recs.some((r) => r.offline)) return { label: recs.filter((r) => r.offline).length === 1 ? "File missing" : "Files missing", tone: "failed" };
   const live = (kind: "proxy" | "sync") => recs.map((r) => latestJob(jobs, kind, r.id)).filter((j) => j?.status === "running" || j?.status === "queued");
-  const pct = (js: (Job | null | undefined)[], of: number) => Math.round((100 * (of - js.length + js.reduce((s, j) => s + (j?.progress ?? 0), 0))) / Math.max(1, of));
+  const pct = (js: (Job | null | undefined)[], of: number) => runningPct((of - js.length + js.reduce((s, j) => s + (j?.progress ?? 0), 0)) / Math.max(1, of));
   const making = live("proxy");
   const unmade = recs.filter((r) => !r.proxy_path);
   if (making.some((j) => j?.status === "running")) return { label: `${room ? "Getting ready" : "Making preview"} ${pct(making, Math.max(making.length, unmade.length))}%`, tone: "running" };
@@ -385,6 +386,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
             className="input cam-label-input"
             aria-label="Camera name"
             autoFocus
+            maxLength={NAME_LIMIT}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onFocus={(e) => e.currentTarget.select()}
@@ -566,7 +568,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
       </div>
       {colour && filmed && (open || filmed.found || filmed.stale || filmed.ask) && (
         <div className="cam-recs">
-          <CameraColourSetting projectId={project.id} state={filmed} label={view.label} colour={colour} readOnly={readOnly} closed={!open} recIds={recs.map((r) => r.id)} />
+          <CameraColourSetting projectId={project.id} state={filmed} label={view.label} colour={colour} readOnly={readOnly} closed={!open} recs={recs} />
         </div>
       )}
       {recs.length > 0 && (

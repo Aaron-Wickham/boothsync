@@ -6,7 +6,7 @@
 import type { EditSettings, LookSettings, SavedLook } from "../api/types";
 import { BUILD_RAMP, KIND_RATE, planOf, rampSteps, scaleRate } from "./editPanel";
 
-/** A Style switch the engine didn't send (an older one) is at its default. */
+/** The Style switches as a new project has them (engine EditSettings). */
 export const STYLE_DEFAULTS = { hero_drops: true, strobe: false, pace_from_energy: true, role_rules: true } as const;
 
 /** The app's own (mirrors the engine's BUILTIN), so they show before, or without, the engine's list. */
@@ -17,19 +17,25 @@ export const LOOKS: (SavedLook & { line: string })[] = [
   { id: "dj", name: "DJ focus", line: "Mostly on the DJ", builtin: true, settings: { ...STYLE_DEFAULTS, energy: 1, plan: "dj" } },
 ];
 
+/** The line under a Look's name: the app's own say what they do. */
+export const lookLine = (l: SavedLook): string => LOOKS.find((x) => x.id === l.id)?.line ?? "Your own";
+
+/** Where the six settings are: a project's cut settings, or what new projects start with. */
+type LookPart = EditSettings | (Pick<EditSettings, "energy"> & Partial<LookSettings>);
+
 /** The part of the cut settings a Look holds, whole: also exactly what applying one sends. */
-export const lookSettings = (s: EditSettings): LookSettings => ({
+export const lookSettings = (s: LookPart): LookSettings => ({
   energy: s.energy,
   plan: planOf(s),
-  hero_drops: s.hero_drops ?? STYLE_DEFAULTS.hero_drops,
-  strobe: s.strobe ?? STYLE_DEFAULTS.strobe,
-  pace_from_energy: s.pace_from_energy ?? STYLE_DEFAULTS.pace_from_energy,
-  role_rules: s.role_rules ?? STYLE_DEFAULTS.role_rules,
+  hero_drops: !!s.hero_drops,
+  strobe: !!s.strobe,
+  pace_from_energy: !!s.pace_from_energy,
+  role_rules: !!s.role_rules,
 });
 
 const KEYS = ["energy", "plan", "hero_drops", "strobe", "pace_from_energy", "role_rules"] as const;
 /** The Look these settings are, or null when they are none's ("Custom"). */
-export function lookOf<L extends Pick<SavedLook, "settings">>(s: EditSettings, looks: L[]): L | null {
+export function lookOf<L extends Pick<SavedLook, "settings">>(s: LookPart, looks: L[]): L | null {
   const now = lookSettings(s);
   return looks.find((l) => KEYS.every((k) => l.settings[k] === now[k])) ?? null;
 }

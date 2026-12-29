@@ -7,8 +7,7 @@ import numpy as np
 import pytest
 
 from boothsync import trackfiles as T
-from boothsync.analysis.effective import (AddDrop, ConfirmDrop, MoveDrop, RemoveDrop, apply_ops, effective_analysis,
-                                       song_names)
+from boothsync.analysis.effective import (AddDrop, ConfirmDrop, MoveDrop, RemoveDrop, apply_ops, effective_analysis)
 from boothsync.project.models import AnalysisOverrides, Track, Tracklist
 from test_analysis_effective import BAR, P, bar_t, make_stored
 
@@ -63,11 +62,11 @@ def test_a_track_file_is_found_where_it_plays_at_another_tempo(made):
 
 
 def test_files_pair_with_the_list_by_name_even_with_one_title_twice():
-    tracks = [Track(artist="Gusta, HACKETT", title="Alive"), Track(artist="Empire Of The Sun", title="Alive (DJ HEARTSTRING Remix)"),
-              Track(artist="K.ONE", title="TTML")]
-    files = [(None, "Empire Of The Sun - Alive (DJ HEARTSTRING Remix)", "Empire Of The Sun_Empire Of The Sun - Alive (DJ HEARTSTRING Remix)"),
-             ("K.ONE", "TTML (Extended Mix)", "K.ONE_TTML"),
-             ("Gusta", "Alive", "Gusta, HACKETT_Gusta, HACKETT - Alive"),
+    tracks = [Track(artist="Velda, MORROW", title="Alive"), Track(artist="Palace By The Sea", title="Alive (DJ LANTERNS Remix)"),
+              Track(artist="Q.TWO", title="RRXL")]
+    files = [(None, "Palace By The Sea - Alive (DJ LANTERNS Remix)", "Palace By The Sea_Palace By The Sea - Alive (DJ LANTERNS Remix)"),
+             ("Q.TWO", "RRXL (Extended Mix)", "Q.TWO_RRXL"),
+             ("Velda", "Alive", "Velda, MORROW_Velda, MORROW - Alive"),
              ("Nobody", "Unrelated", "nobody_unrelated")]
     assert T.pair_files(tracks, files) == {0: 1, 1: 2, 2: 0}
 
@@ -139,10 +138,10 @@ def tagged(path, artist, title):
 
 
 def test_a_title_that_repeats_its_artist_drops_it_and_a_number_in_a_name_stays(tmp_path):
-    assert T.read_tags(tagged(tmp_path / "z.mp3", "ZUKE", "ZUKE - San Andreas Dub [FREE DOWNLOAD]")) == ("ZUKE", "San Andreas Dub [FREE DOWNLOAD]")
+    assert T.read_tags(tagged(tmp_path / "z.mp3", "NIMO", "NIMO - Harbor Lane Dub [FREE DOWNLOAD]")) == ("NIMO", "Harbor Lane Dub [FREE DOWNLOAD]")
     assert T.read_tags(tagged(tmp_path / "s.mp3", "SKEPTIC", "Skeptic – Jump Around")) == ("SKEPTIC", "Jump Around")
     # another artist in the title is the track's own (a label uploaded it): kept as it is
-    assert T.read_tags(tagged(tmp_path / "h.mp3", "Hot Meal Records", "Ollie Lishman - DROP IT DOWN")) == ("Hot Meal Records", "Ollie Lishman - DROP IT DOWN")
+    assert T.read_tags(tagged(tmp_path / "h.mp3", "Cold Plate Records", "Perry Nolan - TURN IT DOWN")) == ("Cold Plate Records", "Perry Nolan - TURN IT DOWN")
     named = {n: T.read_tags(write(tmp_path / n, np.zeros(SR // 10, np.float32))) for n in
              ("2 Unlimited - No Limit.wav", "808 State - Pacific State.wav", "01 Song.wav", "3. A - B.wav", "12) C - D.wav", "07 - E - F.wav")}
     assert named == {"2 Unlimited - No Limit.wav": ("2 Unlimited", "No Limit"), "808 State - Pacific State.wav": ("808 State", "Pacific State"),
@@ -587,3 +586,14 @@ def test_a_broken_beat_is_read_near_the_sets_tempo_not_at_its_strongest_repeat(e
             y[at : at + len(hit)] += level * hit
     _, bpm = T.steady_beats(y, 131.0, (128.1, 131.1))
     assert abs(bpm - 130.0) < 0.05
+
+
+def test_a_sample_that_is_no_number_is_silence_not_the_whole_answer(tmp_path):
+    """A 32-bit float WAV can hold one, and it would spread over everything worked out from the file."""
+    import soundfile as sf
+
+    y = np.sin(np.arange(T.SR * 2) / 20).astype(np.float32)
+    y[1000], y[2000] = np.nan, np.inf
+    sf.write(tmp_path / "odd.wav", y, T.SR, subtype="FLOAT")
+    got = T.decode(tmp_path / "odd.wav")
+    assert np.isfinite(got).all() and np.abs(got).max() > 0.5

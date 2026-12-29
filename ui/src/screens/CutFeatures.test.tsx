@@ -46,7 +46,7 @@ const set012 = (): Project =>
     sync: { r1: placed(0), r2: placed(5) },
   });
 
-const base: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
+const base: EditSettings = { energy: 1, hero_drops: true, strobe: false, pace_from_energy: true, role_rules: true, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const shot = (start: number, end: number, camera_id: string, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
 });
@@ -117,7 +117,6 @@ afterEach(() => {
 });
 
 const cutsPanel = async () => within(await screen.findByRole("region", { name: "Edit controls" }));
-const motionPanel = async () => within(await screen.findByRole("region", { name: "Motion controls" }));
 const live = () => screen.getByTestId("tl-live");
 const undoKey = () => fireEvent.keyDown(window, { code: "KeyZ", key: "z", metaKey: true });
 const style = (p: ReturnType<typeof within>) => within(p.getByRole("region", { name: "Style" }));
@@ -160,7 +159,7 @@ describe("Cuts panel: Style", () => {
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
     const restore = a.patchShots.mock.calls[0][1][0] as { op: string; edit: Edit };
     expect(restore.op).toBe("restore");
-    expect(restore.edit.settings.strobe).toBeUndefined();
+    expect(restore.edit.settings.strobe).toBe(false);
   });
 
   it("a help line only where the name doesn't say it", async () => {
@@ -174,34 +173,6 @@ describe("Cuts panel: Style", () => {
     renderScreen();
     const p = await cutsPanel();
     expect(p.getByRole("list", { name: "Cut about every" })).toBeInTheDocument();
-  });
-});
-
-describe("Motion panel: Style", () => {
-  it.each([
-    ["Aim at the DJ", "aim_at_dj", true],
-    ["Slow pans on wide shots", "pan_wides", true],
-    ["Snap zoom on the drop", "snap_on_drop", false],
-    ["Beat pulse on drops", "beat_pulse", false],
-  ] as const)("%s is a switch that saves its Motion setting", async (label, key, def) => {
-    renderScreen("/p/p1/motion");
-    const s = style(await motionPanel());
-    const sw = s.getByRole("switch", { name: label });
-    expect(sw).toHaveAttribute("aria-checked", String(def));
-    fireEvent.click(sw);
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { [key]: !def }));
-    await waitFor(() => expect(s.getByRole("switch", { name: label })).toHaveAttribute("aria-checked", String(!def)));
-  });
-
-  it("Into the drop: Off / Flash / Whip, Off by default", async () => {
-    renderScreen("/p/p1/motion");
-    const s = style(await motionPanel());
-    const group = s.getByRole("radiogroup", { name: "Into the drop" });
-    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Flash", "Whip"]);
-    expect(within(group).getByRole("radio", { name: "Off" })).toBeChecked();
-    fireEvent.click(within(group).getByRole("radio", { name: "Whip" }));
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { drop_in: "whip" }));
-    await waitFor(() => expect(live()).toHaveTextContent("Into the drop: whip."));
   });
 });
 

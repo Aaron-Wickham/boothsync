@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Framing, PeopleSamples, Project, Shot } from "../../api/types";
@@ -14,6 +14,7 @@ vi.mock("../../api/client", async (orig) => {
   const real = await orig<typeof import("../../api/client")>();
   return { ...real, api: { peopleSamples: vi.fn() } };
 });
+import { quiet } from "../../test/quiet";
 import { api, ApiError } from "../../api/client";
 
 const W = 5312;
@@ -141,6 +142,28 @@ describe("VerticalWindow", () => {
     expect(onCommit).toHaveBeenCalledWith(0.5);
   });
 
+  it("Esc or a window that loses focus takes a drag back: nothing is sent, and Esc goes no further", () => {
+    const screenKey = vi.fn();
+    window.addEventListener("keydown", screenKey);
+    for (const takeAway of [() => fireEvent.keyDown(document.body, { key: "Escape" }), () => fireEvent.blur(window)]) {
+      const onPreview = vi.fn();
+      const onCommit = vi.fn();
+      const { unmount } = render(<VerticalWindow view={VIEW} phone={false} startX={0.4} xAfterDrag={(x, dx) => x + dx} onPreview={onPreview} onCommit={onCommit} blocked={null} />);
+      const el = screen.getByTestId("vertical-window");
+      el.getBoundingClientRect = () => ({ width: 1000, left: 0 }) as DOMRect;
+      fireEvent.pointerDown(el, { clientX: 500, pointerId: 1, button: 0 });
+      fireEvent.pointerMove(el, { clientX: 600, pointerId: 1 });
+      takeAway();
+      expect(onPreview).toHaveBeenLastCalledWith(null);
+      expect(el).not.toHaveClass("dragging");
+      fireEvent.pointerUp(el, { clientX: 600, pointerId: 1 });
+      expect(onCommit).not.toHaveBeenCalled();
+      unmount();
+    }
+    expect(screenKey).not.toHaveBeenCalled(); // the screen would have closed the clip
+    window.removeEventListener("keydown", screenKey);
+  });
+
   it("← → move the focused window a twentieth of the picture, sent at once; blocked, it takes no focus or keys", () => {
     const onCommit = vi.fn();
     const { rerender } = render(<VerticalWindow view={VIEW} phone={false} startX={0.4} xAfterDrag={(x, dx) => Math.round((x + dx) * 100) / 100} onPreview={vi.fn()} onCommit={onCommit} blocked={null} />);
@@ -156,14 +179,45 @@ describe("VerticalWindow", () => {
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
+  it("is a slider: named for the shape and what a drag does, its value where the window sits; blocked, it says why", () => {
+    const ui = (startX: number, blocked: string | null) => <VerticalWindow view={VIEW} phone={false} startX={startX} xAfterDrag={(x, dx) => x + dx} onPreview={vi.fn()} onCommit={vi.fn()} blocked={blocked} />;
+    const { rerender } = render(ui(0.4, null));
+    const el = screen.getByRole("slider", { name: `${VIEW.shape}. ${VIEW.dragNote}` });
+    expect(el).toBe(screen.getByTestId("vertical-window"));
+    expect(el).toHaveAttribute("aria-valuemin", "0");
+    expect(el).toHaveAttribute("aria-valuemax", "100");
+    expect(el).toHaveAttribute("aria-valuenow", "40");
+    expect(el).toHaveAttribute("aria-valuetext", "40% across");
+    expect(el).not.toHaveAttribute("aria-disabled");
+    rerender(ui(0.45, "The engine isn't running."));
+    expect(el).toHaveAccessibleName(`${VIEW.shape}. The engine isn't running.`);
+    expect(el).toHaveAttribute("aria-valuenow", "45");
+    expect(el).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("shows who is followed, and says so when nobody is there", () => {
     const { rerender } = render(
       <VerticalWindow view={{ ...VIEW, followed: { left: 0.3, top: 0.2, width: 0.05, height: 0.3 } }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />,
     );
     expect(screen.getByText("Following the DJ")).toBeInTheDocument();
     rerender(<VerticalWindow view={{ ...VIEW, holding: true }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />);
-    expect(screen.getByText(NOBODY_TEXT)).toBeInTheDocument();
+    expect(within(screen.getByRole("slider")).getByText(NOBODY_TEXT)).toBeInTheDocument();
     expect(screen.queryByText("Following the DJ")).toBeNull();
+  });
+});
+
+describe("VerticalWindow with nobody there", () => {
+  it("says so from outside the slider, in a status that was there before the words", () => {
+    const ui = (holding: boolean) => <VerticalWindow view={{ ...VIEW, holding }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />;
+    const { rerender } = render(ui(false));
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    expect(screen.getByRole("slider")).not.toContainElement(status);
+    rerender(ui(true));
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent(NOBODY_TEXT);
+    rerender(ui(false));
+    expect(status).toBeEmptyDOMElement();
   });
 });
 
@@ -287,7 +341,7 @@ describe("useVerticalMonitor", () => {
     expect(hook.result.current.target?.fallback).toBe(true);
     close(hook.result.current.monitor!.window.centre, 0.3);
     // the recording's own data is asked for whatever the camera says (the export follows per recording)
-    await vi.waitFor(() => expect(api.peopleSamples).toHaveBeenCalledWith("p1", "r1"));
+    await waitFor(() => expect(api.peopleSamples).toHaveBeenCalledWith("p1", "r1"));
     expect(hook.result.current.target?.fallback).toBe(true);
     expect(hook.result.current.target?.noProxy).toBeNull();
   });
@@ -296,7 +350,7 @@ describe("useVerticalMonitor", () => {
     const samples = seen(() => 0.7);
     vi.mocked(api.peopleSamples).mockReset().mockResolvedValue(samples);
     const { hook } = mount({ kind: "set" }, fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "none" }), 108);
-    await vi.waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
+    await waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
     expect(hook.result.current.target?.fallback).toBe(false);
   });
 
@@ -305,13 +359,13 @@ describe("useVerticalMonitor", () => {
     const args = (f: FramingHook) => ({ projectId: "p1", on: true, project, clip: { start: 100, end: 120 }, fps: 30, shot: shotAt(108), t: 108, zoom: 1, clipShots: SHOTS, level: { kind: "set" } as const, framing: f, applyOps: vi.fn() });
     const done = fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" });
     const hook = renderHook((f: FramingHook) => useVerticalMonitor(args(f)), { initialProps: done });
-    await vi.waitFor(() => expect(hook.result.current.target?.fallback).toBe(true));
+    await waitFor(() => expect(hook.result.current.target?.fallback).toBe(true));
     expect(hook.result.current.monitor!.followed).toBeNull();
     const samples = seen(() => 0.7);
     vi.mocked(api.peopleSamples).mockResolvedValue(samples);
     hook.rerender({ ...done, people: { c1: "running" } } as FramingHook);
     hook.rerender({ ...done, people: { c1: "done" } } as FramingHook);
-    await vi.waitFor(() => expect(hook.result.current.target?.fallback).toBe(false));
+    await waitFor(() => expect(hook.result.current.target?.fallback).toBe(false));
     expect(api.peopleSamples).toHaveBeenCalledTimes(3);
   });
 
@@ -320,6 +374,7 @@ describe("useVerticalMonitor", () => {
     const f = { ...fakeFraming({ c1: { mode: "follow", x: 0.3 } }), noProxy: { c1: ["r1"] } } as FramingHook;
     const { hook } = mount({ kind: "set" }, f);
     expect(hook.result.current.target?.noProxy).toBe("GOPRO 1 has no preview yet, so the frame stays still.");
+    await quiet();
   });
 
   it("sizes the window from the file at the playhead, as the export sizes each file", () => {
@@ -343,7 +398,7 @@ describe("useVerticalMonitor", () => {
     const framing = fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" });
     const args = (p: typeof project) => ({ projectId: "p1", on: true, project: p, clip: { start: 100, end: 120 }, fps: 30, shot: shotAt(108), t: 108, zoom: 1, clipShots: SHOTS, level: { kind: "set" } as const, framing, applyOps: vi.fn() });
     const hook = renderHook((p: typeof project) => useVerticalMonitor(args(p)), { initialProps: project });
-    await vi.waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
+    await waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
     close(hook.result.current.monitor!.window.x, 0.3);
     const nudged = { ...project, sync: { r1: { offset_s: 0, drift_ppm: 0, nudge_s: 20 } } } as unknown as typeof project;
     hook.rerender(nudged); // the cut now shows recording 80–90 s, where the DJ is at 0.7
@@ -356,7 +411,7 @@ describe("useVerticalMonitor", () => {
     const samples = seen((i) => i < 104 * 4 ? 0.3 : 0.7);
     vi.mocked(api.peopleSamples).mockResolvedValue(samples);
     const { hook } = mount({ kind: "set" }, fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" }), 108);
-    await vi.waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
+    await waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
     expect(hook.result.current.target?.fallback).toBe(false);
     const path = cutFollowPath({ shot: SHOTS[0], clip: { start: 100, end: 120 }, fps: 30, sync: project.sync.r1, people: samples, startX: 0.3, srcW: W, srcH: H });
     close(hook.result.current.monitor!.window.x, pathX(path, 108));
@@ -368,7 +423,7 @@ describe("useVerticalMonitor", () => {
     vi.mocked(api.peopleSamples).mockResolvedValue(seen(() => 0.7));
     const framing = { ...fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" }), frame: [3840, 2160] } as unknown as FramingHook;
     const { hook } = mount({ kind: "set" }, framing, 108);
-    await vi.waitFor(() => expect(api.peopleSamples).toHaveBeenCalled());
+    await waitFor(() => expect(api.peopleSamples).toHaveBeenCalled());
     expect(hook.result.current.whole).toBe(true);
     expect(hook.result.current.monitor).toMatchObject({ followed: null, holding: false, window: { left: 0, width: 1 } });
     await act(async () => expect(await hook.result.current.setX(0.8)).toBe(false));
@@ -379,7 +434,7 @@ describe("useVerticalMonitor", () => {
     const samples = seen(() => 0.7);
     vi.mocked(api.peopleSamples).mockResolvedValue(samples);
     const { hook } = mount({ kind: "set" }, fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" }), 108);
-    await vi.waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
+    await waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
     act(() => hook.result.current.preview(0.45));
     close(hook.result.current.monitor!.window.x, 0.45); // no path per pointer move
     expect(hook.result.current.monitor!.followed).toBeNull();
@@ -391,7 +446,7 @@ describe("useVerticalMonitor", () => {
     const framing = fakeFraming({ c1: { mode: "follow", x: 0.3, dj: [{ rec_id: "r1", t: 107, x: 0.2, y: 0.3 }, { rec_id: "r9", t: 108, x: 0.5, y: 0.5 }] } }, { c1: "done" });
     const { hook, applyOps } = mount({ kind: "cut", t: 100 }, framing, 108);
     expect(hook.result.current.target?.canPick).toBe(false); // nobody read yet
-    await vi.waitFor(() => expect(hook.result.current.target?.canPick).toBe(true));
+    await waitFor(() => expect(hook.result.current.target?.canPick).toBe(true));
     expect(hook.result.current.target?.picked).toBe(true);
     expect(hook.result.current.monitor!.people).toEqual([]);
     act(() => hook.result.current.setPicking(true));
@@ -413,13 +468,13 @@ describe("useVerticalMonitor", () => {
     const args = (f: FramingHook) => ({ projectId: "p1", on: true, project, clip: { start: 100, end: 120 }, fps: 30, shot: shotAt(108), t: 108, zoom: 1, clipShots: SHOTS, level: { kind: "set" } as const, framing: f, applyOps: vi.fn() });
     const before = fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" });
     const hook = renderHook((f: FramingHook) => useVerticalMonitor(args(f)), { initialProps: before });
-    await vi.waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
+    await waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
     vi.mocked(api.peopleSamples).mockResolvedValue(seen(() => 0.4));
     const picked = { ...before, framing: { c1: { mode: "follow", x: 0.3, dj: [{ rec_id: "r1", t: 108, x: 0.4 }] } } };
     hook.rerender({ ...picked, saving: true } as FramingHook);
     expect(api.peopleSamples).toHaveBeenCalledTimes(1); // drawn, not saved yet
     hook.rerender({ ...picked, saving: false } as FramingHook);
-    await vi.waitFor(() => close(hook.result.current.monitor!.window.x, 0.4));
+    await waitFor(() => close(hook.result.current.monitor!.window.x, 0.4));
     expect(api.peopleSamples).toHaveBeenCalledTimes(2);
   });
 

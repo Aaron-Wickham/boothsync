@@ -22,7 +22,7 @@ import { YOUTUBE_LUFS } from "../../lib/exportExtras";
 
 const hasSound = (c: Camera) => c.recordings.some((r) => r.media.some((m) => m.has_audio));
 
-export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms = [], hook, roomCameraId, off, blockedId, setPlays = false, onHear, player: given }: {
+export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms = [], hook, roomCameraId, off, blockedId, setPlays = false, onHear, soundVersion = "", player: given }: {
   projectId: string;
   clip: Clip;
   cameras: Camera[];
@@ -37,6 +37,8 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
   setPlays?: boolean;
   /** Hear is starting: the screen stops the clip */
   onHear?: () => void;
+  /** changes when what the mix is made from does, beside the clip and its crowd */
+  soundVersion?: string;
   player?: AuditionPlayer;
 }) {
   const id = useId();
@@ -81,7 +83,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
     player.prime();
     setHearError(null);
     setHearing(true);
-    player.start({ masterUrl: clipCrowdPreviewUrl(projectId, clip.id), cameraUrl: null, loop: false }).catch(() => {
+    player.start({ masterUrl: clipCrowdPreviewUrl(projectId, clip.id), cameraUrl: null, loop: false, version: JSON.stringify([crowd, clip.start, clip.end, soundVersion]) }).catch(() => {
       setHearing(false);
       setHearError("Couldn't play this. Check that the drives are connected, then try again.");
     });

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 
-import pytest
 
 from conftest import make_camera, noise_bursts
-from boothsync.project.models import Camera, Project, Recording, SyncReason, SyncResult, SyncWindow
+from boothsync.project.models import Camera, SyncReason, SyncResult, SyncWindow
 from boothsync.sync.review import fmt_mss, review_camera
 from boothsync.sync.service import sync_arrays
 
@@ -26,23 +24,23 @@ def test_fmt_mss():
 
 def test_few_check_points_reason_copy(master900):
     cam = make_camera(master900, start_s=50.0, seconds=125)  # 2:05, 4 windows
+    cam[60 * SR : 70 * SR] = noise_bursts(10.0, SR, seed=8)  # someone shouts over the third
     res = sync_arrays(master900, cam, SR, FPS, _noop)
     assert res.status == "needs_review"
     assert _codes(res) == ["few_check_points"]
     r = res.reasons[0]
     assert r.level == "warn"
     assert r.short == "Short clip, few check points"
-    assert r.detail == "Only 4 check points in a 2:05 clip."
+    assert r.detail == "3 of 4 check points agree. A 2:05 clip needs 4."
 
 
 def test_unrelated_audio_reasons(master900):
     cam = make_camera(noise_bursts(400.0, SR, seed=77), start_s=0.0, seconds=300)
     res = sync_arrays(master900, cam, SR, FPS, _noop)
-    assert "low_agreement" in _codes(res)
-    low = next(r for r in res.reasons if r.code == "low_agreement")
-    assert low.short == "Check points disagree"
-    assert low.detail.endswith("check points agree.")
-    assert all(r.level == "warn" for r in res.reasons)
+    assert _codes(res) == ["music_not_heard"]
+    (r,) = res.reasons
+    assert (r.short, r.level) == ("Music not heard in this recording", "warn")
+    assert r.detail.endswith("Line it up by hand, or check it is from this set.")
 
 
 def test_ok_result_has_no_reasons(master900):
@@ -236,16 +234,26 @@ def test_needs_review_without_a_warn_reason_falls_back_after_a_decision():
 
 
 def test_needs_review_always_keeps_a_warn_reason_after_overlap_clears():
-    cases = [
+    def cleared(cam, sync):
+        flagged = review_camera(cam, sync)
+        assert flagged["b"].status == "needs_review" and "overlaps_recording" in _codes(flagged["b"])
+        flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
+        return review_camera(cam, flagged)["b"]
+
+    # nothing but the overlap was wrong: no doubt is left, and no warning either
+    for cam, sync in (
         _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4)),
         _clock_placed_short(_cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 5.0, 50.0, 0.5))),
         _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.7)),
-    ]
-    for cam, sync in cases:
-        flagged = review_camera(cam, sync)
-        flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
-        b = review_camera(cam, flagged)["b"]
-        assert b.status != "needs_review" or any(r.level == "warn" for r in b.reasons)
+    ):
+        b = cleared(cam, sync)
+        assert b.status == "ok" and not any(r.level == "warn" for r in b.reasons)
+    # it had a doubt of its own: still to review, and the reason why is still there
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4))
+    own = SyncReason(code="low_agreement", short="Check points disagree", detail="d", level="warn")
+    sync["b"] = sync["b"].model_copy(update={"status": "needs_review", "reasons": [own]})
+    b = cleared(cam, sync)
+    assert b.status == "needs_review" and b.reasons == [own]
 
 
 def test_short_manual_flags_the_longer_auto_it_overlaps():

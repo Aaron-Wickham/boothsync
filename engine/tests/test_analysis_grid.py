@@ -1,5 +1,6 @@
 import functools
 import math
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -916,3 +917,88 @@ def test_tempo_jump_at_production_envelope_rate_never_confident_and_wrong(synth_
         near = np.array([np.min(np.abs(beats - t)) for t in gt])
         assert np.all(near[conf >= 0.5] < 0.02), (name, [(round(t, 2), round(e * 1e3), c) for t, e, c in
                                                           zip(gt, near, conf) if c >= 0.5 and e >= 0.02])
+
+
+# ---------------------------------------------------------------- a set that changes tempo for good
+
+
+def tempo_steps(*bpms):
+    return functools.partial(_steps, bpms)
+
+
+def _steps(bpms, p):
+    return bpms[min(int(p * len(bpms)), len(bpms) - 1)]
+
+
+def sure_and_wrong(g, beats):
+    gt, conf = times(g), np.array([b.confidence for b in g.beats])
+    return [round(t, 2) for t, c in zip(gt, conf) if c >= 0.5 and np.min(np.abs(beats - t)) >= 0.02]
+
+
+@pytest.mark.parametrize("bpms", [(128, 174), (174, 128), (120, 144), (100, 128, 150, 174)], ids=str)
+def test_every_tempo_of_a_set_keeps_its_beats(bpms):
+    """A set that goes from 128 to 174 BPM: both halves have sure beats at their own tempo, and only the changes
+    between them are unsure (all but the most common tempo used to end up with no beats at all)."""
+    env, beats, downs, dur = loop(tempo_steps(*bpms), 130 * len(bpms), sr=11025)
+    g = build(q(beats), q(downs), env, (0.0, dur))
+    assert sure_and_wrong(g, beats) == []
+    assert sum(e - s for s, e in g.unsure) < 35.0 * (len(bpms) - 1)
+    for i, bpm in enumerate(bpms):
+        mid = beats[int((i + 0.5) / len(bpms) * len(beats))]
+        assert np.interp(mid, *zip(*g.tempo)) == pytest.approx(bpm, abs=0.5)
+        assert not any(s < mid < e for s, e in g.unsure)
+
+
+def test_a_slow_climb_far_past_the_usual_tempo_is_followed_all_the_way():
+    env, beats, downs, dur = loop((120, 169), 500, sr=11025)
+    g = build(q(beats), q(downs), env, (0.0, dur))
+    assert g.unsure == [] and sure_and_wrong(g, beats) == []
+    assert g.tempo[0][1] == pytest.approx(120, abs=1) and g.tempo[-1][1] == pytest.approx(169, abs=1)
+
+
+@pytest.mark.parametrize("ratio", [0.667, 0.75, 0.8, 1.25, 1.333, 1.5])
+def test_a_tracker_locked_onto_the_wrong_tempo_for_minutes_is_not_taken_for_another_track(ratio):
+    """Three minutes of raw beats at a steady wrong tempo look like another track by their spacing alone; the
+    music under them still repeats at its own beat, so none of them becomes a sure beat."""
+    env, beats, downs, dur = loop((130, 130), 200, sr=11025)
+    raw = lockup_raw(beats, 160, 180.0, ratio)
+    g = build(q(raw), q(downs), env, (0.0, dur))
+    assert sure_and_wrong(g, beats) == []
+    ok = [bpm for t, bpm in g.tempo if not any(s <= t <= e for s, e in g.unsure)]
+    assert ok and all(abs(bpm - 130) < 2 for bpm in ok)
+
+
+# ---------------------------------------------------------------- a long set, a minute at a time
+
+
+def test_a_long_sets_envelopes_are_the_same_a_minute_at_a_time(monkeypatch):
+    """The signal is worked through in blocks. Cut up or in one piece it gives the same envelopes, and so the same grid."""
+    audio, sr, beats, downs, parts = make_drum_loop((126, 131), 330, sr=11025, return_stems=True)
+    x, d = resample(audio, sr, G.ENV_SR).astype(np.float32), resample(parts["drums"], sr, G.ENV_SR).astype(np.float32)
+    assert len(x) > 5 * G.BLOCK_S * G.ENV_SR
+
+    def heard():
+        low, kick, fine = G.low_onset_from_signal(x, G.ENV_SR), G.kick_onset_from_signal(d, G.ENV_SR), G.kick_onset_from_signal(d, G.ENV_SR, G.ALIGN_RATE)
+        g = G.build_grid(RawBeats(beats=q(beats), downbeats=q(downs)), low, RATE, (0.0, len(x) / G.ENV_SR))
+        return low, kick, fine, G.refine_grid(g, RawBeats(beats=q(beats), downbeats=q(downs)), kick, RATE)
+
+    low, kick, fine, grid = heard()
+    monkeypatch.setattr(G, "BLOCK_S", 3600)
+    low1, kick1, fine1, grid1 = heard()
+    assert np.array_equal(kick, kick1) and np.array_equal(fine, fine1)
+    assert np.allclose(low, low1, rtol=0, atol=1e-6)
+    assert len(grid.beats) > 600 and grid == grid1
+
+
+@pytest.mark.parametrize("envelope", [G.low_onset_from_signal, G.kick_onset_from_signal])
+def test_a_long_sets_envelope_takes_little_memory(envelope):
+    """It took eight times the signal's own size: 1.9 GB for a two-hour set."""
+    x = np.random.default_rng(0).standard_normal(G.ENV_SR * 1200).astype(np.float32)
+    envelope(x[: G.ENV_SR], G.ENV_SR)  # what scipy brings with it
+    tracemalloc.start()
+    try:
+        envelope(x, G.ENV_SR)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < x.nbytes

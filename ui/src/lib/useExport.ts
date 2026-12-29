@@ -52,7 +52,7 @@ export const LOAD_TRIES = 3;
 
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 
-export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
+export const EXPORT_LABELS: Record<Exclude<keyof ExportSettings, "last_export" | "last_video" | "last_editor">, string> = {
   lead_s: "Change the start",
   tail_s: "Change the end",
   room_camera_id: "Change the room sound",
@@ -80,7 +80,7 @@ export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
   artist: "Change the artist",
 };
 
-const KEYS = Object.keys(EXPORT_LABELS) as (keyof ExportSettings)[];
+const KEYS = Object.keys(EXPORT_LABELS) as (keyof typeof EXPORT_LABELS)[];
 /** The video is a group of settings: a new copy of the same one is no change. */
 const differs = (a: unknown, b: unknown) => a !== b && JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
 const labelOf = (partial: Partial<ExportSettings>, prev: ExportSettings) => {
@@ -303,15 +303,20 @@ export function useExport(projectId: string, active = true): ExportHook {
       try {
         const r = await enqueue((pid) => gate.track(() => api.patchColour(pid, p)));
         if (id !== idRef.current) return false;
+        supersede(seq); // a read asked before it holds the old color
         setView(r);
+        setStatus("ready");
         setError(null);
         return true;
       } catch (e) {
-        if (id === idRef.current) setError(asApiError(e));
+        if (id !== idRef.current) return false;
+        const err = asApiError(e);
+        setError(err);
+        if (err.status === 409 || err.code === "timeout") void load(true); // as `send`: the engine may have taken it
         return false;
       }
     },
-    [enqueue, setView, gate],
+    [enqueue, load, setView, gate],
   );
 
   const clearRedo = useCallback(() => {

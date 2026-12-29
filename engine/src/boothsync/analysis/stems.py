@@ -32,6 +32,7 @@ from pydantic import BaseModel
 
 from boothsync.late import late
 from boothsync.analysis import models
+from boothsync.media.audio_clip import real_numbers
 from boothsync.media.ffmpeg import FFmpegError
 
 resample_poly = late("scipy.signal", "resample_poly")
@@ -114,7 +115,7 @@ class _Decoder:
                 raise FFmpegError(self._err() or f"ffmpeg exited with {self.proc.returncode}")
         if not data and self.frames == 0:
             raise FFmpegError(self._err() or "no audio decoded")
-        return np.frombuffer(data, dtype="<f4").reshape(-1, 2).T
+        return real_numbers(np.frombuffer(bytearray(data), dtype="<f4").reshape(-1, 2).T)
 
     def close(self) -> None:
         if self.proc.poll() is None:

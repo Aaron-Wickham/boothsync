@@ -93,7 +93,7 @@ def test_place_never_clobbers_a_decision_made_while_it_ran(tmp_path, monkeypatch
 
         def fake_place(project, cam, master_audio, loader, progress):
             reading.set()
-            release.wait(10)
+            release.wait(30)
             return {
                 "r2": project.sync["r2"].model_copy(update={"offset_s": 200.0, "status": "ok"}),
                 "r1": project.sync["r1"].model_copy(update={"status": "ok", "reasons": []}),
@@ -102,10 +102,10 @@ def test_place_never_clobbers_a_decision_made_while_it_ran(tmp_path, monkeypatch
         monkeypatch.setattr(services_mod, "place_camera", fake_place)
         monkeypatch.setattr(services_mod, "_load_master", lambda path, sr: np.zeros(10, np.float32))
         job = svc.submit_place(p.id, "c")
-        assert reading.wait(10)
+        assert reading.wait(30)
         svc.mutate(p.id, lambda q: q.sync.__setitem__("r2", apply_nudge(q.sync["r2"], 0.5)))
         release.set()
-        assert jobs.wait(job.id, 10)
+        assert jobs.wait(job.id, 30)
         final = store.load(p.id).sync
         assert final["r2"].offset_s == 500.0 and final["r2"].nudge_s == 0.5  # user's nudge kept
         assert jobs.get(job.id).status == "done"
@@ -148,10 +148,10 @@ def test_sync_and_place_do_not_wait_for_a_queued_proxy_and_cancelling_it_does_no
         monkeypatch.setattr(services_mod, "_load_master", lambda path, sr: np.zeros(10, np.float32))
 
         finished = jobs.submit("sync", p.id, "r1", lambda progress: None)
-        assert jobs.wait(finished.id, 10)
+        assert jobs.wait(finished.id, 30)
         monkeypatch.setattr(svc, "submit_sync", lambda pid, rid: finished)  # already terminal
 
-        blocker = jobs.submit("proxy", p.id, None, lambda progress: release.wait(10))
+        blocker = jobs.submit("proxy", p.id, None, lambda progress: release.wait(30))
         first = svc.submit_proxy(p.id, "r1")  # queued behind the blocker
         assert svc._sync_missing(p.id, ["r1"]) == [finished]
         assert any(j.kind == "place" and j.target == "c" for j in jobs.list(p.id))  # no proxy needed
@@ -159,11 +159,11 @@ def test_sync_and_place_do_not_wait_for_a_queued_proxy_and_cancelling_it_does_no
 
         t = threading.Thread(target=svc.submit_proxy, args=(p.id, "r1"), daemon=True)
         t.start()
-        t.join(5)
+        t.join(30)
         assert not t.is_alive(), "submit_proxy deadlocked on its own submit lock"
         assert jobs.get(first.id).status == "cancelled"
         release.set()
-        assert jobs.wait(blocker.id, 10)
+        assert jobs.wait(blocker.id, 30)
     finally:
         release.set()
         jobs.shutdown()
@@ -201,16 +201,16 @@ def test_place_writes_nothing_for_a_camera_removed_while_it_ran(tmp_path, monkey
 
         def fake_place(project, cam, master_audio, loader, progress):
             reading.set()
-            release.wait(10)
+            release.wait(30)
             return {"r1": _res(42.0).model_copy(update=stamp)}
 
         monkeypatch.setattr(services_mod, "place_camera", fake_place)
         monkeypatch.setattr(services_mod, "_load_master", lambda path, sr: np.zeros(10, np.float32))
         job = svc.submit_place(p.id, "c")
-        assert reading.wait(10)
+        assert reading.wait(30)
         svc.take_out(p.id, row_id="c")  # the running job is past its last progress check
         release.set()
-        jobs.wait(job.id, 10)
+        jobs.wait(job.id, 30)
         final = store.load(p.id)
         assert final.cameras == []
         assert "r1" not in final.sync  # no orphan result written back

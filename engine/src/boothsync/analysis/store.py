@@ -25,6 +25,7 @@ from boothsync.analysis.features import BarFeatures
 from boothsync.analysis.grid import Grid
 from boothsync.analysis.structure import Drop, Part, Song
 from boothsync.project.models import MediaInfo
+from boothsync.project.store import real_numbers_only
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +43,14 @@ class AnalysisStamp(BaseModel):
     master_path: str
     master_mtime_ns: int | None
     analysis_version: str = ANALYSIS_VERSION
+    # The music was moved since and found again (boothsync.locate): where it was, and its time, when this was made.
+    made_from: tuple[str, int | None] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    def as_made(self) -> dict:
+        """The stamp as it was when the analysis was made. What an edit is hashed by: a file found in another
+        folder is the same music, and the cuts made to it stay."""
+        path, mtime = self.made_from or (self.master_path, self.master_mtime_ns)
+        return {"master_path": path, "master_mtime_ns": mtime, "analysis_version": self.analysis_version}
 
 
 class GridStats(BaseModel):
@@ -129,6 +138,7 @@ def grid_stats(g: Grid, span: tuple[float, float]) -> GridStats:
 def save_analysis(project_dir: Path, analysis: StoredAnalysis) -> Path:
     """Atomic write (temp file + rename): a reader never sees a half-written analysis."""
     path = analysis_path(project_dir)
+    real_numbers_only(analysis, "the music analysis")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".analysis.", suffix=".tmp")
     try:

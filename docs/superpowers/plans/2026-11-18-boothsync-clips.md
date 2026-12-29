@@ -14,15 +14,15 @@
 
 - Tests: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`. All pass at the end of every task.
 - Tests never touch `~/.boothsync`; real-data checks only on a **copy** of #012 with `BOOTHSYNC_HOME` in a scratch folder, engine on a free port (8766 may be held by another session: use 8767).
-- Premiere facts: linear keys only (curves traced every 0.1 s); stereo master as dual-mono L/R pair on A1/A2 panned −100/+100; no marker colours; keyframe `<when>` in source frames (writer handles it); mixed frame rates work.
+- Premiere facts: linear keys only (curves traced every 0.1 s); stereo master as dual-mono L/R pair on A1/A2 panned −100/+100; no marker colors; keyframe `<when>` in source frames (writer handles it); mixed frame rates work.
 - Clip sequence: 1080×1920, project frame rate, speed always 100%, each cut edge rounded once and shared.
 - Clip length 15–60 s (inclusive) to edit or export; making a clip is unchanged.
 - New drop clip: 8 beats before the drop to 64 beats after (`BEFORE_BEATS = 8`, `AFTER_BEATS = 64`).
 - Clip audio: master only; 2-frame rise at the start; fade out default 2.0 s, 0–4 s in 0.5 s steps, curve `rise(u, "equal_power")` from `export/fades.py`.
 - Follow: dead zone 0.4 of the window width, max speed 0.15 picture widths per second, hold after 1.0 s with nobody near, people sampled 4 per second at 640 px wide, Position keys every 0.5 s plus each start/stop.
-- Framing `x` is the window centre across the source picture, 0–1, default 0.5; mode `"fixed" | "follow"`, default `"fixed"`.
+- Framing `x` is the window center across the source picture, 0–1, default 0.5; mode `"fixed" | "follow"`, default `"fixed"`.
 - Every hand change to a cut locks it (framing included).
-- Voice: plain words, verbs on buttons, "Try again", no raw engine errors on screen (plain line + Details). One amber per screen: the primary export button. Handles text-coloured; playhead amber.
+- Voice: plain words, verbs on buttons, "Try again", no raw engine errors on screen (plain line + Details). One amber per screen: the primary export button. Handles text-colored; playhead amber.
 - Never commit on `main`; branch `claude/clips-step-design`.
 
 ## Review Focus
@@ -44,7 +44,7 @@
 **Interfaces:**
 - Produces:
   - `Keyframe{frame: int, value: float = 0.0, point: tuple[float, float] | None = None}`
-  - `Param.name: Literal["scale", "opacity", "level", "position"]`; `Param.point: tuple[float, float] | None = None` (used for `position` instead of `value`). Position is the offset from the frame's centre **in sequence pixels** `(dx, dy)`; the writer converts to FCP7 `center` units.
+  - `Param.name: Literal["scale", "opacity", "level", "position"]`; `Param.point: tuple[float, float] | None = None` (used for `position` instead of `value`). Position is the offset from the frame's center **in sequence pixels** `(dx, dy)`; the writer converts to FCP7 `center` units.
   - `write_xmeml(sequences)` renumbers media ids across the document by path: the same path anywhere gets one id; different paths never share one.
 
 - [ ] **Step 1: Write the failing tests**
@@ -77,7 +77,7 @@
 - Produces: the decided `center` units; `POSITION_MODE = "keys" | "anchor"` (whether keyed Position or a moved anchor point keeps the window still while zooming); measured Vision speed (seconds per minute of proxy) and the `VNDetectHumanRectanglesRequest` call shape that works from the engine's Python.
 
 - [ ] **Step 1: Vision spike.** `uv add pyobjc-framework-Vision pyobjc-framework-Quartz` in `engine/`. In a scratch script (run with `uv run python -I`), decode 60 s of one #012 copy proxy at 4 fps, 640 px wide (ffmpeg pipe, rgb24), run `VNDetectHumanRectanglesRequest` (`upperBodyOnly = True`) per frame via `VNImageRequestHandler` on a `CGImage`. Record: boxes found on frames with the DJ, seconds per minute of footage. If it fails or exceeds 30 s per minute, stop and report to the user before going on.
-- [ ] **Step 2: Hand-write a two-sequence XML** with Task 1's writer from #012's real files (copy project): two 1080×1920 sequences; sequence A: two cuts, one at fit 64.3% with Position dx = −300 px constant; sequence B: one cut with Scale 64.3%→72.0% and Position keyed (two keys) so the window centre holds, plus a run of 6 Position keys 0.5 s apart; master on A1/A2 with a 2 s fade-out traced every 0.1 s; one marker.
+- [ ] **Step 2: Hand-write a two-sequence XML** with Task 1's writer from #012's real files (copy project): two 1080×1920 sequences; sequence A: two cuts, one at fit 64.3% with Position dx = −300 px constant; sequence B: one cut with Scale 64.3%→72.0% and Position keyed (two keys) so the window center holds, plus a run of 6 Position keys 0.5 s apart; master on A1/A2 with a 2 s fade-out traced every 0.1 s; one marker.
 - [ ] **Step 3: Import into Premiere Pro 2026** in a new scratch project (computer control allowed by the user for this; tell the user in one line when starting). Check: both sequences arrive at 1080×1920; dx = −300 px lands where expected (read Position in Effect Controls); scale+position share one Motion; the zooming cut's window holds (compare a detail's screen position at the cut's first and last frame); the key run plays smoothly; fade and marker present. Try the anchor-point variant only if keyed Position drifts.
 - [ ] **Step 4: Record findings** in the findings file and spec §8.4 ("What the Premiere import check found"); fix units in the writer and Task 1's test if needed. Trash the scratch Premiere project.
 - [ ] **Step 5: Commit** `Spec and writer: clip import check results`
@@ -120,7 +120,7 @@
 - Produces:
   - `store.clip_edit_path(project_dir, clip_id) -> Path` = `edit/clips/<clip_id>.json`; `save_edit(project_dir, edit, clip_id: str | None = None)`, `read_edit(project_dir, clip_id=None)`, `set_aside(project_dir, clip_id=None)`; `move_clip_edit_aside(project_dir, clip_id)` → `edit/clips/<id>.removed.json`, `bring_back_clip_edit(project_dir, clip_id)`.
   - `generate(..., span: tuple[float, float] | None = None)`: shots contiguous over `span` (default `[0, duration]`); fixed shots outside the span are ignored.
-  - `clip_edit.copy_span(set_edit: Edit, start: float, end: float, a: EffectiveAnalysis) -> list[Shot] | None`: the set's shots overlapping `[start, end)`, first and last trimmed to the span; a trimmed end shot shorter than one grid beat is merged into its neighbour; `None` when nothing overlaps.
+  - `clip_edit.copy_span(set_edit: Edit, start: float, end: float, a: EffectiveAnalysis) -> list[Shot] | None`: the set's shots overlapping `[start, end)`, first and last trimmed to the span; a trimmed end shot shorter than one grid beat is merged into its neighbor; `None` when nothing overlaps.
   - `clip_edit.clip_inputs_hash(a, project, videos, span, settings: EditSettings) -> str`: as `store.inputs_hash` but drops, parts, songs, kicks, unsure and grid beats limited to those overlapping `span` (± 1 beat), recordings limited to those whose placed span overlaps `span`, and the clip's settings.
   - `clip_edit.trim_or_extend(edit, new_start, new_end) -> tuple[list[Shot], list[Shot]]`: (kept shots trimmed to the new span, dropped shots); the caller fills added time.
 
@@ -194,18 +194,18 @@
 ### Task 7: Finding people and the framing path
 
 **Files:**
-- Create: `engine/src/boothsync/edit/people.py` (job + storage), `engine/src/boothsync/clips_framing.py` (pure maths), `engine/src/boothsync/api/framing.py` (routes)
+- Create: `engine/src/boothsync/edit/people.py` (job + storage), `engine/src/boothsync/clips_framing.py` (pure math), `engine/src/boothsync/api/framing.py` (routes)
 - Modify: `engine/src/boothsync/api/services.py` (queue the people job like `video`), `engine/src/boothsync/app.py`
 - Test: `engine/tests/test_clips_framing.py`, `engine/tests/test_api_framing.py`, `engine/tests/test_people.py`
 
 **Interfaces:**
 - Consumes: Task 2's Vision call shape; Task 3 models.
 - Produces:
-  - `people.Box{x: float, w: float, h: float, conf: float}` (x = centre 0–1 across the proxy, w/h fractions); `people.PeopleAnalysis{schema_version: Literal[1], rec_id, proxy_mtime_ns: int, rate: float = 4.0, samples: list[list[Box]]}`; `people_path(project_dir, rec_id)` = `analysis/people/<rec_id>.json`; `load_people(project_dir, rec_id, proxy) -> PeopleAnalysis | None` (None when missing or proxy mtime differs); `analyze_people(proxy, rec_id, on_progress) -> PeopleAnalysis` (Vision behind a `detect(frame_rgb) -> list[Box]` seam the tests replace).
+  - `people.Box{x: float, w: float, h: float, conf: float}` (x = center 0–1 across the proxy, w/h fractions); `people.PeopleAnalysis{schema_version: Literal[1], rec_id, proxy_mtime_ns: int, rate: float = 4.0, samples: list[list[Box]]}`; `people_path(project_dir, rec_id)` = `analysis/people/<rec_id>.json`; `load_people(project_dir, rec_id, proxy) -> PeopleAnalysis | None` (None when missing or proxy mtime differs); `analyze_people(proxy, rec_id, on_progress) -> PeopleAnalysis` (Vision behind a `detect(frame_rgb) -> list[Box]` seam the tests replace).
   - `clips_framing.fit(src_w, src_h) -> float` = `max(1080/src_w, 1920/src_h)`.
-  - `clips_framing.clamp_x(x, src_w, src_h, zoom) -> float`: the window centre clamped so a 1080-wide window stays inside `src_w * fit * zoom`.
+  - `clips_framing.clamp_x(x, src_w, src_h, zoom) -> float`: the window center clamped so a 1080-wide window stays inside `src_w * fit * zoom`.
   - `clips_framing.offset_px(x, src_w, src_h, zoom) -> float` = `(0.5 − clamp_x(...)) * src_w * fit * zoom` (Position dx; dy = 0).
-  - `clips_framing.follow_path(samples: list[list[Box]], rate: float, t0: float, t1: float, start_x: float, src_w, src_h, zooms: Callable[[float], float]) -> list[tuple[float, float]]`: `(time, x)` points, first at `t0`, last at `t1`, one every 0.5 s while moving plus each start/stop of movement. Algorithm: pick the box nearest `start_x` at `t0`; then each sample the box nearest the last (|Δx| + |Δw|); if none within 0.15 for > 1.0 s, hold; move only when the person's centre leaves the middle 0.4 of the window, toward them at ≤ 0.15 of the picture width per second; clamp every point with `clamp_x`.
+  - `clips_framing.follow_path(samples: list[list[Box]], rate: float, t0: float, t1: float, start_x: float, src_w, src_h, zooms: Callable[[float], float]) -> list[tuple[float, float]]`: `(time, x)` points, first at `t0`, last at `t1`, one every 0.5 s while moving plus each start/stop of movement. Algorithm: pick the box nearest `start_x` at `t0`; then each sample the box nearest the last (|Δx| + |Δw|); if none within 0.15 for > 1.0 s, hold; move only when the person's center leaves the middle 0.4 of the window, toward them at ≤ 0.15 of the picture width per second; clamp every point with `clamp_x`.
   - Routes: `PATCH /api/projects/{id}/framing` body `{camera_id: {mode?, x?}}` → `{framing: {camera_id: Framing}, people: {camera_id: "none"|"running"|"done"|"failed"}}`; `GET` same; `POST /api/projects/{id}/framing/{camera_id}/find-people` queues a `people` job per recording of the camera (skips done ones).
 - [ ] **Step 1: Failing tests (synthetic samples, no Vision):**
   - `test_fit_values`: 5312×2988 → 0.64257…; 3840×2160 → 0.8888…; 5312×4648 → 0.41308….
@@ -228,19 +228,19 @@
 
 **Files:**
 - Create: `engine/src/boothsync/export/clip.py`
-- Modify: `engine/src/boothsync/export/full_set.py` (move shared helpers it and `clip.py` both need — `_Builder`, `_Piece`, `_name`, `_merge`, markers' drop naming, the colour comment — to `engine/src/boothsync/export/common.py`; full-set behaviour unchanged), `engine/src/boothsync/api/export.py`, `engine/src/boothsync/clips.py` (wire `export_state`)
+- Modify: `engine/src/boothsync/export/full_set.py` (move shared helpers it and `clip.py` both need — `_Builder`, `_Piece`, `_name`, `_merge`, markers' drop naming, the color comment — to `engine/src/boothsync/export/common.py`; full-set behavior unchanged), `engine/src/boothsync/api/export.py`, `engine/src/boothsync/clips.py` (wire `export_state`)
 - Test: `engine/tests/test_export_clip.py`, `engine/tests/test_api_export_clips.py`
 
 **Interfaces:**
 - Consumes: Tasks 1, 4, 5, 7.
 - Produces:
-  - `clip_sequence(project, clip: Clip, edit: Edit, a: EffectiveAnalysis, people: Callable[[str], PeopleAnalysis | None], channels=None) -> ExportSequence`: name = the clip's view name; 1080×1920; time 0 = `clip.start`; V1 one item per cut (chapter splits as the full set; no stand-ins; `no_footage` → empty + marker "No footage here"); Scale keys `fit × scale_from → fit × scale_to` at the cut's first/last frame; Position: Fixed → `offset_px` at the same two frames (one constant value without Motion); Follow → `follow_path` turned into keys (Position dx per point, Scale sampled at the same frames when Motion is on); A1/A2 the master from `clip.start` to `clip.end`, Level keys: 0 → 1 over the first 2 frames, then the fade out over the last `fade_out_s` traced every 0.1 s with `rise(1−u, "equal_power")`; markers: sections and drops inside (names as the full set), "Colour" at 0.
+  - `clip_sequence(project, clip: Clip, edit: Edit, a: EffectiveAnalysis, people: Callable[[str], PeopleAnalysis | None], channels=None) -> ExportSequence`: name = the clip's view name; 1080×1920; time 0 = `clip.start`; V1 one item per cut (chapter splits as the full set; no stand-ins; `no_footage` → empty + marker "No footage here"); Scale keys `fit × scale_from → fit × scale_to` at the cut's first/last frame; Position: Fixed → `offset_px` at the same two frames (one constant value without Motion); Follow → `follow_path` turned into keys (Position dx per point, Scale sampled at the same frames when Motion is on); A1/A2 the master from `clip.start` to `clip.end`, Level keys: 0 → 1 over the first 2 frames, then the fade out over the last `fade_out_s` traced every 0.1 s with `rise(1−u, "equal_power")`; markers: sections and drops inside (names as the full set), "Color" at 0.
   - `clip_fingerprint(project, clip, edit, a, people) -> str` = sha256 of `write_xmeml([clip_sequence(...)])`.
   - `POST /api/projects/{id}/export/clips` body `{ids: list[str] | "all"}` → `{path, exported: [id], skipped: [{id, name, reason}], warnings}`; reasons: `"Too short: 0:11"`, `"Too long for a Reel: 1:24"`, `"Re-cut it first: something in it changed"`. A clip with no edit gets one made with `copy=true` first. Writes `exports/<project> · <clip name> <YYYY-MM-DD HHmm>.xml` (one) or `exports/<project> clips <YYYY-MM-DD HHmm>.xml`, exclusive create; sets each exported clip's `last_export`. 409 `nothing_to_export` when every clip is skipped.
 - [ ] **Step 1: Failing tests:**
   - `test_clip_sequence_size_and_edges` (1080×1920; shared edges; in-point drift-corrected as `full_set` does: reuse its test fixture).
   - `test_clip_scale_fit` (64.257% for 5312×2988).
-  - `test_clip_position_fixed_holds_window` (with Motion: position keys at the same frames as scale keys, dx ∝ zoom; window centre in source constant).
+  - `test_clip_position_fixed_holds_window` (with Motion: position keys at the same frames as scale keys, dx ∝ zoom; window center in source constant).
   - `test_clip_position_follow_keys` (synthetic people samples → keys every 0.5 s, all clamped).
   - `test_clip_master_fade` (first key 0 at frame 0, 1.0 at frame 2, last key 0 at the last frame, keys 0.1 s apart in the fade).
   - `test_export_all_skips_and_names` (one stale, one 80 s, two good → two sequences, two skipped with reasons, `last_export` set on the two).
@@ -286,7 +286,7 @@
 **Interfaces:**
 - Consumes: Task 9 hooks.
 - Produces: `clipsStepDone(clips: Clip[]): boolean` (every clip `export_state === "current"`, at least one clip); `clipRowState(c: Clip): {text: string; tone: "ok" | "warn" | "muted"}` with exact texts "Exported", "Changed since export", "Not exported yet", "Needs a fresh cut", "Too short: 0:11", "Too long for a Reel: 1:24"; `clipsStrip(state)` with the spec §5 texts verbatim.
-- Behaviour (spec §5.1): rows with name, "0:42 · 24 bars", a vertical thumbnail (proxy frame at the clip's first cut, cropped to its framing window), state; Open, rename, delete, jump, play; "+ Add a clip for every drop"; primary amber "Export all clips (N)" (N = exportable) with the left-out line beneath ("“Song 1 · 0:12–1:36” is left out: it's longer than 60 s.").
+- Behavior (spec §5.1): rows with name, "0:42 · 24 bars", a vertical thumbnail (proxy frame at the clip's first cut, cropped to its framing window), state; Open, rename, delete, jump, play; "+ Add a clip for every drop"; primary amber "Export all clips (N)" (N = exportable) with the left-out line beneath ("“Song 1 · 0:12–1:36” is left out: it's longer than 60 s.").
 - [ ] **Step 1: Failing tests:** each row state; Export all count excludes out-of-range and stale; add-every-drop button; Open navigates to `/p/:id/clips/:clipId`; StepNav shows ✓ on Clips only when done; the existing ClipBank tests still pass (update label assertions deliberately).
 - [ ] **Step 2: Run, verify fail.**
 - [ ] **Step 3: Implement** (load `ux-engine:ux-intent-discovery` first as the hook asks; follow the canvas mockup `P6Clips`).
@@ -305,7 +305,7 @@
 **Interfaces:**
 - Consumes: Task 9; `ExportHandles` as the pattern for handles (draw/hit-test), not shared code unless a clean extraction falls out.
 - Produces: `snapToBeat(t, beats: number[]): number`; `moveHandle(edge: "start" | "end", span, beats, dBeats: number, limits = {min: 15, max: 60}): {start, end, stopped: null | "min" | "max"}`; `lengthLabel(seconds, bars)` → "0:42 · 24 bars".
-- Behaviour (spec §5.2): on open, `generate({copy: true})` when the clip has no edit; timeline zooms to the clip ± 2 bars, outside greyed; Start/End handles (drag snaps to beats, ⇧ bars; `[`/`]` ±1 beat, ⇧ ±1 bar; stop note "A Reel is 60 s at most" / "A Reel is at least 15 s"); a handle move sends one `set_span` op (one undo step); rows: Music short, "This clip's cuts" tall, "This clip's Motion" short; drop label "Drop at 0:03"; panel: ‹ All clips (Esc), name, "0:42 · 24 bars · drop at 0:03", Length buttons (− bar, − beat, + beat, + bar), Cuts › and Motion › with the ladder; stale clip → "Re-cut this clip" (generate keeping locks) and export disabled with "Re-cut it first: something in it changed"; `fresh_not_copied` and `cut_dropped` notes shown as notices.
+- Behavior (spec §5.2): on open, `generate({copy: true})` when the clip has no edit; timeline zooms to the clip ± 2 bars, outside grayed; Start/End handles (drag snaps to beats, ⇧ bars; `[`/`]` ±1 beat, ⇧ ±1 bar; stop note "A Reel is 60 s at most" / "A Reel is at least 15 s"); a handle move sends one `set_span` op (one undo step); rows: Music short, "This clip's cuts" tall, "This clip's Motion" short; drop label "Drop at 0:03"; panel: ‹ All clips (Esc), name, "0:42 · 24 bars · drop at 0:03", Length buttons (− bar, − beat, + beat, + bar), Cuts › and Motion › with the ladder; stale clip → "Re-cut this clip" (generate keeping locks) and export disabled with "Re-cut it first: something in it changed"; `fresh_not_copied` and `cut_dropped` notes shown as notices.
 - [ ] **Step 1: Failing tests:** handles snap and stop at 15/60; `[`/`]` move by a beat, ⇧ by a bar; set_span undo puts span and cuts back; Cuts panel crumb reads "Whole clip" and has no song/kind level; a clip op does not refetch or change the set's edit view; Esc returns to the list.
 - [ ] **Step 2: Run, verify fail.**
 - [ ] **Step 3: Implement** (mockup `P6ClipOpen`).
@@ -318,13 +318,13 @@
 
 **Files:**
 - Create: `ui/src/components/clips/VerticalWindow.tsx`, `ui/src/components/clips/FramingSection.tsx`, `ui/src/lib/clipPlayback.ts`
-- Modify: `ui/src/lib/useProgramEffects.ts` (a `frame?: {offsetPx: number; windowPx: number}` per tick: translate + `transform-origin` at the window centre so the window holds while zooming), `ui/src/screens/TimelineScreen.tsx` (wiring), `ui/src/components/VideoGrid.tsx` only if the tile needs a hook for the window overlay
+- Modify: `ui/src/lib/useProgramEffects.ts` (a `frame?: {offsetPx: number; windowPx: number}` per tick: translate + `transform-origin` at the window center so the window holds while zooming), `ui/src/screens/TimelineScreen.tsx` (wiring), `ui/src/components/VideoGrid.tsx` only if the tile needs a hook for the window overlay
 - Test: `ui/src/components/clips/VerticalWindow.test.tsx`, `ui/src/components/clips/FramingSection.test.tsx`, `ui/src/lib/clipPlayback.test.ts`
 
 **Interfaces:**
 - Consumes: Task 9 (`framing.ts`, `useFraming`), Task 11.
 - Produces: `clipMasterGain(t, clip: {start, end, fade_out_s}): number` (0→1 over 2 frames at the start, `riseCurve(1−u, "equal_power")` over the last `fade_out_s`); `loopTime(t, clip): number | null` (the time to jump to when playback passes `clip.end`: `clip.start`).
-- Behaviour (spec §5.2–5.3): the on-air tile shows the full 16:9 picture dimmed with the lit 9:16 window (Fixed: from the cut's or camera's framing; Follow: from `followPath` at the playhead) and Motion applied around the window centre; "9:16 · what Premiere gets" chip; "Show phone buttons" toggle (`F`) draws top 14% / bottom 20% guides; drag left/right on the picture sets the camera's framing at Whole clip/section level and the cut's own (`set_framing`, locks) at cut level, with the note saying which before the drag; Framing section: camera chip "· for every clip", Fixed | Follow the DJ radiogroup, ◀ ▶ (step 0.02) and the strip; Follow without people data → "Find people in GOPRO 2's footage · about 2 min" button (job in the jobs list), clip falls back to Fixed with that note; followed person outlined with a "Following" chip; nobody to follow → "No one to follow here: holding still"; at a cut, "This cut" switch/slider and "↺ Back to GOPRO 1's"; playback loops inside the clip and the master gain follows `clipMasterGain`.
+- Behavior (spec §5.2–5.3): the on-air tile shows the full 16:9 picture dimmed with the lit 9:16 window (Fixed: from the cut's or camera's framing; Follow: from `followPath` at the playhead) and Motion applied around the window center; "9:16 · what Premiere gets" chip; "Show phone buttons" toggle (`F`) draws top 14% / bottom 20% guides; drag left/right on the picture sets the camera's framing at Whole clip/section level and the cut's own (`set_framing`, locks) at cut level, with the note saying which before the drag; Framing section: camera chip "· for every clip", Fixed | Follow the DJ radiogroup, ◀ ▶ (step 0.02) and the strip; Follow without people data → "Find people in GOPRO 2's footage · about 2 min" button (job in the jobs list), clip falls back to Fixed with that note; followed person outlined with a "Following" chip; nobody to follow → "No one to follow here: holding still"; at a cut, "This cut" switch/slider and "↺ Back to GOPRO 1's"; playback loops inside the clip and the master gain follows `clipMasterGain`.
 - [ ] **Step 1: Failing tests:** window position from framing x and zoom (same numbers as Task 7's clamp tests); drag at Whole clip calls `useFraming.set`, at a cut sends `set_framing`; Follow without data shows the find-people button and Fixed fallback note; `clipMasterGain` at start, mid, fade midpoint, end; `loopTime` past the end.
 - [ ] **Step 2: Run, verify fail.**
 - [ ] **Step 3: Implement** (mockups `P6ClipFraming`, `P6ClipFollow`).
@@ -342,7 +342,7 @@
 
 **Interfaces:**
 - Consumes: `api.exportClips`, `useRevealExport` from `ExportPanel.tsx`.
-- Behaviour: panel bottom: "Fade out at the end" stepper (0–4 s, 0.5 s; `set_fade_out`, undoable); amber "Export this clip" (disabled with the visible reason when out of range or stale), secondary "Export all clips (N)"; result line "Saved *<file>* · [Show in Finder] · In Premiere: File › Import." plus skipped clips listed in plain words; strip after export "Exported. Open Premiere and choose File › Import." with Show in Finder; engine errors as a plain line + Details; Tour (3–5 marks: handles, framing, export); ShortcutSheet gets the Clips group (`[`/`]`, `F`, `Esc`).
+- Behavior: panel bottom: "Fade out at the end" stepper (0–4 s, 0.5 s; `set_fade_out`, undoable); amber "Export this clip" (disabled with the visible reason when out of range or stale), secondary "Export all clips (N)"; result line "Saved *<file>* · [Show in Finder] · In Premiere: File › Import." plus skipped clips listed in plain words; strip after export "Exported. Open Premiere and choose File › Import." with Show in Finder; engine errors as a plain line + Details; Tour (3–5 marks: handles, framing, export); ShortcutSheet gets the Clips group (`[`/`]`, `F`, `Esc`).
 - [ ] **Step 1: Failing tests:** export one → result line and row turns "Exported"; export all with skipped → both listed; disabled reason text; fade stepper bounds and undo; error shows Details.
 - [ ] **Step 2: Run, verify fail.**
 - [ ] **Step 3: Implement.**

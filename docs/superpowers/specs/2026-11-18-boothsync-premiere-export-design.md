@@ -6,7 +6,7 @@ Builds on: `2026-11-16-boothsync-design.md` §6.8 (fade preset) and §6.10 (expo
 
 ## 1. Intent
 
-Today BoothSync can sync, find drops, cut and add Motion, but nothing leaves the app. The user finishes every set in Premiere Pro (logo, intro/outro, colour, small fixes) and does not re-cut angles there. This phase gets the finished cut into Premiere in one step, with the user's signature intro and outro already built in, so Premiere is only for touch-ups.
+Today BoothSync can sync, find drops, cut and add Motion, but nothing leaves the app. The user finishes every set in Premiere Pro (logo, intro/outro, color, small fixes) and does not re-cut angles there. This phase gets the finished cut into Premiere in one step, with the user's signature intro and outro already built in, so Premiere is only for touch-ups.
 
 The user's words:
 - "if adding the apps own export is too much, we can just rely on the xml to premiere" — so no rendering in BoothSync this phase.
@@ -26,7 +26,7 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
 
 **Non-goals**
 - Rendering video in BoothSync (§6.10 target 2), YouTube chapters (target 3), social clips.
-- Colour grading or baking LUTs. The user grades in Premiere.
+- Color grading or baking LUTs. The user grades in Premiere.
 - A Premiere multicam sequence, or re-cutting angles in Premiere.
 - Writing `.prproj`, FCPXML (Premiere can't import it) or AAF.
 
@@ -46,7 +46,7 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
    - **A1/A2**: the master audio (each stereo sound lands as a left/right pair of tracks: see §7.4).
    - **Sequence markers**: songs, sections, drops.
    - **V2 and up**: empty, for the user's logo, intro and outro graphics.
-   - **Colour**: not baked. Originals are linked; a marker says which LUT each camera needs.
+   - **Color**: not baked. Originals are linked; a marker says which LUT each camera needs.
 3. **Fades**, built in:
    - The user picks the room-sound camera (its mic). Room sound goes on **A3/A4**, the master on A1/A2 (left/right pairs, §7.4).
    - Start and end are adjustable. Default start: **15 s before the music starts**; default end: **15 s after the music ends** (counted from the music, not the master file: confirmed by the user); both move in whole seconds. If no camera has picture that early or late, they stop at the first or last moment with picture.
@@ -83,8 +83,8 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
 
 **Timeline in this step**
 - Lit: Music (tall), Cuts (short), camera lanes collapsed. Songs and sections dimmed.
-- Two **handles**, Start and End, on the full height of the timeline. They drag in whole seconds and show their distance from the music: "Start · 15 s before the music". Outside them, the timeline is greyed out. Inside, the first and last few seconds show the fade ramps as a soft gradient so the user can see where picture and sound rise and fall.
-- Handles are text-coloured with a grab knob, not amber (one amber per screen: the Export button is the amber thing). The playhead stays amber as everywhere.
+- Two **handles**, Start and End, on the full height of the timeline. They drag in whole seconds and show their distance from the music: "Start · 15 s before the music". Outside them, the timeline is grayed out. Inside, the first and last few seconds show the fade ramps as a soft gradient so the user can see where picture and sound rise and fall.
+- Handles are text-colored with a grab knob, not amber (one amber per screen: the Export button is the amber thing). The playhead stays amber as everywhere.
 - Keyboard: focus a handle, then ←/→ moves it one second, ⇧←/→ five.
 - The timeline already reaches before the master's start (cameras usually start earlier), so the default start at "15 s before the music" is visible without new range work.
 
@@ -111,7 +111,7 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
 
 ### 6.2 Time, sync and drift
 - **What gets exported** is the edit as the app shows it: the same read path the UI uses (effects re-placed against the current song map), never a stale stored copy.
-- **Sequence time 0 = the start handle.** A master time `t` is sequence frame `round((t − start) × fps)`. Each cut edge is rounded once and shared by both neighbours, so cuts never gap or overlap.
+- **Sequence time 0 = the start handle.** A master time `t` is sequence frame `round((t − start) × fps)`. Each cut edge is rounded once and shared by both neighbors, so cuts never gap or overlap.
 - **Source in-point per cut**: `to_recording(sync, cut start)` (offset + nudge + drift, the existing model), rounded to the nearest source frame. Drift then builds up only inside one cut: at the worst seen on #012 (26 ppm) that is under 1 ms over a 24 s cut. Clip speed is always 100%.
 - **GoPro chapters**: a recording is several files played end to end. A cut that crosses a chapter boundary becomes two clip items, back to back, invisible in playback.
 - **Cuts without footage** (`no_footage`): left empty on V1 (black), with a marker "No footage here".
@@ -141,15 +141,15 @@ Times below are master times; S and E are the start and end handles; M0 and M1 a
 - **The room camera comes first; the limits follow it.** The limits are: picture from any camera, and sound from the chosen room camera. Changing the room camera can move the limits; a handle beyond the new limit snaps to it, and the panel says so ("GOPRO 2's sound starts later: the start moved to 9 s before the music"). The room-camera menu shows, per camera, how far before and after the music its sound reaches. Only a camera with no sound at all is disabled.
 
 ### 6.5 Picture size and Motion
-- **Fit scale** per camera = the scale that fits the source in the sequence's frame (5312×2988 into 3840×2160 → 72.3%). 8:7 and 4:3 sources fill the width and are centre-cropped (§6.2 of the main spec). Sources smaller than the sequence get a scale above 100% and a warning.
+- **Fit scale** per camera = the scale that fits the source in the sequence's frame (5312×2988 into 3840×2160 → 72.3%). 8:7 and 4:3 sources fill the width and are center-cropped (§6.2 of the main spec). Sources smaller than the sequence get a scale above 100% and a warning.
 - **Motion**: each cut's Scale goes from `fit × scale_from` to `fit × scale_to` over the cut (e.g. 72.3% → 80.9% for a 12% zoom), as two keyframes at the cut's first and last frame, eased in and out if Premiere keeps easing on import (§7.1). If it doesn't, Motion stays at two keyframes per cut anyway: the zoom starts and ends at the same sizes as in the app, only its speed through the middle is even instead of easing. Hundreds of cuts with ten keyframes each would make Motion painful to edit, and in Premiere the user can select all keyframes and apply Ease In/Out in one go. A cut with no Motion gets one constant Scale and no keyframes.
 - **The stretched first and last cuts** (§6.3) keep their Motion, run over their full stretched length.
 
 ### 6.6 Markers and notes
 - **Songs**: a marker at each song start, named by the song's name ("Song 3" if unnamed).
 - **Sections**: a marker at each section start, by its own label: the user's name for it, else its kind ("Build", "Calm"…).
-- **Drops**: a marker at each drop, named as the app names it, "{song} · Drop {k}" (k counts the song's drops), so no two share a name. A section that starts on a drop is that one drop marker. (Marker colours don't survive the import, §7.4.)
-- **Colour**: one marker at frame 0 named "Colour", its comment listing each camera and what it needs: "GOPRO 1: standard colour, no LUT" / "GOPRO 2: GP-Log → apply GoPro's Log-to-Rec.709 LUT" / HDR: "HLG: tone-map to Rec.709".
+- **Drops**: a marker at each drop, named as the app names it, "{song} · Drop {k}" (k counts the song's drops), so no two share a name. A section that starts on a drop is that one drop marker. (Marker colors don't survive the import, §7.4.)
+- **Color**: one marker at frame 0 named "Color", its comment listing each camera and what it needs: "GOPRO 1: standard color, no LUT" / "GOPRO 2: GP-Log → apply GoPro's Log-to-Rec.709 LUT" / HDR: "HLG: tone-map to Rec.709".
 - **No footage**: as in §6.2.
 
 ### 6.7 The file
@@ -177,7 +177,7 @@ Premiere Pro 2026 is installed on the user's Mac. Before building the full expor
 The user agreed (2026-11-18) to the builder controlling Premiere on their Mac for this, in a new scratch Premiere project, never one of theirs. The builder says when it starts.
 
 ### 7.2 Tests
-- Engine: pure tests for frame maths (shared edges, rounding), drift in-points, chapter splits, extension of the first/last cut, limits, every fade curve (mirror and constant-power checks), keyframes, markers, and `write_xmeml` against a small golden file. An XML schema-level check (well-formed, required elements present).
+- Engine: pure tests for frame math (shared edges, rounding), drift in-points, chapter splits, extension of the first/last cut, limits, every fade curve (mirror and constant-power checks), keyframes, markers, and `write_xmeml` against a small golden file. An XML schema-level check (well-formed, required elements present).
 - UI: the Export step's panel, handles (drag and keys), disabled cameras, warnings, done state.
 - All existing tests keep passing: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`.
 
@@ -188,7 +188,7 @@ On a **copy** of #012 (never the original), with the engine on port 8766 and `BO
 Done on Premiere Pro 2026 with #012's real files, in a scratch project that was then thrown away.
 - Premiere ignores keyframe easing in the file. So fades are written as linear keyframes every 0.1 s, tracing the curve (§4 approach B). Motion is two straight keyframes per cut (§6.5): the zoom starts and ends at the same sizes, its speed is even.
 - A stereo file on one track arrives as its left channel only, and tracks marked stereo lose their sound. So each stereo sound comes in as a left/right pair of tracks, panned left and right: **A1/A2 the master, A3/A4 the room sound** (instead of A1 and A2). They play in stereo as expected.
-- Marker names and comments arrive; marker colours don't. Drops are told apart by their name, "Drop N".
+- Marker names and comments arrive; marker colors don't. Drops are told apart by their name, "Drop N".
 - Keyframe times count from the clip's source in-point; the writer handles that.
 
 ## 8. Constraints

@@ -18,7 +18,7 @@ import numpy as np
 
 from boothsync import kept
 from boothsync.media.concat import CHAPTER_TIMELINE_AF
-from boothsync.media.ffmpeg import FFmpegError
+from boothsync.media.ffmpeg import ONE_SHOT_S, FFmpegError
 
 PEAK_SR = 8000
 _CHUNK_SAMPLES = 1 << 18
@@ -159,6 +159,14 @@ def _summary_key(path: Path) -> tuple | None:
     return None if mark is None else (SUMMARY_VERSION, mark)
 
 
+def moved(was: tuple[str, int, int], path: Path) -> None:
+    """The same file is at `path` now (`was`: its kept.file_mark before): its summary is kept under that too."""
+    key, got = _summary_key(path), _known((SUMMARY_VERSION, was))
+    if key is not None and got is not None:
+        _remember(key, got)
+        kept.save("waveform", key, got.pack())
+
+
 def _known(key: tuple) -> _Summary | None:
     """The summary when it is in memory or on disk."""
     with _guard:
@@ -253,9 +261,9 @@ def _read(path: Path, start: float, end: float, points: int,
 # ------------------------------------------------------------------ one stretch, decoded
 
 def _samples(path: Path, span: list[str], ended: list | None = None):
-    """The file's sound (`span`: ffmpeg's -ss/-t; none: all of it, silence kept where it starts late or has a gap) as 8 kHz mono int16, in chunks. FFmpegError when it can't be
+    """The file's sound (`span`: ffmpeg's -ss/-t; none: all of it), silence kept where it starts late or has a gap, as 8 kHz mono int16, in chunks. FFmpegError when it can't be
     read at all. `ended` is given (exit code, what ffmpeg said) once it is done."""
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *span, "-i", str(path), "-vn", *(() if span else ("-af", CHAPTER_TIMELINE_AF)), "-ac", "1", "-ar", str(PEAK_SR), "-f", "s16le", "-"]
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *span, "-i", str(path), "-vn", "-af", CHAPTER_TIMELINE_AF, "-ac", "1", "-ar", str(PEAK_SR), "-f", "s16le", "-"]
     # stderr goes to a temp file, never a pipe: a chatty ffmpeg (a damaged file warns per packet)
     # would fill a pipe nobody reads while stdout is drained, and both sides would wait for ever.
     with tempfile.TemporaryFile() as err:
@@ -263,8 +271,23 @@ def _samples(path: Path, span: list[str], ended: list | None = None):
         assert proc.stdout is not None
         any_yet = False
         carry = b""
+        hung = threading.Event()
+
+        def end() -> None:
+            hung.set()
+            proc.kill()
+
+        def read() -> bytes:
+            clock = threading.Timer(ONE_SHOT_S, end)  # a drive that hangs would hold the request for ever
+            clock.daemon = True
+            clock.start()
+            try:
+                return proc.stdout.read(_CHUNK_SAMPLES * 2)
+            finally:
+                clock.cancel()
+
         try:
-            while raw := proc.stdout.read(_CHUNK_SAMPLES * 2):
+            while raw := read():
                 raw = carry + raw
                 usable = len(raw) - len(raw) % 2
                 carry = raw[usable:]
@@ -277,6 +300,8 @@ def _samples(path: Path, span: list[str], ended: list | None = None):
         stderr = err.read().decode("utf-8", "replace")
     if ended is not None:
         ended.append((proc.returncode, stderr))
+    if hung.is_set():  # what came before it stopped is not the file
+        raise FFmpegError(f"{path.name} stopped answering after {ONE_SHOT_S:g} s")
     if proc.returncode != 0 and not any_yet:
         raise FFmpegError(stderr[-2000:])
 

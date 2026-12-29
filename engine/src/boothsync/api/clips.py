@@ -179,8 +179,7 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
     def apply(p: Project) -> dict:
         a = _current(svc, project_id, p)
         if a is None and needs_analysis(ops):
-            raise ApiError(409, {"error": "no_analysis",
-                                 "detail": "Wait for the music analysis to finish, then try again."})
+            raise svc.no_analysis(p)
         duration = a.duration_s if a is not None else (p.master_audio.duration_s if p.master_audio else None)
         try:
             clips, added, existing = apply_ops(p.clips, a, ops, duration)

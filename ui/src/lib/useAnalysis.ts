@@ -18,6 +18,8 @@ export interface AnalysisHook {
   accept: (v: AnalysisView) => void;
 }
 
+/** The waits before a result that couldn't be read is asked for again: nothing else would ask, as no job event follows the last. */
+export const RETRY_MS = [1000, 3000, 10_000];
 const TERMINAL = ["done", "failed", "cancelled"];
 const live = (v: AnalysisView | null) => typeof v?.progress === "number";
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -55,11 +57,16 @@ export function useAnalysis(
   announce.current = opts.onAnnounce;
   /** set by a terminal job event; spoken when the refetch it triggered lands */
   const pending = useRef<"done" | "failed" | null>(null);
+  /** the job ended and its result isn't here yet: the tries made, and the wait before the next */
+  const tries = useRef<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const again = useRef(() => {});
   /** reads end with the project (and master) they were for */
   const read = useAbortScope(`${projectId}\u0000${opts.masterKey}`);
 
   const refetch = useCallback(() => {
     const mine = ++seq.current;
+    clearTimeout(timer.current);
     // a client without getAnalysis (or one that throws) is a failed GET, never a crash
     return Promise.resolve()
       .then(() => read(() => api.getAnalysis(idRef.current)))
@@ -68,6 +75,7 @@ export function useAnalysis(
           if (mine !== seq.current) return null;
           setView(v);
           setError(null);
+          tries.current = null;
           const outcome = pending.current;
           if (outcome && !live(v)) {
             pending.current = null;
@@ -79,18 +87,26 @@ export function useAnalysis(
         (e) => {
           if (mine !== seq.current || isAborted(e)) return null;
           setError(e instanceof ApiError ? e : new ApiError(0, "unknown", String(e)));
+          const left = tries.current;
+          if (left !== null && left < RETRY_MS.length) {
+            tries.current = left + 1;
+            timer.current = setTimeout(() => again.current(), RETRY_MS[left]);
+          }
           return null;
         },
       );
   }, [read]);
+  again.current = () => void refetch();
 
   useEffect(() => {
     setView(null);
     setError(null);
     pending.current = null;
+    tries.current = null;
     void refetch();
     return () => {
       supersede(seq);
+      clearTimeout(timer.current);
     };
     // a new master (path or online state) gets a fresh view: the engine queues its analysis on GET
   }, [projectId, opts.masterKey, refetch]);
@@ -105,6 +121,7 @@ export function useAnalysis(
     const v = viewRef.current;
     if (TERMINAL.includes(j.status)) {
       pending.current = j.status === "done" ? "done" : j.status === "failed" ? "failed" : null;
+      tries.current = 0;
       void refetch();
       return;
     }
@@ -124,9 +141,12 @@ export function useAnalysis(
 
   const accept = useCallback((v: AnalysisView) => {
     seq.current++;
+    clearTimeout(timer.current);
     setView(v);
     setError(null);
-  }, []);
+    // a finished run's result was still on its way: this answer may be from before it, so it is asked for again
+    if (tries.current !== null) void refetch();
+  }, [refetch]);
 
   return useMemo(() => ({ view, error, refetch, reanalyze, accept }), [view, error, refetch, reanalyze, accept]);
 }

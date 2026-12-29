@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { SyncResult } from "../api/types";
 import { cam, job, project, rec, sync } from "../test/fixtures";
@@ -103,6 +104,19 @@ describe("nudge queue", () => {
     expect(queueBusy(q)).toBe(true);
     expect(optimistic(q)?.nudge_s).toBeCloseTo(0.02, 9);
     expect(q.pending).toEqual([0.01, 0.01]);
+  });
+
+  it("a held key is the save that is out and one more, whatever the repeats", () => {
+    let q = nudgeQueue(idle, { type: "enqueue", delta: 0.01, current: base });
+    q = nudgeQueue(q, { type: "sent" });
+    for (let i = 0; i < 15; i++) q = nudgeQueue(q, { type: "enqueue", delta: 0.01, current: base });
+    expect(q.pending).toEqual([0.01, 0.15]);
+    expect(optimistic(q)?.nudge_s).toBeCloseTo(base.nudge_s + 0.16, 9);
+    q = nudgeQueue(q, { type: "ok", result: { ...base, nudge_s: 0.01 } });
+    expect(q.pending).toEqual([0.15]);
+    // that one may be on its way before the next press is known about: it is never added to
+    q = nudgeQueue(q, { type: "enqueue", delta: 0.01, current: base });
+    expect(q.pending).toEqual([0.15, 0.01]);
   });
 
   it("sends one at a time and confirms each from the server", () => {
@@ -336,6 +350,7 @@ describe("cameraCheck: one fact per camera", () => {
     expect(cameraCheck([at("a", "manual_required", {}, null, silent)]).text).toBe("No sound, needs lining up");
     expect(cameraCheck([at("a", null)])).toMatchObject({ dot: "offline", text: "Not synced yet" });
     expect(cameraCheck([at("a", null, {}, null, rec("a", { offline: true }))]).text).toBe("File missing");
+    expect(cameraCheck([at("a", "ok", {}, null, rec("a", { offline: true }))])).toMatchObject({ dot: "offline", text: "File missing" });
     expect(cameraCheck([at("a", null, {}, job("j", { kind: "sync", target: "a", status: "failed" }))])).toMatchObject({ dot: "failed", text: "Couldn't sync" });
     expect(cameraCheck([at("a", null, {}, job("j", { kind: "sync", target: "a", status: "queued" }))]).text).toBe("Waiting to sync");
     expect(cameraCheck([at("a", null, {}, job("j", { kind: "sync", target: "a", status: "running", progress: 0.42 }))])).toMatchObject({ dot: "running", text: "Syncing 42%" });
@@ -360,6 +375,7 @@ describe("plain words", () => {
   it("startsText", () => {
     expect(startsText(0.0004)).toBe("With the music");
     expect(startsText(-64.68)).toBe("1:05 before the music");
+    expect(startsText(4500)).toBe("1:15:00 after the music");
     expect(startsText(7.25)).toBe("7.3 s after the music");
     expect(startsText(-0.5)).toBe("0.5 s before the music");
     expect(startsSentence(7.25)).toBe("This camera starts 7.3 s after the music");
@@ -430,6 +446,9 @@ describe("plain words", () => {
     });
     // no master: say so first; nothing blocks
     expect(syncStrip({ ...z, noMaster: true, unreachable: 3, attention: 1 })).toEqual({ title: "Add the music first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" });
+    // in time but on a drive that isn't there: never "All … in time"
+    expect(syncStrip({ ...z, offline: 3 })).toEqual({ title: "3 cameras have files missing", body: "Connect their drives, or continue without them.", action: "continue", enabled: true, reason: "" });
+    expect(syncStrip({ ...z, offline: 1 }).title).toBe("1 camera has files missing");
     expect(syncStrip(z)).toEqual({ title: "All 3 cameras are in time with the music", body: "Next, check where the drops land.", action: "continue", enabled: true, reason: "" });
   });
   it("rerunConfirmLines says what a re-run does, one short line each", () => {

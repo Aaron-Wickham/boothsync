@@ -69,7 +69,7 @@ def health(request: Request) -> dict:
 
 
 class PickBody(BaseModel):
-    kind: Literal["files", "folder", "audio", "sounds", "tracks", "history", "colour", "looks", "image"]
+    kind: Literal["files", "folder", "audio", "sounds", "tracks", "history", "colour", "looks", "image", "locate"]
 
 
 _PICK_TIMEOUT_S = 600
@@ -119,6 +119,8 @@ _SCRIPTS = {
         "return out as text"
     ),
     "history": 'return POSIX path of (choose file with prompt "Choose your DJ history" of type {"xml", "txt", "csv", "nml", "cue"})',
+    # AppleScript has no dialog for files and folders at once: the browser version picks the folder, the app picks either
+    "locate": 'return POSIX path of (choose folder with prompt "Choose the folder they are in now")',
 }
 
 

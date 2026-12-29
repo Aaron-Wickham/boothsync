@@ -235,12 +235,12 @@ Export targets:
 4. Highlight ranking, social clip editor, auto-reframe, multi-format batch export.
 
 ## 12. Reference set #012 (first real sample, 2026-11-16)
-Location: `~/Documents/BACKDRP.FM Assets/#012/` (26 GB).
+Location: the set's folder on this Mac (26 GB).
 - 2 GoPro Hero 13 cameras (`GOPRO 1/GX010021.MP4`, `GOPRO 2/GX010023.MP4`): **5312×2988 (5.3K, 16:9)**, HEVC 8-bit, 29.97 fps, standard Rec.709 color, ~33 min each, one file each (no chapter split), AAC 48 kHz camera audio.
 - Camera clocks disagree: creation times are 21:49Z and 00:14Z for the same set, so the clock metadata can't be used for sync. This confirms audio matching as the only reliable method.
 - Two audio files: `#012 Master.wav` (48 kHz / 24-bit, 31:36, mastered and trimmed) and `#012 (Source).WAV` (44.1 kHz / 16-bit, 32:32, the raw recording). The user uses `#012 Master.wav` as the master. The app must still accept either and resample.
 - Finished long-form `MAIN.mp4`: 3840×2160, H.264, 29.97 fps, 31:47 (≈ master + ~11 s of intro/outro).
-- Premiere project `#012 (CRSPY).prproj` (gzipped XML, parseable): ~277 clip items across sequences. The main edit's shots last 0.2–23.7 s, median ~6.8 s; early shots are ~13.5 s (≈ 8 bars at ~140 BPM), consistent with phrase-length cutting. Every clip is scaled to 73% (5.3K fitted to UHD). A YouTube watermark PNG sits on an upper track.
+- Premiere project `#012.prproj` (gzipped XML, parseable): ~277 clip items across sequences. The main edit's shots last 0.2–23.7 s, median ~6.8 s; early shots are ~13.5 s (≈ 8 bars at ~140 BPM), consistent with phrase-length cutting. Every clip is scaled to 73% (5.3K fitted to UHD). A YouTube watermark PNG sits on an upper track.
 - Social clips (`#012 Clips/`): 5 clips, **1920×1080 16:9**, 30–61 s, H.264.
 
 Implications:

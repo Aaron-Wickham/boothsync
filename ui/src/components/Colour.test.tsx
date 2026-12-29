@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, colourApi } from "../api/client";
-import type { CameraColour, ColourSettings } from "../api/types";
+import { api, ApiError, colourApi } from "../api/client";
+import type { CameraColour, ColorProfile, ColourSettings } from "../api/types";
 import { useColour } from "../lib/colour";
+import { SettingStepsContext, useSettingHistory, type SettingHistory } from "../lib/settingSteps";
 import { fileSize, saveTime } from "../lib/exportVideo";
 import { ToastProvider } from "../ui/Toast";
 import { CameraColourSetting } from "./CameraColour";
@@ -83,12 +84,13 @@ describe("how a camera was filmed", () => {
 
   it("with two cameras or more, the one button matches them too", async () => {
     view = settings({ cameras: [state({ profile: "standard", name: null, found: "dlog_m" }), state({ camera_id: "c2" })] });
-    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(() => new Promise((done) => setTimeout(() => done(settings()), 100)));
+    let answer = () => {};
+    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(() => new Promise((done) => (answer = () => done(settings()))));
     show(<Setting />);
     fireEvent.click(await screen.findByRole("button", { name: "Add color and match" }));
     expect(await screen.findByRole("button", { name: "Matching…" })).toBeDisabled();
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", null, { match: true }));
-    // the answer comes back before the test ends: one still on its way would land in a closed window
+    act(answer);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Matching…" })).toBeNull());
   });
 
@@ -112,14 +114,127 @@ describe("how a camera was filmed", () => {
 
   it("takes the maker's own color file, and says so when it can't be used", async () => {
     vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
-    const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new Error("bad")).mockResolvedValue(settings({ cameras: [state({ own_file: true, approximate: false })] }));
+    const file = vi.spyOn(colourApi, "setFile").mockRejectedValueOnce(new ApiError(0, "network", "")).mockRejectedValueOnce(new ApiError(400, "bad_colour_file", "That file can't be used: it is empty.")).mockResolvedValue({ ...settings({ cameras: [state({ own_file: true, approximate: false })] }), replaced: null });
     show(<Setting />);
     const choose = await screen.findByRole("button", { name: "Choose GoPro's color file…" });
+    fireEvent.click(choose);
+    expect(await screen.findByText(/^BoothSync isn't responding/)).toBeInTheDocument();
+    expect(screen.queryByText(/isn't a color file/)).toBeNull();
     fireEvent.click(choose);
     expect(await screen.findByText("That isn't a color file BoothSync can use. Try the .cube version.")).toBeInTheDocument();
     fireEvent.click(choose);
     await waitFor(() => expect(file).toHaveBeenLastCalledWith("p1", "gp_log", "/x/gopro.cube"));
     expect(await screen.findByText("Your color file")).toBeInTheDocument();
+  });
+});
+
+describe("undo of how a camera was filmed", () => {
+  let steps: SettingHistory;
+  const failed = vi.fn();
+  function WithSteps({ recs }: { recs?: { id: string; color_override: ColorProfile | null }[] }) {
+    steps = useSettingHistory("p1", failed);
+    const colour = useColour("p1");
+    const s = colour.view?.cameras[0];
+    return <SettingStepsContext.Provider value={steps}>{s && <CameraColourSetting projectId="p1" state={s} label="GOPRO 1" colour={colour} recs={recs} />}</SettingStepsContext.Provider>;
+  }
+  const undo = async () => {
+    await waitFor(() => expect(steps.undoLabel).not.toBeNull());
+    await act(async () => void (await steps.undo()));
+    expect(steps.undoLabel).toBeNull();
+  };
+
+  it("Add color and match: one step puts back the color it had, and the match", async () => {
+    view = settings({ cameras: [state({ profile: "standard", name: null, found: "dlog_m" }), state({ camera_id: "c2" })] });
+    const set = vi.spyOn(colourApi, "setCamera").mockResolvedValue(settings());
+    const match = vi.spyOn(api, "patchColour").mockResolvedValue({} as never);
+    show(<WithSteps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add color and match" }));
+    await undo();
+    expect(set).toHaveBeenLastCalledWith("p1", "c1", "standard");
+    expect(match).toHaveBeenCalledWith("p1", { on: false });
+  });
+
+  it("an answer to its question is taken back, for only the clips it was for", async () => {
+    view = settings({ cameras: [state({ profile: "standard", auto: "standard", name: null, ask: "standard" })] });
+    vi.spyOn(colourApi, "setCamera").mockResolvedValue(settings());
+    const clip = vi.spyOn(api, "setColor").mockResolvedValue({} as never);
+    show(<WithSteps recs={[{ id: "r1", color_override: null }, { id: "r2", color_override: "gp_log" }]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, it's right" }));
+    await undo();
+    expect(clip.mock.calls).toEqual([["p1", "r1", null]]);
+  });
+
+  describe("the user's own color file", () => {
+    /** the engine's side: the file in use, and the ones it keeps for an undo */
+    let used: string | null;
+    let kept: string[];
+    const answer = (to: string | null) => {
+      const replaced = used === null ? null : `k${kept.push(used) - 1}`;
+      used = to;
+      view = settings({ cameras: [state({ own_file: used !== null })] });
+      return { ...view, replaced };
+    };
+    beforeEach(() => {
+      kept = [];
+      vi.spyOn(colourApi, "setFile").mockImplementation(async (_p, _l, path) => answer(path));
+      vi.spyOn(colourApi, "putOwnFileBack").mockImplementation(async (_p, _l, id) => answer(kept[Number(id.slice(1))]));
+    });
+    const step = async (dir: "undo" | "redo") => act(async () => void (await steps[dir]()));
+
+    it("one from an earlier session, stopped: undo puts it back, redo stops it again", async () => {
+      used = "last week's.cube";
+      view = settings({ cameras: [state({ own_file: true })] });
+      show(<WithSteps />);
+      fireEvent.click(await screen.findByRole("button", { name: "Stop using your color file" }));
+      await waitFor(() => expect(steps.undoLabel).toBe("Stop using your color file"));
+      expect(used).toBeNull();
+      await step("undo");
+      expect(used).toBe("last week's.cube");
+      expect(await screen.findByRole("button", { name: "Stop using your color file" })).toBeInTheDocument();
+      await step("redo");
+      expect(used).toBeNull();
+      await step("undo");
+      expect(used).toBe("last week's.cube");
+    });
+
+    it("one picked over another: undo puts the other back, redo the new one", async () => {
+      used = null;
+      vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
+      show(<WithSteps />);
+      const choose = await screen.findByRole("button", { name: "Choose GoPro's color file…" });
+      used = "another project's.cube"; // chosen elsewhere since this screen was read
+      fireEvent.click(choose);
+      await waitFor(() => expect(steps.undoLabel).toBe("Use your color file"));
+      expect(used).toBe("/x/gopro.cube");
+      await step("undo");
+      expect(used).toBe("another project's.cube");
+      await step("redo");
+      expect(used).toBe("/x/gopro.cube");
+    });
+
+    it("the first one: undo goes back to none", async () => {
+      used = null;
+      vi.spyOn(api, "pick").mockResolvedValue({ paths: ["/x/gopro.cube"] } as never);
+      show(<WithSteps />);
+      fireEvent.click(await screen.findByRole("button", { name: "Choose GoPro's color file…" }));
+      await waitFor(() => expect(steps.undoLabel).toBe("Use your color file"));
+      await step("undo");
+      expect(used).toBeNull();
+      await step("redo");
+      expect(used).toBe("/x/gopro.cube");
+    });
+
+    it("a copy the engine no longer has: the step goes, and says it was removed", async () => {
+      used = "last week's.cube";
+      view = settings({ cameras: [state({ own_file: true })] });
+      vi.mocked(colourApi.putOwnFileBack).mockRejectedValue(new ApiError(404, "file_gone", ""));
+      show(<WithSteps />);
+      fireEvent.click(await screen.findByRole("button", { name: "Stop using your color file" }));
+      await waitFor(() => expect(steps.undoLabel).toBe("Stop using your color file"));
+      await step("undo");
+      expect(steps.undoLabel).toBeNull();
+      expect(failed).toHaveBeenCalledWith("undo", "Stop using your color file", true);
+    });
   });
 });
 

@@ -6,10 +6,12 @@ import { api, ApiError, openProjectFolder, removeProject } from "../api/client";
 import type { Project, ProjectHome, ProjectSummary } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useMenuState } from "../lib/appMenu";
+import { openPath } from "../lib/openPath";
+import { droppedFolder } from "../lib/droppedFolder";
 import { desktop } from "../lib/desktop";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
-import { normalizePath, projectFolder, truncateMiddle } from "../lib/path";
+import { NAME_LIMIT, normalizePath, projectFolder, truncateMiddle } from "../lib/path";
 import { isTyping } from "../lib/shortcuts";
 import { STEP_LABEL, STEP_PATHS } from "../lib/steps";
 import { topLayerOpen } from "../ui/layers";
@@ -41,7 +43,7 @@ export function ago(iso: string, now = Date.now()): string {
   const d = Math.floor(s / 86400);
   if (d === 1) return "yesterday";
   if (d < 7) return `${d} days ago`;
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
 }
 
 /** A set's length in words: "42 min", "1 h 5 min". */
@@ -52,7 +54,6 @@ export function lengthWords(seconds: number): string {
 }
 
 const lastTouched = (p: ProjectSummary) => p.home?.modified_at ?? p.created_at;
-const openPath = (p: ProjectSummary) => `/p/${p.id}/${p.home?.stage.step ?? "import"}`;
 const thumbUrl = (p: ProjectSummary) => (p.home?.thumb_key ? `/api/projects/${p.id}/thumb?k=${p.home.thumb_key}` : null);
 
 /** The set at a glance: songs as alternating blocks along the music, shown drops as ticks. */
@@ -147,11 +148,18 @@ export default function ProjectsHome() {
   const idBase = useId();
 
   /** `silent` keeps the current list on screen (focus and reconnect refetches). */
+  const asked = useRef(0);
+  const shownList = useRef(0);
   const refresh = useCallback((silent = false) => {
+    const mine = ++asked.current;
     if (!silent) setLoad({ state: "loading" });
     api.listProjects().then(
-      (projects) => setLoad({ state: "ready", projects }),
-      (e) => setLoad((cur) => (silent && cur.state === "ready" ? cur : { state: "error", error: asApiError(e) })),
+      (projects) => {
+        if (mine < shownList.current) return; // a newer list is up already
+        shownList.current = mine;
+        setLoad({ state: "ready", projects });
+      },
+      (e) => mine === asked.current && setLoad((cur) => (silent && cur.state === "ready" ? cur : { state: "error", error: asApiError(e) })),
     );
   }, []);
 
@@ -213,7 +221,7 @@ export default function ProjectsHome() {
   /** a project folder was opened: a located project is back in the grid; any other one opens */
   const opened = (project: Project, locate?: ProjectSummary) => {
     setOpening(null);
-    if (!locate) return navigate(`/p/${project.id}/import`);
+    if (!locate) return navigate(`/p/${project.id}`); // which goes on to its next step (App)
     refresh(true);
     toast(project.id === locate.id ? `Found ${project.name}.` : `${project.name} is in your projects now.`);
   };
@@ -435,7 +443,7 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
   }
   return (
     <ConfirmDialog title={`Remove ${project.name} from BoothSync?`} confirmLabel="Remove" busyLabel="Removing…" busy={busy} error={error} onConfirm={() => void confirm()} onCancel={onClose}>
-      Its folder and footage stay where they are.
+      Its folder and footage stay where they are. Any video it is saving stops.
     </ConfirmDialog>
   );
 }
@@ -529,7 +537,7 @@ function OpenFolderDialog({ locate, path: startPath = "", error: startError, onC
 /** /Users/me/… → ~/… */
 const homeShort = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
 /** The last part of a folder path: a set folder's name becomes the project's. */
-const folderBase = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
+const folderBase = (p: string) => p.replace(/\/+$/, "").split("/").pop()?.slice(0, NAME_LIMIT) ?? "";
 
 /**
  * New project: the set folder first (its name becomes the project's, and Import sorts it straight
@@ -583,15 +591,16 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setOver(false);
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
+    const got = droppedFolder(e.dataTransfer);
+    if (!got || busy) return;
     const app = desktop();
     if (!app) {
       setError("A browser can't tell where a dropped folder is. Choose it instead.");
       return;
     }
+    if ("error" in got) return setError(got.error);
     setError(null);
-    takeSetFolder(app.pathForFile(file));
+    takeSetFolder(app.pathForFile(got.file));
   }
 
   async function submit(e: FormEvent) {
@@ -671,6 +680,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
               placeholder="Friday at Panorama Bar"
               title="The set's name, for example Friday at Panorama Bar"
               aria-describedby={describedBy}
+              maxLength={NAME_LIMIT}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -742,11 +752,12 @@ function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: 
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setOver(false);
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
+    const got = droppedFolder(e.dataTransfer);
+    if (!got || lost || busy) return;
     const app = desktop();
     if (!app) return setError("A browser can't tell where a dropped folder is. Choose it instead.");
-    void start(app.pathForFile(file));
+    if ("error" in got) return setError(got.error);
+    void start(app.pathForFile(got.file));
   }
 
   return (
@@ -759,7 +770,7 @@ function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: 
         className={`welcome-drop${over ? " over" : ""}`}
         onDragOver={(e) => {
           e.preventDefault();
-          setOver(true);
+          setOver(!lost && busy === null);
         }}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}

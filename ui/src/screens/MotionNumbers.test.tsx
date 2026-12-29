@@ -1,7 +1,7 @@
 /**
- * The Motion panel on an engine that has Motion's numbers: the presets, every control's request, what is off and why,
+ * The Motion panel's numbers: the presets, every control's request, what is off and why,
  * the sharp limit, and settings of their own below the whole set. The presets, fields and numbers are the engine's
- * own (test/motionEngine.json). The older panel, for an engine without them: MotionPanel.test.tsx.
+ * own (test/motionEngine.json). The levels, the questions and the timeline's Motion row: MotionPanel.test.tsx.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -179,7 +179,7 @@ describe("presets", () => {
     expect(tile(g, "Club")).toBeChecked(); // at once
     await waitFor(() => expect(a.applyMotionPreset).toHaveBeenCalledWith("p1", { preset_id: "club" }));
     expect(a.patchShots).not.toHaveBeenCalled();
-    expect(await screen.findByText("Club motion on every cut")).toBeInTheDocument();
+    expect(await screen.findByText("Club motion")).toBeInTheDocument();
     fireEvent.keyDown(window, { code: "KeyZ", key: "z", metaKey: true });
     await waitFor(() => expect(lastPatch()).toMatchObject({ motion: ON(50) }));
     await waitFor(() => expect(tile(g, "Subtle")).toBeChecked());
@@ -211,7 +211,7 @@ describe("presets", () => {
     fireEvent.click(p.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(a.saveMotionPreset).toHaveBeenCalledWith("My set", expect.objectContaining({ on: true, params: expect.objectContaining({ shake: 35, punch_pct: 0 }) })));
     await waitFor(() => expect(tile(g, "My set")).toBeChecked());
-    expect(screen.getByText("My set on every cut")).toBeInTheDocument(); // his own name, no "motion" after it
+    expect(screen.getByText("My set", { selector: ".step-note *" })).toBeInTheDocument(); // his own name, no "motion" after it
   });
 
   it("says why a name was refused", async () => {
@@ -456,16 +456,5 @@ describe("below the whole set", () => {
     await waitFor(() => expect(a.patchShots.mock.calls.at(-1)![1]).toMatchObject([{ op: "set_motion", motion: byId("bounce").setting }]));
     fireEvent.click(await p.findByRole("button", { name: "Use the section's Motion" }));
     await waitFor(() => expect(a.patchShots.mock.calls.at(-1)![1]).toMatchObject([{ op: "set_motion", motion: null }]));
-  });
-});
-
-describe("an engine without Motion's numbers", () => {
-  it("keeps the older panel and never asks for the presets", async () => {
-    a.getEdit.mockImplementation(async () => ({ ...viewNow(), motion: undefined }));
-    renderScreen();
-    const p = await panel();
-    expect(await p.findByRole("radio", { name: "Medium" })).toBeChecked();
-    expect(screen.getByText("Zooms on every cut, bigger on drops")).toBeInTheDocument();
-    expect(a.getMotion).not.toHaveBeenCalled();
   });
 });

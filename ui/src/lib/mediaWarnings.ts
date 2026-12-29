@@ -5,14 +5,18 @@ export interface Warning {
   text: string;
   /** Set by warningsFor so the caller can place the warning under its own recording. */
   recId?: string;
-  /** What the row offers next to the warning: say whether it is log. */
-  action?: "confirm-color";
+  /** What the row offers next to the warning: say whether it is log, or find the file again. */
+  action?: "confirm-color" | "locate";
   /** shown on the camera's row too: footage is missing */
   urgent?: true;
 }
 
-/** 29.97, 59.94, 23.976, 24: up to 3 decimals, no trailing zeros. */
+/** Some files give 0/0 or 30/0 for a rate they don't know. */
+export const fpsKnown = (fps: Fps | null | undefined): fps is Fps => !!fps && fps.num > 0 && fps.den > 0;
+
+/** 29.97, 59.94, 23.976, 24: up to 3 decimals, no trailing zeros; "Not known" for a rate that is none. */
 export function fpsLabel(fps: Fps): string {
+  if (!fpsKnown(fps)) return "Not known";
   return String(Number((fps.num / fps.den).toFixed(3)));
 }
 
@@ -24,10 +28,10 @@ export const effectiveColor = (rec: Recording, m: MediaInfo): ColorProfile => re
 export const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 export const dirName = (p: string) => (p.lastIndexOf("/") > 0 ? p.slice(0, p.lastIndexOf("/")) : p);
 
-/** "5.3K", "4K", "1080p": a picture's size the way people say it. */
+/** "8K", "5.3K", "4K", "1080p": a picture's size the way people say it. */
 export function resLabel(m: Pick<MediaInfo, "width" | "height">): string {
   const w = Math.max(m.width, m.height);
-  return w >= 4500 ? `${(w / 1000).toFixed(1)}K` : w >= 3800 ? "4K" : w >= 2600 ? "2.7K" : `${Math.min(m.width, m.height)}p`;
+  return w >= 7600 ? "8K" : w >= 4500 ? `${(w / 1000).toFixed(1)}K` : w >= 3800 ? "4K" : w >= 2600 ? "2.7K" : `${Math.min(m.width, m.height)}p`;
 }
 
 /** "33:07", or "1:02:05" past an hour. */
@@ -106,10 +110,18 @@ export function recordingWarnings(rec: Recording, project: Project): Warning[] {
   const out: Warning[] = [];
   const m = rec.media[0];
   const pf = project.settings.fps;
-  if (rec.offline) out.push({ level: "error", text: `Offline. Connect the drive with ${dirName(rec.files[0] ?? "")}.` });
+  if (rec.offline) {
+    const gone = rec.missing?.length ? rec.missing : rec.files;
+    const more = gone.length > 1 ? ` and ${gone.length - 1} more were` : " was";
+    out.push({
+      level: "error",
+      text: rec.missing?.length && !rec.drive_away ? `${baseName(gone[0])}${more} moved or deleted.` : `Offline. Connect the drive with ${dirName(gone[0] ?? "")}.`,
+      action: "locate",
+    });
+  }
   // a sound file has no picture to warn about
   if (m && (m.width > 0 || m.height > 0)) {
-    if (m.fps && pf && !sameFps(m.fps, pf)) out.push({ level: "warn", text: `Filmed at ${fpsLabel(m.fps)} frames a second. It will be matched to the project's ${fpsLabel(pf)}.` });
+    if (fpsKnown(m.fps) && fpsKnown(pf) && !sameFps(m.fps, pf)) out.push({ level: "warn", text: `Filmed at ${fpsLabel(m.fps)} frames a second. It will be matched to the project's ${fpsLabel(pf)}.` });
     if (m.variable_fps) out.push({ level: "warn", text: "The frame rate changes in this file. It will be evened out." });
     if (!NOT_LOG.includes(m.color_profile) && rec.color_override === null && !m.color_ask && m.color_confidence < 0.8) // the camera asks (CameraColour)
       out.push({ level: "warn", text: "Looks flat and gray, like log footage. Is it?", action: "confirm-color" });

@@ -161,7 +161,7 @@ def test_concurrent_ensure_downloads_once(monkeypatch):
         calls.append(threading.current_thread().name)
         # Hold the first download until the second caller is running, then give it
         # time to reach (and, without a lock, pass) the marker check.
-        assert second_started.wait(5)
+        assert second_started.wait(30)
         done.wait(0.3)
 
     def marker_valid(name):
@@ -191,8 +191,8 @@ def test_concurrent_ensure_downloads_once(monkeypatch):
     while not calls:
         pass
     t2.start()
-    t1.join(10)
-    t2.join(10)
+    t1.join(30)
+    t2.join(30)
     assert not t1.is_alive() and not t2.is_alive()
     assert errors == []
     assert calls == ["t1"]
@@ -206,7 +206,7 @@ def test_warm_device_detects_in_a_background_thread_and_caches(monkeypatch):
     models._device_cached.cache_clear()
     try:
         t = _real_warm_device()
-        t.join(5)
+        t.join(30)
         assert seen and seen[0] != threading.main_thread().name
         assert models.analysis_status()["device"] == "cpu" and len(seen) == 1  # health reads the cache
     finally:

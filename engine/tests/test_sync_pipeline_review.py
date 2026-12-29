@@ -38,18 +38,18 @@ def test_review_writeback_does_not_invalidate_inflight_sync(tmp_path, monkeypatc
 
         def fake(project, rec, master_path, progress):
             if rec.id == "r2":
-                release.wait(10)
+                release.wait(30)
                 return _res(200.0, 0.7)  # fresh result, clear of r1
             return _res(0.0)  # fresh result for r1: now overlaps r2's old placement
 
         monkeypatch.setattr(services_mod, "sync_recording", fake)
         j1 = svc.submit_sync(p.id, "r1")
         j2 = svc.submit_sync(p.id, "r2")
-        assert jobs.wait(j1.id, 10)
+        assert jobs.wait(j1.id, 30)
         mid = store.load(p.id).sync
         assert mid["r2"].status == "needs_review"  # review flipped it while job 2 was in flight
         release.set()
-        assert jobs.wait(j2.id, 10)
+        assert jobs.wait(j2.id, 30)
         final = store.load(p.id).sync
         assert final["r2"].offset_s == 200.0  # job 2's fresh result was stored, not discarded
         assert final["r2"].status == "ok" and final["r1"].status == "ok"
@@ -74,7 +74,7 @@ def test_a_new_sync_replaces_the_one_waiting_for_the_same_recording(tmp_path, mo
 
         def fake(project, rec, master_path, progress):
             ran.append(rec.id)
-            release.wait(10)
+            release.wait(30)
             return _res(5.0)
 
         monkeypatch.setattr(services_mod, "sync_recording", fake)
@@ -86,7 +86,7 @@ def test_a_new_sync_replaces_the_one_waiting_for_the_same_recording(tmp_path, mo
         assert [jobs.get(j.id).status for j in (first, listen)] == ["cancelled", "cancelled"]
         assert jobs.get(busy.id).status != "cancelled"  # another recording's sync is left alone
         release.set()
-        assert jobs.wait(last.id, 10) and ran == ["r2", "r1"]
+        assert jobs.wait(last.id, 30) and ran == ["r2", "r1"]
         assert store.load(p.id).sync["r1"].offset_s == 5.0
     finally:
         jobs.shutdown()

@@ -7,12 +7,14 @@ import { exportsApi } from "../api/client";
 import type { ExportItem } from "../api/types";
 import { ProgressBar } from "../components/JobProgress";
 import ErrorDetails from "../components/ErrorDetails";
+import { runningPct } from "../lib/jobs";
 import { jobErrorReason } from "../lib/errors";
 import type { Exports } from "../lib/useExports";
 import { minutesText } from "../lib/timeLeft";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Disclosure } from "../ui/Panel";
+import { useBlurCancel } from "../components/useWindowDrag";
 
 const CODEC = { h264: "H.264", hevc: "HEVC", prores: "ProRes" } as const;
 
@@ -45,6 +47,7 @@ export function ExportsList({ exports, eta, act, readOnly }: Props) {
   /** the order while one is dragged */
   const [drag, setDrag] = useState<{ id: string; order: string[] } | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  useBlurCancel(drag !== null, () => setDrag(null));
   if (!items.length) return null;
 
   const order = (next: string[]) => next.join() !== ids.join() && act(() => apply(exportsApi.order(next)));
@@ -73,7 +76,7 @@ export function ExportsList({ exports, eta, act, readOnly }: Props) {
   );
   const row = (i: ExportItem) => {
     const left = i.job ? eta[i.job.id] : undefined;
-    const pct = Math.round(Math.min(1, Math.max(0, i.job?.progress ?? 0)) * 100);
+    const pct = runningPct(i.job?.progress ?? 0);
     return (
       <li key={i.id} className={drag?.id === i.id ? "job-row export-row dragged" : "job-row export-row"} data-export={i.status === "waiting" ? i.id : undefined}>
         <div className="export-line">

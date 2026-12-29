@@ -238,7 +238,7 @@ describe("one clip open", () => {
     const g = within(await p.findByRole("radiogroup", { name: "Length in bars" }));
     expect(g.getAllByRole("radio").map((r) => r.textContent)).toEqual(["8", "12", "16", "21", "24"]);
     expect(g.getByRole("radio", { name: "21" })).toHaveAttribute("aria-checked", "true");
-    expect(p.queryByRole("button", { name: /1 (bar|beat) (earlier|later)/ })).toBeNull();
+    expect(p.queryByRole("button", { name: /(bar|beat) (earlier|later)/i })).toBeNull();
     fireEvent.click(g.getByRole("radio", { name: "24" }));
     await waitFor(() => expect(spanOps()[0]).toEqual([{ op: "set_span", start: 406, end: 454 }]));
     expect(await p.findByText("0:48")).toBeInTheDocument();
@@ -342,7 +342,6 @@ describe("one clip open", () => {
     // nowhere to go back to yet: the ladder shows from the second level
     expect(p.queryByRole("navigation", { name: "Editing level" })).toBeNull();
     expect(p.queryByText("Section types")).toBeNull();
-    expect(p.queryByText(/How often it cuts/)).toBeNull(); // no help line: the Energy choices say it
     // one cut: Whole clip › its section › the cut, no "All drops" between
     const lane = within(screen.getByRole("group", { name: "Cuts" }));
     fireEvent.click(lane.getAllByRole("button", { name: /^Cut 3, / })[0]);
@@ -389,16 +388,22 @@ describe("a clip that can't be shown", () => {
     renderAt();
     const p = await panel();
     expect(await p.findByText("Couldn't load clips.")).toBeInTheDocument();
-    expect(p.queryByText(/This clip is gone/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Clip not found" })).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
   });
 
   it("the list is read and the clip isn't in it: gone", async () => {
     a.getClips.mockResolvedValue({ clips: [] });
+    c.getEdit.mockRejectedValue(new ApiError(404, "not_found"));
     renderAt();
-    const p = await panel();
-    expect(await p.findByText("This clip is gone. It may have been deleted.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Clip not found" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to clips" })).toHaveAttribute("href", "/p/p1/clips");
+    // and nothing of an open clip is left round it: no player, no timeline, no Try again for cuts that can't come
+    expect(screen.queryByRole("region", { name: "Timeline" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+    expect(screen.queryByText(/Couldn't load your cuts/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });
 
@@ -516,7 +521,6 @@ describe("review fixes", () => {
     const p = await panel();
     const framing = within(await p.findByRole("region", { name: "Framing" }));
     expect(framing.getByText("Cam 1")).toBeInTheDocument();
-    expect(framing.queryByRole("button", { name: /Move the window/ })).toBeNull();
     expect(framing.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
     a.patchFraming.mockResolvedValue({ framing: { c1: { mode: "fixed", x: 0.55 } }, people: {} });
     const win = await screen.findByTestId("vertical-window");
@@ -549,7 +553,6 @@ describe("review fixes", () => {
     await panel();
     const ph = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
     await waitFor(() => expect(ph()).toBeCloseTo(406, 2));
-    expect(screen.queryByText(/^Outside the edit/)).toBeNull();
     key("End"); // a seek outside the clip after it opened stays where the user put it
     await waitFor(() => expect(ph()).toBeGreaterThan(448));
     expect(ph()).toBeLessThan(455); // the clip's own timeline ends there

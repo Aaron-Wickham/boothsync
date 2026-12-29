@@ -12,6 +12,8 @@ BoothSync edits multicam DJ sets: every camera synced to the mixer recording, th
 | [../DESIGN.md](../DESIGN.md) | The design system ("Booth"): tokens, components, copy rules |
 | [brand/USAGE.md](brand/USAGE.md) | The logo: which file for which use, color, clear space, don'ts |
 | [../desktop/README.md](../desktop/README.md) | The Mac app, the installer, updates, and how a release goes out |
+| [../CONTRIBUTING.md](../CONTRIBUTING.md) | How to report a problem or suggest a change |
+| [../SECURITY.md](../SECURITY.md) | How to report a security problem privately |
 | [verification.md](verification.md) | What was measured on real sets as each part was built |
 | [audit-2026-11-22.md](audit-2026-11-22.md) | The full audit from November 2026, before 1.0, and what was done about it |
 
@@ -37,6 +39,7 @@ How each part was designed, written before it was built. Where a spec and the co
 | 2026-11-18 | [BoothSync redesign, Phase 4: Drops, Cuts, Motion on one timeline](superpowers/specs/2026-11-18-boothsync-redesign-phase4-design.md) |
 | 2026-11-18 | [BoothSync: YouTube chapters for the full set](superpowers/specs/2026-11-18-boothsync-youtube-chapters-design.md) |
 | 2026-12-27 | [Color: every camera read right, and a grading step](superpowers/specs/2026-12-27-colour-design.md) |
+| 2026-12-27 | [Full export settings](superpowers/specs/2026-12-27-export-design.md) |
 
 ## Build plans
 
@@ -68,6 +71,9 @@ The step-by-step plans each part was built from.
 | 2026-12-27 | [Finer color control (color step 6)](superpowers/plans/2026-12-27-finer-colour.md) |
 | 2026-12-27 | [Color out of the app (color step 7)](superpowers/plans/2026-12-27-colour-out.md) |
 | 2026-12-27 | [Areas, curves by color, easing (color step 8)](superpowers/plans/2026-12-27-colour-areas.md) |
+| 2026-12-27 | [Export, round 1: one encoder](superpowers/plans/2026-12-27-export-round-1-encoder.md) |
+| 2026-12-27 | [Export, rounds 2 to 6: presets, All settings, watermark, queue, shapes](superpowers/plans/2026-12-27-export-rounds-2-to-6.md) |
+| 2026-12-28 | [Export: color on the graphics chip](superpowers/plans/2026-12-28-export-color-on-gpu.md) |
 
 ## Spikes
 

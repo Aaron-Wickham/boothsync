@@ -18,6 +18,13 @@ dependencies = [
     "beat-this",
     "pyobjc-framework-vision>=13.0",
     "pyobjc-framework-quartz>=13.0",
+    # used by the engine itself, not only by the packages above that happen to bring them
+    "anyio>=4",
+    "certifi",
+    "huggingface-hub",
+    "pyobjc-framework-cocoa>=13.0",
+    "pyyaml>=6",
+    "truststore>=0.10",
 ]
 
 [dependency-groups]
@@ -25,7 +32,7 @@ bundle = [
     "pyinstaller==6.22.3",
     "pyinstaller-hooks-contrib==2026.9",
 ]
-dev = ["pytest", "httpx", "pytest-timeout>=2.4.0", "pytest-xdist"]
+dev = ["pytest", "httpx", "pytest-timeout>=2.4.0", "pytest-xdist", "ruff>=0.14"]
 
 [build-system]
 requires = ["hatchling"]
@@ -46,8 +53,18 @@ filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
 
+# `uv run ruff check`: names that aren't there, imports nothing uses and the like (pyflakes), and pycodestyle's errors.
+# Not how the code is laid out: long lines and one-line ifs are its style.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = ["E701", "E702", "E731", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F811"]  # a fixture from another test file is imported, then named again by the test that takes it
+
 [tool.uv.sources]
-beat-this = { git = "https://github.com/CPJKU/beat_this" }
+# one commit, so a new lock never brings another beat tracker: every beat grid rests on it
+beat-this = { git = "https://github.com/CPJKU/beat_this", rev = "b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" }
 
 # Apple-silicon macOS only (MPS); demucs 4.1.0 caps torch<2.3 on Intel macs.
 [tool.uv]

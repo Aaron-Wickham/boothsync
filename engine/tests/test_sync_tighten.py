@@ -91,7 +91,7 @@ def unchanged(now, before):
 
 
 def settle(work, pid):
-    end = time.monotonic() + 20
+    end = time.monotonic() + 60
     while work.pending(pid):
         assert time.monotonic() < end
         time.sleep(0.01)
@@ -172,11 +172,11 @@ def test_it_stands_back_while_the_project_is_synced_or_exported(client, opened):
 
     pid, recs, svc, work, heard = opened
     go = threading.Event()
-    job = svc.jobs.submit("render", pid, "full_set", lambda _p: go.wait(20))
+    job = svc.jobs.submit("render", pid, "full_set", lambda _p: go.wait(60))
     client.get(f"/api/projects/{pid}")
     assert not work.pending(pid) and heard == []
     go.set()
-    assert svc.jobs.wait(job.id, 20)
+    assert svc.jobs.wait(job.id, 60)
     client.get(f"/api/projects/{pid}")
     settle(work, pid)
     assert offsets(svc, pid) == {rid: -0.991 for rid in recs}

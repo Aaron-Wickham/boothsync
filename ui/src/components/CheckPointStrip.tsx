@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import type { SyncWindow } from "../api/types";
 import { prepare, token } from "../lib/canvas";
 import { residualMark } from "../lib/syncReview";
 import { formatDuration } from "../lib/timecode";
+import { useWindowDrag } from "./useWindowDrag";
 
 /** "Spot at 2:10, 4.0 ms above the line, listened": the legend's words (on the line = agrees, faded = listened). */
 export function pointName(w: SyncWindow, residual: number, visited = false): string {
@@ -152,6 +153,7 @@ export default function CheckPointStrip({ windows, residuals, frameS, durationS,
         {windows.map((w, i) => {
           const { y } = residualMark(residuals[i], frameS);
           return (
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- the list keeps the focus and takes the keys (aria-activedescendant)
             <div
               key={i}
               id={`${base}-${i}`}
@@ -192,15 +194,20 @@ interface BarProps {
   onPick: (recT: number) => void;
 }
 
-/** Stand-in for the strip when there are no windows (set by hand): click anywhere along the recording. */
+/** Stand-in for the strip when there are no windows (set by hand): click or drag anywhere along the recording. */
 export function TimeBar({ value, durationS, label, bigStep, step: small = 1, valueText, disabled = false, onPick }: BarProps) {
-  const pick = (e: MouseEvent<HTMLDivElement>) => {
-    if (disabled) return;
+  const startDrag = useWindowDrag();
+  /** Picks the point under the pointer, and follows it until it is let go. Esc goes back to where it was. */
+  const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (disabled || e.button !== 0) return;
     const r = e.currentTarget.getBoundingClientRect();
-    if (r.width > 0) onPick(((e.clientX - r.left) / r.width) * durationS);
+    if (r.width <= 0) return;
+    const pick = (clientX: number) => onPick(xFraction(clientX - r.left, r.width) * durationS);
+    pick(e.clientX);
+    startDrag({ move: (m) => pick(m.clientX), cancel: () => onPick(value) });
   };
   const onKey = (e: KeyboardEvent) => {
-    const step = e.key === "ArrowRight" ? small : e.key === "ArrowLeft" ? -small : e.key === "PageUp" ? bigStep : e.key === "PageDown" ? -bigStep : 0;
+    const step = e.key === "ArrowRight" ? small : e.key === "ArrowLeft" ? -small : e.key === "PageUp" ? bigStep : e.key === "PageDown" ? -bigStep : e.key === "Home" ? -durationS : e.key === "End" ? durationS : 0;
     if (disabled || !step || e.altKey || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
     onPick(Math.max(0, Math.min(durationS, value + step)));
@@ -217,7 +224,7 @@ export function TimeBar({ value, durationS, label, bigStep, step: small = 1, val
         aria-valuenow={Math.round(value)}
         aria-valuetext={valueText ?? formatDuration(value)}
         aria-disabled={disabled || undefined}
-        onClick={pick}
+        onPointerDown={onDown}
         onKeyDown={onKey}
       >
         <span className="timebar-mark" style={{ left: `${durationS > 0 ? (value / durationS) * 100 : 0}%` }} />

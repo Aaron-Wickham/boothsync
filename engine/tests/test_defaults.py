@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
+
+import pytest
 
 from boothsync import defaults
 from boothsync.paths import app_dir
@@ -161,3 +165,66 @@ def test_an_old_saved_strength_becomes_the_nearest_preset(client):
 def test_numbers_set_by_hand_are_nobodys_preset_and_stay():
     defaults.save_defaults(defaults.ProjectDefaults(effects=EffectSettings(motion=MINE)))
     assert defaults.load_defaults().effects.motion == MINE and preset_of(defaults.load_defaults().effects) == "custom"
+
+
+def test_settings_that_cannot_be_read_are_kept_when_new_ones_are_saved(client):
+    app_dir().mkdir(parents=True, exist_ok=True)
+    for text in ("{half", json.dumps({"energy": 2, "plan": "a newer plan", "artist": "Me", "export_folder": "/Volumes/Sets"})):
+        (app_dir() / "defaults.json").write_text(text)
+        assert client.patch("/api/defaults", json={"energy": 0.5}).json()["energy"] == 0.5
+        assert (app_dir() / "defaults.json.unread").read_text() == text
+    d = defaults.load_defaults()  # what could be read holds
+    assert (d.energy, d.plan, d.artist, d.export_folder) == (0.5, "club", "Me", "/Volumes/Sets")
+    client.patch("/api/defaults", json={"energy": 1})
+    assert "a newer plan" in (app_dir() / "defaults.json.unread").read_text()  # not replaced by a good one
+
+
+def test_settings_that_cannot_be_opened_are_not_replaced():
+    path = app_dir() / "defaults.json"
+    app_dir().mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"artist": "Me"}))
+    path.chmod(0)
+    try:
+        with pytest.raises(OSError):
+            defaults.save_defaults(defaults.ProjectDefaults(energy=2))
+    finally:
+        path.chmod(0o600)
+    assert json.loads(path.read_text()) == {"artist": "Me"}
+
+
+def test_two_settings_changed_at_once_both_hold(client, monkeypatch):
+    slow, ways = defaults.save_defaults, [{"energy": 2}, {"plan": "dj"}, {"export_folder": None}, {"motion": MINE.model_dump(mode="json")}]
+    monkeypatch.setattr(defaults, "save_defaults", lambda d: (time.sleep(0.05), slow(d)))
+    monkeypatch.setattr("boothsync.api.defaults.save_defaults", defaults.save_defaults, raising=False)
+    ts = [threading.Thread(target=client.patch, args=("/api/defaults",), kwargs={"json": w}) for w in ways]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    d = defaults.load_defaults()
+    assert (d.energy, d.plan, d.effects.motion) == (2, "dj", MINE)
+
+
+HYPE = {"energy": 2, "plan": "crowd", "hero_drops": True, "strobe": True, "pace_from_energy": True, "role_rules": True}
+
+
+def test_a_default_look_sets_all_six_and_new_projects_start_with_it(client):
+    r = client.patch("/api/defaults", json={"look": HYPE})
+    assert r.status_code == 200 and {k: r.json()[k] for k in HYPE} == HYPE
+    s = client.app.state.store.load(new_project(client)).edit_settings.model_dump()
+    assert {k: s[k] for k in HYPE} == HYPE
+    # the next Look leaves nothing of the last one behind
+    client.patch("/api/defaults", json={"look": {"energy": 0.5, "plan": "club", "role_rules": False}})
+    s = client.app.state.store.load(new_project(client, "Next")).edit_settings
+    assert (s.energy, s.plan, s.strobe, s.role_rules) == (0.5, "club", False, False)
+    # an older page still changes one at a time
+    client.patch("/api/defaults", json={"plan": "dj"})
+    d = defaults.load_defaults()
+    assert (d.energy, d.plan, d.role_rules) == (0.5, "dj", False)
+
+
+def test_a_projects_style_switches_carry_over_with_its_look(client):
+    pid = new_project(client)
+    mine = {"energy": 1, "plan": "dj", "hero_drops": False, "strobe": True, "pace_from_energy": False, "role_rules": False}
+    client.app.state.services.mutate(pid, lambda p: setattr(p, "edit_settings", EditSettings(**mine, ratios={"wide": 3})))
+    r = client.post(f"/api/defaults/from-project/{pid}").json()
+    assert {k: r[k] for k in mine} == mine
+    assert client.app.state.store.load(new_project(client, "Next")).edit_settings == EditSettings(**mine)

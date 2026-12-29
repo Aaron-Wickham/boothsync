@@ -2,13 +2,23 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { useLocation } from "react-router-dom";
 import { useLayer } from "./layers";
 
-/** Under the anchor with right edges lined up, inside the window; over the anchor when there is no room under it. */
-function placePopover(a: DOMRect, p: DOMRect) {
+/** The app bar's bottom, for an anchor below it: a card there never lies over the steps. */
+function barBottom(a: DOMRect): number {
+  const bar = document.querySelector(".app-bar")?.getBoundingClientRect();
+  return bar && a.top >= bar.bottom ? bar.bottom : 0;
+}
+
+/** Under the anchor with right edges lined up, inside the window; over the anchor when there is no room under it; beside it when neither has room. */
+export function placePopover(a: DOMRect, p: { width: number; height: number }, barH = barBottom(a)) {
   const left = Math.max(8, Math.min(a.right - p.width, window.innerWidth - p.width - 8));
+  const low = window.innerHeight - 8;
+  const high = barH + 8;
   const below = a.bottom + 4;
-  const fits = below + p.height <= window.innerHeight - 8;
-  const top = fits ? below : Math.max(8, a.top - 4 - p.height);
-  return { top, left };
+  if (below + p.height <= low) return { top: below, left };
+  const above = a.top - 4 - p.height;
+  if (above >= high || !barH) return { top: Math.max(high, above), left };
+  const beside = a.left - 4 - p.width;
+  return { top: Math.max(high, low - p.height), left: beside >= 8 ? beside : left };
 }
 
 /**
@@ -25,6 +35,18 @@ export function Popover({ anchorRef, open, onClose, label, children, id }: { anc
     cb.current();
     anchorRef.current?.focus();
   });
+
+  // the keyboard and a screen reader go in as it opens, and back to the anchor when it closes with them inside
+  useEffect(() => {
+    if (!open) return;
+    const box = ref.current;
+    const anchor = anchorRef.current;
+    if (box && !box.contains(document.activeElement)) box.focus({ preventScroll: true });
+    // by now the box is gone: what had the focus inside it left the focus on the page itself
+    return () => {
+      if (document.activeElement === document.body) anchor?.focus({ preventScroll: true });
+    };
+  }, [open, anchorRef]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,7 +104,7 @@ export function Popover({ anchorRef, open, onClose, label, children, id }: { anc
 
   if (!open) return null;
   return (
-    <div ref={ref} id={id} className="popover ui-popover" role="dialog" aria-label={label} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}>
+    <div ref={ref} id={id} tabIndex={-1} className="popover ui-popover" role="dialog" aria-label={label} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}>
       {children}
     </div>
   );

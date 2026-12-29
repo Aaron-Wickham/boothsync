@@ -9,7 +9,7 @@ It was called MultiCut. Inside it is `boothsync` now (the Python package, `BOOTH
 `~/.boothsync` holds real settings and the project list. The real projects are the folders that list names (`~/.boothsync/projects.json`), wherever they are, hidden folders of the home folder included. Never edit, delete or test against any of them.
 
 - To run the engine, set `BOOTHSYNC_HOME` to a scratch folder and `BOOTHSYNC_PORT` to a port other than 8765. Work on a copy of a project.
-- The engine tests already give each test its own `BOOTHSYNC_HOME`.
+- The engine tests run on a scratch `BOOTHSYNC_HOME` from start to finish, with one for each test on top, and fail if anything reaches for the real one.
 - Original recordings are never changed.
 - Vite must stay on port 5173: the engine refuses other origins. Point it at a scratch engine with `BOOTHSYNC_ENGINE=127.0.0.1:<port>`.
 
@@ -19,8 +19,9 @@ The same ones CI runs:
 
 ```sh
 cd ui && npx tsc --noEmit && npx eslint src && npx vitest run
-cd engine && uv run pytest -q
+cd engine && uv run ruff check && uv run pytest -q
 cd desktop && npm test
+cd ui && npm run e2e   # not in CI: the built UI against a scratch engine in Google Chrome, about 3 minutes
 ```
 
 - `ui/src/api/types.ts` is a hand-written copy of the engine's models (`engine/src/boothsync/project/models.py`, `jobs/queue.py` and others). Change both sides together: no check catches a mismatch.

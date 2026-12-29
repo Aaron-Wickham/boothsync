@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { cam, job, media, project, rec as playable, sync } from "../test/fixtures";
 import { nextStep, readiness } from "./readiness";
@@ -189,7 +190,7 @@ describe("nextStep", () => {
   });
 
   it("master offline: says to connect its drive before stuck or waiting", () => {
-    const p = project({ master_offline: true, cameras: rs(rec("r1"), rec("r2", { proxy_path: null })) });
+    const p = project({ master_offline: true, master_drive_away: true, cameras: rs(rec("r1"), rec("r2", { proxy_path: null })) });
     const expected = {
       title: "Connect the drive with your music.", body: "Syncing waits until BoothSync can read the music.",
       action: "continue", secondary: null, enabled: false, reason: "The music is offline",
@@ -197,8 +198,18 @@ describe("nextStep", () => {
     expect(nextStep(p, [], null)).toEqual(expected);
     expect(nextStep(p, [job("j", { kind: "proxy", target: "r2" })], null)).toEqual(expected);
     // once everything is synced the master's drive is not in the way of Continue
-    const done2 = project({ master_offline: true, cameras: rs(rec("r1")), sync: { r1: sync("ok") } });
+    const done2 = project({ master_offline: true, master_drive_away: true, cameras: rs(rec("r1")), sync: { r1: sync("ok") } });
     expect(nextStep(done2, [], null).enabled).toBe(true);
+  });
+
+  it("files gone from a drive that is there: locate them, not connect a drive", () => {
+    const gone = { offline: true, missing: ["/x/a.MP4"] };
+    const all = project({ cameras: rs(rec("r1", gone)), sync: { r1: sync("ok") } });
+    expect(nextStep(all, [], null)).toMatchObject({ title: "Locate your footage.", body: "All recordings were moved or deleted.", enabled: false });
+    expect(readiness(all, []).reason.text).toBe("All recordings were moved or deleted.");
+    // one of them is on a drive that is away: connecting it helps
+    expect(nextStep(project({ cameras: rs(rec("r1", gone), rec("r2", { offline: true, missing: ["/y/b.MP4"], drive_away: true })) }), [], null).title).toBe("Connect your footage drive.");
+    expect(nextStep(project({ master_offline: true, cameras: rs(rec("r1")) }), [], null)).toMatchObject({ title: "Locate your music.", reason: "The music was moved or deleted" });
   });
 
   it("ignores a failed job of a removed recording", () => {

@@ -46,6 +46,7 @@ export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "↵", action: "On a camera's row: go to its panel" },
   { keys: "⇧N", action: "Next one that needs a look" },
   { keys: "⌥← ⌥→", action: "Move the picture 1 frame earlier or later" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo a move" },
   { keys: "⌥⇧← ⌥⇧→", action: "Move it a little earlier or later" },
   { keys: "⌥0", action: "Reset my moves" },
   { keys: "⇧↵", action: "Looks right (in the panel)" },
@@ -106,7 +107,7 @@ export const CUTS_SHORTCUTS: Shortcut[] = [
   { keys: "⇧, ⇧.", action: "Extend the selection a cut either way", hint: "Extend the cut selection one cut back or forward" },
   { keys: "⇧L", action: "Lock or unlock the selected cuts", hint: "Lock or unlock the selected cuts (with none selected, the cut at the playhead)" },
   { keys: "⇧R", action: "Re-cut the selected cut, range or section" },
-  { keys: "1–6", action: "Put that camera on the cut (locks it)", hint: "Put that camera on the cut at the playhead (locks it)" },
+  { keys: "1–9", action: "Put that camera on the cut (locks it)", hint: "Put that camera on the cut at the playhead (locks it)" },
   { keys: "⌥← ⌥→", action: "Move the cut's end a beat (locks it)", hint: "Move the selected cut's end one beat (locks it)" },
   { keys: "A", action: "Play from 2 bars before the selected cut" },
 ];
@@ -123,7 +124,7 @@ export const MOTION_SHORTCUTS: Shortcut[] = [
 
 export const COLOUR_SHORTCUTS: Shortcut[] = [
   { keys: "B", action: "Hold: see it as filmed" },
-  { keys: "1–6", action: "Grade that camera" },
+  { keys: "1–9", action: "Grade that camera" },
   { keys: ", .", action: "Go to the previous or next cut" },
 ];
 
@@ -147,7 +148,7 @@ export const CLIP_SHORTCUTS: Shortcut[] = [
   { keys: "F", action: "Show or hide the phone buttons", hint: "Show or hide where the phone's buttons sit (top 14%, bottom 20%)" },
   { keys: ", .", action: "Go to the previous or next cut" },
   { keys: "⇧, ⇧.", action: "Extend the selection a cut either way" },
-  { keys: "1–6", action: "Put that camera on the cut (locks it)", hint: "Put that camera on the cut at the playhead (locks it)" },
+  { keys: "1–9", action: "Put that camera on the cut (locks it)", hint: "Put that camera on the cut at the playhead (locks it)" },
   { keys: "⌥← ⌥→", action: "Move the cut's end a beat (locks it)", hint: "Move the selected cut's end one beat (locks it)" },
   { keys: "⇧L", action: "Lock or unlock the selected cuts" },
   { keys: "⇧R", action: "Re-cut the selected cuts" },

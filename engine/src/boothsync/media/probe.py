@@ -255,3 +255,21 @@ def audio_channels(path: str | Path, default: int = 2) -> int:
             return default
         _CHANNELS[key] = audio["channels"]
     return _CHANNELS[key]
+
+
+_PICTURE_S: dict[tuple[str, int], float] = {}
+
+
+def picture_seconds(path: str | Path) -> float:
+    """How long the file's picture runs, cached by path and modification time (successful probes only). The file's own
+    length (MediaInfo.duration_s) counts its sound too, which often runs on for a moment. 0: not known."""
+    p = Path(path)
+    try:
+        key = (str(p), p.stat().st_mtime_ns)
+        if key not in _PICTURE_S:
+            video = next((s for s in run_ffprobe(p)["streams"] if s.get("codec_type") == "video"
+                          and (s.get("disposition") or {}).get("attached_pic") != 1), {})
+            _PICTURE_S[key] = _duration(video.get("duration"))
+        return _PICTURE_S[key]
+    except (OSError, FFmpegError, KeyError, ValueError):
+        return 0.0

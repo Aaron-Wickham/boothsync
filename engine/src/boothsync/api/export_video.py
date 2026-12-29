@@ -27,6 +27,7 @@ from boothsync.api import export as ex, export_features as features, export_savi
 from boothsync.api.edit_service import Ctx, EditService
 from boothsync.api.export_framing import whole_picture
 from boothsync.api.export_publish import picture_cut
+from boothsync.api.media import DAY_S
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.api.steps import _stamp
 from boothsync.export.clip import clip_window
@@ -120,7 +121,7 @@ def cut_for(es: EditService, pid: str, clip_id: str | None) -> tuple:
 
 
 @router.get("/frame")
-def frame(project_id: str, t: float = Query(ge=0, allow_inf_nan=False), which: Which = Query("set", alias="for"), clip_id: str | None = Query(None),
+def frame(project_id: str, t: float = Query(ge=0, le=DAY_S), which: Which = Query("set", alias="for"), clip_id: str | None = Query(None),
           w: int | None = Query(None, ge=64, le=8192), mark: bool = Query(True), whole: bool = Query(False),
           es: EditService = Depends(ex.get_edit_service)) -> Response:
     seq, c, *_ = cut_for(es, project_id, clip_id if which == "clip" else None)
@@ -144,7 +145,7 @@ class Test(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     which: Which = Field(alias="for")
     clip_id: str | None = None
-    t: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    t: float = Field(default=0.0, ge=0, le=DAY_S)
 
 
 @router.post("/test")

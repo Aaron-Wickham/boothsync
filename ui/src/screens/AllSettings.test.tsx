@@ -15,6 +15,7 @@ import { AllSettings } from "../components/AllSettings";
 import { useExportVideo } from "../lib/useExportVideo";
 import { useRenders } from "../lib/useRenders";
 import { OWN, RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";
+import { holdTimers, pass } from "../test/quiet";
 import { ToastProvider } from "../ui/Toast";
 
 const v = vi.mocked(videoApi);
@@ -68,21 +69,46 @@ beforeEach(() => {
 });
 
 describe("All settings", () => {
+  it("Advanced: plain words, with the trade's own word beside each and in its name", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: /^Advanced/ }));
+    for (const [plain, term] of [["Players", "Profile"], ["Size limit", "Level"], ["Full picture every", "Keyframes"], ["Smaller file", "B-frames"]]) {
+      expect(screen.getByText(term, { selector: ".ui-term" }).parentElement).toHaveTextContent(new RegExp(`${plain}\\s+${term}`));
+    }
+    expect(screen.getByRole("radiogroup", { name: "Players, profile" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: /B-frames/ })).toBeInTheDocument();
+  });
+
   it("starts at the playhead's frame, and only a change to the picture draws it again, the last one up meanwhile", async () => {
     await mount();
     const first = await coming();
     expect(asks(first)).toMatchObject({ which: "clip", clipId: "k1", t: 12 });
     fireEvent.load(first);
     expect(screen.getByRole("img", { name: "The video at 0:12" })).toBe(first);
+    holdTimers();
     pick("Channels", "Mono");
     await waitFor(() => expect(sent()).toMatchObject({ mono: true }));
-    await act(() => new Promise((r) => setTimeout(r, 200)));
+    await pass(2000); // longer than a new picture waits before it is asked for
+    vi.useRealTimers();
     expect(document.querySelectorAll(".all-stage img")).toHaveLength(1);
     pick("Video size", "1080p");
     const second = await coming();
     expect(screen.getByRole("img")).toBe(first);
     fireEvent.load(second);
     expect(screen.getByRole("img")).toBe(second);
+  });
+
+  it("Esc does what Done does: a field that can't be used has to be put right first", async () => {
+    onClose.mockClear();
+    await mount();
+    const field = within(screen.getByRole("dialog", { name: "All settings" })).getAllByRole("radio")[0];
+    field.setAttribute("aria-invalid", "true"); // any field that says it is wrong
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(field).toHaveFocus();
+    field.removeAttribute("aria-invalid");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
   });
 
   it("100% asks for every pixel", async () => {

@@ -12,6 +12,7 @@ export type MenuItem = {
   danger?: boolean;
   /** Replaces the list in place, with a Back item first. */
   submenu?: MenuItem[];
+  /** One of a set, and whether it is the one that is on. Leave it out for an action. */
   checked?: boolean;
   /** Muted text after the label, part of its name (e.g. "· no footage for part of it"). */
   detail?: string;
@@ -23,7 +24,7 @@ export type MenuItem = {
   divider?: boolean;
 };
 
-const ITEM = '[role="menuitem"]:not(:disabled)';
+const ITEM = '[role^="menuitem"]:not(:disabled)';
 
 /** Keyboard for an open menu: ↑ ↓ Home End and type-ahead between enabled items, Enter/Space activate. */
 function useMenuKeys(ref: RefObject<HTMLElement | null>, open: boolean, onTab: () => void) {
@@ -101,7 +102,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
     const root = rootRef.current;
     const back = returnTo !== null ? root?.querySelector<HTMLElement>(`[data-index="${returnTo}"]`) : null;
     // a top-level list starts on its checked item (in a submenu, Back comes first)
-    const checked = subAt === null ? root?.querySelector<HTMLElement>(`${ITEM}[aria-current="true"]`) : null;
+    const checked = subAt === null ? root?.querySelector<HTMLElement>(`${ITEM}[aria-checked="true"]`) : null;
     (back ?? checked ?? root?.querySelector<HTMLElement>(ITEM))?.focus();
   }, [subAt, returnTo, rootRef]);
   const rows: ReactNode[] = list.map((m, i) => {
@@ -112,13 +113,13 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
         {m.divider && i > 0 && <div role="separator" className="menu-sep" />}
         <button
           type="button"
-          role="menuitem"
+          role={m.checked === undefined ? "menuitem" : "menuitemradio"}
           className={`btn ghost menu-item${m.danger ? " danger-text" : ""}`}
           data-label={m.label}
           data-index={sub ? undefined : i}
           disabled={m.disabled}
           aria-haspopup={m.submenu ? "menu" : undefined}
-          aria-current={m.checked ? "true" : undefined}
+          aria-checked={m.checked}
           aria-describedby={hid}
           onClick={() => {
             if (m.submenu) {
@@ -353,7 +354,7 @@ export function ContextMenu({ x, y, items, label, onClose, note }: { x: number; 
   return (
     // a press inside the menu is the menu's: it must not reach a row under it (a timeline row starts a drag or a
     // selection on pointerdown, which would swallow the item's click)
-    <div ref={ref} className="menu context-menu" role="menu" aria-label={label} style={{ left: `${pos.x}px`, top: `${pos.y}px` }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={ref} className="menu context-menu" role="menu" tabIndex={-1} aria-label={label} style={{ left: `${pos.x}px`, top: `${pos.y}px` }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
       <MenuList items={items} rootRef={ref} onDone={done} />
       <Note text={note} />
     </div>

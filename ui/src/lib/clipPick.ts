@@ -23,11 +23,11 @@ export function dragPick(from: number, to: number, v: View): ClipSpanTimes {
   return t >= from ? { start: from, end: Math.min(t, from + CLIP_LIMITS.max) } : { start: Math.max(t, from - CLIP_LIMITS.max), end: from };
 }
 
-/** One end moved (a drag of it, or an arrow key), kept 15 to 60 s long and inside the view. */
+/** One end moved (a drag of it, or an arrow key), kept 15 to 60 s long and inside the view (which wins: a part at the edge of it can stay shorter). */
 export function movePick(p: ClipSpanTimes, edge: "start" | "end", to: number, v: View): ClipSpanTimes {
   const { min, max } = CLIP_LIMITS;
-  if (edge === "start") return { start: Math.min(p.end - min, Math.max(v.start, p.end - max, to)), end: p.end };
-  return { start: p.start, end: Math.max(p.start + min, Math.min(v.end, p.start + max, to)) };
+  if (edge === "start") return { start: Math.max(v.start, Math.min(p.end - min, Math.max(p.end - max, to))), end: p.end };
+  return { start: p.start, end: Math.min(v.end, Math.max(p.start + min, Math.min(p.start + max, to))) };
 }
 
 /** A first part to work from: 30 s in the middle of the view (all of a shorter one). */

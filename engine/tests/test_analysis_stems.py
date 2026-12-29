@@ -24,7 +24,7 @@ class FakeModel:
 @pytest.fixture(autouse=True)
 def home(request, tmp_path, monkeypatch):
     if request.node.get_closest_marker("slow"):
-        return  # real model, real device, real BOOTHSYNC_HOME
+        return  # real model, real device, with a copy of the weights in the test's home (conftest)
     monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(models, "ensure_demucs_model", lambda *a: None)
     monkeypatch.setattr(models, "device", lambda: "cpu")

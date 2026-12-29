@@ -5,6 +5,7 @@ import type { VideoView, Watermark } from "../api/types";
 import { boxOf, dragged, inSight, percentOf, snapped, type Box, type Corner } from "../lib/watermark";
 import { plainNumber } from "../lib/videoRecipe";
 import { useLayer } from "../ui/layers";
+import { useBlurCancel } from "./useWindowDrag";
 
 const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
 /** how close, on the screen, a drag comes before it snaps */
@@ -22,6 +23,7 @@ export function MarkPlacer({ mark, view, disabled, onPlace }: { mark: Watermark;
     setLive(null);
   };
   useLayer(!!live, cancel); // Esc puts it back
+  useBlurCancel(!!live, cancel);
   const box = live?.box ?? boxOf(mark, view);
   if (!box) return null;
   const pct = (v: number, of: number) => `${(100 * v) / of}%`;
@@ -63,6 +65,7 @@ export function MarkPlacer({ mark, view, disabled, onPlace }: { mark: Watermark;
       </div>
       {live?.lines.x.map((x) => <span key={`x${x}`} className="mark-line down" style={{ left: pct(x, f.w) }} />)}
       {live?.lines.y.map((y) => <span key={`y${y}`} className="mark-line across" style={{ top: pct(y, f.h) }} />)}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- dragged and moved with the arrow keys: no role is for a thing placed in two directions */}
       <div
         className="mark-box"
         role="group"

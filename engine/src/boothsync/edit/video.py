@@ -28,6 +28,7 @@ import numpy as np
 from pydantic import BaseModel, ValidationError
 
 from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffprobe
+from boothsync.project.store import real_numbers_only
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +70,7 @@ def video_path(project_dir: Path, rec_id: str) -> Path:
 def save_video(project_dir: Path, va: VideoAnalysis) -> Path:
     """Atomic write (temp file + rename): a failed job leaves no partial file."""
     path = video_path(project_dir, va.rec_id)
+    real_numbers_only(va, "the footage check")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".video.", suffix=".tmp")
     try:

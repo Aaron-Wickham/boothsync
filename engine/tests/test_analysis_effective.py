@@ -126,6 +126,29 @@ def test_added_drop_in_an_unsure_span_is_untimed(stored):
     assert d.visible and not d.timed and d.beat_unsure
 
 
+def test_adding_a_drop_back_brings_it_back_however_often_it_was_removed(stored):
+    """Undoing back and forth can leave the same removal twice, or one that names no drop any more: adding a drop
+    there used to take one of them away and show nothing."""
+    twice = AnalysisOverrides(drops_removed=[DropRef(t=bar_t(33)), DropRef(t=bar_t(33))])
+    ov = apply(stored, twice, {"op": "add_drop", "t": bar_t(33)})
+    assert ov == EMPTY and drop_at(effective_analysis(stored, ov), bar_t(33)).visible
+    gone = AnalysisOverrides(drops_removed=[DropRef(t=bar_t(97))])  # nothing was heard at bar 97
+    ov = apply(stored, gone, {"op": "add_drop", "t": bar_t(97)})
+    assert ov == AnalysisOverrides(drops_added=[DropRef(t=bar_t(97))])
+    assert drop_at(effective_analysis(stored, ov), bar_t(97)).source == "user"
+    possible = AnalysisOverrides(drops_removed=[DropRef(t=bar_t(81))])  # a possible drop: back as a real one
+    ov = apply(stored, possible, {"op": "add_drop", "t": bar_t(81)})
+    assert drop_at(effective_analysis(stored, ov), bar_t(81)).visible
+
+
+def test_splitting_a_song_splits_it_whatever_merges_are_left_over(stored):
+    for left in ([bar_t(65), bar_t(65)], [bar_t(97)]):
+        ov = AnalysisOverrides(song_merges=[SongCut(t=t) for t in left])
+        out = apply(stored, ov, {"op": "split_song", "t": left[0]})
+        assert out.song_merges == []
+        assert left[0] in [s.start for s in effective_analysis(stored, out).songs]
+
+
 def test_add_drop_where_one_is_or_where_there_is_no_grid_is_invalid(stored):
     with pytest.raises(InvalidOp) as e:
         apply(stored, EMPTY, {"op": "add_drop", "t": bar_t(33) + 0.2})

@@ -42,12 +42,15 @@ export function jobStatusKey(jobs: Job[]): string {
   return key;
 }
 
+/** Whole percent of something still running: 100 is only for what is done. */
+export const runningPct = (progress: number): number => Math.min(99, Math.round(Math.max(0, progress) * 100));
+
 /** Mean progress (0-100) of queued and running jobs: the batch's percent until its time is known. */
 export function overallPct(jobs: Job[]): number {
   const active = jobs.filter(isActive);
   if (!active.length) return 0;
   const mean = active.reduce((s, j) => s + Math.min(1, Math.max(0, j.progress)), 0) / active.length;
-  return Math.round(mean * 100);
+  return runningPct(mean);
 }
 
 const BY_RECORDING: ReadonlySet<JobKind> = new Set(["proxy", "sync", "video"]);
@@ -208,7 +211,7 @@ export function useJobStats(allJobs: Job[], project: Project | null = null): Job
     }
     const all = batchTime(jobs, left, now);
     const next: Times = {
-      pct: all.done === null ? null : Math.round(all.done * 100),
+      pct: all.done === null ? null : runningPct(all.done),
       etaMin: minutes("all", all.left),
       importMin: minutes("import", batchTime(jobs, left, now, IMPORTING).left),
       syncMin: minutes("sync", batchTime(jobs, left, now, SYNCING).left),

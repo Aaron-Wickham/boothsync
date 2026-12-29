@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { inShape, movedArea, moveTo, newArea, placeOf, sizeTo, turnTo, weight } from "./areas";
 import { hueCurveAt, movePoint, NO_HUES, addPoint, removePoint } from "./gradeCurve";
@@ -25,7 +26,7 @@ describe("areas", () => {
   });
 
   it("stay within reach, and turn round", () => {
-    expect(moveTo(oval, 9, -9)).toMatchObject({ x: 1.5, y: -0.5 });
+    expect(moveTo(oval, 9, -9)).toMatchObject({ x: 1.125, y: -0.125 }); // some of it stays on the picture
     expect(sizeTo(oval, 0, 9)).toMatchObject({ w: 0.02, h: 3 });
     expect([turnTo(oval, 190).angle, turnTo(oval, -181).angle]).toEqual([-170, 179]);
     // a quarter turn: a step right on the screen goes up the shape

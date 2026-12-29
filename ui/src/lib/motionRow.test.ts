@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AnalysisData, EffectivePart, EffectiveSong, PartKind, Shot, ShotEffect } from "../api/types";
 import { FX } from "./fxFixture";
@@ -25,6 +26,13 @@ describe("motionWedges", () => {
       { key: "0", left: 0, width: 100, height: 0.667, dir: "in" }, // Medium on a drop: 6% of 9%
       { key: "50", left: 500, width: 100, height: 0.267, dir: "out" }, // breakdown × 0.4: 2.4%
     ]);
+  });
+
+  it("a camera Keep sharp holds is drawn no taller than it goes, and one it holds still says so", () => {
+    const shots = [shot(0, 10), shot(10, 20, [], { camera_id: "c2" })];
+    const w = motionWedges(shots, view, 1000, FX, DATA, { shots }, null, { c1: 0.03, c2: 0 });
+    expect(w.map((x) => x.height)).toEqual([0.333, 0]);
+    expect(w[1].text).toBe("Stays still · Keep sharp");
   });
 
   it("says what each cut zooms and where that comes from (the ladder's words)", () => {

@@ -5,11 +5,12 @@
  */
 import "../styles/export-extras.css";
 import { useContext, useId } from "react";
-import { api, colourApi } from "../api/client";
-import type { CameraColour, ColorProfile, Job, LogProfileId } from "../api/types";
-import { filmedText, isLog, isWide, type ColourHook } from "../lib/colour";
+import { api, ApiError, colourApi } from "../api/client";
+import type { CameraColour, ColorProfile, Job, LogProfileId, OwnFileChanged, Recording } from "../api/types";
+import { filmedText, isLog, isWide, runOrGone, type ColourHook } from "../lib/colour";
 import { describeError } from "../lib/errors";
-import { JobsContext } from "../lib/useProject";
+import { useSettingSteps } from "../lib/settingSteps";
+import { ProjectContext } from "../lib/useProject";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
@@ -23,7 +24,7 @@ type Way = "auto" | "standard" | "log" | "graded";
 /** Auto finds these; there is nothing to choose between */
 const FOUND_ONLY: ColorProfile[] = ["hdr_hlg", "hdr_pq", "sdr_2020", "sdr_p3", "unknown"];
 
-export function CameraColourSetting({ projectId, state, label, colour, readOnly, heading = "Filmed in", closed, recIds = [] }: {
+export function CameraColourSetting({ projectId, state, label, colour, readOnly, heading = "Filmed in", closed, recs = [] }: {
   projectId: string;
   state: CameraColour;
   /** the camera's name */
@@ -34,12 +35,13 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
   heading?: string;
   /** On Import, whose card says "Making preview" itself: true = Details is closed, so only what needs an answer */
   closed?: boolean;
-  /** the camera's recordings: while one's preview is being made again, it says so instead of asking */
-  recIds?: string[];
+  /** the camera's recordings: while one's preview is being made again, it says so instead of asking; each one's own choice is what an undo puts back */
+  recs?: Pick<Recording, "id" | "color_override">[];
 }) {
   const id = useId();
   const toast = useToast();
-  const jobs = useContext(JobsContext) ?? NO_JOBS;
+  const steps = useSettingSteps();
+  const jobs = useContext(ProjectContext)?.jobs ?? NO_JOBS; // which are running, not how far
   const { view, busy, run } = colour;
   const off = readOnly || busy;
   const log = isLog(state);
@@ -50,7 +52,23 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
   const profile = view?.profiles.find((p) => p.id === state.profile) ?? null;
 
   const set = async (p: ColorProfile | null, also?: { match?: true; asked?: true }) => {
-    if (!(await run((pid) => also ? colourApi.setCamera(pid, state.camera_id, p, also) : colourApi.setCamera(pid, state.camera_id, p)))) toast("Couldn't save the color. Try again.");
+    const put = () => run((pid) => (also ? colourApi.setCamera(pid, state.camera_id, p, also) : colourApi.setCamera(pid, state.camera_id, p)));
+    // the color its files name, just read, can't be unread: an undo asks for the one it had by name
+    const was = state.found && state.choice === null ? state.profile : state.choice;
+    const matched = !!also?.match && !!view?.match.on;
+    // an answer is only for the clips nobody had chosen for: beside ones with a choice, those alone go back (a clip at a time makes its preview again)
+    const unset = also?.asked && recs.some((r) => r.color_override !== null) ? recs.filter((r) => r.color_override === null) : null;
+    const back = () =>
+      runOrGone(run)(async (pid) => {
+        if (unset) for (const r of unset) await api.setColor(pid, r.id, null);
+        else {
+          const v = await colourApi.setCamera(pid, state.camera_id, was);
+          if (!also?.match || matched) return v;
+          await api.patchColour(pid, { on: false });
+        }
+        return colourApi.get(pid);
+      });
+    if (!(await steps.save(`Change how ${label} was filmed`, put, back))) toast("Couldn't save the color. Try again.");
   };
   const choose = (w: Way) => {
     if (w === "auto") return void set(null);
@@ -67,15 +85,35 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       return void toast(describeError(e, "Couldn't open the picker. Try again.", { plainOnly: true }));
     }
     if (!paths.length) return;
-    const ok = await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, paths[0]));
-    toast(ok ? "Using your color file" : "That isn't a color file BoothSync can use. Try the .cube version.");
+    const path = paths[0];
+    let why: unknown = null;
+    const use = (pid: string, p: LogProfileId) =>
+      colourApi.setFile(pid, p, path).catch((e) => {
+        why = e;
+        throw e;
+      });
+    if (await changeFile("Use your color file", use)) return void toast("Using your color file");
+    const notOne = why instanceof ApiError && why.code === "bad_colour_file";
+    toast(notOne ? "That isn't a color file BoothSync can use. Try the .cube version." : describeError(why, "Couldn't use that color file. Try again."));
+  };
+  /** One step: the engine keeps the file a change takes the place of, so an undo and its redo each put back the one before. */
+  const changeFile = (label: string, change: (pid: string, p: LogProfileId) => Promise<OwnFileChanged>) => {
+    const profile = state.profile as LogProfileId;
+    let before: string | null = null;
+    const keeping = (doing: typeof change) => async (pid: string) => {
+      const v = await doing(pid, profile);
+      before = v.replaced;
+      return v;
+    };
+    const swap = () => runOrGone(run)(keeping((pid, p) => (before ? colourApi.putOwnFileBack(pid, p, before) : colourApi.setFile(pid, p, null))));
+    return steps.change(label, async () => ((await run(keeping(change))) ? { undo: swap, redo: swap } : null));
   };
   const dropFile = async () => {
-    if (!(await run((pid) => colourApi.setFile(pid, state.profile as LogProfileId, null)))) toast("Couldn't change the color file. Try again.");
+    if (!(await changeFile("Stop using your color file", (pid, p) => colourApi.setFile(pid, p, null)))) toast("Couldn't change the color file. Try again.");
   };
   const who = profile?.maker ?? null;
   const logs = view?.profiles ?? [];
-  const making = jobs.some((j) => j.kind === "proxy" && (j.status === "running" || j.status === "queued") && j.target !== null && recIds.includes(j.target));
+  const making = jobs.some((j) => j.kind === "proxy" && (j.status === "running" || j.status === "queued") && j.target !== null && recs.some((r) => r.id === j.target));
   const ask = making && state.stale ? closed === undefined && (
     <p className="t-caption" role="status">
       Making its preview again with this color…
@@ -86,8 +124,8 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       {isWide(state.found) ? "Filmed in wide color. BoothSync can make it normal color." : "Filmed flat (log). BoothSync can add the normal color back."}
     </Notice>
   ) : state.stale ? (
-    <Notice tone="info" action={{ label: "Add its color", disabled: off, onClick: () => void set(state.choice) }}>
-      Its preview still shows the old color.
+    <Notice tone="info" action={{ label: "Update preview", disabled: off, onClick: () => void set(state.choice) }}>
+      Its preview was made before this color.
     </Notice>
   ) : state.ask && (
     <Notice

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, isAborted, onProjectRemoved, ownChanges, removeProject, setTimeoutsForTest, subscribe, TIMEOUTS, withAbort } from "./client";
+import { quiet } from "../test/quiet";
+import { api, ApiError, colourApi, exportsApi, isAborted, onProjectRemoved, ownChanges, previewLook, removeProject, savePoster, setTimeoutsForTest, subscribe, TIMEOUTS, withAbort } from "./client";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -137,6 +138,53 @@ describe("subscribe", () => {
     expect(events).toEqual(["reconnected", "disconnected", "reconnected"]);
     stop();
   });
+
+  const oneSocket = () => {
+    const socks: { onmessage?: (m: { data: string }) => void; onclose?: () => void; close: () => void }[] = [];
+    vi.stubGlobal("WebSocket", function () {
+      const s = { close: vi.fn() };
+      socks.push(s);
+      return s;
+    });
+    return socks;
+  };
+
+  it("stays closed after unsubscribing: no reconnect, no event", () => {
+    vi.useFakeTimers();
+    const socks = oneSocket();
+    const onEvent = vi.fn();
+    const stop = subscribe(onEvent);
+    stop();
+    expect(socks[0].close).toHaveBeenCalled();
+    socks[0].onclose?.();
+    vi.advanceTimersByTime(5000);
+    expect(socks).toHaveLength(1);
+    expect(onEvent).not.toHaveBeenCalled();
+  });
+
+  it("a malformed message is skipped, and the next one still arrives", () => {
+    const socks = oneSocket();
+    const onEvent = vi.fn();
+    const stop = subscribe(onEvent);
+    expect(() => socks[0].onmessage!({ data: "{not json" })).not.toThrow();
+    expect(onEvent).not.toHaveBeenCalled();
+    socks[0].onmessage!({ data: '{"type":"exports_changed"}' });
+    expect(onEvent).toHaveBeenCalledWith({ type: "exports_changed" });
+    stop();
+  });
+
+  it("a listener that throws is written to the console with the event's name, and the socket goes on", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const socks = oneSocket();
+    const boom = new Error("boom");
+    const stop = subscribe(() => {
+      throw boom;
+    });
+    expect(() => socks[0].onmessage!({ data: '{"type":"exports_changed"}' })).not.toThrow();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("exports_changed"), boom);
+    stop();
+    log.mockRestore();
+  });
 });
 
 describe("job and sync endpoints", () => {
@@ -255,6 +303,21 @@ describe("export", () => {
     await expect(api.revealExport("p1", "/x")).rejects.toMatchObject({ status: 0, code: "network" });
   });
 
+  it("a queued video's Show in Finder takes a 204 with no body", async () => {
+    const f = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", f);
+    await expect(exportsApi.reveal("x1")).resolves.toBeUndefined();
+    expect(f.mock.calls[0][0]).toBe("/api/exports/x1/reveal");
+  });
+
+  it("saving a poster says what to do when the file is there", async () => {
+    const f = vi.fn().mockImplementation(async () => new Response('{"path":"/x.jpg"}', { status: 200 }));
+    vi.stubGlobal("fetch", f);
+    await savePoster("p1", "replace");
+    await savePoster("p1", "ask", "k1");
+    expect(f.mock.calls.map((c) => JSON.parse(c[1].body))).toEqual([{ exists: "replace" }, { exists: "ask", clip_id: "k1" }]);
+  });
+
   it("POSTs the export, asking first when the file is there, and answers its result", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ path: "/e/a.xml", warnings: [] }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -326,7 +389,7 @@ describe("request timeouts and aborts (U6)", () => {
     let settled = false;
     void withAbort(ctl2.signal, () => api.patchShots("p1", [])).catch(() => (settled = true));
     ctl2.abort();
-    await new Promise((r) => setTimeout(r, 10));
+    await quiet();
     expect(settled).toBe(false);
   });
 
@@ -343,6 +406,23 @@ describe("request timeouts and aborts (U6)", () => {
       ),
     );
     await expect(api.getProject("p1")).rejects.toMatchObject({ code: "timeout" });
+  });
+
+  it("so is a color draft's, a picked color's and a Look preview's", async () => {
+    setTimeoutsForTest({ read: 20, change: 20, long: 20 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_u: string, init?: RequestInit) => {
+        const stall = () => new Promise((_r, rej) => init!.signal!.addEventListener("abort", () => rej(init!.signal!.reason)));
+        return Promise.resolve({ ok: true, status: 200, json: stall, arrayBuffer: stall } as unknown as Response);
+      }),
+    );
+    const d = {} as Parameters<typeof colourApi.draft>[1];
+    for (const call of [colourApi.draft("p1", d), colourApi.pick("p1", { ...d, rgb: [0, 0, 0] }), previewLook("p1", 0, 1, {} as Parameters<typeof previewLook>[3])]) {
+      const err = await call.catch((e) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err).toMatchObject({ code: "timeout", detail: "change" });
+    }
   });
 });
 
