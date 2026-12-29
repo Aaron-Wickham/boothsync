@@ -645,6 +645,9 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
         <>
           <SongsRow data={data} {...props} edit={rowEdit} />
           <PartsRow data={data} {...props} edit={rowEdit} />
+          {/* an empty row says it is empty, unless the note over both rows already says why */}
+          {!state.note && !data.songs.length && <span className="lane-note songs-none">No songs found</span>}
+          {!state.note && !data.parts.length && <span className="lane-note parts-none">No sections found</span>}
         </>
       ) : (
         <>

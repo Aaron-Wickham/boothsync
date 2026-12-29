@@ -88,6 +88,8 @@ export interface EditActions {
   opFail: { op: CutOp; reason: string } | null;
   /** counts the shot ops the engine took (length, move, split, merge): the selection follows the cut after one */
   opTick: number;
+  /** a cut op (length, split, merge, a moved edge) is on its way: where the edges end up is not known yet */
+  opOut: () => boolean;
   /** starts of the cuts changed by hand this session (length, split, merge, a moved edge, a camera): "Locked: set by hand" */
   handCuts: number[];
   /** a part's cut rate and / or camera mix override (null clears it): part_overrides, keyed by a time inside the part */
@@ -420,19 +422,24 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
   );
 
   /** a shot op; a refusal's plain reason goes to the control that sent it (opFail), anything else is "Not saved" */
+  const outRef = useRef(false);
+  const opOut = useCallback(() => outRef.current, []);
   const opRun = useCallback(
     (op: CutOp, ops: ShotOp[], ok: () => string, touched: (v: EditView | null) => number[]) => {
+      outRef.current = !blocked;
       const was = edgesOf(live.current.edit.view);
       run(
         "Saving…",
         // the cuts are not as they were: the answer was lost, not the change, and a merge sent twice takes in one cut more
         (fresh) => (fresh && edgesOf(fresh) !== was ? Promise.resolve(true) : live.current.edit.applyOps(ops)),
         (v) => {
+          outRef.current = false;
           byHand(...touched(v));
           setOpTick((n) => n + 1);
           return ok();
         },
         (err) => {
+        outRef.current = false;
         const r = live.current.edit.refused;
         if (r) {
           setOpFail({ op, reason: r.reason ?? r.detail });
@@ -445,8 +452,9 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
       },
       );
     },
-    [run, byHand],
+    [run, byHand, blocked],
   );
+  useEffect(() => void (outRef.current = false), [clipId]);
   /** the starts of the cuts in the answer that overlap [a, b] (what an op changed) */
   const startsIn = (v: EditView | null, a: number, b: number) => (v?.edit?.shots ?? []).filter((x) => x.end > a + EPS && x.start < b - EPS).map((x) => x.start);
   const setLength = useCallback<EditActions["setLength"]>(
@@ -631,8 +639,8 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
     () => ({
       blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
       toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, motionPreset, motionClear, say, setCutFeature, setMotionStyle, keepShuffle,
-      setKind: setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts,
+      setKind: setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, opOut, handCuts,
     }),
-    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, motionPreset, motionClear, say, setCutFeature, setMotionStyle, keepShuffle, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
+    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, motionPreset, motionClear, say, setCutFeature, setMotionStyle, keepShuffle, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, opOut, handCuts],
   );
 }

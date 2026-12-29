@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Project, ProjectSummary } from "../api/types";
 import { desktop } from "../lib/desktop";
+import { useFitProjectName } from "../lib/fitProjectName";
 import { openPath } from "../lib/openPath";
 import { describeError } from "../lib/errors";
 import { NAME_LIMIT } from "../lib/path";
@@ -51,6 +52,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
   const [removing, setRemoving] = useState(false);
   const [shownName, setShownName] = useState(project.name);
   useEffect(() => setShownName(project.name), [project.name]);
+  useFitProjectName(anchor, shownName);
   const app = desktop();
   // while renaming, Esc cancels the rename only (the top layer), not the whole card
   useLayer(open && renaming, () => {

@@ -674,6 +674,18 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     fireEvent.pointerMove(window, { clientX: to, pointerId: 1 });
   };
 
+  const deferred = () => {
+    let resolve: (v: EditView) => void = () => {};
+    let reject: (e: unknown) => void = () => {};
+    const promise = new Promise<EditView>((y, n) => {
+      resolve = y;
+      reject = n;
+    });
+    return { promise, resolve, reject };
+  };
+
+  const edgeAt = (t: number) => mkView(base, SHOTS.map((s, i) => (i === 2 ? { ...s, end: t, locked: true } : i === 3 ? { ...s, start: t } : s)));
+
   it("a selected cut shows a handle on each edge; the first cut has no start handle, the last no end handle", async () => {
     renderScreen();
     await editLane();
@@ -815,22 +827,54 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     expect(a.patchShots).not.toHaveBeenCalled();
   });
 
-  it("an edge handle does not start a drag while a change is in flight", async () => {
-    let release: (v: ReturnType<typeof mkView>) => void = () => {};
-    a.patchShots.mockImplementationOnce(() => new Promise((r) => (release = r)));
+  it("an edge dragged while another change of the cut saves goes after it, from where that left the edge", async () => {
+    const d = deferred();
+    a.patchShots.mockReturnValueOnce(d.promise).mockResolvedValue(edgeAt(520));
     renderScreen();
     await press(230);
     const p = await panel();
     fireEvent.click(radio(p, "Cut length in beats", "16"));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
-    const h = within(screen.getByRole("group", { name: "Cuts" })).getByRole("separator", { name: "End of cut" });
-    fireEvent.pointerDown(h, { clientX: 250, pointerId: 1, button: 0 });
-    fireEvent.pointerMove(window, { clientX: 260, pointerId: 1 });
+    drag(handle("End of cut"), 250, 260);
     fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
-    await act(async () => {});
+    expect(handle("End of cut").style.left).toBe("260px");
     expect(a.patchShots).toHaveBeenCalledTimes(1);
-    release(mkView());
-    await act(async () => {});
+    await act(async () => d.resolve(edgeAt(480)));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
+    expect(a.patchShots.mock.calls[1][1]).toEqual([{ op: "move_edge", t: 480, to: 520 }]);
+  });
+
+  it("a second quick drag, of the same edge or the other, is queued behind the first", async () => {
+    const [one, two] = [deferred(), deferred()];
+    a.patchShots.mockReturnValueOnce(one.promise).mockReturnValueOnce(two.promise).mockResolvedValue(edgeAt(540));
+    renderScreen();
+    await press(230);
+    drag(handle("End of cut"), 250, 260);
+    fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+    drag(handle("End of cut"), 260, 270);
+    fireEvent.pointerUp(window, { clientX: 270, pointerId: 1 });
+    drag(handle("Start of cut"), 205, 210);
+    fireEvent.pointerUp(window, { clientX: 210, pointerId: 1 });
+    expect([handle("Start of cut").style.left, handle("End of cut").style.left]).toEqual(["210px", "270px"]);
+    await act(async () => one.resolve(edgeAt(520)));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
+    await act(async () => two.resolve(edgeAt(540)));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(3));
+    expect(a.patchShots.mock.calls.map((c) => c[1])).toEqual([[{ op: "move_edge", t: 500, to: 520 }], [{ op: "move_edge", t: 520, to: 540 }], [{ op: "move_edge", t: 410, to: 420 }]]);
+  });
+
+  it("a refused drag doesn't take the one of the other edge with it", async () => {
+    const one = deferred();
+    a.patchShots.mockReturnValueOnce(one.promise).mockResolvedValue(mkView());
+    renderScreen();
+    await press(230);
+    drag(handle("End of cut"), 250, 260);
+    fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+    drag(handle("Start of cut"), 205, 210);
+    fireEvent.pointerUp(window, { clientX: 210, pointerId: 1 });
+    await act(async () => one.reject(new ApiError(400, "invalid_op", "", "A cut can't cross a song's start.")));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
+    expect(a.patchShots.mock.calls[1][1]).toEqual([{ op: "move_edge", t: 410, to: 420 }]);
   });
 
   it("⌥→ with no cut selected moves nothing", async () => {
@@ -859,17 +903,6 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     await waitFor(() => expect(screen.queryByTestId("cut-tip")).toBeNull());
   });
 
-  const deferred = () => {
-    let resolve: (v: EditView) => void = () => {};
-    let reject: (e: unknown) => void = () => {};
-    const promise = new Promise<EditView>((y, n) => {
-      resolve = y;
-      reject = n;
-    });
-    return { promise, resolve, reject };
-  };
-
-  const edgeAt = (t: number) => mkView(base, SHOTS.map((s, i) => (i === 2 ? { ...s, end: t, locked: true } : i === 3 ? { ...s, start: t } : s)));
   it("quick ⌥→ taps all count: those made while the first saves go in one more save", async () => {
     const d = deferred();
     a.patchShots.mockReturnValueOnce(d.promise).mockResolvedValue(edgeAt(502));
