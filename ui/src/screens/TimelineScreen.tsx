@@ -60,10 +60,9 @@ import RoomAudition from "../components/RoomAudition";
 import { useRoomRow } from "../lib/useRoomSound";
 import { ResetRows, ShowSwitches } from "../components/TransportExtras";
 import { LayoutChoices, VideoRail } from "../components/Workspace";
-import { Divider } from "../ui/Divider";
 import { EdgeDragContext } from "../lib/edgeDrag";
 import { cameraGroup, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleToSlider, sliderToScale } from "../lib/laneSizes";
-import { TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax } from "../lib/useWorkspaceLayout";
+import { useWorkspaceLayout } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import { ColourPanel } from "../components/colour/ColourPanel";
 import { StageBar, StageCameras, StageOver, StageScopes } from "../components/colour/Stage";
@@ -101,6 +100,8 @@ import { useDropsSide } from "../lib/useDropsSide";
 import { useTimelineShows } from "../lib/useTimelineShows";
 import { useSectionExtras } from "../components/timeline/useSectionExtras";
 import { useWorkspaceCells } from "../components/timeline/useWorkspaceCells";
+import { VideoDivider } from "../components/timeline/VideoDivider";
+import { NothingYet } from "../components/timeline/NothingYet";
 
 const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
@@ -1147,38 +1148,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       </div>
       )}
       {hasPicture && !L.videoCollapsed && (
-        <div className="ws-hrow">
-          <Divider
-            orientation="horizontal"
-            label="Video height"
-            value={L.videoH ?? VIDEO_H.min}
-            min={VIDEO_H.min}
-            max={videoMax()}
-            onChange={ws.setVideoH}
-            onDrag={(h) => {
-              const work = workRef.current;
-              if (!work) return;
-              // the picture's height is the user's from the first pixel: the timeline's default cap goes
-              delete work.dataset.auto;
-              work.style.setProperty("grid-template-rows", rowsFor(h));
-            }}
-            onCancel={() => {
-              const work = workRef.current;
-              if (!work) return;
-              if (L.videoH === null) work.dataset.auto = "";
-              work.style.setProperty("grid-template-rows", rowsFor(L.videoH));
-            }}
-            measure={() => {
-              const pic = videoBox.current?.parentElement;
-              const tl = workRef.current?.querySelector<HTMLElement>(".ws-tl");
-              return pic && tl && pic.offsetHeight > 0 ? { value: pic.offsetHeight, max: pic.offsetHeight + tl.offsetHeight - TIMELINE_MIN_H } : null;
-            }}
-            onReset={() => ws.setVideoH(null)}
-          />
-          <button type="button" className="ws-collapse ws-collapse-video" aria-expanded={true} aria-label="Collapse video" title="Collapse video" onClick={() => ws.setVideoCollapsed(true)}>
-            <Icon name="chevronUp" size={14} />
-          </button>
-        </div>
+        <VideoDivider ws={ws} videoBox={videoBox} workRef={workRef} rowsFor={rowsFor} />
       )}
       <div className="ws-trans">
       <TransportLive
@@ -1255,41 +1225,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         <StepTour key={step} step={step} ready={onClips ? clipOpen && !!clipHandles && !!vertical.target && !!clipView?.edit : onExport ? !!exportPanel && exportView?.status === "ready" : hasEdit} />
       )}
 
-      {master === "unset" && lanes.length > 0 && (
-        <div className="notice stack-gap" role="status">
-          <span className="grow">Add the music on Import. Everything lines up to it.</span>
-          <Link to={`/p/${project.id}/import`}>Go to Import</Link>
-        </div>
-      )}
-      {clipGone && (
-        <div className="panel panel-body stack-gap tl-empty" role="status">
-          <EmptyState
-            icon="clips"
-            title="Clip not found"
-            hint="It may have been deleted."
-            action={
-              <Link className="btn primary" to={`/p/${project.id}/clips`}>
-                Back to clips
-              </Link>
-            }
-          />
-        </div>
-      )}
-      {lanes.length === 0 && !wantsCamera && (
-        // an empty project's later steps (audit U20): one clear way back to Import, never an empty timeline
-        <div className="panel panel-body stack-gap tl-empty" role="status">
-          <EmptyState
-            icon="footage"
-            title={master === "unset" ? "Nothing imported yet" : "No footage yet"}
-            hint={master === "unset" ? "Add the music and your cameras on Import." : "Add your cameras on Import. The music is already in."}
-            action={
-              <Link className={master === "unset" ? "btn primary" : "btn"} to={`/p/${project.id}/import`}>
-                Go to Import
-              </Link>
-            }
-          />
-        </div>
-      )}
+      <NothingYet projectId={project.id} master={master} cameras={lanes.length} clipGone={clipGone} wantsCamera={wantsCamera} />
 
       {galleryOn && (
         <ClipsGallery
