@@ -9,30 +9,23 @@ import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { checkedByUser, openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { toMaster, toRecording } from "../lib/syncMap";
+import { toMaster } from "../lib/syncMap";
 import {
   auditionRanges,
   cameraRange,
   cycleZoom,
-  defaultCheckPoint,
   detailsRows,
   frameS as frameOf,
-  frameTicks,
   jumpPoint,
-  lacksAudioTrack,
   movedText,
   movesPhrase,
   nextOutlier,
   offsetText,
-  pointKey,
   queueBusy,
-  residuals as residualsOf,
   rowStatus,
   startsText,
-  windowAround,
   ZOOMS,
   type NudgeQueueState,
-  type Zoom,
 } from "../lib/syncReview";
 import ConfirmDialog from "./ConfirmDialog";
 import { Button } from "../ui/Button";
@@ -45,13 +38,14 @@ import LineUpByHand, { plainTime } from "./ManualOffset";
 import ErrorDetails from "./ErrorDetails";
 import { SyncBar, SyncLeft } from "./LiveJobs";
 import ProxyFrame from "./ProxyFrame";
-import { chooseWaveMode, chosenWaveMode, defaultWaveMode, type WaveMode } from "../lib/waveMode";
+import { type WaveMode } from "../lib/waveMode";
 import Waveform, { type PeakSpan } from "./Waveform";
 import RoomSpot from "./RoomSpot";
 import SyncDetails from "./SyncDetails";
 import { musicOfflineText, recGone } from "../lib/missing";
-import { findRoom, soundKey } from "../lib/roomSound";
+import { soundKey } from "../lib/roomSound";
 import SyncFineTune, { ZOOM_LABEL } from "./SyncFineTune";
+import { CHECK_S, useSyncView } from "../lib/useSyncView";
 
 const FALLBACK_WIDTH = 800;
 /** Debounce for refetching peaks and audition clips after a nudge, zoom or resize. */
@@ -90,8 +84,6 @@ interface Props {
   onFixing: (open: boolean) => void;
 }
 
-/** The check: this many seconds of music around the spot, over and over, with the picture playing along. */
-const CHECK_S = 8;
 /** "Another spot" goes a quarter of the way through the recording's spots, so a slip shows. */
 const SPOT_JUMPS = 4;
 
@@ -106,25 +98,6 @@ const spaceAuditions = (t: EventTarget | null) => {
   return !!t.closest('.sync-table, .inspector .side-title, [role="listbox"], .waveform, [data-space="audition"]');
 };
 
-/** The fit without the user's nudge: the master window stays put while a nudge moves the camera trace. */
-const unnudged = (s: SyncResult): SyncResult => ({ ...s, nudge_s: 0 });
-
-interface PointState {
-  key: string;
-  idx: number;
-  masterT: number;
-  visited: ReadonlySet<number>;
-}
-
-function initialPoint(sync: SyncResult | undefined, durationS: number): PointState {
-  const key = pointKey(sync);
-  if (sync && sync.windows.length) {
-    const idx = defaultCheckPoint(sync.windows);
-    return { key, idx, masterT: toMaster(unnudged(sync), sync.windows[idx].rec_t), visited: new Set([idx]) };
-  }
-  const masterT = Math.max(ZOOMS[0] / 2, sync && sync.status !== "manual_required" ? toMaster(sync, durationS / 2) : durationS / 2);
-  return { key, idx: -1, masterT, visited: new Set() };
-}
 
 export default function SyncInspector(props: Props) {
   const { project, camera, recording: rec, sync, queue, syncJob, readOnly, onNudge, refetch, upsertJob, headingRef, onFixing } = props;
@@ -144,83 +117,12 @@ export default function SyncInspector(props: Props) {
   const locked = readOnly || running;
   const sectionRef = useRef<HTMLDivElement>(null);
 
-  // ---- where we look: re-derived whenever a new fit lands (not on a nudge or an accept) ----
-  const [pt, setPt] = useState<PointState>(() => initialPoint(sync, rec.duration_s));
-  const pk = pointKey(sync);
-  let point = pt;
-  if (pt.key !== pk) {
-    const fresh = initialPoint(sync, rec.duration_s);
-    // A result without windows (an offset set by hand) keeps him on the moment he just aligned;
-    // only a new fit with check points moves the view to its default point.
-    point = sync && sync.windows.length ? fresh : { ...fresh, masterT: pt.masterT };
-    setPt(point);
-  }
-  const { idx: pointIdx, masterT, visited } = point;
-  const setMasterT = useCallback((t: number | ((cur: number) => number)) => setPt((p) => ({ ...p, masterT: typeof t === "function" ? t(p.masterT) : t })), []);
-  const windows = useMemo(() => sync?.windows ?? [], [sync?.windows]);
-  const res = useMemo(() => (sync ? residualsOf(sync) : []), [sync]);
-  const selectPoint = useCallback(
-    (i: number) => {
-      if (!sync || !windows[i]) return;
-      const t = toMaster(unnudged(sync), windows[i].rec_t);
-      setPt((p) => ({ ...p, idx: i, masterT: t, visited: new Set([...p.visited, i]) }));
-    },
-    [sync, windows],
-  );
-  const [zoom, setZoom] = useState<Zoom>(ZOOMS[0]);
-  const [pickedMode, setPickedMode] = useState<WaveMode | null>(chosenWaveMode);
-  const mode: WaveMode = pickedMode ?? defaultWaveMode(zoom);
-  const modeLabel = mode === "beats" ? "Beats" : "Waveform";
-  const pickMode = useCallback((m: WaveMode) => {
-    chooseWaveMode(m);
-    setPickedMode(m);
-  }, []);
-  const mappedRecT = sync && stored !== "pending" && !needsOffset ? toRecording(sync, masterT) : masterT;
-
-  // ---- line up by hand: the whole body for a camera with no audio, on M (or Fine-tune) for one with audio ----
-  const [lineUp, setLineUp] = useState(false);
-  const lineUpShown = needsOffset || lineUp;
-  /** The guided fix: opens itself when the engine isn't sure, else only when asked for. */
-  const fixShown = hasResult && !lineUpShown && (stored === "needs_review" || props.fixing);
-  /** Everything for doing it by ear and by eye in detail: the waveform, the spots, the span, the numbers. */
-  const [toolsWanted, setToolsOpen] = useState(false);
-  const toolsOpen = toolsWanted && fixShown;
-  const wavesShown = toolsOpen || lineUpShown;
-  /** Room sound has no picture: its sound is drawn over the music's from the start, and the two play as one. */
-  const isRoom = !!findRoom(project, camera.id);
-  const checksByEar = isRoom && !wavesShown;
-  /** what is drawn: the whole check for room sound, else the chosen span */
-  const span = checksByEar ? CHECK_S : zoom;
-  const win = windowAround(masterT, span);
-  const ticks = useMemo(() => (span <= 0.25 && !isRoom ? frameTicks({ start: win.start, end: win.end }, fps) : []), [span, isRoom, win.start, win.end, fps]);
-  /** No sound on this camera: leaving the flow is "Close", not "Back to listening". */
-  const silentCamera = lacksAudioTrack(rec);
-  const [typedOpen, setTypedOpen] = useState(false);
-  /** The camera time stays on the recording. */
-  const clampCam = (t: number) => Math.min(rec.duration_s, Math.max(0, t));
-  const [camT, setCamT] = useState(() => clampCam(mappedRecT));
-  const manualInput = useRef<HTMLInputElement>(null);
-  const frameRecT = lineUpShown ? camT : mappedRecT;
-  const [focusManual, setFocusManual] = useState(0);
-  /** "Lined up." after a save here, until the next decision. */
-  const [linedUp, setLinedUp] = useState(false);
-  const openLineUp = useCallback(() => {
-    if (!hasResult && !needsOffset) return;
-    if (!lineUpShown) setCamT(clampCam(mappedRecT));
-    setLineUp(true);
-    // clampCam only reads rec.duration_s, fixed for this inspector (keyed by recording)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasResult, needsOffset, lineUpShown, mappedRecT]);
-  /** M: the flow with its typed field open and focused. */
-  const openManual = useCallback(() => {
-    if (!hasResult && !needsOffset) return;
-    openLineUp();
-    setTypedOpen(true);
-    setFocusManual((n) => n + 1);
-  }, [hasResult, needsOffset, openLineUp]);
-  useEffect(() => {
-    if (focusManual) manualInput.current?.focus();
-  }, [focusManual]);
+  const syncView = useSyncView({ project, camera, rec, sync, fps, stored, hasResult, needsOffset, fixing: props.fixing });
+  const {
+    masterT, setMasterT, mappedRecT, pointIdx, visited, windows, res, selectPoint, zoom, setZoom, mode, modeLabel, pickMode, span, win, ticks,
+    isRoom, checksByEar, silentCamera, fixShown, toolsOpen, setToolsOpen, wavesShown, lineUpShown, setLineUp, openLineUp, openManual,
+    typedOpen, setTypedOpen, manualInput, camT, setCamT, frameRecT, linedUp, setLinedUp,
+  } = syncView;
 
   // ---- waveform --------------------------------------------------------------
   const [width, setWidth] = useState(FALLBACK_WIDTH);
@@ -455,7 +357,7 @@ export default function SyncInspector(props: Props) {
       say(`${camera.label}: ${movedText(sync.nudge_s + delta, fps)}`);
       if (playingRef.current) setAgain((n) => n + 1);
     },
-    [canNudge, sync, onNudge, onFixing, say, camera.label, fps],
+    [canNudge, sync, onNudge, onFixing, say, camera.label, fps, setLinedUp],
   );
   const resetNudge = useCallback(() => {
     if (sync && Math.abs(sync.nudge_s) > 5e-7) nudge(-sync.nudge_s);
@@ -492,7 +394,7 @@ export default function SyncInspector(props: Props) {
       acceptingRef.current = false;
       setAccepting(false);
     }
-  }, [canAccept, project.id, rec.id, refetch, say, camera.label, onFixing]);
+  }, [canAccept, project.id, rec.id, refetch, say, camera.label, onFixing, setLineUp, setLinedUp, setToolsOpen, setTypedOpen]);
 
   const [undoing, setUndoing] = useState(false);
   const undo = async () => {
@@ -546,7 +448,7 @@ export default function SyncInspector(props: Props) {
       onFixing(false);
       say(`${camera.label} lined up.`);
     },
-    [project.id, rec.id, refetch, say, camera.label, onFixing],
+    [project.id, rec.id, refetch, say, camera.label, onFixing, setLineUp, setLinedUp, setTypedOpen],
   );
 
   /** The button and its key: a sync that waits is accepted, a fine one closes the fix. */
@@ -637,7 +539,7 @@ export default function SyncInspector(props: Props) {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp, true);
     };
-  }, [frame, setMasterT]);
+  }, [frame, setMasterT, setZoom]);
 
   // ---- render ----------------------------------------------------------------
   const effective = sync ? sync.offset_s + sync.nudge_s : 0;
