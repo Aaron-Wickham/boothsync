@@ -1,6 +1,6 @@
 /** Every setting of a saved video (All settings' right side): picture, sound, file type, and the encoder's own under Advanced. */
 import type { ReactNode } from "react";
-import type { H264Profile, ProresKind, Recipe, VideoCodec, VideoRate, VideoSize, VideoSound, VideoView } from "../api/types";
+import type { H264Level, H264Profile, ProresKind, Recipe, VideoCodec, VideoRate, VideoSize, VideoSound, VideoView } from "../api/types";
 import type { ExportVideo } from "../lib/useExportVideo";
 import { CODEC_WORD, needsMov, plainNumber, PRORES_WORD, qualityOf, setCodec, setQuality, setSize, setSound, type Quality } from "../lib/videoRecipe";
 import { Row } from "../ui/Row";
@@ -166,7 +166,7 @@ export function VideoSettings({ projectId, video, view, recipe: r, oneFile, disa
               <Row label="Profile" aligned>
                 <Segmented<H264Profile> label="Profile" value={r.profile} disabled={disabled} options={[{ value: "high", label: "High" }, { value: "main", label: "Main" }, { value: "baseline", label: "Baseline", title: "For very old players" }]} onChange={(profile) => set({ profile })} />
               </Row>
-              <Many<string> label="Level" value={options.level.find((o) => o.id === r.level)?.off ? "auto" : r.level} disabled={disabled} options={options.level} onChange={(level) => set({ level })} />
+              <Many<string> label="Level" value={options.level.find((o) => o.id === r.level)?.off ? "auto" : r.level} disabled={disabled} options={options.level} onChange={(level) => set({ level: level as H264Level })} />
             </>
           )}
           <Row label="Keyframes" aligned>
