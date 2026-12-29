@@ -40,7 +40,7 @@ import { useVerticalMonitor } from "../lib/useVerticalMonitor";
 import { cameraZoomMap } from "../lib/cameraZoom";
 import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
-import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
+import { PanelMenu, type MenuItem } from "../components/SongMapActions";
 import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
@@ -72,7 +72,7 @@ import { cameraColor, shotAt } from "../lib/edit";
 import { coverageFraction, footageIn, placedBlocks } from "../lib/editPanel";
 import type { Clip, EditRange, Shot } from "../api/types";
 import { useEditActions } from "../lib/useEditActions";
-import { shotSelection, type EditSelection } from "../lib/editSelection";
+import { type EditSelection } from "../lib/editSelection";
 import { ENGINE_DOWN, specFor } from "../lib/clipBank";
 import { clipsStepDone } from "../lib/clipsStep";
 import { beatPeriod, COPY } from "../lib/songMap";
@@ -86,7 +86,6 @@ import { useMasterPeaks } from "../lib/useMasterPeaks";
 import { useProjectCore } from "../lib/useProject";
 import { ClipWindow, DropCountdown, ProgramPicture } from "../components/timeline/PictureParts";
 import { DropsPanelHere, SongMapSide, TransportLive } from "../components/timeline/LiveParts";
-import { CutCameraPopover } from "../components/timeline/CutCameraPopover";
 import { useTimelinePlayback } from "../lib/useTimelinePlayback";
 import { useTimelineExport } from "../lib/useTimelineExport";
 import { useProgramView } from "../lib/useProgramView";
@@ -102,6 +101,7 @@ import { useSectionExtras } from "../components/timeline/useSectionExtras";
 import { useWorkspaceCells } from "../components/timeline/useWorkspaceCells";
 import { VideoDivider } from "../components/timeline/VideoDivider";
 import { NothingYet } from "../components/timeline/NothingYet";
+import { ShotMenus, useShotMenu } from "../components/timeline/ShotMenus";
 
 const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
@@ -548,25 +548,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       onJump={seekTo}
     />
   ) : null;
-  const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot } | null>(null);
-  const openShotMenu = useCallback(
-    (shot: Shot, x: number, y: number) => {
-      selectShots(shotSelection(shot, shotsNow.current));
-      setShotMenu({ x, y, shot });
-    },
-    [selectShots, shotsNow],
-  );
-  /** the cut's camera, as picture tiles in a small popover at the pointer (never a pick-one submenu) */
-  const [camPop, setCamPop] = useState<{ x: number; y: number; shot: Shot } | null>(null);
-  const shotMenuItems = (m: NonNullable<typeof shotMenu>): MenuItem[] => {
-    const s = m.shot;
-    return [
-      { label: s.locked ? "Unlock cut" : "Lock cut", edit: true, run: () => actions.toggleLock({ start: s.start, end: s.end }) },
-      { label: "Try another", edit: true, disabled: s.locked, hint: "Unlock it to re-cut.", run: () => actions.rerollRange({ start: s.start, end: s.end }) },
-      { label: "Camera…", edit: true, run: () => setCamPop({ x: m.x, y: m.y, shot: s }) },
-      { label: "Play from 2 bars before", run: () => map.playFrom(s.start) },
-    ];
-  };
+  const cutMenu = useShotMenu(selectShots, shotsNow, actions, map);
+  const { openShotMenu } = cutMenu;
   const { songMaybe, partExtras } = useSectionExtras({ project, step, map, editView, shots, hasEdit, actions, clipUi });
   // stable props: the EDIT lane re-renders for its own changes, not for every frame of the playhead
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
@@ -1178,21 +1161,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       <div className="ws-extras">
       {mapUi.dialog}
       <UnlockDialog actions={actions} />
-      {shotMenu && (
-        <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Cut actions" items={shotMenuItems(shotMenu)} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} onClose={() => setShotMenu(null)} />
-      )}
-      {camPop && (
-        <CutCameraPopover
-          x={camPop.x}
-          y={camPop.y}
-          shot={camPop.shot}
-          project={project}
-          blocks={blocksByCamera}
-          blocked={actions.blocked}
-          onPick={(id) => actions.setCamera(camPop.shot, id)}
-          onClose={() => setCamPop(null)}
-        />
-      )}
+      <ShotMenus menu={cutMenu} actions={actions} project={project} blocksByCamera={blocksByCamera} />
       </div>
     </div>
   );
