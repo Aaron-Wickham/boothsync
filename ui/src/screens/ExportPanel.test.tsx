@@ -1142,6 +1142,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
     expect(ask).toHaveTextContent("SET 012.xml");
     expect(a.exportPremiere).toHaveBeenCalledTimes(1);
     expect(a.exportPremiere).toHaveBeenLastCalledWith("p1", "ask");
+    expect(within(ask).getByRole("button", { name: "Replace it" })).toHaveClass("danger"); // the old file goes
     fireEvent.click(within(ask).getByRole("button", { name: "Replace it" }));
     await waitFor(() => expect(a.exportPremiere).toHaveBeenLastCalledWith("p1", "replace"));
     await waitFor(() => expect(within(panel()).queryByText("A file with this name is already there.")).toBeNull());

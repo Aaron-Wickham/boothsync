@@ -45,6 +45,23 @@ describe("Toast", () => {
     expect(screen.queryByText("Cut locked.")).toBeNull();
   });
 
+  it("a fourth message pushes out the oldest plain one, never one with an Undo", () => {
+    function Three() {
+      const toast = useToast();
+      return (
+        <>
+          <button onClick={() => toast("Drop removed.", { action: { label: "Undo", onClick: () => {} } })}>Remove</button>
+          {["One", "Two", "Three"].map((m) => <button key={m} onClick={() => toast(`${m} saved.`)}>{m}</button>)}
+        </>
+      );
+    }
+    render(<ToastProvider><Three /></ToastProvider>);
+    for (const name of ["Remove", "One", "Two", "Three"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(screen.queryByText("One saved.")).toBeNull();
+    expect(screen.getByText("Three saved.")).toBeInTheDocument();
+  });
+
   it("a mouseleave without a mouseenter does not leave a second timer running", () => {
     render(
       <ToastProvider>

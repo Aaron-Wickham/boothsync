@@ -680,6 +680,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
               placeholder="Friday at Panorama Bar"
               title="The set's name, for example Friday at Panorama Bar"
               aria-describedby={describedBy}
+              maxLength={120} // as renaming it allows
               value={name}
               onChange={(e) => setName(e.target.value)}
             />

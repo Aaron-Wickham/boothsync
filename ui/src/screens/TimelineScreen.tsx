@@ -31,7 +31,7 @@ import { askResetMix } from "../components/cuts/levels";
 const NO_MAP = { songs: [], parts: [], drops: [] };
 /** The Motion step's first line: which Motion the set has. */
 const motionStatus = (p: { id: string; name: string; builtin?: boolean } | null) =>
-  !p ? "Zooms on every cut, bigger on drops" : p.id === "still" ? "No motion on your cuts" : p.id === "custom" ? "Your own motion on every cut" : `${p.name}${p.builtin === false ? "" : " motion"} on every cut`;
+  !p ? "Zooms, bigger on drops" : p.id === "still" ? "No motion on your cuts" : p.id === "custom" ? "Your own motion" : `${p.name}${p.builtin === false ? "" : " motion"}`;
 
 import { ClipAction } from "../components/ClipAction";
 import { ClipHead } from "../components/clips/ClipHead";
@@ -273,7 +273,7 @@ const FRAMING_HINT = "Drag the picture, or use the arrows. Set once per camera; 
 /** The one Timeline screen; `step` is the route it is shown under (Drops, Cuts, Motion, Export or Clips). */
 export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the project without job progress (audit U2): only the song map's progress bar reads the live jobs, below
-  const { project, jobs, readOnly } = useProjectCore();
+  const { project, jobs, readOnly, offline } = useProjectCore();
   // the workspace: panel width, picture height, folded panels, which side (one layout for every step)
   const ws = useWorkspaceLayout();
   const fps = project.settings.fps ?? DEFAULT_FPS;
@@ -381,6 +381,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const clipsHook = useClips(project.id);
   const editSpan = clipEdit.view?.clip;
   const openSpan = !clipOpen ? null : editSpan && editSpan.id === openClipId ? editSpan : (clipsHook.clips.find((c) => c.id === openClipId) ?? null);
+  /** the address names a clip that isn't there: its panel says so, and there are no cuts to ask for again */
+  const clipGone = clipOpen && clipsHook.status === "ready" && !clipsHook.clips.some((c) => c.id === openClipId);
   const openStart = openSpan?.start ?? null;
   const openEnd = openSpan?.end ?? null;
   /** what the timeline covers: the clip and a little either side of it, else the whole set */
@@ -558,6 +560,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     if (text) speak(text);
   }, [clock, stopLoop, speak]);
   const toggle = useCallback(() => (live.current.playing ? pause() : play()), [play, pause]);
+  // the project's drive is gone: the screen is put away, and nothing plays behind the page that says so
+  useEffect(() => {
+    if (offline) pause(false);
+  }, [offline, pause]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
   const resumeAfterScrub = useRef(false);
@@ -1706,7 +1712,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
   const beatS = useMemo(() => (mapData?.grid ? beatPeriod(mapData.grid) : null), [mapData]);
   const dropLines = useMemo(() => <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />, [mapData, view, widthPx, ms.dim]);
-  const editNote = editLaneNote(editView, edit.error);
+  const editNote = clipGone ? "No clip here." : editLaneNote(editView, edit.error);
   // the Cuts row: why each cut is there, and the selected cut's edges drag (not while the edit can't change)
   const cutWhy = useMemo(() => (cutsHere && mapData ? (sh: Shot) => whyText(sh, mapData) : undefined), [cutsHere, mapData]);
   const cutEdges = useMemo(
@@ -1718,7 +1724,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     ? {
         chips,
         onRetryMotion: motionFailed ? actions.retrySave : undefined,
-        head: <EditLaneHead view={editView} error={motionFailed ? null : edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
+        head: <EditLaneHead view={editView} error={motionFailed || clipGone ? null : edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -1891,9 +1897,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       </>
     ) : null;
   const motionNote =
-    step === "motion" && master !== "unset" && lanes.length > 0 ? (
+    step === "motion" && master !== "unset" && lanes.length > 0 && editView ? (
       <StepNote
-        status={motionStatus(motionPreset)}
+        status={!editView.edit ? "No cuts yet" : motionStatus(motionPreset)}
         links={
           (goDrops || panelAmber) && (
             <>
@@ -2090,6 +2096,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const noFootage = master === "unset" || lanes.length === 0 ? "Add the music and your cameras first" : null;
   const noCuts = editView && !editView.edit ? "Make your cuts first" : null;
   const go = (to: string) => () => navigate(`/p/${project.id}/${to}`);
+  // Auto grade is the white button on Color until it has been used
+  const autoWaits = !!colour.view?.auto?.available && !colour.view.auto.done;
   const nextButton = onDrops ? (
     // grey while any drop is left (the panel's answer is the white button then); off only with no music, when there is nothing here
     <NextStepButton name="Cuts" primary={!!progress?.done} disabled={master === "unset"} reason={noFootage} onClick={go("cuts")} />
@@ -2098,7 +2106,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   ) : step === "motion" ? (
     <NextStepButton name="Color" primary={!panelAmber && !sideAmber} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("colour")} />
   ) : onColour ? (
-    <NextStepButton name="Export" primary={!sideAmber} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("export")} />
+    <NextStepButton name="Export" primary={!sideAmber && !autoWaits} disabled={!editView?.edit || !!noFootage} reason={noFootage ?? noCuts} onClick={go("export")} />
   ) : onExport ? (
     <NextStepButton name="Clips" disabled={!!exportBlock || !!noFootage} reason={noFootage ?? exportBlock?.title} onClick={go("clips")} />
   ) : null;

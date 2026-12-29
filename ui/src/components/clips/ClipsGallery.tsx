@@ -132,7 +132,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   const [addingAll, setAddingAll] = useState(false);
   /** the last "Add a clip for every drop" when it needs more than a spoken line: refused, or the set has no drops */
   const [addNote, setAddNote] = useState<{ text: string; failed: boolean } | null>(null);
-  const noDrops = addNote?.text === NO_DROPS_YET;
+  const noDrops = addNote?.text === NO_DROPS_YET || (!!data && !data.drops.some((d) => d.visible));
   const addEvery = async () => {
     setAddingAll(true);
     setAddNote(null);
@@ -466,7 +466,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
               trigger="more"
               disabled={!!blocked || addingAll || !!exp.exporting}
               items={[
-                { label: "Add a clip for every drop", onSelect: () => void addEvery(), disabled: !data },
+                { label: "Add a clip for every drop", onSelect: () => void addEvery(), disabled: !data || noDrops, hint: noDrops ? NO_DROPS_YET : undefined },
                 { label: exp.exporting ? "Exporting…" : "Export all to Premiere", onSelect: () => void exp.run("all"), disabled: !goes.length },
               ]}
             />

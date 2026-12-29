@@ -221,6 +221,7 @@ describe("step nav", () => {
     renderAt();
     expect(await screen.findByText("This project isn't in BoothSync anymore")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
+    expect(document.querySelector(".name-skel")).toBeNull(); // nothing is still loading
   });
 });
 
@@ -293,6 +294,24 @@ describe("project menu", () => {
     await user.type(within(card()).getByRole("textbox", { name: "Project name" }), "x{Escape}");
     expect(within(card()).queryByRole("textbox", { name: "Project name" })).toBeNull();
     expect(api.renameProject).not.toHaveBeenCalled();
+  });
+
+  it("a rename that fails is sent once, and the field keeps the focus", async () => {
+    let fail!: (e: Error) => void;
+    vi.mocked(api.renameProject).mockReset().mockReturnValue(new Promise((_, no) => (fail = no)));
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await projectButton());
+    await user.click(within(card()).getByRole("button", { name: "Rename" }));
+    const field = within(card()).getByRole("textbox", { name: "Project name" });
+    await user.clear(field);
+    await user.type(field, "New{Enter}");
+    expect(field).toBeEnabled(); // turned off, it would lose the focus, and that saves again
+    fireEvent.blur(field);
+    await act(async () => fail(new Error("down")));
+    expect(await within(card()).findByRole("alert")).toBeInTheDocument();
+    expect(vi.mocked(api.renameProject).mock.calls).toEqual([["p1", "New"]]);
+    expect(within(card()).getByRole("textbox", { name: "Project name" })).toHaveFocus();
   });
 
   it("＋ New project opens the new project dialog on the projects home", async () => {
@@ -385,6 +404,21 @@ describe("offline project folder", () => {
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(await screen.findByRole("heading", { name: "Project folder is offline" })).toBeInTheDocument();
     expect(screen.queryByText("This project isn't in BoothSync anymore")).toBeNull();
+  });
+
+  it("the screen is put away while the drive is gone, and is the same one when it is back", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue(listed);
+    renderAt();
+    const card = await screen.findByRole("heading", { name: /Cam 1/ });
+    getProject.mockRejectedValue(offline());
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await screen.findByRole("heading", { name: "Project folder is offline" });
+    expect(card).not.toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Next:/ })).toBeNull();
+    getProject.mockResolvedValue(twoCams());
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Project folder is offline" })).toBeNull());
+    expect(card).toBeVisible(); // kept, with its undo history, not made again
   });
 });
 
@@ -734,6 +768,21 @@ describe("notices", () => {
     const before = getProject.mock.calls.length;
     await userEvent.click(within(region).getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(getProject.mock.calls.length).toBe(before + 1));
+  });
+
+  it("opened while the engine is gone: said once, by the bar, and read when it is back", async () => {
+    getProject.mockRejectedValue(new ApiError(0, "network", ""));
+    renderAt();
+    await screen.findByRole("alert");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await send({ type: "disconnected" });
+    act(() => vi.advanceTimersByTime(3000));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    getProject.mockResolvedValue(twoCams());
+    await send({ type: "reconnected" });
+    vi.useRealTimers();
+    expect(await screen.findByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
   });
 
   it("hides the offline notice while the engine is lost", async () => {

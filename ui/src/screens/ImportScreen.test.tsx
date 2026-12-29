@@ -131,6 +131,38 @@ describe("Import screen: room sound", () => {
   });
 });
 
+describe("Import screen: undo of the project format and a color profile", () => {
+  const undo = () => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true });
+
+  it("⌘Z puts the frame rate back", async () => {
+    let now: Partial<Project["settings"]> = {};
+    const one = () => set012({ cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: sync("ok") }, settings: { ...set012().settings, width: 3840, height: 2160, fps: { num: 30000, den: 1001 }, ...now } });
+    a.getProject.mockImplementation(async () => one());
+    a.patchSettings.mockImplementation(async (_p, patch) => {
+      now = { ...now, ...patch };
+      return one();
+    });
+    renderScreen();
+    await screen.findByRole("region", { name: "Cam 1" });
+    await masterMenu("Project format…");
+    const rate = (name: string) => within(screen.getByRole("radiogroup", { name: "Frame rate" })).getByRole("radio", { name });
+    await userEvent.click(rate("25"));
+    await waitFor(() => expect(rate("25")).toBeChecked());
+    undo();
+    await waitFor(() => expect(rate("29.97")).toBeChecked());
+  });
+
+  it("⌘Z puts a recording's color back to what was found", async () => {
+    a.setColor.mockResolvedValue({} as never);
+    renderScreen();
+    const c = within(await screen.findByRole("region", { name: "Cam 2" }));
+    await userEvent.click(await c.findByRole("button", { name: "No, normal color" }));
+    await waitFor(() => expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", "standard"));
+    undo();
+    await waitFor(() => expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", null));
+  });
+});
+
 describe("Import screen: undo of a room take's tracks", () => {
   type Take = { rec: string; on: string[]; chosen: boolean };
   let takes: Take[];
@@ -939,6 +971,7 @@ describe("Import screen", () => {
       a.addCamera.mockResolvedValue(cam("Cam 1", [], "c9"));
       renderScreen();
       expect(await screen.findByText("No cameras yet")).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Add camera" })).toHaveLength(1);
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [], "c9")], sync: {} }));
       await userEvent.click(strip().getByRole("button", { name: "Add camera" }));
       expect(a.addCamera).toHaveBeenCalledWith("p1");

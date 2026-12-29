@@ -79,7 +79,7 @@ export function ProgramOverlay({ state, effectsOff = false, projectId }: { state
             <RecSuffix suffix={c.suffix} />
             {c.locked && <span className="muted cap-locked">Locked</span>}
             {state.still && <span className="muted cap-locked">Held frame</span>}
-            {effectsOff && <span className="fx-off">Effects off</span>}
+            {effectsOff && <span className="fx-off">Motion off</span>}
           </div>
         </div>
       )}

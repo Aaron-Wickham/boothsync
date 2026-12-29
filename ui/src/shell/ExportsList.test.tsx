@@ -4,7 +4,8 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { EngineEvent, ExportItem, ExportQueue } from "../api/types";
-import { job } from "../test/fixtures";
+import type { ProjectState } from "../lib/useProject";
+import { job, project } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -95,6 +96,24 @@ describe("exports in the Jobs list", () => {
     fireEvent.pointerMove(grip, { pointerId: 1, clientY: 50 });
     fireEvent.pointerUp(grip, { pointerId: 1 });
     expect(exportsApi.order).toHaveBeenLastCalledWith(["b", "d", "c"]);
+  });
+
+  it("another project's failed export isn't counted on this one", async () => {
+    vi.mocked(exportsApi.list).mockResolvedValue(has([item("b", { status: "failed", project_id: "p2" })]));
+    const mine = project({ id: "p1" });
+    const state = { project: mine, jobs: [], loading: false, upsertJob: () => {}, refetch: async () => mine } as unknown as ProjectState;
+    render(
+      <MemoryRouter>
+        <EngineProvider>
+          <AppFrame projectId="p1" state={state}>
+            <main />
+          </AppFrame>
+        </EngineProvider>
+      </MemoryRouter>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /jobs/i }));
+    await screen.findByRole("region", { name: "Exports" }); // it is in the list
+    expect(document.querySelector(".jobs-btn")).not.toHaveTextContent("failed");
   });
 
   it("cancels, says why one failed and tries it again, and shows a saved one", async () => {

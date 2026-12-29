@@ -121,9 +121,15 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
     setColorBusy(true);
     setColorError(null);
     try {
-      await api.setColor(project.id, rec.id, profile);
-      setRequeuedAfter({ jobId: latestJob(jobs, "proxy", rec.id)?.id ?? null });
-      await onChanged();
+      const was = rec.color_override;
+      const before = { jobId: latestJob(jobs, "proxy", rec.id)?.id ?? null };
+      const put = async (p: ColorProfile | null) => {
+        await api.setColor(project.id, rec.id, p);
+        setRequeuedAfter(before);
+        await onChanged();
+        return true;
+      };
+      await steps.save("Change the color profile", () => put(profile), () => put(was));
     } catch (e) {
       setColorError(`Couldn't save the color profile. ${describeError(e, "Try again.")}`.trim());
     } finally {
