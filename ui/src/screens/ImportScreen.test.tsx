@@ -628,6 +628,7 @@ describe("Import screen", () => {
     await screen.findByRole("region", { name: "Cam 1" });
     await user.click(screen.getByRole("button", { name: "Rename Cam 1" }));
     const input = screen.getByLabelText("Camera name");
+    expect(input).toHaveAttribute("maxlength", "120"); // as a project's
     await user.clear(input);
     await user.type(input, "Stage left{Enter}");
     expect(a.patchCamera).toHaveBeenCalledWith("p1", "c1", { label: "Stage left" });

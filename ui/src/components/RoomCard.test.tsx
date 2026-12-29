@@ -45,6 +45,12 @@ describe("a room sound on Import", () => {
     expect(c.getByText("32-bit float")).toBeInTheDocument();
   });
 
+  it("its name takes as many letters as a camera's or a project's", async () => {
+    const c = show();
+    await userEvent.click(c.getByRole("button", { name: "Rename H5 crowd" }));
+    expect(c.getByLabelText("Room sound name")).toHaveAttribute("maxlength", "120");
+  });
+
   it("picks which mics to use, and puts the choice back when it can't be saved", async () => {
     const c = show();
     const mics = within(c.getByRole("radiogroup", { name: "Channels of H5 crowd" }));

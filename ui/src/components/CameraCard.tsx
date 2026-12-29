@@ -8,6 +8,7 @@ import { describeError, plainImportError } from "../lib/errors";
 import { MOTIONS, roleOptions } from "../lib/cameraOptions";
 import { latestJob, runningPct } from "../lib/jobs";
 import { specShort } from "../lib/mediaWarnings";
+import { NAME_LIMIT } from "../lib/path";
 import { cameraNameFromPaths, isDefaultCameraName } from "./cameraName";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { ChoiceTiles } from "../ui/ChoiceTiles";
@@ -385,6 +386,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
             className="input cam-label-input"
             aria-label="Camera name"
             autoFocus
+            maxLength={NAME_LIMIT}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onFocus={(e) => e.currentTarget.select()}

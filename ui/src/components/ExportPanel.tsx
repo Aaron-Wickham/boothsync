@@ -101,6 +101,8 @@ export interface ExportPanelProps {
   setPlays?: boolean;
   /** Hear it is starting: stop a playing intro / outro (one sound at a time) */
   onHear?: () => void;
+  /** changes when what the sound is made from does: Hear never plays the mix from before */
+  soundVersion?: string;
   /** Hear it's player (tests pass a fake; jsdom has no Web Audio) */
   player?: AuditionPlayer;
   /** a name typed in the YouTube chapters: the song map's rename of the song at this index */
@@ -298,12 +300,13 @@ interface RoomSoundProps {
   previewing: boolean;
   /** Hear it is starting: the screen stops a playing preview */
   onHear: () => void;
+  soundVersion: string;
   /** a mic distance was saved: read the view again (the export is now out of date) */
   onMicSaved: () => void;
   onChannels: (room: NonNullable<Project["room_sounds"]>[number]) => Promise<void>;
 }
 
-function RoomSound({ project, view, patch, player, previewing, onHear, onMicSaved, onChannels }: RoomSoundProps) {
+function RoomSound({ project, view, patch, player, soundVersion, previewing, onHear, onMicSaved, onChannels }: RoomSoundProps) {
   const why = useId();
   const room = roomCamera(view);
   // what Hear it is playing: the room camera before the music, or the crowd under it
@@ -345,7 +348,7 @@ function RoomSound({ project, view, patch, player, previewing, onHear, onMicSave
     onHear();
     setHearError(null);
     setHearingKind(kind);
-    player.start({ masterUrl: url, cameraUrl: null, loop: false }).catch(() => {
+    player.start({ masterUrl: url, cameraUrl: null, loop: false, version: soundVersion }).catch(() => {
       setHearingKind(null);
       setHearError("Couldn't play this. Check that its drive is connected, then try again.");
     });
@@ -543,7 +546,7 @@ interface After {
 /** by project: the editors' file to write once its graded clips are made */
 const WAITING = new Map<string, After>();
 
-export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay = noop, playing = null, setPlays = false, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
+export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay = noop, playing = null, setPlays = false, onHear = noop, soundVersion = "", player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -775,7 +778,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       <>
         {view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
         <Ends view={view} patch={patch} music={music} />
-        <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null || setPlays} onHear={onHear} onMicSaved={() => void exp.refetch()} onChannels={channelsPicked} />
+        <RoomSound project={project} view={view} patch={patch} player={player} soundVersion={soundVersion} previewing={playing !== null || setPlays} onHear={onHear} onMicSaved={() => void exp.refetch()} onChannels={channelsPicked} />
         <Section title="Fades" className="export-check" tip="Check the fades: play the start and the end as the video will.">
           <div className="btn-row">
             <Button aria-label={playing === "intro" ? "Stop" : "Play the intro"} onClick={() => onPlay("intro")}>
