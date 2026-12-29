@@ -530,6 +530,7 @@ describe("Shot inspector, lock and re-cut", () => {
     await press(75);
     key("Digit8", { key: "8" });
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c8" }]));
+    await waitFor(() => expect(live()).toHaveTextContent("Cam 8 on cut")); // said once it has landed: later, it would talk over the next
     key("Digit9", { key: "9" });
     await waitFor(() => expect(live()).toHaveTextContent("There is no camera 9."));
   });

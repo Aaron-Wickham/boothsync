@@ -128,7 +128,6 @@
   --cam-chip: 16px;
   --selected-bar: 2px;
   --tile-tool-rest: 0.6;
-  --reason-max-w: 24ch;
   --hit-min: 24px;
   --icon-hit: 28px; /* icon buttons: above the 24px WCAG floor */
   --seg-inset: 2px; /* between a segmented row's track and the lit segment */
