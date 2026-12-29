@@ -20,13 +20,6 @@
     ],
     "home": ""
   },
-  "audioread": {
-    "licence": "MIT",
-    "holders": [
-      "Copyright (c) 2011-2018 Adrian Sampson"
-    ],
-    "home": "https://github.com/beetbox/audioread"
-  },
   "beat-this": {
     "licence": "MIT",
     "holders": [

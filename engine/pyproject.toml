@@ -30,7 +30,7 @@ dependencies = [
 [dependency-groups]
 bundle = [
     "pyinstaller==6.22.3",
-    "pyinstaller-hooks-contrib==2026.9",
+    "pyinstaller-hooks-contrib==2026.11",
 ]
 dev = ["pytest", "httpx", "pytest-timeout>=2.4.0", "pytest-xdist", "ruff>=0.14"]
 
