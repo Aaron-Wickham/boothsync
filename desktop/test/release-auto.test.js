@@ -458,3 +458,13 @@ test("a token file others can read, or an empty one, is refused", () => {
   assert.match(b.out, /the token file is empty/);
   assert.match(b.out, /code=2 gh=none$/);
 });
+
+test("the installer builder never publishes by itself, token or not: all three configs say so", () => {
+  // With GH_TOKEN in the environment (the release's own token) electron-builder looks for a place to publish to,
+  // finds none, and stops the build: "Cannot read properties of null (reading 'channel')". 1.0.58's first run did.
+  for (const file of ["electron-builder.repo.js", "electron-builder.bundled.js", "electron-builder.runtime.js"]) {
+    const config = require(path.join(__dirname, "..", file));
+    assert.equal(Object.hasOwn(config, "publish"), true, `${file}: publish is set`);
+    assert.equal(config.publish, null, `${file}: publish is null`);
+  }
+});
