@@ -2,13 +2,23 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { useLocation } from "react-router-dom";
 import { useLayer } from "./layers";
 
-/** Under the anchor with right edges lined up, inside the window; over the anchor when there is no room under it. */
-function placePopover(a: DOMRect, p: DOMRect) {
+/** The app bar's bottom, for an anchor below it: a card there never lies over the steps. */
+function barBottom(a: DOMRect): number {
+  const bar = document.querySelector(".app-bar")?.getBoundingClientRect();
+  return bar && a.top >= bar.bottom ? bar.bottom : 0;
+}
+
+/** Under the anchor with right edges lined up, inside the window; over the anchor when there is no room under it; beside it when neither has room. */
+export function placePopover(a: DOMRect, p: { width: number; height: number }, barH = barBottom(a)) {
   const left = Math.max(8, Math.min(a.right - p.width, window.innerWidth - p.width - 8));
+  const low = window.innerHeight - 8;
+  const high = barH + 8;
   const below = a.bottom + 4;
-  const fits = below + p.height <= window.innerHeight - 8;
-  const top = fits ? below : Math.max(8, a.top - 4 - p.height);
-  return { top, left };
+  if (below + p.height <= low) return { top: below, left };
+  const above = a.top - 4 - p.height;
+  if (above >= high || !barH) return { top: Math.max(high, above), left };
+  const beside = a.left - 4 - p.width;
+  return { top: Math.max(high, low - p.height), left: beside >= 8 ? beside : left };
 }
 
 /**

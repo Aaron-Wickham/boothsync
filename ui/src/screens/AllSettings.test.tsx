@@ -69,6 +69,16 @@ beforeEach(() => {
 });
 
 describe("All settings", () => {
+  it("Advanced: plain words, with the trade's own word beside each and in its name", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: /^Advanced/ }));
+    for (const [plain, term] of [["Players", "Profile"], ["Size limit", "Level"], ["Full picture every", "Keyframes"], ["Smaller file", "B-frames"]]) {
+      expect(screen.getByText(term, { selector: ".ui-term" }).parentElement).toHaveTextContent(new RegExp(`${plain}\\s+${term}`));
+    }
+    expect(screen.getByRole("radiogroup", { name: "Players, profile" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: /B-frames/ })).toBeInTheDocument();
+  });
+
   it("starts at the playhead's frame, and only a change to the picture draws it again, the last one up meanwhile", async () => {
     await mount();
     const first = await coming();

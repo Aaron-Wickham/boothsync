@@ -8,13 +8,12 @@ import { useColour } from "../lib/colour";
 import CameraCard, { roleUnset } from "../components/CameraCard";
 import MasterPanel from "../components/MasterPanel";
 import RoomCard from "../components/RoomCard";
-import { useSteadyStats } from "../components/useSteadyStats";
+import { LiveJobs, LiveText, RowJobs, SetJobs } from "../components/LiveJobs";
 import SetFolderDrop from "../components/SetFolderDrop";
 import TracklistPanel from "../components/TracklistPanel";
 import { describeError, ENGINE_LOST_COPY } from "../lib/errors";
 import { desktop } from "../lib/desktop";
 import { useHelpTour } from "../lib/help";
-import { useJobStats } from "../lib/jobs";
 import { baseName } from "../lib/mediaWarnings";
 import { nextStep, readiness, type NextStep } from "../lib/readiness";
 import { isAudioPath, soundRows } from "../lib/roomSound";
@@ -28,7 +27,7 @@ import { Tour, useTour } from "../ui/Tour";
 import { SettingStepsContext } from "../lib/settingSteps";
 import { outAndBack, takeRecordings } from "../lib/takeOut";
 import { useImportHistory } from "../lib/useImportHistory";
-import { useProjectContext } from "../lib/useProject";
+import { useProjectCore } from "../lib/useProject";
 import { IMPORT_TOUR } from "./importTour";
 
 /** Open the jobs popover through its app-bar button; leave it alone when it is already open (a click would close it). */
@@ -60,11 +59,10 @@ function writePending(projectId: string, ids: Map<string, string>) {
 }
 
 export default function ImportScreen() {
-  const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
+  const { project, jobs, refetch, upsertJob, readOnly } = useProjectCore();
   const navigate = useNavigate();
-  const stats = useSteadyStats(useJobStats(jobs, project));
   const r = readiness(project, jobs);
-  const step = nextStep(project, jobs, stats.importMin);
+  const step = nextStep(project, jobs, null);
   const master = useRef<{ choose(): void } | null>(null);
   const tour = useTour("import");
   useHelpTour("Show the Import tour", tour.start);
@@ -302,6 +300,7 @@ export default function ImportScreen() {
 
   return (
     <SettingStepsContext.Provider value={steps}>
+      <LiveJobs project={project}>
       <h1 className="sr-only">Import</h1>
       <p className="sr-only" role="status">
         {said}
@@ -310,7 +309,7 @@ export default function ImportScreen() {
       <NextStepButton name="Sync" primary={!planShown} disabled={!allIn} reason={step.action === "continue" ? step.reason : step.title} onClick={goSync} />
       <PageHeader
         className="import-header"
-        status={planShown ? "Check the list, then Start import" : allIn ? readyText : step.title}
+        status={planShown ? "Check the list, then Start import" : allIn ? readyText : <LiveText of={(s) => nextStep(project, jobs, s.importMin).title} />}
         detail={
           <>
             {!planShown && <span>{step.body}</span>} <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span> <span>{`In time ${r.syncDone} of ${r.syncTotal}`}</span>
@@ -369,22 +368,27 @@ export default function ImportScreen() {
               )}
               <div className="cam-grid">
                 {project.cameras.map((c) => (
-                  <CameraCard
-                    key={c.id}
-                    project={project}
-                    camera={c}
-                    jobs={jobs}
-                    jobEta={stats.jobEta}
-                    colour={colour}
-                    readOnly={readOnly}
-                    autoEdit={focusCam === c.id}
-                    onEditStarted={clearFocus}
-                    onChanged={refetch}
-                    upsertJob={upsertJob}
-                  />
+                  <RowJobs key={c.id} ids={[c.id, ...c.recordings.map((x) => x.id)]}>
+                    {(own, jobEta) => (
+                      <CameraCard
+                        project={project}
+                        camera={c}
+                        jobs={own}
+                        jobEta={jobEta}
+                        colour={colour}
+                        readOnly={readOnly}
+                        autoEdit={focusCam === c.id}
+                        onEditStarted={clearFocus}
+                        onChanged={refetch}
+                        upsertJob={upsertJob}
+                      />
+                    )}
+                  </RowJobs>
                 ))}
                 {rooms.map((room) => (
-                  <RoomCard key={room.id} project={project} room={room} jobs={jobs} jobEta={stats.jobEta} readOnly={readOnly} onChanged={refetch} upsertJob={upsertJob} />
+                  <RowJobs key={room.id} ids={[room.id, ...room.recordings.map((x) => x.id)]}>
+                    {(own, jobEta) => <RoomCard project={project} room={room} jobs={own} jobEta={jobEta} readOnly={readOnly} onChanged={refetch} upsertJob={upsertJob} />}
+                  </RowJobs>
                 ))}
                 <div className="cam-add">
                   {addButton}
@@ -407,13 +411,14 @@ export default function ImportScreen() {
         </div>
         {project.master_audio && (
           <aside className="import-side">
-            <TracklistPanel project={project} readOnly={readOnly} onChanged={refetch} jobs={jobs} />
+            <SetJobs>{(own) => <TracklistPanel project={project} readOnly={readOnly} onChanged={refetch} jobs={own} />}</SetJobs>
           </aside>
         )}
       </div>
       )}
       {/* it points at the rows, which the set folder's list replaces: it waits for them */}
       <Tour id="import" steps={IMPORT_TOUR} open={tour.open && !planShown} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
+      </LiveJobs>
     </SettingStepsContext.Provider>
   );
 }

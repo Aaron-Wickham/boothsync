@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -195,3 +196,43 @@ def test_a_fade_has_the_curve_the_editors_are_given(tmp_path, way, cuts):
     got = _luma(render_mp4(_seq(items, media, n), tmp_path / "x.mp4", lambda _: None).path)
     want = 255 * np.interp(np.arange(n), [k.frame for k in keys], [k.value / 100 for k in keys])
     assert np.abs(got - want).max() < 6
+
+
+@pytest.mark.parametrize("same_disk", [True, False])
+@pytest.mark.parametrize("what", ["Set.m4a", "Set.mp4"])
+def test_nothing_half_made_is_seen_where_it_saves(tmp_path, monkeypatch, what, same_disk):
+    """The gigabytes made on the way are in BoothSync's own folder, or hidden on the disk it saves to when that is
+    another one: the finished file is moved there in one step, which only works on one disk."""
+    wav = make_wav(tmp_path, "m.wav", np.full((96000, 2), 0.1))
+    dest = tmp_path / "out" / what
+    dest.parent.mkdir()
+    ours, hidden, _ = rendering.work_places(dest.parent)
+    if not same_disk:
+        real = os.stat
+        monkeypatch.setattr(rendering.os, "stat", lambda p, *a, **k: SimpleNamespace(st_dev=-1, st_mode=real(p).st_mode) if p == ours else real(p, *a, **k))
+    mix, seen = rendering.write_mix, []
+
+    def look(seq, out, *a, **k):
+        seen.append((out.parent.parent, [p.name for p in dest.parent.iterdir()]))
+        return mix(seq, out, *a, **k)
+
+    monkeypatch.setattr(rendering, "write_mix", look)
+    if what == "Set.m4a":
+        save_sound(_sound_seq(wav), dest)
+    else:
+        render_mp4(_sound_seq(wav), dest, lambda _: None)
+    assert seen == [(ours, []) if same_disk else (hidden, [hidden.name])]
+    assert [p.name for p in dest.parent.iterdir()] == [what] and list(ours.iterdir()) == []
+
+
+def test_a_folder_that_cant_be_written_in_is_known_before_anything_is_made(tmp_path, monkeypatch):
+    wav = make_wav(tmp_path, "m.wav", np.full((96000, 2), 0.1))
+    dest = tmp_path / "out" / "Set.wav"
+    dest.parent.mkdir()
+    monkeypatch.setattr(rendering, "write_mix", lambda *a, **k: pytest.fail("it was mixed first"))
+    dest.parent.chmod(0o500)
+    try:
+        with pytest.raises(PermissionError):
+            save_sound(_sound_seq(wav), dest)
+    finally:
+        dest.parent.chmod(0o700)

@@ -202,7 +202,7 @@ function Filmed({ project, colour, readOnly }: { project: Project; colour: Colou
     <Section title="How it was filmed" tip="Flat (log) footage gets its normal color back in the app, the MP4 and the clips. Your editor gets it as color files beside the export." collapsible defaultOpen={false} hold={cams.some((c) => c.found || c.stale || c.ask)}>
       {cams.map((c) => {
         const cam = project.cameras.find((x) => x.id === c.camera_id)!;
-        return <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={colour} readOnly={readOnly} recIds={cam.recordings.map((r) => r.id)} />;
+        return <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={colour} readOnly={readOnly} recs={cam.recordings} />;
       })}
     </Section>
   );

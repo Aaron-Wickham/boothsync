@@ -332,10 +332,11 @@ describe("EDIT lane states", () => {
     renderScreen();
     await editLane();
     const head = screen.getByTestId("edit-head");
-    expect(head).toHaveTextContent("Cuts5 cuts · 1 locked");
+    expect(head).toHaveTextContent(/^5 cuts/);
     expect(head).not.toHaveTextContent("Liveliness");
     expect(head).not.toHaveTextContent("Saved");
-    expect(head.querySelector(".t-data")).toHaveAttribute("title", "5 cuts · 1 locked · Liveliness 64");
+    expect(within(head).getByText("5 cuts")).toHaveAttribute("title", "1 locked · Liveliness 64");
+    expect(within(head).getByText("1 locked")).toHaveClass("sr-only");
   });
 
   it("unreadable edit.json says how to recover", async () => {
@@ -361,7 +362,7 @@ describe("EDIT lane states", () => {
     await waitFor(() => expect(head).not.toHaveTextContent("Couldn't load"));
   });
 
-  it("a change the engine refused reads Not saved. Try again; a failed re-cut reads Couldn't make the cuts. Try again", async () => {
+  it("a change the engine refused reads Not saved. Try again; a failed re-cut is said once, in the panel or (folded) on the row", async () => {
     renderScreen();
     await shotButtons();
     const head = screen.getByTestId("edit-head");
@@ -375,17 +376,23 @@ describe("EDIT lane states", () => {
     // a cut is selected: the Cuts panel shows that cut; Re-cut all is on the whole set
     fireEvent.click(within(screen.getByRole("navigation", { name: "Editing level" })).getByRole("button", { name: "Whole set" }));
     fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-cut all" }));
-    await waitFor(() => expect(head).toHaveTextContent("Couldn't make the cuts. Try again"));
+    const panel = screen.getByRole("region", { name: "Edit controls" });
+    expect(await within(panel).findByText("Couldn't make the cuts.")).toBeInTheDocument();
+    expect(head).not.toHaveTextContent("Couldn't make the cuts");
     expect(head).not.toHaveTextContent("Not saved");
+    // folded away, the panel can't say it: the row does
+    fireEvent.click(screen.getByRole("button", { name: /^Collapse Cuts · / }));
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't make the cuts. Try again"));
     a.generateEdit.mockResolvedValueOnce(mkView());
     fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenLastCalledWith("p1", { reroll: "all" }));
     await waitFor(() => expect(head).not.toHaveTextContent("Couldn't make the cuts"));
+    fireEvent.click(screen.getByRole("button", { name: /^Show Cuts · / }));
 
     // a failed re-cut followed by a failed save reads as the save, not the old generate
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
     fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-cut all" }));
-    await waitFor(() => expect(head).toHaveTextContent("Couldn't make the cuts. Try again"));
+    expect(await screen.findByText("Couldn't make the cuts.")).toBeInTheDocument();
     a.patchShots.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     fireEvent.keyDown(window, { code: "KeyL", key: "L", shiftKey: true });
     await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));

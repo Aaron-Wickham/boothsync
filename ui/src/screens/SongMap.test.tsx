@@ -105,6 +105,14 @@ describe("Song map: layout and drawing", () => {
     expect(within(head()).getByRole("button", { name: "3 to check" })).toHaveTextContent(/^3$/);
   });
 
+  it("no songs, no sections: each row says so in one line", async () => {
+    a.getAnalysis.mockResolvedValue(ready({ songs: [], parts: [], drops: [] }));
+    renderScreen();
+    await stripReady();
+    expect(await within(strip()).findByText("No songs found")).toBeInTheDocument();
+    expect(within(strip()).getByText("No sections found")).toBeInTheDocument();
+  });
+
   it("with nothing left to check the head shows the drop count", async () => {
     a.getAnalysis.mockResolvedValue(ready({ drops: [drop(410, { confirmed: true })] }));
     renderScreen();

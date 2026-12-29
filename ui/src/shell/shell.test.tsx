@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,7 @@ vi.mock("../api/client", async (orig) => {
       proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(), getEnvelope: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), getAnalysis: vi.fn(),
       listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(), locate: vi.fn(), renameProject: vi.fn(),
-      getPremiere: vi.fn(async () => ({ installed: false, name: null })),
+      getPremiere: vi.fn(async () => ({ installed: false, name: null })), exportPremiere: vi.fn(),
       soundcloudStatus: async () => ({ connected: false, key_help: "" }),
     },
     // the cards' own reads: nothing to say here (their tests are their own)
@@ -82,6 +82,54 @@ afterEach(() => {
 });
 
 const send = (e: EngineEvent) => act(() => emit(e));
+
+describe("an editors' file that waits for its graded clips", () => {
+  const KEY = "boothsync:editor-wait:p1";
+  const wait = () => localStorage.setItem(KEY, JSON.stringify({ to: "premiere", exists: "ask", job: "g1", name: "Warehouse" }));
+  const clips = (status: Job["status"]) => job("g1", { kind: "render", target: "graded", status });
+  afterEach(() => localStorage.removeItem(KEY));
+
+  it("is still waited for after a reload, and is written on whatever screen is open", async () => {
+    wait();
+    projectJobs.mockResolvedValue([clips("running")]);
+    vi.mocked(api.exportPremiere).mockResolvedValue({ path: "/x/Warehouse.xml", warnings: [] } as never);
+    vi.mocked(api.listProjects).mockResolvedValue([]);
+    renderAt("/");
+    await waitFor(() => expect(projectJobs).toHaveBeenCalledWith("p1"));
+    expect(api.exportPremiere).not.toHaveBeenCalled();
+    send({ type: "job", job: clips("done") });
+    expect(await screen.findByText("Exported: Warehouse.xml")).toBeInTheDocument();
+    expect(api.exportPremiere).toHaveBeenCalledTimes(1);
+  });
+
+  it("clips that finished while nobody listened are found, and ones the engine lost are said", async () => {
+    wait();
+    projectJobs.mockResolvedValue([clips("done")]);
+    vi.mocked(api.exportPremiere).mockResolvedValue({ path: "/x/Warehouse.xml", warnings: [] } as never);
+    renderAt();
+    expect(await screen.findByText("Exported: Warehouse.xml")).toBeInTheDocument();
+    cleanup();
+    vi.mocked(api.exportPremiere).mockClear();
+    wait();
+    projectJobs.mockResolvedValue([]);
+    renderAt();
+    expect(await screen.findByText("Didn't export Warehouse: its graded clips weren't finished.")).toBeInTheDocument();
+    expect(api.exportPremiere).not.toHaveBeenCalled();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+describe("opening a project with no step in the address (File › Open, a project folder)", () => {
+  it("goes to its next step, as from its card on Home; Import when that can't be read", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: "p1", name: "x", home: { stage: { step: "sync" } } } as unknown as ProjectSummary]);
+    renderAt("/p/p1");
+    await waitFor(() => expect(where()).toBe("/p/p1/sync"));
+    cleanup();
+    vi.mocked(api.listProjects).mockRejectedValue(new ApiError(0, "network", ""));
+    renderAt("/p/p1");
+    await waitFor(() => expect(where()).toBe("/p/p1/import"));
+  });
+});
 
 describe("step nav", () => {
   it("shows the project name and the attention count in the link name", async () => {

@@ -1,5 +1,5 @@
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import { memo, useRef } from "react";
+import { memo } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineEvent, Job } from "../api/types";
 import { cam, job, project, rec } from "../test/fixtures";
@@ -13,7 +13,7 @@ vi.mock("../api/client", async (orig) => {
 import { api, ApiError } from "../api/client";
 import { tellOffline } from "./offline";
 import { laneData } from "./timeline";
-import { JOB_BATCH_MS, JobsContext, ProjectContext, useProject, useProjectContext, useProjectCore, useProjectJobs, type ProjectCoreValue } from "./useProject";
+import { JOB_BATCH_MS, JobsContext, ProjectContext, useProject, useProjectCore, useProjectJobs, type ProjectCoreValue } from "./useProject";
 
 const getProject = vi.mocked(api.getProject);
 const projectJobs = vi.mocked(api.projectJobs);
@@ -158,8 +158,8 @@ describe("the two contexts (U2)", () => {
     refetch: async () => null, upsertJob: () => {}, readOnly: false,
   });
 
-  it("a useProjectCore reader isn't rendered by progress; useProjectJobs and useProjectContext readers are", () => {
-    const counts = { core: 0, jobs: 0, both: 0 };
+  it("a useProjectCore reader isn't rendered by progress; a useProjectJobs reader is", () => {
+    const counts = { core: 0, jobs: 0 };
     const Core = memo(function Core() {
       useProjectCore();
       counts.core++;
@@ -170,28 +170,20 @@ describe("the two contexts (U2)", () => {
       counts.jobs++;
       return <span data-testid="pct">{jobs[0]?.progress}</span>;
     });
-    const Both = memo(function Both() {
-      const { jobs, jobStatuses } = useProjectContext();
-      counts.both++;
-      const first = useRef(jobStatuses);
-      return <span data-testid="both">{`${jobs[0]?.progress} ${first.current === jobStatuses}`}</span>;
-    });
     const steady = core([running(0.1)]);
     const tree = (live: Job[]) => (
       <JobsContext.Provider value={live}>
         <ProjectContext.Provider value={steady}>
           <Core />
           <Live />
-          <Both />
         </ProjectContext.Provider>
       </JobsContext.Provider>
     );
     const view = render(tree([running(0.1)]));
-    expect(counts).toEqual({ core: 1, jobs: 1, both: 1 });
+    expect(counts).toEqual({ core: 1, jobs: 1 });
     view.rerender(tree([running(0.5)]));
     view.rerender(tree([running(0.9)]));
-    expect(counts).toEqual({ core: 1, jobs: 3, both: 3 });
+    expect(counts).toEqual({ core: 1, jobs: 3 });
     expect(view.getByTestId("pct")).toHaveTextContent("0.9");
-    expect(view.getByTestId("both")).toHaveTextContent("0.9 true"); // live progress, the same status list
   });
 });

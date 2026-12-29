@@ -17,11 +17,11 @@ vi.mock("../api/client", async (orig) => {
 });
 import { api, subscribe } from "../api/client";
 import { EngineProvider } from "../lib/engine";
-import { JOB_BATCH_MS, useProjectContext, useProjectCore, useProjectJobs } from "../lib/useProject";
+import { JOB_BATCH_MS, useProjectCore, useProjectJobs } from "../lib/useProject";
 import ProjectShell from "./ProjectShell";
 
 let emit: (e: EngineEvent) => void = () => {};
-const counts = { core: 0, live: 0, legacy: 0 };
+const counts = { core: 0, live: 0 };
 
 /** A screen that reads only the project: what the timeline should be. */
 function CoreScreen() {
@@ -35,19 +35,12 @@ function Progress() {
   counts.live++;
   return <p data-testid="pct">{Math.round((jobs[0]?.progress ?? 0) * 100)}</p>;
 }
-/** A screen still on the old hook: live jobs, so it follows progress. */
-function LegacyScreen() {
-  const { jobs } = useProjectContext();
-  counts.legacy++;
-  return <p data-testid="legacy">{Math.round((jobs[0]?.progress ?? 0) * 100)}</p>;
-}
-
 const running = (progress: number, over: Partial<Job> = {}) => job("a", { kind: "proxy", target: "r1", status: "running", progress, ...over });
 const tick = (j: Job) => act(async () => void emit({ type: "job", job: j }));
 
 beforeEach(() => {
   vi.resetAllMocks();
-  counts.core = counts.live = counts.legacy = 0;
+  counts.core = counts.live = 0;
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};
@@ -71,7 +64,6 @@ function mount() {
                 <>
                   <CoreScreen />
                   <Progress />
-                  <LegacyScreen />
                 </>
               }
             />
@@ -99,12 +91,10 @@ describe("ProjectShell: job progress and the screen (U2)", () => {
     }
     await act(async () => void vi.advanceTimersByTime(JOB_BATCH_MS));
     expect(screen.getByTestId("pct")).toHaveTextContent("90");
-    expect(screen.getByTestId("legacy")).toHaveTextContent("90");
     expect(counts.core).toBe(before.core); // not once
     // batched: about one update per 250 ms over that second, not forty
     expect(counts.live - before.live).toBeGreaterThan(0);
     expect(counts.live - before.live).toBeLessThanOrEqual(6);
-    expect(counts.legacy - before.legacy).toBeLessThanOrEqual(6);
   });
 
   it("a job finishing does reach the project screen, at once", async () => {

@@ -8,17 +8,18 @@ type Box = { top: number; left: number; right: number; bottom: number };
 /**
  * Where the card goes: beside its target, never on it and, where there is room, not on what sits under it.
  * A target in a side column (a panel) gets the card in the free space next to it; a full-width row gets it
- * above, so the rows under it stay readable; below is the last choice.
+ * above, so the rows under it stay readable; below is the last choice. There it starts at `from`: a timeline row
+ * passes where its name ends, so the card never covers the names of the rows round it.
  */
-export function placeCard(t: Box, w: number, h: number, vw: number, vh: number, gap = 12): { top: number; left: number } {
+export function placeCard(t: Box, w: number, h: number, vw: number, vh: number, gap = 12, from = t.left): { top: number; left: number } {
   const clampTop = (y: number) => Math.max(8, Math.min(y, vh - h - 8));
   const clampLeft = (x: number) => Math.max(8, Math.min(x, vw - w - 8));
   const narrow = t.right - t.left <= vw / 2;
   if (narrow && t.left - gap - w >= 8 && t.left > vw - t.right) return { top: clampTop(t.top), left: t.left - gap - w };
   if (narrow && t.right + gap + w <= vw - 8 && t.left <= vw - t.right) return { top: clampTop(t.top), left: t.right + gap };
-  if (t.top - 8 - h >= 8) return { top: t.top - 8 - h, left: clampLeft(t.left) };
-  if (t.bottom + 8 + h <= vh) return { top: t.bottom + 8, left: clampLeft(t.left) };
-  return { top: clampTop(t.top - 8 - h), left: clampLeft(t.left) };
+  if (t.top - 8 - h >= 8) return { top: t.top - 8 - h, left: clampLeft(from) };
+  if (t.bottom + 8 + h <= vh) return { top: t.bottom + 8, left: clampLeft(from) };
+  return { top: clampTop(t.top - 8 - h), left: clampLeft(from) };
 }
 
 /** The part of `n` that can be seen: its box cut to every ancestor that scrolls, so the ring never spills past a panel. */
@@ -116,12 +117,15 @@ export function Tour({ id, steps, open = true, onClose, focusOnOpen = false }: {
         setRing({ top: top - 4, left: left - 4, width: right - left + 8, height: bottom - top + 8 });
       } else setRing(null);
       // the card sits by the part of the first match you can see (its ring), not by a box cut off by its panel
-      const t = firstBox ? { ...firstBox, bottom: firstBox.bottom + 4, top: firstBox.top - 4 } : null;
+      // a timeline row is two matches side by side, its name and its track: the card keeps clear of both
+      const row = all.length > 1 && all.every((r) => r.top < all[0].bottom && r.bottom > all[0].top);
+      const box = row ? { top: Math.min(...all.map((r) => r.top)), left: Math.min(...all.map((r) => r.left)), right: Math.max(...all.map((r) => r.right)), bottom: Math.max(...all.map((r) => r.bottom)) } : firstBox;
+      const t = box ? { ...box, bottom: box.bottom + 4, top: box.top - 4 } : null;
       const c = card.current?.getBoundingClientRect();
       const w = c?.width ?? 280;
       const h = c?.height ?? 120;
       if (!t) return setPos({ top: window.innerHeight - h - 16, left: window.innerWidth - w - 16 });
-      setPos(placeCard(t, w, h, window.innerWidth, window.innerHeight));
+      setPos(placeCard(t, w, h, window.innerWidth, window.innerHeight, 12, row ? all[0].right + 12 : t.left));
     };
     place();
     window.addEventListener("resize", place);

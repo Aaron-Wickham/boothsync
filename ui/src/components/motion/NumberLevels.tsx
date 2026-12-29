@@ -68,7 +68,7 @@ interface PlaceProps {
 const kindsIn = (parts: { kind: PartKind }[]) => PART_KINDS.filter((k) => parts.some((p) => p.kind === k));
 
 function Place({ c, level, places, write, writePreset, zooms, drop, title = "Motion", source, camera, afterZoom, last }: PlaceProps) {
-  const cat = useMotionCatalogue(true);
+  const cat = useMotionCatalogue();
   const { actions: a, fx } = c;
   // what was just sent shows until the engine answers, and the next change starts from it: two quick ones both stay
   const [sent, setSent] = useState<Record<number, EffectSetting | null>>({});

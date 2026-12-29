@@ -13,8 +13,10 @@ import { VideoShapeRows } from "./VideoShape";
 import { WatermarkSettings } from "./WatermarkSettings";
 
 /** A long list of short choices: tiles in as many columns as fit, under their name. */
-function Many<T extends string>({ label, name = label, value, options, disabled, onChange }: {
+function Many<T extends string>({ label, term, name = label, value, options, disabled, onChange }: {
   label: string;
+  /** the trade's own word for it */
+  term?: string;
   name?: string;
   value: T;
   options: { id: T; label: string; off?: string | null; title?: string }[];
@@ -25,6 +27,7 @@ function Many<T extends string>({ label, name = label, value, options, disabled,
     <div className="all-many">
       <span className="t-label" aria-hidden="true">
         {label}
+        {term && <span className="ui-term"> {term}</span>}
       </span>
       {/* one that is on already stays pickable, whatever it says: it is what the video has */}
       <TileGrid<T> label={name} min={62} className="short" value={value} disabled={disabled} onChange={onChange} options={options.map((o) => ({ value: o.id, name: o.label, title: o.off ?? o.title, disabled: !!o.off && o.id !== value }))} />
@@ -163,16 +166,16 @@ export function VideoSettings({ projectId, video, view, recipe: r, oneFile, disa
         <Section title="Advanced" collapsible defaultOpen={false} storageKey="boothsync:export-advanced">
           {r.codec === "h264" && (
             <>
-              <Row label="Profile" aligned>
-                <Segmented<H264Profile> label="Profile" value={r.profile} disabled={disabled} options={[{ value: "high", label: "High" }, { value: "main", label: "Main" }, { value: "baseline", label: "Baseline", title: "For very old players" }]} onChange={(profile) => set({ profile })} />
+              <Row label="Players" term="Profile" aligned>
+                <Segmented<H264Profile> label="Players, profile" value={r.profile} disabled={disabled} options={[{ value: "high", label: "High", title: "Best picture, for anything recent" }, { value: "main", label: "Main", title: "For older players" }, { value: "baseline", label: "Baseline", title: "For very old players" }]} onChange={(profile) => set({ profile })} />
               </Row>
-              <Many<string> label="Level" value={options.level.find((o) => o.id === r.level)?.off ? "auto" : r.level} disabled={disabled} options={options.level} onChange={(level) => set({ level: level as H264Level })} />
+              <Many<string> label="Size limit" term="Level" name="Size limit, level" value={options.level.find((o) => o.id === r.level)?.off ? "auto" : r.level} disabled={disabled} options={options.level} onChange={(level) => set({ level: level as H264Level })} />
             </>
           )}
-          <Row label="Keyframes" aligned>
-            <Segmented<number> label="Seconds between keyframes" value={r.keyframe_s} disabled={disabled} options={keys.map((v) => ({ value: v, label: `${plainNumber(v)} s`, title: v === 0.5 ? "As YouTube asks" : undefined }))} onChange={(keyframe_s) => set({ keyframe_s })} />
+          <Row label="Full picture every" term="Keyframes" aligned>
+            <Segmented<number> label="Full picture every, seconds between keyframes" value={r.keyframe_s} disabled={disabled} options={keys.map((v) => ({ value: v, label: `${plainNumber(v)} s`, title: v === 0.5 ? "As YouTube asks" : undefined }))} onChange={(keyframe_s) => set({ keyframe_s })} />
           </Row>
-          <Switch label="B-frames" title="Smaller for the same picture" checked={r.b_frames && !(r.codec === "h264" && r.profile === "baseline")} disabled={disabled || (r.codec === "h264" && r.profile === "baseline")} onChange={() => set({ b_frames: !r.b_frames })} />
+          <Switch label="Smaller file" term="B-frames" title="The same picture in a smaller file" checked={r.b_frames && !(r.codec === "h264" && r.profile === "baseline")} disabled={disabled || (r.codec === "h264" && r.profile === "baseline")} onChange={() => set({ b_frames: !r.b_frames })} />
         </Section>
       )}
     </>
