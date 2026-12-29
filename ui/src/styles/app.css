@@ -241,6 +241,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .warnings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font: var(--type-label); }
 .warnings li { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .warnings .btn { height: var(--hit-min); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+/* a very long file name breaks beside its dot */
+.warnings li > span:not(.warn-more, .sr-only) { max-width: calc(100% - 1.2em - var(--sp-2)); overflow-wrap: anywhere; }
 /* a line's hint or Details sits under its text, past the glyph */
 .warnings .warn-more { flex-basis: 100%; padding-left: calc(1.2em + var(--sp-2)); }
 .warnings pre { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-xs); color: var(--text-muted); }

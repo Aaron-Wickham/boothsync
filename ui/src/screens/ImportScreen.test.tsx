@@ -186,6 +186,23 @@ describe("Import screen: Locate", () => {
     await waitFor(() => expect(screen.getByRole("region", { name: "Cam 1" })).toContainElement(document.activeElement as HTMLElement));
   });
 
+  it("the project is read again before the answer comes: focus still goes to the camera's actions", async () => {
+    a.getProject.mockResolvedValue(lost());
+    a.pick.mockResolvedValue({ paths: ["/Volumes/T7/b"] });
+    let answer!: (v: LocateAnswer) => void;
+    a.locate.mockReturnValue(new Promise((r) => (answer = r)));
+    renderScreen();
+    const c = await card();
+    await userEvent.click(c.getByRole("button", { name: "Locate GX010044.MP4" }));
+    await c.findByRole("button", { name: "Looking…" });
+    const now = set012({ cameras: [cam("Cam 1", [rec("r1")], "c1")] });
+    a.getProject.mockResolvedValue(now);
+    act(() => emit({ type: "project_changed", project_id: "p1" } as EngineEvent));
+    await waitFor(() => expect(c.queryByText(/moved or deleted/)).toBeNull());
+    await act(async () => answer({ project: now, found: [{ rec_id: "r1", was: F, now: "/Volumes/T7/b/GX010044.MP4" }], left: [] }));
+    await waitFor(() => expect(c.getByRole("button", { name: "Actions for Cam 1" })).toHaveFocus());
+  });
+
   it("the wrong file is refused on the row, with both lengths", async () => {
     a.getProject.mockResolvedValue(lost());
     a.pick.mockResolvedValue({ paths: ["/Volumes/T7/b/GX010044.MP4"] });

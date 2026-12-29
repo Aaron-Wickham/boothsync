@@ -24,11 +24,16 @@ export function useLocate(projectId: string, recId: string | undefined, on: bool
   const found = useRef(false);
   const back = useRef(onFound);
   back.current = onFound;
-  useEffect(() => {
-    if (on) return;
+  const still = useRef(on);
+  still.current = on;
+  /** Nothing is missing anymore: no line is left for the next time, and the keyboard's focus, which went with the button, goes on. */
+  const settle = () => {
     say(null);
-    if (found.current) back.current?.(); // the button that had the keyboard's focus went with the warning
+    if (found.current) back.current?.();
     found.current = false;
+  };
+  useEffect(() => {
+    if (!on) settle();
   }, [on]);
   const mounted = useRef(true);
   useEffect(() => {
@@ -54,7 +59,9 @@ export function useLocate(projectId: string, recId: string | undefined, on: bool
         found.current = answer.found.length > 0;
         await onChanged().catch(() => undefined); // found: the next refetch catches up
         if (said.toast) toast(said.toast);
-        say(said.line);
+        // the engine told every screen what changed before it answered: the warning can be gone already
+        if (still.current) say(said.line);
+        else settle();
       } catch (e) {
         say({ text: describeError(e, "Couldn't look there. Try again."), refused: true });
       }
