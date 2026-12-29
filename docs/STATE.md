@@ -3,13 +3,13 @@
 Updated 2026-12-29. Read this first in any new session; update it when something below changes.
 
 ## Now
-- **The December audit is fixed on main, not yet released** (2026-12-29). A full review found about 630 things; pull requests #110 to #114, #116 to #126, #128 and #129 fixed nearly all of them. The findings and what happened to each are in two files kept out of the public repo, in this Mac's checkout: `docs/audit-2026-12-28.md` and `docs/audit-ledger-2026-12-29.md`. What the next release brings that people will notice:
+- Latest release: **v1.0.52** (2026-12-29), the December audit's fixes, all of them. A full review found about 630 things; pull requests #110 to #130 fixed nearly all. The findings and what happened to each are in two files kept out of the public repo, in this Mac's checkout: `docs/audit-2026-12-28.md` and `docs/audit-ledger-2026-12-29.md`. What people notice:
   - Cuts are made again once on open (`GENERATOR_VERSION` 5): a locked cut in one song no longer changes other songs, drops open on the DJ camera, and the grid follows a tempo change. The engine is downloaded again once.
-  - A project whose files moved can be pointed at them (Locate). Settings has a default Look. More than six cameras fit on Color and in the camera menu. Sound can be saved without a camera. Long names show whole. A button that is off says why.
-  - An editors' export waiting on graded clips finishes on any screen. Export opens at once on a new project.
-- **Held: #115, then #127.** #115 changes the release scripts, the desktop app's start and CI; #127 sits on top of it (the app's main file tested, Open Recent shown at once, CI runs the engine linter, the hook test and the browser tests, and a release runs the real-model tests first). Merge #115 alone only after a release has gone out cleanly with everything above, check that release, then #127. The first release after #127 downloads the stem model once for its tests.
-- **New checks**: `cd ui && npm run e2e` drives the real app in Chrome against the real engine on a made-up set (sync offsets, shaders, preview against export, a saved video). `cd engine && uv run ruff check`. A React "act" warning or an unanswered request now fails a UI test. CI runs the e2e and ruff only once #127 is in.
-- Latest release: **v1.0.31** (2026-12-28), fixes to the timeline and Clips. The same day: v1.0.30 (fixes), v1.0.29 (nothing people would notice), v1.0.27 (HDR saves, color areas that follow the DJ, the small installer for everyone, undo on Import), v1.0.26 (4K saves in about half the time) and v1.0.24 (full export settings). 1.0.25 and 1.0.28 were never sent. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
+  - A project whose files moved can be pointed at them (Locate). Settings has a default Look. More than six cameras fit on Color and in the camera menu. Sound can be saved without a camera. Long names show whole. A button that is off says why. Open Recent shows at once.
+  - An editors' export waiting on graded clips finishes on any screen. Export opens at once on a new project. An engine that is stuck or won't start says so and can be restarted.
+- **The release scripts were rewritten in #115 and #127** and 1.0.52 was their first run: every step passed. A release now runs the real-model tests on the weights that ship, before the app is built (the stem model is kept in `~/.boothsync-release/model-tests`).
+- **New checks**: `cd ui && npm run e2e` drives the real app in Chrome against the real engine on a made-up set (sync offsets, shaders, preview against export, a saved video). `cd engine && uv run ruff check`. A React "act" warning or an unanswered request now fails a UI test. CI runs all of them (the Browser job is not a required check yet).
+- Before it: v1.0.31 (2026-12-28) and that day's v1.0.24 to v1.0.30; 1.0.25 and 1.0.28 were never sent. Numbers 1.0.32 to 1.0.51 were merges that went out together as 1.0.52. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
 - **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
 - **Full export settings are out** ([the design](superpowers/specs/2026-12-27-export-design.md)): one encoder for the whole video, presets, All settings, watermark, queue, shapes. Rounds 2 and 3 went out together, because presets without their window would have taken settings away. What was measured: [round 1](verification.md#export-round-1-one-encoder-for-the-whole-video), [rounds 2 to 6](verification.md#export-rounds-2-to-6-presets-watermark-queue-and-shapes).
@@ -157,7 +157,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Drop detection finds 8 of #014's 18 drops by the score. It was not part of the audit's fixes and needs its own work.
 - With two cameras, the song after a locked one can still swap its camera order.
 - A color file from an earlier session can be undone only until the app restarts.
-- #013's section labels: Aaron to listen (`.scratch/sections-013/listen.html`).
+- #013's section labels: Aaron to listen (the listening page in `.scratch` is gone; make it again first).
 - A real D-Log M clip from the Pocket 3 (club light and a face). Both log colors stay "Approximate".
 - Resolve and Final Cut aren't installed: that export has never been opened in either.
 - Follow the DJ: a dive close to the camera in flashing light and one very fast bend are still a guess (GOPRO 1 on #014 at 2:30, 25:23 and 25:30 of the recording).
@@ -167,10 +167,10 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Not pressed in the Mac app: Hide Others, Show All, Services, quitting while a job runs.
 - For later in Color: Blackmagic RAW read directly (needs Blackmagic's SDK and a real clip; until then the app says how to export it first).
 - I-Log has only a general conversion until Insta360's paper is read.
-- Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
+- Tool trials (the report in `.scratch` is gone): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
 
 ## Waiting on Aaron
-- [ ] From the audit, only you can do these: required checks in the "Protect main" ruleset (after #115 and #127, add Browser and the lint); Dependabot security updates; a fine-grained token on the release Mac; the Demucs weights' license; private names in old git history.
+- [ ] From the audit, only you can do these: required checks in the "Protect main" ruleset (add Browser and the engine lint); Dependabot security updates; a fine-grained token on the release Mac; the Demucs weights' license; private names in old git history.
 - [ ] Check #014's drops by ear, then make its video.
 - [ ] Short log clips from any other camera (Canon, Nikon, Panasonic, Sony, Insta360, newer DJI), to check their color by eye.
 - [ ] Listen to #013's section labels.
@@ -179,7 +179,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - [ ] Bluetooth clap test, so audio-delay compensation can be turned on.
 
 ## Not verified yet
-- From the December audit's fixes: the whole new cut watched end to end; a big tempo change on a real set; the Mac menu's camera list and Locate's file picker in the packaged app; a packaged app built from #115 and #127; the new screens with a real screen reader.
+- From the December audit's fixes: the whole new cut watched end to end; a big tempo change on a real set; the Mac menu's camera list and Locate's file picker in the packaged app; the new screens with a real screen reader.
 - Exports opened in Resolve or Final Cut (FCPXML, drop-frame timecode, dip to white, position keys). The file passes Apple's FCPXML 1.8 rules as a translated copy; ours is 1.10.
 - The engine's download on somebody else's Mac. On this one, the public 1.0.27 installer, opened with nothing set up, fetched it from GitHub and was ready in 24 s.
 - AV1 on a real M1 or M2. This M5 was told to decode without its chip.
