@@ -2,7 +2,7 @@ import { SCREEN_ACTIONS, useMenuHandler, useMenuState } from "../lib/appMenu";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePlayheadSelect } from "../lib/playhead";
 import { EmptyState } from "../ui/EmptyState";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api, colourApi } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
 import EditLane, { drawnEdge, EditLaneHead, editLaneNote, stepEdge, type HeldEdge } from "../components/EditLane";
@@ -76,11 +76,10 @@ import { coverageFraction, footageIn, placedBlocks } from "../lib/editPanel";
 import { freshChange, redoSide, undoSide } from "../lib/history";
 import type { Clip, EditRange, EffectivePart, Shot } from "../api/types";
 import { NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions";
-import { cutTarget, extendBy, rangeSelection, shotSelection, type EditSelection } from "../lib/editSelection";
+import { cutTarget, extendBy, shotSelection, type EditSelection } from "../lib/editSelection";
 import { ENGINE_DOWN, partSpec, specFor } from "../lib/clipBank";
-import { useClipBank } from "../lib/useClipBank";
 import { clipsStepDone } from "../lib/clipsStep";
-import { beatPeriod, COPY, type Selection } from "../lib/songMap";
+import { beatPeriod, COPY } from "../lib/songMap";
 import { controlKeeps, isTyping } from "../lib/shortcuts";
 import { useSetTimelineStatus } from "../lib/timelineStatus";
 import { type TimelineStep } from "../lib/timelineStep";
@@ -110,6 +109,8 @@ import { useTimelinePlayback } from "../lib/useTimelinePlayback";
 import { useTimelineExport } from "../lib/useTimelineExport";
 import { useProgramView } from "../lib/useProgramView";
 import { useDropsStatus, useOpeningPlace } from "../lib/useTimelineOpening";
+import { useStepMoves } from "../lib/useStepMoves";
+import { useClipSelection } from "../lib/useClipSelection";
 
 const J_BACK_S = 5;
 const ZOOM_STEP = 2;
@@ -294,91 +295,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   useEffect(() => {
     if (clipsDone !== undefined) setStatus({ clipsDone });
   }, [clipsDone, setStatus]);
-  const navigate = useNavigate();
-  /** the last of Drops / Cuts / Motion shown: where ⇧C from Clips goes back to (never Export: it edits nothing) */
-  const lastEditStep = useRef<Exclude<TimelineStep, "clips" | "export">>("drops");
-  if (step !== "clips" && step !== "export") lastEditStep.current = step;
-  const stepRef = useRef(step);
-  stepRef.current = step;
-  // a drop picked on Drops stays there: leaving the step clears it, so the next step's panel stands alone
-  // (a fresh click on the Song map lane still opens its details, without an accent of its own)
-  const leftStep = useRef(step);
-  useEffect(() => {
-    const from = leftStep.current;
-    leftStep.current = step;
-    if (from === "drops" && step !== "drops") {
-      const k = map.resolved?.kind;
-      if (k === "drop" || k === "possible") setSelection(null);
-    }
-    // Colour and Export aren't about one cut: one picked on Cuts or Motion would take half their panel
-    if (from !== step && (step === "export" || step === "colour")) setEditSel(null);
-    // only on a step change
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
-  /** Go to Clips (⇧C, a clip shown), or back to the step you were on (else Drops). */
-  const goClips = useCallback(
-    (clips: boolean) => {
-      const want = clips ? "clips" : lastEditStep.current;
-      if (want !== stepRef.current) navigate(`/p/${project.id}/${want}`, { replace: true });
-    },
-    [navigate, project.id],
-  );
-  const [clipFocus, setClipFocus] = useState<{ id: string | null; token: number }>({ id: null, token: 0 });
-  /** the clip whose span the panel shows: valid while the selection is the one it was made with */
-  const [curClip, setCurClip] = useState<{ id: string; e: EditSelection | null; m: Selection | null } | null>(null);
-  const clipLive = useRef({ shots, hasEdit, editSel, mapSel: map.selection });
-  clipLive.current = { shots, hasEdit, editSel, mapSel: map.selection };
-  const curValid = !!curClip && curClip.e === editSel && curClip.m === map.selection;
-  /**
-   * Focus to move once a step is shown (a step change renders a beat later than the key or click that asked for it):
-   * `clip` a row of the Clips list (null: the first), absent: into the panel ⇧C showed.
-   */
-  const [pendingFocus, setPendingFocus] = useState<{ clips: boolean; clip?: string | null } | null>(null);
-  const showClip = useCallback(
-    (id: string) => {
-      goClips(true);
-      setPendingFocus({ clips: true, clip: id });
-    },
-    [goClips],
-  );
-  const clipBank = useClipBank({
-    clips: clipsHook,
-    data: mapData ?? null,
-    frame,
-    engineLost: readOnly,
-    speak,
-    onRow: (id) => setCurClip({ id, e: clipLive.current.editSel, m: clipLive.current.mapSel }),
-    show: showClip,
-    currentId: curValid ? curClip.id : null,
+  const { navigate, goClips } = useStepMoves(project.id, step, map, setEditSel);
+  const { clipBank, clipUi, clipFocus, setClipFocus, pendingFocus, setPendingFocus, showInSet } = useClipSelection({
+    projectId: project.id, map, shots, hasEdit, editSel, selectShots, readOnly, frame, navigate, goClips, playback,
   });
-  const clipUi = clipBank.ui;
-  /** Jump to: the playhead to the clip's start, and its span selected (whole shots on the EDIT lane when there is an edit; else the covering parts) */
-  const jumpToClip = useCallback(
-    (c: Clip) => {
-      seekTo(c.start);
-      const k = clipLive.current;
-      const first = k.shots[0];
-      const last = k.shots[k.shots.length - 1];
-      if (k.hasEdit && first && c.end > first.start && c.start < last.end) {
-        const sel = rangeSelection(k.shots, c.start, Math.max(c.start, c.end - 1e-3));
-        selectShots(sel);
-        setCurClip({ id: c.id, e: sel, m: null });
-      } else if (!k.hasEdit) {
-        const sel: Selection = { kind: "range", t: c.start, t2: Math.max(c.start, c.end - 1e-3) };
-        setSelection(sel);
-        setCurClip({ id: c.id, e: null, m: sel });
-      }
-    },
-    [seekTo, selectShots, setSelection],
-  );
-  /** Show in full set: Cuts, at the clip, with its part of the set selected */
-  const showInSet = useCallback(
-    (c: Clip) => {
-      jumpToClip(c);
-      navigate(`/p/${project.id}/cuts`);
-    },
-    [jumpToClip, navigate, project.id],
-  );
 
   // ---- one undo history over the song map, the edit and the clip bank, in time order (UX spec Ruling 7) ----
   const analysisBrief = useMemo(() => ({ phase: map.ms.phase, pct: map.ms.pct }), [map.ms.phase, map.ms.pct]);
@@ -891,14 +811,14 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     if (pendingFocus.clip !== undefined) setClipFocus((f) => ({ id: pendingFocus.clip ?? null, token: f.token + 1 }));
     else if (onClips) setClipFocus((f) => ({ id: null, token: f.token + 1 }));
     else (document.querySelector<HTMLElement>(".tl-side-stack .side-title") ?? document.querySelector<HTMLElement>('.drops-panel [role="tab"][aria-selected="true"]'))?.focus();
-  }, [pendingFocus, onClips]);
+  }, [pendingFocus, onClips, setClipFocus, setPendingFocus]);
   // back from a clip: its card has the focus
   const wasOpen = useRef<string | null>(null);
   useEffect(() => {
     const was = wasOpen.current;
     wasOpen.current = clipOpen ? openClipId : null;
     if (was && galleryOn) setClipFocus((f) => ({ id: was, token: f.token + 1 }));
-  }, [clipOpen, openClipId, galleryOn]);
+  }, [clipOpen, openClipId, galleryOn, setClipFocus]);
   const openClip = useCallback((c: Clip) => navigate(`/p/${project.id}/clips/${encodeURIComponent(c.id)}`), [navigate, project.id]);
   // the thumbnail's stand-in until its picture loads (or when it has none): the colour of the set's camera at its start
   const clipThumb = useCallback((c: Clip) => cameraColor(project.cameras, shotAt(setShots, c.start)?.camera_id ?? null), [project.cameras, setShots]);
