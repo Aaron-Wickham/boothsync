@@ -6,6 +6,7 @@ import { api, ApiError, openProjectFolder, removeProject } from "../api/client";
 import type { Project, ProjectHome, ProjectSummary } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useMenuState } from "../lib/appMenu";
+import { droppedFolder } from "../lib/droppedFolder";
 import { desktop } from "../lib/desktop";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
@@ -147,11 +148,18 @@ export default function ProjectsHome() {
   const idBase = useId();
 
   /** `silent` keeps the current list on screen (focus and reconnect refetches). */
+  const asked = useRef(0);
+  const shownList = useRef(0);
   const refresh = useCallback((silent = false) => {
+    const mine = ++asked.current;
     if (!silent) setLoad({ state: "loading" });
     api.listProjects().then(
-      (projects) => setLoad({ state: "ready", projects }),
-      (e) => setLoad((cur) => (silent && cur.state === "ready" ? cur : { state: "error", error: asApiError(e) })),
+      (projects) => {
+        if (mine < shownList.current) return; // a newer list is up already
+        shownList.current = mine;
+        setLoad({ state: "ready", projects });
+      },
+      (e) => mine === asked.current && setLoad((cur) => (silent && cur.state === "ready" ? cur : { state: "error", error: asApiError(e) })),
     );
   }, []);
 
@@ -583,15 +591,16 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setOver(false);
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
+    const got = droppedFolder(e.dataTransfer);
+    if (!got || busy) return;
     const app = desktop();
     if (!app) {
       setError("A browser can't tell where a dropped folder is. Choose it instead.");
       return;
     }
+    if ("error" in got) return setError(got.error);
     setError(null);
-    takeSetFolder(app.pathForFile(file));
+    takeSetFolder(app.pathForFile(got.file));
   }
 
   async function submit(e: FormEvent) {
@@ -742,11 +751,12 @@ function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: 
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setOver(false);
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
+    const got = droppedFolder(e.dataTransfer);
+    if (!got || lost || busy) return;
     const app = desktop();
     if (!app) return setError("A browser can't tell where a dropped folder is. Choose it instead.");
-    void start(app.pathForFile(file));
+    if ("error" in got) return setError(got.error);
+    void start(app.pathForFile(got.file));
   }
 
   return (
@@ -759,7 +769,7 @@ function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: 
         className={`welcome-drop${over ? " over" : ""}`}
         onDragOver={(e) => {
           e.preventDefault();
-          setOver(true);
+          setOver(!lost && busy === null);
         }}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/client", async (orig) => {
@@ -44,6 +44,22 @@ describe("Settings", () => {
     expect(await screen.findByText("~/Movies/Sets")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Reset" })[0]);
     await waitFor(() => expect(a.patchDefaults).toHaveBeenLastCalledWith({ export_folder: null }));
+  });
+
+  it("two quick changes: the first one's answer coming last doesn't put the old value back", async () => {
+    render(<SettingsScreen />);
+    const plan = await screen.findByRole("radiogroup", { name: "Shot plan" });
+    const answers: ((d: typeof D) => void)[] = [];
+    a.patchDefaults.mockImplementation(() => new Promise((r) => answers.push(r as never)));
+    const energy = screen.getByRole("radiogroup", { name: "Energy" });
+    const off = (g: HTMLElement) => within(g).getAllByRole("radio").find((r) => r.getAttribute("aria-checked") !== "true")!;
+    const picked = off(plan);
+    fireEvent.click(off(energy));
+    fireEvent.click(picked);
+    const [first, second] = a.patchDefaults.mock.calls.map((c) => c[0]);
+    await act(async () => answers[1]({ ...D, ...first, ...second } as never));
+    await act(async () => answers[0]({ ...D, ...first } as never));
+    expect(picked).toBeChecked();
   });
 
   it("rekordbox phrases are off until turned on, and can't be without rekordbox", async () => {

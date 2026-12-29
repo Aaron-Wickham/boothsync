@@ -56,11 +56,13 @@ export default function ProjectMenu({ project }: { project: Project }) {
     setRenaming(false);
   });
 
+  const asked = useRef(0);
   const load = () => {
+    const mine = ++asked.current;
     setList((cur) => (cur.state === "ready" ? cur : { state: "loading" }));
     api.listProjects().then(
-      (projects) => setList({ state: "ready", projects }),
-      () => setList((cur) => (cur.state === "ready" ? cur : { state: "error" })),
+      (projects) => mine === asked.current && setList({ state: "ready", projects }),
+      () => mine === asked.current && setList((cur) => (cur.state === "ready" ? cur : { state: "error" })),
     );
   };
   const close = () => {

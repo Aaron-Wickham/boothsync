@@ -3,7 +3,7 @@
  * what new projects start from and where they are saved, music, the SoundCloud connection, versions. One list of
  * sections with one label column; in a browser it stands in the home shell, in the app it is the whole window.
  */
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, music } from "../api/client";
 import type { EffectSetting, EffectSettings, Health, MusicSettingsPatch, MusicSettingsView, ProjectDefaults, ShotPlan, SoundCloudStatus } from "../api/types";
 import { normalizePath } from "../lib/path";
@@ -80,14 +80,23 @@ export default function SettingsScreen() {
   const [scFailed, setScFailed] = useState(false);
   const app = desktop();
 
+  /** the requests asked for, and the last whose answer is on screen: an older answer that comes after it is left out */
+  const asked = useRef(0);
+  const answered = useRef(0);
+  const take = useCallback((mine: number, v: ProjectDefaults) => {
+    if (mine < answered.current) return;
+    answered.current = mine;
+    setD(v);
+  }, []);
   const loadDefaults = useCallback(() => {
+    const mine = ++asked.current;
     setError(null);
     setLoadFailed(false);
-    api.getDefaults().then(setD, (e) => {
+    api.getDefaults().then((v) => take(mine, v), (e) => {
       setError(describeError(e, "Couldn't read the settings.", { plainOnly: true }));
       setLoadFailed(true);
     });
-  }, []);
+  }, [take]);
   const checkHealth = useCallback(() => {
     setHealthFailed(false);
     api.health().then(setHealth, () => setHealthFailed(true));
@@ -106,9 +115,10 @@ export default function SettingsScreen() {
   }, [app, loadDefaults, checkHealth, checkSc]);
 
   async function change(patch: Parameters<typeof api.patchDefaults>[0]) {
+    const mine = ++asked.current;
     setError(null);
     try {
-      setD(await api.patchDefaults(patch));
+      take(mine, await api.patchDefaults(patch));
       setSaved(true);
       window.setTimeout(() => setSaved(false), 1500);
     } catch (e) {
