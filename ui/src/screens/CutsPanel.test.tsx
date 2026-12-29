@@ -21,6 +21,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
+import { quiet } from "../test/quiet";
 
 let emit: (e: EngineEvent) => void = () => {};
 const a = vi.mocked(api);
@@ -814,6 +815,7 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     key("ArrowRight", { key: "ArrowRight", altKey: true });
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 500, to: 500.5 }]));
     await waitFor(() => expect(live()).toHaveTextContent("Cut moved, locked."));
+    await quiet(); // the edge is let go of once the answer is drawn: until then a step goes on from where it is held
     key("ArrowLeft", { key: "ArrowLeft", altKey: true });
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 500, to: 499.5 }]));
   });

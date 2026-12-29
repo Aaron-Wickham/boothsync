@@ -943,7 +943,7 @@ describe("Timeline: states", () => {
     expect(screen.getByTestId("master-lane")).toBeInTheDocument();
   });
 
-  it("the skeleton is the screen's shape: every row the step will show, and its panel", () => {
+  it("the skeleton is the screen's shape: every row the step will show, and its panel", async () => {
     a.getProject.mockReturnValue(new Promise(() => {}));
     window.sessionStorage.setItem(cameraCountKey("p1"), "3");
     const rows = () => [...document.querySelectorAll<HTMLElement>("[data-sk]")].map((r) => r.dataset.sk);
@@ -956,6 +956,7 @@ describe("Timeline: states", () => {
     renderScreen("/p/p1/motion");
     expect(rows()).toEqual(["songs", "sections", "music", "cuts", "motion"]);
     expect(tall()).toBe(onCuts); // the picture above it doesn't move from step to step
+    await quiet();
     window.sessionStorage.removeItem(cameraCountKey("p1"));
   });
 
