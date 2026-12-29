@@ -4,7 +4,7 @@ import type { Job, Project } from "../api/types";
 import ErrorDetails from "../components/ErrorDetails";
 import { ProgressBar } from "../components/JobProgress";
 import { describeError, jobErrorReason } from "../lib/errors";
-import { dismissJob, jobShort, jobTitle, runAgain, type JobStats } from "../lib/jobs";
+import { dismissJob, jobShort, jobTitle, runAgain, runningPct, type JobStats } from "../lib/jobs";
 import { leftText, minutesText } from "../lib/timeLeft";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -81,7 +81,7 @@ export default function JobsButton({ stats: all, exports, project, open, onToggl
     const short = jobShort(j, project);
     const live = j.status === "running" || j.status === "queued";
     const eta = stats.jobEta[j.id];
-    const pct = Math.round(Math.min(1, Math.max(0, j.progress)) * 100);
+    const pct = runningPct(j.progress);
     return (
       <li key={j.id} className="job-row">
         <div className={live ? "job-line live" : "job-line"}>

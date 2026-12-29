@@ -1,8 +1,8 @@
 import type { Fps, Job, Project, Recording, SyncResult, SyncWindow } from "../api/types";
-import { latestJob } from "./jobs";
+import { latestJob, runningPct } from "./jobs";
 import { placedByClock } from "./reasons";
 import { attentionOrder, type DisplayStatus } from "./status";
-import { formatOffset } from "./timecode";
+import { formatDuration, formatOffset } from "./timecode";
 import { toRecording } from "./syncMap";
 import { leftText } from "./timeLeft";
 import { soundRows } from "./roomSound";
@@ -298,11 +298,10 @@ export function slateText(recT: number, durationS: number): string | null {
 // on the master timeline: the camera plays later. Negative = earlier.
 
 /** "7.3 s" under a minute, "1:04.7" from a minute up; rounded to 0.1 s. */
-/** "0.5 s" under ten seconds, where a tenth can be heard; "1:17" past that. */
+/** "0.5 s" under ten seconds, where a tenth can be heard; "1:17" past that, "1:15:00" from an hour. */
 function howLong(abs: number): string {
   if (abs < 9.95) return `${abs.toFixed(1)} s`;
-  const t = Math.round(abs);
-  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  return formatDuration(abs);
 }
 
 /** Where the camera starts against the music (offset_s < 0: the camera started first). */
@@ -392,7 +391,7 @@ export function cameraCheck(recs: CheckInput[]): CameraCheck {
   if (st === "running") {
     const live = recs.filter((r) => rowStatus(r.sync, r.syncJob) === "running");
     const pct = (100 * live.reduce((n, r) => n + (r.syncJob?.progress ?? 0), 0)) / live.length;
-    return at("running", live.every((r) => r.syncJob?.status === "queued") ? "Waiting to sync" : `Syncing ${Math.round(pct)}%`, pct);
+    return at("running", live.every((r) => r.syncJob?.status === "queued") ? "Waiting to sync" : `Syncing ${runningPct(pct / 100)}%`, pct);
   }
   if (st === "pending") return at("offline", worst.recording.offline ? "File missing" : "Not synced yet");
   // every recording placed from the camera's clock alone: said, never a confident green

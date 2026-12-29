@@ -825,6 +825,17 @@ describe("keyboard, title and announcements", () => {
     await waitFor(() => expect(document.title).toBe("Ready to review · 2 need attention · #012 Warehouse · BoothSync"));
   });
 
+  it("one thing needs attention, in the singular", async () => {
+    getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1")])], sync: { r1: sync("manual_required", 0) } }));
+    projectJobs.mockResolvedValue([job("s", { kind: "sync", target: "r1", status: "running", progress: 0.5 })]);
+    renderAt();
+    await waitFor(() => expect(document.title).toMatch(/^50%/));
+    const finished = job("s", { kind: "sync", target: "r1", status: "done", progress: 1 });
+    projectJobs.mockResolvedValue([finished]);
+    await send({ type: "job", job: finished });
+    await waitFor(() => expect(document.title).toMatch(/^Ready to review · 1 needs attention · /));
+  });
+
   it("is not blocked by a stale failed sync job once it was retried (A)", async () => {
     getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1")])], sync: { r1: sync("ok") } }));
     projectJobs.mockResolvedValue([

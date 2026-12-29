@@ -88,7 +88,7 @@ describe("ago and lengthWords", () => {
     expect(ago("2026-11-19T09:00:00Z", NOW)).toBe("3 h ago");
     expect(ago("2026-11-18T09:00:00Z", NOW)).toBe("yesterday");
     expect(ago("2026-11-14T09:00:00Z", NOW)).toBe("5 days ago");
-    expect(ago("2026-10-02T09:00:00Z", NOW)).toBe("2 Oct 2026");
+    expect(ago("2026-10-02T09:00:00Z", NOW)).toBe("Oct 2, 2026");
   });
   it("says a set's length in words", () => {
     expect(lengthWords(1884)).toBe("31 min");

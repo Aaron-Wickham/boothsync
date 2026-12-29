@@ -286,7 +286,19 @@ describe("Edit panel: stale, one camera, footage check", () => {
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
     expect(p.queryAllByRole("slider")).toHaveLength(0);
-    expect(p.getByText(/^A cut about every 4 beats/)).toHaveAttribute("title", "Liveliness 58 of 100: how much moves on screen.");
+    expect(p.queryByText(/A cut about every/)).toBeNull(); // one shot: nothing is cut
+  });
+
+  it("says how often it cuts in whole beats, and nothing where no beat was found", async () => {
+    const stats = { alive: 58, shots: 5, median_shot_beats: 7.96, shares: SHARES };
+    a.getEdit.mockResolvedValue(mkView({ edit: mkEdit(SHOTS, { stats }) }));
+    const { unmount } = renderScreen();
+    expect(within(await panel()).getByText(/^A cut about every 8 beats/)).toHaveAttribute("title", "Liveliness 58 of 100: how much moves on screen.");
+    unmount();
+    const none: Edit["notes"][number] = { code: "no_cuts", text: "No safe place to cut: no confident beats or kick hits.", camera_id: null };
+    a.getEdit.mockResolvedValue(mkView({ edit: mkEdit(SHOTS, { stats, notes: [none] }) }));
+    renderScreen();
+    expect(within(await panel()).queryByText(/A cut about every/)).toBeNull();
   });
 
   it("while the footage check runs: progress and the note, and Generate is still allowed", async () => {

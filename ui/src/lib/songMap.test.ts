@@ -8,7 +8,10 @@ import {
   chipLayout,
   beatLines,
   bpmText,
+  dropAccessibleName,
+  dropDescription,
   dropName,
+  fmtMinSec,
   dropReasons,
   energyLevel,
   fitLabel,
@@ -230,7 +233,7 @@ describe("summary lines", () => {
     expect(unsureSummary(g)).toBe("Beat unsure: 1:31 in 2 stretches");
   });
   it("footer from created_at and the sum of timings", () => {
-    expect(analysedFooter("2026-11-17T21:14:05", { stems: 100, beats: 51 })).toBe("Analyzed 17 Nov, 21:14 · took 2:31");
+    expect(analysedFooter("2026-11-17T21:14:05", { stems: 100, beats: 51 })).toBe("Analyzed Nov 17, 21:14 · took 2:31");
     expect(analysedFooter("not a date", { stems: 100, beats: 51 })).toBe("Took 2:31");
   });
   it("orphaned edits read as plain sentences", () => {
@@ -380,5 +383,24 @@ describe("span chips", () => {
     const chips = chipLayout(g, view, 1000);
     expect(chips[0].fits).toBe(true);
     expect(barNumbers(g, view, 1000, chips).map((b) => b.bar)).toEqual([2, 3, 4, 5]);
+  });
+});
+
+describe("words for a drop and for lengths", () => {
+  it("a drop added by hand has no bars to count, so none are claimed", () => {
+    expect(dropDescription(drop(10, { source: "user", absence_bars: 0 }))).toBe("");
+    expect(dropAccessibleName(analysisData(), drop(10, { source: "user", absence_bars: 0 }))).not.toMatch(/kick/);
+    expect(dropDescription(drop(10, { absence_bars: 0 }))).toBe("Kick and bass come back.");
+  });
+  it("counts one bar as one bar", () => {
+    expect(dropDescription(drop(10, { absence_bars: 1 }))).toBe("Kick and bass come back after 1 bar.");
+    expect(dropDescription(drop(10, { absence_bars: 16 }))).toBe("Kick and bass come back after 16 bars.");
+  });
+  it("a length from an hour up has its hours", () => {
+    expect(fmtMinSec(151)).toBe("2:31");
+    expect(fmtMinSec(4512)).toBe("1:15:12");
+  });
+  it("an analysis still running never reads 100%", () => {
+    expect(mapState({ ...ready(), status: "running", progress: 0.996 }, { masterSet: true, engineLost: false, masterOffline: false }).pct).toBe(99);
   });
 });

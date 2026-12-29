@@ -42,7 +42,7 @@ export function ago(iso: string, now = Date.now()): string {
   const d = Math.floor(s / 86400);
   if (d === 1) return "yesterday";
   if (d < 7) return `${d} days ago`;
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
 }
 
 /** A set's length in words: "42 min", "1 h 5 min". */
