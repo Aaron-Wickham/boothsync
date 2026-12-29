@@ -133,3 +133,16 @@ def test_the_fit_crosses_places_where_a_small_step_shows_nothing():
 
     got = ag._solve(("exposure", "contrast"), Grade(), off, 0.01)
     assert abs(got.exposure - 0.8) <= 0.15 and abs(got.contrast - 18) <= 4
+
+
+def test_a_look_on_the_leading_camera_alone_is_a_part_of_what_the_others_are_brought_to():
+    """The same pictures: under the same look nothing is apart; with the look on one camera only, the other is brought to the picture it makes."""
+    punchy = Look(mood=ColourLook(name="punchy"))
+    lead = camera("a", look=punchy)
+    _, same = ag.solve([lead, camera("b", look=punchy)], "a")
+    assert by_id(same)["b"].after < 0.01
+    plain = camera("b")
+    _, got = ag.solve([lead, plain], "a")
+    a, b = by_id(got)["a"], by_id(got)["b"]
+    assert b.state == "matched" and b.after < b.before and b.grade.contrast > 5  # Punchy is mostly contrast
+    assert ag.apart(lead, a.grade, plain, b.grade, shown=True) < ag.apart(lead, a.grade, plain, Grade(), shown=True)
