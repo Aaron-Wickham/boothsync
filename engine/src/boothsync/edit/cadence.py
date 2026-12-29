@@ -219,7 +219,7 @@ def candidates(a: EffectiveAnalysis, s: EditSettings, halves: bool = False) -> l
         elif d.confirmed:
             kt = near_kick(np.array([d.t]), np.array([KICK_TOL * per[k]]))[0]
             if not np.isnan(kt):
-                forced.append((float(kt), k, "kick", d.t))
+                forced.append((float(kt), k, "drop", d.t))  # still the drop's cut: it opens like one
         else:  # an auto drop timed at its own kick onset (R5): cuts at its own t
             forced.append((d.t, k, "drop", d.t))
     anchor = _anchors(a, t, conf, bib, bar, np.array(sorted(set(anchor_beats)), int))

@@ -4,7 +4,7 @@ A plan is a weight per camera role for each part kind. The generator multiplies 
 target by its role's weight in the part it is cutting (then renormalises), so a plan steers the
 mix without overriding the user: a camera set to 0 % stays at 0 %, and a ratio the user set for a
 section or for every part of a kind replaces the plan there (boothsync.edit.generate.MixTargets).
-The first shot of a drop goes, when it can, to the camera the plan favours most in drops.
+The first shot of a drop goes, when it can, to the DJ (hero drops), else to the camera the plan favours most in drops.
 
 "even" is no plan: every role weighs the same (the mix is the ratios alone). A custom role
 weighs like "other".
@@ -35,7 +35,7 @@ _SCALE = {
     "crowd": {"dj_face": 0.6, "decks": 0.5, "booth": 0.8, "behind_dj": 1.4, "crowd": 2.0, "wide": 1.6, "other": 1.0},
     "dj": {"dj_face": 2.0, "decks": 1.6, "booth": 1.3, "behind_dj": 1.0, "crowd": 0.5, "wide": 0.6, "other": 1.0},
 }
-OPENER_GAIN = 2.0  # the first cut of a drop: the plan's favourite camera there scores this much more
+OPENER_GAIN = 2.0  # the first cut of a drop: the camera it should open on scores this much more
 
 
 def role_key(role: str) -> str:
