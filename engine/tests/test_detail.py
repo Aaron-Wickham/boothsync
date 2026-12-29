@@ -118,3 +118,16 @@ def test_detail_after_a_colour_table_keeps_the_colours(tmp_path, d):
                         "-frames:v", "1", "-f", "rawvideo", "-"], input=np.tile(colour, (180, 320, 1)).tobytes(), capture_output=True, check=True)
     middle = np.frombuffer(p.stdout, np.uint8).reshape(180, 320, 3)[80:100, 150:170].mean((0, 1))
     assert np.abs(middle - colour).max() < 2
+
+
+def test_grain_leaves_a_ten_bit_picture_its_ten_bits(tmp_path):
+    """Drawn in 8 bits, a smooth sky lost three of every four of its steps."""
+    w, h = 640, 360
+    y = np.tile(np.linspace(300, 420, w).round().astype("<u2"), (h, 1))
+    raw = np.concatenate([y.ravel(), np.full(w * h // 2, 512, "<u2")]).tobytes()
+    graph = ",".join([read_as("bt709"), *D.filters(Detail(grain=0.001), w, h, "30", tmp_path), "format=yuv420p10le"])
+    out = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", f"{w}x{h}", "-r", "30", "-i", "-", "-vf", graph,
+                          "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"], input=raw, capture_output=True, check=True).stdout
+    got = np.frombuffer(out, "<u2")[: w * h].reshape(h, w)
+    assert abs(got.mean() - y.mean()) < 1  # as bright as it was
+    assert min((got % 4 == k).mean() for k in range(4)) > 0.1  # and in every step between the 8-bit ones

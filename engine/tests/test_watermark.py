@@ -216,3 +216,21 @@ def test_without_its_image_the_export_stops_and_says_so(soft, tmp_path):
             saved(film(tmp_path), tmp_path, m)
         assert not (tmp_path / "out.mp4").exists()
         (tmp_path / "wm.png").unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("kind", ["png", "jpg"])
+def test_an_image_too_big_is_refused_before_it_is_drawn(tmp_path, monkeypatch, kind):
+    """A small file can hold a picture that fills the memory: its size is in its first bytes."""
+    if kind == "png":
+        body = b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + (60000).to_bytes(4, "big") * 2 + b"\x08\x06\0\0\0"
+    else:
+        body = b"\xff\xd8\xff\xe0\0\x04ab\xff\xff\xc2\0\x0b\x08" + (60000).to_bytes(2, "big") * 2 + b"\x01\x01\x11\0"
+    (tmp_path / f"big.{kind}").write_bytes(body)
+    monkeypatch.setattr(watermarks, "one_shot", lambda *a, **k: pytest.fail("it was drawn"))
+    with pytest.raises(ValueError, match="too big. Use one up to 8192 pixels wide"):
+        watermarks.add(tmp_path / f"big.{kind}")
+
+
+@pytest.mark.parametrize("kind", ["png", "jpg"])
+def test_the_size_an_image_says(tmp_path, kind):
+    assert watermarks._size(image(tmp_path / f"a.{kind}", 640, 334)) == (640, 334)

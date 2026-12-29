@@ -603,3 +603,30 @@ def test_a_songs_own_sequence_keeps_where_a_colour_changes(cut):
     f0 = first.start + (first.end - first.start) // 2
     part = slice_sequence(seq, f0, seq.duration, "song").video[0][0]
     assert part.start == 0 and part.colour.over == (first.colour.over[0] - f0, first.colour.over[1] - f0)
+
+
+def test_a_grade_and_a_look_on_one_cut_at_once_both_hold(cut, monkeypatch):
+    client, pid, *_ = cut
+    patch, began = EditService.patch_shots, []
+
+    def meanwhile(self, *a, **k):  # the grade is saved while the look is on its way
+        if not began:
+            began.append(True)
+            _put(client, pid, cut_t=5.0, grade={"exposure": 1.0})
+        return patch(self, *a, **k)
+
+    monkeypatch.setattr(EditService, "patch_shots", meanwhile)
+    r = client.patch(f"{_base(pid)}/look", json={"cut_t": 5.0, "name": "warm", "strength": 40})
+    assert r.status_code == 200, r.text
+    first = r.json()["grade"]["cuts"][0]
+    assert first["grade"]["exposure"] == 1.0 and first["look"]["strength"] == 40
+
+
+def test_a_big_folder_of_colour_files_says_what_it_left_out(client, rig, tmp_path, monkeypatch):
+    pid, *_ = rig
+    (tmp_path / "LUTs").mkdir()
+    for i in range(5):
+        _file(tmp_path / "LUTs", f"L{i}", lambda x, k=i: x ** (1.1 + k / 10))
+    monkeypatch.setattr("boothsync.look_files.MOST", 3)
+    got = client.post(f"{_base(pid)}/files", json={"paths": [str(tmp_path / "LUTs")]}).json()
+    assert len(got["added"]) == 3 and got["failed"] == [{"name": "2 more in LUTs", "why": "only the first 3 of a folder are added at once"}]

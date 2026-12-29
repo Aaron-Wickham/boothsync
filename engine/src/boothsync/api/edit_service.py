@@ -886,7 +886,8 @@ class EditService:
 
     # ------------------------------------------------------------ shot operations
 
-    def patch_shots(self, pid: str, ops: list, clip: str | None = None) -> dict:
+    def patch_shots(self, pid: str, ops: list | Callable[[list[Shot]], list], clip: str | None = None) -> dict:
+        """`ops`, or what makes them of the shots as they are when they are changed."""
         with self._lock(pid):
             c = self._ctx(pid, clip)
             edit, unreadable = self._read(c)
@@ -900,6 +901,8 @@ class EditService:
                     isinstance(op, (RestoreOp, SetSpanOp)) for op in ops):
                 raise ApiError(409, {"error": "edit_stale",
                                      "detail": "This clip's range changed since its edit was made. Update the edit first."})
+            if callable(ops):
+                ops = ops(edit.shots)
             span0 = c.span
             tracks = self._tracks(c)
             cur = edit  # read from disk just now, and every op builds new shots: nothing else holds it, no copy needed

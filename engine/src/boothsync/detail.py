@@ -102,7 +102,8 @@ def filters(d: Detail, w: int, h: int, rate: str, folder: Path, tag: str = "d", 
     if d.grain and grain:
         gw, gh = (w, h) if k <= 1 else (2 * round(w / k / 2), 2 * round(h / k / 2))
         strength = round(d.grain * GRAIN_MOST * 219 / _FFMPEG_GRAIN)  # brightness is 219 steps in a video
+        # ffmpeg's noise is made in 8 bits; the picture it goes on keeps its 10. Said to be Rec.709 as that is: turned into it, grey came out darker
         size = "" if (gw, gh) == (w, h) else f",scale={w}:{h}:flags=neighbor"
-        out.append(f"{_AS_709},format=yuv420p[{tag}p];color=c=0x828282:s={gw}x{gh}:r={rate},format=yuv420p,noise=c0s={max(1, strength)}:c0f=t{size}[{tag}g];"
+        out.append(f"{_AS_709},format=yuv420p10[{tag}p];color=c=gray:s={gw}x{gh}:r={rate},format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,lutyuv=128:128:128,noise=c0s={max(1, strength)}:c0f=t{size},format=yuv420p10[{tag}g];"
                    f"[{tag}p][{tag}g]blend=all_mode=grainmerge:shortest=1")
     return out

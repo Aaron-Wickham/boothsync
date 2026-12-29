@@ -36,7 +36,7 @@ from boothsync.api import export_saving as saving
 from boothsync.api.export_saving import NAME_BYTES, fit as _fit, safe_name as _safe_name
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.camera_colour import as_normal, picture_at, preview_lut, profile_of, rec_lut
-from boothsync.defaults import load_defaults, save_defaults
+from boothsync.defaults import change_defaults, load_defaults
 from boothsync.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
 from boothsync.edit.people import PeopleAnalysis
 from boothsync.edit.store import read_edit
@@ -52,7 +52,7 @@ from boothsync.export.lufs import Loudness, plan_trim, target_lufs
 from boothsync.export.mixdown import apply_trim, measure_sequence
 from boothsync.export.timeline import LEVEL_MAX
 from boothsync.export.fades import fade_plan, master_gain, room_level
-from boothsync.export.full_set import default_room_camera, effective, full_set_sequence, limits, room_camera_for, room_cameras, sequence_window
+from boothsync.export.full_set import default_room_camera, effective, full_set_sequence, limits, room_camera_for, room_cameras, sequence_window, sound_reach
 from boothsync.export.loudness import MAX_DB, master_peak_db, measured_room_gain_db
 from boothsync.export.rate import export_fps, rate_view
 from boothsync.export.xmeml import write_xmeml
@@ -766,16 +766,23 @@ def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], cap
             for label in capped]
     # a handle raised to the fades' minimum, or shortened to where the cameras or the room sound reach
     lim = limits(c.project, settings, c.a.music_span)
+
+    def room_sound(label: str, at_start: bool) -> str:
+        reach = sound_reach(c.project, room_camera_for(c.project, settings, c.a.music_span))
+        if at_start:
+            return f"the room sound ({label}) starts " + ("after the music does." if reach[0] > c.a.music_span[0] else "there.")
+        return f"the room sound ({label}) stops " + ("before the music does." if reach[1] < c.a.music_span[1] else "there.")
+
     if eff.lead_clamped and eff.lead_s > settings.lead_s:
         out.append(f"The start moved to {eff.lead_s} s before the music so the fades fit.")
     elif eff.lead_clamped:
         out.append(f"The lead was shortened from {settings.lead_s} s to {eff.lead_s} s: "
-                   + (f"the room sound ({lim.lead_room}) starts there." if lim.lead_room else "the cameras do not reach further back."))
+                   + (room_sound(lim.lead_room, True) if lim.lead_room else "the cameras do not reach further back."))
     if eff.tail_clamped and eff.tail_s > settings.tail_s:
         out.append(f"The end moved to {eff.tail_s} s after the music so the fades fit.")
     elif eff.tail_clamped:
         out.append(f"The tail was shortened from {settings.tail_s} s to {eff.tail_s} s: "
-                   + (f"the room sound ({lim.tail_room}) stops there." if lim.tail_room else "the cameras do not reach further on."))
+                   + (room_sound(lim.tail_room, False) if lim.tail_room else "the cameras do not reach further on."))
     return out
 
 
@@ -1051,7 +1058,7 @@ def patch_settings(project_id: str, body: Any = Body(None), es: EditService = De
     # what the next project starts with, too: the same links and name go under every set
     last = {k: body[k] for k in ("description_note", "artist") if isinstance(body.get(k), str)}
     if last:
-        save_defaults(load_defaults().model_copy(update=last))
+        change_defaults(lambda _: last)
     return _view(es, project_id)
 
 

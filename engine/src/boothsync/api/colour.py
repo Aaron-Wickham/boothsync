@@ -27,6 +27,7 @@ Routes under /api/projects/{project_id}/colour:
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from functools import lru_cache
 from itertools import pairwise, zip_longest
@@ -46,6 +47,7 @@ from boothsync.camera_colour import camera_state, log_cameras, picture_at, profi
 from boothsync.colour_files import choose_file, own_names
 from boothsync.colour_match import apply as apply_match, decode_frame
 from boothsync.edit.footage import recording_spans
+from boothsync.edit.models import Shot
 from boothsync.edit.picture import whole_shots
 from boothsync.export.timeline import CutColour
 from boothsync.grade import (
@@ -199,9 +201,13 @@ def _cut_at(shots: list, t: float):
     return next(s for s in shots if s.start == span[0]), span[1]
 
 
-def _set_cut(es: EditService, project_id: str, t: float, locked: bool | None = None, **change) -> None:
-    shot, _ = _cut_at(set_shots(es, project_id), t)
-    es.patch_shots(project_id, [SetColourOp(**({"op": "set_colour", "t": shot.start, "grade": shot.grade, "grade_to": shot.grade_to, "look": shot.look, "locked": locked} | change))])
+def _set_cut(es: EditService, project_id: str, t: float, change: Callable[[Shot, float], dict], locked: bool | None = None) -> None:
+    """`change(the cut, its end)` in its colour, the rest of it left as it is by then: two changes at once both hold."""
+    def op(shots: list[Shot]) -> list:
+        shot, end = _cut_at(shots, t)
+        return [SetColourOp(**({"op": "set_colour", "t": shot.start, "grade": shot.grade, "grade_to": shot.grade_to, "look": shot.look, "locked": locked} | change(shot, end)))]
+
+    es.patch_shots(project_id, op)
 
 
 def _finer(es: EditService, svc: Services, project_id: str, p: Project, now: dict[str, Look], shots: list) -> dict:
@@ -272,11 +278,15 @@ def patch_look(project_id: str, body: Any = Body(None), es: EditService = Depend
         return look
 
     if at.cut_t is not None:
-        p, shots = svc.load(project_id), set_shots(es, project_id)
-        shot, end = _cut_at(shots, at.cut_t)
-        section = section_grade(p, _parts(es, project_id), (shot.start + end) / 2)
-        wider = (section and section.look) or (mood_of(p, shot.camera_id) if shot.camera_id else p.colour_look)
-        _set_cut(es, project_id, at.cut_t, body.get("locked"), look=None if follow else new(p, shot.look or wider))
+        p, parts = svc.load(project_id), _parts(es, project_id)
+
+        def own(shot: Shot, end: float) -> dict:
+            section = section_grade(p, parts, (shot.start + end) / 2)
+            wider = (section and section.look) or (mood_of(p, shot.camera_id) if shot.camera_id else p.colour_look)
+            return {"look": None if follow else new(p, shot.look or wider)}
+
+        _cut_at(set_shots(es, project_id), at.cut_t)  # 404 before anything is changed
+        _set_cut(es, project_id, at.cut_t, own, body.get("locked"))
         return _view(es, svc, project_id)
     parts = _parts(es, project_id) if at.section_t is not None else []
 
@@ -335,7 +345,7 @@ def _put_grade(es: EditService, svc: Services, project_id: str, at: At, grade: G
     if at.cut_t is not None:
         _cut_at(set_shots(es, project_id), at.cut_t)  # 404 before anything is changed
         svc.mutate(project_id, ready)
-        _set_cut(es, project_id, at.cut_t, locked, **{"grade_to" if at.end else "grade": grade}, **own)
+        _set_cut(es, project_id, at.cut_t, lambda *_: {"grade_to" if at.end else "grade": grade} | own, locked)
         return
     parts = _parts(es, project_id) if at.section_t is not None else []
 
@@ -534,7 +544,12 @@ def add_files(project_id: str, body: Any = Body(None), es: EditService = Depends
         if not isinstance(body["paths"], list) or not body["paths"] or not all(isinstance(x, str) for x in body["paths"]):
             raise _bad("paths: files or folders")
         picked_paths = [Path(x).expanduser() for x in body["paths"]]
-        sources = [s for x in picked_paths for s in (look_files.in_folder(x) if x.is_dir() else [x])]
+        sources: list[Path] = []
+        for x in picked_paths:
+            inside = look_files.in_folder(x) if x.is_dir() else [x]
+            if (more := len(inside) - look_files.MOST) > 0:
+                failed.append({"name": f"{more} more in {x.name}", "why": f"only the first {look_files.MOST} of a folder are added at once"})
+            sources += inside[:look_files.MOST]
         if not sources:
             raise ApiError(400, {"error": "bad_colour_file", "detail": "There are no color files in that folder."})
         for source in sources:

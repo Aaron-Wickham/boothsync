@@ -33,6 +33,8 @@ _NAMES = {"gp_log2": "gp log ?2", "gp_log": "gp log", "dlog_m": "d log ?m", "dlo
 
 def named_log(text: str) -> str | None:
     """The log a file's name or title speaks of: "DJI_DLogM_to_Rec709" -> dlog_m."""
+    if not re.search(r"panasonic|lumix|varicam|v[ _-]?gamut|709", text, re.I):
+        text = re.sub(r"(?<![A-Za-z])[Vv]log(?![A-Za-z])", " ", text)  # a vlog is a video blog: V-Log is written with its L
     words = re.sub(r"[\s_\-–]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text)).lower()
     words = re.sub(r"\b(gp|d|s|c|n|v|f|i|l|om) ?log", r"\1 log", words)
     words = re.sub(r"(log ?\d)(?=s ?gamut)", r"\1 ", words)
@@ -70,7 +72,7 @@ def in_folder(folder: Path) -> list[Path]:
     """The colour files in a folder and those in it. A .png there is a picture until it is picked by itself."""
     kinds = {f".{e}" for e in EXTENSIONS} - {".png"}
     return sorted((f for f in folder.rglob("*") if f.suffix.lower() in kinds and not f.name.startswith(".") and f.is_file()),
-                  key=lambda f: str(f).lower())[:MOST]
+                  key=lambda f: str(f).lower())
 
 
 def table_path(project_dir: Path, file_id: str) -> Path:
