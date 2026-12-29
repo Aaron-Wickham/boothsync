@@ -40,6 +40,9 @@ const GRIP_HALF = 6;
 
 export default function ExportHandles({ view, widthPx, plan, limits, onChange, onReveal }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  // a zoom or a scroll during a drag: the pointer is read on the scale shown now
+  const scale = useRef({ view, widthPx });
+  scale.current = { view, widthPx };
   // a value the engine hasn't answered yet (keys) or a drag in progress, per edge
   const [local, setLocal] = useState<Partial<Record<Edge, number>>>({});
   const report = useEdgeDrag();
@@ -94,7 +97,7 @@ export default function ExportHandles({ view, widthPx, plan, limits, onChange, o
     let at = was;
     const toS = (clientX: number) => {
       const left = box.current?.getBoundingClientRect().left ?? 0;
-      return secondsFromTime(edge, xToTime(clientX - left, view, widthPx), plan, limits);
+      return secondsFromTime(edge, xToTime(clientX - left, scale.current.view, scale.current.widthPx), plan, limits);
     };
     const tAt = (s: number) => (edge === "start" ? plan.musicStart - s : plan.musicEnd + s);
     report(tAt(was));

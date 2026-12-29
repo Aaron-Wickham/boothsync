@@ -37,6 +37,9 @@ const LABEL: Record<ClipEdge, string> = {
 
 export default function ClipHandles({ view, widthPx, span: shown, beats, downbeats, drops, onChange, onReveal }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  // a zoom or a scroll during a drag: the pointer is read on the scale shown now
+  const scale = useRef({ view, widthPx });
+  scale.current = { view, widthPx };
   // a drag in progress, or a move the engine hasn't answered yet
   const [local, setLocal] = useState<ClipSpanTimes | null>(null);
   const report = useEdgeDrag();
@@ -80,7 +83,7 @@ export default function ClipHandles({ view, widthPx, span: shown, beats, downbea
     let at: ReturnType<typeof dragHandle> = { ...was, stopped: null };
     const toSpan = (ev: PointerEvent) => {
       const left = box.current?.getBoundingClientRect().left ?? 0;
-      return dragHandle(edge, was, ev.shiftKey && downbeats.length ? downbeats : beats, xToTime(ev.clientX - left, view, widthPx));
+      return dragHandle(edge, was, ev.shiftKey && downbeats.length ? downbeats : beats, xToTime(ev.clientX - left, scale.current.view, scale.current.widthPx));
     };
     // the picture shows the clip's first frame, or its last: at the end itself the clip is over
     const frameAt = (s: ClipSpanTimes) => (edge === "start" ? s.start : s.end - LAST_FRAME_S);
