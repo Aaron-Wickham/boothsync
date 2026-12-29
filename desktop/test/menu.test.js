@@ -115,3 +115,15 @@ test("Open Recent goes through the app, which looks whether the project is still
   file.find((i) => i.label === "Open Recent").submenu[0].click();
   assert.deepEqual(opened, ["p1"]);
 });
+
+test("on a Mac the menu bar takes a key the page let through: an item the page answers does nothing then, a click still acts", () => {
+  const got = [];
+  const menu = buildMenu({ ...base, state: { ...clipsState.state, screen: "cuts", selection: "cut" }, clips: null, send: (id) => got.push(id) });
+  const find = (m, label) => menu.find((x) => x.label === m).submenu.find((i) => i.label === label);
+  find("View", "Program").click({}, null, { triggeredByAccelerator: true }); // P typed in a text field
+  find("Playback", "Back 1 Frame").click({}, null, { triggeredByAccelerator: true }); // ← in one
+  assert.deepEqual(got, []);
+  find("View", "Program").click({}, null, {});
+  find("File", "Export…").click({}, null, { triggeredByAccelerator: true }); // ⌘E is the menu's own key
+  assert.deepEqual(got, ["view.program", "file.export"]);
+});

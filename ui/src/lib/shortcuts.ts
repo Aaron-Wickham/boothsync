@@ -209,6 +209,35 @@ export function isTyping(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
 }
 
+/** The control a press of the pointer put the focus on, if the focus is still there. */
+let clicked: EventTarget | null = null;
+if (typeof window !== "undefined") {
+  let pressing = false;
+  window.addEventListener("pointerdown", () => (pressing = true), true);
+  window.addEventListener("focusin", (e) => (clicked = pressing ? e.target : null), true);
+  window.addEventListener(
+    "pointerup",
+    (e) => {
+      pressing = false;
+      // a click on the control that already had the focus moves no focus, and is a click all the same
+      const a = document.activeElement;
+      if (a && a !== document.body && e.target instanceof Node && a.contains(e.target)) clicked = a;
+    },
+    true,
+  );
+}
+
+/**
+ * True when the focused control was clicked, not tabbed to. A clicked control gives the arrow keys back to the
+ * timeline (the click was the whole choice); one reached with Tab keeps them, so every control still works by keys.
+ * A text field always keeps them: they move its caret.
+ */
+export function clickedControl(target: EventTarget | null): boolean {
+  if (target !== clicked || !(target instanceof HTMLElement) || target === document.body) return false;
+  if (target.isContentEditable || target.tagName === "TEXTAREA" || target.tagName === "SELECT") return false;
+  return !(target instanceof HTMLInputElement) || NOT_TEXT.has(target.type);
+}
+
 const NOT_TEXT = new Set(["range", "checkbox", "radio", "button", "submit", "file", "color"]);
 const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 

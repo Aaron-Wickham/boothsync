@@ -1,7 +1,9 @@
 // The menu bar. Every item is an action the screens already have: it is sent to the page
 // (ui/src/lib/appMenu.ts), which presses the same key or calls the same function. Keys the page
-// itself answers (Space, Y, D, ⌥1 …) are shown but not taken (registerAccelerator: false), so
-// typing in a field still types. Items grey out from what the page reports (`state`).
+// itself answers (Space, Y, D, ⌥1 …) are shown but not taken, so typing in a field still types:
+// registerAccelerator: false does that on Windows and Linux. A Mac's menu bar takes every key the
+// page let through (a letter typed in a field, an arrow in one), so there such an item does
+// nothing when its key chose it (`triggeredByAccelerator`); a click on it still acts. Items grey out from what the page reports (`state`).
 "use strict";
 const { Menu, app } = require("electron");
 
@@ -56,7 +58,7 @@ function buildMenu(o) {
   const sel = s.selection || null;
   // a dialog open on the page has to be answered first: what the page would do waits, greyed (a popover or a tour
   // card just closes, ui/src/lib/useAppMenu.ts). Undo and Redo stay: they are a text field's own while one is typed in
-  const item = (label, id, extra = {}) => ({ label, click: () => o.send(id, extra.arg), ...extra, ...(s.dialog && !id.startsWith("edit.") ? { enabled: false } : {}) });
+  const item = (label, id, extra = {}) => ({ label, click: (_item, _window, event) => (extra.registerAccelerator === false && event?.triggeredByAccelerator ? undefined : o.send(id, extra.arg)), ...extra, ...(s.dialog && !id.startsWith("edit.") ? { enabled: false } : {}) });
   const key = (accel) => ({ accelerator: accel, registerAccelerator: false }); // shown; the page answers the key
 
   const template = [
