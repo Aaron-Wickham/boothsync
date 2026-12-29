@@ -4,7 +4,7 @@
  * where the level has its own; no silent overwrites (Review Focus 3); a cut's Motion locks it (Review
  * Focus 4). The engine is a small fake: settings and shots live in `state`, each answer reads them.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EffectSetting, EffectSettings, EngineEvent, Project, Shot, ShotOp, SyncResult } from "../api/types";
@@ -518,10 +518,12 @@ describe("Motion panel: the timeline", () => {
     expect(cut3.querySelector<HTMLElement>(".motion-wedge")?.style.height).toBe("67%");
     expect(row.getByRole("button", { name: /^Cut 1:/ }).querySelector(".motion-wedge")).toBeNull();
     // focus shows the same words
-    fireEvent.focus(cut3);
-    expect(screen.getByTestId("motion-tip")).toHaveTextContent("Zoom in 6% · from Whole set");
+    await waitFor(() => {
+      fireEvent.focus(cut3); // again if cuts or a width that landed since took the tip away
+      expect(screen.getByTestId("motion-tip")).toHaveTextContent("Zoom in 6% · from Whole set");
+    });
     fireEvent.blur(cut3);
-    expect(screen.queryByTestId("motion-tip")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("motion-tip")).toBeNull());
 
     fireEvent.click(cut3);
     const p = await panel();
@@ -626,8 +628,12 @@ describe("Motion panel: review follow-ups", () => {
     fireEvent.click(await p.findByRole("button", { name: /^Keep/ })); // the cuts still have their own Motion: keep them
     await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Not saved"));
     expect(screen.getByTestId("fx-save")).toHaveAttribute("role", "alert"); // at the top of the panel, by what was clicked
+    const reads = a.getEdit.mock.calls.length;
     fireEvent.click(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" }));
-    await new Promise((r) => setTimeout(r, 50));
+    // it reads the cuts again; let that answer land, since clears would be sent after it
+    await waitFor(() => expect(a.getEdit.mock.calls.length).toBeGreaterThan(reads));
+    await act(async () => void (await Promise.allSettled(a.getEdit.mock.results.map((r) => r.value))));
+    await waitFor(() => expect(screen.queryByTestId("fx-save")).toBeNull());
     expect(a.patchShots).toHaveBeenCalledTimes(1);
   });
 

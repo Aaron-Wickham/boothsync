@@ -848,10 +848,15 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     expect(shots[2]).toHaveAccessibleDescription("On the drop");
     expect(shots[3]).toHaveAttribute("title", "Every 8 beats");
     expect(screen.queryByTestId("cut-tip")).toBeNull();
-    act(() => shots[3].focus());
-    expect(screen.getByTestId("cut-tip")).toHaveTextContent("Every 8 beats");
-    act(() => shots[3].blur());
-    expect(screen.queryByTestId("cut-tip")).toBeNull();
+    // cuts, a width or a map that land after the focus take the tip away until the next one: focus until it holds
+    await waitFor(async () => {
+      const cut = (await shotButtons())[3];
+      act(() => cut.blur());
+      act(() => cut.focus());
+      expect(screen.getByTestId("cut-tip")).toHaveTextContent("Every 8 beats");
+    });
+    act(() => (document.activeElement as HTMLElement).blur());
+    await waitFor(() => expect(screen.queryByTestId("cut-tip")).toBeNull());
   });
 
   const deferred = () => {
