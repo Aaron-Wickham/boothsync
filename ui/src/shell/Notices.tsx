@@ -1,6 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Project } from "../api/types";
+import { useEngineEvents } from "../lib/engine";
 import { ENGINE_LOST_COPY } from "../lib/errors";
+import { colourTrouble, onColourTrouble, retryColours } from "../lib/liveColour";
 import { Notice } from "../ui/Notice";
 import { soundRows } from "../lib/roomSound";
 
@@ -35,7 +37,7 @@ export function missingLocations(paths: string[]): string[] {
 const CHECK_FEEDBACK_MS = 3000;
 
 function stillMissing(p: Project | null): boolean {
-  return p === null || p.master_offline || soundRows(p).some((c) => c.recordings.some((r) => r.offline));
+  return p === null || anyOffline(p);
 }
 
 export function OfflineNotice({ project, onCheck }: { project: Project; onCheck: () => Promise<Project | null> }) {
@@ -108,6 +110,29 @@ export function EngineLostNotice({ onRetry }: { onRetry: () => Promise<unknown> 
     </Notice>
   );
 }
+
+const CANT_SHOW = { chip: "the color", detail: "Detail" };
+
+/** A picture on screen isn't in its color. `onColour`: on the Color step, whose panel says itself that this Mac can't draw it. */
+export function ColourNotice({ onColour }: { onColour: boolean }) {
+  const trouble = useSyncExternalStore(onColourTrouble, colourTrouble);
+  useEngineEvents((e) => e.type === "reconnected" && retryColours());
+  if (!trouble || (trouble === "chip" && onColour)) return null;
+  if (trouble === "table")
+    return (
+      <Notice bar tone="warning" role="status" action={{ label: "Try again", onClick: retryColours }}>
+        Couldn't load the color of the picture.
+      </Notice>
+    );
+  return (
+    <Notice bar tone="warning" role="status">
+      {`This Mac can't show ${CANT_SHOW[trouble]} here. The video you save still has it.`}
+    </Notice>
+  );
+}
+
+/** Something of the project's is on a drive that isn't connected. */
+export const anyOffline = (p: Project) => p.master_offline || soundRows(p).some((c) => c.recordings.some((r) => r.offline));
 
 /** Visually hidden polite live region. */
 export function LiveAnnouncer({ message }: { message: string }) {

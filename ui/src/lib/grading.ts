@@ -54,9 +54,20 @@ export function colourSummary(v: ColourSettings | null, matched: boolean, projec
 
 const COPIED = "boothsync:grade";
 export const copyGrade = (g: Grade) => writeNow(COPIED, g);
+const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** `v` could be a grade's `key`: a number, a list, or a set of numbers (Detail) or of parts (the rest). */
+function fits(key: keyof Grade, v: unknown): boolean {
+  const as = NEW_GRADE[key];
+  if (typeof as === "number") return Number.isFinite(v);
+  if (Array.isArray(as)) return Array.isArray(v);
+  return plain(v) && Object.values(v).every((x) => (key === "detail" ? Number.isFinite(x) : !!x && typeof x === "object"));
+}
+/** The grade that was copied; null when there is none, or what is kept isn't one. */
 export function copiedGrade(): Grade | null {
   const v = readStored(COPIED);
-  return v && typeof v === "object" && !Array.isArray(v) ? { ...NEW_GRADE, ...(v as Partial<Grade>) } : null;
+  if (!plain(v)) return null;
+  const has = (Object.keys(NEW_GRADE) as (keyof Grade)[]).filter((k) => v[k] !== undefined);
+  return has.length && has.every((k) => fits(k, v[k])) ? { ...NEW_GRADE, ...Object.fromEntries(has.map((k) => [k, v[k]])) } : null;
 }
 
 // ---- what is on screen ----
@@ -76,10 +87,16 @@ export const shownNow = () => read(document.querySelector<HTMLCanvasElement>(`.v
 /** A camera's picture, seen or not. */
 export const pictureOf = (cameraId: string) => read(document.querySelector<HTMLCanvasElement>(`.video-grid.program [data-testid="tile-${CSS.escape(cameraId)}"] ${DRAWN}`));
 
+/** A table that has been asked for this long gives way to a newer one. */
+export const STUCK_MS = 5000;
+
 /** Draws a grade that isn't saved: one request at a time, always the newest, so a drag never queues up. */
 export class Drafts {
   private next: GradeDraft | null = null;
   private busy = false;
+  /** stops the request that is out; `late`: it has been out for STUCK_MS */
+  private out: AbortController | null = null;
+  private late = false;
   private run = 0;
   private within: [number, number] | null = null;
   constructor(private readonly projectId: string) {}
@@ -91,6 +108,7 @@ export class Drafts {
     this.next = { rec_id: on.rec, of: on.of, ...d };
     this.within = within;
     if (!this.busy) void this.send();
+    else if (this.late) this.out?.abort();
   }
 
   /** An area of the picture on screen goes somewhere else, with the tables there are. False when it isn't drawn there. */
@@ -106,6 +124,7 @@ export class Drafts {
   clear(): void {
     this.next = null;
     this.run++;
+    this.out?.abort();
     clearDrafts();
   }
 
@@ -115,13 +134,23 @@ export class Drafts {
       const d = this.next;
       const { run, within } = this;
       this.next = null;
+      const out = new AbortController();
+      this.out = out;
+      this.late = false;
+      const timer = setTimeout(() => {
+        this.late = true;
+        if (this.next) out.abort();
+      }, STUCK_MS);
       try {
-        const cube = parseCube(await colourApi.draft(this.projectId, d));
+        const cube = parseCube(await colourApi.draft(this.projectId, d, out.signal));
         if (run === this.run) setDraft(d.rec_id, d.of, cube, within);
       } catch {
         // the picture stays as it was; saving says what is wrong
+      } finally {
+        clearTimeout(timer);
       }
     }
+    this.out = null;
     this.busy = false;
   }
 }

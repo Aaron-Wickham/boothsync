@@ -88,6 +88,8 @@ interface SendOptions {
   timeout?: "change" | "long" | null;
   /** a body sent as it is (a file's bytes) instead of JSON */
   raw?: BodyInit;
+  /** the caller's own way to stop it, a change too: it then fails as `aborted` */
+  signal?: AbortSignal;
 }
 
 let ambient: AbortSignal | undefined;
@@ -190,9 +192,9 @@ async function send(method: string, url: string, body?: unknown, opts: SendOptio
   const scope = read ? ambient : undefined;
   const ms = opts.timeout === null ? null : opts.timeout === "long" ? limits.long : read && opts.timeout !== "change" ? limits.read : limits.change;
   const timer = ms === null ? undefined : timeoutSignal(ms);
-  const signals = [timer, scope].filter((s): s is AbortSignal => !!s);
+  const signals = [timer, scope, opts.signal].filter((s): s is AbortSignal => !!s);
   const failure = (e: unknown): ApiError => {
-    if (scope?.aborted) return new ApiError(0, "aborted", "");
+    if (scope?.aborted || opts.signal?.aborted) return new ApiError(0, "aborted", "");
     // `detail` says what ran out of time, for the message: a read can be asked again, a change wasn't saved
     if (timer?.aborted) return new ApiError(0, "timeout", read ? "read" : "change");
     return new ApiError(0, "network", e instanceof Error ? e.message : String(e));
@@ -676,7 +678,7 @@ export const colourApi = {
   renamePreset: (presetId: string, name: string) => request<GradePreset>("PATCH", `/api/grade-presets/${seg(presetId)}`, { name }),
   removePreset: (presetId: string) => request<{ ok: true }>("DELETE", `/api/grade-presets/${seg(presetId)}`),
   /** The table for a grade that isn't saved. Not a change, so it isn't counted as one of ours (`noteChange`). */
-  draft: async (id: string, d: GradeDraft): Promise<ArrayBuffer> => read(await send("POST", `${base(id)}/colour/draft`, d), (res) => res.arrayBuffer()),
+  draft: async (id: string, d: GradeDraft, signal?: AbortSignal): Promise<ArrayBuffer> => read(await send("POST", `${base(id)}/colour/draft`, d, { signal }), (res) => res.arrayBuffer()),
   /** What a spot in the picture says; `rgb` (0 to 1) is as the recording has it, before any table. */
   pick: async (id: string, d: GradeDraft & { rgb: [number, number, number] }) =>
     read(await send("POST", `${base(id)}/colour/pick`, d), (res) => res.json() as Promise<{ white: { temperature: number; tint: number } | null; hue: number | null }>),
