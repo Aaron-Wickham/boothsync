@@ -363,6 +363,7 @@ describe("Tracklist: music sources and match confidence", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await waitFor(() => expect(mu.importHistory).toHaveBeenCalledWith("p1", { path: "/Users/me/set.cue" }));
     expect(screen.queryByLabelText("DJ history file")).toBeNull();
+    await quiet();
   });
 
   it("Choose… opens the app's DJ-history picker (rekordbox, Serato, Traktor, CUE), not a plain file picker", async () => {
