@@ -264,8 +264,8 @@ def test_a_long_recording_of_something_else_gets_no_made_up_place():
     assert right.status == "ok" and abs(right.offset_s - 100) < 0.001
 
 
-# (seconds in, how far the check point is from its place, how well it matches): what real cameras of a set gave
-# under a crowd twice as loud as the music, 40 ppm of clock included, and what the same cameras gave with another set's
+# (seconds in, how far the check point is from its place, how well it matches). Made-up numbers in the shape real ones
+# have: weak points on one line, 40 ppm of clock, for a camera under a loud crowd; weak points anywhere for another set's
 CROWD = [(4, 0.0002, 0.05), (34, 0.0014, 0.0), (64, 0.0026, 0.14), (94, 0.0038, 0.0), (124, 0.005, 0.2)]
 ELSEWHERE = [(4, 0.31, 0.03), (34, -0.42, 0.0), (64, 0.08, 0.05), (94, 0.47, 0.0), (124, -0.19, 0.02)]
 
