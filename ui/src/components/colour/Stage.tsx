@@ -170,6 +170,7 @@ export function StageCameras({ cameras, playhead, airAt, onPick }: { cameras: St
             >
               <span className="stage-cam-pic">
                 <canvas data-camera={camera.id} width={TILE_W} height={216} aria-hidden="true" />
+                {dark.includes(camera.id) && <span className="stage-cam-none" aria-hidden="true">No picture</span>}
               </span>
               <span className="stage-cam-name">
                 <CamChip n={n} color={color} reuse={reuse} />
@@ -217,7 +218,7 @@ export function StageOver({ playhead, airAt, cameras, showing, picking, onPickEn
           <span className="stage-cap right">After</span>
         </>
       ) : (
-        cam && <span className="stage-cap">{showing === "before" ? `Before, ${cam.camera.label}` : cam.camera.label}</span>
+        cam && <span className="stage-cap"><span>{showing === "before" ? `Before, ${cam.camera.label}` : cam.camera.label}</span></span>
       )}
       {shaping && !picking && showing !== "before" && <AreaShape {...shaping} />}
       {picking && <PickLayer picking={picking} onEnd={onPickEnd} />}
