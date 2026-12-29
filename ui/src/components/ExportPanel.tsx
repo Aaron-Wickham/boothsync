@@ -231,9 +231,9 @@ function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
         </Button>
       </div>
       {off && (
-        <span id={`${id}-off`} className="sr-only">
+        <p id={`${id}-off`} className="t-caption disabled-reason">
           {off}
-        </span>
+        </p>
       )}
     </>
   );
@@ -834,6 +834,9 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
       <>
         {/* what the last export wrote and what needs a look scroll in their own box; the buttons under them never do */}
         <div className="export-foot-info group" hidden={!!taken && !lost}>
+          {/* what is being made now comes first: the box is short in a short window */}
+          {sound?.graded && clipsEnd !== "done" && <RenderStatus projectId={project.id} state={clips} onCancel={() => renders.cancel(GRADED)} onReveal={reveal} label="Making graded clips" what="graded clips" />}
+          <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} primary={videoShown} />
           {editor && <EditorHandoff path={editor.path} onReveal={() => reveal(editor.path)} />}
           {last && (
             <ExportHandoff
@@ -861,8 +864,6 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {failed && <ErrorLine className="notice error" words={failed} />}
           {editorMine && <ExportWarnings warnings={editorMine.warnings} />}
           {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
-          {sound?.graded && clipsEnd !== "done" && <RenderStatus projectId={project.id} state={clips} onCancel={() => renders.cancel(GRADED)} onReveal={reveal} label="Making graded clips" what="graded clips" />}
-          <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} primary={videoShown} />
           {/* saved before the app was last opened: its job is gone, the file isn't */}
           {videoShown && !render.job && (
             <div className="render-status group" role="group" aria-label="Video">

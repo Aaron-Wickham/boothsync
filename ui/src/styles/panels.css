@@ -107,7 +107,7 @@
 .saved-file:hover { text-decoration: underline; }
 .saved-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* what an export wrote scrolls in its own box, so the buttons under it are always in view */
-.export-foot-info { max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; }
+.export-foot-info { max-height: clamp(calc(3 * var(--btn-h-lg)), 100dvh - 580px, 30dvh); /* a short window keeps the settings' room: three lines here, the rest scrolls */ overflow-y: auto; overscroll-behavior: contain; }
 
 /* ---- Drops: one row pattern for a drop and for a suggestion ---- */
 .drops-meter { display: flex; flex-direction: column; gap: var(--sp-2); }

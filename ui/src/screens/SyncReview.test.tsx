@@ -915,7 +915,7 @@ describe("Sync: header and next-step strip", () => {
     const cont = screen.getByRole("button", { name: "Next: Drops" });
     expect(cont).toBeDisabled();
     expect(cont).toHaveAccessibleDescription("Waiting for sync");
-    expect(cont.closest(".next-pill")).toHaveAttribute("title", "Waiting for sync");
+    expect(cont.closest(".next-pill")).toHaveTextContent("Waiting for sync");
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync");
     expect(screen.queryByRole("dialog")).toBeNull();

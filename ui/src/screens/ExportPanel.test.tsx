@@ -762,6 +762,25 @@ describe("Export panel: the crowd's level", () => {
 });
 
 describe("Export panel: where the music starts and ends", () => {
+  it("off: both buttons say why, on the screen", async () => {
+    state = { ...DEFAULTS };
+    function Off() {
+      const exp = useExport("p1");
+      return <ExportPanel project={PROJECT} exp={exp} player={player} music={{ duration: 2025, edited: { start: false, end: false }, now: () => 0, set: vi.fn(), off: "The song map isn't ready" }} />;
+    }
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <Off />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    const start = await screen.findByRole("button", { name: "Start at playhead" });
+    expect(start).toBeDisabled();
+    expect(start).toHaveAccessibleDescription("The song map isn't ready");
+    expect(within(panel()).getByText("The song map isn't ready")).not.toHaveClass("sr-only");
+  });
+
   it("shows the music's span; Start / End at playhead move an edge; ⋯ moves it to the master's edge, or back", async () => {
     const set = vi.fn();
     state = { ...DEFAULTS };

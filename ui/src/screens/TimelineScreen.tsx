@@ -2148,7 +2148,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     ) : null;
   // ---- the way forward: one button at the app bar's right, on every step but the last. White unless the panel
   // holds something more pressing (Make cuts, Update cuts, Re-run analysis); on Export saving the video is the way forward ----
-  const noFootage = master === "unset" || lanes.length === 0 ? "Add the music and your cameras first" : null;
+  const noFootage = master === "unset" ? "Add the music first" : lanes.length === 0 ? "Add a camera first" : null;
   const noCuts = editView && !editView.edit ? "Make your cuts first" : null;
   const go = (to: string) => () => navigate(`/p/${project.id}/${to}`);
   // Auto grade is the white button on Color until it has been used
