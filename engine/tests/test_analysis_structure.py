@@ -217,9 +217,9 @@ def test_drop_at_unsure_downbeat_is_timed_at_its_own_kick_onset():
     assert d.beat_unsure and d.bar == 49
     assert d.t == pytest.approx(t_on, abs=0.011)
     assert (d.kind, d.confidence) == ("full", "high")
-    # no kick onsets to time it by: kept at the grid time, but never visible
+    # no kick onsets to time it by: a drop still, kept at the grid time and never timed
     d2 = fd(feats, grid)[0]
-    assert d2.beat_unsure and d2.confidence != "high" and d2.t == pytest.approx(t_down)
+    assert d2.beat_unsure and d2.visible and not d2.timed and d2.t == pytest.approx(t_down)
 
 
 @pytest.mark.parametrize("early", [0.25, 0.45, 0.5])
@@ -234,7 +234,7 @@ def test_unsure_drop_is_not_timed_at_a_fill_before_the_downbeat(early):
     assert d.t == pytest.approx(t_down, abs=0.011)
     # a hit within half a beat before the kick: from the envelope alone it can't be told from a
     # syncopated groove whose "1" precedes an off-beat chain, so the drop is held (never off-beat)
-    assert not d.timed and not d.visible
+    assert d.visible and not d.timed
 
 
 @pytest.mark.parametrize("early", [0.75, 1.0, 2.0])
@@ -269,7 +269,7 @@ def test_unsure_drop_with_syncopated_kicks_is_never_timed_off_beat(pattern, late
     hits = [(true + 4 * b * P + q * P, h) for b in range(8) for q, h in SYNCOPATED[pattern]]
     d = fd(feats, grid, hits)[0]
     assert not d.timed or d.t == pytest.approx(true, abs=0.011)
-    assert not d.visible or d.timed
+    assert d.visible
 
 
 ANDS = [(q + 0.5, 1.0) for q in range(4)]
@@ -304,7 +304,7 @@ def test_unsure_drop_after_silence_is_never_timed_on_an_off_phase_head(pattern, 
     hits = [(true + 4 * b * P + q * P, h) for b in range(8) for q, h in (first if b < n_first else rest) + extra]
     d = fd(feats, grid, hits)[0]
     assert not d.timed or d.t == pytest.approx(true, abs=0.011)
-    assert not d.visible or d.timed
+    assert d.visible
 
 
 @pytest.mark.parametrize("late", [0.13, 0.15, 0.2])
@@ -339,7 +339,7 @@ def test_unsure_drop_is_never_timed_on_an_off_beat_chain(a, late):
     on_beat = abs(off - round(off)) <= 0.1
     assert on_beat or not d.timed
     assert not d.timed or d.t == pytest.approx(true, abs=0.011)
-    assert d.visible == d.timed
+    assert d.visible
 
 
 def test_unsure_drop_with_weak_off_beats_is_still_timed():
@@ -422,13 +422,13 @@ def test_kick_envelope_must_reach_the_end_of_the_last_bar():
         find_drops(feats, grid, kick_env=env, env_rate=RATE)
 
 
-def test_unsure_drop_with_only_an_off_beat_hit_is_not_high():
+def test_unsure_drop_with_only_an_off_beat_hit_is_not_timed():
     bars = build_drop()
     _, feats0 = make(bars)
     t_down = feats0[48].start
     grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
     d = fd(feats, grid, [(t_down - 0.2 * P, 1.0)])[0]  # one hit, no beat chain after it
-    assert d.confidence != "high" and d.t == pytest.approx(t_down)
+    assert not d.timed and d.t == pytest.approx(t_down)
 
 
 def test_drop_in_contested_span_takes_its_bar_phase_from_the_onset():
@@ -441,9 +441,9 @@ def test_drop_in_contested_span_takes_its_bar_phase_from_the_onset():
     assert d.phase_contested and not d.beat_unsure
     assert d.t == pytest.approx(t_real, abs=1e-3)  # beat timing is trusted: the grid beat itself
     assert d.kind == "full" and d.visible
-    # no onsets to resolve the phase: not visible
+    # no onsets to resolve the phase: at the grid's bar line, not timed
     d2 = fd(feats, grid)[0]
-    assert d2.phase_contested and d2.confidence != "high"
+    assert d2.phase_contested and not d2.timed and d2.t == pytest.approx(t_down)
 
 
 def test_drop_both_unsure_and_contested_resolves_phase_then_timing():
@@ -459,7 +459,7 @@ def test_drop_both_unsure_and_contested_resolves_phase_then_timing():
     assert d.visible
     # kicks that never stop (no beat without a hit before the return) leave the phase unresolved
     d2 = fd(feats, grid, [(t_down + (k - 12) * P, 1.0) for k in range(60)])[0]
-    assert d2.confidence != "high"
+    assert not d2.timed
 
 
 def test_drops_need_four_sustained_bars():
@@ -585,12 +585,33 @@ def test_the_arrangement_cutting_out_in_the_bar_before_is_not_a_low_cut():
     # pads up through the breakdown, no riser, never near silent -- but they cut out for the last bar
     bars = build_drop(riser=False)
     for i in range(32, 48):
-        bars[i] = dict(BREAK, other=0.9, loudness=0.5)
+        bars[i] = dict(BREAK, other=0.9, loudness=0.5) if i >= 40 else dict(FULL)
     grid, feats = make(bars)
     assert not fd(feats, grid)[0].visible  # nothing a DJ's low-cut couldn't do
     bars[47] = dict(BREAK, other=0.1, loudness=0.4)
     grid, feats = make(bars)
     assert [d.visible for d in fd(feats, grid)] == [True]
+
+
+def test_a_long_breakdown_is_not_a_low_cut_when_the_beat_comes_back_whole():
+    # 16 bars with no low end, the pads up and no riser: no DJ holds the lows out for that long
+    bars = build_drop(riser=False)
+    for i in range(32, 48):
+        bars[i] = dict(BREAK, other=0.9, loudness=0.5)
+    grid, feats = make(bars)
+    assert [d.bar for d in fd(feats, grid) if d.visible] == [49]
+    # a beat back at half its level is the next build starting, not the chorus
+    for i in range(48, 80):
+        bars[i] = dict(FULL, kick=0.6, bass=0.7, low=0.66)
+    grid, feats = make(bars)
+    assert not any(d.visible for d in fd(feats, grid))
+
+
+def test_a_break_the_groove_winds_down_into_did_not_come_back_harder():
+    # the kick is out a bar before the bass is: that bar is part of the stop, not the groove to compare with
+    bars = [dict(FULL) for _ in range(32)] + [dict(FULL, kick=0.0, bass=0.35, low=0.25), dict(FULL, kick=0.0, bass=0.1, low=0.05)]
+    grid, feats = make(bars + [dict(FULL, low=0.95) for _ in range(24)])
+    assert not any(d.visible for d in fd(feats, grid))
 
 
 # ---------------------------------------------------------------- energy

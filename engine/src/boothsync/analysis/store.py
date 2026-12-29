@@ -31,11 +31,13 @@ log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 # Bump when the pipeline's output changes meaningfully: older analyses then read as stale.
+# 4.2: more drops found (a beat back after a short, staged or restless breakdown) and one whose timing is
+# unsure is shown, still marked untimed
 # 4.1: per bar also the mix's and the low band's own dB, the "other" stem's brightness (tilt) and the drums'
 # mid-band hit rate (snare rolls) -- for builds, drop intensity and learned scores (boothsync.analysis.builds)
 # 4.0: levels read in fixed dB against the music around each bar, drops from kick-roll builds and short
 # breaks, songs cut by a length-scaled objective (3.0: tone + vocal level per bar, songs from the tone)
-ANALYSIS_VERSION = "4.1"
+ANALYSIS_VERSION = "4.2"
 FILE_NAME = "analysis.json"
 
 
