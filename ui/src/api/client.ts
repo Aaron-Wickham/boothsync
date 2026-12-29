@@ -297,7 +297,6 @@ export const api = {
   setMaster: (id: string, path: string) => request<Project>("PUT", `${base(id)}/master`, { path }),
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
   setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body, LONG),
-  clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
   /** what new projects start from (Settings) */
   getDefaults: () => request<ProjectDefaults>("GET", "/api/defaults"),
   patchDefaults: (patch: Partial<Pick<ProjectDefaults, "energy" | "plan" | "export_folder">> & { motion?: EffectSettingT; look?: LookSettings }) => request<ProjectDefaults>("PATCH", "/api/defaults", patch),
@@ -656,7 +655,6 @@ export const music = {
   importHistory: (id: string, body: { path: string; playlist?: string; place_files?: boolean }) => request<Job>("POST", `${base(id)}/music/history`, body, LONG),
   /** index the music folder and find its tracks in the set: job "library" */
   findInLibrary: (id: string, folder?: string) => request<Job>("POST", `${base(id)}/music/library`, folder ? { folder } : {}, LONG),
-  library: (id: string) => request<{ folder: string | null; indexed: number; failed: number; found: { folder: string; tracks: unknown[] } | null }>("GET", `${base(id)}/music/library`),
   /** AcoustID: job "lookup"; 409 lookup_unavailable without a key or fpcalc */
   lookup: (id: string) => request<Job>("POST", `${base(id)}/music/lookup`),
   lookupState: (id: string) => request<{ available: { ready: boolean; key_set: boolean; fpcalc: boolean; detail: string | null }; results: LookupResult[] | null }>("GET", `${base(id)}/music/lookup`),

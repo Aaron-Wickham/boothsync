@@ -109,6 +109,7 @@ export default function SetFolderDrop({
     if (!initialFolder || readInitial.current) return;
     readInitial.current = true;
     void read(initialFolder);
+    // read() is new on every render, and this reads once
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFolder]);
 

@@ -82,6 +82,7 @@ export function SideSlot({ name, side, width, onCollapse, onMove, screenRef, chi
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
+    // once per drag: not again as the pointer moves
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [move !== null]);
   useBlurCancel(move !== null, () => stop(null));
