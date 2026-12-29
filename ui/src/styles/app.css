@@ -103,7 +103,7 @@ a.btn, .brand { text-decoration: none; }
 
 .progress { display: flex; flex-direction: column; gap: var(--sp-1); }
 .progress-bar { height: 4px; background: var(--surface-3); border-radius: var(--r-sm); overflow: hidden; }
-.progress-bar > span { display: block; height: 100%; background: var(--text); transition: width var(--t-med) linear; }
+.progress-bar > span { display: block; height: 100%; background: var(--text); transition: width var(--t-med); }
 .progress.failed .progress-bar > span { background: var(--danger); }
 .progress-msg { font-size: var(--fs-sm); color: var(--text-muted); }
 .progress.failed .progress-msg { color: var(--danger); }

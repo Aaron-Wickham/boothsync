@@ -254,7 +254,7 @@ describe("Edit panel: generate", () => {
     expect((await shotButtons()).length).toBe(5);
     fireEvent.click(p.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(p.queryByText(/Couldn't generate/)).toBeNull());
+    await waitFor(() => expect(p.queryByText(/Couldn't make the cuts/)).toBeNull());
   });
 });
 

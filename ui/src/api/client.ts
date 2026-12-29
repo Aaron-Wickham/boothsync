@@ -226,16 +226,21 @@ async function send(method: string, url: string, body?: unknown, opts: SendOptio
   return { res, failure };
 }
 
+/** Read an answer's body; one that stalls or is cut off after the headers fails like the request itself. */
+async function read<T>({ res, failure }: Sent, body: (res: Response) => Promise<T>): Promise<T> {
+  try {
+    return await body(res);
+  } catch (e) {
+    throw failure(e);
+  }
+}
+
 async function request<T>(method: string, url: string, body?: unknown, opts?: SendOptions): Promise<T> {
   const settled = method === "GET" ? null : noteChange(url);
   try {
-    const { res, failure } = await send(method, url, body, opts);
+    const sent = await send(method, url, body, opts);
     noteRemoved(method, url);
-    try {
-      return (await res.json()) as T;
-    } catch (e) {
-      throw failure(e); // the body stalled or was cut off after the headers
-    }
+    return await read(sent, (res) => res.json() as Promise<T>);
   } finally {
     settled?.();
   }
@@ -506,10 +511,16 @@ export function subscribe(onEvent: (e: EngineEvent) => void): () => void {
     ws = sock;
     sock.onopen = () => onEvent({ type: "reconnected" });
     sock.onmessage = (m) => {
+      let event: EngineEvent;
       try {
-        onEvent(JSON.parse(String(m.data)) as EngineEvent);
+        event = JSON.parse(String(m.data)) as EngineEvent;
       } catch {
-        /* ignore malformed frames */
+        return; // a malformed frame
+      }
+      try {
+        onEvent(event);
+      } catch (e) {
+        console.error(`BoothSync: something listening for "${event?.type}" broke`, e);
       }
     };
     sock.onclose = () => {
@@ -610,7 +621,7 @@ export const exportsApi = {
   order: (ids: string[]) => request<ExportQueue>("POST", "/api/exports/order", { ids }),
   retry: (id: string) => request<ExportQueue>("POST", `/api/exports/${id}/retry`),
   remove: (id: string) => request<ExportQueue>("DELETE", `/api/exports/${id}`),
-  reveal: (id: string) => request<void>("POST", `/api/exports/${id}/reveal`),
+  reveal: (id: string) => requestVoid("POST", `/api/exports/${id}/reveal`),
 };
 
 /** The finished render's file; 404 not_ready before it is done. */
@@ -665,10 +676,10 @@ export const colourApi = {
   renamePreset: (presetId: string, name: string) => request<GradePreset>("PATCH", `/api/grade-presets/${seg(presetId)}`, { name }),
   removePreset: (presetId: string) => request<{ ok: true }>("DELETE", `/api/grade-presets/${seg(presetId)}`),
   /** The table for a grade that isn't saved. Not a change, so it isn't counted as one of ours (`noteChange`). */
-  draft: async (id: string, d: GradeDraft): Promise<ArrayBuffer> => (await send("POST", `${base(id)}/colour/draft`, d)).res.arrayBuffer(),
+  draft: async (id: string, d: GradeDraft): Promise<ArrayBuffer> => read(await send("POST", `${base(id)}/colour/draft`, d), (res) => res.arrayBuffer()),
   /** What a spot in the picture says; `rgb` (0 to 1) is as the recording has it, before any table. */
   pick: async (id: string, d: GradeDraft & { rgb: [number, number, number] }) =>
-    (await (await send("POST", `${base(id)}/colour/pick`, d)).res.json()) as { white: { temperature: number; tint: number } | null; hue: number | null },
+    read(await send("POST", `${base(id)}/colour/pick`, d), (res) => res.json() as Promise<{ white: { temperature: number; tint: number } | null; hue: number | null }>),
   /** Every camera's Light settings, worked out from the whole set: seconds of reading the first time. 409 says what it needs. */
   autoGrade: (id: string, ask: { reference_id?: string; replace?: boolean } = {}) => request<AutoGraded>("POST", `${base(id)}/colour/auto`, ask, LONG),
   removeAuto: (id: string) => request<AutoGraded>("DELETE", `${base(id)}/colour/auto`, undefined, LONG),
@@ -706,7 +717,7 @@ export const renameLook = (lookId: string, name: string) => request<SavedLook>("
 export const deleteLook = (lookId: string) => request<{ ok: true }>("DELETE", `/api/looks/${seg(lookId)}`);
 /** What a Look would cut there. Nothing is saved, so it isn't counted as a change of ours (`noteChange`). 409 no_edit. */
 export const previewLook = async (id: string, start: number, end: number, settings: LookSettings): Promise<LookCuts> =>
-  (await (await send("POST", `${base(id)}/edit/preview`, { start, end, settings }, LONG)).res.json()) as LookCuts;
+  read(await send("POST", `${base(id)}/edit/preview`, { start, end, settings }, LONG), (res) => res.json() as Promise<LookCuts>);
 /** The preview file's picture over [start, end] of recording time as a small file of its own; `start` is its first frame's time (a key frame at or before the one asked for). */
 export const proxyPart = async (id: string, recId: string, start: number, end: number): Promise<{ src: string; start: number }> => {
   const at = `${base(id)}/proxies/${seg(recId)}`;
