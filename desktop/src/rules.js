@@ -101,6 +101,28 @@ function quitQuestion(jobs) {
   };
 }
 
+/** What to say when the engine ended by itself. What it had saved, and its exports' line, are still there when it starts again. */
+const ENGINE_STOPPED = {
+  message: "BoothSync stopped working",
+  detail: "Your projects are saved. Exports wait in Jobs, and start again from the beginning. Anything else it was working on has to be started again.",
+};
+
+/**
+ * What to ask when the engine didn't start: {message, detail, buttons, actions}, an action per button. `err.plain`:
+ * its message is written for the user; anything else is only in the logs. `runtime`: the small installer, whose engine
+ * was downloaded and can be downloaded again (a new copy of the app would find the same damaged one).
+ */
+function startFailure(err, { runtime = false } = {}) {
+  const choices = [["Try Again", "retry"], ...(runtime ? [["Download Its Engine Again", "repair"]] : []), ["Show Logs", "logs"], ["Quit", "quit"]];
+  const next = runtime ? "Try again. If that doesn't help, download its engine again." : "Try again. If that doesn't help, restart your Mac.";
+  return {
+    message: "BoothSync couldn't start",
+    detail: `${err?.plain ? err.message : `Its engine didn't start. ${next}`}\n\nYour projects are safe.`,
+    buttons: choices.map(([label]) => label),
+    actions: choices.map(([, action]) => action),
+  };
+}
+
 // all the screens need from the Mac: Copy (chapters, a project's folder) and a full-screen preview
 const PERMISSIONS = new Set(["clipboard-sanitized-write", "fullscreen"]);
 
@@ -240,4 +262,4 @@ function whatsNewText(items) {
   return [...shown.map((x) => `• ${x}`), ...(rest ? [`${rest} more under All Releases.`] : [])].join("\n\n");
 }
 
-module.exports = { pageOf, clipsPage, exportsFolder, nearestThere, PICK, pickerOptions, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl, whatsNewText };
+module.exports = { pageOf, clipsPage, exportsFolder, nearestThere, PICK, pickerOptions, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, ENGINE_STOPPED, startFailure, allowPermission, windowBounds, menuTarget, releasesUrl, whatsNewText };

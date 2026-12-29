@@ -11,11 +11,13 @@ const { engineConfig } = require("./config");
 const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
 const { openProject, openRecent, recentOf } = require("./openproject");
-const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
-const { PICK, allowPermission, clipsPage, exportsFolder, menuTarget, nearestThere, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, whatsNewText, windowBounds } = require("./rules");
+const { describeFailure, ensureRuntime, forget, progressText, pruneOld } = require("./runtime");
+const { ENGINE_STOPPED, PICK, allowPermission, clipsPage, exportsFolder, menuTarget, nearestThere, pageOf, pickerOptions, quitQuestion, sameOrigin, scratchRun, startFailure, whatsNewText, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const { carryOver } = require("./carryover");
 const { watchWindow } = require("./crash");
+const { updating } = require("./updating");
+const { watchEngine } = require("./watchdog");
 const path = require("node:path");
 
 const scratch = scratchRun(app.isPackaged, process.env);
@@ -47,6 +49,8 @@ let appOrigin = null; // the engine's pages, this launch: the only ones a window
 let quitting = false; // the app is on its way out: the engine stopping is expected
 let allowQuit = false; // nothing is running, or the user said to quit anyway
 let asking = false;
+let engineWatch = null; // is the engine still answering (watchdog.js)
+let askingFrozen = null; // the question about one that isn't: put away when it answers again
 let stopped = false; // the engine is down (or was never ours): the app may go
 let menuState = {};
 let recent = [];
@@ -94,6 +98,9 @@ setupAbout({
   checkUpdates: (parent) => void checkForUpdates(parent, { quiet: false }),
   whatsNew,
   showLogs: () => shell.openPath(app.getPath("logs")),
+});
+ipcMain.on("starting:quit", (e) => {
+  if (splash && e.sender === splash.webContents) app.quit(); // what was downloaded is kept for the next launch
 });
 ipcMain.on("menu:state", (e, state) => {
   if (!win || e.sender !== win.webContents || !trusted(e) || typeof state !== "object" || !state) return;
@@ -220,7 +227,7 @@ function apiPost(pathname, payload, timeoutMs = 10000) {
 
 /** Work under way in every project (GET /api/jobs: jobs and exports), for the question before quitting (null when the engine doesn't answer). */
 async function activeJobs() {
-  const jobs = await api("/api/jobs", 5000);
+  const jobs = await api("/api/jobs", 3000);
   return Array.isArray(jobs) ? jobs : null;
 }
 
@@ -419,9 +426,9 @@ function showSplash() {
   w.loadFile(path.join(__dirname, "about", "starting.html"));
 }
 
-/** What the starting window says (and its bar: a fraction, or null for the moving one). */
-function splashStatus(text, fraction = null) {
-  if (splash && !splash.isDestroyed()) splash.webContents.send("starting:status", { text, fraction });
+/** What the starting window says (its bar: a fraction, or null for the moving one; `cancel`: with a Cancel button). */
+function splashStatus(text, fraction = null, cancel = false) {
+  if (splash && !splash.isDestroyed()) splash.webContents.send("starting:status", { text, fraction, cancel });
 }
 
 /**
@@ -443,7 +450,7 @@ async function runtimeReady(manifest) {
           if (p.phase === "download" && now - last < 200) return; // the window needs ~5 updates a second, not one per chunk
           last = now;
           const { text, fraction } = progressText(p);
-          splashStatus(text, fraction);
+          splashStatus(text, fraction, p.phase === "download");
         },
       });
       pruneOld(root, manifest.key); // the engine an older version ran on
@@ -477,37 +484,87 @@ async function start() {
   rebuildMenu();
   showSplash();
   const cfg = { ...engineConfig(), token: TOKEN };
+  if (cfg.mode === "repo" && app.isPackaged && updating(cfg.repo)) return openOnceUpdated(cfg.repo);
   if (cfg.mode === "runtime") {
     cfg.runtimeDir = await runtimeReady(cfg.runtime);
-    if (!cfg.runtimeDir) {
-      quitting = true;
-      allowQuit = true;
-      stopped = true; // no engine was started
-      closeSplash();
-      app.quit();
-      return;
-    }
     if (quitting) return;
+    if (!cfg.runtimeDir) return leave();
   }
   engine = new Engine(cfg, onEngineExit);
-  let port;
-  try {
-    port = await engine.start();
-  } catch (err) {
-    if (quitting || err.stopped) return; // quit while it was starting: nothing to report
-    quitting = true;
-    allowQuit = true;
-    stopped = true; // start() stopped what it had started
-    dialog.showErrorBox("BoothSync couldn't start", String(err.message || err));
-    closeSplash();
-    app.quit();
-    return;
-  }
-  if (quitting) return;
-  if (engine.shared) stopped = true; // BoothSync.command's engine: not ours to stop, and its work goes on
+  const port = await startEngine();
+  if (port === null) return;
   createWindow(port);
-  // a newer BoothSync? asked once the window is up, quietly (nothing is said when there isn't one)
-  setTimeout(() => !quitting && void checkForUpdates(win, { quiet: true }), 5000);
+  watchForFreeze();
+  // a newer BoothSync? asked once the window is up, then a few times a day while it stays open, quietly (nothing is said when there isn't one)
+  const look = () => !quitting && void checkForUpdates(win, { quiet: true });
+  setTimeout(look, 5000);
+  setInterval(look, 6 * 60 * 60 * 1000).unref();
+}
+
+/** Quit with no engine to stop. */
+function leave() {
+  quitting = true;
+  allowQuit = true;
+  stopped = true;
+  closeSplash();
+  app.quit();
+}
+
+/** This Mac's own copy is being updated: wait for that, then open again as the new version (updating.js). */
+async function openOnceUpdated(repo) {
+  while (updating(repo)) {
+    splashStatus("Updating BoothSync…"); // each time: the window may still be loading the first
+    await new Promise((r) => setTimeout(r, 1000));
+    if (quitting) return;
+  }
+  app.relaunch();
+  leave();
+}
+
+/** Start the engine, asking what to do each time it doesn't come up. Its port, or null when the app is quitting. */
+async function startEngine() {
+  for (;;) {
+    const slow = setTimeout(() => splashStatus("Still starting. The first time can take a few minutes."), 20_000);
+    try {
+      const port = await engine.start();
+      if (quitting) return null;
+      stopped = engine.shared; // BoothSync.command's engine: not ours to stop, and its work goes on
+      return port;
+    } catch (err) {
+      clearTimeout(slow);
+      if (quitting || err.stopped) return null; // quit while it was starting: nothing to report
+      if (!(await afterFailedStart(err))) return null;
+    } finally {
+      clearTimeout(slow);
+    }
+  }
+}
+
+/** The question after a start that failed: true to try again, false when the app is quitting. */
+async function afterFailedStart(err) {
+  const { cfg } = engine;
+  const { actions, ...question } = startFailure(err, { runtime: cfg.mode === "runtime" });
+  for (;;) {
+    const parent = [splash, win].find((w) => w && !w.isDestroyed());
+    const { response } = await dialog.showMessageBox(parent, { type: "warning", ...question, defaultId: 0, cancelId: actions.length - 1 });
+    if (quitting) return false;
+    if (actions[response] === "logs") {
+      shell.openPath(app.getPath("logs"));
+      continue;
+    }
+    if (actions[response] === "repair") {
+      if (!splash) showSplash();
+      forget(path.join(app.getPath("userData"), "runtime"), cfg.runtime.key);
+      cfg.runtimeDir = await runtimeReady(cfg.runtime);
+      if (quitting) return false;
+    }
+    if (actions[response] === "quit" || (cfg.mode === "runtime" && !cfg.runtimeDir)) {
+      leave();
+      return false;
+    }
+    splashStatus("Starting BoothSync…");
+    return true;
+  }
 }
 
 function createWindow(port) {
@@ -562,17 +619,30 @@ function createWindow(port) {
   w.on("closed", () => {
     if (win === w) win = null;
   });
+  if (scratch) sayOpened(w, origin);
+}
+
+/** A scratch run leaves a note once its first screen is drawn: how scripts/smoke-app.sh knows the packed app opens. */
+function sayOpened(w, origin) {
+  const look = setInterval(async () => {
+    if (w.isDestroyed()) return clearInterval(look);
+    if (!sameOrigin(w.webContents.getURL(), origin)) return;
+    const drawn = await w.webContents.executeJavaScript('(document.getElementById("root")?.childElementCount ?? 0) > 0').catch(() => false);
+    if (!drawn) return;
+    clearInterval(look);
+    fs.writeFile(path.join(scratch.userData, "opened"), `${app.getVersion()}\n`, () => {});
+  }, 500);
 }
 
 function onEngineExit(code, signal) {
   if (quitting) return;
+  askingFrozen?.abort();
   // plain words; what the engine printed is in the logs
   let choice;
   do {
     choice = dialog.showMessageBoxSync({
       type: "error",
-      message: "BoothSync stopped working",
-      detail: "Your projects are saved. Anything it was working on has to be started again.",
+      ...ENGINE_STOPPED,
       buttons: ["Restart", "Quit", "Show Logs"],
       defaultId: 0,
       cancelId: 0,
@@ -584,23 +654,45 @@ function onEngineExit(code, signal) {
     stopped = true;
     return app.quit();
   }
-  const at = win ? pageOf(win.webContents.getURL()) : "/"; // back to the screen that was open
-  engine.start().then((port) => {
-    if (quitting) return;
-    const origin = `http://127.0.0.1:${port}`;
-    if (origin !== appOrigin) settingsWin?.close(); // its pages were the old engine's
-    stopped = engine.shared;
-    if (win) {
-      appOrigin = origin;
-      keyFor(origin).then(() => win?.loadURL(origin + at));
-    } else createWindow(port);
-  }, (err) => {
-    if (quitting || err.stopped) return;
-    quitting = true;
-    allowQuit = true;
-    stopped = true;
-    dialog.showErrorBox("BoothSync couldn't restart", String(err.message || err));
-    app.quit();
+  void restartEngine();
+}
+
+/** A new engine, and the window back on the screen that was open. */
+async function restartEngine() {
+  const at = win ? pageOf(win.webContents.getURL()) : "/";
+  const port = await startEngine();
+  if (port === null) return;
+  closeSplash(); // there when its engine was downloaded again
+  const origin = `http://127.0.0.1:${port}`;
+  if (origin !== appOrigin) settingsWin?.close(); // its pages were the old engine's
+  if (win) {
+    appOrigin = origin;
+    keyFor(origin).then(() => win?.loadURL(origin + at));
+  } else createWindow(port);
+}
+
+/** An engine that is there but stops answering says nothing by itself: ask whether to wait or restart it. */
+function watchForFreeze() {
+  engineWatch = watchEngine({
+    answers: async () => quitting || !engine.ready || (await api("/api/health", 4000)) !== null,
+    onFrozen: async () => {
+      askingFrozen = new AbortController();
+      const { signal } = askingFrozen;
+      const shared = engine.shared; // BoothSync.command's: not ours to restart
+      const { response } = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+        type: "warning",
+        message: "BoothSync isn't answering",
+        detail: `Your projects are saved.${shared ? " It is running from BoothSync.command: if this lasts, restart it there." : " Restarting it stops what it is working on."}`,
+        buttons: shared ? ["Wait"] : ["Wait", "Restart"],
+        defaultId: 0,
+        cancelId: 0,
+        signal,
+      });
+      if (response !== 1 || signal.aborted || quitting) return;
+      await engine.stop(1000);
+      if (!quitting) await restartEngine();
+    },
+    onBack: () => askingFrozen?.abort(),
   });
 }
 
@@ -613,9 +705,13 @@ function onEngineExit(code, signal) {
 async function requestQuit() {
   if (asking) return;
   asking = true;
+  let answering = true; // an engine that doesn't answer isn't waited for
   try {
     if (!allowQuit) {
-      const question = engine?.ready && !engine.shared ? quitQuestion(await activeJobs()) : null;
+      const asks = engine?.ready && !engine.shared;
+      const jobs = asks && !engineWatch?.frozen ? await activeJobs() : null;
+      answering = !asks || jobs !== null;
+      const question = asks ? quitQuestion(jobs) : null;
       if (question) {
         if (win && !win.isDestroyed()) {
           if (win.isMinimized()) win.restore();
@@ -627,7 +723,9 @@ async function requestQuit() {
       allowQuit = true;
     }
     quitting = true;
-    if (engine && !engine.shared) await engine.stop();
+    askingFrozen?.abort();
+    for (const w of BrowserWindow.getAllWindows()) w.hide(); // at once: the engine takes a moment to stop
+    if (engine && !engine.shared) await engine.stop(answering ? 5000 : 1000);
     stopped = true;
     app.quit();
   } finally {

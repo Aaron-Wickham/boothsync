@@ -115,7 +115,7 @@ test("no network, a missing release, a pack without an engine: each fails plainl
   assert.match(rt.describeFailure({ code: "network" }, { size: 640e6 }), /640 MB.*internet connection, then try again/);
   assert.match(rt.describeFailure({ code: "http", status: 404 }, {}), /answered 404/);
   assert.match(rt.describeFailure({ code: "damaged" }, {}), /damaged/);
-  assert.match(rt.describeFailure({ code: "space" }, { size: 640e6 }), /about 1600 MB/);
+  assert.match(rt.describeFailure({ code: "space" }, { size: 640e6 }), /about 2240 MB/);
 });
 
 test("a pack that wasn't finished (no .complete, another archive's SHA-256) is made again", async (t) => {
@@ -144,6 +144,78 @@ test("the starting window's words", () => {
   assert.deepEqual(rt.progressText({ phase: "download", received: 120e6, total: 640e6 }), { text: "Downloading BoothSync's engine: 120 of 640 MB", fraction: 0.1875 });
   assert.deepEqual(rt.progressText({ phase: "download", received: 5e6, total: null }), { text: "Downloading BoothSync's engine: 5 MB", fraction: null });
   assert.equal(rt.progressText({ phase: "unpack" }).fraction, null);
+});
+
+/** A fetch like GitHub's: answers Range, and can stop part way or go quiet after `cut` bytes. */
+function rangeFetch(body, { cut = null, quiet = false, ranges = true } = {}) {
+  const f = async (_url, { headers = {}, signal } = {}) => {
+    const from = ranges ? Number(/^bytes=(\d+)-$/.exec(headers.Range || "")?.[1] || 0) : 0;
+    f.from.push(from);
+    if (from >= body.length) return { ok: false, status: 416, headers: { get: () => null }, body: null };
+    const rest = body.subarray(from);
+    return {
+      ok: true,
+      status: from ? 206 : 200,
+      headers: { get: (h) => (h === "content-length" ? String(rest.length) : null) },
+      body: (async function* () {
+        yield new Uint8Array(rest.subarray(0, cut ?? rest.length));
+        if (cut === null) return;
+        if (!quiet) throw new TypeError("terminated");
+        const hold = setInterval(() => {}, 50);
+        await new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))).finally(() => clearInterval(hold));
+      })(),
+    };
+  };
+  f.from = [];
+  return f;
+}
+
+test("a download that stops part way goes on from there, whatever the server makes of it", async (t) => {
+  const buf = makePack(t);
+  for (const next of [{}, { ranges: false }]) {
+    const root = path.join(tmp(t, "root"), "runtime");
+    await assert.rejects(rt.ensureRuntime(manifest(buf), { root, fetchImpl: rangeFetch(buf, { cut: 3000 }) }), (e) => e.code === "network");
+    assert.equal(fs.statSync(path.join(root, `${KEY}.tar.gz.part`)).size, 3000);
+    const again = rangeFetch(buf, next);
+    const seen = [];
+    await rt.ensureRuntime(manifest(buf), { root, fetchImpl: again, onProgress: (p) => p.phase === "download" && seen.push(p) });
+    assert.deepEqual(again.from, [next.ranges === false ? 0 : 3000]);
+    assert.deepEqual(seen.at(-1), { phase: "download", received: buf.length, total: buf.length });
+    assert.deepEqual(fs.readdirSync(root), [KEY]);
+  }
+});
+
+test("a part that can't be gone on from is dropped: too long, or damaged", async (t) => {
+  const buf = makePack(t);
+  const root = path.join(tmp(t, "root"), "runtime");
+  fs.mkdirSync(root, { recursive: true });
+  const part = path.join(root, `${KEY}.tar.gz.part`);
+  fs.writeFileSync(part, Buffer.concat([buf, buf]));
+  const f = rangeFetch(buf);
+  await rt.ensureRuntime(manifest(buf), { root, fetchImpl: f });
+  assert.deepEqual(f.from, [buf.length * 2, 0]);
+  rt.forget(root, KEY); // the pack didn't start: the user asks for it again
+  assert.equal(rt.installed(root, KEY, sha(buf)), false);
+  fs.writeFileSync(part, Buffer.alloc(2000));
+  await assert.rejects(rt.ensureRuntime(manifest(buf), { root, fetchImpl: rangeFetch(buf) }), (e) => e.code === "damaged");
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test("a download that goes quiet is given up on; what came is kept", async (t) => {
+  const buf = makePack(t);
+  const root = path.join(tmp(t, "root"), "runtime");
+  await assert.rejects(rt.ensureRuntime(manifest(buf), { root, fetchImpl: rangeFetch(buf, { cut: 1000, quiet: true }), stallMs: 100 }), (e) => e.code === "network" && /nothing came/.test(e.message));
+  assert.equal(fs.statSync(path.join(root, `${KEY}.tar.gz.part`)).size, 1000);
+  await assert.rejects(rt.ensureRuntime(manifest(buf), { root, fetchImpl: () => new Promise((r) => setTimeout(r, 1000)), stallMs: 50 }), (e) => e.code === "network");
+});
+
+test("a disk without the room is said before anything is downloaded", async (t) => {
+  const buf = makePack(t);
+  const root = path.join(tmp(t, "root"), "runtime");
+  const fetchImpl = fakeFetch(buf);
+  await assert.rejects(rt.ensureRuntime(manifest(buf), { root, fetchImpl, freeBytes: () => buf.length * 2 }), (e) => e.code === "space");
+  assert.equal(fetchImpl.calls.length, 0);
+  await rt.ensureRuntime(manifest(buf), { root, fetchImpl, freeBytes: () => null }); // a disk that can't be asked
 });
 
 // ---- the build side --------------------------------------------------------------------------------------

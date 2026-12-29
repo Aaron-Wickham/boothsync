@@ -4,7 +4,9 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const http = require("node:http");
+const fs = require("node:fs");
 const os = require("node:os");
+const path = require("node:path");
 const Module = require("node:module");
 const { spawn } = require("node:child_process");
 
@@ -56,7 +58,7 @@ test("no engine: no answer, and an engine that goes quiet is given up on", async
 });
 
 test("this Mac's copy runs the engine through the entry point that leaves with the app", () => {
-  const repo = require("node:path").resolve(__dirname, "..", "..");
+  const repo = path.resolve(__dirname, "..", "..");
   const { cmd, args, env } = engineCommand({ mode: "repo", repo, token: "k" }, 9123);
   assert.match(cmd, /engine\/\.venv\/bin\/python$/);
   assert.match(args[0], /engine\/packaging\/boothsync_engine\.py$/);
@@ -113,8 +115,58 @@ test("quitting asks the engine to stop and leaves what it started to it", async 
     console.log("up");`], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => child.stdout.once("data", r));
   const e = new Engine({}, null);
+  e.home = "/nonexistent";
   e.child = child;
   await e.stop();
   assert.equal(child.exitCode, 0);
   try { process.kill(-child.pid, "SIGKILL"); } catch { /* none left */ }
+});
+
+/** An Engine on a scratch BoothSync folder, with another program's lock on it. */
+function lockedEngine(t, line, opts) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-engine-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(home, "engine.lock"), line);
+  const e = new Engine({ mode: "repo", repo: "/nonexistent" }, null, opts);
+  e.home = home;
+  return { e, lock: path.join(home, "engine.lock") };
+}
+/** A process that ps shows as BoothSync's own. */
+function standIn(t) {
+  const child = spawn("/bin/bash", ["-c", "sleep 30; : boothsync"]);
+  t.after(() => child.kill("SIGKILL"));
+  return child.pid;
+}
+
+test("BoothSync.command's engine is used, on its own port, even while it is still starting", async (t) => {
+  const srv = http.createServer((req, res) => res.end(req.url === "/api/health" ? '{"ffmpeg":"9"}' : "{}"));
+  t.after(() => srv.close());
+  const port = await new Promise((r) => srv.listen(0, "127.0.0.1", () => r(srv.address().port)));
+  await new Promise((r) => srv.close(r)); // not answering yet
+  const { e } = lockedEngine(t, `${standIn(t)} ${port} command\n`);
+  const started = e.start();
+  setTimeout(() => srv.listen(port, "127.0.0.1"), 500);
+  assert.equal(await started, port);
+  assert.equal(e.shared, true);
+  assert.equal(e.child, null, "no second engine");
+});
+
+test("a second engine is never started beside one that is there but doesn't answer", async (t) => {
+  const command = lockedEngine(t, `${standIn(t)} 1 command\n`, { commandMs: 400 });
+  await assert.rejects(command.e.start(), (err) => err.plain && /BoothSync\.command/.test(err.message));
+  const app = lockedEngine(t, `${standIn(t)} 0 app\n`);
+  await assert.rejects(app.e.start(), (err) => err.plain && /already open/.test(err.message));
+  assert.match(fs.readFileSync(app.lock, "utf8"), / app$/m, "the other's lock stays");
+});
+
+test("a stuck engine is ended after the time it is given", async () => {
+  const child = spawn(process.execPath, ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); console.log("up")'], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  await new Promise((r) => child.stdout.once("data", r));
+  const e = new Engine({}, null);
+  e.home = "/nonexistent";
+  e.child = child;
+  const at = Date.now();
+  await e.stop(200);
+  assert.equal(child.signalCode, "SIGKILL");
+  assert.ok(Date.now() - at < 3000);
 });

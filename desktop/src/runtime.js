@@ -10,6 +10,9 @@
 //   download (progress in the starting window) -> SHA-256 must be the one the build wrote -> unpack into
 //   a folder of its own -> rename to runtime/<key>/ -> mark it complete -> remove older packs.
 //
+// A download that stops part way (the network, quitting) keeps what came, and the next try goes on from there. One
+// that goes quiet is given up on, and a disk without the room is said before anything is downloaded.
+//
 // Nothing is run from a pack that isn't complete and whole. No Electron in here (test/runtime.test.js):
 // main.js passes in the fetch, the folder (~/Library/Application Support/BoothSync/runtime) and the progress.
 "use strict";
@@ -24,6 +27,8 @@ const KEY = /^[0-9a-f]{16,64}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const COMPLETE = ".complete";
 const ENGINE = path.join("engine", "boothsync-engine");
+const STALL_MS = 60_000; // no bytes for this long: the connection is gone
+const ROOM = 3.5; // the archive and what it unpacks to, in archives (335 MB unpacks to about 800)
 
 class RuntimeError extends Error {
   /** @param {"manifest"|"network"|"http"|"damaged"|"space"|"unpack"} code */
@@ -56,27 +61,57 @@ function installed(root, key, sha256) {
   }
 }
 
+/** Forget the pack for `key`, so it is downloaded again: one that is there but doesn't start (a damaged file). */
+function forget(root, key) {
+  if (KEY.test(key)) fs.rmSync(runtimeDir(root, key), { recursive: true, force: true });
+}
+
+const sizeOf = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+
+/** Reject when `ms` pass without `promise` settling. */
+function within(ms, promise) {
+  let timer;
+  const quiet = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`nothing came for ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([promise, quiet]).finally(() => clearTimeout(timer));
+}
+
 /**
- * Stream `url` into `dest`, hashing as it comes; the file is there only when its SHA-256 is `sha256`.
+ * Stream `url` into `dest`, hashing as it comes; the file is there only when its SHA-256 is `sha256`. What an
+ * earlier try left in `<dest>.part` is kept, and only the rest is asked for.
  * onProgress({received, total}) as it goes (total: the server's length, else `size`, else null).
  */
-async function download(url, dest, { fetchImpl, sha256, size = null, onProgress = () => {} }) {
+async function download(url, dest, { fetchImpl, sha256, size = null, onProgress = () => {}, stallMs = STALL_MS }) {
+  const part = `${dest}.part`;
+  const had = sizeOf(part);
+  const ctl = new AbortController();
+  const ask = (from) => within(stallMs, fetchImpl(url, { redirect: "follow", cache: "no-store", signal: ctl.signal, ...(from ? { headers: { Range: `bytes=${from}-` } } : {}) }));
   let res;
+  let from = 0;
   try {
-    res = await fetchImpl(url, { redirect: "follow", cache: "no-store" });
+    res = await ask(had);
+    if (had && res.status === 416) res = await ask(0); // it was all there, or isn't this file: from the start
+    if (had && res.status === 206) from = had; // else the server sent the whole file
   } catch (err) {
+    ctl.abort();
     throw new RuntimeError("network", `couldn't reach ${new URL(url).host}: ${err.message || err}`);
   }
   if (!res.ok || !res.body) throw new RuntimeError("http", `the download answered ${res.status}`, { status: res.status });
-  const total = Number(res.headers?.get?.("content-length")) || size || null;
-  const part = `${dest}.part`;
+  const length = Number(res.headers?.get?.("content-length"));
+  const total = (length && from + length) || size || null;
   const hash = crypto.createHash("sha256");
-  const out = fs.createWriteStream(part);
-  let received = 0;
+  let received = from;
+  let out;
   try {
+    if (from) for await (const old of fs.createReadStream(part)) hash.update(old);
+    out = fs.createWriteStream(part, { flags: from ? "a" : "w" });
     const failed = new Promise((_, reject) => out.once("error", reject));
     failed.catch(() => {});
-    for await (const chunk of res.body) {
+    const chunks = res.body[Symbol.asyncIterator]();
+    for (;;) {
+      const { done, value: chunk } = await within(stallMs, chunks.next());
+      if (done) break;
       const buf = Buffer.from(chunk);
       hash.update(buf);
       received += buf.length;
@@ -86,8 +121,15 @@ async function download(url, dest, { fetchImpl, sha256, size = null, onProgress 
     out.end();
     await Promise.race([once(out, "finish"), failed]);
   } catch (err) {
-    out.destroy();
-    fs.rmSync(part, { force: true });
+    ctl.abort();
+    if (out && !out.destroyed) {
+      await new Promise((done) => {
+        out.once("close", done);
+        out.once("error", done);
+        out.end(); // what came is kept for the next try
+      });
+    }
+    if (err.code === "ENOSPC") fs.rmSync(part, { force: true });
     if (err.code === "ENOSPC") throw new RuntimeError("space", "the disk is full", { size });
     if (err instanceof RuntimeError) throw err;
     throw new RuntimeError("network", `the download stopped: ${err.message || err}`);
@@ -130,6 +172,16 @@ async function unpack(archive, root, key, sha256, extract = systemExtract) {
   return dir;
 }
 
+/** Bytes free on the disk `folder` is on, or null when it can't be told. */
+function diskFree(folder) {
+  try {
+    const s = fs.statfsSync(folder);
+    return s.bavail * s.bsize;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The folder of the pack engine.json names: already here, or downloaded, checked and unpacked now.
  * @param {object} manifest  engine.json's `runtime`
@@ -138,8 +190,9 @@ async function unpack(archive, root, key, sha256, extract = systemExtract) {
  * @param {Function} o.fetchImpl    fetch (Electron's net.fetch in the app)
  * @param {Function} [o.extract]    (archive, folder) => Promise; the Mac's tar by default
  * @param {Function} [o.onProgress] ({phase: "download"|"unpack", received?, total?})
+ * @param {Function} [o.freeBytes]  (folder) => bytes free on its disk
  */
-async function ensureRuntime(manifest, { root, fetchImpl, extract, onProgress = () => {} }) {
+async function ensureRuntime(manifest, { root, fetchImpl, extract, onProgress = () => {}, freeBytes = diskFree, stallMs }) {
   const m = checkManifest(manifest);
   if (installed(root, m.key, m.sha256)) return runtimeDir(root, m.key);
   try {
@@ -148,8 +201,10 @@ async function ensureRuntime(manifest, { root, fetchImpl, extract, onProgress = 
     throw new RuntimeError(err.code === "ENOSPC" ? "space" : "unpack", `couldn't make ${root}: ${err.message}`);
   }
   const archive = path.join(root, `${m.key}.tar.gz`);
+  const free = freeBytes(root);
+  if (m.size && free !== null && free + sizeOf(`${archive}.part`) < m.size * ROOM) throw new RuntimeError("space", "not enough room", { size: m.size });
   try {
-    await download(m.url, archive, { fetchImpl, sha256: m.sha256, size: m.size, onProgress: (p) => onProgress({ phase: "download", ...p }) });
+    await download(m.url, archive, { fetchImpl, sha256: m.sha256, size: m.size, stallMs, onProgress: (p) => onProgress({ phase: "download", ...p }) });
     onProgress({ phase: "unpack" });
     return await unpack(archive, root, m.key, m.sha256, extract);
   } finally {
@@ -196,13 +251,13 @@ function describeFailure(err, manifest) {
   const size = manifest?.size ? ` (${mb(manifest.size)})` : "";
   switch (err?.code) {
     case "network":
-      return `BoothSync downloads its engine${size} the first time it opens, and after some updates. It couldn't: check your internet connection, then try again.`;
+      return `BoothSync downloads its engine${size} the first time it opens, and after some updates. It couldn't: check your internet connection, then try again. It goes on from where it stopped.`;
     case "http":
       return `BoothSync's engine${size} couldn't be downloaded (the server answered ${err.status}). Try again later, or download BoothSync again from its website.`;
     case "damaged":
       return "BoothSync's engine arrived damaged, so it wasn't used. Try again.";
     case "space":
-      return `Your Mac is out of space for BoothSync's engine${manifest?.size ? `: it needs about ${mb(manifest.size * 2.5)}` : ""}. Free some space, then try again.`;
+      return `Your Mac is out of space for BoothSync's engine${manifest?.size ? `: it needs about ${mb(manifest.size * ROOM)}` : ""}. Free some space, then try again.`;
     case "manifest":
       return "This copy of BoothSync doesn't say which engine it needs. Download BoothSync again from its website.";
     default:
@@ -210,4 +265,4 @@ function describeFailure(err, manifest) {
   }
 }
 
-module.exports = { RuntimeError, checkManifest, runtimeDir, installed, download, unpack, ensureRuntime, pruneOld, progressText, describeFailure, systemExtract };
+module.exports = { RuntimeError, checkManifest, runtimeDir, installed, forget, download, unpack, ensureRuntime, pruneOld, progressText, describeFailure, systemExtract };

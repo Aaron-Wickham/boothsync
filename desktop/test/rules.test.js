@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { PICK, pageOf, clipsPage, exportsFolder, nearestThere, pickerOptions, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
+const { PICK, pageOf, clipsPage, exportsFolder, nearestThere, pickerOptions, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, ENGINE_STOPPED, startFailure, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
 
 const APP = "http://127.0.0.1:8765";
 
@@ -200,4 +200,21 @@ test("What's New stays shorter than the screen, and says how many more there are
   assert.equal(long.split("\n\n").length, 9);
   assert.match(long, /• Change 8\.\n\n10 more under All Releases\.$/);
   assert.match(whatsNewText(Array.from({ length: 9 }, (_, i) => `Change ${i + 1}.`)), /• Change 9\.$/); // never "1 more"
+});
+
+test("an engine that ended by itself: exports are said to wait, as the question before quitting says", () => {
+  const quit = quitQuestion([{ kind: "export", status: "running", export: true, title: "Saving" }]).detail;
+  const line = "Exports wait in Jobs, and start again from the beginning.";
+  assert.ok(quit.includes(line));
+  assert.ok(ENGINE_STOPPED.detail.includes(line));
+});
+
+test("an engine that didn't start: plain words, a way back, and a new download only where there is one", () => {
+  const small = startFailure(new Error("Traceback (most recent call last)"), { runtime: true });
+  assert.doesNotMatch(small.detail, /Traceback/);
+  assert.deepEqual(small.actions, ["retry", "repair", "logs", "quit"]);
+  assert.equal(small.buttons.length, small.actions.length);
+  const full = startFailure(Object.assign(new Error("BoothSync is already open."), { plain: true }));
+  assert.match(full.detail, /already open/);
+  assert.deepEqual(full.actions, ["retry", "logs", "quit"]);
 });

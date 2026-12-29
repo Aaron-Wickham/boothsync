@@ -2,13 +2,17 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
+const fs = require("node:fs");
 const Module = require("node:module");
+const os = require("node:os");
+const path = require("node:path");
 
 const asked = []; // what the update check reached: the network, a dialog
+let feed = null; // what the feed answers
 const electron = {
-  app: { isPackaged: true, getVersion: () => "0.0.1", getPath: () => "/nonexistent" },
+  app: { isPackaged: true, getName: () => "BoothSync", getVersion: () => "0.0.1", getPath: () => "/nonexistent" },
   dialog: { showMessageBox: async (_w, o) => (asked.push(o.message), { response: 1 }) },
-  net: { fetch: async (url) => (asked.push(url), { ok: false }) },
+  net: { fetch: async (url) => (asked.push(url), feed ? { ok: true, json: async () => feed } : { ok: false }) },
   shell: { openExternal: (url) => asked.push(url) },
 };
 const load = Module._load;
@@ -68,4 +72,27 @@ test("a scratch copy never reads the feed", async () => {
   } finally {
     for (const [k, v] of [["BOOTHSYNC_HOME", before.home], ["BOOTHSYNC_PORT", before.port]]) v === undefined ? delete process.env[k] : (process.env[k] = v);
   }
+});
+
+test("a copy left open hears of each new version once", async (t) => {
+  // a downloaded copy, not this Mac's own: its engine.json says so
+  const was = process.resourcesPath;
+  process.resourcesPath = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-res-"));
+  fs.writeFileSync(path.join(process.resourcesPath, "engine.json"), '{"mode":"bundled"}');
+  t.after(() => {
+    fs.rmSync(process.resourcesPath, { recursive: true, force: true });
+    process.resourcesPath = was;
+  });
+  const offers = async (quiet) => {
+    asked.length = 0;
+    await checkForUpdates(null, { quiet });
+    return asked.filter((x) => / is out$/.test(x));
+  };
+  const at = (version) => ({ version, url: `https://github.com/Aaron-Wickham/boothsync-releases/releases/download/v${version}/BoothSync-${version}-arm64.dmg` });
+  feed = at("1.0.1");
+  assert.deepEqual(await offers(true), ["BoothSync 1.0.1 is out"]);
+  assert.deepEqual(await offers(true), [], "Later: not again this launch");
+  assert.deepEqual(await offers(false), ["BoothSync 1.0.1 is out"], "asked from the menu: always");
+  feed = at("1.0.2");
+  assert.deepEqual(await offers(true), ["BoothSync 1.0.2 is out"]);
 });

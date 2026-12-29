@@ -1,4 +1,4 @@
-// Is there a newer BoothSync? On launch (quietly) and from Help › Check for Updates… the app reads a small
+// Is there a newer BoothSync? On launch and every few hours after (quietly), and from Help › Check for Updates… the app reads a small
 // release feed and, when a newer version is out, offers to open its download page. It never downloads or
 // installs anything itself: replacing the app is the user's (drag the new one to Applications).
 //
@@ -61,6 +61,8 @@ function skip(version) {
   }
 }
 
+let askedAbout = null; // the version already offered this launch: the checks after it don't ask again
+
 async function readFeed() {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
@@ -85,8 +87,8 @@ function renamedTo(feed, current) {
 }
 
 /**
- * Check the feed. `quiet` (on launch): say something only when a newer version is out that the user hasn't
- * chosen to skip. Otherwise (the menu item) always answer, up to date or not.
+ * Check the feed. `quiet` (on launch, and every few hours after): say something only when a newer version is out that the user hasn't
+ * chosen to skip, once a launch. Otherwise (the menu item) always answer, up to date or not.
  */
 async function checkForUpdates(win, { quiet }) {
   if (scratchRun(app.isPackaged, process.env)) {
@@ -114,7 +116,8 @@ async function checkForUpdates(win, { quiet }) {
     }
     return;
   }
-  if (quiet && skipped() === update.version) return;
+  if (quiet && (skipped() === update.version || askedAbout === update.version)) return;
+  askedAbout = update.version;
   const product = renamedTo(update, app.getName());
   const { response } = await dialog.showMessageBox(win, {
     type: "info",
