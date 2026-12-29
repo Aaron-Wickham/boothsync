@@ -223,9 +223,12 @@ within 15 minutes. `npm run auto-release -- --force` doesn't wait, and that is h
 replaces a version that is out; `BOOTHSYNC_RELEASE_EVERY_HOURS`
 (set it when running `npm run setup-auto-release`, which writes it into the agent) changes the interval. With a Developer ID the rule can go.
 
-**What has to pass first.** On the clean copy, before anything is built, the quick ones first: the
+**What has to pass first.** On the clean copy, before the app is built, the quick ones first: the
 desktop tests (`npm test`), the UI checks (`npx tsc --noEmit && npx vitest run`) and the engine tests
-(`uv run pytest -q -n auto --dist loadfile`). Then the build, which includes the frozen engine's smoke test (above) and ends by opening the packed app once
+(`uv run pytest -q -n auto --dist loadfile`). Then the engine tests that need the real models (`-m slow`; CI
+skips them), on the beat tracker's weights that ship and the stem model, kept in `~/.boothsync-release/model-tests`.
+They take under a minute; after 15 (`BOOTHSYNC_MODEL_TESTS_MAX`, seconds) they are ended and the release is tried
+again on the next runs. Then the build, which includes the frozen engine's smoke test (above) and ends by opening the packed app once
 (`scripts/smoke-app.sh`): on scratch settings, with the engine just built, until its first screen is drawn. A
 window opens on the release Mac for a few seconds. A
 failure at any step stops the release before anything is published; the notification and the log name
