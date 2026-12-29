@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Project, ProjectSummary } from "../api/types";
 import { desktop } from "../lib/desktop";
+import { openPath } from "../lib/openPath";
 import { describeError } from "../lib/errors";
 import { NAME_LIMIT } from "../lib/path";
 import { ago, lengthWords, RemoveProjectDialog } from "../screens/ProjectsHome";
@@ -205,7 +206,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
               <ul className="plain" aria-labelledby={`${cardId}-recent`}>
                 {others.map((p) => (
                   <li key={p.id}>
-                    <button type="button" className="pm-row" disabled={gone(p)} title={gone(p) ? "Its drive isn't connected." : undefined} onClick={() => go(`/p/${p.id}/import`)}>
+                    <button type="button" className="pm-row" disabled={gone(p)} title={gone(p) ? "Its drive isn't connected." : undefined} onClick={() => go(openPath(p))}>
                       <Pic p={p} small />
                       <span className="pm-row-name">{p.name}</span>
                       <span className="muted pm-row-when">{gone(p) ? "offline" : ago(touched(p))}</span>

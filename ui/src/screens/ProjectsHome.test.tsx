@@ -610,7 +610,7 @@ describe("remove, locate and open a project folder", () => {
     expect(item).toHaveClass("danger-text");
     await userEvent.click(item);
     const dialog = screen.getByRole("dialog", { name: "Remove Warehouse set from BoothSync?" });
-    expect(dialog).toHaveTextContent("Its folder and footage stay where they are.");
+    expect(dialog).toHaveTextContent("Its folder and footage stay where they are. Any video it is saving stops.");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(remove).not.toHaveBeenCalled();
     listProjects.mockResolvedValue([summary({ id: "c3", name: "Other", home: home() })]);

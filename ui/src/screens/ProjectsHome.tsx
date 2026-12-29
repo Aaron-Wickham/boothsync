@@ -6,6 +6,7 @@ import { api, ApiError, openProjectFolder, removeProject } from "../api/client";
 import type { Project, ProjectHome, ProjectSummary } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useMenuState } from "../lib/appMenu";
+import { openPath } from "../lib/openPath";
 import { droppedFolder } from "../lib/droppedFolder";
 import { desktop } from "../lib/desktop";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
@@ -53,7 +54,6 @@ export function lengthWords(seconds: number): string {
 }
 
 const lastTouched = (p: ProjectSummary) => p.home?.modified_at ?? p.created_at;
-const openPath = (p: ProjectSummary) => `/p/${p.id}/${p.home?.stage.step ?? "import"}`;
 const thumbUrl = (p: ProjectSummary) => (p.home?.thumb_key ? `/api/projects/${p.id}/thumb?k=${p.home.thumb_key}` : null);
 
 /** The set at a glance: songs as alternating blocks along the music, shown drops as ticks. */
@@ -443,7 +443,7 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
   }
   return (
     <ConfirmDialog title={`Remove ${project.name} from BoothSync?`} confirmLabel="Remove" busyLabel="Removing…" busy={busy} error={error} onConfirm={() => void confirm()} onCancel={onClose}>
-      Its folder and footage stay where they are.
+      Its folder and footage stay where they are. Any video it is saving stops.
     </ConfirmDialog>
   );
 }
