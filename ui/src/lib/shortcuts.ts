@@ -46,6 +46,7 @@ export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "↵", action: "On a camera's row: go to its panel" },
   { keys: "⇧N", action: "Next one that needs a look" },
   { keys: "⌥← ⌥→", action: "Move the picture 1 frame earlier or later" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo a move" },
   { keys: "⌥⇧← ⌥⇧→", action: "Move it a little earlier or later" },
   { keys: "⌥0", action: "Reset my moves" },
   { keys: "⇧↵", action: "Looks right (in the panel)" },

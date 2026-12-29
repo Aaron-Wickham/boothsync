@@ -379,6 +379,65 @@ describe("Sync review: inspector", () => {
     expect(opt).toHaveAttribute("aria-checked", "true");
   });
 
+  describe("undo of a move", () => {
+    const undoKey = (redo = false) => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", metaKey: true, shiftKey: redo });
+    /** the engine's own state: each nudge adds to what is stored */
+    const engine = () => {
+      const at: Record<string, number> = { r1: 0 };
+      a.nudge.mockImplementation(async (_p, r, d) => ({ ...cam1Sync, nudge_s: (at[r] += d) }));
+      a.getProject.mockImplementation(async () => set012({ sync: { ...set012().sync, r1: { ...cam1Sync, nudge_s: at.r1 } } }));
+      return at;
+    };
+    const wait = (ms: number) => vi.spyOn(Date, "now").mockReturnValue(Date.now() + ms);
+
+    it("⌘Z takes the last move back and ⇧⌘Z makes it again; a held key is one step", async () => {
+      const at = engine();
+      renderScreen("/p/p1/sync?rec=r1");
+      await nudgeKey(true, true);
+      wait(5000);
+      await nudgeKey(false);
+      await nudgeKey(false); // the same way, right after: one step with the one before
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01 - 2 * FRAME, 9));
+      undoKey();
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01, 9));
+      expect(screen.getByText("Undid: Move Cam 1.")).toBeInTheDocument();
+      undoKey();
+      await waitFor(() => expect(at.r1).toBeCloseTo(0, 9));
+      undoKey(); // nothing left
+      undoKey(true);
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01, 9));
+    });
+
+    it("a move the engine didn't take is left out, and the one before it can still be undone", async () => {
+      const at = engine();
+      renderScreen("/p/p1/sync?rec=r1");
+      await nudgeKey(true, true);
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01, 9));
+      wait(5000);
+      a.nudge.mockRejectedValueOnce(new ApiError(500, "boom", "The disk is full."));
+      await nudgeKey();
+      await screen.findByText(/The disk is full/);
+      undoKey();
+      await waitFor(() => expect(screen.queryByText(/The disk is full/)).toBeNull());
+      expect(at.r1).toBeCloseTo(0.01, 9);
+      undoKey();
+      await waitFor(() => expect(at.r1).toBeCloseTo(0, 9));
+    });
+
+    it("a new sync of the recording ends its steps", async () => {
+      const at = engine();
+      renderScreen("/p/p1/sync?rec=r1");
+      await nudgeKey(true, true);
+      await waitFor(() => expect(at.r1).toBeCloseTo(0.01, 9));
+      a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: { ...cam1Sync, offset_s: cam1Sync.offset_s + 1 } } }));
+      act(() => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(within(inspector()).queryByText(/^Moved/)).toBeNull());
+      const sent = a.nudge.mock.calls.length;
+      expect(undoKey()).toBe(true); // left to the browser: there is nothing to take back
+      expect(a.nudge.mock.calls).toHaveLength(sent);
+    });
+  });
+
   it("⌥0 resets the nudge", async () => {
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: { ...cam1Sync, nudge_s: 0.02 } } }));
     a.nudge.mockResolvedValue(cam1Sync);
@@ -2021,6 +2080,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
       ["↵", "On a camera's row: go to its panel"],
       ["⇧N", "Next one that needs a look"],
       ["⌥← ⌥→", "Move the picture 1 frame earlier or later"],
+      ["⌘Z ⇧⌘Z", "Undo or redo a move"],
       ["⌥⇧← ⌥⇧→", "Move it a little earlier or later"],
       ["⌥0", "Reset my moves"],
       ["⇧↵", "Looks right (in the panel)"],
