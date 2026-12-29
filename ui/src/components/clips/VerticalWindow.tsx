@@ -130,15 +130,19 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
   }
 
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- dragged and moved with ← →; its name says what it shows and how
     <div
       ref={box}
       className={`vertical-window${dragging ? " dragging" : ""}${blocked ? " off" : ""}`}
       data-testid="vertical-window"
       // the wider dimmed side: the camera's name sits there, clear of the window
       data-room={w.left > 1 - w.left - w.width ? "left" : "right"}
-      role="img"
+      role="slider"
       aria-label={`${view.shape}. ${blocked ?? dragNote}`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(startX * 100)}
+      aria-valuetext={`${Math.round(startX * 100)}% across`}
+      aria-disabled={!!blocked || undefined}
       aria-keyshortcuts="ArrowLeft ArrowRight"
       // the window moves with ← → too (a twentieth of the picture), so framing needs no buttons
       tabIndex={blocked ? -1 : 0}

@@ -179,6 +179,22 @@ describe("VerticalWindow", () => {
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
+  it("is a slider: named for the shape and what a drag does, its value where the window sits; blocked, it says why", () => {
+    const ui = (startX: number, blocked: string | null) => <VerticalWindow view={VIEW} phone={false} startX={startX} xAfterDrag={(x, dx) => x + dx} onPreview={vi.fn()} onCommit={vi.fn()} blocked={blocked} />;
+    const { rerender } = render(ui(0.4, null));
+    const el = screen.getByRole("slider", { name: `${VIEW.shape}. ${VIEW.dragNote}` });
+    expect(el).toBe(screen.getByTestId("vertical-window"));
+    expect(el).toHaveAttribute("aria-valuemin", "0");
+    expect(el).toHaveAttribute("aria-valuemax", "100");
+    expect(el).toHaveAttribute("aria-valuenow", "40");
+    expect(el).toHaveAttribute("aria-valuetext", "40% across");
+    expect(el).not.toHaveAttribute("aria-disabled");
+    rerender(ui(0.45, "The engine isn't running."));
+    expect(el).toHaveAccessibleName(`${VIEW.shape}. The engine isn't running.`);
+    expect(el).toHaveAttribute("aria-valuenow", "45");
+    expect(el).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("shows who is followed, and says so when nobody is there", () => {
     const { rerender } = render(
       <VerticalWindow view={{ ...VIEW, followed: { left: 0.3, top: 0.2, width: 0.05, height: 0.3 } }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />,
