@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraShare, Edit, EditSettings, EditView, Project, Shot, SyncResult } from "../api/types";
 import { ready } from "../test/analysisFixtures";
+import { quiet } from "../test/quiet";
 import type { EngineEvent } from "../api/types";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
@@ -923,7 +924,7 @@ describe("Keys and pending changes", () => {
     undoKey(true); // redo: E1, never M1
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(3));
     undoKey(true);
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchOverrides).toHaveBeenCalledTimes(2);
   });
 });

@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisView, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready, song, steadyGrid } from "../test/analysisFixtures";
+import { quiet } from "../test/quiet";
 import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 import { toggleView } from "../test/viewMenu";
 
@@ -385,7 +386,7 @@ describe("Song map: summary and keys", () => {
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
     expect(playheadAt()).toBe(600);
     fireEvent.keyDown(window, { key: "“", code: "BracketLeft", altKey: true });
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"); // none before it
   });
 

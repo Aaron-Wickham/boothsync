@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisData, AnalysisView, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready } from "../test/analysisFixtures";
+import { quiet } from "../test/quiet";
 import { media, project, seeStepTours } from "../test/fixtures";
 import { toggleView } from "../test/viewMenu";
 
@@ -361,7 +362,7 @@ describe("Song map editing: possible drops", () => {
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 }); // at head height
     fireEvent.pointerUp(window, { clientX: 300, clientY: 4, pointerId: 1 });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchOverrides).not.toHaveBeenCalled();
   });
 });
@@ -888,7 +889,7 @@ describe("Song map editing: fix round 1", () => {
     showMarks();
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
     fireEvent.pointerUp(window, { clientX: 340, clientY: 4, pointerId: 1 });
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchOverrides).not.toHaveBeenCalled();
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
     expect(a.patchOverrides).not.toHaveBeenCalled(); // not on press

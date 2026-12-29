@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EffectSetting, EffectSettings, EngineEvent, Project, Shot, ShotOp, SyncResult } from "../api/types";
 import { FX } from "../lib/fxFixture";
 import { ready } from "../test/analysisFixtures";
+import { quiet } from "../test/quiet";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -245,7 +246,7 @@ describe("Motion panel: whole set", () => {
     await waitFor(() => expect(live()).toHaveTextContent("Undid: Change Motion."));
     // that was the only step: a second ⌘Z sends nothing
     undoKey();
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchShots).toHaveBeenCalledTimes(2);
     expect(a.patchEffects).toHaveBeenCalledTimes(2);
   });
@@ -573,7 +574,7 @@ describe("Motion panel: review follow-ups", () => {
     expect(a.patchEffects.mock.calls[1][1]).toMatchObject({ motion: ON(50) });
     await waitFor(() => expect(live()).toHaveTextContent("Undid: Change Motion."));
     undoKey();
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     expect(a.patchEffects).toHaveBeenCalledTimes(2);
     expect(a.patchShots).toHaveBeenCalledTimes(1);
   });
