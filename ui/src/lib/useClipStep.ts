@@ -72,30 +72,35 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, onOpen 
   const [stop, setStop] = useState<string | null>(null);
   /** counts failed set_span requests: each one's refusal reason is read after its render */
   const [spanFailed, setSpanFailed] = useState(0);
-  const [making, setMaking] = useState(false);
-  const [recutting, setRecutting] = useState(false);
-  const [failed, setFailed] = useState<"copy" | "recut" | null>(null);
+  // each clip's own, by its id: a request can be answered after another clip has opened
+  const [working, setWorking] = useState<Record<string, "copy" | "recut" | undefined>>({});
+  const [failures, setFailures] = useState<Record<string, "copy" | "recut" | undefined>>({});
+  const failed = (clipId && failures[clipId]) || null;
   useEffect(() => {
     setStop(null);
-    setFailed(null);
+    // a failed re-cut is old news when its clip opens again; a clip still without its first cuts keeps its Try again
+    if (clipId) setFailures((f) => (f[clipId] === "recut" ? { ...f, [clipId]: undefined } : f));
   }, [clipId]);
 
   // the first open of a clip without an edit makes it: the set's cuts copied over its span
   const made = useRef(new Set<string>());
-  const noEdit = !!clipId && view?.status === "none" && !view.edit && !edit.error && !blocked;
+  const noEdit = !!clipId && view?.status === "none" && !view.edit && (!view.clip || view.clip.id === clipId) && !edit.error && !blocked;
   const { generate } = edit;
-  const copy = useCallback(() => {
-    setMaking(true);
-    setFailed(null);
-    void generate({ copy: true }).then((ok) => {
-      setMaking(false);
-      if (!ok) setFailed("copy");
+  /** one clip's copy or re-cut: what it is doing and whether it failed are kept for that clip */
+  const make = useCallback((id: string, what: "copy" | "recut", send: () => Promise<boolean>) => {
+    setWorking((w) => ({ ...w, [id]: what }));
+    setFailures((f) => ({ ...f, [id]: undefined }));
+    return send().then((ok) => {
+      setWorking((w) => ({ ...w, [id]: undefined }));
+      if (!ok) setFailures((f) => ({ ...f, [id]: what }));
+      return ok;
     });
-  }, [generate]);
+  }, []);
+  const copy = useCallback((id: string) => void make(id, "copy", () => generate({ copy: true })), [make, generate]);
   useEffect(() => {
     if (!noEdit || !clipId || made.current.has(clipId)) return;
     made.current.add(clipId); // once per clip: a failure waits for Try again
-    copy();
+    copy(clipId);
   }, [noEdit, clipId, copy]);
 
   // once per open, as soon as the clip's span is known
@@ -113,24 +118,27 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, onOpen 
   }, [clipId, span]);
 
   // keys pressed before the engine answers build on the span asked for, not the one drawn
-  const asked = useRef<ClipSpanTimes | null>(null);
-  const live = useRef({ span, beats, blocked, edit, clips, speak });
-  live.current = { span, beats, blocked, edit, clips, speak };
+  const asked = useRef<{ clip: string | null; span: ClipSpanTimes } | null>(null);
+  const live = useRef({ clipId, span, beats, blocked, edit, clips, speak });
+  live.current = { clipId, span, beats, blocked, edit, clips, speak };
+  /** the open clip's span as asked for, else as it is */
+  const baseSpan = () => (asked.current?.clip === live.current.clipId ? asked.current.span : live.current.span);
 
   const setSpan = useCallback(async (next: ClipSpanTimes, stopped: Stopped) => {
     const k = live.current;
     setStop(stopNote(stopped));
-    const base = asked.current ?? k.span;
+    const base = baseSpan();
     if (!base || same(next, base)) return false;
     if (k.blocked) {
       k.speak(k.blocked);
       return false;
     }
-    asked.current = next;
+    const mine = { clip: k.clipId, span: next };
+    asked.current = mine;
     const ok = await k.edit.applyOps([{ op: "set_span", start: next.start, end: next.end }]);
-    if (same(asked.current ?? next, next)) asked.current = null;
+    if (asked.current === mine) asked.current = null;
     if (ok) void live.current.clips.refetch(); // the bank's row shows the new length
-    else setSpanFailed((n) => n + 1); // this op's refusal, if it was one, is read once its render lands
+    else if (live.current.clipId === mine.clip) setSpanFailed((n) => n + 1); // this op's refusal, if it was one, is read once its render lands
     return ok;
   }, []);
 
@@ -145,7 +153,7 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, onOpen 
 
   const move = useCallback(
     (edge: ClipEdge, dBeats: number) => {
-      const base = asked.current ?? live.current.span;
+      const base = baseSpan();
       if (!base) return Promise.resolve(false);
       const r = moveHandle(edge, base, live.current.beats, dBeats);
       return setSpan({ start: r.start, end: r.end }, r.stopped);
@@ -156,20 +164,21 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, onOpen 
   const recut = useCallback(() => {
     const k = live.current;
     if (k.blocked) return k.speak(k.blocked);
-    setRecutting(true);
-    setFailed(null);
-    void k.edit.generate({ label: RECUT_LABEL }).then((ok) => {
-      setRecutting(false);
-      if (ok) live.current.speak("Re-cut this clip.");
-      else setFailed("recut");
+    const id = k.clipId;
+    if (!id) return;
+    void make(id, "recut", () => k.edit.generate({ label: RECUT_LABEL })).then((ok) => {
+      if (ok && live.current.clipId === id) live.current.speak("Re-cut this clip.");
     });
-  }, []);
+  }, [make]);
 
   const retry = useCallback(() => {
     if (live.current.blocked) return live.current.speak(live.current.blocked);
-    if (failed === "copy") copy();
+    if (failed === "copy" && clipId) copy(clipId);
     else if (failed === "recut") recut();
-  }, [failed, copy, recut]);
+  }, [failed, clipId, copy, recut]);
 
+  const doing = clipId ? working[clipId] : undefined;
+  const making = doing === "copy";
+  const recutting = doing === "recut";
   return { clip, span, bars, lengths, beats, downbeats, drops, dropT, making, recutting, stop, failed, retry, setSpan, move, recut };
 }

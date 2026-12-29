@@ -8,7 +8,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { Link, useNavigate } from "react-router-dom";
 import { api, colourApi } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
-import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
+import EditLane, { EditLaneHead, editLaneNote, stepEdge } from "../components/EditLane";
 import LightLane, { LightLaneHead } from "../components/LightLane";
 import MotionLane from "../components/MotionLane";
 import ShotInspector from "../components/ShotInspector";
@@ -1029,7 +1029,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const cutsHere = onCutsStep || clipOpen;
   // one set of verbs per edit: what each holds (a failure, the cuts set by hand) belongs to its own edit
   const setActions = useEditActions({ edit: setEdit, project, shots: setShots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
-  const clipActions = useEditActions({ edit: clipEdit, project, shots: clipShots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
+  const clipActions = useEditActions({ edit: clipEdit, clipId: clipOpen ? openClipId : null, project, shots: clipShots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
   const actions = clipOpen ? clipActions : setActions;
   // The first cut makes itself, once a project a session: arriving at "No cuts yet" and a button in a side panel was
   // the worst first minute. Not on Drops, where every answer would make the new cut out of date. If it fails, the
@@ -1074,11 +1074,28 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const followEdge = useRef<"start" | "end">("start");
   /** a dragged edge drawn where it was dropped until the engine answers */
   const [heldEdge, setHeldEdge] = useState<{ edge: "start" | "end"; to: number } | null>(null);
+  /** the edge move on its way: where it goes, and where the steps pressed since would have it (one more save, when it is answered) */
+  const edgeOut = useRef<{ of: string | null; edge: "start" | "end"; to: number; want: number } | null>(null);
+  /** whose cuts these are: an open clip's, or the set's (null) */
+  const edgesOf = clipOpen ? openClipId : null;
+  const edgesOfNow = useRef(edgesOf);
+  edgesOfNow.current = edgesOf;
+  const sendEdge = useRef<(edge: "start" | "end", from: number, to: number) => void>(() => undefined);
+  const editSelNow = useRef(editSel);
+  editSelNow.current = editSel;
   useEffect(() => {
     if (!opTick) return;
     const by = followEdge.current;
     followEdge.current = "start";
     setHeldEdge(null);
+    const out = edgeOut.current;
+    edgeOut.current = null;
+    const was = editSelNow.current;
+    if (out && out.of === edgesOfNow.current && was?.kind === "shot" && Math.abs(out.want - out.to) > 1e-6) {
+      const at = shotAt(shotsNow.current, by === "end" ? was.end - 1e-6 : was.start + 1e-6);
+      const cut = at && shotSelection(at, shotsNow.current);
+      if (cut && Math.abs(cut[out.edge] - out.want) > 1e-6) sendEdge.current(out.edge, cut[out.edge], out.want);
+    }
     setEditSel((sel) => {
       if (sel?.kind !== "shot") return sel;
       const at = shotAt(shotsNow.current, by === "end" ? sel.end - 1e-6 : sel.start + 1e-6);
@@ -1093,8 +1110,15 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   useEffect(() => {
     if (!opFailed && !saveFailed) return;
     followEdge.current = "start";
+    edgeOut.current = null;
     setHeldEdge(null);
   }, [opFailed, saveFailed]);
+  // another clip (or the set) is open: the edge on its way is not one of its cuts'
+  useEffect(() => {
+    followEdge.current = "start";
+    edgeOut.current = null;
+    setHeldEdge(null);
+  }, [edgesOf]);
   // every clip's edit is one side of the history: the open one's steps and the closed ones' kept steps; undo takes
   // the newest of their tops, redo the oldest
   const bankIds = new Set(clipsHook.clips.map((c) => c.id));
@@ -1131,6 +1155,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       if (readOnly) return speak(ENGINE_DOWN);
       const name = clipsHook.clips.find((c) => c.id === top.clipId)?.name;
       return void clipEdit.stepParked(top.clipId, dir).then((ok) => {
+        if (ok === "half")
+          return speak(`${dir === "undo" ? "Undid" : "Redid"} only half of “${label ?? "the last change"}”${name ? ` in “${name}”` : ""}: Motion changed, the cuts may not have. Open the clip and try again.`);
         if (ok) {
           speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}${name ? ` in “${name}”` : ""}.`);
           return void clipsHook.refetch();
@@ -1240,29 +1266,36 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       // blocked: moveEdge only says why; nothing will answer, so nothing is held or followed
       if (!opState.current.blocked) {
         followEdge.current = edge === "start" ? "end" : "start";
+        edgeOut.current = { of: edgesOfNow.current, edge, to, want: to };
         setHeldEdge({ edge, to });
       }
       moveEdge(from, to);
     },
     [moveEdge],
   );
-  const moveCutEdge = (start: number, dir: 1 | -1) => {
-    const cut = shotAt(shots, start + 1e-6);
-    if (!cut) return;
-    if (dir === 1 && cut === shots[shots.length - 1]) return speak("That's the last cut.");
-    let to: number | null = null;
-    for (const b of mapData?.grid.beats ?? []) {
-      if (dir === 1 && b.t > cut.end + 1e-3) {
-        to = b.t;
-        break;
-      }
-      if (dir === -1 && b.t < cut.end - 1e-3) to = b.t;
-    }
-    if (to !== null) onCutEdge("end", cut.end, to);
-  };
+  sendEdge.current = onCutEdge;
+  /** the selected cut's edge one beat on: from where the steps before it put it, while the first of them saves */
+  const stepCutEdge = useCallback(
+    (edge: "start" | "end", dir: 1 | -1) => {
+      const all = shotsNow.current;
+      const cut = editSelNow.current;
+      if (cut?.kind !== "shot" || !mapData || opState.current.busy === "Updating…") return; // every cut is about to change
+      const before = shotAt(all, cut.start - 1e-6);
+      const after = shotAt(all, cut.end + 1e-6);
+      if (edge === "end" && (!after || after.start < cut.end - 1e-6)) return void (dir === 1 && speak("That's the last cut."));
+      const out = edgeOut.current?.edge === edge ? edgeOut.current : null;
+      const [lo, hi] = edge === "start" ? [before?.start ?? cut.start, cut.end] : [cut.start, after!.end];
+      const to = stepEdge(mapData.grid, out?.want ?? cut[edge], dir, lo, hi);
+      if (to === null) return speak((dir === 1) === (edge === "end") ? `The ${edge === "end" ? "next cut" : "cut before"} would be shorter than 2 beats.` : "A cut is at least 2 beats.");
+      if (!out) return onCutEdge(edge, cut[edge], to);
+      out.want = to;
+      setHeldEdge({ edge, to });
+    },
+    [mapData, onCutEdge, speak],
+  );
   const editKeys = {
     onColour, pickCamera: colourStage.pickCamera, hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
-    history, actions, target, cameras: project.cameras, blocks: blocksByCamera, playFrom: map.playFrom, speak, moveCutEdge: cutsHere && hasEdit ? moveCutEdge : null,
+    history, actions, target, cameras: project.cameras, blocks: blocksByCamera, playFrom: map.playFrom, speak, stepCutEdge: cutsHere && hasEdit ? stepCutEdge : null,
     clipOpen, moveClip: clipStep.move, backToClips: () => navigate(`/p/${project.id}/clips`), togglePhone: () => setPhoneGuide((on) => !on),
     toggleSidePanels: ws.toggleSide, galleryOn, addClip: () => mapData && !readOnly && setAddingClip(true), clockFrom,
   };
@@ -1322,10 +1355,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       // With a clip open none of them act: the songs and drops are the full set's, and aren't on that screen
       if (!k.clipOpen && k.mapKey(e)) return;
       // ⌥← ⌥→ (Cuts, a cut selected): move its end edge one beat
-      if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && k.moveCutEdge && k.editSel?.kind === "shot") {
+      if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && k.stepCutEdge && k.editSel?.kind === "shot") {
         e.preventDefault();
-        // one at a time: a tap while an op is in flight would move an edge that is about to change
-        if (!e.repeat && !k.actions.busy) k.moveCutEdge(k.editSel.start, e.key === "ArrowRight" ? 1 : -1);
+        if (!e.repeat) k.stepCutEdge("end", e.key === "ArrowRight" ? 1 : -1);
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1356,7 +1388,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       // ⇧\ folds or opens the side panels (\ alone is Zoom to fit)
       if (e.code === "Backslash" && e.shiftKey) return act(() => !e.repeat && k.toggleSidePanels());
       if (k.hasEdit) {
-        if (e.code === "KeyP" && !e.shiftKey) return act(k.toggleView);
+        if (e.code === "KeyP" && !e.shiftKey) return act(() => !e.repeat && k.toggleView());
         if (e.code === "KeyE" && e.shiftKey) return act(() => !e.repeat && k.toggleFx());
         if (e.code === "KeyL" && e.shiftKey) {
           const r = k.target ?? shotAt(k.shots, now);
@@ -1376,6 +1408,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           });
         if (!e.shiftKey && /^Digit[1-6]$/.test(e.code))
           return act(() => {
+            if (e.repeat) return; // one save and one undo step a press
             const n = Number(e.code.slice(5));
             const cam = k.cameras[n - 1];
             const at = shotAt(k.shots, now);
@@ -1403,7 +1436,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       switch (key) {
         case " ":
           swallowSpaceUp = true; // a focused button would otherwise activate on keyup
-          return act(k.toggle);
+          return act(() => !e.repeat && k.toggle());
         case "ArrowLeft":
           return act(() => k.seekTo(now - (e.shiftKey ? 5 : 1) * fr));
         case "ArrowRight":
@@ -1436,7 +1469,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       else if (e.code === "KeyJ") act(() => k.seekTo(now - J_BACK_S));
       else if (e.code === "KeyT")
         act(() => {
-          speak(signedTimecode(now - k.clockFrom, fps));
+          if (!e.repeat) speak(signedTimecode(now - k.clockFrom, fps));
         });
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -1677,8 +1710,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the Cuts row: why each cut is there, and the selected cut's edges drag (not while the edit can't change)
   const cutWhy = useMemo(() => (cutsHere && mapData ? (sh: Shot) => whyText(sh, mapData) : undefined), [cutsHere, mapData]);
   const cutEdges = useMemo(
-    () => (cutsHere && mapData && !actions.blocked ? { grid: mapData.grid, onMove: onCutEdge, held: heldEdge, busy: !!actions.busy } : null),
-    [cutsHere, mapData, actions.blocked, onCutEdge, heldEdge, actions.busy],
+    () => (cutsHere && mapData && !actions.blocked ? { grid: mapData.grid, onMove: onCutEdge, onStep: stepCutEdge, held: heldEdge, busy: !!actions.busy } : null),
+    [cutsHere, mapData, actions.blocked, onCutEdge, stepCutEdge, heldEdge, actions.busy],
   );
   const showEditLane = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   const editSlot = showEditLane
@@ -2563,13 +2596,14 @@ function DropCountdown({ playhead, data }: { playhead: PlayheadStore; data: Anal
       if (!d || d.t - t > 4 * bar) return null;
       const s = songAt(data, d.t);
       const bars = Math.ceil((d.t - t) / bar);
-      return `${i}|${s ? songName(s.song, s.index) : ""}|${bars}`;
+      return `${i}|${bars}|${s ? songName(s.song, s.index) : ""}`; // the name last: it can hold a "|" itself
     },
     [list, bar, data],
   );
   const key = usePlayheadSelect(playhead, select);
   if (key === null) return null;
-  const [i, name, barsText] = key.split("|");
+  const [i, barsText, ...rest] = key.split("|");
+  const name = rest.join("|");
   const bars = Number(barsText);
   return (
     <div className="drop-countdown" aria-hidden="true">

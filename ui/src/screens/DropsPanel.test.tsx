@@ -521,6 +521,18 @@ describe("Drops panel: keys and states", () => {
     expect(down()).not.toBeNull();
   });
 
+  it("the countdown says a whole song name with a | in it", async () => {
+    a.getAnalysis.mockResolvedValue(ready({ songs: analysisData().songs.map((s) => ({ ...s, name: "AC|DC" })) }));
+    a.getProject.mockResolvedValue({ ...withMaster(), cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: sync("ok", 0.91) } });
+    const cut = { start: 0, end: 2000, camera_id: "c1", recording_id: "r1", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [] };
+    const settings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
+    a.getEdit.mockResolvedValue({ status: "ready", settings, effects: FX, footage: {}, blocked_reason: null, warning: null, edit: { shots: [cut], stats: { shots: 1, shares: [] }, notes: [], settings } } as never);
+    renderScreen();
+    await loaded();
+    fireEvent.click(btn("Play through"));
+    await waitFor(() => expect(document.querySelector(".drop-countdown")).toHaveTextContent(/· AC\|DC · hits in \d+ bars?$/));
+  });
+
   it("selecting a song shows the song map tools, with Back to drops", async () => {
     renderScreen();
     await loaded();

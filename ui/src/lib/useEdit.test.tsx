@@ -484,6 +484,24 @@ describe("useEdit two-call undo steps", () => {
   });
 });
 
+describe("useEdit: a change made from the edit as saved", () => {
+  it("is built when its turn comes, so three quick ones keep every one, and a failed one is not saved by the next", async () => {
+    const hook = await mount(view(base()));
+    // the engine: keeps what each patch says, except the second
+    let saved = view(base());
+    let n = 0;
+    mocked.patchEditSettings.mockImplementation(async (_id: string, patch: object) => {
+      if (++n === 2) throw new ApiError(500, "io", "The drive is full.");
+      saved = { ...saved, settings: { ...saved.settings, ...patch } };
+      return saved;
+    });
+    const add = (t: number) => hook.result.current.setSettings((v) => ({ part_overrides: [...v.settings.part_overrides, { t, rate: 4 }] }), `Change ${t}`);
+    await act(async () => void (await Promise.all([add(1), add(2), add(3)])));
+    expect(mocked.patchEditSettings.mock.calls.map((c) => (c[1] as { part_overrides: { t: number }[] }).part_overrides.map((o) => o.t))).toEqual([[1], [1, 2], [1, 3]]);
+    expect(hook.result.current.undoLabel).toBe("Change 3");
+  });
+});
+
 describe("useEdit of a clip", () => {
   const clipView = (edit: Edit | null): EditView => ({ ...view(edit), clip: { id: "abc", start: 0, end: 20, seconds: 20, in_range: true } });
   let calls: { method: string; url: string; body: unknown }[] = [];
@@ -578,7 +596,7 @@ describe("useEdit of a clip", () => {
     await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
     hook.rerender({ c: null });
     const n = calls.length;
-    let ok = false;
+    let ok: boolean | "half" = false;
     await act(async () => void (ok = await hook.result.current.stepParked("abc", "undo")));
     expect(ok).toBe(true);
     expect(calls.slice(n).map((c) => `${c.method} ${c.url}`)).toEqual(["GET /api/projects/p1/clips/abc/edit", "PATCH /api/projects/p1/clips/abc/edit/shots"]);
@@ -588,6 +606,42 @@ describe("useEdit of a clip", () => {
     act(() => hook.result.current.clearRedo()); // a fresh change elsewhere: one history, one redo line
     expect(hook.result.current.parked).toEqual([]);
   });
+  describe("a closed clip's step that moves its Motion and its cuts, when the cuts fail", () => {
+    const before = clipView(base());
+    const after: EditView = { ...clipView(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")])), effects: { ...before.effects, parts: [{ t: 5, motion: null }] as never } };
+    const fails = async (cuts: () => Response, putBack: () => Response) => {
+      const hook = await mountClip(before);
+      answers[0] = after;
+      await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+      hook.rerender({ c: null });
+      const n = calls.length;
+      let effects = 0;
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        calls.push({ method: init?.method ?? "GET", url: String(url), body });
+        if (String(url).endsWith("/shots")) return cuts();
+        if (String(url).endsWith("/effects") && ++effects === 2) return putBack();
+        return new Response(JSON.stringify(after), { status: 200, headers: { "Content-Type": "application/json" } });
+      });
+      let ok: boolean | "half" = true;
+      await act(async () => void (ok = await hook.result.current.stepParked("abc", "undo")));
+      expect(hook.result.current.parked).toEqual([expect.objectContaining({ clipId: "abc", undoLabel: "Lock 1 cut" })]); // still there to try again
+      return { ok, sent: calls.slice(n).filter((c) => c.method === "PATCH") };
+    };
+    const no = () => new Response(JSON.stringify({ code: "io", detail: "The drive is full." }), { status: 500, headers: { "Content-Type": "application/json" } });
+    const yes = () => new Response(JSON.stringify(after), { status: 200, headers: { "Content-Type": "application/json" } });
+
+    it("puts the Motion settings back: none of it is undone", async () => {
+      const { ok, sent } = await fails(no, yes);
+      expect(ok).toBe(false);
+      expect(sent.map((c) => c.url.split("/").pop())).toEqual(["effects", "shots", "effects"]);
+      expect(sent[2].body).toEqual(after.effects);
+    });
+    it("says half when they can't be put back", async () => {
+      expect((await fails(no, no)).ok).toBe("half");
+    });
+  });
+
   it("a change queued behind another is still sent, with its undo step, when another clip is opened (U8)", async () => {
     const hook = await mountClip(clipView(base()));
     const locked = clipView(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]));

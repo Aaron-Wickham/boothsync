@@ -101,9 +101,11 @@ interface Props {
 export interface EdgeDragProps {
   grid: Pick<Grid, "beats">;
   onMove: (edge: "start" | "end", t: number, to: number) => void;
+  /** ← → on a focused edge: one beat, waiting its turn while an earlier step saves */
+  onStep: (edge: "start" | "end", dir: 1 | -1) => void;
   /** a dropped edge waiting for the engine's answer: its handle stays there */
   held?: { edge: "start" | "end"; to: number } | null;
-  /** a change is in flight: no new drag starts (as the ⌥ keys wait) */
+  /** a change is in flight: no new drag starts */
   busy?: boolean;
 }
 
@@ -336,21 +338,13 @@ const EditLane = memo(function EditLane(props: Props) {
   };
 
   /** A focused edge moves a beat with ← →: the start edge as well as the end, within the same limits as a drag. */
-  const onEdgeKey = (edge: "start" | "end", s: Shot) => (e: ReactKeyboardEvent<HTMLDivElement>) => {
+  const onEdgeKey = (edge: "start" | "end") => (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return; // ⌥← ⌥→ stay the screen's (the end edge, by key)
     // the edge takes the arrow: the playhead does not step a frame behind it
     e.preventDefault();
     e.stopPropagation();
-    const g = live.current.edgeDrag;
-    if (!g || g.busy || e.repeat) return;
-    const all = live.current.shots;
-    const i = all.indexOf(s);
-    const from = edge === "start" ? s.start : s.end;
-    const lo = edge === "start" ? (all[i - 1]?.start ?? s.start) : s.start;
-    const hi = edge === "start" ? s.end : (all[i + 1]?.end ?? s.end);
-    const to = stepEdge(g.grid, from, e.key === "ArrowRight" ? 1 : -1, lo, hi);
-    if (to !== null) g.onMove(edge, from, to);
+    if (!e.repeat) live.current.edgeDrag?.onStep(edge, e.key === "ArrowRight" ? 1 : -1);
   };
 
   const onShotFocus = (s: Shot) => (e: ReactFocusEvent<HTMLButtonElement>) => {
@@ -493,7 +487,7 @@ const EditLane = memo(function EditLane(props: Props) {
             className={`cut-edge ${edge}${drag?.edge === edge ? " dragging" : ""}`}
             style={{ left: `${x}px` }}
             onPointerDown={cut ? onEdgeDown(edge, edge === "start" ? cut : cutLast) : undefined}
-            onKeyDown={cut ? onEdgeKey(edge, edge === "start" ? cut : cutLast) : undefined}
+            onKeyDown={cut ? onEdgeKey(edge) : undefined}
             // on a narrow cut the handles cover it whole: a right-click still opens the cut's menu
             onContextMenu={(e) => {
               const s = edge === "start" ? cut : cutLast;
