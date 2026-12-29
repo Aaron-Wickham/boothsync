@@ -602,11 +602,12 @@ describe("Motion panel: review follow-ups", () => {
     pick(p, "High");
     fireEvent.click(p.getByRole("button", { name: "Change them too" }));
     await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again"));
-    a.getEdit.mockRejectedValueOnce(new ApiError(500, "down"));
+    let down!: (e: unknown) => void;
+    a.getEdit.mockReturnValueOnce(new Promise((_, reject) => (down = reject)));
     fireEvent.click(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(a.getEdit).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again");
+    await waitFor(() => expect(screen.queryByTestId("fx-save")).toBeNull()); // it is reading the cuts again
+    down(new ApiError(500, "down"));
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again"));
     expect(live()).not.toHaveTextContent("Motion changed for every cut");
     expect(a.patchShots).toHaveBeenCalledTimes(1);
   });
