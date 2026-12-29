@@ -18,6 +18,7 @@ from boothsync.history_import import read_cue, read_history, read_rekordbox_txt,
 from boothsync.project.models import AnalysisOverrides, Track
 from boothsync.analysis.effective import effective_analysis
 from boothsync.sync.drift import fit_drift
+from boothsync.sync import service
 from boothsync.sync.service import sync_arrays
 from boothsync.tracklist import locate, parse_line, parse_text
 
@@ -261,6 +262,22 @@ def test_a_long_recording_of_something_else_gets_no_made_up_place():
     assert (out.status, out.offset_s, [r.code for r in out.reasons]) == ("manual_required", 0.0, ["music_not_heard"])
     right = sync_arrays(music, music[100 * sr:220 * sr], sr, 30.0, lambda *a: None)
     assert right.status == "ok" and abs(right.offset_s - 100) < 0.001
+
+
+# (seconds in, how far the check point is from its place, how well it matches). Made-up numbers in the shape real ones
+# have: weak points on one line, 40 ppm of clock, for a camera under a loud crowd; weak points anywhere for another set's
+CROWD = [(4, 0.0002, 0.05), (34, 0.0014, 0.0), (64, 0.0026, 0.14), (94, 0.0038, 0.0), (124, 0.005, 0.2)]
+ELSEWHERE = [(4, 0.31, 0.03), (34, -0.42, 0.0), (64, 0.08, 0.05), (94, 0.47, 0.0), (124, -0.19, 0.02)]
+
+
+@pytest.mark.parametrize(("points", "status", "offset"), [(CROWD, "needs_review", 100.0), (ELSEWHERE, "manual_required", 0.0)])
+def test_a_camera_in_a_loud_crowd_keeps_the_place_its_check_points_agree_on(monkeypatch, points, status, offset):
+    sr = 16000
+    said = {float(t): (100.0 + away, score) for t, away, score in points}
+    monkeypatch.setattr(service, "coarse_offset", lambda *a: (100.0, 1.05))
+    monkeypatch.setattr(service, "fine_offset", lambda master, rec, sr, t, *a: said[float(t)])
+    out = sync_arrays(noise_bursts(400, sr, seed=1), noise_bursts(130, sr, seed=2), sr, 30.0, lambda *a: None)
+    assert out.status == status and abs(out.offset_s - offset) < 0.001
 
 
 @pytest.mark.parametrize("seconds", [30, 200])
