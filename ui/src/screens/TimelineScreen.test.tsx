@@ -442,6 +442,26 @@ describe("Timeline: video grid", () => {
     expect(own()).toHaveLength(0);
   });
 
+  it("its own file that can't be played, with no preview on its way, says so and can be tried again", async () => {
+    const p = set012();
+    p.cameras[0].recordings[0].proxy_path = null;
+    a.getProject.mockResolvedValue(p);
+    a.projectJobs.mockResolvedValue([]);
+    renderScreen();
+    await loaded();
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "ArrowDown" }); // 100 s: Cam 1 starts
+    const tile = within(screen.getByTestId("tile-c1"));
+    const own = () => [...document.querySelectorAll<HTMLVideoElement>('[data-testid="tile-c1"] video[data-original]')];
+    const first = own();
+    fireEvent.error(first.find((v) => v.getAttribute("aria-label"))!);
+    expect(tile.getByText("Couldn't play the original file.")).toBeInTheDocument();
+    fireEvent.click(tile.getByRole("button", { name: "Try again" }));
+    expect(tile.queryByText("Couldn't play the original file.")).toBeNull();
+    expect(own()).toHaveLength(2);
+    expect(first).not.toContain(own()[0]);
+  });
+
   it("its own files stay up until the preview that came in shows the same moment", async () => {
     const p = set012();
     p.cameras[0].recordings[0].proxy_path = null;

@@ -38,7 +38,7 @@ export default function ProxyFrame({ src, original = null, cube = null, recT, du
   const [seeking, setSeeking] = useState(false);
   /** the address whose picture has arrived */
   const [ready, setReady] = useState<string | null>(null);
-  /** Bumped by Try again: a fresh element and a cache-busting query, so the browser really fetches again. */
+  /** Bumped by Try again: a fresh element (for a preview a cache-busting query too), so the browser really fetches again. */
   const [attempt, setAttempt] = useState(0);
   const outside = slateText(recT, durationS);
   const following = !!follow && !outside;
@@ -91,8 +91,8 @@ export default function ProxyFrame({ src, original = null, cube = null, recT, du
   }, [following, url, originals]);
 
   let slate: string | null = null;
-  if (!url || (own && failed)) slate = "No preview yet.";
-  else if (failed) slate = "Couldn't load the preview.";
+  if (!url) slate = "No preview yet.";
+  else if (failed) slate = own ? "Couldn't play the original file." : "Couldn't load the preview.";
   else if (outside) slate = outside;
   else if (loading) slate = loading === "slow" ? "The preview is taking long to load." : "Loading the preview…";
 
@@ -122,6 +122,7 @@ export default function ProxyFrame({ src, original = null, cube = null, recT, du
         )}
         {own && original && !failed && (
           <OriginalVideo
+            key={attempt}
             projectId={original.projectId}
             recording={original.recording}
             cube={cube}
@@ -143,7 +144,7 @@ export default function ProxyFrame({ src, original = null, cube = null, recT, du
           <div className="slate">
             <div className="slate-body">
               <span>{slate}</span>
-              {(failed || loading === "slow") && src && (
+              {(failed || loading === "slow") && url && (
                 <button
                   type="button"
                   className="btn"
