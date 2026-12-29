@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { inShape, movedArea, moveTo, newArea, placeOf, sizeTo, turnTo, weight } from "./areas";
 import { hueCurveAt, movePoint, NO_HUES, addPoint, removePoint } from "./gradeCurve";

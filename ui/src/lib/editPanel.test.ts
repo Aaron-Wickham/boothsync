@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { FX } from "./fxFixture";
 import { describe, expect, it } from "vitest";
 import type { CameraShare, EditNote, EditView } from "../api/types";

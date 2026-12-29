@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { LocateLeft } from "../api/types";
 import { rec } from "../test/fixtures";

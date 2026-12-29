@@ -1,12 +1,15 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { around, useMasterPeaks } from "./useMasterPeaks";
+import { holdTimers, pass } from "../test/quiet";
+import { around, PEAKS_DEBOUNCE_MS, useMasterPeaks } from "./useMasterPeaks";
 
 beforeEach(() => {
+  holdTimers();
   vi.restoreAllMocks();
   vi.spyOn(api, "waveform").mockImplementation(async (_p, _s, _a, _b, n) => ({ peaks: new Array(2 * (n ?? 0)).fill(0) }));
 });
+afterEach(() => void vi.useRealTimers());
 
 it("asks for as much again on each side, inside the music and the engine's limit", () => {
   expect(around(100, 200, 1000, 800)).toEqual({ a: 0, b: 300, n: 2400 });
@@ -22,7 +25,7 @@ it("a pan inside what is held asks for nothing; past it, and at another zoom, it
   await waitFor(() => expect(result.current.span).not.toBeNull());
   expect(result.current.span).toMatchObject({ start: 200, end: 500 });
   rerender({ s: 390, e: 490 });
-  await new Promise((r) => setTimeout(r, 120));
+  await pass(PEAKS_DEBOUNCE_MS * 2);
   expect(calls).toHaveLength(1);
   rerender({ s: 450, e: 550 });
   await waitFor(() => expect(result.current.span).toMatchObject({ start: 350, end: 650 }));
@@ -37,6 +40,6 @@ it("other music in its place is asked for", async () => {
   await waitFor(() => expect(result.current.span).not.toBeNull());
   rerender({ m: "b" });
   await waitFor(() => expect(calls).toHaveLength(2));
-  await new Promise((r) => setTimeout(r, 120));
+  await pass(PEAKS_DEBOUNCE_MS * 2);
   expect(calls).toHaveLength(2);
 });

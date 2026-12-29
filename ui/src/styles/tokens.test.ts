@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
@@ -162,9 +163,10 @@ describe("Booth tokens", () => {
   });
 
   test("the timeline's rows are one height on every step: nothing sizes a row by step", () => {
-    expect(appCss).not.toMatch(/data-size/);
-    for (const [name, px] of Object.entries({ "--ruler-h": 24, "--song-row-h": 28, "--part-row-h": 24, "--master-lane-h": 56, "--edit-lane-h": 32, "--motion-lane-h": 24, "--lane-h": 28, "--row-folded-h": 20, "--lane-head-w": 160 }))
+    for (const [name, px] of Object.entries({ "--ruler-h": 24, "--song-row-h": 28, "--part-row-h": 24, "--master-lane-h": 56, "--edit-lane-h": 32, "--motion-lane-h": 24, "--lane-h": 28, "--row-folded-h": 20, "--lane-head-w": 160 })) {
       expect(raw[name], name).toBe(`${px}px`);
+      expect(appCss, `${name} set again`).not.toContain(`${name}:`);
+    }
   });
 
   test("control edges read against every surface they sit on (WCAG 1.4.11: 3:1)", () => {

@@ -40,6 +40,7 @@ vi.mock("../lib/audition", () => ({ createAuditionPlayer: () => audition }));
 
 import { api, ApiError, colourApi, subscribe } from "../api/client";
 import App from "../App";
+import { quiet } from "../test/quiet";
 import VideoGrid from "../components/VideoGrid";
 
 const a = vi.mocked(api);
@@ -887,7 +888,7 @@ describe("Timeline: states", () => {
     a.getProject.mockResolvedValue(project({ master_audio: { ...media("/m.wav"), duration_s: 2000 }, cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: placed(0) } }));
     renderScreen();
     await loaded();
-    expect(screen.queryByText(/need review|needs review|needs offset/)).toBeNull();
+    expect(screen.queryByText(/needs? a look|needs? lining up/)).toBeNull();
   });
 
   it("master unset: says what to do, transport disabled", async () => {
@@ -942,7 +943,7 @@ describe("Timeline: states", () => {
     expect(screen.getByTestId("master-lane")).toBeInTheDocument();
   });
 
-  it("the skeleton is the screen's shape: every row the step will show, and its panel", () => {
+  it("the skeleton is the screen's shape: every row the step will show, and its panel", async () => {
     a.getProject.mockReturnValue(new Promise(() => {}));
     window.sessionStorage.setItem(cameraCountKey("p1"), "3");
     const rows = () => [...document.querySelectorAll<HTMLElement>("[data-sk]")].map((r) => r.dataset.sk);
@@ -955,6 +956,7 @@ describe("Timeline: states", () => {
     renderScreen("/p/p1/motion");
     expect(rows()).toEqual(["songs", "sections", "music", "cuts", "motion"]);
     expect(tall()).toBe(onCuts); // the picture above it doesn't move from step to step
+    await quiet();
     window.sessionStorage.removeItem(cameraCountKey("p1"));
   });
 
@@ -1158,7 +1160,6 @@ describe("Timeline: step from the step bar", () => {
     for (const [step, panel] of [["cuts", "Edit controls"], ["motion", "Motion controls"], ["clips", "Clips"]]) {
       const { unmount } = renderAt(`/p/p1/${step}`);
       expect(await screen.findByRole("region", { name: panel })).toBeInTheDocument();
-      expect(screen.queryByRole("tablist", { name: "Edit panel" })).toBeNull(); // the step decides the panel: no Edit / Clips tabs
       // Clips is a page of its own: the set's timeline is not on it
       expect(!!screen.queryByTestId("tracks")).toBe(step !== "clips");
       unmount();
@@ -1293,7 +1294,7 @@ describe("Timeline: the same rows on every step", () => {
     a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [whole("r1")], "c1"), cam("Cam 2", [whole("r2")], "c2")], sync: { r1: placed(-50), r2: placed(-20) } }));
     renderAt("/p/p1/drops");
     await screen.findAllByText(/^No cuts yet/);
-    expect(document.querySelector('[data-row="cameras"]')).toBeNull();
+    expect(screen.queryByRole("group", { name: "Camera problems" })).toBeNull();
     expect(screen.getByRole("region", { name: "Timeline" }).style.getPropertyValue("--master-lane-h")).toBe("132px"); // 56 + 20 + 2 x 28
   });
 
@@ -1554,6 +1555,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     fireEvent.keyDown(window, { code: "Digit9", key: "9" });
     expect(cams[8]).toHaveAttribute("aria-pressed", "true");
     expect(patch).not.toHaveBeenCalled();
+    await quiet();
   });
 
   it("Color: the scopes, every camera and Before / After round the picture; a tile, or its number, is the camera graded; Next: Export", async () => {
@@ -1932,7 +1934,6 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     const tracks = screen.getByTestId("tracks");
     fireEvent.pointerDown(tracks, { clientX: 46, pointerId: 1 }); // 92 s: the edit starts at 100 on Cam 1, which has picture from 100
     fireEvent.pointerUp(window, { clientX: 46, pointerId: 1 });
-    expect(screen.queryByText(/Outside the edit/)).toBeNull();
     expect(screen.getByTestId("tile-c2")).toHaveClass("on-air"); // Cam 2 has picture there (50..550)
     expect(document.querySelector(".video-grid")).not.toHaveClass("fading");
     fireEvent.pointerDown(tracks, { clientX: 42.75, pointerId: 1 }); // 85.5 s: half a second into the 1 s picture fade

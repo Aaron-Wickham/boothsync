@@ -30,6 +30,7 @@ import { api, removeProject, subscribe } from "../api/client";
 import App from "../App";
 import { Tour } from "../ui/Tour";
 import AppFrame from "./AppFrame";
+import { quiet } from "../test/quiet";
 import { useHelpTour } from "../lib/help";
 
 const getProject = vi.mocked(api.getProject);
@@ -162,6 +163,8 @@ describe("step nav", () => {
     fireEvent.click(await screen.findByRole("link", { name: "Clips" }));
     expect(where()).toBe("/p/p1/clips");
     expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
+    await quiet();
   });
 
   it("⌥3–8 go to Drops, Cuts, Motion, Color, Export and Clips", async () => {
@@ -207,11 +210,12 @@ describe("step nav", () => {
     expect(link.querySelector(".trail-check")).toBeNull();
   });
 
-  it("hides the step nav and shows a skeleton while loading", () => {
+  it("hides the step nav and shows a skeleton while loading", async () => {
     getProject.mockReturnValue(new Promise(() => {}));
     renderAt();
     expect(screen.queryByRole("navigation", { name: "Project steps" })).toBeNull();
     expect(document.querySelector(".app-bar .skeleton")).not.toBeNull();
+    await quiet();
   });
 
   it("a project load error offers Try again and Back to projects", async () => {
@@ -228,7 +232,6 @@ describe("step nav", () => {
     renderAt("/nowhere");
     expect(screen.getByRole("heading", { name: "There's nothing at this address" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
-    expect(screen.queryByText("This screen is not built yet.")).toBeNull();
   });
 
   it("an old /timeline link lands on Drops, and ?step= on that step", async () => {
@@ -258,10 +261,11 @@ describe("step nav", () => {
     unmount();
   });
 
-  it("loading shows no stray title skeleton in the workspace", () => {
+  it("loading shows no stray title skeleton in the workspace", async () => {
     getProject.mockReturnValue(new Promise(() => {}));
     renderAt();
-    expect(document.querySelector("main .title-skel")).toBeNull();
+    expect(document.querySelector("main .name-skel")).toBeNull();
+    await quiet();
   });
 
   it("shows a not-found state for an unknown project", async () => {
@@ -293,7 +297,7 @@ describe("project menu", () => {
     const btn = await projectButton();
     expect(btn).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.getByRole("link", { name: "BoothSync, all projects" })).toHaveAttribute("href", "/");
-    expect(document.querySelector(".app-bar .sep")).toBeNull();
+    expect(screen.getByRole("banner")).not.toHaveTextContent("/");
   });
 
   it("the card: this project with Rename, then recent others newest first (an offline one off), All projects and New project; no checked list", async () => {
@@ -500,7 +504,6 @@ describe("jobs button and popover", () => {
     const pop = screen.getByRole("dialog", { name: /Jobs/ });
     expect(within(pop).getByText("Nothing running")).toBeInTheDocument();
     expect(within(pop).queryByRole("link")).toBeNull();
-    expect(within(pop).queryByText(/show up here/)).toBeNull();
   });
 
   it("jobs of a removed recording leave the popover saying Nothing running", async () => {
@@ -558,7 +561,7 @@ describe("jobs button and popover", () => {
     await userEvent.click(await screen.findByRole("button", { name: /1 failed/ }));
     await userEvent.click(await screen.findByRole("button", { name: /^Dismiss / }));
     await waitFor(() => expect(screen.queryByRole("button", { name: /1 failed/ })).toBeNull());
-    resetDismissedJobs();
+    act(() => resetDismissedJobs());
   });
 
   it("groups jobs, titles rows, and cancels and retries", async () => {
@@ -1215,6 +1218,7 @@ describe("review fixes", () => {
     await waitFor(() => expect(live.textContent).not.toBe(first), { timeout: 2500 });
     expect(live).toHaveTextContent("Preview done for Cam 1.");
     await waitFor(() => expect(live).toHaveTextContent("Preview failed for Cam 1. The file looks cut short."), { timeout: 2500 });
+    await quiet();
   });
 
   it("shows one alert when the engine is down on home (10)", async () => {

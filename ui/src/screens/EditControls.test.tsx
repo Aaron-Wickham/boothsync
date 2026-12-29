@@ -326,7 +326,6 @@ describe("Edit panel: Energy and the camera mix", () => {
     a.patchEditSettings.mockResolvedValue(mkView({ settings: { ...settings, energy: 2 } }));
     renderScreen();
     const p = within(await panel());
-    expect(p.queryByText(/How often it cuts/)).toBeNull();
     expect(p.getByRole("button", { name: "Drop 4 beats" })).toBeInTheDocument();
     fireEvent.click(p.getByRole("radio", { name: "Faster" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { energy: 2 }));

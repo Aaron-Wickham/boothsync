@@ -29,6 +29,7 @@ import type { AuditionPlayer } from "../lib/audition";
 import { EditorExports } from "../lib/editorExport";
 import { useExport } from "../lib/useExport";
 import { JobsContext } from "../lib/useProject";
+import { quiet } from "../test/quiet";
 import { ToastProvider } from "../ui/Toast";
 
 const a = vi.mocked(api);
@@ -149,8 +150,7 @@ beforeEach(() => {
 describe("Export panel: start and end", () => {
   it("shows the title, and each end as a row of presets in whole seconds from the music", async () => {
     await mount({ tail_s: 10 });
-    expect(within(panel()).queryByText(/The whole set as one sequence/)).toBeNull();
-    expect(within(panel()).queryByText("Or drag the handles on the timeline.")).toBeNull();
+    expect(panel()).not.toHaveTextContent("drag the handles"); // the heading's tip says it
     expect(chosen("Before")).toHaveTextContent("15 s");
     expect(chosen("After")).toHaveTextContent("10 s");
     expect(within(group("Before")).queryByText("before the music")).toBeNull();
@@ -380,8 +380,7 @@ describe("Export panel: export", () => {
     expect(open).toHaveAttribute("title", "Open in Adobe Premiere Pro 2026");
     expect(within(box).getByRole("button", { name: "Show in Finder" })).not.toHaveClass("primary");
     expect(facts(box)).toEqual(["Sequence: 4K · 33:44", "Markers: 15 songs, 23 drops"]);
-    expect(box).not.toHaveTextContent("Changed something?");
-    expect(box).not.toHaveTextContent("File › Import");
+    expect(box).not.toHaveTextContent("use Import in Premiere's File menu");
     expect(within(panel()).getByText("GOPRO 2's files are offline: Premiere will ask you to find them.")).toBeInTheDocument();
     expect(await screen.findByText("Exported: SET 012 full set 2026-11-18 2140.xml")).toBeInTheDocument();
     // the panel's one accent is still the video
@@ -894,6 +893,7 @@ describe("Export panel: where the music starts and ends", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Back to what BoothSync found/ }));
     expect(set).toHaveBeenLastCalledWith("start", null);
+    await quiet();
   });
 });
 
@@ -1447,6 +1447,7 @@ describe("Export panel: Save as MP4", () => {
     jobs = [job({ status: "cancelled" })];
     r.rerender(jobsTree());
     expect(within(panel()).getByRole("group", { name: "Video" })).toHaveTextContent("Video stopped");
+    await quiet();
   });
 
   it("a refused start says what to do", async () => {

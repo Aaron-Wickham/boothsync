@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import detail from "./detail.ts?raw";
 import live from "./liveColour.ts?raw";

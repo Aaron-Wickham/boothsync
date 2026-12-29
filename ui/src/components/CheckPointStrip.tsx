@@ -153,6 +153,7 @@ export default function CheckPointStrip({ windows, residuals, frameS, durationS,
         {windows.map((w, i) => {
           const { y } = residualMark(residuals[i], frameS);
           return (
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- the list keeps the focus and takes the keys (aria-activedescendant)
             <div
               key={i}
               id={`${base}-${i}`}

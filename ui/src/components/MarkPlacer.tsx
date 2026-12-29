@@ -65,6 +65,7 @@ export function MarkPlacer({ mark, view, disabled, onPlace }: { mark: Watermark;
       </div>
       {live?.lines.x.map((x) => <span key={`x${x}`} className="mark-line down" style={{ left: pct(x, f.w) }} />)}
       {live?.lines.y.map((y) => <span key={`y${y}`} className="mark-line across" style={{ top: pct(y, f.h) }} />)}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- dragged and moved with the arrow keys: no role is for a thing placed in two directions */}
       <div
         className="mark-box"
         role="group"

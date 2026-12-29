@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { useLayer } from "../ui/layers";
 import type { ExportLimits } from "../api/types";
 import ExportHandles from "../components/ExportHandles";
+import { quiet } from "../test/quiet";
 import type { FadePlan } from "../lib/exportFades";
 
 /** music 0.4 .. 40.4, 15 s each side: S = -14.6, E = 55.4. View -30 .. 70 over 1000 px: 10 px a second. */
@@ -90,6 +91,7 @@ describe("ExportHandles", () => {
     onChange.mockClear();
     fireEvent.keyDown(endHandle(), { key: "ArrowRight", shiftKey: true }); // 15 + 5 > 16: to the limit
     expect(onChange).toHaveBeenLastCalledWith("end", 16);
+    await quiet();
   });
 
   it("presses before the engine answers build on each other; a press at the limit sends nothing", () => {
@@ -99,7 +101,7 @@ describe("ExportHandles", () => {
     expect(startHandle()).toHaveAccessibleName("Start: 20 s before the music. Use arrow keys to move.");
   });
 
-  it("a key that moves a handle past the view's edge asks to bring it into view", () => {
+  it("a key that moves a handle past the view's edge asks to bring it into view", async () => {
     const { onReveal, onChange } = setup({ view: { start: -15, end: 85 } }); // S = -14.6 at 4 px
     fireEvent.keyDown(startHandle(), { key: "ArrowRight" }); // in view: nothing to do
     expect(onReveal).not.toHaveBeenCalled();
@@ -107,6 +109,7 @@ describe("ExportHandles", () => {
     expect(onChange).toHaveBeenLastCalledWith("start", 19);
     expect(onReveal).toHaveBeenCalledTimes(1);
     expect(onReveal.mock.lastCall![0]).toBeCloseTo(-18.6, 6);
+    await quiet();
   });
 
   it("with a menu or dialog open, a handle's keys do nothing", () => {
@@ -115,16 +118,17 @@ describe("ExportHandles", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("arrow keys on a handle stay on the handle (the timeline's frame step doesn't see them)", () => {
+  it("arrow keys on a handle stay on the handle (the timeline's frame step doesn't see them)", async () => {
     setup();
     const seen = vi.fn();
     window.addEventListener("keydown", seen);
     fireEvent.keyDown(startHandle(), { key: "ArrowLeft" });
     window.removeEventListener("keydown", seen);
     expect(seen).not.toHaveBeenCalled();
+    await quiet();
   });
 
-  it("a drag snaps to whole seconds from the music and sends one change when it's let go; the timeline doesn't scrub", () => {
+  it("a drag snaps to whole seconds from the music and sends one change when it's let go; the timeline doesn't scrub", async () => {
     const { onChange, parentDown } = setup();
     fireEvent.pointerDown(startHandle(), { clientX: 154, pointerId: 1, button: 0 });
     expect(parentDown).not.toHaveBeenCalled();
@@ -137,6 +141,7 @@ describe("ExportHandles", () => {
     fireEvent.pointerUp(window, { clientX: 190, pointerId: 1 });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith("start", 11);
+    await quiet();
   });
 
   it("a drag that ends where it began sends nothing", () => {

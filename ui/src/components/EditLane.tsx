@@ -490,6 +490,7 @@ const EditLane = memo(function EditLane(props: Props) {
         const x = timeToX(t, view, widthPx);
         if (x < 0 || x > widthPx) return null;
         return (
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/role-supports-aria-props -- a separator with the focus is a control; aria-description is for every role (ARIA 1.3)
           <div
             key={edge}
             role="separator"

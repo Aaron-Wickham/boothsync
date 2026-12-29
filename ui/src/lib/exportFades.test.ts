@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { ExportView } from "../api/types";
 import { EXPORT_SETTINGS, EXPORT_VIEW } from "../test/fixtures";

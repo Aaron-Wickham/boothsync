@@ -455,6 +455,7 @@ function Timeline(props: Props) {
           ref={ruler}
           className="tl-ruler"
           data-testid="ruler"
+          // eslint-disable-next-line jsx-a11y/role-has-required-aria-props -- usePlayheadAria writes its value, without rendering the ruler
           role="slider"
           tabIndex={0}
           aria-label="Playhead"

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Project } from "../api/types";
 import { MOTIONS, PRESET_ROLES, roleLabel, roleOptions } from "./cameraOptions";

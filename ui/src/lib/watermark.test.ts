@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Watermark } from "../api/types";
 import { OWN, RECIPE, SET_PRESETS, videoView } from "../test/videoFixtures";

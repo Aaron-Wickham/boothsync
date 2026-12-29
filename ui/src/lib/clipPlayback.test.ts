@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { clipMasterGain, loopTime } from "./clipPlayback";
 import { riseCurve } from "./exportFades";

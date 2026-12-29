@@ -14,6 +14,7 @@ vi.mock("../../api/client", async (orig) => {
   const real = await orig<typeof import("../../api/client")>();
   return { ...real, api: { peopleSamples: vi.fn() } };
 });
+import { quiet } from "../../test/quiet";
 import { api, ApiError } from "../../api/client";
 
 const W = 5312;
@@ -342,6 +343,7 @@ describe("useVerticalMonitor", () => {
     const f = { ...fakeFraming({ c1: { mode: "follow", x: 0.3 } }), noProxy: { c1: ["r1"] } } as FramingHook;
     const { hook } = mount({ kind: "set" }, f);
     expect(hook.result.current.target?.noProxy).toBe("GOPRO 1 has no preview yet, so the frame stays still.");
+    await quiet();
   });
 
   it("sizes the window from the file at the playhead, as the export sizes each file", () => {

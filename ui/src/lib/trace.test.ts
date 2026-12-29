@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { SyncResult } from "../api/types";
 import { toMaster } from "./syncMap";

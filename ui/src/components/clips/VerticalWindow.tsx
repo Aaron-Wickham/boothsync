@@ -70,6 +70,7 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
     const smaller = either && (either[0].width * either[0].height < either[1].width * either[1].height ? 0 : 1);
     const tip = either ? EITHER_TIP : PICK_TIP;
     return (
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a click on someone the look missed; everyone it found is a button
       <div
         ref={box}
         className="vertical-window picking"
@@ -129,6 +130,7 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
   }
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- dragged and moved with ← →; its name says what it shows and how
     <div
       ref={box}
       className={`vertical-window${dragging ? " dragging" : ""}${blocked ? " off" : ""}`}

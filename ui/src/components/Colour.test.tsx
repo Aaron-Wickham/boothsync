@@ -84,12 +84,13 @@ describe("how a camera was filmed", () => {
 
   it("with two cameras or more, the one button matches them too", async () => {
     view = settings({ cameras: [state({ profile: "standard", name: null, found: "dlog_m" }), state({ camera_id: "c2" })] });
-    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(() => new Promise((done) => setTimeout(() => done(settings()), 100)));
+    let answer = () => {};
+    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(() => new Promise((done) => (answer = () => done(settings()))));
     show(<Setting />);
     fireEvent.click(await screen.findByRole("button", { name: "Add color and match" }));
     expect(await screen.findByRole("button", { name: "Matching…" })).toBeDisabled();
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", null, { match: true }));
-    // the answer comes back before the test ends: one still on its way would land in a closed window
+    act(answer);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Matching…" })).toBeNull());
   });
 
