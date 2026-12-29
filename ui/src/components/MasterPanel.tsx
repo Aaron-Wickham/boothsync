@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { Fps, Project } from "../api/types";
 import { describeError } from "../lib/errors";
 import { fpsKnown, fpsLabel, lengthLabel } from "../lib/mediaWarnings";
+import { useSettingSteps } from "../lib/settingSteps";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { MenuButton } from "../ui/Menu";
@@ -232,12 +233,18 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
     }
   }
 
+  const steps = useSettingSteps();
   async function saveFormat(patch: { width?: number; height?: number; fps?: Fps }) {
     setFmtError(null);
     setFmt((f) => ({ ...f, ...patch }));
     try {
-      await api.patchSettings(project.id, patch);
-      await onChanged();
+      const was = Object.fromEntries((Object.keys(patch) as (keyof typeof patch)[]).map((k) => [k, project.settings[k]])) as typeof patch;
+      const put = async (p: typeof patch) => {
+        await api.patchSettings(project.id, p);
+        await onChanged();
+        return true;
+      };
+      await steps.save(patch.fps ? "Change the frame rate" : "Change the resolution", () => put(patch), () => put(was));
     } catch (e) {
       setFmtError(`Couldn't save the project format. ${describeError(e, "Try again.")}`.trim());
     } finally {

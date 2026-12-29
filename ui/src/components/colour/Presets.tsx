@@ -15,6 +15,7 @@ import { Icon } from "../../ui/Icon";
 import { MenuButton } from "../../ui/Menu";
 import { Section } from "../../ui/Section";
 import { TileGrid } from "../../ui/Tile";
+import { Notice } from "../../ui/Notice";
 import { useToast } from "../../ui/Toast";
 import { LookPicture } from "../LookPicture";
 import { NameForm } from "../NameForm";
@@ -27,6 +28,14 @@ export function GradePresets({ projectId, colour, grading, disabled, version }: 
   const { view, run } = colour;
   const { grade, look, ownLook, target } = grading;
   const level = levelOf(target);
+  if (lib.failed && !lib.data)
+    return (
+      <Section title="Presets">
+        <Notice tone="error" action={{ label: "Try again", onClick: lib.again }}>
+          Couldn't load your presets.
+        </Notice>
+      </Section>
+    );
   if (!lib.data || !view) return null;
   const presets = lib.data;
   const own = ownLook && look.name !== "natural" ? look : null;

@@ -356,7 +356,7 @@ export default function ImportScreen() {
             <div className="panel panel-body empty import-empty">
               <p>No cameras yet</p>
               <div className="row wrap">
-                {addButton}
+                {step.action !== "camera" && addButton}
                 {soundButton}
               </div>
             </div>

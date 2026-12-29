@@ -35,7 +35,7 @@ export function ExportFile({ saves, patch, disabled }: { saves: ExportSaves; dis
         </p>
         {saves.missing && (
           <p className="field-error" role="status">
-            This folder isn’t there. Is its drive connected?
+            This folder isn't there. Is its drive connected?
           </p>
         )}
         {pick.typing && <FolderPath label="Folder" onPick={(folder) => patch({ folder })} onCancel={() => pick.setTyping(false)} />}
@@ -67,7 +67,7 @@ export function NameTaken({ taken, onDone }: { taken: Taken; onDone: () => void 
           {truncateMiddle(taken.name, 60)}
         </p>
         <div className="btn-row">
-          {!taken.original && <Button onClick={() => answer("replace")}>Replace it</Button>}
+          {!taken.original && <Button variant="danger" onClick={() => answer("replace")}>Replace it</Button>}
           <Button onClick={() => answer("both")}>Keep both</Button>
           <Button variant="ghost" onClick={onDone}>
             Cancel

@@ -52,7 +52,7 @@ export function ExportDescription({ description, onNote, onSave, saving, disable
   return (
     <Section
       title="YouTube description"
-      tip="The set’s name, the tracklist with its times, and your own lines"
+      tip="The set's name, the tracklist with its times, and your own lines"
       collapsible
       defaultOpen={false}
       storageKey="boothsync:export-description"

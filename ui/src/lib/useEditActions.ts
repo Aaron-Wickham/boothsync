@@ -133,7 +133,9 @@ interface Args {
 
 /** "Change them too" half saved: the settings took, the cuts' clears failed */
 export const motionPartialText = (n: number) => `Motion changed, but ${n === 1 ? "1 cut kept its own" : `${n} cuts kept their own`}. Try again.`;
-const reasonOf = (e: ApiError | null) => (!e || e.status === 0 ? "Retry" : (plainDetail(e) ?? "Retry"));
+/** The engine gave no reason of its own: said aloud after "Not saved.", and a Try again button on screen. */
+export const SAVE_AGAIN = "Try again.";
+const reasonOf = (e: ApiError | null) => (!e || e.status === 0 ? SAVE_AGAIN : (plainDetail(e) ?? SAVE_AGAIN));
 
 /** The edit verbs: each runs one request on useEdit, then (once the new view has been drawn) announces the result. */
 export function useEditActions({ edit, clipId = null, project, shots, engineLost, analysis, speak, data }: Args): EditActions {

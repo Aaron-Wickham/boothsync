@@ -699,6 +699,20 @@ describe("Timeline: transport and seeking", () => {
       expect(document.body).not.toHaveClass("ws-dragging-y");
     });
 
+    it("Esc, or a window that loses focus, puts a row being dragged back", async () => {
+      renderScreen();
+      const tl = await timeline();
+      const stop = [() => fireEvent.keyDown(window, { key: "Escape" }), () => fireEvent.blur(window)];
+      for (const how of stop) {
+        dragGrip("Music", 30);
+        const during = h(tl, "--master-lane-h");
+        how();
+        fireEvent.pointerUp(window, { clientY: 130, pointerId: 1 });
+        expect(h(tl, "--master-lane-h")).not.toBe(during);
+        expect(document.body).not.toHaveClass("ws-dragging-y");
+      }
+    });
+
     it("the chevron folds a row to a line and reopens it as tall as it was", async () => {
       renderCuts();
       const tl = await timeline();
@@ -1450,6 +1464,15 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   const next = () => screen.getByRole("button", { name: /^Next: / });
   const primaries = () => document.querySelectorAll(".btn.primary");
 
+  it("Color: Auto grade is the only white button until it has been used", async () => {
+    withEdit();
+    vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {}, auto: { available: true, done: null } } as never);
+    renderScreen("/p/p1/colour");
+    expect(await screen.findByRole("button", { name: "Auto grade" })).toHaveClass("primary");
+    expect(next()).toHaveTextContent("Next: Export");
+    expect(primaries()).toHaveLength(1);
+  });
+
   it("Color: the scopes, every camera and Before / After round the picture; a tile, or its number, is the camera graded; Next: Export", async () => {
     withEdit();
     vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {} } as never);
@@ -1478,6 +1501,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(patch).not.toHaveBeenCalled();
     expect(next()).toHaveTextContent("Next: Export");
     expect(primaries()).toHaveLength(1);
+    // from the rows' end of the page, one press to the panel
+    fireEvent.click(screen.getByRole("link", { name: "Skip to the panel" }));
+    expect(within(panel).getByRole("heading", { name: "Color" })).toHaveFocus();
     // the cuts are not changed from here
     expect(screen.queryByRole("radiogroup", { name: "Video view" })).toBeNull();
     fireEvent.click(next());
@@ -1891,7 +1917,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(fx.getByRole("radiogroup", { name: "Motion" })).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Re-cut all" })).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
-    expect(within(strip()).getByText("Zooms on every cut, bigger on drops", { selector: ".step-note *" })).toBeInTheDocument();
+    expect(within(strip()).getByText("Zooms, bigger on drops", { selector: ".step-note *" })).toBeInTheDocument();
     expect(within(strip()).getByRole("link", { name: "3 drops to check" })).toHaveAttribute("href", "/p/p1/drops");
     expect(next()).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);

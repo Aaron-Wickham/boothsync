@@ -30,7 +30,7 @@ import { SYNC_TOUR } from "./syncTour";
 import { soundRows } from "../lib/roomSound";
 
 export default function SyncReview() {
-  const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
+  const { project, jobs, refetch, upsertJob, readOnly, offline } = useProjectContext();
   const navigate = useNavigate();
   const { view: colourView } = useColour(project.id);
   const liveColour = useMemo(() => liveColours(project.id, colourView), [project.id, colourView]);
@@ -154,6 +154,7 @@ export default function SyncReview() {
     running: camsWith((r) => statusOf(r) === "running"),
     notSynced: camsWith((r) => statusOf(r) === "pending" && reachable(r)),
     unreachable: camsWith((r) => statusOf(r) === "pending" && !reachable(r)),
+    offline: camsWith((r) => r.recording.offline),
     noMaster: !project.master_audio,
     etaMin: stats.syncMin,
   });
@@ -349,6 +350,7 @@ export default function SyncReview() {
               syncJob={sel.syncJob}
               etaMin={sel.syncJob ? (stats.jobEta[sel.syncJob.id] ?? null) : null}
               readOnly={readOnly}
+              away={offline}
               onNudge={(d) => queues.nudge(sel.recording.id, d)}
               onRetryNudge={() => queues.retry(sel.recording.id)}
               onDismissNudge={() => queues.dismiss(sel.recording.id)}

@@ -37,7 +37,7 @@ interface Options {
   now: () => number;
   /** it is playing now (read at key time) */
   playing?: () => boolean;
-  /** the playhead (Split at playhead reads the song under it, re-rendering only when that song changes) */
+  /** the playhead (Split here reads the song under it, re-rendering only when that song changes) */
   playhead: PlayheadStore;
 }
 

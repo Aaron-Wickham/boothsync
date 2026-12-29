@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { PART_KINDS } from "../api/types";
 import type { AnalysisData, EffectiveDrop, EffectivePart, PartKind } from "../api/types";
+import { plural } from "../lib/editPanel";
 import { describeError } from "../lib/errors";
 import { editCount, kindWord, needsCheck, songName, type Resolved, type Selection } from "../lib/songMap";
 import { edits, stepDownbeat, boundaryDragTarget, type Edit } from "../lib/songMapEdit";
@@ -32,7 +33,7 @@ export interface EditCtx {
   onEdit: (e: Edit) => void;
   onPlayFrom: (t: number) => void;
   onRename: (sel: Selection) => void;
-  /** the song under the playhead (Split at playhead), or -1 */
+  /** the song under the playhead (Split here), or -1 */
   playheadSong: number;
   /** the clip bank, once the screen has one: Add as clip in the drop, range and menu */
   clip?: ClipUi;
@@ -136,11 +137,11 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
         run: () => del && c.onEdit(del),
       };
       if (at !== undefined)
-        return [{ label: "Split song here", edit: true, run: () => { const e = edits.splitSong(a, at); if (e) c.onEdit(e); } }, deleteItem];
+        return [{ label: "Split here", edit: true, run: () => { const e = edits.splitSong(a, at); if (e) c.onEdit(e); } }, deleteItem];
       return [
         { label: "Rename", edit: true, run: () => c.onRename({ kind: "song", t: item.song.start }) },
         {
-          label: "Split at playhead",
+          label: "Split here",
           edit: true,
           disabled: c.playheadSong !== item.index,
           run: () => {
@@ -407,7 +408,7 @@ export function ResetEditsDialog({ data, onEdit, onClose }: { data: AnalysisData
       }}
       onCancel={onClose}
     >
-      {`Your ${n} edits (drops, songs, names and bar shifts) are removed and the map goes back to the analysis. This also clears the drops you confirmed. You can undo this.`}
+      {`Your ${plural(n, "edit")} (drops, songs, names and bar shifts) ${n === 1 ? "is" : "are"} removed and the map goes back to the analysis. This also clears the drops you confirmed. You can undo this.`}
     </ConfirmDialog>
   );
 }
@@ -533,7 +534,7 @@ function itemActions({ item, c, focus }: { item: Resolved; c: EditCtx; focus: Na
                 if (e) c.onEdit(e);
               }}
             >
-              Split at playhead
+              Split here
             </Button>
             {!last && (
               <Button onClick={() => c.onEdit(edits.merge(a.songs[i + 1].start))}>

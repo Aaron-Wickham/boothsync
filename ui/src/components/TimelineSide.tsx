@@ -103,10 +103,10 @@ function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null
               <span className="t-data">{fmtShort(t)}</span>
             </Button>
             <span className="grow" />
-            <Button size="sm" aria-label="New song here" disabled={!act} onClick={() => act && answer(act.accept, t)}>
+            <Button size="sm" aria-label={`New song at ${fmtShort(t)}`} disabled={!act} onClick={() => act && answer(act.accept, t)}>
               New song
             </Button>
-            <Button size="sm" aria-label="Not a new song" disabled={!act} onClick={() => act && answer(act.dismiss, t)}>
+            <Button size="sm" aria-label={`No new song at ${fmtShort(t)}`} disabled={!act} onClick={() => act && answer(act.dismiss, t)}>
               No
             </Button>
           </li>

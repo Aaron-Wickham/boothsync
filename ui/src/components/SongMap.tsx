@@ -281,7 +281,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
         const boundary =
           i > 0 && inView(s.start, s.start, view) ? (
             <button
-              key={`b${s.start}`}
+              key={`b${i}`} // by place, not time: moved by the keyboard it is the same button and keeps the focus
               type="button"
               className={`song-boundary${boundaryOn ? " selected" : ""}${gripOn ? " grip-on" : ""}`}
               style={{ left: `${timeToX(s.start, view, widthPx)}px` }}
@@ -306,7 +306,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
         return [
           boundary,
           <button
-            key={`${s.start}`}
+            key={`s${i}`}
             type="button"
             className={`song${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${current ? " selected" : ""}`}
             style={{ left: `${g.left}px`, width: `${g.width}px` }}
@@ -442,7 +442,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
 
   // one list in time order (tab order follows time; stacking comes from z-index), ties by layer
   const items: { t: number; layer: number; node: ReactNode }[] = [];
-  for (const p of data.parts) {
+  for (const [i, p] of data.parts.entries()) {
     if (!inView(p.start, p.end, view)) continue;
     const g = span(p.start, p.end, view, widthPx);
     const label = fitLabel(g.width, [partLabel(p)]);
@@ -455,7 +455,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
       layer: 0,
       node: (
         <button
-          key={`p${p.start}`}
+          key={`p${i}`}
           type="button"
           className={`part ${p.kind}${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${current ? " selected" : ""}`}
           style={{ left: `${g.left}px`, width: `${g.width}px` }}
@@ -523,7 +523,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
       ),
     });
   }
-  for (const d of data.drops) {
+  for (const [i, d] of data.drops.entries()) {
     const current = selectedDrop(selection, d);
     // Show suggested drops off: the one the Drops › Maybe walk has selected is still drawn
     if (!inView(d.t, d.t, view) || (!d.visible && ((hidePossible && !current) || hiddenPossible(d, data.drops, view, widthPx)))) continue;
@@ -534,7 +534,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
       layer: d.visible ? 3 : 2,
       node: d.visible ? (
         <button
-          key={`d${d.t}`}
+          key={`d${i}`}
           type="button"
           className={`drop-flag${current ? " selected" : ""}`}
           style={{ left: `${timeToX(d.t, view, widthPx)}px` }}
@@ -551,7 +551,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
         </button>
       ) : (
         <button
-          key={`q${d.t}`}
+          key={`q${i}`}
           type="button"
           className={`drop-flag possible${head ? "" : " no-head"}${current ? " selected" : ""}`}
           style={{ left: `${timeToX(d.t, view, widthPx)}px` }}

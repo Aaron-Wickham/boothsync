@@ -20,6 +20,7 @@ import { useMotionCatalogue } from "../lib/useMotionCatalogue";
 import { ENERGIES, PLANS, type Energy } from "../lib/editPanel";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { useEngineLost } from "../lib/engine";
 import { Notice } from "../ui/Notice";
 import { Disclosure } from "../ui/Panel";
 import { Row } from "../ui/Row";
@@ -68,6 +69,7 @@ function MotionDefault({ effects, onPick }: { effects: EffectSettings; onPick: (
 }
 
 export default function SettingsScreen() {
+  const lost = useEngineLost();
   const [d, setD] = useState<ProjectDefaults | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [sc, setSc] = useState<SoundCloudStatus | null>(null);
@@ -113,6 +115,16 @@ export default function SettingsScreen() {
     checkSc();
     void app?.version().then(setVersion);
   }, [app, loadDefaults, checkHealth, checkSc]);
+  // the engine is back: what couldn't be read is read now
+  const was = useRef(lost);
+  useEffect(() => {
+    const back = was.current && !lost;
+    was.current = lost;
+    if (!back) return;
+    if (loadFailed) loadDefaults();
+    checkHealth();
+    checkSc();
+  }, [lost, loadFailed, loadDefaults, checkHealth, checkSc]);
 
   async function change(patch: Parameters<typeof api.patchDefaults>[0]) {
     const mine = ++asked.current;
@@ -133,7 +145,8 @@ export default function SettingsScreen() {
       <div className="home-head">
         <h1>Settings</h1>
       </div>
-      {error && (
+      {/* in a browser the bar above says the engine is gone; the desktop Settings window has no bar */}
+      {error && !(lost && loadFailed && !app) && (
         <Notice tone="error" role="alert" action={loadFailed ? { label: "Try again", onClick: loadDefaults } : undefined}>
           {error}
         </Notice>
@@ -250,7 +263,7 @@ function ExportsCard({ folder, onChange }: { folder: string | null; onChange: (f
         ) : (
           <>
             <span className="grow folder-line" title={folder ? `${folder}\nA project can pick another folder on Export.` : "A project can pick another folder on Export."}>
-              {folder ? folderText(folder) : "Each project’s own folder"}
+              {folder ? folderText(folder) : "Each project's own folder"}
             </span>
             {folder && (
               <Button variant="ghost" title="Each project's own folder" onClick={() => void onChange(null)}>
@@ -404,6 +417,11 @@ export function MusicCard() {
             ) : (
               <span className="grow muted">None yet</span>
             )}
+            {m.library_folder && (
+              <Button variant="ghost" disabled={busy} title="Stop looking there. Your files stay as they are." onClick={() => void patch({ library_folder: null }, "Couldn't remove the folder. Try again.")}>
+                Remove
+              </Button>
+            )}
             <Button disabled={busy} title="Where your tracks are: BoothSync finds the ones a set played. Files are only read." onClick={() => (app ? void chooseFolder() : setEditFolder(true))}>
               {app ? "Choose…" : "Change…"}
             </Button>
@@ -441,7 +459,7 @@ export function MusicCard() {
             onChange={() => void patch({ rekordbox_phrases: !m.rekordbox_phrases })}
           />
         </span>
-        {m.rekordbox_found === false && <span className="t-label">rekordbox isn’t on this Mac</span>}
+        {m.rekordbox_found === false && <span className="t-label">rekordbox isn't on this Mac</span>}
       </Row>
 
       <Row label="Song lookup" aligned className="settings-row">

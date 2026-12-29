@@ -61,7 +61,7 @@ function ImagePath({ image }: { image: Image }) {
       <label htmlFor={id} className="sr-only">
         The image's path
       </label>
-      <input id={id} className="input" placeholder="Paste an image’s path" value={text} autoFocus spellCheck={false} autoComplete="off" onChange={(e) => setText(e.target.value)} />
+      <input id={id} className="input" placeholder="Paste an image's path" value={text} autoFocus spellCheck={false} autoComplete="off" onChange={(e) => setText(e.target.value)} />
       <div className="btn-row">
         <Button type="submit" disabled={!text.trim() || image.busy}>
           Use

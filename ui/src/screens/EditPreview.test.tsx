@@ -369,6 +369,7 @@ describe("EDIT lane states", () => {
     await press(75);
     fireEvent.keyDown(window, { code: "KeyL", key: "L", shiftKey: true });
     await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Not saved. Try again."));
 
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
     // a cut is selected: the Cuts panel shows that cut; Re-cut all is on the whole set

@@ -52,7 +52,6 @@ export function AllSettings({ projectId, which, name, clipId, length, start, vid
   const root = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useDialogFocus(root);
-  useLayer(true, onClose, true);
   const { view, recipe } = video;
   useRecipeHistory(video, saves);
   const done = () => {
@@ -60,6 +59,7 @@ export function AllSettings({ projectId, which, name, clipId, length, start, vid
     if (wrong) wrong.focus();
     else onClose();
   };
+  useLayer(true, done, true);
   return createPortal(
     <div ref={root} className="all-settings" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <header className="all-head">
