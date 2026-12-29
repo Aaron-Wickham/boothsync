@@ -66,7 +66,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   const [pick, setPick] = useState<ColourPickState>(FIRST_COLOUR);
   const [drawable] = useState(canShowColour);
   const toast = useToast();
-  const { matchColour, saveColour } = useExportSteps(project, exp, colour);
+  const { matchColour } = useExportSteps(project, exp);
   const { view } = colour;
   const g = view?.grade;
   const only = picked === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
@@ -187,7 +187,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
             {tab === "areas" && <AreasTool project={project} stage={stage} {...props} />}
             {tab === "detail" && <DetailTool {...props} />}
           </div>
-          <Filmed project={project} colour={saveColour} readOnly={!!blocked || busy} />
+          <Filmed project={project} colour={colour} readOnly={!!blocked || busy} />
         </>
       )}
     </Panel>

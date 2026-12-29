@@ -1,11 +1,10 @@
 /**
  * The Export and Colour panels' changes that are saved outside the export settings, each one step of the undo history
- * (lib/settingSteps.ts): Match colour, how a camera was filmed, a recorder's channels.
+ * (lib/settingSteps.ts): Match colour, a recorder's channels. How a camera was filmed records its own (CameraColour.tsx).
  */
-import { api, colourApi } from "../api/client";
-import type { ColourSettings, ColourView, Project, RoomSound } from "../api/types";
-import { runOrGone, type ColourHook } from "./colour";
-import { useSettingSteps, type Landed } from "./settingSteps";
+import { api } from "../api/client";
+import type { ColourView, Project, RoomSound } from "../api/types";
+import { useSettingSteps } from "./settingSteps";
 import type { ExportHook } from "./useExport";
 
 type MatchPatch = Parameters<ExportHook["patchColour"]>[0];
@@ -21,36 +20,13 @@ export function matchBefore(was: ColourView, patch: MatchPatch): MatchPatch {
 
 const matchLabel = (p: MatchPatch) => (p.on !== undefined ? `Match color ${p.on ? "on" : "off"}` : p.strength !== undefined ? "Match strength" : "Match color to");
 
-/** What changed between two colour views, as a step; null when it is nothing of this project's (a colour file is every project's). */
-export function colourStep(was: ColourSettings, is: ColourSettings, run: ColourHook["run"]): Landed | null {
-  const cam = is.cameras.find((c) => was.cameras.some((w) => w.camera_id === c.camera_id && w.choice !== c.choice));
-  if (!cam) return null;
-  const before = was.cameras.find((c) => c.camera_id === cam.camera_id)!.choice;
-  const to = (choice: typeof before) => () => runOrGone(run)((id) => colourApi.setCamera(id, cam.camera_id, choice));
-  return { label: "How it was filmed", undo: to(before), redo: to(cam.choice) };
-}
-
-export function useExportSteps(project: Project, exp: ExportHook, colour: ColourHook) {
+export function useExportSteps(project: Project, exp: ExportHook) {
   const steps = useSettingSteps();
   const matchColour = (patch: MatchPatch) => {
     const was = exp.view?.colour;
     if (!was) return exp.patchColour(patch);
     const before = matchBefore(was, patch);
     return steps.save(matchLabel(patch), () => exp.patchColour(patch), () => exp.patchColour(before));
-  };
-  /** the colour hook with its changes recorded */
-  const saveColour: ColourHook = {
-    ...colour,
-    run: async (change) => {
-      const was = colour.view;
-      let ok = false;
-      await steps.change("Color", async () => {
-        let is: ColourSettings | null = null;
-        ok = await colour.run(async (id) => (is = await change(id)));
-        return ok && was && is ? colourStep(was, is, colour.run) : null;
-      });
-      return ok;
-    },
   };
   /** After a recorder's channels were picked (the row saves them itself); `room` as it was before. */
   const channelsPicked = async (room: RoomSound) => {
@@ -65,5 +41,5 @@ export function useExportSteps(project: Project, exp: ExportHook, colour: Colour
       return now === before ? null : { undo: to(before), redo: to(now) };
     });
   };
-  return { matchColour, saveColour, channelsPicked };
+  return { matchColour, channelsPicked };
 }

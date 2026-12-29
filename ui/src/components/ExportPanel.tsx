@@ -564,7 +564,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     save: (r) => patch({ video: r }),
   });
   const [all, setAll] = useState(false);
-  const { channelsPicked } = useExportSteps(project, exp, colour);
+  const { channelsPicked } = useExportSteps(project, exp);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
   const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, graded_clips: null, song_sequences: null, multicam_sequence: null, posters: null, video: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
   const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look, colour.view?.grade, colour.view?.files, setVideo.view?.shape, setVideo.view?.recipe.fit, setVideo.view?.framed]) : "";
