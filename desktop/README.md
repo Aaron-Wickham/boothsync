@@ -275,9 +275,14 @@ and can fail the tests. Turn it off with
 
 **What the build Mac trusts.** It builds and publishes whatever is on main, with the `gh` account it is
 signed in to. Node modules are installed with `npm ci --ignore-scripts` (no package's install script
-runs; Electron's own download is the one exception, run by name). Still to do by hand: sign `gh` in on
-that Mac with a fine-grained token that can only write releases and contents on the two repos, instead
-of a full account token.
+runs; Electron's own download is the one exception, run by name). 
+
+**Its own GitHub token.** Put a fine-grained token in `~/.boothsync-release/github-token` (one line, `chmod 600`)
+and every run signs in with it, for `gh` and for `git` alike, instead of the account this Mac is signed in to
+(`own_token` in `scripts/auto-release.sh`). Give it only the two repos, `boothsync` and `boothsync-releases`, with
+Contents: Read and write. Without the file a run uses the Mac's own login. A file others can read, or an empty
+one, stops the run with a notification. When the token expires, releases stop at the first upload and the log
+says so: make a new one and replace the line.
 
 ## Updates
 

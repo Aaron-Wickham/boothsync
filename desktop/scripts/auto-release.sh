@@ -66,6 +66,7 @@ UPDATING="$APPDIR/desktop/build/.updating"  # this Mac's copy is being replaced:
 PAGES="$ROOT/pages"   # a clone of the releases repo: its docs/ is the download page (GitHub Pages)
 STATE="$ROOT/state"
 LOG="$ROOT/auto-release.log"
+TOKEN_FILE="$ROOT/github-token"   # optional: the release's own GitHub token (own_token below)
 LOG_MAX_BYTES=5000000                                   # then it becomes auto-release.log.1 (one is kept)
 RELEASE_EVERY_HOURS="${BOOTHSYNC_RELEASE_EVERY_HOURS:-${MULTICUT_RELEASE_EVERY_HOURS:-24}}"
 CAPTURE_PORT="${BOOTHSYNC_CAPTURE_PORT:-${MULTICUT_CAPTURE_PORT:-8798}}"          # the demo engine the website's images are taken from
@@ -520,6 +521,30 @@ publish_site() {
   retry 3 20 git -C "$PAGES" push -q origin HEAD
 }
 
+# own_token <file>: sign this run in to GitHub with the release's own token, when the Mac has one. The file holds a
+# fine-grained token that can only write contents on the two repos, so a release can do far less than the account's
+# login. gh reads GH_TOKEN; git is told to ask gh, and not the keychain, for github.com. Without the file nothing
+# changes (returns 1): the Mac's own login is used, as before. A file others can read, or an empty one, is refused
+# (returns 2): better no release than a token that leaked. The token itself is never printed.
+own_token() {
+  local file="$1" mode token
+  [[ -e "$file" ]] || return 1
+  # GNU's stat first: on Linux `stat -f` means something else and succeeds
+  mode=$(stat -c '%a' "$file" 2>/dev/null || stat -f '%Lp' "$file" 2>/dev/null)
+  if [[ "$mode" != "600" && "$mode" != "400" ]]; then
+    echo "the token file can be read by others (mode $mode): chmod 600 $file"; return 2
+  fi
+  token=$(head -n 1 "$file" | tr -d '[:space:]')
+  if [[ -z "$token" ]]; then echo "the token file is empty: $file"; return 2; fi
+  export GH_TOKEN="$token"
+  # an empty helper first drops the keychain's saved login for this host; the second asks gh, which reads GH_TOKEN
+  export GIT_CONFIG_COUNT=2
+  export GIT_CONFIG_KEY_0="credential.https://github.com.helper" GIT_CONFIG_VALUE_0=""
+  export GIT_CONFIG_KEY_1="credential.https://github.com.helper" GIT_CONFIG_VALUE_1="!gh auth git-credential"
+  export GIT_TERMINAL_PROMPT=0
+  return 0
+}
+
 # the tests (desktop/test/release-auto.test.js) load the functions above and stop here: nothing below runs
 if [[ "${BOOTHSYNC_AUTO_RELEASE_LIB:-}" == "1" ]]; then return 0 2>/dev/null || exit 0; fi
 
@@ -558,6 +583,14 @@ watch_run $$ "$MAX_RUN" &
 WATCH_PID=$!
 
 [[ -d "$BUILD" && -d "$APPDIR" ]] || { say "not set up: run desktop/scripts/setup-auto-release.sh"; exit 1; }
+
+# not in $(...): a subshell would keep the token to itself
+own_token "$TOKEN_FILE" >"$STATE/token-said"; case $? in
+  0) : ;;                                   # its own token, for gh and git alike
+  1) : ;;                                   # none: this Mac's GitHub login, as before
+  *) say "$(cat "$STATE/token-said")"
+     notify "BoothSync's release didn't run" "Its GitHub token file needs fixing. See ~/.boothsync-release/auto-release.log"; exit 1 ;;
+esac
 
 git -C "$BUILD" fetch -q origin main || { say "fetch failed (offline?)"; exit 0; }
 NEW=$(git -C "$BUILD" rev-parse origin/main)
