@@ -40,6 +40,8 @@ hand the span over). Where no camera has footage the span becomes one shot flagg
 The seed's randomness is a table with one row per grid beat, and the ratio accounting starts
 again at every song: a decision reads only its own beat's row and its own song's shots, so a
 hand-picked shot or a re-cut range changes the cuts around it and leaves the other songs alone.
+With three cameras or more a song is cut the same whatever is on screen when it starts: when its own first
+camera is already there, another stands in for that one shot (`stand_in`).
 
 Cut features, from the edit settings:
 - hero drops: a drop's first shot prefers the camera with the DJ in frame (the people check) or a
@@ -347,6 +349,7 @@ class _Open:
     rate: int
     level: str | None = None  # the level `rate` came from; None unless the rate placed the start
     flags: set = field(default_factory=set)
+    swap: list[str] = field(default_factory=list)  # the cameras to show in place of `cam`, best first (see `stand_in`)
 
 
 class _Energy:
@@ -524,6 +527,7 @@ class _Gen:
         self.out: list[Shot] = []
         self.generated: set[int] = set()  # indices into out of generated (not fixed) shots
         self.seq: list[str | None] = []  # camera of every shot so far (None = no footage)
+        self.song_seq = False  # `seq` began at a song's start
         self.lens: list[int] = []  # length in beats of every shot so far
         self.zero_used: set[str] = set()
         self.energy = _Energy(a, bars) if bars else None
@@ -534,8 +538,6 @@ class _Gen:
         self.openers: dict[int, str] = {}  # song index -> the camera that opened its last drop
         self.has_wide = any(t.role == "wide" for t in self.tracks)
         self.realign: int | None = None  # the song whose two cameras hold once to take turns again
-        self.settle: str | None = None  # the camera a song of three or more opens on, one cut late
-        self.account_fix: str | None = None  # ... counted for the shot before it
         self.opener, self.open_end = self._opener()
 
     # ---------------------------------------------------------------- helpers
@@ -641,7 +643,10 @@ class _Gen:
             sc *= PICK_SHARP
             if ncover >= 3 and not self.needs_hold(c, pool, targ):  # that one has to come back every other shot
                 if third and c == seq[-2]:
-                    sc += PING_PONG if len(seq) >= 3 and seq[-1] == seq[-3] else math.log(RETURN_PENALTY)
+                    # (a song's fourth shot never goes back to its second: the first may be shown on the camera of
+                    # the third, see `stand_in`, and that would be a second swap)
+                    twice = len(seq) >= 3 and seq[-1] == seq[-3] or len(seq) == 3 and self.song_seq
+                    sc += PING_PONG if twice else math.log(RETURN_PENALTY)
                 # the last three shots, about to be shown again in the same order
                 if len(seq) >= 5 and c == seq[-3] and seq[-2:] == seq[-5:-3]:
                     sc += math.log(PATTERN_PENALTY)
@@ -822,7 +827,25 @@ class _Gen:
         d = self.deficits(p, pool, targ, q - p)
         return d[open_.cam] >= max(d.values()) - 1e-12
 
-    def close(self, open_: _Open, end: float) -> None:
+    def song_opens(self, t: float) -> bool:
+        """Whether a song starts at `t` (or up to half a beat before it)."""
+        return self.song_of(t) != self.song_of(t - 0.5 * self.beats.period)
+
+    def stand_in(self, open_: _Open, end: float, after: str | None) -> None:
+        """A song's first shot whose own camera was on screen already shows another one, so the song still starts
+        with a cut: the best that covers it, and not the camera of the shot before or `after` it. Everything else
+        in the walk goes on as if the song's own camera had opened it, so what the song before ended on (a cut
+        locked there) changes this one shot at most. No other camera: its own runs on (made one shot)."""
+        near = {after, self.out[-1].camera_id if self.out else None}
+        for c in open_.swap:
+            rid = covers(self.by_id[c], open_.start, end, self.recs) if c not in near else None
+            if rid is not None:
+                open_.cam, open_.rid = c, rid
+                return
+
+    def close(self, open_: _Open, end: float, after: str | None = None) -> None:
+        if open_.swap:
+            self.stand_in(open_, end, after)
         self.lens.append(round(self.beats.beats(open_.start, end)))
         if open_.cam is None:
             flags: set = {"no_footage"} | (open_.flags & {"held_unsure"})
@@ -908,6 +931,7 @@ class _Gen:
             rate = c.rate if c is not None else self.beats.rate_at(p)
 
             cut, cam, rid, nf = True, None, None, False
+            swap: list[str] = []
             if not pool:
                 part_cam = self.partial(p, q, {screen, avoid} - {None})
                 if part_cam is None:  # nobody has any footage here
@@ -924,6 +948,14 @@ class _Gen:
             elif (not first and open_ is not None and open_.cam == self.opener and p < self.open_end - _EPS
                   and cov.get(open_.cam) == open_.rid and not (c is not None and c.forced and c.kind == "drop")):
                 cut = False  # the opening shot holds its 8 bars
+            elif c is not None and c.forced and len(pool) >= 3 and self.song_opens(p):
+                # a song's first camera is its own numbers' pick of every camera, whatever is on screen
+                self.seq.clear()
+                keys = self.keys(pool, row, p, q, targ, pool, len(cov), opener=kind == "drop")
+                rank = sorted(pool, key=lambda x: (-keys[x], role_rank(self.by_id[x].role)))
+                cam = next((x for x in rank if x != avoid), rank[0])
+                if cam == screen:
+                    swap = [x for x in rank if x != cam]
             elif first:
                 ch = others or [x for x in pool if x != screen] or pool
                 if kind == "drop":
@@ -937,22 +969,8 @@ class _Gen:
             elif not forced and can_hold and self.realign_at(c, p, open_):
                 cut = False  # once: two cameras take turns as the song's own numbers say again
                 self.realign = None
-            elif (not forced and self.settle is not None and self.settle in cov and self.settle != cur
-                  and self.settle != avoid):
-                cam = self.settle  # the song's own first camera, one cut late (see below)
             elif others:
                 ch = self.opener_choices(others, p) if kind == "drop" else others
-                if kind == "song" and len(pool) >= 3:
-                    # the song's first camera is its own numbers' pick of every camera, whatever is
-                    # on screen: when that is the one on screen, another opens and it follows at the
-                    # next cut, counted as if it had opened (so the rest of the song cuts as it would)
-                    self.seq.clear()
-                    k_all = self.keys(pool, row, p, q, targ, pool, len(cov))
-                    star = max(pool, key=lambda x: (k_all[x], -role_rank(self.by_id[x].role)))
-                    if star in ch:
-                        ch = [star]
-                    else:
-                        self.settle = star
                 keys = self.keys(ch, row, p, q, targ, pool, len(cov), opener=kind == "drop")
                 cam = max(ch, key=lambda x: (keys[x], -role_rank(self.by_id[x].role)))
                 odds, ratio = self.hold_odds(c, p, q, pool, others, targ, open_) if not forced and can_hold \
@@ -967,39 +985,31 @@ class _Gen:
                 open_.flags.discard("held_ratio")  # its length is now down to coverage, not ratios
             else:  # only the next fixed shot's camera, or the one on screen on another recording
                 cam = self.pick([x for x in pool if x != screen] or pool, row, p, q, targ, pool, len(cov))
-            if (cut and not nf and open_ is not None and cam is not None and cam == open_.cam
+            if (cut and not nf and not swap and open_ is not None and cam is not None and cam == open_.cam
                     and (rid or cov.get(cam)) == open_.rid):
                 cut = False  # the camera on screen again, on the same file: the same camera never jumps
             if cut:
                 if open_ is not None:
-                    self.close(open_, p)
+                    self.close(open_, p, cam)
                 if cam is not None and rid is None:
                     rid = cov.get(cam)
                 # a rate-placed cut (on a beat, or nudged onto a kick) keeps its reason; forced, start and lock don't
                 placed = c is not None and not c.forced and kind in ("beat", "kick")
                 open_ = _Open(start=p, cam=cam, rid=rid, cut=kind, part_id=part_id, rate=rate,
-                              level=c.level if placed else None)
+                              level=c.level if placed else None, swap=swap)
                 if nf:
                     open_.flags.add("no_footage")
                 elif cam is not None and zero_only:
                     open_.flags.add("only_footage")
                     self.zero_used.add(cam)
-                settled = self.settle if cam == self.settle and not (c is not None and c.forced) else None
-                if settled is not None or (c is not None and c.forced and c.kind != "song"):
-                    self.settle = None
-                if settled is not None:
-                    self.seq.clear()  # as if it had opened the song
-                    self.account_fix = None
                 if c is not None and c.forced:
                     # a drop or a song start: what came before it no longer counts as a pattern to
                     # avoid, so the cuts after it don't depend on how the cuts before it fell
                     self.lens.clear()
                     del self.seq[:-1]
+                    self.song_seq = self.song_opens(p)
                     if len(pool) >= 3:
                         self.seq.clear()  # ... nor on what was on screen, so a change in one song fades out by the next
-                    self.account_fix = None
-                    if c.kind == "song" and len(pool) >= 3:
-                        self.account_fix = self.settle
                     # two cameras only take turns: the song starts on the one its own number favours,
                     # or holds once soon after, so a change in an earlier song never flips this one
                     self.realign = None
@@ -1009,9 +1019,9 @@ class _Gen:
                 if kind == "drop" and cam is not None:
                     self.openers[self.song_of(p)] = cam
                 self.seq.append(cam)
-            self.account(p, q, self.account_fix or open_.cam)
+            self.account(p, q, open_.cam)
         if open_ is not None:
-            self.close(open_, f1)
+            self.close(open_, f1, avoid_end)
 
     def run(self, fixed: Sequence[Shot]) -> list[Shot]:
         if self.span is not None:  # fixed shots outside the span are not this edit's

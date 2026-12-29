@@ -215,7 +215,7 @@ def test_a_hand_picked_shot_leaves_the_other_songs_as_they_were(cams, plan):
     song_end = [640 * (i + 1) * P for i in range(6)]
     ts = np.arange(0, A.duration_s, 0.25)
     after = ts >= song_end[1]
-    faded, settled, agree = 0, 0, []
+    settled, agree = 0, []
     for seed in range(1, 11):
         base = run(cams, seed, plan=plan)
         x = next(s for s in base.shots if s.start >= 700 * P and beats(s) >= 8)  # early in the second song
@@ -223,15 +223,38 @@ def test_a_hand_picked_shot_leaves_the_other_songs_as_they_were(cams, plan):
         lock = x.model_copy(update={"camera_id": other, "recording_id": f"{other}-r", "locked": True})
         e = run(cams, seed, fixed=[lock], plan=plan)
         assert key(e, hi=song_end[0]) == key(base, hi=song_end[0])  # the song before it
-        faded += key(e, lo=song_end[3]) == key(base, lo=song_end[3])  # the last two songs, cut for cut
+        assert key(e, lo=song_end[3]) == key(base, lo=song_end[3]), seed  # the last two songs, cut for cut
         settled += key(e, lo=song_end[2]) == key(base, lo=song_end[2])  # ... and mostly the one before them
         agree.append(float((cam_at(e, ts)[after] == cam_at(base, ts)[after]).mean()))
     # the song after the locked one may start on another camera and take a few cuts to fall back in
     # (two cameras only take turns: the next song holds one cut to take turns as before, a few bars in)
-    # three cameras under a plan fall back in by chance: 59 of 60 seeds have by the last two songs
-    odd = 1 if plan == "club" else 0
-    assert faded >= 10 - odd
-    assert settled >= 8 and sorted(agree)[odd] >= 0.7 and np.median(agree) >= 0.98, (settled, agree)
+    assert settled >= 8 and min(agree) >= 0.7 and np.median(agree) >= 0.98, (settled, agree)
+
+
+FOUR = [*THREE, ("D", "decks", FULL)]
+SHORT = realistic(4)[0]
+
+
+@pytest.mark.parametrize("plan", ["even", "club"])
+@pytest.mark.parametrize("cams", [TWO, THREE, FOUR], ids=["2", "3", "4"])
+def test_a_locked_cut_changes_no_song_past_the_next_ones_first_shot(cams, plan):
+    """For every one of 60 seeds. The song after the locked one may open on another camera, when its own was already
+    on screen; with three cameras or more that is one shot, and every song after is cut for cut the same."""
+    tracks, recs = rig(SHORT, cams)
+    song = [640 * i * P for i in range(5)]
+    for seed in range(1, 61):
+        def make_it(fixed=()):
+            return generate(SHORT, tracks, recs, EditSettings(plan=plan), seed, SHORT.duration_s, fixed)
+        base = make_it()
+        x = next(s for s in base.shots if s.start >= 700 * P and beats(s) >= 8)
+        other = next(c for c, _, _ in cams if c != x.camera_id)
+        e = make_it([x.model_copy(update={"camera_id": other, "recording_id": f"{other}-r", "locked": True})])
+        assert no_repeats(e.shots) and no_repeats(base.shots), seed
+        assert key(e, hi=song[1]) == key(base, hi=song[1]), seed
+        assert key(e, lo=song[3]) == key(base, lo=song[3]), seed
+        if len(cams) > 2:
+            third, was = key(e, song[2], song[3]), key(base, song[2], song[3])
+            assert third[0][0] == was[0][0] == round(song[2], 6) and third[1:] == was[1:], seed
 
 
 # ------------------------------------------------------------------ C5: a re-rolled drop stays a drop
