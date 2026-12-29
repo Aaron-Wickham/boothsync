@@ -585,12 +585,33 @@ def test_the_arrangement_cutting_out_in_the_bar_before_is_not_a_low_cut():
     # pads up through the breakdown, no riser, never near silent -- but they cut out for the last bar
     bars = build_drop(riser=False)
     for i in range(32, 48):
-        bars[i] = dict(BREAK, other=0.9, loudness=0.5)
+        bars[i] = dict(BREAK, other=0.9, loudness=0.5) if i >= 40 else dict(FULL)
     grid, feats = make(bars)
     assert not fd(feats, grid)[0].visible  # nothing a DJ's low-cut couldn't do
     bars[47] = dict(BREAK, other=0.1, loudness=0.4)
     grid, feats = make(bars)
     assert [d.visible for d in fd(feats, grid)] == [True]
+
+
+def test_a_long_breakdown_is_not_a_low_cut_when_the_beat_comes_back_whole():
+    # 16 bars with no low end, the pads up and no riser: no DJ holds the lows out for that long
+    bars = build_drop(riser=False)
+    for i in range(32, 48):
+        bars[i] = dict(BREAK, other=0.9, loudness=0.5)
+    grid, feats = make(bars)
+    assert [d.bar for d in fd(feats, grid) if d.visible] == [49]
+    # a beat back at half its level is the next build starting, not the chorus
+    for i in range(48, 80):
+        bars[i] = dict(FULL, kick=0.6, bass=0.7, low=0.66)
+    grid, feats = make(bars)
+    assert not any(d.visible for d in fd(feats, grid))
+
+
+def test_a_break_the_groove_winds_down_into_did_not_come_back_harder():
+    # the kick is out a bar before the bass is: that bar is part of the stop, not the groove to compare with
+    bars = [dict(FULL) for _ in range(32)] + [dict(FULL, kick=0.0, bass=0.35, low=0.25), dict(FULL, kick=0.0, bass=0.1, low=0.05)]
+    grid, feats = make(bars + [dict(FULL, low=0.95) for _ in range(24)])
+    assert not any(d.visible for d in fd(feats, grid))
 
 
 # ---------------------------------------------------------------- energy

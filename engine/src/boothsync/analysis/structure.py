@@ -32,8 +32,9 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   everything stopped in its last bar; an arrangement change a DJ low-cut doesn't make
   (the "other" stem fell by >= OTHER_FALL in the absence, a riser >= RISER_BUILD led into the
   drop, the "other" stem cut out in the bar before it, OTHER_CUT, the whole mix went
-  near-silent, loudness <= QUIET, in some bar of the absence, or the kick or the bass played on for
-  ALONE_BARS of it without the other -- a low-cut takes both and leaves the mids and highs playing) -- a loudness fall or the lows alone never count; no tempo glide
+  near-silent, loudness <= QUIET, in some bar of the absence, the kick or the bass played on for
+  ALONE_BARS of it without the other, or neither played for LONG_OUT bars -- a low-cut takes both, for a
+  phrase or two, and leaves the mids and highs playing) -- a loudness fall or the lows alone never count; no tempo glide
   (a blend) overlapping the 4 bars either side. Single-stem
   returns are at most "medium". Visible drop = full + high (`Drop.visible`); the rest are
   possible drops, which the user can promote (`Drop.promoted`).
@@ -112,6 +113,9 @@ OTHER_FALL = 0.2  # the "other" stem, 4 bars after vs the absence: the arrangeme
 OTHER_CUT = 0.4  # or the "other" stem cut out in the bar before the drop (8 dB under the 4 bars before it)
 QUIET = 0.3  # or the whole mix (loudness) this quiet in some bar of the absence (14 dB under): not a low-cut
 ALONE_BARS = 2  # or the kick or the bass played on this many bars without the other: a low-cut takes both at once
+# or neither played for this many bars and the beat is back at the groove's level (FULL_LEVEL): a DJ holds
+# the lows out for a phrase or two, never for three
+LONG_OUT = 12
 RISER_BUILD = 0.5  # or a riser this strong in the 8 bars before (1.5 dB a bar over 4 bars)
 MEDIUM_RUN = 8  # a single-stem return this long and big is "medium", else "low"
 # the low band back at the level the track's groove plays at (within 4 dB). After a phrase with neither
@@ -508,13 +512,15 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
             run = _absence_run(k, b, i - ramp) + ramp
         absent = slice(max(0, i - max(run, 1)), i)
         k0, b0 = k[absent], b[absent]
+        empty = int(np.sum((k0 < ABSENT) & (b0 < ABSENT)))
         alone = ((k0 >= PRESENT) & (b0 < ABSENT)) | ((b0 >= PRESENT) & (k0 < ABSENT))
         other_cut = float(other[max(0, i - 5) : i - 1].mean()) - other[i - 1] >= OTHER_CUT if i >= 2 else False
         arrangement = (other[i : i + 4].mean() - other[absent].mean() >= OTHER_FALL
                        or riser[max(0, i - 8) : i].max(initial=0.0) >= RISER_BUILD
                        or loud[absent].min(initial=1.0) <= QUIET
                        or other_cut
-                       or int(np.sum(alone)) >= ALONE_BARS)
+                       or int(np.sum(alone)) >= ALONE_BARS
+                       or (empty >= LONG_OUT and low[i : i + 4].mean() >= FULL_LEVEL))
         lo_t, hi_t = features[max(0, i - 4)].start, features[min(n - 1, i + 3)].end
         in_mix = any(a < hi_t and z > lo_t for a, z in mix)
         t0, bar = f.start, f.bar
@@ -604,7 +610,10 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
         run = 1
         while run < i and k[i - run - 1] < BREAK_GONE and b[i - run - 1] < BREAK_GONE:
             run += 1
-        before = slice(max(0, i - run - 4), i - run)
+        out = i - run  # the bar it winds down in (one stem already out) is part of the stop, not of the groove
+        while out > i - BREAK_MAX and min(k[out - 1], b[out - 1]) < SUSTAIN:
+            out -= 1
+        before = slice(max(0, out - 4), out)
         if run > BREAK_MAX or i - run < 4 or min(k[before].mean(), b[before].mean()) < PRESENT:
             continue
         sure = (float(other[before].mean()) - other[i - run : i].min() >= OTHER_CUT
