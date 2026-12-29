@@ -332,10 +332,11 @@ describe("EDIT lane states", () => {
     renderScreen();
     await editLane();
     const head = screen.getByTestId("edit-head");
-    expect(head).toHaveTextContent("Cuts5 cuts · 1 locked");
+    expect(head).toHaveTextContent(/^5 cuts/);
     expect(head).not.toHaveTextContent("Liveliness");
     expect(head).not.toHaveTextContent("Saved");
-    expect(head.querySelector(".t-data")).toHaveAttribute("title", "5 cuts · 1 locked · Liveliness 64");
+    expect(within(head).getByText("5 cuts")).toHaveAttribute("title", "1 locked · Liveliness 64");
+    expect(within(head).getByText("1 locked")).toHaveClass("sr-only");
   });
 
   it("unreadable edit.json says how to recover", async () => {

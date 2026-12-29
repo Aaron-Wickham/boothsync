@@ -154,8 +154,10 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 .app-bar > .step-trail, .app-bar-right, .app-bar > .brand { flex: none; }
 .project-switch .caret { color: var(--text-muted); }
 .project-switch[aria-expanded="true"] { background: var(--surface-3); }
-/* names wrap to two lines, then clamp (the title has the rest): DESIGN.md "Labels fit" */
-.project-name { max-width: 280px; line-height: 1.15; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow: hidden; text-overflow: clip; overflow-wrap: anywhere; min-width: 0; }
+/* a name always shows whole (lib/fitProjectName.ts): two lines, then small type, then the steps drop their icons, then the bar grows */
+.project-name { max-width: 280px; line-height: 1.15; text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.app-bar[data-name] .project-name { font-size: var(--fs-xs); }
+.app-bar[data-name="longest"] .trail-step > .icon { display: none; }
 .menu-sep { height: 1px; margin: var(--sp-1) var(--sp-1); background: var(--border); }
 /* the eight-step bar: StepTrail, full bar height so the current step's underline sits on the bar's edge */
 .app-bar .step-trail { align-self: stretch; align-items: stretch; flex-wrap: nowrap; gap: var(--sp-1); margin-left: var(--sp-3); }
@@ -422,9 +424,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .tl-head-icon { flex: none; display: grid; place-items: center; width: var(--cam-chip); color: var(--text-muted); }
 /* a name is never cut: the role goes first, then the column widens (Lane's autoHeadW), then the name takes a second line */
 .tl-head-name { flex: 1; min-width: 0; line-height: 1; overflow-wrap: anywhere; }
-/* a camera's name takes two lines at most, what its row holds; past that the whole name is in its tooltip */
-.lane-head .tl-head-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-bottom: 2px; }
-.lane-head[data-folded] .tl-head-name { -webkit-line-clamp: 1; }
+/* a camera's row is as tall as its name needs (Lane's nameFloors); more than two lines go in small type. A row he folded has one line */
+.lane-head.long .tl-head-name { font-size: var(--fs-xs); line-height: 1.1; }
+.lane-head[data-folded] .tl-head-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; padding-bottom: 2px; }
 .tl-head-extra { font-weight: 400; color: var(--text-muted); white-space: nowrap; }
 .tl-head-end { flex: none; display: flex; align-items: center; gap: var(--sp-1); margin-left: calc(-1 * var(--sp-1)); white-space: nowrap; }
 .tl-head-end .t-data { color: var(--text-muted); }
@@ -737,6 +739,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .edit-lane .drop-line { z-index: var(--z-4); }
 .shot {
   --shot-color: var(--text-muted);
+/* one big picture has the room for the whole name */
+.program-overlay .tile-cap-name { display: block; }
   position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); overflow: hidden;
   white-space: nowrap; font: 400 var(--fs-sm) var(--font-ui); color: var(--text); text-align: left; cursor: pointer; z-index: var(--z-1);
   background-color: color-mix(in oklab, var(--shot-color) var(--shot-tint), var(--surface-2));
@@ -1356,6 +1360,8 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 
 /* Jobs: the videos in line */
 .export-line { display: flex; align-items: center; gap: var(--sp-2); }
+/* 24 x 24px to press, over the row's icon: clear of the chevron, the name and the ⋯ */
+.lane-grip::after { content: ""; position: absolute; left: calc(var(--hit-min) + 2px); bottom: 0; width: var(--hit-min); height: var(--hit-min); }
 .export-line > .progress-bar { flex: 1; }
 .export-words { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .export-line .job-title { flex: none; }

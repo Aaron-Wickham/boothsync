@@ -566,7 +566,7 @@ interface HeadProps {
   blocked?: string | null;
 }
 
-/** Head cell: "Cuts", how many there are, the ⋯. What the engine is doing is a dot; what went wrong is said beside the head, over the row. */
+/** Head cell: how many cuts there are ("53 cuts"; "Cuts" before there are any), the ⋯. What the engine is doing is a dot; what went wrong is said beside the head, over the row. */
 export function EditLaneHead({ view, error, errorKind, genFailed, genShown, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
@@ -584,13 +584,10 @@ export function EditLaneHead({ view, error, errorKind, genFailed, genShown, savi
     <HeadDot tone={checking ? "running" : "review"} label={state} />
   ) : null;
   return (
-    <TrackHead row="cuts" icon="cuts" name="Cuts" className="edit-head" testId="edit-head">
+    <TrackHead row="cuts" icon="cuts" name="Cuts" shown={edit ? plural(count, "cut") : undefined} title={edit ? [locked > 0 ? `${locked} locked` : null, `Liveliness ${Math.round(edit.stats.alive)}`].filter(Boolean).join(" · ") : undefined} className="edit-head" testId="edit-head">
       {dot}
       {edit ? (
-        <span className="t-data" title={[plural(count, "cut"), locked > 0 ? `${locked} locked` : null, `Liveliness ${Math.round(edit.stats.alive)}`].filter(Boolean).join(" · ")}>
-          {count}
-          <span className="sr-only">{` ${count === 1 ? "cut" : "cuts"}${locked > 0 ? ` · ${locked} locked` : ""}`}</span>
-        </span>
+        locked > 0 && <span className="sr-only">{`${locked} locked`}</span>
       ) : error && !view ? null : (
         !state && <span className="sr-only">No cuts yet.</span>
       )}

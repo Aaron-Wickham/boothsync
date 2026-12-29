@@ -77,6 +77,7 @@ import { ResetRows, ShowSwitches } from "../components/TransportExtras";
 import { LayoutChoices, SideRail, SideSlot, VideoRail } from "../components/Workspace";
 import { Divider } from "../ui/Divider";
 import { EdgeDragContext } from "../lib/edgeDrag";
+import { autoHeadW, nameFloors } from "../components/Lane";
 import { cameraGroup, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleToSlider, sliderToScale, useLaneSizes } from "../lib/laneSizes";
 import { MAIN_MIN_W, SIDE_W, TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
@@ -593,7 +594,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // an edge drag moves the playhead with it (the picture shows the frame at the edge) and draws a guide line
   const [dragGuide, setDragGuide] = useState<number | null>(null);
-  const laneSizes = useLaneSizes(project.id);
+  const nameFloor = useCallback((headW: number | null) => nameFloors(lanes, headW ?? autoHeadW(lanes)), [lanes]);
+  const laneSizes = useLaneSizes(project.id, nameFloor);
   const edgeDragAt = useRef<number | null>(null);
   /** where the playhead was when the drag began: a cancelled one puts it back */
   const edgeDragFrom = useRef(0);
