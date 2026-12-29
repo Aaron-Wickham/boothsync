@@ -13,6 +13,7 @@ import { LOOKS } from "../lib/looks";
 import { resetLooks } from "../lib/useLooks";
 import { resetMotionCatalogue } from "../lib/useMotionCatalogue";
 import engine from "../test/motionEngine.json";
+import { SLOW_MS } from "../ui/SlowNote";
 import SettingsScreen, { shortPath } from "./SettingsScreen";
 
 const PRESETS = engine.catalogue.presets as unknown as MotionPreset[];
@@ -39,6 +40,21 @@ beforeEach(() => {
 });
 
 describe("Settings", () => {
+  it("says so when loading takes long, and stops once it has loaded", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (d: typeof D) => void;
+      a.getDefaults.mockReturnValue(new Promise((r) => (answer = r)));
+      render(<SettingsScreen />);
+      await act(async () => vi.advanceTimersByTime(SLOW_MS));
+      expect(screen.getByText("Still loading. Your Mac is busy.")).toBeInTheDocument();
+      await act(async () => answer(D));
+      expect(screen.queryByText("Still loading. Your Mac is busy.")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a folder for every project's exports, and back to each project's own", async () => {
     a.getDefaults.mockResolvedValue({ ...D, export_folder: null });
     a.pick.mockResolvedValue({ paths: ["/Users/me/Movies/Sets"] });

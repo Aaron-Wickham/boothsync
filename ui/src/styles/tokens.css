@@ -112,7 +112,6 @@
   --zoom-slider-min-w: 48px;
   --appbar-h: 48px;
   --notice-h: 0px; /* the full-width notice under the app bar while one shows (ui/Notice.tsx measures it) */
-  --bar-h: 44px;
   --sync-pane-w: 300px; /* the cameras beside the picture; the picture gets the rest */
   --sync-row-pic-w: 96px; /* a camera's picture in that list */
   --sync-pic-min: 240px; /* the big picture never gets shorter than this; past it the panel scrolls */
@@ -164,7 +163,6 @@
   --tile-cap-bg: color-mix(in srgb, var(--bg) 70%, transparent); /* the camera's name on its picture */
   --look-strip-h: 32px; /* a Look's picture: its cuts as a strip, tall enough for the tile's buttons on it */
   --side-w: 320px;
-  --side-min-h: 360px;
   /* the timeline steps' workspace never gets shorter than this; a smaller window scrolls */
   --ws-min-h: 520px;
 
@@ -188,6 +186,7 @@
   --z-4: 4;
   --z-5: 5;
   --disabled-opacity: 0.6; /* muted words on any surface keep 3:1 */
+  --stale-opacity: 0.85; /* words that are out of date but still to be read: muted ones keep 4.5:1 on any panel */
 
   --scrim: rgba(7, 7, 8, 0.7);
   --shadow-pop: 0 8px 24px rgba(7, 7, 8, 0.5);
