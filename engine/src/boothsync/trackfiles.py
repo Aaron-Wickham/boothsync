@@ -16,6 +16,7 @@ Everything runs on this Mac; a file is only read.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import shutil
@@ -66,16 +67,13 @@ def read_tags(path: Path) -> tuple[str | None, str]:
     """(artist, title) from the file's tags, else from its name ("Artist - Title.mp3")."""
     artist = title = None
     try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=artist,title", "-of",
-                              "default=noprint_wrappers=1", str(path)], capture_output=True, **TEXT, timeout=20).stdout
-        for line in out.splitlines():
-            k, _, v = line.partition("=")
-            k = k.lower().removeprefix("tag:")
-            if k == "artist" and v.strip():
-                artist = v.strip()
-            elif k == "title" and v.strip():
-                title = v.strip()
-    except (OSError, subprocess.SubprocessError):
+        # Ogg and Opus keep them with the sound, not with the file
+        out = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "format_tags:stream_tags", "-of",
+                                         "json", str(path)], capture_output=True, **TEXT, timeout=20).stdout)
+        for tags in (s.get("tags") or {} for s in (*(out.get("streams") or [])[:1], out.get("format") or {})):
+            said = {k.lower(): v.strip() for k, v in tags.items()}
+            artist, title = said.get("artist") or artist, said.get("title") or title
+    except (OSError, ValueError, subprocess.SubprocessError):
         pass
     if not title:
         stem = _LEAD_NUMBER.sub("", path.stem)

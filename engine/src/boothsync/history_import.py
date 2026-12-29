@@ -73,7 +73,7 @@ class History(BaseModel):
 
 def _text(raw: bytes) -> str:
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return raw.decode("utf-16")
+        return raw.decode("utf-16", errors="replace")  # one cut off mid-letter still names its tracks
     if raw.startswith(b"\xef\xbb\xbf"):
         return raw[3:].decode("utf-8", errors="replace")
     if len(raw) > 2 and raw[1:2] == b"\x00":  # UTF-16 LE without a BOM
@@ -93,14 +93,27 @@ def _file_url(loc: str | None) -> str | None:
     return loc
 
 
-def _clock(s: str) -> float | None:
+_DAY_FIRST = ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %I:%M:%S %p")
+_MONTH_FIRST = ("%m/%d/%Y %H:%M:%S", "%m/%d/%Y %I:%M:%S %p")
+
+
+def _clocks(column: list[str]) -> list[float | None]:
+    """Every time of a history. 05/06 is the fifth of June or the sixth of May by the Mac it was written on: the
+    whole column is read the one way that makes sense of the most of it, then the one that makes the shorter set."""
+    def fit(times: list[float | None]) -> tuple[int, float]:
+        got = [t for t in times if t is not None]
+        return -len(got), max(got, default=0.0) - min(got, default=0.0)
+
+    return min(([_clock(s, order) for s in column] for order in (_DAY_FIRST, _MONTH_FIRST)), key=fit)
+
+
+def _clock(s: str, order: tuple[str, ...] = _DAY_FIRST) -> float | None:
     """Seconds after midnight (or since the date's midnight when a date is there) of a time as DJ
     software writes it."""
     s = s.strip()
     if not s:
         return None
-    for fmt in ("%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M:%S", "%m/%d/%Y %I:%M:%S %p",
-                "%Y/%m/%d %I:%M:%S %p", "%Y-%m-%dT%H:%M:%S"):
+    for fmt in ("%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %I:%M:%S %p", "%Y-%m-%dT%H:%M:%S", *order):
         try:
             d = datetime.strptime(s, fmt)
             return d.timestamp()
@@ -129,6 +142,11 @@ def _unwrap(times: list[float | None]) -> list[float | None]:
     return out
 
 
+def _in_order(name: str) -> list:
+    """A name's sorting key with its numbers read as numbers: "HISTORY 2026-05-01 (10)" comes after "(9)"."""
+    return [int(x) if x.isdecimal() else x for x in re.split(r"(\d+)", name)]
+
+
 def read_rekordbox_xml(text: str, playlist: str | None = None) -> History:
     try:
         root = ET.fromstring(text)
@@ -148,7 +166,7 @@ def read_rekordbox_xml(text: str, playlist: str | None = None) -> History:
             raise HistoryError(f"No playlist called “{playlist}” in that file.")
     else:
         hist = [n for n in lists if (n.get("Name") or "").upper().startswith("HISTORY") and len(n.findall("TRACK"))]
-        chosen = max(hist, key=lambda n: n.get("Name") or "") if hist else next(
+        chosen = max(hist, key=lambda n: _in_order(n.get("Name") or "")) if hist else next(
             (n for n in reversed(lists) if len(n.findall("TRACK"))), None)
         if chosen is None:
             raise HistoryError("That rekordbox file's playlists are empty.")
@@ -184,14 +202,14 @@ def read_rekordbox_txt(text: str) -> History:
     tm, loc = _col(head, *_TIME_COLS), _col(head, "location", "file", "path")
     if ti is None:
         raise HistoryError("That text file has no “Track Title” column. Export the playlist from rekordbox as text.")
-    out = []
+    out, at = [], []
     for r in rows[1:]:
         get = lambda i: r[i].strip() if i is not None and i < len(r) else ""  # noqa: E731
         if not get(ti):
             continue
-        out.append(Entry(artist=get(ar) or None, title=get(ti), at=_clock(get(tm)) if tm is not None else None,
-                         file=get(loc) or None))
-    times = _unwrap([e.at for e in out])
+        out.append(Entry(artist=get(ar) or None, title=get(ti), file=get(loc) or None))
+        at.append(get(tm))
+    times = _unwrap(_clocks(at))
     for e, t in zip(out, times):
         e.at = t
     return History(format="rekordbox_txt", entries=out)
@@ -206,7 +224,7 @@ def read_serato_csv(text: str) -> History:
     loc = _col(head, "location", "file", "path")
     if nm is None or st is None:
         raise HistoryError("That CSV isn't a Serato history (it needs “name” and “start time” columns).")
-    out = []
+    out, at = [], []
     for k, r in enumerate(rows[1:]):
         get = lambda i: r[i].strip() if i is not None and i < len(r) else ""  # noqa: E731
         if k == 0 and not get(ar) and len(rows) > 2:  # the session's own row
@@ -216,8 +234,9 @@ def read_serato_csv(text: str) -> History:
         artist, title = get(ar) or None, get(nm)
         if artist is None and " - " in title:
             artist, title = (x.strip() for x in title.split(" - ", 1))
-        out.append(Entry(artist=artist, title=title, at=_clock(get(st)), file=get(loc) or None))
-    times = _unwrap([e.at for e in out])
+        out.append(Entry(artist=artist, title=title, file=get(loc) or None))
+        at.append(get(st))
+    times = _unwrap(_clocks(at))
     for e, t in zip(out, times):
         e.at = t
     return History(format="serato_csv", entries=out)
@@ -261,7 +280,7 @@ def read_traktor_nml(text: str) -> History:
             if src is None:
                 continue
             at = None
-            if ext is not None and ext.get("STARTTIME") is not None:
+            if ext is not None and re.fullmatch(r"\d{1,9}(\.\d+)?", (ext.get("STARTTIME") or "").strip()):
                 at = _traktor_date(ext.get("STARTDATE")) + float(ext.get("STARTTIME"))
             dur = (src.find("INFO").get("PLAYTIME") if src.find("INFO") is not None else None)
             out.append(Entry(artist=src.get("ARTIST") or None, title=src.get("TITLE") or Path(_traktor_path(src.find("LOCATION")) or "?").stem,
@@ -309,12 +328,18 @@ def read_cue(text: str, base: Path | None = None) -> History:
             if len(parts) == 2 and parts[0] == "01":
                 mm = re.match(r"^(\d+):(\d{2}):(\d{2})$", parts[1])
                 if mm:
+                    cur["file"] = file_
                     cur["at"] = int(mm.group(1)) * 60 + int(mm.group(2)) + int(mm.group(3)) / 75.0
     if cur is not None:
         out.append(Entry(**cur))
     out = [e if e.title else e.model_copy(update={"title": f"Track {i + 1}"}) for i, e in enumerate(out)]
     if not out:
         raise HistoryError("That CUE sheet has no tracks.")
+    if len({e.file for e in out if e.file}) > 1:
+        # a file per track: each time counts from its own file's start, not the recording's. Only the order is known.
+        out = [e.model_copy(update={"at": None}) for e in out]
+    else:  # the one file is the recording itself, not the track's
+        out = [e.model_copy(update={"file": None}) for e in out]
     return History(format="cue", entries=out, clock="recording")
 
 

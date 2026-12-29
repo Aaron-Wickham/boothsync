@@ -23,7 +23,9 @@ POSTER_EDGE_S = 0.02  # under one frame at 30 fps
 NAME_MAX = 80
 MAX_OPS = 100
 MAX_CLIPS = 1000
-DROP_MATCH_S = 0.05  # a clip's drop_t names a drop within this many seconds of its anchor
+DROP_MATCH_S = 0.12  # a clip's drop_t names a drop within this many seconds of its anchor: a new analysis moves one
+# a little, and the next beat is never this near
+SAME_PIECE = 0.85  # a drop's clip that is this much of another drop's clip would be the same clip twice
 # A drop clip's shape, in bars around the drop (`drop_clip_bars`): what leads in, then how long it stays.
 LEAD_BARS, LEAD_MEDIUM_BARS, LEAD_MAX_BARS = 2, 4, 8  # no real build / a fair one (its last phrase) / at most
 BUILD_STRONG, BUILD_FAIR = 0.6, 0.4  # build.strength: a strong build is heard from where it starts
@@ -196,7 +198,7 @@ def drop_clip_bars(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[int, int]
         lead -= 1
     while seconds() < CLIP_MIN_S and stay < room_after:
         stay += PHRASE_BARS
-    while seconds() < CLIP_MIN_S and lead < min(room_before, LEAD_MAX_BARS):
+    while seconds() < CLIP_MIN_S and lead < room_before:  # near the end of the set only what leads in is left
         lead += 1
     return lead, stay
 
@@ -515,8 +517,10 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
                 at = _anchor(drop)
                 if any(c.source == "drop" and c.drop_t is not None and abs(c.drop_t - at) <= DROP_MATCH_S for c in cur):
                     continue
-                _check_room(i, cur, 1)
                 s, e = drop_clip_span(a, drop)
+                if any(c.source == "drop" and min(e, c.end) - max(s, c.start) >= SAME_PIECE * max(e - s, c.end - c.start) for c in cur):
+                    continue  # two hits of one drop, beats apart
+                _check_room(i, cur, 1)
                 c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
                 cur.append(c)
                 new_ids.append(c.id)

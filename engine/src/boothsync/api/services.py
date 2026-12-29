@@ -202,6 +202,15 @@ def _offline(project_id: str) -> ApiError:
     return ApiError(404, {"error": "project_offline", "project_id": project_id})
 
 
+def still_there(project: Project, rec_id: str) -> Recording:
+    """A job's own recording. Taken out while the job waited (an import undone as it ended): there is nothing left
+    to do, and nothing that failed."""
+    try:
+        return find_recording(project, rec_id)
+    except NotFound:
+        raise JobCancelled() from None
+
+
 def disk_refusal(exc: OSError) -> tuple[int, str] | None:
     """(status, code) for a disk that is there and says no: full, read-only, or not BoothSync's to use."""
     if exc.errno in (errno.ENOSPC, errno.EDQUOT):
@@ -412,7 +421,7 @@ class Services:
 
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
-            rec = find_recording(project, rec_id)
+            rec = still_there(project, rec_id)
             if self._is_room(project, rec_id):
                 return room_sound(rec, progress)
             old = Path(rec.proxy_path) if same_picture and rec.proxy_path else None
@@ -531,7 +540,7 @@ class Services:
         project_dir = self.store.project_dir(project_id)
 
         def run(progress: ProgressFn) -> None:
-            rec = find_recording(self.store.load(project_id), rec_id)
+            rec = still_there(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
                 raise JobError("no_preview", "no proxy to check")
             proxy = Path(rec.proxy_path)
@@ -598,7 +607,7 @@ class Services:
         project_dir = self.store.project_dir(project_id)
 
         def run(progress: ProgressFn) -> None:
-            rec = find_recording(self.store.load(project_id), rec_id)
+            rec = still_there(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
                 raise JobError("no_preview", "no proxy to look at")
             proxy = Path(rec.proxy_path)
@@ -890,7 +899,7 @@ class Services:
 
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
-            rec = find_recording(project, rec_id)
+            rec = still_there(project, rec_id)
             if project.master_audio is None:
                 raise JobError("no_music", "no master audio set")
             master_path = project.master_audio.path
