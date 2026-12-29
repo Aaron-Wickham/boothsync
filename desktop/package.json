@@ -25,6 +25,7 @@
     "art": "electron scripts/make-art.js"
   },
   "build": {
+    "publish": null,
     "appId": "app.boothsync.desktop",
     "productName": "BoothSync",
     "directories": {
