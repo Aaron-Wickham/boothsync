@@ -142,10 +142,10 @@ test("what no lock file names is there too: the LGPL parts with a source offer, 
     assert.match(html, /--disable-autodetect/, `${page}: FFmpeg's configure flags`);
     assert.match(html, /beat_this, checkpoint final0/, page);
     assert.match(html, /beat_this, checkpoint final0[\s\S]{0,200}included in BoothSync[\s\S]{0,200}weights under the MIT license/, page);
-    // the stem model: not shipped, downloaded once from its author's page, its licence not stated (quoted)
-    assert.match(html, /Demucs, model htdemucs<\/span><span class="lic">Not stated by their author<\/span>/, page);
+    // the stem model: not shipped, downloaded once from its author's page, what its author says of its licence (quoted)
+    assert.match(html, /Demucs, model htdemucs<\/span><span class="lic">Research use, says their author<\/span>/, page);
     assert.match(html, /Demucs, model htdemucs[\s\S]{0,200}not part of BoothSync: the first analysis downloads them once/, page);
-    assert.match(html, /&quot;The license of the weights is not clear&quot; \(Demucs README\)/, page);
+    assert.match(html, /&quot;are not covered by the MIT license, and are provided only for scientific purposes&quot; \(Demucs issue 327, 2022\)/, page);
     assert.match(html, /huggingface\.co\/adefossez\/HTDemucs/, page);
     assert.match(html, /<span class="what">demucs [^<]+<\/span><span class="lic">MIT<\/span>/, `${page}: Demucs' code keeps its MIT notice`);
     for (const text of ["GNU LESSER GENERAL PUBLIC LICENSE", "Apache License", "PYTHON SOFTWARE FOUNDATION LICENSE", "SIL OPEN FONT LICENSE", "Redistribution and use in source and binary forms"]) {

@@ -135,3 +135,7 @@ Test against copies, never your real projects: set `BOOTHSYNC_HOME` to a scratch
 - [desktop/README.md](desktop/README.md): the Mac app, installer, updates and releases
 - [docs/verification.md](docs/verification.md): what was measured on real sets
 - [docs/README.md](docs/README.md): everything in `docs/`, including the design specs and build plans
+
+## License
+
+BoothSync is free to download and use. The code is public so you can read it, but it is not open source: all rights are reserved ([LICENSE](LICENSE)). The software and models it includes keep their own licenses, listed in the app under About › Licenses and on the [licenses page](site/licences.html).
