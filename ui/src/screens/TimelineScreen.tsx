@@ -130,13 +130,13 @@ import {
   throttle,
   timelineExtent,
   zoomAt,
-  type LaneInfo,
   type View,
 } from "../lib/timeline";
 import { musicOfflineText } from "../lib/missing";
 import { useMasterPeaks } from "../lib/useMasterPeaks";
 import { useProjectCore, useProjectJobs } from "../lib/useProject";
 import { audioAdapter, mediaAdapter, release } from "../lib/mediaAdapters";
+import { activeKeyAt, parseActive, sameProgram } from "../lib/programPicture";
 
 /**
  * Followers seek at most this often while he drags the playhead. Measured on #014 with every camera showing: 50 gives
@@ -168,29 +168,6 @@ function writeViewPref(projectId: string, v: VideoView) {
   }
 }
 
-type Caption = ProgramState["caption"];
-const sameCaption = (a: Caption, b: Caption) =>
-  a === b ||
-  (!!a && !!b && a.number === b.number && a.color === b.color && a.reuse === b.reuse && a.label === b.label && a.role === b.role && a.suffix === b.suffix && a.locked === b.locked);
-/** field by field (it was a JSON.stringify of the caption per frame) */
-const sameProgram = (a: ProgramState | null, b: ProgramState | null) =>
-  a === b ||
-  (!!a && !!b && a.shot === b.shot && a.cameraId === b.cameraId && a.slate === b.slate && a.still?.recId === b.still?.recId && a.still?.t === b.still?.t && sameCaption(a.caption, b.caption));
-
-/** camera id -> the recording under the playhead, as one string: it changes only where a recording starts or ends */
-function activeKeyAt(lanes: LaneInfo[], t: number): string {
-  let k = "";
-  for (const l of lanes) k += `${l.camera.id}=${activeBlock(l.blocks, t)?.recId ?? ""}|`;
-  return k;
-}
-function parseActive(key: string): Record<string, string | null> {
-  const out: Record<string, string | null> = {};
-  for (const part of key.split("|")) {
-    const [cam, rec] = part.split("=");
-    if (cam) out[cam] = rec || null;
-  }
-  return out;
-}
 /** Program mode lets these recordings play (audit U4): the one on air and the next cut's, this far ahead */
 const NEXT_CUT_LEAD_S = 1;
 
