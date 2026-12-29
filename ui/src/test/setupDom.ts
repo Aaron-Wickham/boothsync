@@ -36,3 +36,7 @@ HTMLMediaElement.prototype.play = function play() {
 };
 HTMLMediaElement.prototype.pause = function pause() {};
 HTMLMediaElement.prototype.load = function load() {};
+
+// No engine runs under test. A request nothing in the test answers fails, as it always did, but at once: sent for real
+// it failed whenever the machine got to it, often after the test had looked, and drew "Couldn't load" outside act.
+globalThis.fetch = (url) => Promise.reject(new TypeError(`No engine under test: ${url instanceof Request ? url.url : url}`));
