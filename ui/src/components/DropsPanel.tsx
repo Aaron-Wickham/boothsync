@@ -1,10 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { plural } from "../lib/editPanel";
 import { Icon } from "../ui/Icon";
-import { music } from "../api/client";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
 import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY, openSuggestions, readWalk, saveWalk, type DropsProgress } from "../lib/dropsWalk";
-import { intensityWord, shapeWhy, shapeWord } from "../lib/musicWords";
 import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { useHelpTour } from "../lib/help";
 import { beatPeriod, COPY, fmtShort, noDropThatWay, songAt, songName, stepFrom, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
@@ -20,6 +18,9 @@ import { useToast } from "../ui/Toast";
 import { Tour, useTour, type TourStep } from "../ui/Tour";
 import { StateView } from "./drops/StateView";
 import { DropFrame } from "./drops/DropFrame";
+import { CardText, DropFeel, feelText, useDropStrength } from "./drops/DropFeel";
+
+export { DropFeel, type DropStrength } from "./drops/DropFeel";
 
 export { DropFrame, FRAME_RETRY_MS } from "./drops/DropFrame";
 
@@ -599,71 +600,6 @@ function DropsPanel(props: Props) {
       )}
       {locked && <p className="t-caption disabled-reason">{DROPS_ENGINE_WAIT}</p>}
     </Panel>
-  );
-}
-
-/** A card's words: the song, then its time and one short line. */
-const CardText = ({ t, name, line }: { t: number; name: string; line: ReactNode }) => (
-  <span className="drop-card-text">
-    <span className="drop-card-song" title={name}>
-      {name}
-    </span>
-    <span className="drop-card-meta t-caption">
-      <span className="t-data">{fmtShort(t)}</span>
-      {line}
-    </span>
-  </span>
-);
-
-/** A drop's strength as the engine's music/drops tells it: the intensity with the crowd blended in, and its rank. */
-export type DropStrength = { intensity: number | null; rank: number | null };
-
-/**
- * Each shown drop's intensity with the crowd (GET …/music/drops), by time. Asked again when the drops change;
- * null until its first answer (the cards say no
- * strength yet, so "Lands big" never turns into "Lands huge"); when it can't answer, the music's own stands.
- */
-function useDropStrength(projectId: string, a: AnalysisData | null): Map<number, DropStrength> | null {
-  const [byT, setByT] = useState<Map<number, DropStrength> | null>(null);
-  const key = a ? a.drops.filter((d) => d.visible).map((d) => d.t.toFixed(3)).join(",") : "";
-  useEffect(() => {
-    if (!key) return;
-    let live = true;
-    void (async () => {
-      try {
-        const r = await music.drops(projectId);
-        if (!live) return;
-        setByT(new Map(r.drops.filter((d) => d.visible).map((d) => [d.t, { intensity: d.intensity, rank: d.rank ?? null }])));
-      } catch {
-        // the engine away or no analysis: the music's own intensity stands
-        if (live) setByT((m) => m ?? new Map());
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [projectId, key]);
-  return byT;
-}
-
-const strengthOf = (d: EffectiveDrop, s: DropStrength | undefined) => (s && s.intensity != null ? s.intensity : (d.intensity ?? null));
-
-/** ", Kick roll, lands big": for the card's accessible name. */
-const feelText = (d: EffectiveDrop, s: DropStrength | undefined) => {
-  const shape = shapeWord(d.shape);
-  const word = intensityWord(strengthOf(d, s));
-  return `${shape ? `, ${shape}` : ""}${word ? `, lands ${word}` : ""}`;
-};
-
-/** A card's line: how big it lands; how it was found ("Kick roll") and its rank are the tooltip. */
-export function DropFeel({ d, strength, found }: { d: EffectiveDrop; strength?: DropStrength; found?: number }) {
-  const word = intensityWord(strengthOf(d, strength));
-  if (!word) return null;
-  const rank = strength?.rank && found && found > 1 ? (strength.rank === 1 ? "The biggest in this set" : `Number ${strength.rank} of ${found}`) : null;
-  return (
-    <span aria-hidden="true" title={[shapeWhy(d.shape), rank].filter(Boolean).join(". ") || undefined}>
-      {`Lands ${word}`}
-    </span>
   );
 }
 
