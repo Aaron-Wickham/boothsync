@@ -1,6 +1,6 @@
 {
  "name": "#013",
- "status": "MACHINE-ASSISTED LABELS, NOT YET CHECKED BY AARON",
+ "status": "MACHINE-ASSISTED LABELS, NOT YET CHECKED BY THE OWNER",
  "how": "Read by Claude (2026-12-24) from the set's separated stems: kick, bass, hats, other and vocal level per beat, a mel spectrogram and per-bar features, drawn 130 bars at a time, with the drops the owner confirmed as fixed points. Nobody listened. Labelled before the phrase detector was written.",
  "fields": "bar: index of the bar (0 = first bar of the music); t: seconds in the master; kind: the section that starts there; also: other names that would be right too; inner: a phrase line inside one section, never counted as missed; unsure: the name or the edge is a judgement call",
  "match": {

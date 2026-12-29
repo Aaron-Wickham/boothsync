@@ -57,6 +57,10 @@ describe("one design language", () => {
     expect(hits(files, GLYPH)).toEqual([]);
   });
 
+  it("one apostrophe, the straight one", () => {
+    expect(hits(Object.entries(code).map(([f, s]): [string, string] => [f, strip(s)]).filter(([f]) => !/language\.test/.test(f)), /\u2019/)).toEqual([]);
+  });
+
   it("says color, not colour, wherever people read it (code names keep theirs)", () => {
     // words: a capital, or a space on either side, inside quotes or between tags
     const word = /(?:["'`>][^"'`<>]*\s|["'`>])Colour(?:s|ed)?(?![\w-])|["'`>][^"'`<>=]*\scolour(?:s|ed)?(?=[\s.,?!'"`<…])[^"'`<>=]*["'`<]/;

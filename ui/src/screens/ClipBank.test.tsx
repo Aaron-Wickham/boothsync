@@ -148,7 +148,7 @@ describe("Add as clip", () => {
     expect(playhead()).toBe(before);
     // the list shows the row, with its length
     const tab = await openClips();
-    expect(tab.getByRole("button", { name: /^Open Song 1 · Drop 1, Song 1, 24 bars, 6:34 to 7:22, Ready$/ })).toBeInTheDocument();
+    expect(tab.getByRole("button", { name: /^Open Song 1 · Drop 1, Song 1, 24 bars, 6:34 to 7:22, Not saved yet$/ })).toBeInTheDocument();
   });
 
   it("a drop that already has a clip says so: the button is not offered, and C announces it", async () => {
@@ -317,7 +317,7 @@ describe("Clips step", () => {
     expect(rows.map((r) => within(r).getByRole("button", { name: /^Open / }).textContent)).toEqual(["0:48Song 1Drop 1", "0:48LateSong 2"]);
     expect(within(rows[0]).getByText("Drop 1")).toHaveClass("clip-part");
     expect(within(rows[0]).getByText("Song 1")).toHaveAttribute("title", "Song 1 · Drop 1");
-    expect(within(rows[1]).getByRole("button", { name: "Open Late, Song 2, 24 bars, 18:20 to 19:08, Ready" })).toBeInTheDocument();
+    expect(within(rows[1]).getByRole("button", { name: "Open Late, Song 2, 24 bars, 18:20 to 19:08, Not saved yet" })).toBeInTheDocument();
   });
 
   it("rename is inline: ↵ saves, Esc cancels", async () => {

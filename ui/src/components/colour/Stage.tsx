@@ -7,8 +7,8 @@ import { usePlayheadSelect, type PlayheadStore } from "../../lib/playhead";
 import type { ColourStage, Picking, Shaping } from "../../lib/useColourStage";
 import { useLayer } from "../../ui/layers";
 import { useToast } from "../../ui/Toast";
-import { Button } from "../../ui/Button";
 import { Segmented } from "../../ui/Segmented";
+import { Switch } from "../../ui/Switch";
 import CamChip from "../CamChip";
 import { AreaShape } from "./AreaShape";
 import { Scopes } from "./Scopes";
@@ -166,9 +166,7 @@ export function StageBar({ stage }: { stage: ColourStage }) {
   return (
     <div className="stage-bar">
       <Segmented<Compare> label="Compare" size="sm" options={COMPARE} value={stage.showing} onChange={stage.setCompare} />
-      <Button size="sm" variant="ghost" className="stage-warn" aria-pressed={stage.warn} title="Stripes over parts that are pure white or pure black" onClick={() => stage.setWarn(!stage.warn)}>
-        Warn on clipping
-      </Button>
+      <Switch label="Warn on clipping" title="Stripes over parts that are pure white or pure black" checked={stage.warn} onChange={() => stage.setWarn(!stage.warn)} />
     </div>
   );
 }

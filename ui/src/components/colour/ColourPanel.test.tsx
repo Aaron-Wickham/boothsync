@@ -476,6 +476,17 @@ describe("the Color panel: grading", () => {
     expect(setGrade.mock.calls[1].slice(1, 3)).toMatchObject([{ cut_t: 20, end: true }, { contrast: 30 }]);
   });
 
+  it("with nothing to copy, save or reset, the ⋯ menu says why on each", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Grade actions" }));
+    const menu = await screen.findByRole("menu");
+    for (const name of [/^Copy grade/, /^Save as a LUT/, /^Reset every tool/]) {
+      const item = within(menu).getByRole("menuitem", { name });
+      expect(item).toBeDisabled();
+      expect(item).toHaveAccessibleDescription("Nothing is changed here yet");
+    }
+  });
+
   it("a grade copied elsewhere is pasted on this level", async () => {
     copyGrade({ ...NEW_GRADE, vibrance: 12 });
     show();
@@ -524,6 +535,15 @@ describe("the Color panel: Detail and presets", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith("p1", { camera_id: null }, "Night"));
     expect(await screen.findByRole("radio", { name: "Night" })).toBeChecked();
     expect(screen.queryByRole("button", { name: "Save as a preset" })).toBeNull();
+  });
+
+  it("presets that can't be read say so, with Try again", async () => {
+    vi.spyOn(colourApi, "presets").mockRejectedValueOnce(new ApiError(500, "internal", "boom")).mockResolvedValue({ presets: [night] });
+    show();
+    const say = await screen.findByText("Couldn't load your presets.");
+    fireEvent.click(within(say.closest<HTMLElement>(".notice")!).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("radio", { name: "Night" })).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load your presets.")).toBeNull();
   });
 
   it("one is used in one step, and undo gives back the grade, the look and the project's files", async () => {

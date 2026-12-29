@@ -1,3 +1,4 @@
+import { OFFLINE_EVENT } from "./offline";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, isAborted, ownChanges } from "../api/client";
 import type { Job, Project } from "../api/types";
@@ -191,6 +192,19 @@ export function useProject(id: string): ProjectState {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [refetch]);
+
+  // a save found the folder gone (moved, or its drive unplugged): read the project once, and the screen says so
+  const asking = useRef(false);
+  useEffect(() => {
+    if (offline) return;
+    const onGone = () => {
+      if (asking.current) return; // this read's own answer
+      asking.current = true;
+      void refetch().finally(() => (asking.current = false));
+    };
+    window.addEventListener(OFFLINE_EVENT, onGone);
+    return () => window.removeEventListener(OFFLINE_EVENT, onGone);
+  }, [offline, refetch]);
 
   const upsertJob = useCallback(
     (job: Job) => {

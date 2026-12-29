@@ -5,6 +5,7 @@ import { api, ApiError } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
+import { runningPct } from "../lib/jobs";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { checkedByUser, openWarn, placedByClock, reasonText } from "../lib/reasons";
@@ -72,6 +73,8 @@ interface Props {
   syncJob: Job | undefined;
   etaMin: number | null;
   readOnly: boolean;
+  /** The screen is put away (the project's drive is gone): nothing plays. */
+  away?: boolean;
   onNudge: (delta: number) => void;
   onRetryNudge: () => void;
   onDismissNudge: () => void;
@@ -363,6 +366,11 @@ export default function SyncInspector(props: Props) {
       showPlayhead.current(null);
     });
   }, [player]);
+
+  const { away = false } = props;
+  useEffect(() => {
+    if (away) setPlaying(false);
+  }, [away]);
 
   /** Bumped to start the clip again from its beginning (after a move, so what changed is seen at once). */
   const [again, setAgain] = useState(0);
@@ -890,7 +898,7 @@ export default function SyncInspector(props: Props) {
                 {syncJob?.status === "queued" ? "Waiting to sync" : isRoom ? "Lining the room sound up with the music" : "Lining this camera up with the music"}
                 {etaMin != null && <span className="muted">{` ${leftText(etaMin)}`}</span>}
               </p>
-              <ProgressBar pct={(syncJob?.progress ?? 0) * 100} label={`Sync progress for ${camera.label}, this recording`} />
+              <ProgressBar pct={runningPct(syncJob?.progress ?? 0)} label={`Sync progress for ${camera.label}, this recording`} />
             </div>
           )}
           {failedJob && (
@@ -984,7 +992,7 @@ export default function SyncInspector(props: Props) {
       {confirmRerun && (
         <ConfirmDialog
           title="Sync this recording again?"
-          confirmLabel="Sync again"
+          confirmLabel="Try again"
           busyLabel="Starting…"
           busy={rerunning}
           error={rerunError}

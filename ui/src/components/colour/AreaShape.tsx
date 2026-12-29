@@ -119,6 +119,10 @@ export function AreaShape({ area, onDrag, onCommit }: Shaping) {
             )}
             <path className="area-under" d={`M0 ${top}V${top - ARM}`} />
             <path className="area-line" d={`M0 ${top}V${top - ARM}`} />
+            {/* room to take hold of a handle: outside the shape, so a small area can still be moved */}
+            {[...sides.map(([across, down], i) => ({ i, grip: { kind: "size", across, down } as Grip, x: across * rx * (across && down ? corner : 1), y: down * ry * (across && down ? corner : 1) })), { i: -1, grip: { kind: "turn" } as Grip, x: 0, y: top - ARM }].map((h) => (
+              <circle key={h.i} className="area-hit" cx={h.x} cy={h.y} r={12} aria-hidden="true" onPointerDown={(e) => take(e, () => h.grip)} />
+            ))}
             {/* a gradient is taken by its middle line: the rest of the picture stays free */}
             <rect
               className="area-body"

@@ -391,7 +391,7 @@ describe("useEdit effects", () => {
       resolve(withFx(view(base()), { on: true, intensity: 80 }));
       await done;
     });
-    expect(hook.result.current.undoLabel).toBe("Change effects");
+    expect(hook.result.current.undoLabel).toBe("Change motion");
     // undo: only the effects moved, so only an effects patch goes out (no shot restore), with the earlier settings
     mocked.patchEffects.mockResolvedValueOnce(view(base()));
     await act(async () => void (await hook.result.current.undo()));

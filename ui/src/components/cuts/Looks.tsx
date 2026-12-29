@@ -15,6 +15,7 @@ import { useLooks } from "../../lib/useLooks";
 import { Button, IconButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { MenuButton } from "../../ui/Menu";
+import { Notice } from "../../ui/Notice";
 import { Section } from "../../ui/Section";
 import { TileGrid } from "../../ui/Tile";
 import { NameForm } from "../NameForm";
@@ -88,6 +89,11 @@ export function Looks({ settings: s, actions: a, disabled, describedBy }: { sett
   const custom = !cur;
   return (
     <Section title="Look" tour="looks" action={custom ? <span className="t-caption">Custom</span> : undefined}>
+      {lib.failed && !lib.data && (
+        <Notice tone="error" action={{ label: "Try again", onClick: lib.again }}>
+          Couldn't load your own looks.
+        </Notice>
+      )}
       <TileGrid
         label="Look"
         className="looks"

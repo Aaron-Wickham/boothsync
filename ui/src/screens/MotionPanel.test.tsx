@@ -184,7 +184,7 @@ describe("Motion panel: whole set", () => {
     expect(p.queryByRole("slider")).toBeNull();
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
     // the strip's copy is unchanged
-    expect(screen.getByText("Zooms on every cut, bigger on drops")).toBeInTheDocument();
+    expect(screen.getByText("Zooms, bigger on drops")).toBeInTheDocument();
   });
 
   it("with nothing beneath, a strength change is sent at once as one effects patch", async () => {

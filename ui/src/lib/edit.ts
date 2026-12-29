@@ -67,7 +67,7 @@ export const overlapping = (shots: Shot[], start: number, end: number): number =
 
 export const GENERATE_LABEL = "Make cuts";
 export const REROLL_ALL_LABEL = "Re-cut all";
-export const EFFECTS_LABEL = "Change effects";
+export const EFFECTS_LABEL = "Change motion";
 export const UPDATE_LABEL = "Update cuts";
 /** a clip's edit: set_span */
 export const SPAN_LABEL = "Change the clip's length";
@@ -75,7 +75,7 @@ export const rerollLabel = (n: number) => `Re-cut ${cuts_(n)}`;
 
 export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
   const first = ops[0];
-  if (!first) return "Change edit";
+  if (!first) return "Change the cuts";
   if (first.op === "lock") return `Lock ${cuts_(overlapping(shots, first.start, first.end))}`;
   if (first.op === "unlock") return `Unlock ${cuts_(overlapping(shots, first.start, first.end))}`;
   if (first.op === "set_camera") return "Set camera";
@@ -97,7 +97,7 @@ export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
     if (first.op === "split") return cut ? `Split ${cut}` : "Split a cut";
     return cut ? `Merge ${cut} with next` : "Merge a cut with next";
   }
-  return "Change edit";
+  return "Change the cuts";
 }
 
 /** What a patch is changed against, to name the kind, song or section it touches. */

@@ -336,6 +336,7 @@ describe("cameraCheck: one fact per camera", () => {
     expect(cameraCheck([at("a", "manual_required", {}, null, silent)]).text).toBe("No sound, needs lining up");
     expect(cameraCheck([at("a", null)])).toMatchObject({ dot: "offline", text: "Not synced yet" });
     expect(cameraCheck([at("a", null, {}, null, rec("a", { offline: true }))]).text).toBe("File missing");
+    expect(cameraCheck([at("a", "ok", {}, null, rec("a", { offline: true }))])).toMatchObject({ dot: "offline", text: "File missing" });
     expect(cameraCheck([at("a", null, {}, job("j", { kind: "sync", target: "a", status: "failed" }))])).toMatchObject({ dot: "failed", text: "Couldn't sync" });
     expect(cameraCheck([at("a", null, {}, job("j", { kind: "sync", target: "a", status: "queued" }))]).text).toBe("Waiting to sync");
     expect(cameraCheck([at("a", null, {}, job("j", { kind: "sync", target: "a", status: "running", progress: 0.42 }))])).toMatchObject({ dot: "running", text: "Syncing 42%" });
@@ -431,6 +432,9 @@ describe("plain words", () => {
     });
     // no master: say so first; nothing blocks
     expect(syncStrip({ ...z, noMaster: true, unreachable: 3, attention: 1 })).toEqual({ title: "Add the music first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" });
+    // in time but on a drive that isn't there: never "All … in time"
+    expect(syncStrip({ ...z, offline: 3 })).toEqual({ title: "3 cameras have files missing", body: "Connect their drives, or continue without them.", action: "continue", enabled: true, reason: "" });
+    expect(syncStrip({ ...z, offline: 1 }).title).toBe("1 camera has files missing");
     expect(syncStrip(z)).toEqual({ title: "All 3 cameras are in time with the music", body: "Next, check where the drops land.", action: "continue", enabled: true, reason: "" });
   });
   it("rerunConfirmLines says what a re-run does, one short line each", () => {

@@ -161,7 +161,7 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 .app-bar .step-trail { align-self: stretch; align-items: stretch; flex-wrap: nowrap; gap: var(--sp-1); margin-left: var(--sp-3); }
 .app-bar .trail-step { padding: 0 var(--sp-2); }
 /* drops still to check are the one red count in the bar */
-.trail-step[data-step="drops"] .badge { --c: var(--rec); }
+.trail-step[data-step="drops"] .badge { --c: var(--text); background: color-mix(in oklab, var(--rec) 24%, var(--surface)); } /* white on a red wash: red words are too dim at this size */
 .app-bar .trail-step .badge { margin-left: var(--sp-1); }
 .app-bar-next:not(:empty) { display: flex; margin-right: var(--sp-1); }
 /* one width for every step's name, so the pill and the steps beside it never shift */
@@ -1338,8 +1338,9 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 .icon { flex: none; vertical-align: -0.2em; }
 
 /* ---- Row sizing (lib/laneSizes): each row's bottom edge in the names column, and the column's own edge ---- */
-.lane-grip { position: absolute; left: 0; right: 0; bottom: -1px; height: var(--grab-h); z-index: var(--z-3); cursor: row-resize; touch-action: none; outline: none; }
+.lane-grip { position: absolute; left: 0; right: 0; bottom: -1px; height: var(--grab-h); z-index: var(--z-3); cursor: row-resize; touch-action: none; }
 .lane-grip::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: transparent; transition: background var(--t-fast); }
+.lane-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .lane-grip:hover::before, .lane-grip:focus-visible::before, .lane-grip[data-dragging]::before { background: var(--accent); }
 .tl-heads { position: relative; }
 .tl-head-divider { position: absolute; top: 0; bottom: 0; right: -6px; z-index: var(--z-3); }

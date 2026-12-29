@@ -85,6 +85,19 @@ describe("All settings", () => {
     expect(screen.getByRole("img")).toBe(second);
   });
 
+  it("Esc does what Done does: a field that can't be used has to be put right first", async () => {
+    onClose.mockClear();
+    await mount();
+    const field = within(screen.getByRole("dialog", { name: "All settings" })).getAllByRole("radio")[0];
+    field.setAttribute("aria-invalid", "true"); // any field that says it is wrong
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(field).toHaveFocus();
+    field.removeAttribute("aria-invalid");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+  });
+
   it("100% asks for every pixel", async () => {
     await mount();
     fireEvent.load(await coming());

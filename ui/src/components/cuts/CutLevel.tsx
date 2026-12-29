@@ -36,7 +36,7 @@ export interface CutProps {
   blocks: Record<string, CoverageBlock[]>;
   /** the beat grid (null: no analysis, no length controls) */
   grid: Grid | null;
-  /** the playhead is inside this cut (Split at playhead) and where it is */
+  /** the playhead is inside this cut (Split here) and where it is */
   playheadIn: boolean;
   now: () => number;
   /** Effects in preview is off */
@@ -135,7 +135,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
 
       <div className="group">
         <div className="btn-row" data-tour="reroll">
-          <ReasonButton label="Split at playhead" reason={playheadIn ? null : "Move the playhead inside this cut."} blockedId={blockedId} onClick={() => a.split(s, now())} />
+          <ReasonButton label="Split here" reason={playheadIn ? null : "Move the playhead inside this cut."} blockedId={blockedId} onClick={() => a.split(s, now())} />
           <ReasonButton label="Merge with next" reason={last ? "This is the last cut." : null} blockedId={blockedId} onClick={() => a.mergeNext(s)} />
           <ReasonButton icon="reroll" label="Re-cut" reason={s.locked ? "Unlock it to re-cut." : null} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
           <ShuffleButton project={project} clipId={c.view.clip?.id ?? null} range={range} actions={a} reason={s.locked ? "Unlock it to re-cut." : null} blockedId={blockedId} />

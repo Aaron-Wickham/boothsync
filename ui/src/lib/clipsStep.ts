@@ -78,7 +78,7 @@ export function cardState(c: Clip, w: CardWork = {}): CardState {
   const as = savedAs(c);
   if (as === "video" || job?.status === "done") return { kind: "saved", text: "Saved", dot: "ok" };
   if (as === "premiere") return { kind: "saved", text: "In a Premiere file", dot: "ok" };
-  return { kind: "ready", text: "Ready", dot: "idle" };
+  return { kind: "ready", text: "Not saved yet", dot: "idle" };
 }
 
 /** The words over a card's picture: the best clip to post first, then the next two when there are enough to choose from. */

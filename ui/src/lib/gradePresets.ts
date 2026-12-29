@@ -1,10 +1,12 @@
 /** The grades the app keeps under a name (GET /api/grade-presets): read once and shared, for every project. */
 import { useEffect, useSyncExternalStore } from "react";
 import { colourApi } from "../api/client";
+import { refused } from "./errors";
 import type { ColourLevel, GradePreset } from "../api/types";
 
 let state: GradePreset[] | null = null;
 let asked = false;
+let failed = false;
 const listeners = new Set<() => void>();
 const set = (next: GradePreset[] | null) => {
   state = next;
@@ -18,11 +20,16 @@ const subscribe = (l: () => void) => {
 function load() {
   if (asked) return;
   asked = true;
+  failed = false;
   Promise.resolve()
     .then(() => colourApi.presets())
     .then(
       (r) => set(r.presets),
-      () => void (asked = false), // asked again the next time the tool opens
+      (e) => {
+        failed = refused(e);
+        asked = false;
+        set(state);
+      }, // asked again the next time the tool opens
     );
 }
 
@@ -45,11 +52,13 @@ async function remove(id: string): Promise<void> {
 export function useGradePresets() {
   const data = useSyncExternalStore(subscribe, () => state);
   useEffect(load, []);
-  return { data, save, rename, remove };
+  const lost = useSyncExternalStore(subscribe, () => failed);
+  return { data, failed: lost, again: load, save, rename, remove };
 }
 
 /** For tests: forget what was read. */
 export const resetGradePresets = () => {
   asked = false;
+  failed = false;
   set(null);
 };

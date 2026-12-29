@@ -9,6 +9,7 @@ import { api, ApiError, colourApi } from "../api/client";
 import type { CameraColour, ColorProfile, Job, LogProfileId } from "../api/types";
 import { filmedText, isLog, isWide, type ColourHook } from "../lib/colour";
 import { describeError } from "../lib/errors";
+import { useSettingSteps } from "../lib/settingSteps";
 import { JobsContext } from "../lib/useProject";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -39,6 +40,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
 }) {
   const id = useId();
   const toast = useToast();
+  const steps = useSettingSteps();
   const jobs = useContext(JobsContext) ?? NO_JOBS;
   const { view, busy, run } = colour;
   const off = readOnly || busy;
@@ -50,7 +52,9 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
   const profile = view?.profiles.find((p) => p.id === state.profile) ?? null;
 
   const set = async (p: ColorProfile | null, also?: { match?: true; asked?: true }) => {
-    if (!(await run((pid) => also ? colourApi.setCamera(pid, state.camera_id, p, also) : colourApi.setCamera(pid, state.camera_id, p)))) toast("Couldn't save the color. Try again.");
+    // answering its question can match every camera too, which one press back can't untangle: only a plain choice is a step
+    const plain = (to: ColorProfile | null) => () => run((pid) => colourApi.setCamera(pid, state.camera_id, to));
+    if (!(await (!also ? steps.save(`Change how ${label} was filmed`, plain(p), plain(state.choice)) : run((pid) => also ? colourApi.setCamera(pid, state.camera_id, p, also) : colourApi.setCamera(pid, state.camera_id, p))))) toast("Couldn't save the color. Try again.");
   };
   const choose = (w: Way) => {
     if (w === "auto") return void set(null);
@@ -92,8 +96,8 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       {isWide(state.found) ? "Filmed in wide color. BoothSync can make it normal color." : "Filmed flat (log). BoothSync can add the normal color back."}
     </Notice>
   ) : state.stale ? (
-    <Notice tone="info" action={{ label: "Add its color", disabled: off, onClick: () => void set(state.choice) }}>
-      Its preview still shows the old color.
+    <Notice tone="info" action={{ label: "Update preview", disabled: off, onClick: () => void set(state.choice) }}>
+      Its preview was made before this color.
     </Notice>
   ) : state.ask && (
     <Notice

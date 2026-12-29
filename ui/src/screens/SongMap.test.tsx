@@ -323,9 +323,9 @@ describe("Song map: summary and keys", () => {
     expect(side()).toHaveTextContent("The sound changes here, but not clearly enough to start a song. New songs become chapters.");
     expect(within(list).getByText("25:00")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Possible new song at 25:00. Play from 2 bars before." })).toBeInTheDocument();
-    fireEvent.click(within(list).getByRole("button", { name: "New song here" }));
+    fireEvent.click(within(list).getByRole("button", { name: "New song at 25:00" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "split_song", t: 1500 }]));
-    fireEvent.click(within(list).getByRole("button", { name: "Not a new song" }));
+    fireEvent.click(within(list).getByRole("button", { name: "No new song at 25:00" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "dismiss_song_maybe", t: 1500 }]));
   });
 

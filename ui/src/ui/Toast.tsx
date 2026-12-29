@@ -74,8 +74,21 @@ function ToastView({ t, onDone }: { t: ToastItem; onDone: () => void }) {
   );
 }
 
-/** At most this many toasts at once: a newer one pushes the oldest out. */
+/** At most this many toasts at once: a newer one pushes the oldest plain one out. */
 const MAX_TOASTS = 3;
+/** One with a button (Undo) is only pushed out past this many. */
+const MAX_WITH_ACTION = 5;
+
+/** The toasts that stay when a new one is last in `ts`. */
+function kept(ts: ToastItem[]): ToastItem[] {
+  let out = ts;
+  while (out.length > MAX_TOASTS) {
+    const plain = out.findIndex((t, i) => !t.action && i < out.length - 1);
+    if (plain < 0 && out.length <= MAX_WITH_ACTION) break;
+    out = out.filter((_, i) => i !== Math.max(0, plain));
+  }
+  return out;
+}
 
 /** The side panels' button rows that sit in the bottom right corner: a toast stands just above them, never on them. */
 export const CORNER_FEET = ".drops-foot, .export-foot, .clips-foot, .sync-foot, .settings-foot, .panel-foot, .continue-foot";
@@ -101,7 +114,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const next = useRef(0);
   const toast = useCallback<ToastFn>((msg, opts) => {
     const id = ++next.current;
-    setToasts((ts) => [...ts, { id, msg, ...opts }].slice(-MAX_TOASTS));
+    setToasts((ts) => kept([...ts, { id, msg, ...opts }]));
     return () => setToasts((ts) => (ts.some((t) => t.id === id) ? ts.filter((t) => t.id !== id) : ts));
   }, []);
   const remove = (id: number) => setToasts((ts) => ts.filter((t) => t.id !== id));
