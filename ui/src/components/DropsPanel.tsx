@@ -1,27 +1,30 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { plural } from "../lib/editPanel";
 import { Icon } from "../ui/Icon";
-import { SlowNote } from "../ui/SlowNote";
-import { music } from "../api/client";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
 import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY, openSuggestions, readWalk, saveWalk, type DropsProgress } from "../lib/dropsWalk";
-import { intensityWord, shapeWhy, shapeWord } from "../lib/musicWords";
-import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { useHelpTour } from "../lib/help";
-import { beatPeriod, COPY, fmtShort, noDropThatWay, songAt, songName, stepFrom, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
+import { COPY, fmtShort, noDropThatWay, songAt, songName, stepFrom, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
 import { edits, stepDownbeat, type Edit } from "../lib/songMapEdit";
-import { Button, IconButton } from "../ui/Button";
+import { Button } from "../ui/Button";
 import { Notice } from "../ui/Notice";
 import { Panel } from "../ui/Panel";
-import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { KeyHint } from "../ui/KeyHint";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
 import { Tour, useTour, type TourStep } from "../ui/Tour";
+import { StateView } from "./drops/StateView";
+import { DropFrame } from "./drops/DropFrame";
+import { CardText, DropFeel, feelText, useDropStrength } from "./drops/DropFeel";
+import { usePlayThrough } from "./drops/usePlayThrough";
+import { DROPS_ENGINE_WAIT, useDropsKeys } from "./drops/useDropsKeys";
+import { DropQuestion, SuggestionQuestion, type Suggestion } from "./drops/Questions";
 
-/** Watch every drop: plays each from 2 bars before (playFrom's pre-roll) to this many bars after. */
-const WATCH_AFTER = 4;
+export { DROPS_ENGINE_WAIT } from "./drops/useDropsKeys";
+export { DropFeel, type DropStrength } from "./drops/DropFeel";
+export { DropFrame, FRAME_RETRY_MS } from "./drops/DropFrame";
+
 const EPS = 1e-6;
 
 /** The map can be walked: an analysis with beats that is not out of date. */
@@ -29,9 +32,6 @@ export const dropsUsable = (s: MapState): s is MapState & { data: AnalysisData }
 
 /** An analysis with no drops: nothing to answer, only the suggestions and Mark drop. */
 export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0;
-
-/** Shown under the panel's actions while the engine is away (the map is read-only). */
-export const DROPS_ENGINE_WAIT = "Reconnecting…";
 
 /** The Drops tour: shown once on a first visit, replayed from Help → Show the Drops tour. */
 export const DROPS_TOUR: TourStep[] = [
@@ -90,70 +90,8 @@ interface Props {
   undoStamp?: number | null;
 }
 
-/** Analysis states, in place of the list. */
-function StateView({ state, onRerun, onReload, rerunBlocked }: Pick<Props, "state" | "onRerun" | "onReload" | "rerunBlocked">) {
-  const retry = (onClick: () => void, blocked: string | null = null) => (
-    <div className="group">
-      <Button variant="primary" disabled={!!blocked} onClick={onClick}>
-        Try again
-      </Button>
-      {blocked && <p className="t-caption disabled-reason">{blocked}</p>}
-    </div>
-  );
-  if (state.loadFailed) return <>{<p>{COPY.loadFailed}</p>}{retry(onReload)}</>;
-  if (state.data && state.noBeats) return <p>{COPY.noBeats}</p>;
-  switch (state.phase) {
-    case "loading":
-      return (
-        <>
-          <p className="t-label">Loading the music analysis…</p>
-          <SlowNote />
-        </>
-      );
-    case "unset":
-      return <p className="t-label">{COPY.noMaster}</p>;
-    case "offline":
-      return <p className="t-label">{COPY.offline}</p>;
-    case "queued":
-      return <p className="t-label">{COPY.queued}</p>;
-    case "running":
-      return <p>{`Analyzing the music… ${state.pct ?? 0}%`}</p>;
-    case "idle":
-      return (
-        <>
-          <p>{COPY.cancelled}</p>
-          {retry(onRerun, rerunBlocked)}
-        </>
-      );
-    case "stale":
-      return (
-        <>
-          <p>{state.staleNotice ?? COPY.staleNotice}</p>
-          {state.live ? <p className="t-label">{`${state.staleProgress ?? COPY.staleProgress} ${state.pct ?? 0}%`}</p> : retry(onRerun, rerunBlocked)}
-        </>
-      );
-    case "failed":
-      return (
-        <>
-          <p>{state.failure?.text ?? COPY.failed}</p>
-          {state.failure?.detail && (
-            <details className="reason-why">
-              <summary>Why</summary>
-              <p>{state.failure.detail}</p>
-            </details>
-          )}
-          {retry(onRerun, rerunBlocked)}
-        </>
-      );
-    default:
-      return <p className="t-label">Loading the music analysis…</p>;
-  }
-}
-
 const indexAt = (list: EffectiveDrop[], t: number | null) => (t === null ? -1 : list.findIndex((d) => Math.abs(d.t - t) < EPS));
 
-/** A suggestion: a possible drop (a maybe, or one a track's file passed over), or a bass jump with no drop marked. */
-type Suggestion = { t: number; what: string; drop: EffectiveDrop | null };
 /** One answered this visit: it stays in the list, faded, with what was said. */
 type Answered = { t: number; label: "Added" | "Not a drop" };
 
@@ -269,45 +207,7 @@ function DropsPanel(props: Props) {
     clearSelection();
   };
 
-  // ---- Play through: each drop from 2 bars before to WATCH_AFTER bars after, back to back ----
-  const [watching, setWatching] = useState(false);
-  const watchRef = useRef({ items, chosen, playing, now, playFrom, pick, period: 0.5, announce: props.announce });
-  watchRef.current = { items, chosen, playing, now, playFrom, pick, period: a ? beatPeriod(a.grid) : 0.5, announce: props.announce };
-  const startWatch = () => {
-    if (!items.length) return;
-    const first = cur ?? items[0];
-    pick(first);
-    playFrom(first.t);
-    setWatching(true);
-  };
-  // the app menu's Watch Every Drop
-  useMenuHandler(SCREEN_ACTIONS.watchAll, usable && items.length > 0 ? () => !watching && startWatch() : null);
-  const stopWatch = () => {
-    setWatching(false);
-    if (playing) onToggle();
-  };
-  useEffect(() => {
-    if (!watching) return;
-    let started = false;
-    /** the one playing: when it is removed, the next after it is */
-    let at = -Infinity;
-    const id = window.setInterval(() => {
-      const w = watchRef.current;
-      if (w.playing) started = true;
-      else if (started) return setWatching(false); // paused by hand: the play-through ends there
-      const d = w.items[w.chosen];
-      if (d) at = d.t;
-      if (d && w.now() < d.t + WATCH_AFTER * 4 * w.period) return;
-      const next = w.items.find((x) => x.t > at + EPS);
-      if (!next) {
-        setWatching(false);
-        return w.announce(`Played all ${w.items.length} drops.`);
-      }
-      w.pick(next);
-      w.playFrom(next.t);
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [watching]);
+  const { watching, setWatching, startWatch, stopWatch } = usePlayThrough({ a, usable, items, chosen, cur, pick, playing, onToggle, now, playFrom, announce: props.announce });
 
   // ---- answers (also the keys: Y yes, N no, ⌥← ⌥→ a bar, D a drop at the playhead) ----
   const snap = a && cur?.off_downbeat ? edits.snapConfirm(a, cur) : null;
@@ -409,37 +309,7 @@ function DropsPanel(props: Props) {
   const asked = selSug ?? (walking ? openSug : null);
   const yesKey = () => (asked ? add(asked) : yes());
   const noKey = () => (asked ? notOne(asked) : no());
-  const keyActs = useRef({ yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || !!asked });
-  keyActs.current = { yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || !!asked };
-  useEffect(() => {
-    keyRef.current = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey) return false;
-      const k = keyActs.current;
-      if (!k.usable) return false;
-      if (e.altKey) {
-        let act: (() => void) | null = null;
-        if (e.code === "BracketLeft" || e.code === "BracketRight") act = () => k.step(e.code === "BracketRight" ? 1 : -1);
-        else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && k.has) act = () => (k.locked ? k.announce(DROPS_ENGINE_WAIT) : k.move(e.key === "ArrowRight" ? 1 : -1));
-        if (!act) return false;
-        e.preventDefault();
-        if (!e.repeat) act();
-        return true;
-      }
-      const ours = (e.code === "KeyY" || e.code === "KeyN") && k.has ? true : e.code === "KeyD";
-      if (!ours) return false;
-      e.preventDefault();
-      if (e.repeat) return true;
-      // engine lost: Y, N and D change nothing, and say why
-      if (k.locked) k.announce(DROPS_ENGINE_WAIT);
-      else if (e.code === "KeyY") k.yes();
-      else if (e.code === "KeyN") k.no();
-      else k.dropHere();
-      return true;
-    };
-    return () => {
-      keyRef.current = null;
-    };
-  }, [keyRef]);
+  useDropsKeys(keyRef, { yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || !!asked });
 
   if (!a || !progress)
     return (
@@ -544,34 +414,7 @@ function DropsPanel(props: Props) {
                   )}
                 </button>
                 {on && (
-                  <div className="group drop-card-acts" role="group" aria-label={`Is the drop at ${fmtShort(d.t)} a drop?`}>
-                    <p>Is this a drop?</p>
-                    <div className="btn-row">
-                      {!cantKeep && (
-                        <Button variant={d.confirmed ? "secondary" : "primary"} disabled={locked || (d.confirmed && !snap)} onClick={yes}>
-                          {d.confirmed && <Icon name="check" />}
-                          Yes <KeyHint keys="Y" />
-                        </Button>
-                      )}
-                      <Button disabled={locked} onClick={no}>
-                        No <KeyHint keys="N" />
-                      </Button>
-                    </div>
-                    {cantKeep && <p className="t-caption">Off the beat: move it a bar first</p>}
-                    {/* two plain words, not a stepper; the drop's flag on the timeline drags too */}
-                    <div role="group" aria-label="Move a bar">
-                      <Row label="Move a bar" aligned>
-                        <span className="btn-row">
-                          <Button title="Move this drop one bar earlier (⌥←), or drag its flag on the timeline" disabled={locked} onClick={() => move(-1)}>
-                            Earlier
-                          </Button>
-                          <Button title="Move this drop one bar later (⌥→), or drag its flag on the timeline" disabled={locked} onClick={() => move(1)}>
-                            Later
-                          </Button>
-                        </span>
-                      </Row>
-                    </div>
-                  </div>
+                  <DropQuestion d={d} snap={snap} cantKeep={cantKeep} locked={locked} yes={yes} no={no} move={move} />
                 )}
               </li>
             );
@@ -623,23 +466,7 @@ function DropsPanel(props: Props) {
                     <CardText t={sg.t} name={songOf(sg.t) || "Possible drop"} line={<span title={whyOf(sg)}>{sg.what}</span>} />
                   </button>
                   {on && (
-                    <div className="group drop-card-acts" role="group" aria-label={`Is ${fmtShort(sg.t)} a drop?`}>
-                      <div className="row">
-                        <p className="grow">Is this a drop?</p>
-                        <IconButton label={`Hear ${fmtShort(sg.t)}`} onClick={() => playFrom(sg.t)}>
-                          <Icon name="play" />
-                        </IconButton>
-                      </div>
-                      {/* plain: once every drop is checked, Next: Cuts is the one accent */}
-                      <div className="btn-row">
-                        <Button disabled={locked} onClick={() => add(sg)}>
-                          Add it <KeyHint keys="Y" />
-                        </Button>
-                        <Button disabled={locked} onClick={() => notOne(sg)}>
-                          No <KeyHint keys="N" />
-                        </Button>
-                      </div>
-                    </div>
+                    <SuggestionQuestion sg={sg} locked={locked} playFrom={playFrom} add={add} notOne={notOne} />
                   )}
                 </li>
               );
@@ -655,113 +482,6 @@ function DropsPanel(props: Props) {
       )}
       {locked && <p className="t-caption disabled-reason">{DROPS_ENGINE_WAIT}</p>}
     </Panel>
-  );
-}
-
-/** A card's words: the song, then its time and one short line. */
-const CardText = ({ t, name, line }: { t: number; name: string; line: ReactNode }) => (
-  <span className="drop-card-text">
-    <span className="drop-card-song" title={name}>
-      {name}
-    </span>
-    <span className="drop-card-meta t-caption">
-      <span className="t-data">{fmtShort(t)}</span>
-      {line}
-    </span>
-  </span>
-);
-
-/** A drop's strength as the engine's music/drops tells it: the intensity with the crowd blended in, and its rank. */
-export type DropStrength = { intensity: number | null; rank: number | null };
-
-/**
- * Each shown drop's intensity with the crowd (GET …/music/drops), by time. Asked again when the drops change;
- * null until its first answer (the cards say no
- * strength yet, so "Lands big" never turns into "Lands huge"); when it can't answer, the music's own stands.
- */
-function useDropStrength(projectId: string, a: AnalysisData | null): Map<number, DropStrength> | null {
-  const [byT, setByT] = useState<Map<number, DropStrength> | null>(null);
-  const key = a ? a.drops.filter((d) => d.visible).map((d) => d.t.toFixed(3)).join(",") : "";
-  useEffect(() => {
-    if (!key) return;
-    let live = true;
-    void (async () => {
-      try {
-        const r = await music.drops(projectId);
-        if (!live) return;
-        setByT(new Map(r.drops.filter((d) => d.visible).map((d) => [d.t, { intensity: d.intensity, rank: d.rank ?? null }])));
-      } catch {
-        // the engine away or no analysis: the music's own intensity stands
-        if (live) setByT((m) => m ?? new Map());
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [projectId, key]);
-  return byT;
-}
-
-const strengthOf = (d: EffectiveDrop, s: DropStrength | undefined) => (s && s.intensity != null ? s.intensity : (d.intensity ?? null));
-
-/** ", Kick roll, lands big": for the card's accessible name. */
-const feelText = (d: EffectiveDrop, s: DropStrength | undefined) => {
-  const shape = shapeWord(d.shape);
-  const word = intensityWord(strengthOf(d, s));
-  return `${shape ? `, ${shape}` : ""}${word ? `, lands ${word}` : ""}`;
-};
-
-/** A card's line: how big it lands; how it was found ("Kick roll") and its rank are the tooltip. */
-export function DropFeel({ d, strength, found }: { d: EffectiveDrop; strength?: DropStrength; found?: number }) {
-  const word = intensityWord(strengthOf(d, strength));
-  if (!word) return null;
-  const rank = strength?.rank && found && found > 1 ? (strength.rank === 1 ? "The biggest in this set" : `Number ${strength.rank} of ${found}`) : null;
-  return (
-    <span aria-hidden="true" title={[shapeWhy(d.shape), rank].filter(Boolean).join(". ") || undefined}>
-      {`Lands ${word}`}
-    </span>
-  );
-}
-
-/** ms before each new try of a drop's frame that failed to load */
-export const FRAME_RETRY_MS = [1500, 4000, 10000];
-
-/** A small frame of the set at the drop (a beat in: the room moving), from the camera the edit shows there. */
-export function DropFrame({ projectId, t }: { projectId: string; t: number }) {
-  // a frame that fails once (the engine busy, a proxy not ready) is asked for again, a few times, further apart
-  const [tries, setTries] = useState(0);
-  const [loaded, setLoaded] = useState(false);
-  const [waiting, setWaiting] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    setTries(0);
-    setLoaded(false);
-    setWaiting(false);
-    return () => window.clearTimeout(timer.current);
-  }, [projectId, t]);
-  const failed = () => {
-    if (tries >= FRAME_RETRY_MS.length) return setWaiting(true); // out of tries: the plain slate
-    setWaiting(true);
-    timer.current = window.setTimeout(() => {
-      setWaiting(false);
-      setTries((n) => n + 1);
-    }, FRAME_RETRY_MS[tries]);
-  };
-  const givenUp = waiting && tries >= FRAME_RETRY_MS.length;
-  return (
-    <span className={`drop-frame${!givenUp && !loaded ? " pic-loading" : ""}`} aria-hidden="true">
-      {!waiting && (
-        <img
-          key={tries}
-          src={`/api/projects/${projectId}/frame?t=${(t + 0.5).toFixed(2)}${tries ? `&try=${tries}` : ""}`}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onLoad={() => setLoaded(true)}
-          onError={failed}
-        />
-      )}
-    </span>
   );
 }
 
