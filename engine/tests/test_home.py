@@ -1,9 +1,7 @@
 """The Projects home: each project's next step, the set at a glance and its picture (boothsync.home)."""
 from __future__ import annotations
 
-import os
 import shutil
-import time
 from types import SimpleNamespace as NS
 
 import pytest

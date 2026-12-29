@@ -1,5 +1,6 @@
 import functools
 import math
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -965,3 +966,39 @@ def test_a_tracker_locked_onto_the_wrong_tempo_for_minutes_is_not_taken_for_anot
     assert sure_and_wrong(g, beats) == []
     ok = [bpm for t, bpm in g.tempo if not any(s <= t <= e for s, e in g.unsure)]
     assert ok and all(abs(bpm - 130) < 2 for bpm in ok)
+
+
+# ---------------------------------------------------------------- a long set, a minute at a time
+
+
+def test_a_long_sets_envelopes_are_the_same_a_minute_at_a_time(monkeypatch):
+    """The signal is worked through in blocks. Cut up or in one piece it gives the same envelopes, and so the same grid."""
+    audio, sr, beats, downs, parts = make_drum_loop((126, 131), 330, sr=11025, return_stems=True)
+    x, d = resample(audio, sr, G.ENV_SR).astype(np.float32), resample(parts["drums"], sr, G.ENV_SR).astype(np.float32)
+    assert len(x) > 5 * G.BLOCK_S * G.ENV_SR
+
+    def heard():
+        low, kick, fine = G.low_onset_from_signal(x, G.ENV_SR), G.kick_onset_from_signal(d, G.ENV_SR), G.kick_onset_from_signal(d, G.ENV_SR, G.ALIGN_RATE)
+        g = G.build_grid(RawBeats(beats=q(beats), downbeats=q(downs)), low, RATE, (0.0, len(x) / G.ENV_SR))
+        return low, kick, fine, G.refine_grid(g, RawBeats(beats=q(beats), downbeats=q(downs)), kick, RATE)
+
+    low, kick, fine, grid = heard()
+    monkeypatch.setattr(G, "BLOCK_S", 3600)
+    low1, kick1, fine1, grid1 = heard()
+    assert np.array_equal(kick, kick1) and np.array_equal(fine, fine1)
+    assert np.allclose(low, low1, rtol=0, atol=1e-6)
+    assert len(grid.beats) > 600 and grid == grid1
+
+
+@pytest.mark.parametrize("envelope", [G.low_onset_from_signal, G.kick_onset_from_signal])
+def test_a_long_sets_envelope_takes_little_memory(envelope):
+    """It took eight times the signal's own size: 1.9 GB for a two-hour set."""
+    x = np.random.default_rng(0).standard_normal(G.ENV_SR * 1200).astype(np.float32)
+    envelope(x[: G.ENV_SR], G.ENV_SR)  # what scipy brings with it
+    tracemalloc.start()
+    try:
+        envelope(x, G.ENV_SR)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < x.nbytes

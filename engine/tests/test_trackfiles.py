@@ -7,8 +7,7 @@ import numpy as np
 import pytest
 
 from boothsync import trackfiles as T
-from boothsync.analysis.effective import (AddDrop, ConfirmDrop, MoveDrop, RemoveDrop, apply_ops, effective_analysis,
-                                       song_names)
+from boothsync.analysis.effective import (AddDrop, ConfirmDrop, MoveDrop, RemoveDrop, apply_ops, effective_analysis)
 from boothsync.project.models import AnalysisOverrides, Track, Tracklist
 from test_analysis_effective import BAR, P, bar_t, make_stored
 

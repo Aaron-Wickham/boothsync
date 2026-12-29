@@ -15,7 +15,8 @@ from boothsync.camera_colour import preview_usable, rec_converter
 from boothsync.colour_match import to_lab
 from boothsync.export.common import Builder, Fps, MediaTable
 from boothsync import grade
-from boothsync.export.render import COLOUR_TAGS, frame_command, project_looks
+from boothsync.export.encode import COLOUR_TAGS
+from boothsync.export.render import frame_command, project_looks
 from boothsync.export.timeline import ClipItem, ExportSequence, Param, Rate
 from boothsync.media.color import apply_cube, lut_for, read_cube
 from boothsync.media.ffmpeg import lut_filter

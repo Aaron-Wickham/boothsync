@@ -66,7 +66,7 @@ from boothsync.media.gopro import collect_media_files, group_recordings, left_ou
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
 from boothsync.media import waveform
-from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, RoomSound, SyncResult
+from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult
 from boothsync.api.removed import Removed, put_back, take_out
 from boothsync.project.store import NotANumberError, NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.project.sync_state import current_result, current_sync, master_stamp

@@ -266,7 +266,6 @@ def test_retry_not_retryable(client, media):
 def test_retry_cancelled_sync(client, media):
     master, _ = media
     pid, cam, rec_id = _setup(client, media)
-    jobs = client.app.state.jobs
     release = threading.Event()
     started = threading.Event()
 

@@ -192,7 +192,7 @@ def why_off(project: Project, which: str) -> str | None:
     return f"{size} needs HEVC or ProRes on this Mac" if r.codec == "h264" else f"This Mac can't make {size} in {rc.FORMATS[r.codec]}"
 
 
-def made_of(s: Spec, fps: Rate) -> dict:
+def made_of(s: Spec, fps: Fps) -> dict:
     """What a video is made as, for the screens."""
     return {k: v for k, v in dataclasses.asdict(s).items() if k not in ("old_times", "mark")} | {"suffix": s.suffix, "fps": plain(fps)}
 

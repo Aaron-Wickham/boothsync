@@ -165,7 +165,7 @@ def test_import_files_creates_recordings_and_proxies(client, media, tmp_path):
     assert all(j["status"] == "done" for j in jobs if j["kind"] == "import")
     assert p["sync"] == {}  # no master: no sync
     # importing the same file again does not duplicate the recording
-    r = client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(media[1])]})
+    client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(media[1])]})
     wait_for(lambda: client.get(f"/api/projects/{pid}/jobs").json() and all(
         j["status"] in ("done", "failed") for j in client.get(f"/api/projects/{pid}/jobs").json()), "jobs")
     assert len(all_recs(project(client, pid))) == 1

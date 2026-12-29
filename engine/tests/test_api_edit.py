@@ -12,7 +12,7 @@ from boothsync.edit.models import Edit, ShotEffect
 from boothsync.edit.store import edit_path
 from boothsync.edit.store import read_edit as store_read
 from boothsync.edit.store import save_edit as store_save
-from boothsync.project.models import EffectSetting, Recording, SyncResult
+from boothsync.project.models import Recording, SyncResult
 
 from test_api import new_camera, new_project, wait_for
 from test_api_analysis import EVIL, fake, wait_status, with_master  # noqa: F401  (fixtures + helpers)
@@ -1044,7 +1044,7 @@ def test_merge_next_absorbs_the_next_shot_and_keeps_its_camera(client, rig):
     pid, _ = rig
     sh = shots(gen(client, pid))
     i = pick(sh)
-    a, b = sh[i], sh[i + 1]
+    a = sh[i]
     new = shots(ops(client, pid, {"op": "merge_next", "t": a["start"] + 0.01}).json())
     contiguous(new)
     # with two cameras the cut after the next is on the merged cut's camera: it joins too (the same camera never jumps)

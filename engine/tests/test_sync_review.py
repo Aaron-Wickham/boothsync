@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 
-import pytest
 
 from conftest import make_camera, noise_bursts
-from boothsync.project.models import Camera, Project, Recording, SyncReason, SyncResult, SyncWindow
+from boothsync.project.models import Camera, SyncReason, SyncResult, SyncWindow
 from boothsync.sync.review import fmt_mss, review_camera
 from boothsync.sync.service import sync_arrays
 

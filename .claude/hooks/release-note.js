@@ -9,6 +9,30 @@ const { releaseNotesIn } = require("../../desktop/scripts/release-notes.js");
 
 const CREATE = /(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*gh\s+pr\s+(?:create|new)\b/;
 
+/** The command with what its heredocs hold blanked out, every other character where it was: a commit message or a
+ * script written to a file can mention `gh pr create` without running it. One handed to a shell is run, so it stays. */
+function withoutHeredocs(command) {
+  const SHELL = /(?:^|[\s;&|(\/])(?:ba|z|da|k)?sh(?=[\s;&|)]|$)/;
+  const START = /(?<!<)<<(?!<)(-?)[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|\\?([\w.-]+))/g;
+  let out = command;
+  let at; // where the last heredoc on this line ended: the next one's text starts there
+  let line = -1;
+  for (const m of command.matchAll(START)) {
+    if (at !== undefined && m.index > line && m.index < at) continue; // inside a heredoc's text
+    const eol = command.indexOf("\n", m.index);
+    if (eol < 0) break;
+    const from = eol === line ? at : eol + 1;
+    const word = (m[2] || m[3] || m[4]).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const end = new RegExp(`^${m[1] ? "\\t*" : ""}${word}$`, "m").exec(command.slice(from));
+    if (!end) continue; // no heredoc after all (a shift, 1<<2)
+    line = eol;
+    at = from + end.index + end[0].length + 1;
+    if (SHELL.test(command.slice(command.lastIndexOf("\n", m.index) + 1, eol))) continue;
+    out = out.slice(0, from) + " ".repeat(end.index) + out.slice(from + end.index);
+  }
+  return out;
+}
+
 /** Quotes and written-out "\n"s become line breaks: the parser wants the note at the start of a line. */
 const lines = (shell) => shell.replace(/\\n|["'`]/g, "\n");
 /** "none" (null) counts as an answer. */
@@ -30,15 +54,17 @@ function problem({ tool_name: tool, tool_input: input = {}, cwd = process.cwd() 
   }
 
   const command = String(input.command || "");
-  const found = CREATE.exec(command);
+  const bare = withoutHeredocs(command);
+  const found = CREATE.exec(bare);
   if (!found) return null;
   const call = command.slice(found.index);
-  if (/\s--help\b/.test(call)) return null;
-  const repo = /\s(?:-R|--repo)[\s=]+["']?([^\s"']+)/.exec(call);
+  const options = bare.slice(found.index);
+  if (/\s--help\b/.test(options)) return null;
+  const repo = /\s(?:-R|--repo)[\s=]+["']?([^\s"']+)/.exec(options);
   if (repo && !/\/(multicut|boothsync)$/i.test(repo[1])) return null;
   if (hasNote(lines(call))) return null;
 
-  const file = /\s(?:-F|--body-file)(?:\s+|=)(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(call);
+  const file = /\s(?:-F|--body-file)(?:\s+|=)(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(options);
   if (!file) return missing;
   const name = (file[1] || file[2] || file[3]).replace(/^~(?=\/)/, os.homedir());
   try {

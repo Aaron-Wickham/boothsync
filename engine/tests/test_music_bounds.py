@@ -1,7 +1,7 @@
 """The user sets where the music starts / ends (music_bounds), over the analysis' music span."""
 import pytest
 
-from boothsync.analysis.effective import InvalidOp, apply_ops, effective_analysis
+from boothsync.analysis.effective import InvalidOp, effective_analysis
 from boothsync.project.models import AnalysisOverrides
 
 from test_analysis_effective import apply, make_stored
