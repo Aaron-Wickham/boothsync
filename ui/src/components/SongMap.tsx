@@ -2,23 +2,22 @@ import { plural } from "../lib/editPanel";
 import { HeadDot, TrackHead } from "./TrackHead";
 import { memo, useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import type { AnalysisData } from "../api/types";
-import { COPY, songName, type MapState } from "../lib/songMap";
+import { COPY, type MapState } from "../lib/songMap";
 import { timeToX, type View } from "../lib/timeline";
 import { describeError } from "../lib/errors";
-import { dragReadout, edits, PAUSED } from "../lib/songMapEdit";
+import { dragReadout, PAUSED } from "../lib/songMapEdit";
 import ConfirmDialog from "./ConfirmDialog";
 import { ContextMenu, type EditCtx, type MenuItem } from "./SongMapActions";
 import { MenuButton, type MenuItem as UiMenuItem } from "../ui/Menu";
-import { inView, span, type RowEdit, type StripEditor, type StripProps } from "./strip/rows";
+import { inView, type RowEdit, type StripProps } from "./strip/rows";
 import { SongsRow } from "./strip/SongsRow";
 import { PartsRow } from "./strip/PartsRow";
 import { useDrag } from "./strip/useDrag";
+import { FloatLine, SongBar } from "./strip/SongBar";
 
 export type { StripEditor } from "./strip/rows";
 
-
 export type { SelectFn } from "../lib/songMap";
-
 
 /** Veils over the strip before master 0 and after the master's end (camera pre-roll and tail). */
 function OutsideMaster({ view, widthPx, masterDuration }: { view: View; widthPx: number; masterDuration: number }) {
@@ -117,67 +116,6 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
     </div>
   );
 });
-
-/**
- * What floats under the strip at `x`, never past either end of it: the room left over is shared out either side,
- * so it sits at the left end, in the middle or at the right end as `x` does.
- */
-function FloatLine({ x, widthPx, children }: { x: number; widthPx: number; children: ReactNode }) {
-  const at = Math.min(widthPx, Math.max(0, x));
-  return (
-    <div className="float-line" style={{ gridTemplateColumns: `minmax(0, ${at}fr) auto minmax(0, ${widthPx - at}fr)` }}>
-      {children}
-    </div>
-  );
-}
-
-const SPLIT_HERE_BLOCKED = "Move the playhead into this song to split it there.";
-
-/** The selected song's floating bar, under the strip: Rename · Split here · Delete song. */
-function SongBar({ data, index, view, widthPx, editor }: { data: AnalysisData; index: number; view: View; widthPx: number; editor: StripEditor }) {
-  const s = data.songs[index];
-  if (!s || !inView(s.start, s.end, view)) return null;
-  const g = span(s.start, s.end, view, widthPx);
-  const inSong = editor.playheadSong === index;
-  const del = edits.deleteSong(data, index);
-  const name = songName(s, index);
-  return (
-    <FloatLine x={g.left + g.width / 2} widthPx={widthPx}>
-      <div
-        className="popover song-bar"
-        role="toolbar"
-        aria-label={`${name} actions`}
-        onPointerDown={(e) => e.stopPropagation()} // a click here is not a scrub
-      >
-        <button type="button" className="btn ghost" onClick={() => editor.onRename({ kind: "song", t: s.start })}>
-          Rename
-        </button>
-        <button
-          type="button"
-          className="btn ghost"
-          disabled={!inSong}
-          title={inSong ? "Split this song at the playhead." : SPLIT_HERE_BLOCKED}
-          onClick={() => {
-            const e = edits.splitSong(data, editor.now());
-            if (e) editor.onEdit(e);
-          }}
-        >
-          Split here
-        </button>
-        <button
-          type="button"
-          className="btn ghost danger-text"
-          disabled={!del}
-          title={del ? `${name} joins ${index > 0 ? "the song before" : "the next song"}. You can undo this.` : "A set has at least one song."}
-          onClick={() => del && editor.onEdit(del)}
-        >
-          Delete song
-        </button>
-      </div>
-    </FloatLine>
-  );
-}
-
 
 /** Drop lines through the master lane (visible drops only), under the playhead. */
 export const DropLines = memo(function DropLines({ data, view, widthPx, dim }: { data: AnalysisData | null; view: View; widthPx: number; dim: boolean }) {
