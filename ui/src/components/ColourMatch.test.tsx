@@ -47,6 +47,14 @@ describe("the color suggestion", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Match camera color" }));
     expect(onChange).toHaveBeenCalledWith({ on: true });
   });
+  it("fills in when the engine has compared the cameras; nothing is said while it does", () => {
+    const at = (suggest: boolean | null) => <ColourMatchSection project={p} view={view({ on: false, reference_id: null, cameras: [], suggest })} onChange={vi.fn()} />;
+    const { rerender } = render(at(null));
+    expect(screen.queryByText("Your cameras look different.")).toBeNull();
+    expect(screen.getByRole("switch", { name: "Match camera color" })).toBeEnabled();
+    rerender(at(true));
+    expect(screen.getByText("Your cameras look different.")).toBeInTheDocument();
+  });
   it("nothing when they match, or when matching is on (never turned on by itself)", () => {
     const onChange = vi.fn();
     const { rerender } = render(<ColourMatchSection project={p} view={view({ on: false, reference_id: null, cameras: [] })} onChange={onChange} />);

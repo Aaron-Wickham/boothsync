@@ -1782,8 +1782,8 @@ export interface ExportView {
 export interface ColourView {
   /** nobody picked `reference_id`: it is the automatic one */
   reference_auto?: boolean;
-  /** the cameras look clearly different while Match colour is off */
-  suggest?: boolean;
+  /** the cameras look clearly different while Match colour is off; null while they are compared (`project_changed` follows when they do) */
+  suggest?: boolean | null;
 }
 
 // ---- Motion's numbers, presets and what the exports carry (engine api/edit_service.py `_motion_info`, api/export.py) ----
