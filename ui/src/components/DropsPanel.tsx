@@ -19,6 +19,9 @@ import { StateView } from "./drops/StateView";
 import { DropFrame } from "./drops/DropFrame";
 import { CardText, DropFeel, feelText, useDropStrength } from "./drops/DropFeel";
 import { usePlayThrough } from "./drops/usePlayThrough";
+import { DROPS_ENGINE_WAIT, useDropsKeys } from "./drops/useDropsKeys";
+
+export { DROPS_ENGINE_WAIT } from "./drops/useDropsKeys";
 
 export { DropFeel, type DropStrength } from "./drops/DropFeel";
 
@@ -32,8 +35,6 @@ export const dropsUsable = (s: MapState): s is MapState & { data: AnalysisData }
 /** An analysis with no drops: nothing to answer, only the suggestions and Mark drop. */
 export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0;
 
-/** Shown under the panel's actions while the engine is away (the map is read-only). */
-export const DROPS_ENGINE_WAIT = "Reconnecting…";
 
 /** The Drops tour: shown once on a first visit, replayed from Help → Show the Drops tour. */
 export const DROPS_TOUR: TourStep[] = [
@@ -314,37 +315,7 @@ function DropsPanel(props: Props) {
   const asked = selSug ?? (walking ? openSug : null);
   const yesKey = () => (asked ? add(asked) : yes());
   const noKey = () => (asked ? notOne(asked) : no());
-  const keyActs = useRef({ yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || !!asked });
-  keyActs.current = { yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || !!asked };
-  useEffect(() => {
-    keyRef.current = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey) return false;
-      const k = keyActs.current;
-      if (!k.usable) return false;
-      if (e.altKey) {
-        let act: (() => void) | null = null;
-        if (e.code === "BracketLeft" || e.code === "BracketRight") act = () => k.step(e.code === "BracketRight" ? 1 : -1);
-        else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && k.has) act = () => (k.locked ? k.announce(DROPS_ENGINE_WAIT) : k.move(e.key === "ArrowRight" ? 1 : -1));
-        if (!act) return false;
-        e.preventDefault();
-        if (!e.repeat) act();
-        return true;
-      }
-      const ours = (e.code === "KeyY" || e.code === "KeyN") && k.has ? true : e.code === "KeyD";
-      if (!ours) return false;
-      e.preventDefault();
-      if (e.repeat) return true;
-      // engine lost: Y, N and D change nothing, and say why
-      if (k.locked) k.announce(DROPS_ENGINE_WAIT);
-      else if (e.code === "KeyY") k.yes();
-      else if (e.code === "KeyN") k.no();
-      else k.dropHere();
-      return true;
-    };
-    return () => {
-      keyRef.current = null;
-    };
-  }, [keyRef]);
+  useDropsKeys(keyRef, { yes: yesKey, no: noKey, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur || !!asked });
 
   if (!a || !progress)
     return (
