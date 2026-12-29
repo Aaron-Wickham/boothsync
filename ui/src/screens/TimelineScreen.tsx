@@ -827,7 +827,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const stageAir = useCallback((x: number) => colourProgramAt(x).cameraId, [colourProgramAt]);
   const stageCameras = useMemo<StageCamera[]>(
     () =>
-      lanes.map(({ camera: c }) => ({ camera: c, n: cameraNumber(project.cameras, c.id), color: cameraColor(project.cameras, c.id), reuse: cameraReuses(project.cameras, c.id), colour: colour.view?.cameras.find((x) => x.camera_id === c.id) })),
+      lanes.map(({ camera: c, blocks }) => ({ camera: c, blocks, n: cameraNumber(project.cameras, c.id), color: cameraColor(project.cameras, c.id), reuse: cameraReuses(project.cameras, c.id), colour: colour.view?.cameras.find((x) => x.camera_id === c.id) })),
     [lanes, project.cameras, colour.view],
   );
   // with a clip open the vertical monitor frames the shot on air: the screen re-renders at a cut, never per frame

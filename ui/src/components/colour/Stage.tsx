@@ -1,9 +1,11 @@
 /** Around the picture on the Colour step: the scopes, what the picture shows, and every camera at the same moment. */
-import { useCallback, useEffect, useRef, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
 import type { CameraColour, Camera } from "../../api/types";
 import { pictureOf, shownNow } from "../../lib/grading";
 import { filmedAt, readGraded, type Compare } from "../../lib/liveColour";
 import { usePlayheadSelect, type PlayheadStore } from "../../lib/playhead";
+import { stageFit, type StageFit, type StageTier } from "../../lib/stageFit";
+import { activeBlock, type CoverageBlock } from "../../lib/timeline";
 import type { ColourStage, Picking, Shaping } from "../../lib/useColourStage";
 import { useLayer } from "../../ui/layers";
 import { useToast } from "../../ui/Toast";
@@ -45,14 +47,88 @@ export interface StageCamera {
   color: string;
   reuse: boolean;
   colour: CameraColour | undefined;
+  /** where it has footage */
+  blocks: CoverageBlock[];
 }
 
 const filmed = (c: CameraColour | undefined) => (!c ? "" : (c.name ?? (c.profile === "hdr_hlg" || c.profile === "hdr_pq" ? "HDR" : c.profile === "graded" ? "Graded" : "Normal")));
+
+/** Can this camera show a picture at `t`: footage there, with a preview or its own files to play? */
+const picturedAt = (c: StageCamera, t: number) => {
+  const b = activeBlock(c.blocks, t);
+  return !!b && (b.hasProxy || b.original);
+};
+
+type Fit = { tier: Exclude<StageTier, StageFit["tier"]> } | StageFit;
+const FULL: Fit = { tier: "full" };
+const sameFit = (a: Fit, b: Fit) => a.tier === b.tier && (!("cols" in a) || !("cols" in b) || (a.cols === b.cols && a.w === b.w && a.h === b.h));
+
+/**
+ * The most each tile can show with every camera in sight. Names wrap, so the two tiers with a name are
+ * measured, on a copy off-screen: measuring the tiles themselves would flip between tiers. `words`: what they say.
+ */
+function useStageFit(box: RefObject<HTMLDivElement | null>, n: number, words: string): Fit {
+  const [fit, setFit] = useState<Fit>(FULL);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let natural: { w: number; full: number; named: number } | null = null;
+    const heights = (w: number) => {
+      if (natural?.w === w) return natural;
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.classList.add("measure");
+      copy.querySelector(".stage-cam-more")?.remove();
+      copy.setAttribute("aria-hidden", "true");
+      copy.style.width = `${w}px`;
+      el.parentElement!.append(copy);
+      const as = (tier: StageTier) => {
+        copy.dataset.tier = tier;
+        return copy.offsetHeight;
+      };
+      natural = { w, full: as("full"), named: as("named") };
+      copy.remove();
+      return natural;
+    };
+    const measure = () => {
+      const { offsetWidth: w, offsetHeight: h } = el;
+      if (!w || !h) return; // not on screen
+      const { full, named } = heights(w);
+      const next: Fit = full <= h ? FULL : named <= h ? { tier: "named" } : stageFit(n, w - RING, h - RING);
+      setFit((cur) => (sameFit(cur, next) ? cur : next));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [box, n, words]);
+  return fit;
+}
+/** the column's own padding, both sides: room for the ring of the one picked */
+const RING = 4;
 
 /** Every camera at this moment, live. Press one to grade it. `airAt`: the camera that is large at a time. */
 export function StageCameras({ cameras, playhead, airAt, onPick }: { cameras: StageCamera[]; playhead: PlayheadStore; airAt: (t: number) => string | null; onPick: (id: string) => void }) {
   const on = usePlayheadSelect(playhead, airAt);
   const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const dark = usePlayheadSelect(playhead, useCallback((t: number) => cameras.filter((c) => !picturedAt(c, t)).map((c) => c.camera.id).join("|"), [cameras])).split("|");
+  const fit = useStageFit(box, cameras.length, cameras.map((c) => `${c.camera.label}\n${filmed(c.colour)}`).join("\n\n"));
+  const scrolls = fit.tier === "overflow";
+  const [below, setBelow] = useState(0);
+  const count = useCallback(() => {
+    const el = list.current;
+    if (!el) return;
+    const end = el.scrollTop + el.clientHeight + 1;
+    setBelow([...el.querySelectorAll<HTMLElement>(".stage-cam")].filter((c) => c.offsetTop + c.offsetHeight > end).length);
+  }, []);
+  useLayoutEffect(() => {
+    if (!scrolls) return;
+    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest" });
+    count();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(count) : null;
+    if (list.current) ro?.observe(list.current);
+    return () => ro?.disconnect();
+  }, [scrolls, fit, on, count, cameras.length]);
   useEffect(() => {
     let raf = 0;
     let last = 0;
@@ -78,19 +154,37 @@ export function StageCameras({ cameras, playhead, airAt, onPick }: { cameras: St
     return () => cancelAnimationFrame(raf);
   }, []);
   return (
-    <div className="stage-cams" ref={box} role="group" aria-label="Cameras">
-      {cameras.map(({ camera, n, color, reuse, colour }) => (
-        <button key={camera.id} type="button" className="stage-cam" aria-pressed={camera.id === on} title={`Grade ${camera.label}${n ? ` (${n})` : ""}`} onClick={() => onPick(camera.id)}>
-          <span className="stage-cam-pic">
-            <canvas data-camera={camera.id} width={TILE_W} height={216} aria-hidden="true" />
-          </span>
-          <span className="stage-cam-name">
-            <CamChip n={n} color={color} reuse={reuse} />
-            <span>{camera.label}</span>
-          </span>
-          <span className="t-caption">{filmed(colour)}</span>
-        </button>
-      ))}
+    <div className="stage-cams" ref={box} role="group" aria-label="Cameras" data-tier={fit.tier} style={"cols" in fit ? ({ "--cols": fit.cols, "--tile-w": `${fit.w}px`, "--tile-h": `${fit.h}px`, "--tile-gap": `${fit.gap}px` } as CSSProperties) : undefined}>
+      <div className="stage-cam-list" ref={list} onScroll={scrolls ? count : undefined}>
+        {cameras.map(({ camera, n, color, reuse, colour }) => {
+          const how = filmed(colour);
+          return (
+            <button
+              key={camera.id}
+              type="button"
+              className="stage-cam"
+              aria-pressed={camera.id === on}
+              aria-label={[n, camera.label, how].filter(Boolean).join(" ")}
+              title={[`Grade ${camera.label}${n ? ` (${n})` : ""}`, how, dark.includes(camera.id) && "no picture here"].filter(Boolean).join(" · ")}
+              onClick={() => onPick(camera.id)}
+            >
+              <span className="stage-cam-pic">
+                <canvas data-camera={camera.id} width={TILE_W} height={216} aria-hidden="true" />
+              </span>
+              <span className="stage-cam-name">
+                <CamChip n={n} color={color} reuse={reuse} />
+                <span>{camera.label}</span>
+              </span>
+              <span className="t-caption">{how}</span>
+            </button>
+          );
+        })}
+      </div>
+      {scrolls && (
+        <p className="stage-cam-more t-caption" role="status">
+          {below > 0 && `${below} more below`}
+        </p>
+      )}
     </div>
   );
 }

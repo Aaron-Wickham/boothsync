@@ -87,7 +87,7 @@ function Inner({ blocked }: { blocked: string | null }) {
   const c = useColour("p1");
   const exp = useExport("p1", true);
   const stage = useColourStage(true, "p1", () => "c2");
-  const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined }));
+  const cameras = P.cameras.map((camera, i) => ({ camera, n: i + 1, color: "#fff", reuse: false, colour: undefined, blocks: [] }));
   return <ColourPanel project={P} colour={c} exp={exp} stage={stage} cameras={cameras} playhead={playhead} seekTo={(t) => playhead.set(t)} shots={cuts} data={cuts.length ? DATA : null} blocked={blocked} />;
 }
 const show = (blocked: string | null = null) =>
