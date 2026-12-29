@@ -148,3 +148,21 @@ def test_the_export_keys_scale_and_position_so_the_window_centre_sits_mid_frame(
     plain = place_effects(shots(), A, [], EffectSettings(aim_at_dj=False, pan_wides=False))
     item = video_item(_Piece(), "file-1", 50.0, motion_of(plain[3], 0, 100, lambda t: 0))
     assert [p.name for p in item.params] == ["scale"]  # a zoom about the middle needs no Position
+
+
+def test_the_aim_is_at_whoever_the_user_said_the_dj_is():
+    from types import SimpleNamespace
+
+    from boothsync.api import edit_service
+    from boothsync.project.models import DjPick, Framing
+
+    guest, dj = Box(x=0.8, w=0.3, h=0.8, conf=0.9, y=0.5), Box(x=0.2, w=0.15, h=0.5, conf=0.9, y=0.4)
+    pa = PeopleAnalysis(rec_id="pick-r", proxy_mtime_ns=1, samples=[[guest, dj]] * 40)
+    cam = SimpleNamespace(id="c1", role="dj_face", recordings=[SimpleNamespace(id="pick-r", proxy_path="p")])
+    project = SimpleNamespace(cameras=[cam], vertical_framing={})
+    c = SimpleNamespace(project=project)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(edit_service, "_people", lambda _c: {"pick-r": pa})
+        assert edit_service._anchors(c) == {"pick-r": (0.8, 0.5)}  # the largest, with nothing said
+        project.vertical_framing = {"c1": Framing(mode="follow", dj=[DjPick(rec_id="pick-r", t=2.0, x=0.2, y=0.4)])}
+        assert edit_service._anchors(c) == {"pick-r": (0.2, 0.4)}

@@ -35,7 +35,7 @@ from boothsync.edit.models import Edit, EditNote, Reroll, Shot
 from boothsync.edit.video import VideoAnalysis, load_video, video_path
 from boothsync.export.common import not_carried
 from boothsync.project.grading import Grade
-from boothsync.project.models import Clip, ColourLook, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom
+from boothsync.project.models import Clip, ColourLook, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom, framing_for
 
 EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
@@ -48,7 +48,8 @@ REROLL_TRIES = 8  # seeds a range re-cut goes through until the range comes out 
 # the footage status, the view after a change) and the files are megabytes of JSON. Kept per file
 # and read again only when the file or its proxy changed.
 _parsed: dict[tuple[str, str], tuple[tuple, Any]] = {}
-_anchor_of: dict[str, tuple[Any, tuple[float, float] | None]] = {}  # recording id -> (its people check, where the DJ stands)
+# recording id -> (its people check, who the user said the DJ is, where the DJ stands)
+_anchor_of: dict[str, tuple[Any, tuple, tuple[float, float] | None]] = {}
 _parsed_guard = threading.Lock()
 _reading: dict[tuple[str, str], threading.Lock] = {}  # held while a file is being parsed
 
@@ -93,18 +94,33 @@ def cached_video(project_dir: Path, rec_id: str, proxy: Path) -> VideoAnalysis |
     return _cached("video", video_path(project_dir, rec_id), proxy, lambda: load_video(project_dir, rec_id, proxy))
 
 
-def _anchors(c) -> dict[str, tuple[float, float]]:
-    """`anchors_of` the project's people checks, worked out once per check (a check already parsed is one object)."""
+def _dj_picks(project: Project) -> dict[str, tuple[str, tuple]]:
+    """Recording id -> (its camera's role, the clicks that say who the DJ is), where there are any."""
     out = {}
+    for cam in project.cameras:
+        dj = framing_for(project, cam.id).dj
+        for rec in cam.recordings:
+            pins = tuple((p.t, p.x, p.y) for p in dj if p.rec_id == rec.id)
+            if pins:
+                out[rec.id] = (cam.role, pins)
+    return out
+
+
+def _anchors(c) -> dict[str, tuple[float, float]]:
+    """`anchors_of` the project's people checks, worked out once per check (a check already parsed is one object)
+    and choice of who the DJ is (Clips' framing)."""
+    out = {}
+    picks = _dj_picks(c.project)
     for rid, pa in _people(c).items():
+        role, pins = picks.get(rid, ("", ()))
         with _parsed_guard:
             hit = _anchor_of.get(rid)
-        if hit is None or hit[0] is not pa:
-            hit = (pa, anchors_of({rid: pa}).get(rid))
+        if hit is None or hit[0] is not pa or hit[1] != (role, pins):
+            hit = (pa, (role, pins), anchors_of({rid: pa}, {rid: pa.track(role, pins)} if pins else None).get(rid))
             with _parsed_guard:
                 _anchor_of[rid] = hit
-        if hit[1] is not None:
-            out[rid] = hit[1]
+        if hit[2] is not None:
+            out[rid] = hit[2]
     return out
 
 
@@ -366,7 +382,9 @@ class EditService:
                         videos[rec.id] = (cached_video(pdir, rec.id, Path(rec.proxy_path))
                                           if rec.proxy_path else None)
         people = _people_prints(project, pdir, recs) if load_videos else {}
-        blocked = "no_analysis" if a is None else ("no_synced_camera" if not recs else None)
+        # a camera that only filmed before or after the music has nothing to cut to: one held frame would be the edit
+        there = a is not None and any(start < a.duration_s and end > 0 for start, end in recs.values())
+        blocked = "no_analysis" if a is None else (None if there else "no_synced_camera")
         bars = list(stored.features) if stored is not None else []
         allowed = guard.auto_recordings(project, full_set=cl is None)
         c = Ctx(project, pdir, a, blocked, videos, recs, "", store.project_settings(project),
@@ -538,7 +556,7 @@ class EditService:
             raise self.svc.no_analysis(c.project)
         if c.blocked == "no_synced_camera":
             raise ApiError(409, {"error": "no_synced_camera",
-                                 "detail": "Sync at least one camera before making an edit."})
+                                 "detail": "No camera is in time with the music yet. Sync one, then try again."})
 
     # ------------------------------------------------------------ footage status
 

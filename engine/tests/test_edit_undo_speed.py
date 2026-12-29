@@ -1,11 +1,15 @@
 """Undo answers at once, whatever else the engine is working out."""
 import threading
 import time
+from types import SimpleNamespace
 
 from boothsync.api import edit_service
 from boothsync.edit import dj_track as dj
 from boothsync.edit.effects import anchors_of
 from boothsync.edit.people import Box, PeopleAnalysis
+
+
+NOBODY = SimpleNamespace(project=SimpleNamespace(cameras=[]))  # nobody said who the DJ is
 
 
 def _people(rid: str, n: int = 40, x: float = 0.4) -> PeopleAnalysis:
@@ -14,15 +18,15 @@ def _people(rid: str, n: int = 40, x: float = 0.4) -> PeopleAnalysis:
 
 def test_where_the_dj_stands_is_worked_out_once_per_check(monkeypatch):
     calls = []
-    monkeypatch.setattr(edit_service, "anchors_of", lambda people: calls.append(list(people)) or anchors_of(people))
+    monkeypatch.setattr(edit_service, "anchors_of", lambda people, _f=None: calls.append(list(people)) or anchors_of(people))
     people = {"undo-a": _people("undo-a"), "undo-b": _people("undo-b", x=0.7), "undo-none": PeopleAnalysis(
         rec_id="undo-none", proxy_mtime_ns=1, samples=[[], []])}
     monkeypatch.setattr(edit_service, "_people", lambda c: people)
-    assert edit_service._anchors(None) == anchors_of(people)
-    assert edit_service._anchors(None) == anchors_of(people)
+    assert edit_service._anchors(NOBODY) == anchors_of(people)
+    assert edit_service._anchors(NOBODY) == anchors_of(people)
     assert len(calls) == 3  # once per recording, not once per answer
     people["undo-a"] = _people("undo-a", x=0.2)  # looked for again: a new check, a new place
-    assert edit_service._anchors(None) == anchors_of(people)
+    assert edit_service._anchors(NOBODY) == anchors_of(people)
     assert len(calls) == 4
 
 
