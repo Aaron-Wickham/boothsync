@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
+from fnmatch import fnmatch
 from hashlib import sha1
 from pathlib import Path
 
@@ -56,18 +57,35 @@ def _expand(p: Path) -> list[Path]:
     if not p.is_dir():
         return [p]
     by_name = lambda c: natural_key(c.name)  # noqa: E731
-    dcim = p if p.name.upper() == "DCIM" else next(
-        (c for c in p.iterdir() if c.is_dir() and c.name.upper() == "DCIM"), None
-    )
-    if dcim is None:
-        return sorted(p.iterdir(), key=by_name)
     out: list[Path] = []
-    for sub in sorted(dcim.iterdir(), key=by_name):
-        if sub.is_dir():
-            out.extend(sorted(sub.iterdir(), key=by_name))
-        else:
-            out.append(sub)
-    return out
+    for found in (p, *p.iterdir()) if p.name.upper() != "DCIM" else (p,):
+        if found.name.upper() != "DCIM" or not found.is_dir():
+            continue
+        for sub in sorted(found.iterdir(), key=by_name):
+            if sub.is_dir():
+                out.extend(sorted(sub.iterdir(), key=by_name))
+            else:
+                out.append(sub)
+    for way in _CARDS:
+        # the card itself, or any folder on the way to its clips
+        for k in range(len(way)):
+            if k == 0 or p.name.upper() == way[k - 1]:
+                for folder in _down(p, way[k:]):
+                    out.extend(c for c in sorted(folder.iterdir(), key=by_name) if c not in out)
+    return out or sorted(p.iterdir(), key=by_name)
+
+
+# where cameras other than DCIM ones keep their clips on a card: Sony (XAVC S, XAVC), AVCHD, Canon and Panasonic (MXF)
+_CARDS = (("PRIVATE", "M4ROOT", "CLIP"), ("XDROOT", "CLIP"), ("PRIVATE", "AVCHD", "BDMV", "STREAM"), ("AVCHD", "BDMV", "STREAM"),
+          ("CONTENTS", "CLIPS*"), ("CONTENTS", "VIDEO"))
+
+
+def _down(folder: Path, way: tuple[str, ...]) -> list[Path]:
+    """The folders found by going down `way` from `folder`, whatever their case."""
+    at = [folder]
+    for name in way:
+        at = [c for f in at for c in sorted(f.iterdir()) if c.is_dir() and fnmatch(c.name.upper(), name)]
+    return at
 
 
 def collect_media_files(paths: list[Path]) -> list[Path]:

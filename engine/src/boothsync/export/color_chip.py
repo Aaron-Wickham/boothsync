@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from boothsync.export.encode import CUT_SHORT, ThroughFailed  # noqa: F401 (CUT_SHORT: its own exit code)
 from boothsync.export.watermark import MarkDraw, mark_graph
 from boothsync.grade import Look, cube_file
+from boothsync.media.ffmpeg import one_shot
 
 if TYPE_CHECKING:
     from boothsync.export.render import _Piece
@@ -93,9 +94,9 @@ def draw_mark(mark: MarkDraw, w: int, h: int, pix: str, folder: Path) -> Path:
     raw, out = DRAWN_IN[pix], folder / "mark.raw"
     size = w * h * (2 if raw == "yuv422p10" else 1) + (w * h // 2 if raw == "yuv420p10" else 0)
     graph = f"[0:v]setparams=range=tv:colorspace=bt709[b];{mark_graph(mark, '[1:v]', '[b]', '[o]', raw, '30', 2, [])}"
-    done = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", raw, "-video_size", f"{w}x{h}",
+    done = one_shot(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", raw, "-video_size", f"{w}x{h}",
                            "-framerate", "30", "-i", "pipe:0", "-i", mark.path, "-filter_complex", graph, "-map", "[o]", "-frames:v", "2",
-                           "-f", "rawvideo", str(out)], input=bytes(size * 2) + (1023).to_bytes(2, "little") * size, capture_output=True)
+                           "-f", "rawvideo", str(out)], input=bytes(size * 2) + (1023).to_bytes(2, "little") * size)
     if done.returncode != 0:
         raise ThroughFailed(done.stderr.decode(errors="replace").strip())
     return out

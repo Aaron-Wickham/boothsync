@@ -10,8 +10,9 @@ from pathlib import Path
 from boothsync.media.ffmpeg import FFmpegError, read_args, run_ffprobe
 
 _PLACES = (0.0, 0.25, 0.5, 0.75, 0.93)
+SOUND_ON_S = 2.0  # sound that goes on this much longer than the picture is worth saying
 _SHORT_S = 2.0  # one key frame, or little more: only its start is read
-_NARROW = 7  # halvings to find where the picture stops
+_NEAR_S = 0.25  # how near the place where the picture stops is found
 
 
 def _reads(path: Path, t: float, quick: bool) -> bool:
@@ -41,6 +42,16 @@ def has_picture_at(path: Path, t: float) -> bool:
     return _reads(path, t, False)
 
 
+def picture_ends_early(path: Path) -> float | None:
+    """The second at which the picture of a whole file ends when its sound goes on well past it; None for any other file."""
+    length = _length(path)
+    try:
+        whole = float(run_ffprobe(path)["format"]["duration"])
+    except (FFmpegError, OSError, ValueError, KeyError, TypeError):
+        return None
+    return length if length is not None and 0 < length < whole - SOUND_ON_S else None
+
+
 def _length(path: Path) -> float | None:
     """The picture's own length: the sound can run on after it."""
     try:
@@ -61,14 +72,18 @@ def picture_until(path: Path) -> float | None:
         return None
     if not _shows(path, 0.0):
         return 0.0
+    if length <= _SHORT_S:
+        return None
     good = 0.0
-    for t in (length * x for x in _PLACES[1:]) if length > _SHORT_S else ():
-        if _shows(path, t):
+    for t in (length * x for x in _PLACES[1:]):
+        # at the last place the picture itself is asked for: the key frame before it may be there and nothing after it
+        if _shows(path, t) and (t < length * _PLACES[-1] or has_picture_at(path, t)):
             good = t
             continue
         bad = t
-        for _ in range(_NARROW):
+        good = good if has_picture_at(path, good) else 0.0  # (only the key frame before it was known to be there)
+        while bad - good > _NEAR_S:
             mid = (good + bad) / 2
-            good, bad = (mid, bad) if _shows(path, mid) else (good, mid)
+            good, bad = (mid, bad) if has_picture_at(path, mid) else (good, mid)
         return good
     return None

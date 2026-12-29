@@ -18,7 +18,6 @@ import json
 import logging
 import math
 import shutil
-import subprocess
 import threading
 from collections.abc import Callable
 from datetime import datetime
@@ -67,7 +66,7 @@ from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with
 from boothsync.grade import as_drawn, saved_state
 from boothsync.looks import is_plain
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, soft_limit, to_wav
-from boothsync.media.ffmpeg import FFmpegError
+from boothsync.media.ffmpeg import FFmpegError, one_shot
 from boothsync.media.probe import audio_channels
 from boothsync.edit.footage import recording_spans
 from boothsync.export.mixdown import seq_fps
@@ -97,12 +96,12 @@ def now() -> datetime:
 
 def run_reveal(path: Path) -> None:
     """Show `path` selected in Finder (tests replace it: they must never open Finder)."""
-    subprocess.run(["open", "-R", str(path)], check=False)
+    one_shot(["open", "-R", str(path)])
 
 
 def run_open(app: Path, path: Path) -> None:
     """Open `path` in the app at `app` (tests replace it: they must never launch Premiere)."""
-    subprocess.run(["open", "-a", str(app), str(path)], check=False)
+    one_shot(["open", "-a", str(app), str(path)])
 
 
 # ------------------------------------------------------------------ the sequence
@@ -1685,8 +1684,8 @@ def jpeg(frame: np.ndarray) -> Response:
     """(h, w, 3) picture values as a JPEG answer."""
     img = (np.clip(frame, 0, 1) * 255).astype(np.uint8)
     h, w, _ = img.shape
-    out = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "-",
-                          "-frames:v", "1", "-q:v", "3", "-f", "mjpeg", "-"], input=img.tobytes(), capture_output=True)
+    out = one_shot(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "-",
+                          "-frames:v", "1", "-q:v", "3", "-f", "mjpeg", "-"], input=img.tobytes())
     return Response(out.stdout, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 

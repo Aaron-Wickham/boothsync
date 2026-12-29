@@ -6,7 +6,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-import subprocess
 import tempfile
 import threading
 import uuid
@@ -14,6 +13,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from boothsync.media.ffmpeg import one_shot
 from boothsync.paths import app_dir
 from boothsync.project.models import Watermark
 
@@ -46,11 +46,10 @@ def add(source: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="boothsync-watermark-") as tmp:
         plain, out = Path(tmp) / "srgb.png", Path(tmp) / "out.png"
         # the Mac's own tool knows every color profile; ffmpeg then stands it up
-        kept = subprocess.run(["sips", "--matchTo", SRGB, "-s", "format", "png", str(source), "--out", str(plain)], capture_output=True)
+        kept = one_shot(["sips", "--matchTo", SRGB, "-s", "format", "png", str(source), "--out", str(plain)])
         if kept.returncode != 0 or not plain.is_file():
             plain = source
-        done = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(plain), "-frames:v", "1", "-pix_fmt", "rgba", str(out)],
-                              capture_output=True)
+        done = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(plain), "-frames:v", "1", "-pix_fmt", "rgba", str(out)])
         if done.returncode != 0 or not out.is_file():
             log.warning("couldn't read the watermark %s: %s", source, done.stderr[-300:])
             raise ValueError("That image can't be read. Save it again as a PNG.")

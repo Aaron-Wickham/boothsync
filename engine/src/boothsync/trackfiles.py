@@ -26,6 +26,8 @@ from pathlib import Path
 
 import numpy as np
 
+from boothsync.media.ffmpeg import TEXT, one_shot
+
 log = logging.getLogger(__name__)
 
 SR = 11025
@@ -65,7 +67,7 @@ def read_tags(path: Path) -> tuple[str | None, str]:
     artist = title = None
     try:
         out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=artist,title", "-of",
-                              "default=noprint_wrappers=1", str(path)], capture_output=True, text=True, timeout=20).stdout
+                              "default=noprint_wrappers=1", str(path)], capture_output=True, **TEXT, timeout=20).stdout
         for line in out.splitlines():
             k, _, v = line.partition("=")
             k = k.lower().removeprefix("tag:")
@@ -145,8 +147,8 @@ def _features(y: np.ndarray, beats: np.ndarray) -> np.ndarray:
 
 
 def decode(path: Path) -> np.ndarray:
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path), "-vn", "-ac", "1",
-                           "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
+    proc = one_shot(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path), "-vn", "-ac", "1",
+                           "-ar", str(SR), "-f", "f32le", "-"], timeout=600)
     if proc.returncode != 0 or not proc.stdout:
         raise ValueError(f"BoothSync can't read {path.name}.")
     raw = proc.stdout[: len(proc.stdout) - len(proc.stdout) % 4]

@@ -61,7 +61,7 @@ from boothsync.edit import video as video_mod
 from boothsync.jobs.failure import ErrorCode, JobError
 from boothsync.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn, cancel_check
 from boothsync.media.color import read_colour
-from boothsync.media.cut_off import can_decode, picture_until
+from boothsync.media.cut_off import can_decode, picture_ends_early, picture_until
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
@@ -1377,6 +1377,8 @@ class Services:
                 info = probe_file(f)
                 if info.video_codec == "av1" and not can_decode(f):
                     raise CantUse("is AV1, which this Mac can't play. Convert it to HEVC or H.264, then add that")
+                if not info.width:
+                    raise CantUse("has sound and no picture, so it can't be a camera. Add it as room sound")
             except CantUse as exc:
                 failures.append(f"{f.name} {exc.why}.")
                 continue
@@ -1390,6 +1392,8 @@ class Services:
                 continue
             if until is not None:
                 cut[str(f)] = f"{f.name} is cut short: its picture stops at about {_clock(until)}. Copy it from the card again."
+            elif (ends := picture_ends_early(f)) is not None:
+                cut[str(f)] = f"{f.name}'s picture stops at about {_clock(ends)} and its sound goes on: cuts to it after that are black."
             infos[f] = info
         if not infos:
             raise JobError("said", _not_added(failures))

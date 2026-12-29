@@ -413,7 +413,7 @@ def _trace(proxy: Path, size: tuple[int, int], gap: tuple[int, int, Seen, Seen],
     got = subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{a / rate + LAG_S:.3f}", "-i", str(proxy), "-an",
          "-vf", f"fps={TRACE_RATE},scale={w}:{h}{f',{lut_filter(lut)}' if lut else ''}", "-frames:v", str(n),
-         "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"], capture_output=True, check=True).stdout
+         "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"], capture_output=True, check=True, timeout=300).stdout
     frames = np.frombuffer(got, np.uint8).reshape(-1, h, w, 4)
     if len(frames) < n:
         return {}

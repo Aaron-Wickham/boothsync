@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -10,7 +9,7 @@ import numpy as np
 
 from boothsync import paths
 from boothsync.media.camera_notes import camera_notes
-from boothsync.media.ffmpeg import FFmpegError, read_args, run_ffprobe
+from boothsync.media.ffmpeg import FFmpegError, one_shot, read_args, run_ffprobe
 from boothsync.media.log_curves import LOG_PROFILES, compress_gamut, oetf_709, to_normal
 from boothsync.project.models import ColorProfile
 
@@ -52,7 +51,20 @@ _LOG_NAMES = [
     )
 ]
 # Tags that hold a name someone typed or a path, not what the camera recorded.
-_FREE_TEXT = {"title", "filename", "description", "synopsis", "album", "artist"}
+_FREE_TEXT = {"title", "filename", "description", "synopsis", "album", "artist", "genre", "keywords", "show", "category", "copyright", "lyrics"}
+# Some cameras name their curve in a comment, and people write about their "vlog" there: it counts written as a maker does.
+_COMMENT = {"comment", "information", "usercomment"}
+
+
+def _names_log(key: str, value: str) -> str | None:
+    """The log curve a tag names, unless it is somebody's own words."""
+    key = re.sub(r"-[a-z]{3}$", "", key.lower()).rsplit(".", 1)[-1]  # "comment-eng", "com.apple.quicktime.comment"
+    if key in _FREE_TEXT:
+        return None
+    for pattern, name in _LOG_NAMES:
+        if (hit := pattern.search(value)) and (key not in _COMMENT or re.search(r"[-_]", hit[0])):
+            return name
+    return None
 
 
 # The names above whose maths media/log_curves.py has; the others are "log", the generic curve.
@@ -68,11 +80,8 @@ def named_log_profile(video: dict, fmt: dict, path: Path | None = None) -> str |
     from the camera's own notes (media/camera_notes.py: GoPro, DJI, Sony, iPhone). None when it doesn't say."""
     for tags in (video.get("tags") or {}, fmt.get("tags") or {}):
         for key, value in tags.items():
-            if key.lower() in _FREE_TEXT:
-                continue
-            for pattern, name in _LOG_NAMES:
-                if pattern.search(str(value)):
-                    return name
+            if (name := _names_log(key, str(value))) is not None:
+                return name
     if video.get("color_transfer") in ("log100", "log316"):
         return "Log"
     if path is None:
@@ -102,11 +111,10 @@ def _sample_frames(path: Path, duration: float) -> list[np.ndarray]:
     frames: list[np.ndarray] = []
     for i in range(_SAMPLES):
         t = max(0.0, duration * (i + 0.5) / _SAMPLES) if duration > 0 else 0.0
-        proc = subprocess.run(
+        proc = one_shot(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
              *read_args(path), "-ss", f"{t:.3f}", "-i", str(path), "-frames:v", "1",
              "-vf", f"scale={_WIDTH}:-2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-            capture_output=True,
         )
         row = _WIDTH * 3
         n = len(proc.stdout) // row

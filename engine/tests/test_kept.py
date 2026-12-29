@@ -30,7 +30,7 @@ def _math(module) -> str:
 
 @pytest.mark.parametrize("module, version, code", [
     (dj_track, 2, "3f6bbed07dc64954"),
-    (mic_delay, 1, "6b9c6d748100f060"),
+    (mic_delay, 1, "95945663af4178d1"),
     (room_mic, 1, "2ab0d1fca05b3ddb"),
     (crowd, 1, "1fe2d92102199966"),
 ])

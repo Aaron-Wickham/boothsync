@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import logging
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -17,7 +16,7 @@ import numpy as np
 from boothsync.colour_match import ROOM_LIT, to_lab
 from boothsync.colour_samples import At, _name, places
 from boothsync.grade import values
-from boothsync.media.ffmpeg import read_args
+from boothsync.media.ffmpeg import one_shot, read_args
 from boothsync.project.models import Project
 
 log = logging.getLogger(__name__)
@@ -46,9 +45,9 @@ def measured(rgb: np.ndarray) -> np.ndarray:
 
 def small_picture(at: At) -> np.ndarray | None:
     """What a camera saw about then, measured. Only whole pictures of the file are read: ten times sooner than the exact one."""
-    p = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *read_args(at.path), "-noaccurate_seek", "-skip_frame", "nokey",
+    p = one_shot(["ffmpeg", "-v", "error", "-nostdin", *read_args(at.path), "-noaccurate_seek", "-skip_frame", "nokey",
                         "-ss", f"{max(0.0, at.at):.3f}", "-i", str(at.path), "-frames:v", "1", "-an", "-vf", f"scale={W}:{H},format=rgb24",
-                        "-f", "rawvideo", "-"], capture_output=True)
+                        "-f", "rawvideo", "-"])
     if len(p.stdout) != W * H * 3:
         return None
     return measured(values(at.look, np.frombuffer(p.stdout, dtype=np.uint8).reshape(-1, 3) / 255))

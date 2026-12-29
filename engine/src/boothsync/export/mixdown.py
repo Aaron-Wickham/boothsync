@@ -18,6 +18,7 @@ import numpy as np
 
 from boothsync.export.lufs import PEAK_CEILING_DB, RING, Loudness, LoudnessMeter, true_peaks
 from boothsync.export.timeline import ClipItem, ExportSequence, Media, Rate
+from boothsync.media.audio_clip import real_numbers
 
 log = logging.getLogger(__name__)
 
@@ -86,7 +87,7 @@ class _Reader:
             if not chunk:
                 break
             buf += chunk
-        got = np.frombuffer(bytes(buf[: len(buf) - len(buf) % size]), dtype="<f4").reshape(-1, self.ch)
+        got = real_numbers(np.frombuffer(buf[: len(buf) - len(buf) % size], dtype="<f4").reshape(-1, self.ch))
         out[skip: skip + len(got)] = got if self.ch == 2 else np.repeat(got, 2, axis=1)
         return out
 
