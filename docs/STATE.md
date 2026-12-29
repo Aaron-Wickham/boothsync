@@ -1,8 +1,14 @@
 # BoothSync: where it stands
 
-Updated 2026-12-28. Read this first in any new session; update it when something below changes.
+Updated 2026-12-29. Read this first in any new session; update it when something below changes.
 
 ## Now
+- **The December audit is fixed on main, not yet released** (2026-12-29). A full review found about 630 things; pull requests #110 to #114, #116 to #126, #128 and #129 fixed nearly all of them. The findings and what happened to each are in two files kept out of the public repo, in this Mac's checkout: `docs/audit-2026-12-28.md` and `docs/audit-ledger-2026-12-29.md`. What the next release brings that people will notice:
+  - Cuts are made again once on open (`GENERATOR_VERSION` 5): a locked cut in one song no longer changes other songs, drops open on the DJ camera, and the grid follows a tempo change. The engine is downloaded again once.
+  - A project whose files moved can be pointed at them (Locate). Settings has a default Look. More than six cameras fit on Color and in the camera menu. Sound can be saved without a camera. Long names show whole. A button that is off says why.
+  - An editors' export waiting on graded clips finishes on any screen. Export opens at once on a new project.
+- **Held: #115, then #127.** #115 changes the release scripts, the desktop app's start and CI; #127 sits on top of it (the app's main file tested, Open Recent shown at once, CI runs the engine linter, the hook test and the browser tests, and a release runs the real-model tests first). Merge #115 alone only after a release has gone out cleanly with everything above, check that release, then #127. The first release after #127 downloads the stem model once for its tests.
+- **New checks**: `cd ui && npm run e2e` drives the real app in Chrome against the real engine on a made-up set (sync offsets, shaders, preview against export, a saved video). `cd engine && uv run ruff check`. A React "act" warning or an unanswered request now fails a UI test. CI runs the e2e and ruff only once #127 is in.
 - Latest release: **v1.0.31** (2026-12-28), fixes to the timeline and Clips. The same day: v1.0.30 (fixes), v1.0.29 (nothing people would notice), v1.0.27 (HDR saves, color areas that follow the DJ, the small installer for everyone, undo on Import), v1.0.26 (4K saves in about half the time) and v1.0.24 (full export settings). 1.0.25 and 1.0.28 were never sent. What users were told is in [CHANGELOG.md](../CHANGELOG.md).
 - **Version numbers are 1.0.x**: `1.0.<merges to main since 1.0>`, counted from `a6f33f5` (`V1_BASE` in `desktop/scripts/auto-release.sh`). Older releases keep 0.1.x.
 - Releases go out by themselves from this Mac, at most once a day, after a merge to main ([desktop/README.md](../desktop/README.md#main-released-once-a-day-the-auto-release)). It lives in `~/.boothsync-release`; log: `~/.boothsync-release/auto-release.log`. The script keeps the Mac awake while it runs; a closed lid on battery still stops it.
@@ -44,7 +50,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 **Cuts**
 - The first cut makes itself. Four Looks (Smooth, Club, Hype, DJ focus), your own beside them, the detail under Fine-tune.
-- `GENERATOR_VERSION` is 4, so a full-set edit made by an older version is made again on open. The seed and locked cuts are kept.
+- `GENERATOR_VERSION` is 5 (4 until the December audit), so a full-set edit made by an older version is made again on open. The seed and locked cuts are kept.
 - Drops cut every 4 beats at Normal. `RATE["drop"]` in `engine/src/boothsync/edit/cadence.py` and `KIND_RATE.drop` in `ui/src/lib/editPanel.ts` change together.
 - Undo gives the same cuts back: earlier cuts are kept in memory, 8 per project, and lost on restart.
 
@@ -148,6 +154,9 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 ## Still open
 - **Website extras**: each release also saves a 30-second finished vertical clip (`result.mp4`) and one clean still per camera (`cam-N.jpg`), adds the normal color to log footage in the demo copy (the copy has its own preview files, cloned, so the source project is never written), and hides the job badge in pictures. `npm run downloads` (in `desktop/`) prints installer downloads per release; `npm run og` re-renders the link preview card `site/og.jpg`. The page's buttons use the `boothsync-releases` address; the update feed keeps `multicut-releases` on purpose (older copies accept only that).
 - **Website demo set**: the pictures come from a copy of a three-camera set shown as "Friday Night Set" (`desktop/scripts/make-demo.py`, installed in `~/.boothsync-release/demo`). The source project must stay on this Mac: a release refuses to take pictures when any file is offline. A venue's "BPM614" banners are readable in the footage; swap the demo set if that matters. The page's camera-grid and phone crops are pixel positions in `site/site.css` (`.crop`): re-measure them if the Clips or Cameras screens move. The hero headline is the brand's one loud line, set in Anton (`site/fonts/Anton-Regular.woff2`, a Latin subset from Google Fonts, SIL OFL); everything else is Geist.
+- Drop detection finds 8 of #014's 18 drops by the score. It was not part of the audit's fixes and needs its own work.
+- With two cameras, the song after a locked one can still swap its camera order.
+- A color file from an earlier session can be undone only until the app restarts.
 - #013's section labels: Aaron to listen (`.scratch/sections-013/listen.html`).
 - A real D-Log M clip from the Pocket 3 (club light and a face). Both log colors stay "Approximate".
 - Resolve and Final Cut aren't installed: that export has never been opened in either.
@@ -161,6 +170,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
 
 ## Waiting on Aaron
+- [ ] From the audit, only you can do these: required checks in the "Protect main" ruleset (after #115 and #127, add Browser and the lint); Dependabot security updates; a fine-grained token on the release Mac; the Demucs weights' license; private names in old git history.
 - [ ] Check #014's drops by ear, then make its video.
 - [ ] Short log clips from any other camera (Canon, Nikon, Panasonic, Sony, Insta360, newer DJI), to check their color by eye.
 - [ ] Listen to #013's section labels.
@@ -169,6 +179,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - [ ] Bluetooth clap test, so audio-delay compensation can be turned on.
 
 ## Not verified yet
+- From the December audit's fixes: the whole new cut watched end to end; a big tempo change on a real set; the Mac menu's camera list and Locate's file picker in the packaged app; a packaged app built from #115 and #127; the new screens with a real screen reader.
 - Exports opened in Resolve or Final Cut (FCPXML, drop-frame timecode, dip to white, position keys). The file passes Apple's FCPXML 1.8 rules as a translated copy; ours is 1.10.
 - The engine's download on somebody else's Mac. On this one, the public 1.0.27 installer, opened with nothing set up, fetched it from GitHub and was ready in 24 s.
 - AV1 on a real M1 or M2. This M5 was told to decode without its chip.
@@ -176,6 +187,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Detection was tuned on #013 only: score the next finished set with `cd engine && uv run python -m boothsync.score "<project folder>"`.
 
 ## Skipped on purpose
+- From the audit, tried and left: cameras split evenly (the best trial took time from the DJ camera for almost no gain); sound-only M4A and MP3 encoded up to 4 times (each try is a different file); `TimelineScreen.tsx` stops at about 1,200 lines; the big test files and DESIGN.md are not split.
 - Faster stem separation (cost a drop on #013).
 - Mixed-tempo sets (no test set yet).
 
@@ -183,5 +195,5 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - `CLAUDE.md`: rules, checks, never touch `~/.boothsync` or a real project.
 - `DESIGN.md`: the screen rulebook.
 - `docs/README.md`: every doc, with the user guide, the changelog and what was measured.
-- `docs/audit-2026-11-22.md`: the last full audit, from before 1.0.
+- `docs/audit-2026-11-22.md`: the full audit from before 1.0. The December 2026 one is in two local files (see Now).
 - `.claude/agents/release-check.md`: checks that a release went out right.

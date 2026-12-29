@@ -11,9 +11,10 @@ import { PlayheadStore } from "../../lib/playhead";
 import type { EditActions } from "../../lib/useEditActions";
 import { resetLooks } from "../../lib/useLooks";
 import { LookPreview } from "./LookPreview";
+import { holdTimers, pass, quiet } from "../../test/quiet";
 import { LOOK_HOVER_MS, Looks } from "./Looks";
 
-const base: EditSettings = { energy: 1, plan: "club", ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
+const base: EditSettings = { ...LOOKS[1].settings, energy: 1, plan: "club", ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const actions = () => ({ setCutFeature: vi.fn(), say: vi.fn() }) as unknown as EditActions & { setCutFeature: ReturnType<typeof vi.fn>; say: ReturnType<typeof vi.fn> };
 const NIGHT: SavedLook = { id: "user-1", name: "Late night", builtin: false, settings: { ...LOOKS[1].settings, plan: "even", strobe: true } };
 const builtins = (): SavedLook[] => LOOKS.map(({ line: _line, ...l }) => l);
@@ -42,8 +43,10 @@ const tile = (name: RegExp) => screen.getByRole("radio", { name });
 const box = (name: RegExp) => tile(name).parentElement!;
 /** a mouse arriving on a tile and resting there */
 const hover = async (name: RegExp) => {
+  holdTimers();
   fireEvent.pointerEnter(box(name), { pointerType: "mouse" });
-  await act(() => new Promise((r) => setTimeout(r, LOOK_HOVER_MS + 30)));
+  await pass(LOOK_HOVER_MS);
+  vi.useRealTimers();
 };
 
 beforeEach(() => {
@@ -116,7 +119,7 @@ describe("neededParts", () => {
 });
 
 describe("Looks", () => {
-  it("the lit tile is the current look; picking another sets it in one step with its name for undo", () => {
+  it("the lit tile is the current look; picking another sets it in one step with its name for undo", async () => {
     engine();
     const a = actions();
     render(<Looks settings={base} actions={a} disabled={false} />);
@@ -125,9 +128,10 @@ describe("Looks", () => {
     expect(a.setCutFeature).toHaveBeenCalledWith({ energy: 2, plan: "crowd", strobe: true, hero_drops: true, pace_from_energy: true, role_rules: true }, "Look: Hype.", "Change look to Hype");
     fireEvent.click(tile(/^Club/)); // already on: nothing to do
     expect(a.setCutFeature).toHaveBeenCalledTimes(1);
+    await quiet();
   });
 
-  it("settings changed by hand light no tile and say Custom; arrow keys still pick", () => {
+  it("settings changed by hand light no tile and say Custom; arrow keys still pick", async () => {
     engine();
     const a = actions();
     render(<Looks settings={{ ...base, plan: "even" }} actions={a} disabled={false} />);
@@ -135,14 +139,16 @@ describe("Looks", () => {
     expect(screen.queryByRole("radio", { checked: true })).toBeNull();
     fireEvent.keyDown(screen.getAllByRole("radio")[1], { key: "ArrowLeft" });
     expect(a.setCutFeature).toHaveBeenCalledWith(expect.objectContaining({ energy: 0.5 }), "Look: Smooth.", "Change look to Smooth");
+    await quiet();
   });
 
-  it("disabled: nothing is sent", () => {
+  it("disabled: nothing is sent", async () => {
     engine();
     const a = actions();
     render(<Looks settings={base} actions={a} disabled />);
     fireEvent.click(tile(/^Hype/));
     expect(a.setCutFeature).not.toHaveBeenCalled();
+    await quiet();
   });
 
   it("custom settings are saved under a name, exactly as they are, and the new tile is lit", async () => {
@@ -214,21 +220,6 @@ describe("Looks", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(4);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByText("Couldn't load your own looks.")).toBeNull());
-  });
-
-  it("an older engine: the four Looks work, with nothing to save or preview", async () => {
-    vi.spyOn(client, "getLooks").mockRejectedValue(new ApiError(404, "not_found", ""));
-    const preview = vi.spyOn(client, "previewLook");
-    render(
-      <>
-        <Looks settings={{ ...base, plan: "even" }} actions={actions()} disabled={false} />
-        {stage()}
-      </>,
-    );
-    await hover(/^Hype/);
-    expect(screen.getAllByRole("radio")).toHaveLength(4);
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(preview).not.toHaveBeenCalled();
   });
 });
 

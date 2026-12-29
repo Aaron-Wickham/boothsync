@@ -9,13 +9,16 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from boothsync import grade
 from boothsync.api import export as export_api
-from boothsync.media.color import write_cube
+from boothsync.app import create_app
+from boothsync.colour_files import choose_file, use_again
+from boothsync.media.color import own_cube_path, write_cube
 from boothsync.project.models import RoomSound
 
-from conftest import make_video
+from conftest import TEST_HOSTS, make_video
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
 from test_api_edit import gen
@@ -295,6 +298,64 @@ def test_the_makers_own_file_is_checked_copied_and_let_go(client, rig, tmp_path)
     assert _state(client.get(base).json(), loud)["own_file"]
     v = client.post(f"{base}/file", json={"profile": "dlog_m", "path": None}).json()
     assert next(p for p in v["profiles"] if p["id"] == "dlog_m")["own_file"] is None and _state(v, loud)["approximate"]
+
+
+def test_a_replaced_or_stopped_own_file_comes_back(client, rig, tmp_path):
+    pid, loud, _ = rig
+    base = f"/api/projects/{pid}/colour"
+    client.put(f"{base}/cameras/{loud}", json={"profile": "dlog_m"})
+    one, two, bad = tmp_path / "one.cube", tmp_path / "two.cube", tmp_path / "bad.cube"
+    write_cube(one, lambda x: x, 2)
+    write_cube(two, lambda x: x * 0.5, 2)
+    bad.write_text("hello")
+    texts = {f.name: f.read_text() for f in (one, two)}
+
+    def use(**body):
+        r = client.post(f"{base}/file", json={"profile": "dlog_m", **body})
+        return r.status_code, r.json()
+
+    def used(v):
+        name = next(p for p in v["profiles"] if p["id"] == "dlog_m")["own_file"]
+        assert (name is None) == (not own_cube_path("dlog_m").is_file())
+        assert name is None or own_cube_path("dlog_m").read_text() == texts[name]
+        return name
+
+    v = use(path=str(one))[1]
+    assert used(v) == "one.cube" and v["replaced"] is None  # there was none before it
+    v = use(path=str(two))[1]
+    first = v["replaced"]
+    assert used(v) == "two.cube" and first
+    kept = own_cube_path("dlog_m").parent / "replaced" / "dlog_m"
+    assert use(path=str(bad))[0] == 400 and len(list(kept.iterdir())) == 1  # refused: nothing more is kept
+    one.unlink()
+    two.unlink()  # the user's own files can go: BoothSync has its copies
+    v = use(replaced=first)[1]
+    assert used(v) == "one.cube"
+    v = use(replaced=v["replaced"])[1]  # and forward again
+    assert used(v) == "two.cube"
+    v = use(path=None)[1]
+    assert used(v) is None and _state(v, loud)["approximate"]
+    v = use(replaced=v["replaced"])[1]
+    assert used(v) == "two.cube" and v["replaced"] is None and not _state(v, loud)["approximate"]
+
+    for odd in ("../../dlog_m", "", "0" * 32):
+        assert use(replaced=odd)[0] == 404
+    assert use(replaced=None)[0] == 400 and use(path=None, replaced=first)[0] == 400
+    assert client.post(f"{base}/file", json={"profile": "gp_log", "replaced": first}).status_code == 404  # another log's
+
+
+def test_the_files_kept_for_an_undo_go_when_the_engine_starts(tmp_path):
+    good = tmp_path / "good.cube"
+    write_cube(good, lambda x: x, 2)
+    choose_file("dlog_m", good)
+    was = choose_file("dlog_m", good)
+    kept = own_cube_path("dlog_m").parent / "replaced"
+    assert (kept / "dlog_m" / was).is_dir()
+    with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)):
+        assert not kept.exists()
+        assert own_cube_path("dlog_m").is_file()  # the one in use stays
+        with pytest.raises(LookupError):
+            use_again("dlog_m", was)
 
 
 def test_look_and_log_go_beside_the_editors_files_never_into_them(client, rig, clock):

@@ -28,6 +28,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, ApiError, renderResult, startRender, subscribe } from "../api/client";
 import App from "../App";
+import { quiet } from "../test/quiet";
 import { resetFxPreview } from "../lib/useProgramEffects";
 
 const a = vi.mocked(api);
@@ -212,6 +213,7 @@ async function more(l: ReturnType<typeof within>, name: string) {
   await l.findAllByRole("listitem");
   fireEvent.click(l.getByRole("button", { name: "More for your clips" }));
   fireEvent.click(await screen.findByRole("menuitem", { name }));
+  await quiet(); // the answer, and the list read again after it
 }
 const addEvery = (l: ReturnType<typeof within>) => more(l, "Add a clip for every drop");
 const exportAll = (l: ReturnType<typeof within>) => more(l, "Export all to Premiere");

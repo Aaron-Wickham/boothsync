@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { analysisData } from "../test/analysisFixtures";
 import { dragPick, dropsIn, firstPick, movePick, pickTooShort, songView } from "./clipPick";

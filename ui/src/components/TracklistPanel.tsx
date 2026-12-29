@@ -323,6 +323,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
                 <li
                   key={i}
                   className={missing ? "missing" : undefined}
+                  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- where a song is heard shows on focus as on hover
                   tabIndex={heard ? 0 : undefined}
                   aria-describedby={heard ? heardId : undefined}
                   title={heard ? undefined : missing ? "Not found in the set" : t.found_by === "file" ? "Placed by its file" : mapped != null ? "Where the song map starts this song" : undefined}

@@ -11,6 +11,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { api } from "../api/client";
 import RoomCard from "./RoomCard";
+import { quiet } from "../test/quiet";
 import SoundKind from "./SoundKind";
 
 const a = vi.mocked(api);
@@ -63,8 +64,9 @@ describe("a room sound on Import", () => {
     expect(await c.findByRole("alert")).toBeInTheDocument();
   });
 
-  it("two channels or fewer: nothing to choose", () => {
+  it("two channels or fewer: nothing to choose", async () => {
     expect(show(zoom({ channels: [] })).queryByRole("radiogroup", { name: /Channels/ })).toBeNull();
+    await quiet();
   });
 
   const track = (name: string, label: string, over = {}) => ({ name, label, files: [`/s/T_${name}.WAV`], media: [wav], on: false, ...over });
@@ -90,18 +92,21 @@ describe("a room sound on Import", () => {
     expect(mix).not.toBeChecked();
   });
 
-  it("says when the music would play twice, and when there is no room in it", () => {
+  it("says when the music would play twice, and when there is no room in it", async () => {
     show(take({ Tr1_2: { on: true } }));
     expect(screen.getByText("The music will play twice.")).toBeInTheDocument();
+    await quiet();
     cleanup();
     show(zoom({ channels: [] }, { tracks: [track("TrLR", "Left and right", { on: true, music: true })] }));
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.getByText("This is the music, not the room.")).toBeInTheDocument();
+    await quiet();
   });
 
-  it("a take of several files can't be the music, whichever tracks are on", () => {
+  it("a take of several files can't be the music, whichever tracks are on", async () => {
     show(take());
     expect(screen.getByRole("radio", { name: "Music" })).toBeDisabled();
+    await quiet();
   });
 
   it("a missing file says so in its status", () => {
@@ -140,8 +145,9 @@ describe("Music or room sound", () => {
     expect(a.setSoundKind).toHaveBeenCalledWith("p1", "music", "room");
   });
 
-  it("a recording in several parts can't be the music", () => {
+  it("a recording in several parts can't be the music", async () => {
     show(zoom({}, { files: ["/s/a.wav", "/s/b.wav"], media: [wav, wav] }));
     expect(screen.getByRole("radio", { name: "Music" })).toBeDisabled();
+    await quiet();
   });
 });

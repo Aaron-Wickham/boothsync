@@ -354,7 +354,7 @@ export function ContextMenu({ x, y, items, label, onClose, note }: { x: number; 
   return (
     // a press inside the menu is the menu's: it must not reach a row under it (a timeline row starts a drag or a
     // selection on pointerdown, which would swallow the item's click)
-    <div ref={ref} className="menu context-menu" role="menu" aria-label={label} style={{ left: `${pos.x}px`, top: `${pos.y}px` }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={ref} className="menu context-menu" role="menu" tabIndex={-1} aria-label={label} style={{ left: `${pos.x}px`, top: `${pos.y}px` }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
       <MenuList items={items} rootRef={ref} onDone={done} />
       <Note text={note} />
     </div>

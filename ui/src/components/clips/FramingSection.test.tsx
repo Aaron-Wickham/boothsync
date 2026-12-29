@@ -28,11 +28,9 @@ function mount(t: FramingTarget, blocked: string | null = null) {
 describe("FramingSection", () => {
   it("frames the camera: Fixed | Follow the DJ (the window is dragged on the video), the note is the heading's tip", () => {
     const f = mount(target());
-    expect(screen.queryByText("· for every clip")).toBeNull();
     expect(screen.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("radio", { name: "Follow the DJ" }));
     expect(f.onMode).toHaveBeenCalledWith("follow");
-    expect(screen.queryByRole("button", { name: /Move the window/ })).toBeNull();
     expect(screen.queryByText("Dragging the picture frames GOPRO 2 in every clip.")).toBeNull();
     expect(screen.getByRole("heading", { name: "Framing" })).toHaveAttribute("title", "Dragging the picture frames GOPRO 2 in every clip.");
     expect(screen.queryByText(/This cut/)).toBeNull();

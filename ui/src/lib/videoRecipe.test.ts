@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { comesTo, fieldNumber, madeOf, qualityOf, setCodec, setQuality, setSize, setSound, videoWord } from "./videoRecipe";
 import { MADE, RECIPE } from "../test/videoFixtures";

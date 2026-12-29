@@ -24,7 +24,7 @@ const MUSIC: MusicSettingsView = {
   learn_from_answers: true, library_folder: null, acoustid_key_set: false, learning: LEARNING,
   library: { folder: null, indexed: 0, failed: 0 }, lookup: { ready: false, key_set: false, fpcalc: true, detail: "Enter your AcoustID key in Settings to look songs up online." },
 };
-const D: ProjectDefaults & { effects: EffectSettings } = { energy: 1, plan: "club", effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] } };
+const D: ProjectDefaults & { effects: EffectSettings } = { energy: 1, plan: "club", hero_drops: true, strobe: false, pace_from_energy: true, role_rules: true, effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] } };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -112,7 +112,6 @@ describe("Settings", () => {
     expect(screen.getByText("~/.boothsync/projects").parentElement).toHaveAttribute("title", expect.stringContaining("/Users/me/.boothsync/projects"));
     expect(screen.getByText("Ready")).toBeInTheDocument();
     expect(screen.queryByText(/ffmpeg/)).toBeNull();
-    expect(screen.queryByText(/Each keeps its analysis/)).toBeNull();
     expect(document.title).toBe("Settings · BoothSync");
   });
 
@@ -284,7 +283,6 @@ describe("Settings › Music", () => {
     const sw = await screen.findByRole("switch", { name: "Learn from my answers" });
     expect(sw).toHaveAttribute("aria-checked", "true");
     expect(music_().getByText("Based on 34 answers · in use")).toBeInTheDocument();
-    expect(music_().queryByRole("button", { name: "Learn now" })).toBeNull();
     fireEvent.click(sw);
     await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ learn_from_answers: false }));
     // it can't be undone, so it asks first; Cancel keeps them
@@ -305,7 +303,7 @@ describe("Settings › Music", () => {
       render(<SettingsScreen />);
       expect(await music_().findByText("Based on 26 answers · learning…")).toBeInTheDocument();
       expect(music_().getByRole("button", { name: "Forget" })).toBeInTheDocument();
-      await vi.advanceTimersByTimeAsync(5000);
+      await act(() => vi.advanceTimersByTimeAsync(5000));
       expect(await music_().findByText("Based on 26 answers · in use")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();

@@ -188,7 +188,7 @@ export function CompareCameras({ project, onClose }: { project: Project; onClose
           />
         </div>
         {/* the measured moments as pictures to click (the first camera's frame of each), not an Earlier / Later stepper */}
-        <div ref={strip} className="colour-moments" role="radiogroup" aria-label="Moment" onKeyDown={onStripKey}>
+        <div ref={strip} className="colour-moments" role="radiogroup" aria-label="Moment">
           {Array.from({ length: COLOUR_MOMENTS }, (_, m) => (
             <button
               key={m}
@@ -199,6 +199,7 @@ export function CompareCameras({ project, onClose }: { project: Project; onClose
               title={`Moment ${m + 1}`}
               className="colour-moment"
               tabIndex={m === moment ? 0 : -1}
+              onKeyDown={onStripKey}
               onClick={() => m !== moment && at(m)}
             >
               {first && !noThumb[`${m}:${matched}`] ? (

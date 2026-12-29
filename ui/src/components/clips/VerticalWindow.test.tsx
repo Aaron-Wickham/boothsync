@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Framing, PeopleSamples, Project, Shot } from "../../api/types";
@@ -14,6 +14,7 @@ vi.mock("../../api/client", async (orig) => {
   const real = await orig<typeof import("../../api/client")>();
   return { ...real, api: { peopleSamples: vi.fn() } };
 });
+import { quiet } from "../../test/quiet";
 import { api, ApiError } from "../../api/client";
 
 const W = 5312;
@@ -178,14 +179,45 @@ describe("VerticalWindow", () => {
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
+  it("is a slider: named for the shape and what a drag does, its value where the window sits; blocked, it says why", () => {
+    const ui = (startX: number, blocked: string | null) => <VerticalWindow view={VIEW} phone={false} startX={startX} xAfterDrag={(x, dx) => x + dx} onPreview={vi.fn()} onCommit={vi.fn()} blocked={blocked} />;
+    const { rerender } = render(ui(0.4, null));
+    const el = screen.getByRole("slider", { name: `${VIEW.shape}. ${VIEW.dragNote}` });
+    expect(el).toBe(screen.getByTestId("vertical-window"));
+    expect(el).toHaveAttribute("aria-valuemin", "0");
+    expect(el).toHaveAttribute("aria-valuemax", "100");
+    expect(el).toHaveAttribute("aria-valuenow", "40");
+    expect(el).toHaveAttribute("aria-valuetext", "40% across");
+    expect(el).not.toHaveAttribute("aria-disabled");
+    rerender(ui(0.45, "The engine isn't running."));
+    expect(el).toHaveAccessibleName(`${VIEW.shape}. The engine isn't running.`);
+    expect(el).toHaveAttribute("aria-valuenow", "45");
+    expect(el).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("shows who is followed, and says so when nobody is there", () => {
     const { rerender } = render(
       <VerticalWindow view={{ ...VIEW, followed: { left: 0.3, top: 0.2, width: 0.05, height: 0.3 } }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />,
     );
     expect(screen.getByText("Following the DJ")).toBeInTheDocument();
     rerender(<VerticalWindow view={{ ...VIEW, holding: true }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />);
-    expect(screen.getByText(NOBODY_TEXT)).toBeInTheDocument();
+    expect(within(screen.getByRole("slider")).getByText(NOBODY_TEXT)).toBeInTheDocument();
     expect(screen.queryByText("Following the DJ")).toBeNull();
+  });
+});
+
+describe("VerticalWindow with nobody there", () => {
+  it("says so from outside the slider, in a status that was there before the words", () => {
+    const ui = (holding: boolean) => <VerticalWindow view={{ ...VIEW, holding }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />;
+    const { rerender } = render(ui(false));
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    expect(screen.getByRole("slider")).not.toContainElement(status);
+    rerender(ui(true));
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent(NOBODY_TEXT);
+    rerender(ui(false));
+    expect(status).toBeEmptyDOMElement();
   });
 });
 
@@ -342,6 +374,7 @@ describe("useVerticalMonitor", () => {
     const f = { ...fakeFraming({ c1: { mode: "follow", x: 0.3 } }), noProxy: { c1: ["r1"] } } as FramingHook;
     const { hook } = mount({ kind: "set" }, f);
     expect(hook.result.current.target?.noProxy).toBe("GOPRO 1 has no preview yet, so the frame stays still.");
+    await quiet();
   });
 
   it("sizes the window from the file at the playhead, as the export sizes each file", () => {

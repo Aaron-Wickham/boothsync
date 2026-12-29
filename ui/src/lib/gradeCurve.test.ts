@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { addPoint, curveAt, isStraight, movePoint, removePoint, STRAIGHT, type Point } from "./gradeCurve";
 

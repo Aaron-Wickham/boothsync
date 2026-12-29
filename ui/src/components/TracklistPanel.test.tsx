@@ -12,6 +12,7 @@ vi.mock("../api/client", async (orig) => {
 import { api, music, removeTracklist, restoreTracklist } from "../api/client";
 import { ToastProvider } from "../ui/Toast";
 import { SettingStepsContext } from "../lib/settingSteps";
+import { quiet } from "../test/quiet";
 import TracklistPanel from "./TracklistPanel";
 
 const a = vi.mocked(api);
@@ -77,6 +78,7 @@ const openAddFrom = async () => fireEvent.click(await screen.findByRole("button"
 const addFrom = async (name: string) => {
   await openAddFrom();
   fireEvent.click(await screen.findByRole("menuitem", { name }));
+  await quiet(); // what it asks for is answered
 };
 const closeMenu = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
@@ -90,7 +92,7 @@ describe("Tracklist", () => {
     expect(screen.getByRole("heading", { name: /Tracklist/ })).toHaveTextContent(/^Tracklist 2$/);
   });
 
-  it("shows each SoundCloud track at the time it was found by its sound; one not found is muted", () => {
+  it("shows each SoundCloud track at the time it was found by its sound; one not found is muted", async () => {
     show(project({ tracklist: list({ source: "https://soundcloud.com/x/sets/y", tracks: [
       { artist: "Q.TWO", title: "RRXL", t: null, waveform: [1, 2], found_t: 597 },
       { artist: "Palace By The Sea", title: "Alive", t: null, waveform: [1, 2], found_t: null },
@@ -100,6 +102,7 @@ describe("Tracklist", () => {
     expect(rows()).toEqual(["9:57Q.TWO – RRXL", "–Palace By The Sea – Alive", "–Track 3"]);
     expect(screen.getAllByRole("listitem")[1]).toHaveClass("missing");
     expect(screen.getAllByRole("listitem")[1]).toHaveAttribute("title", "Not found in the set");
+    await quiet();
   });
 
   it("is optional: says what it does in one line, and sends what was pasted", async () => {
@@ -222,13 +225,14 @@ describe("Tracklist", () => {
     expect(await screen.findByRole("menuitem", { name: "Add more track files…" })).toBeEnabled();
   });
 
-  it("names the track files that play nowhere in the set, and counts them", () => {
+  it("names the track files that play nowhere in the set, and counts them", async () => {
     const tracks = [{ artist: "jWave", title: "Don't Stop", t: null, file: "/m/a.mp3", found_t: 794, found_by: "file" as const }];
     const not_found = [{ artist: "Dale Howard", title: "Dale Howard - Reckonize", t: null, file: "/m/b.mp3" }];
     show(project({ tracklist: list({ tracks, not_found, source: "files" }) }));
     expect(screen.getByRole("heading", { name: "Tracklist 1/2" })).toBeInTheDocument();
     const lost = screen.getByRole("region", { name: "Not found in the set" });
     expect(within(lost).getByText("Dale Howard – Reckonize")).toBeInTheDocument();
+    await quiet();
   });
 
   it("dropped track files are copied into the project, then found; anything else is refused with what to drop", async () => {
@@ -359,6 +363,7 @@ describe("Tracklist: music sources and match confidence", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await waitFor(() => expect(mu.importHistory).toHaveBeenCalledWith("p1", { path: "/Users/me/set.cue" }));
     expect(screen.queryByLabelText("DJ history file")).toBeNull();
+    await quiet();
   });
 
   it("Choose… opens the app's DJ-history picker (rekordbox, Serato, Traktor, CUE), not a plain file picker", async () => {
@@ -421,9 +426,10 @@ describe("Tracklist: music sources and match confidence", () => {
     expect(screen.getByText("Names found for 1 of 3 songs")).toBeInTheDocument();
   });
 
-  it("a list from a DJ history says where it came from and how sure its times are, in one line", () => {
+  it("a list from a DJ history says where it came from and how sure its times are, in one line", async () => {
     show(withMaster({ tracklist: list({ alignment: { format: "rekordbox_xml", offset_s: 12, confidence: "medium", anchors: 2, spread_s: 3, timed: true } }) }));
     const line = screen.getByText("From rekordbox · times fairly sure");
     expect(line).toHaveAttribute("title", "2 tracks placed in the set agree, within 3 s.");
+    await quiet();
   });
 });

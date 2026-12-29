@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** American words wherever people read them, found by reading the code as a program: a sentence over several lines,
  * the end of a template and text on a line of its own count too. `language.test.ts` has the quick rules. */
 import { readFileSync } from "node:fs";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from "vitest";
 import { nextStamp } from "./stamp";
 import { undoSide } from "./history";

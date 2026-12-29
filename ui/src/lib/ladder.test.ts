@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AnalysisData, EditSettings, EffectiveDrop, EffectivePart, EffectiveSong, EffectSettings, PartKind, Shot } from "../api/types";
 import { dropName } from "./songMap";

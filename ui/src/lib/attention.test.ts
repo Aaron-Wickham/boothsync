@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 import { allSynced, attentionCount, failedSyncTargets } from "./attention";

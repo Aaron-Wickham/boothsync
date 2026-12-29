@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 import type { SyncResult } from "../api/types";

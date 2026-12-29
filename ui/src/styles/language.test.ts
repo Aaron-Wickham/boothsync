@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Two rules nothing else catches: pictures are icons, never typed characters, and text sizes are type tokens. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";

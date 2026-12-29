@@ -17,6 +17,7 @@ import { SettingStepsContext, useSettingHistory, type SettingHistory } from "../
 import { useExport } from "../../lib/useExport";
 import { cam, project, rec, sync } from "../../test/fixtures";
 import { ToastProvider } from "../../ui/Toast";
+import { holdTimers, pass, quiet } from "../../test/quiet";
 import { ColourPanel } from "./ColourPanel";
 
 const P = project({ cameras: [cam("GOPRO 1", [rec("r1")], "c1"), cam("GOPRO 2", [rec("r2")], "c2"), cam("Phone", [rec("r3")], "c3")], sync: { r1: sync("ok"), r2: sync("ok"), r3: sync("ok") } });
@@ -101,6 +102,20 @@ const show = (blocked: string | null = null) =>
 const panel = () => screen.getAllByRole("region", { name: "Color" })[0]; // the Light tool has a section called Colour too
 const tool = async (name: string) => fireEvent.click(await screen.findByRole("radio", { name }));
 const match = async () => (show(), await screen.findByRole("switch", { name: "Match camera color" }));
+
+describe("the Color panel: how a camera was filmed", () => {
+  it("a change is sent, and is one step to take back", async () => {
+    view = settings({ cameras: [{ ...filmed("c1"), ask: "standard" }, filmed("c2"), filmed("c3")] });
+    const set = vi.spyOn(colourApi, "setCamera").mockImplementation(async () => view);
+    show();
+    fireEvent.click((await within(await screen.findByRole("region", { name: "How it was filmed" })).findAllByRole("radio", { name: "Graded" }))[0]);
+    await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", "graded"));
+    await waitFor(() => expect(steps.undoLabel).toBe("Change how GOPRO 1 was filmed"));
+    await act(async () => void (await steps.undo()));
+    expect(set).toHaveBeenLastCalledWith("p1", "c1", null);
+    expect(steps.undoLabel).toBeNull();
+  });
+});
 
 describe("the Color panel: matching", () => {
   const matched: ColourView = {
@@ -212,6 +227,7 @@ describe("the Color panel: grading", () => {
     fireEvent.change(box, { target: { value } });
     fireEvent.keyDown(box, { key: "Enter" });
     fireEvent.blur(box);
+    await quiet(); // saved, and drawn
   };
 
   it("grades the whole set until a camera is chosen; a camera starts on the one that is showing", async () => {
@@ -362,6 +378,7 @@ describe("the Color panel: grading", () => {
       const dj = vi.spyOn(api, "djAt").mockRejectedValue(missing("no_people"));
       vi.spyOn(api, "findPeople").mockResolvedValue({ jobs: [], no_proxy: [] });
       vi.spyOn(api, "getFraming").mockResolvedValue({ framing: {}, people: { c2: "running" } } as never);
+      holdTimers();
       show();
       await tool("Areas");
       fireEvent.click(await screen.findByRole("switch", { name: "Follow the DJ" }));
@@ -370,7 +387,8 @@ describe("the Color panel: grading", () => {
       expect(screen.queryByText("Looking for the DJ on GOPRO 2…")).toBeNull();
       expect(screen.getByRole("switch", { name: "Follow the DJ" })).toBeEnabled();
       dj.mockResolvedValue({ x: 0.4, y: 0.3 });
-      await new Promise((r) => setTimeout(r, 1700));
+      await pass(5000); // it asks again every second and a half while it looks
+      vi.useRealTimers();
       expect(setGrade).not.toHaveBeenCalled();
     });
 

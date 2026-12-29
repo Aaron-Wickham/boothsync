@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { MotionCatalogue } from "../api/types";
 import engine from "../test/motionEngine.json";

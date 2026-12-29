@@ -272,6 +272,7 @@ function TilePalette({ item, readOnly, onClose, className, style, paletteRef }: 
     if (n >= 0 && n < opts.length) ref.current?.querySelectorAll<HTMLButtonElement>(".tile-pick")[n]?.focus();
   };
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- only keeps a press inside it, and closes when the focus leaves: the tiles are the controls
     <div
       ref={ref}
       className={`menu tile-palette ${className}`}

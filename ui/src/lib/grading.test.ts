@@ -3,6 +3,7 @@ import { colourApi } from "../api/client";
 import type { ColourSettings, Grade } from "../api/types";
 import { cam, rec } from "../test/fixtures";
 import { colourSummary, copiedGrade, copyGrade, Drafts, NEW_GRADE, oneColour, plainGrade, resetTool, sameGrade, STUCK_MS, switchTool, used, withColour, withWheel } from "./grading";
+import { quiet } from "../test/quiet";
 import * as live from "./liveColour";
 
 const graded: Grade = { ...NEW_GRADE, exposure: 0.5, wheels: { shadows: { x: 0.1, y: 0, level: 0 } } };
@@ -86,7 +87,7 @@ describe("drawing a grade that isn't saved", () => {
     d.ask({ camera_id: null, grade: graded });
     d.clear();
     done(table());
-    await new Promise((r) => setTimeout(r, 5));
+    await quiet();
     expect(set).not.toHaveBeenCalled();
   });
   it("letting go stops one that is stuck, so the next is asked for at once", async () => {

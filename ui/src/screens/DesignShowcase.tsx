@@ -162,6 +162,7 @@ export default function DesignShowcase() {
 
       <Part title="ContextMenu">
         <div
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a place to try a menu: this screen is for whoever builds the app
           tabIndex={0}
           className="panel"
           style={{ padding: "var(--sp-4)" }}

@@ -6,7 +6,7 @@
 import "../styles/export-extras.css";
 import { useContext, useId } from "react";
 import { api, ApiError, colourApi } from "../api/client";
-import type { CameraColour, ColorProfile, Job, LogProfileId, Recording } from "../api/types";
+import type { CameraColour, ColorProfile, Job, LogProfileId, OwnFileChanged, Recording } from "../api/types";
 import { filmedText, isLog, isWide, runOrGone, type ColourHook } from "../lib/colour";
 import { describeError } from "../lib/errors";
 import { useSettingSteps } from "../lib/settingSteps";
@@ -20,8 +20,6 @@ import { useToast } from "../ui/Toast";
 import { LogChoice } from "./LogChoice";
 
 const NO_JOBS: Job[] = [];
-/** where the color files picked since BoothSync opened are, by the log they are for */
-const PICKED = new Map<LogProfileId, string>();
 type Way = "auto" | "standard" | "log" | "graded";
 /** Auto finds these; there is nothing to choose between */
 const FOUND_ONLY: ColorProfile[] = ["hdr_hlg", "hdr_pq", "sdr_2020", "sdr_p3", "unknown"];
@@ -88,28 +86,30 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
     }
     if (!paths.length) return;
     const path = paths[0];
-    const profile = state.profile as LogProfileId;
     let why: unknown = null;
-    const use = () =>
-      run((pid) =>
-        colourApi.setFile(pid, profile, path).catch((e) => {
-          why = e;
-          throw e;
-        }),
-      );
-    if (await steps.save("Use your color file", use, () => run((pid) => colourApi.setFile(pid, profile, null)))) {
-      PICKED.set(profile, path);
-      return void toast("Using your color file");
-    }
+    const use = (pid: string, p: LogProfileId) =>
+      colourApi.setFile(pid, p, path).catch((e) => {
+        why = e;
+        throw e;
+      });
+    if (await changeFile("Use your color file", use)) return void toast("Using your color file");
     const notOne = why instanceof ApiError && why.code === "bad_colour_file";
     toast(notOne ? "That isn't a color file BoothSync can use. Try the .cube version." : describeError(why, "Couldn't use that color file. Try again."));
   };
-  const dropFile = async () => {
+  /** One step: the engine keeps the file a change takes the place of, so an undo and its redo each put back the one before. */
+  const changeFile = (label: string, change: (pid: string, p: LogProfileId) => Promise<OwnFileChanged>) => {
     const profile = state.profile as LogProfileId;
-    const path = PICKED.get(profile);
-    const drop = () => run((pid) => colourApi.setFile(pid, profile, null));
-    // the engine's copy goes with it: only a file picked since BoothSync opened can be taken again
-    if (!(await (path ? steps.save("Stop using your color file", drop, () => run((pid) => colourApi.setFile(pid, profile, path))) : drop()))) toast("Couldn't change the color file. Try again.");
+    let before: string | null = null;
+    const keeping = (doing: typeof change) => async (pid: string) => {
+      const v = await doing(pid, profile);
+      before = v.replaced;
+      return v;
+    };
+    const swap = () => runOrGone(run)(keeping((pid, p) => (before ? colourApi.putOwnFileBack(pid, p, before) : colourApi.setFile(pid, p, null))));
+    return steps.change(label, async () => ((await run(keeping(change))) ? { undo: swap, redo: swap } : null));
+  };
+  const dropFile = async () => {
+    if (!(await changeFile("Stop using your color file", (pid, p) => colourApi.setFile(pid, p, null)))) toast("Couldn't change the color file. Try again.");
   };
   const who = profile?.maker ?? null;
   const logs = view?.profiles ?? [];

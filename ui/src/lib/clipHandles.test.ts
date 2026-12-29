@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { barsBetween, beatsTo, clipBounds, dragHandle, dropAtLabel, lengthChoices, lengthLabel, moveHandle, snapToBeat, stopNote, tenths } from "./clipHandles";
 

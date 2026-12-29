@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { cam, project, rec, sync } from "../test/fixtures";
 import { recordingLabel } from "./recordingLabel";

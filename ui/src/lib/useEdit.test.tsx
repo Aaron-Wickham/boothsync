@@ -14,6 +14,7 @@ vi.mock("../api/client", async (orig) => {
   };
 });
 import { api, ApiError } from "../api/client";
+import { quiet } from "../test/quiet";
 import { useEdit } from "./useEdit";
 
 const mocked = api as unknown as Record<"getEdit" | "generateEdit" | "patchEditSettings" | "patchShots" | "patchEffects", ReturnType<typeof vi.fn>>;
@@ -588,6 +589,7 @@ describe("useEdit of a clip", () => {
     expect(hook.result.current.canUndo).toBe(true);
     expect(hook.result.current.undoAt).toBe(at);
     expect(hook.result.current.parked).toEqual([]);
+    await quiet();
   });
 
   it("a closed clip's step reads its edit and restores it through its own routes; a fresh change ends its redo", async () => {

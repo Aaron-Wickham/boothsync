@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import type { SyncResult } from "../api/types";
 import { PlaybackController, type Follower, type FollowerVideo } from "./playback";

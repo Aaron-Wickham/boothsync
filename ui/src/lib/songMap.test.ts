@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AnalysisView } from "../api/types";
 import { analysisData, drop, part, ready, song, steadyGrid } from "../test/analysisFixtures";

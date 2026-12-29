@@ -31,6 +31,9 @@
 :is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-list { display: grid; grid-template-columns: repeat(var(--cols), var(--tile-w)); grid-auto-rows: var(--tile-h); gap: var(--tile-gap); }
 :is([data-tier="compact"], [data-tier="overflow"]) .stage-cam { position: relative; display: block; padding: 0; border-radius: var(--r-sm); }
 :is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-pic { height: 100%; aspect-ratio: auto; background: none; } /* dark: the tile's own gray still shows on the black page */
+:is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-none { place-items: end center; padding-bottom: var(--sp-1); } /* under the camera's number */
+:is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-pic { container-type: size; }
+@container (max-height: 43px) { .stage-cam-none { display: none; } } /* no room for both: the empty tile says it, and its tooltip */
 :is([data-tier="compact"], [data-tier="overflow"]) .stage-cam-name { position: absolute; top: var(--sp-1); left: var(--sp-1); padding: 0; }
 :is([data-tier="compact"], [data-tier="overflow"]) :is(.stage-cam-name > span:last-child, .stage-cam > .t-caption) { display: none; } /* the button's own name says them */
 .stage-cams[data-tier="overflow"] .stage-cam-list { position: relative; flex: 1 1 0; margin: -2px; padding: 2px; overflow-y: auto; scrollbar-width: none; /* the line under it says there is more */ }
