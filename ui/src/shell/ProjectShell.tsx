@@ -76,9 +76,12 @@ export default function ProjectShell() {
     if (error) {
       return (
         <main className="workspace">
-          <Notice tone="error" role="alert" action={{ label: "Try again", onClick: () => void refetch() }}>
-            {describeError(error, "Couldn't load this project. Try again.")}
-          </Notice>
+          {/* nothing answers: the bar above says so, with its own Try again, and the project is read when it is back */}
+          {!(lost && error.status === 0) && (
+            <Notice tone="error" role="alert" action={{ label: "Try again", onClick: () => void refetch() }}>
+              {describeError(error, "Couldn't load this project. Try again.")}
+            </Notice>
+          )}
           <p>
             <Link to="/">Back to projects</Link>
           </p>
@@ -96,7 +99,7 @@ export default function ProjectShell() {
         <SlowNote />
       </main>
     );
-  }, [core, offline, offlineFolder, notFound, error, refetch, pathname, onImport, onSync, onTimeline]);
+  }, [core, offline, offlineFolder, notFound, error, lost, refetch, pathname, onImport, onSync, onTimeline]);
 
   return (
     <TimelineStatusProvider projectId={id}>

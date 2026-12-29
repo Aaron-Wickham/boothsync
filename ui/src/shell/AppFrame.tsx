@@ -1,3 +1,4 @@
+import { usePanelShown } from "../ui/Panel";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Job } from "../api/types";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -40,6 +41,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const navigate = useNavigate();
   useNoSwipeBack();
   const lost = useEngineLost();
+  const hasPanel = usePanelShown();
   const check = useEngineCheck();
   const project = state?.project ?? null;
   const jobs = state?.jobs ?? NO_JOBS;
@@ -113,6 +115,15 @@ export default function AppFrame({ projectId, state, children }: Props) {
       }}>
         Skip to content
       </a>
+      {hasPanel && (
+        // the timeline's rows come before the panel: this is the short way to the step's own controls
+        <a href="#panel" className="skip-link" onClick={(e) => {
+          e.preventDefault();
+          document.querySelector<HTMLElement>("main .side-panel .side-title")?.focus();
+        }}>
+          Skip to the panel
+        </a>
+      )}
       <header className="app-bar">
         {projectId ? (
           <>

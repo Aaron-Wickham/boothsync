@@ -112,13 +112,13 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   const plain = plainGrade(grade);
   const nothing = plain && grading.look.name === "natural" && plainAround(view, grading.target);
   const menu: MenuItem[] = [
-    { label: "Copy grade", disabled: plain, run: () => {
+    { label: "Copy grade", disabled: plain, hint: "Nothing is changed here yet", run: () => {
         copyGrade(grade);
         toast("Grade copied");
       } },
-    { label: "Paste grade", edit: true, disabled: busy || !on || !copiedGrade(), run: paste },
-    { label: "Save as a LUT…", disabled: nothing || !on, run: saveFile },
-    { label: "Reset every tool", edit: true, disabled: busy || plain, run: () => grading.save("Reset the grade", NEW_GRADE) },
+    { label: "Paste grade", edit: true, disabled: busy || !on || !copiedGrade(), hint: copiedGrade() ? undefined : "Copy a grade first", run: paste },
+    { label: "Save as a LUT…", disabled: nothing || !on, hint: nothing ? "Nothing is changed here yet" : undefined, run: saveFile },
+    { label: "Reset every tool", edit: true, disabled: busy || plain, hint: plain ? "Nothing is changed here yet" : undefined, run: () => grading.save("Reset the grade", NEW_GRADE) },
   ];
   const levels = [
     { value: "set" as const, label: "Whole set", title: "Every camera", icon: g && (!plainGrade(g.all) || view.look.name !== "natural") ? <Dot /> : undefined },

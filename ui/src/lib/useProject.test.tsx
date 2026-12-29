@@ -10,7 +10,8 @@ vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
   return { ...real, api: { getProject: vi.fn(), projectJobs: vi.fn(), listProjects: vi.fn() }, ownChanges: () => h.own };
 });
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
+import { tellOffline } from "./offline";
 import { laneData } from "./timeline";
 import { JOB_BATCH_MS, JobsContext, ProjectContext, useProject, useProjectContext, useProjectCore, useProjectJobs, type ProjectCoreValue } from "./useProject";
 
@@ -20,6 +21,23 @@ const p1 = () => project({ cameras: [cam("Cam 1", [rec("r1")], "c1")] });
 const running = (progress: number, over: Partial<Job> = {}) => job("a", { kind: "proxy", target: "r1", status: "running", progress, ...over });
 const send = (e: EngineEvent) => act(async () => void h.handler!(e));
 const tick = (j: Job) => send({ type: "job", job: j });
+
+describe("a folder that goes while the project is open", () => {
+  it("a save that finds it gone makes the screen say so; the read that follows doesn't ask again", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([]);
+    const { result } = renderHook(() => useProject("p1"));
+    await waitFor(() => expect(result.current.project).not.toBeNull());
+    getProject.mockImplementation(async () => {
+      tellOffline(); // as the client does for any request
+      throw new ApiError(404, "project_offline", "");
+    });
+    const before = getProject.mock.calls.length;
+    await act(async () => tellOffline());
+    await waitFor(() => expect(result.current.offline).toBe(true));
+    expect(result.current.project).not.toBeNull();
+    expect(getProject.mock.calls.length).toBe(before + 1);
+  });
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -1464,6 +1464,15 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   const next = () => screen.getByRole("button", { name: /^Next: / });
   const primaries = () => document.querySelectorAll(".btn.primary");
 
+  it("Color: Auto grade is the only white button until it has been used", async () => {
+    withEdit();
+    vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {}, auto: { available: true, done: null } } as never);
+    renderScreen("/p/p1/colour");
+    expect(await screen.findByRole("button", { name: "Auto grade" })).toHaveClass("primary");
+    expect(next()).toHaveTextContent("Next: Export");
+    expect(primaries()).toHaveLength(1);
+  });
+
   it("Color: the scopes, every camera and Before / After round the picture; a tile, or its number, is the camera graded; Next: Export", async () => {
     withEdit();
     vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {} } as never);
@@ -1492,6 +1501,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(patch).not.toHaveBeenCalled();
     expect(next()).toHaveTextContent("Next: Export");
     expect(primaries()).toHaveLength(1);
+    // from the rows' end of the page, one press to the panel
+    fireEvent.click(screen.getByRole("link", { name: "Skip to the panel" }));
+    expect(within(panel).getByRole("heading", { name: "Color" })).toHaveFocus();
     // the cuts are not changed from here
     expect(screen.queryByRole("radiogroup", { name: "Video view" })).toBeNull();
     fireEvent.click(next());

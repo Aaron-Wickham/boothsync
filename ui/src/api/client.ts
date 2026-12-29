@@ -1,4 +1,5 @@
 import { desktop } from "../lib/desktop";
+import { tellOffline } from "../lib/offline";
 import type {
   AddedSounds,
   AnalysisView,
@@ -221,6 +222,7 @@ async function send(method: string, url: string, body?: unknown, opts: SendOptio
     // answer at all, so the screen says "Can't reach the engine", never a raw "Bad Gateway".
     if (data === null && (res.status === 502 || res.status === 503 || res.status === 504)) throw new ApiError(0, "network", res.statusText);
     const code = typeof data?.error === "string" ? data.error : `http_${res.status}`;
+    if (code === "project_offline") tellOffline();
     // Engine errors carry `detail`, sometimes `path`; FastAPI validation errors carry a `detail` list.
     const detail = describe(data?.detail ?? data?.path ?? res.statusText);
     throw new ApiError(res.status, code, detail, typeof data?.reason === "string" ? data.reason : undefined, data ?? undefined);

@@ -770,6 +770,21 @@ describe("notices", () => {
     await waitFor(() => expect(getProject.mock.calls.length).toBe(before + 1));
   });
 
+  it("opened while the engine is gone: said once, by the bar, and read when it is back", async () => {
+    getProject.mockRejectedValue(new ApiError(0, "network", ""));
+    renderAt();
+    await screen.findByRole("alert");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await send({ type: "disconnected" });
+    act(() => vi.advanceTimersByTime(3000));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    getProject.mockResolvedValue(twoCams());
+    await send({ type: "reconnected" });
+    vi.useRealTimers();
+    expect(await screen.findByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
+  });
+
   it("hides the offline notice while the engine is lost", async () => {
     getProject.mockResolvedValue(project({ master_offline: true }));
     renderAt();

@@ -191,6 +191,7 @@ describe("the Clips page", () => {
     expect(img).toHaveAttribute("alt", "");
     fireEvent.error(img);
     expect(thumb.querySelector("img")).toBeNull();
+    expect(thumb).toHaveTextContent("No picture");
     expect(thumb.style.getPropertyValue("--thumb-cam")).toBe("var(--cam-1)");
   });
 
