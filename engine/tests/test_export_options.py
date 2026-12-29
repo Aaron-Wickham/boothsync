@@ -249,7 +249,7 @@ def test_the_description(client, rig3):
     pid = rig3
     gen(client, pid)
     d = client.get(url(pid)).json()["description"]
-    assert d["text"] == "Gig\n\n0:00 Song 1\n1:00 Song 2\n2:43 Song 3\n" or d["text"].startswith("Gig\n\n0:00 ")
+    assert d["text"] == "Gig\n\n0:00 Song 1\n1:00 Song 2\n2:43 Song 3\n"
     v = _set(client, pid, description_note="Follow <me>\nhttps://example.com")
     assert v["description"]["text"].endswith("\n\nFollow (me)\nhttps://example.com\n")
     path = Path(client.post(url(pid, "/description"), json={"exists": "ask"}).json()["path"])

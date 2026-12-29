@@ -81,6 +81,44 @@ def test_atomic_save_leaves_no_temp(store):
     assert not any(n.endswith(".tmp") or n.startswith(".") for n in names)
 
 
+@pytest.mark.parametrize("stops_at", ["write", "fsync", "replace"])
+def test_a_save_interrupted_midway_keeps_the_old_file_and_leaves_no_temp(store, monkeypatch, stops_at):
+    from boothsync.project import store as store_mod
+
+    p = store.create("Gig")
+    folder = store.project_dir(p.id)
+    before, names = (folder / "project.json").read_bytes(), sorted(f.name for f in folder.iterdir())
+
+    def full(*_a, **_k):
+        raise OSError(28, "No space left on device")
+
+    real_fdopen = store_mod.os.fdopen
+
+    def half_written(*a, **k):
+        f = real_fdopen(*a, **k)
+        write = f.write
+
+        def some(text):
+            write(text[: len(text) // 2])
+            f.flush()
+            full()
+
+        f.write = some
+        return f
+
+    p.name = "Another name"
+    with monkeypatch.context() as m:
+        if stops_at == "write":
+            m.setattr(store_mod.os, "fdopen", half_written)
+        else:
+            m.setattr(store_mod.os, stops_at, full)
+        with pytest.raises(OSError, match="No space left"):
+            store.save(p)
+    assert (folder / "project.json").read_bytes() == before
+    assert sorted(f.name for f in folder.iterdir()) == names
+    assert store.load(p.id).name == "Gig"
+
+
 def test_missing_media_marked_offline(store, tmp_path):
     media = tmp_path / "clip.mp4"
     media.write_bytes(b"x")
@@ -111,8 +149,9 @@ def test_unknown_schema_version_rejected(store):
     data = json.loads(f.read_text())
     data["schema_version"] = 2
     f.write_text(json.dumps(data))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"made by a newer BoothSync \(format 2; this one reads up to 1\)"):
         store.load(p.id)
+    assert json.loads(f.read_text()) == data  # left as it was, for the BoothSync that can read it
 
 
 def test_list_marks_unreachable_folder_offline(store, tmp_path):
