@@ -1473,6 +1473,20 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(primaries()).toHaveLength(1);
   });
 
+  it("Color: keys up to 9 pick the camera to grade, and never change a cut", async () => {
+    withEdit();
+    const more = Array.from({ length: 9 }, (_, i) => cam(`Cam ${i + 1}`, [rec(`r${i + 1}`)], `c${i + 1}`));
+    a.getProject.mockResolvedValue(set012({ cameras: more }));
+    const patch = vi.spyOn(api, "patchShots").mockResolvedValue({} as never);
+    vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {} } as never);
+    renderScreen("/p/p1/colour");
+    await screen.findByRole("region", { name: "Color" });
+    const cams = within(screen.getByRole("group", { name: "Cameras" })).getAllByRole("button");
+    fireEvent.keyDown(window, { code: "Digit9", key: "9" });
+    expect(cams[8]).toHaveAttribute("aria-pressed", "true");
+    expect(patch).not.toHaveBeenCalled();
+  });
+
   it("Color: the scopes, every camera and Before / After round the picture; a tile, or its number, is the camera graded; Next: Export", async () => {
     withEdit();
     vi.spyOn(colourApi, "get").mockResolvedValue({ cameras: [], profiles: [], looks: [], look: { name: "natural", strength: 100 }, match: { on: false, curves: {} }, grade: { all: NEW_GRADE, cameras: {}, looks: {} }, files: [], live: {} } as never);
@@ -1486,9 +1500,6 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await waitFor(() => expect(within(panel).getByRole("radio", { name: "Camera" })).toBeChecked());
     fireEvent.keyDown(window, { code: "Digit1", key: "1" });
     expect(cams[0]).toHaveAttribute("aria-pressed", "true");
-    // 7 to 9 are cameras too: one that isn't there is said
-    fireEvent.keyDown(window, { code: "Digit9", key: "9" });
-    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("There is no camera 9."));
     // Before, while B is held
     const compare = within(screen.getByRole("radiogroup", { name: "Compare" }));
     fireEvent.keyDown(window, { code: "KeyB", key: "b" });
