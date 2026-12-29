@@ -8,7 +8,7 @@ import { IssueList } from "./IssueList";
 import ErrorDetails from "./ErrorDetails";
 import { Note } from "./Note";
 import { Icon } from "../ui/Icon";
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, exportFcpxml, exportPreviewUrl, getExportProgress, getLoudness, saveDescription, savePoster } from "../api/client";
 import type { ColourSettings, Exists, ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, Job, LoudnessInfo, PremiereInfo, Project, SoundFile } from "../api/types";
@@ -604,9 +604,13 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     setTaken({ name: typeof e.data?.name === "string" ? e.data.name : "", original: e.data?.original === true, queued: e.data?.queued === true, again });
     return true;
   };
-  // the question was about the old name or folder
+  // the question was about the old name or folder (not one asked before the panel had read them)
   const at = view ? `${view.saves.folder}/${view.saves.name}` : "";
-  useEffect(() => setTaken(null), [at]);
+  const askedAt = useRef(at);
+  useEffect(() => {
+    if (askedAt.current && askedAt.current !== at) setTaken(null);
+    askedAt.current = at || askedAt.current;
+  }, [at]);
   /** a small file on its own (the poster, the description) */
   const [side, setSide] = useState<"poster" | "description" | null>(null);
   const [sideDone, setSideDone] = useState<{ path?: string; failed?: ErrorWords } | null>(null);

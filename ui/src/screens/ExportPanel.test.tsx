@@ -1549,8 +1549,13 @@ describe("Export panel: graded clips", () => {
     now(r, { status: "done", progress: 1 });
     expect(await screen.findByRole("button", { name: "Go to Export" })).toBeInTheDocument();
     onStep = true;
+    let read = () => {};
+    const view = await a.getExport("p1");
+    a.getExport.mockImplementation(() => new Promise((done) => (read = () => done(view))));
     r.rerender(jobsTree());
-    fireEvent.click(await within(await screen.findByRole("region", { name: "Export" })).findByRole("button", { name: "Keep both" }));
+    await act(async () => {}); // the panel has the question before it has read the name and folder
+    await act(async () => read());
+    fireEvent.click(within(panel()).getByRole("button", { name: "Keep both" }));
     await waitFor(() => expect(a.exportPremiere).toHaveBeenLastCalledWith("p1", "both"));
   });
 
