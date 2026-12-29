@@ -220,7 +220,7 @@ BoothSync never sends your footage or your music. It goes online for these:
 
 ## Good to know
 
-- **Undo** is `⌘Z`, and redo is `⇧⌘Z`. On Import it also brings back a camera, a file or a room sound you removed. The music file has no undo.
+- **Undo** is `⌘Z`, and redo is `⇧⌘Z`. On Import it also brings back a camera, a file or a room sound you removed. On Sync it takes back a move. The music file has no undo.
 - **Keyboard shortcuts**: press `?` to see the ones for the screen you are on.
 - **Tours**: the Help button replays the short tour of each step.
 - **Panels and rows**: drag the side panel by its title to move it left or right. Drag a row's bottom edge to resize it, and use its arrow to fold it.
@@ -230,7 +230,8 @@ BoothSync never sends your footage or your music. It goes online for these:
 
 | What you see | What to do |
 |---|---|
-| Files missing, or offline | Connect the drive your recordings are on |
+| Offline | Connect the drive your recordings are on |
+| Files were moved or deleted | Press **Locate…** and choose the files, or the folder they are in now. Your sync, cuts and clips stay as they were |
 | Couldn't sync a camera | Press **Try again**, or line it up by hand |
 | The first analysis fails | Check your internet connection, then press **Try again** |
 | BoothSync isn't responding | Quit it and open it again |
