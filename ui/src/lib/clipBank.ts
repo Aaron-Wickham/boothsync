@@ -13,8 +13,9 @@ export const CLIP_MIN_BEATS = 4;
 export const TOO_SHORT = "A clip needs at least 4 beats.";
 export const ENGINE_DOWN = "Reconnecting…";
 export const NO_CLIP_SELECTION = "Select a drop, section or range to add a clip.";
-/** the engine's drop match window (clips.py DROP_MATCH_S) */
+/** A clip keeps its drop when the drop moves by up to this much (clips.py DROP_MATCH_S and DROP_MOVED_BEATS). */
 const DROP_MATCH_S = 0.05;
+const DROP_MOVED_BEATS = 0.5;
 
 /** What to save: a drop (the engine picks its lead in and end from the music) or a span (a part keeps its name). */
 export type ClipSpec = { kind: "drop"; t: number } | { kind: "span"; start: number; end: number; name?: string };
@@ -50,12 +51,21 @@ export function tooShort(s: ClipSpec, grid: Grid | null): boolean {
   return s.end - s.start < CLIP_MIN_BEATS * beatPeriod(grid) - 1e-6;
 }
 
+const anchorOf = (d: EffectiveDrop) => d.anchor_t ?? d.t;
+/** The drop a drop clip is of, as the engine picks it (clips.py _drop_of): the nearest one, within half a beat. */
+function dropOf(a: AnalysisData, t: number): EffectiveDrop | null {
+  const reach = Math.max(DROP_MATCH_S, DROP_MOVED_BEATS * beatPeriod(a.grid));
+  const off = (d: EffectiveDrop) => Math.abs(anchorOf(d) - t);
+  const best = a.drops.filter((d) => d.visible).reduce<EffectiveDrop | null>((b, d) => (b && off(b) <= off(d) ? b : d), null);
+  return best && off(best) <= reach ? best : null;
+}
+
 /** The clip already saved for this spec: a drop by its time, a span by its ends (±1 frame). */
 export function existingClip(clips: Clip[], s: ClipSpec, a: AnalysisData | null, frame: number): Clip | null {
   if (s.kind === "drop") {
     const d = a?.drops.find((x) => Math.abs(x.t - s.t) < 1e-6);
-    const near = (t: number | null) => t !== null && (Math.abs(t - s.t) <= DROP_MATCH_S || (d?.anchor_t != null && Math.abs(t - d.anchor_t) <= DROP_MATCH_S));
-    return clips.find((c) => c.source === "drop" && near(c.drop_t)) ?? null;
+    const same = (t: number) => (a && d ? dropOf(a, t) === d : Math.abs(t - s.t) <= DROP_MATCH_S);
+    return clips.find((c) => c.source === "drop" && c.drop_t !== null && same(c.drop_t)) ?? null;
   }
   const tol = Math.max(frame, 1e-3);
   return clips.find((c) => c.source === "span" && Math.abs(c.start - s.start) <= tol && Math.abs(c.end - s.end) <= tol) ?? null;
