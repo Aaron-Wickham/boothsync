@@ -20,9 +20,9 @@ interface Inputs {
   view: SyncView;
 }
 
-/** Sync check: hearing the spot, the music and the camera on one clock, with the playhead over the waveform. */
 export type SyncAudition = ReturnType<typeof useSyncAudition>;
 
+/** Sync check: hearing the spot, the music and the camera on one clock, with the playhead over the waveform. */
 export function useSyncAudition({ project, rec, sync, hasResult, masterAvailable, away, view }: Inputs) {
   const { camT, checksByEar, isRoom, lineUpShown, masterT, toolsOpen, wavesShown, win, zoom } = view;
   // ---- audition: two engine-cut clips on one clock ----------------------------

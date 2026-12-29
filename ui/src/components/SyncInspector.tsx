@@ -1,27 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useContext, useMemo, useRef, type RefObject } from "react";
 import { LiveColourContext } from "../lib/liveColour";
 import { api } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { jobErrorReason, plainJobError } from "../lib/errors";
-import { isTyping } from "../lib/shortcuts";
-import { topLayerOpen } from "../ui/layers";
 import { checkedByUser, openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { toMaster } from "../lib/syncMap";
-import {
-  cycleZoom,
-  detailsRows,
-  frameS as frameOf,
-  jumpPoint,
-  movedText,
-  movesPhrase,
-  nextOutlier,
-  offsetText,
-  rowStatus,
-  startsText,
-  ZOOMS,
-  type NudgeQueueState,
-} from "../lib/syncReview";
+import { detailsRows, frameS as frameOf, movedText, movesPhrase, offsetText, rowStatus, startsText, ZOOMS, type NudgeQueueState } from "../lib/syncReview";
 import ConfirmDialog from "./ConfirmDialog";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -42,10 +27,7 @@ import { useSyncView } from "../lib/useSyncView";
 import { useSyncTraces } from "../lib/useSyncTraces";
 import { useSyncAudition } from "../lib/useSyncAudition";
 import { useSyncDecisions } from "../lib/useSyncDecisions";
-
-const MS10 = 0.01;
-/** PageUp/PageDown and [ ] step on the time bar (no check points): one engine window step. */
-const TIMEBAR_STEP_S = 30;
+import { MS10, TIMEBAR_STEP_S, useSyncKeys } from "../lib/useSyncKeys";
 
 export interface Props {
   project: Project;
@@ -78,18 +60,6 @@ export interface Props {
 /** "Another spot" goes a quarter of the way through the recording's spots, so a slip shows. */
 const SPOT_JUMPS = 4;
 
-/**
- * Where Space means "audition": nothing focused, the table, the check-point strip, the waveform, and
- * the controls marked `data-space="audition"` (nudge, zoom, mark and step buttons, Audition, Loop).
- * Everywhere else (Try again, Undo, Sync again, Continue, dialogs, text fields) Space keeps its own meaning.
- */
-const spaceAuditions = (t: EventTarget | null) => {
-  if (!(t instanceof Element) || t === document.body || t === document.documentElement) return true;
-  if (t.closest("input, textarea, select, summary, .sync-table button")) return false;
-  return !!t.closest('.sync-table, .inspector .side-title, [role="listbox"], .waveform, [data-space="audition"]');
-};
-
-
 export default function SyncInspector(props: Props) {
   const { project, camera, recording: rec, sync, queue, syncJob, readOnly, headingRef } = props;
   const fps: Fps = useMemo(() => project.settings.fps ?? { num: 30, den: 1 }, [project.settings.fps]);
@@ -111,7 +81,7 @@ export default function SyncInspector(props: Props) {
   const syncView = useSyncView({ project, camera, rec, sync, fps, stored, hasResult, needsOffset, fixing: props.fixing });
   const {
     masterT, setMasterT, mappedRecT, pointIdx, visited, windows, res, selectPoint, zoom, setZoom, mode, pickMode, win, ticks,
-    isRoom, silentCamera, fixShown, toolsOpen, setToolsOpen, wavesShown, lineUpShown, setLineUp, openLineUp, openManual,
+    isRoom, silentCamera, fixShown, toolsOpen, setToolsOpen, lineUpShown, setLineUp, openLineUp, 
     typedOpen, setTypedOpen, manualInput, camT, setCamT, frameRecT, linedUp,
   } = syncView;
 
@@ -125,92 +95,11 @@ export default function SyncInspector(props: Props) {
 
   const decisions = useSyncDecisions(props, { fps, stored, hasResult, locked, view: syncView, audition });
   const {
-    announce, say, canNudge, nudge, resetNudge, busyQueue, accepting, canAccept, actionError, undone, undoGone, undoing, undo,
+    announce, canNudge, nudge, resetNudge, busyQueue, accepting, canAccept, actionError, undone, undoGone, undoing, undo,
     confirmRerun, setConfirmRerun, rerunning, rerunError, setRerunError, rerun, askRerun, saveManual, looksRight,
   } = decisions;
 
-  // ---- keys ------------------------------------------------------------------
-  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, looksRight, toggleAudition, openManual, pointIdx, windows, lineUpShown, leaveLineUp: needsOffset ? null : () => setLineUp(false), wavesShown, canListen: !silentCamera && !needsOffset, say });
-  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, looksRight, toggleAudition, openManual, pointIdx, windows, lineUpShown, leaveLineUp: needsOffset ? null : () => setLineUp(false), wavesShown, canListen: !silentCamera && !needsOffset, say };
-  useEffect(() => {
-    let swallowSpaceUp = false;
-    const onKey = (e: KeyboardEvent) => {
-      // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
-      if (topLayerOpen() || isTyping(e.target)) return;
-      const k = keys.current;
-      const noMods = !e.metaKey && !e.ctrlKey;
-      if (noMods && (e.code === "BracketLeft" || e.code === "BracketRight")) {
-        e.preventDefault();
-        const dir = e.code === "BracketRight" ? 1 : -1;
-        const ws = k.windows;
-        if (!ws.length) {
-          if (!e.altKey) setMasterT((t) => Math.max(0, t + dir * TIMEBAR_STEP_S));
-        } else if (e.shiftKey) k.selectPoint(jumpPoint(ws, dir > 0 ? "last" : "first"));
-        else if (e.altKey) {
-          const i = nextOutlier(ws, k.pointIdx, dir);
-          if (i >= 0) k.selectPoint(i);
-        } else k.selectPoint(Math.max(0, Math.min(ws.length - 1, k.pointIdx + dir)));
-        return;
-      }
-      if (e.altKey && noMods) {
-        const nudgeKey = e.key === "ArrowRight" || e.key === "ArrowLeft" || e.code === "Digit0";
-        if (nudgeKey && k.lineUpShown) {
-          // the flow sets the offset; a nudge would move the old fit underneath it
-          e.preventDefault();
-          k.say("Moving is off while lining up by hand.");
-        } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-          e.preventDefault();
-          const sign = e.key === "ArrowRight" ? 1 : -1;
-          k.nudge(sign * (e.shiftKey ? MS10 : frame));
-        } else if (e.code === "Digit0") {
-          e.preventDefault();
-          k.resetNudge();
-        }
-        return;
-      }
-      if (!noMods || e.altKey) return;
-      if (e.key === "Escape" && k.lineUpShown && k.leaveLineUp) {
-        // M opened it; Esc is its Back
-        e.preventDefault();
-        k.leaveLineUp();
-      } else if (e.key === "Enter" && e.shiftKey) {
-        // only where he is looking: a stray ⇧↵ in the table must not accept a row
-        if (e.target instanceof Element && sectionRef.current?.contains(e.target)) {
-          e.preventDefault();
-          // Accept is hidden while lining up by hand: ⇧↵ must not accept the fit behind it
-          // (a silent camera or one that must be lined up has no listening to go back to)
-          if (k.lineUpShown) k.say(k.canListen ? "Go back first, then press Looks right." : "Press These line up when both are on the same moment.");
-          else k.looksRight();
-        }
-      } else if (e.key === " " && spaceAuditions(e.target)) {
-        // also on a just-clicked nudge button or the strip: Space means listen, never "press again"
-        e.preventDefault();
-        swallowSpaceUp = true;
-        k.toggleAudition();
-      } else if (e.code === "KeyZ" && k.wavesShown) {
-        e.preventDefault();
-        setZoom((z) => cycleZoom(z, e.shiftKey ? -1 : 1));
-      } else if (e.code === "KeyB" && !e.shiftKey && k.wavesShown) {
-        e.preventDefault();
-        k.pickMode(k.mode === "beats" ? "waveform" : "beats");
-      } else if (e.code === "KeyM" && !e.shiftKey) {
-        e.preventDefault();
-        k.openManual();
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === " " && swallowSpaceUp) {
-        swallowSpaceUp = false;
-        e.preventDefault(); // a focused button would otherwise activate on keyup
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("keyup", onKeyUp, true);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("keyup", onKeyUp, true);
-    };
-  }, [frame, setMasterT, setZoom]);
+  useSyncKeys({ needsOffset, frame, sectionRef, view: syncView, audition, decisions });
 
   // ---- render ----------------------------------------------------------------
   const effective = sync ? sync.offset_s + sync.nudge_s : 0;
