@@ -8,10 +8,12 @@ on:
   push:
     branches: [main]
 
-# a newer push to the same pull request replaces the run in progress
+# Actions are named by commit, so what runs only changes in a pull request (.github/dependabot.yml opens them).
+
+# a newer push to the same pull request replaces the run in progress; on main every commit's run finishes
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -25,10 +27,10 @@ jobs:
       run:
         working-directory: ui
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: lts/*
+          node-version: 26
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci
@@ -54,12 +56,12 @@ jobs:
       run:
         working-directory: engine
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: ffmpeg
         run: |
           /home/linuxbrew/.linuxbrew/bin/brew install --quiet ffmpeg
           echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: engine/uv.lock
@@ -88,16 +90,25 @@ jobs:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: lts/*
+          node-version: 26
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - uses: astral-sh/setup-uv@v10.4.2 # test/runtime.test.js reads the engine's imports with Python
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2; test/runtime.test.js reads the engine's imports with Python
         with:
           enable-cache: false
       # no package's install script (the auto-release installs the same way); the tests stub Electron out
       - run: npm ci --ignore-scripts
       - name: Tests
         run: npm test
+
+  scripts:
+    name: Shell scripts (shellcheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # SC2337 (a pipe into grep -q) is in build-ffmpeg.sh, where any edit makes everyone download the engine again
+      - run: shellcheck -S warning -e SC2337 scripts/*.sh desktop/scripts/*.sh

@@ -1,0 +1,23 @@
+# Pull requests for newer versions, once a month, small ones together; security fixes come on their own when Dependabot
+# security updates are on (Settings > Advanced Security). Merging one is a release like any other merge. Their titles start
+# with "chore(deps", which the release notes leave out.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: [/desktop, /ui]
+    schedule: { interval: monthly }
+    commit-message: { prefix: chore, include: scope }
+    groups:
+      small: { update-types: [minor, patch] }
+  - package-ecosystem: uv
+    directory: /engine
+    schedule: { interval: monthly }
+    commit-message: { prefix: chore, include: scope }
+    groups:
+      small: { update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    commit-message: { prefix: chore, include: scope }
+    groups:
+      actions: { patterns: ["*"] }

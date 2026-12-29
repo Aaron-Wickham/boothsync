@@ -1,0 +1,27 @@
+# Every pull request says what it changes for the people using BoothSync, or that they won't notice: the same lines the
+# release's notes are made of (desktop/scripts/release-notes.js). A workflow of its own, so editing the description
+# checks it again without running every test.
+name: Release note
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: release-note-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  release-note:
+    name: Release note
+    if: github.event.pull_request.user.login != 'dependabot[bot]' # its pull requests count as "none"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node desktop/scripts/check-release-note.js
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
