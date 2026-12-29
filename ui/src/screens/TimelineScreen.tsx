@@ -52,18 +52,18 @@ import { edits, PAUSED } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { NextStepButton } from "../shell/NextStep";
-import { Panel, PanelNote, StepNote } from "../ui/Panel";
+import { Panel, StepNote } from "../ui/Panel";
 import { Switch } from "../ui/Switch";
 import { WaitingSync } from "../components/IssueList";
 import { type VideoView } from "../components/Transport";
 import RoomAudition from "../components/RoomAudition";
 import { useRoomRow } from "../lib/useRoomSound";
 import { ResetRows, ShowSwitches } from "../components/TransportExtras";
-import { LayoutChoices, SideRail, SideSlot, VideoRail } from "../components/Workspace";
+import { LayoutChoices, VideoRail } from "../components/Workspace";
 import { Divider } from "../ui/Divider";
 import { EdgeDragContext } from "../lib/edgeDrag";
 import { cameraGroup, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleToSlider, sliderToScale } from "../lib/laneSizes";
-import { MAIN_MIN_W, SIDE_W, TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax, workRows } from "../lib/useWorkspaceLayout";
+import { TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import { ColourPanel } from "../components/colour/ColourPanel";
 import { StageBar, StageCameras, StageOver, StageScopes } from "../components/colour/Stage";
@@ -100,6 +100,7 @@ import { useTimelineKeys } from "../lib/useTimelineKeys";
 import { useDropsSide } from "../lib/useDropsSide";
 import { useTimelineShows } from "../lib/useTimelineShows";
 import { useSectionExtras } from "../components/timeline/useSectionExtras";
+import { useWorkspaceCells } from "../components/timeline/useWorkspaceCells";
 
 const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
@@ -953,7 +954,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // ---- the workspace: which panels show where, folded or not, on which side ----
   const L = ws.layout;
-  const onLeft = L.side === "left";
   const topName = onClips ? "Clip" : onExport ? "Export" : onColour ? "Color" : step === "motion" ? "Motion" : "Cuts";
   // no cameras: the steps that need one say so where their panel would be (Drops works from the music alone)
   const wantsCamera = lanes.length === 0 && master !== "unset" && !onDrops;
@@ -1100,61 +1100,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           songMaybe={songMaybe}
         />) }
             : null;
-  // the side column (audit U14): the step's panel, stacked over the song map's or the cut's when one shows, runs the
-  // window's height beside the picture and the timeline (never a box squeezed in beside the picture)
-  const sideStack = [...(topShown ? [{ name: topName, el: <PanelNote.Provider value={wantsCamera ? null : panelNote}>{stepPanel}</PanelNote.Provider> }] : []), ...(bottom ? [bottom] : [])];
-  const bodySide = sideStack.length > 0;
-  const stackName = sideStack.map((x) => x.name).join(" · ");
-  // a dot on a folded panel's rail when something new opened in it meanwhile
-  const foldedAs = useRef<string | null>(null);
-  useEffect(() => {
-    foldedAs.current = L.sideCollapsed ? stackName : null;
-    // only when it folds: what it showed then is what "new" is measured against
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [L.sideCollapsed]);
-  const attention = L.sideCollapsed && foldedAs.current !== null && stackName !== "" && stackName !== foldedAs.current;
-  const screenRef = useRef<HTMLDivElement>(null);
-  const workRef = useRef<HTMLDivElement>(null);
-  const sideDivider = (key: string) => (
-    <Divider
-      key={key}
-      orientation="vertical"
-      label="Panel width"
-      value={L.sideW}
-      min={SIDE_W.min}
-      max={SIDE_W.max}
-      sign={onLeft ? 1 : -1}
-      onChange={ws.setSideW}
-      onDrag={(w) => screenRef.current?.style.setProperty("--side-w", `${w}px`)}
-      onCancel={() => screenRef.current?.style.setProperty("--side-w", `${L.sideW}px`)}
-      measure={() => {
-        const work = workRef.current;
-        const slot = work?.querySelector<HTMLElement>(":scope > .ws-side-slot");
-        // not laid out (a test, a hidden window): the stored width and its own limits stand
-        return work && slot && slot.offsetWidth > 0 ? { value: slot.offsetWidth, max: Math.min(SIDE_W.max, work.clientWidth - MAIN_MIN_W) } : null;
-      }}
-      onReset={() => ws.setSideW(SIDE_W.def)}
-    />
-  );
-  /** the main column's parts, then the divider and the panel (or its rail): the grid's areas place them */
-  // every part carries its own key: the timeline and the picture never remount when a panel comes, goes or moves
-  const cells = (main: ReactNode, name: string, panel: ReactNode, dividerKey: string): ReactNode[] => {
-    const nodes = L.sideCollapsed
-      ? [main, <SideRail key={`${dividerKey}-rail`} name={name} side={L.side} attention={attention} onOpen={() => ws.setSideCollapsed(false)} />]
-      : [
-          main,
-          sideDivider(dividerKey),
-          <SideSlot key={`${dividerKey}-slot`} name={name} side={L.side} width={L.sideW} onCollapse={() => ws.setSideCollapsed(true)} onMove={ws.setSide} screenRef={workRef}>
-            {panel}
-          </SideSlot>,
-        ];
-    // on the left the panel also comes first in the page, so Tab reaches things in the order they are seen
-    return onLeft ? nodes.reverse() : nodes;
-  };
-  const videoBox = useRef<HTMLDivElement>(null);
-  const screenStyle = { "--side-w": `${L.sideW}px` } as React.CSSProperties;
   const hasPicture = lanes.length > 0;
-  const rowsFor = (h: number | null) => workRows(h, hasPicture && !L.videoCollapsed);
+  const { screenRef, workRef, videoBox, screenStyle, rowsFor, bodySide, sideStack, stackName, cells } = useWorkspaceCells({ ws, hasPicture, topShown, topName, topNote: wantsCamera ? null : panelNote, stepPanel, bottom });
 
 
   // the main column: the picture, the transport and the timeline; keyed, so a panel coming, going or moving never remounts it
