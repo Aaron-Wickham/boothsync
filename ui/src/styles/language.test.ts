@@ -17,8 +17,8 @@ const hits = (files: [string, string][], rule: RegExp) =>
   files.flatMap(([f, s]) => s.split("\n").flatMap((l, i) => (rule.test(l) ? [`${f}:${i + 1}: ${l.trim().slice(0, 120)}`] : [])));
 
 /** Full-bleed timeline rows and the thin lines between them (a rounded cut or section would leave gaps in its lane),
- * and two whose radius is on another rule: the divider's bar, and a table row's first and last cells. */
-const SQUARE_OK = [/^\.lane-head\b/, /^\.song(:|\.selected)/, /^\.part(:|\.selected)/, /^\.motion-cut\b/, /song-boundary.*::after$/, /^\.lane-grip:.*::before$/, /^\.ws-divider-[vh]:.*::after$/];
+ * and three whose radius is on another rule: the divider's bar, a table row's first and last cells, and the project button (a .btn). */
+const SQUARE_OK = [/^\.lane-head\b/, /^\.song(:|\.selected)/, /^\.part(:|\.selected)/, /^\.motion-cut\b/, /song-boundary.*::after$/, /^\.lane-grip:.*::before$/, /^\.ws-divider-[vh]:.*::after$/, /^\.project-switch\b/];
 const STATE = /:hover|\.(selected|on|current|sel|active)\b|\[aria-(selected|checked|pressed|expanded|current)[^\]]*\]|\[data-current\]/;
 
 /** Rules that paint a background on a hovered or picked element that no rule gives a border-radius. */
@@ -43,6 +43,34 @@ function squareHighlights(): string[] {
     })
     .filter((r) => !SQUARE_OK.some((ok) => ok.test(r.sel)))
     .map((r) => `${r.f}: ${r.sel}`);
+}
+
+/** What you click or type in. Each is styled once; another rule may place it, not reshape it. */
+const CONTROL = /\.(btn|input|segmented|number-box|menu-item|chips|checks-pill|rail-link|ladder-pill|disclosure-btn|tracklist-field)$/;
+/** The only things round by nature: switches, sliders, dots, thin bars and grips, counts. */
+const ROUND = /switch|slider|dot|grip|knob|strip|progress|have$|step-num|cov-line|check-span|::(before|after)$|trail-step|edge|bar$|style-mark|lane-grip/;
+const CONTROL_SIZE: [string, RegExp][] = [
+  ["border-radius", /^var\(--r-(ctl|sm)\)$/],
+  ["height", /^(auto|100%|var\(--(ctl-h|ctl-h-sm|btn-h-lg|icon-hit|hit-min)\)|calc\(var\(--ctl-h(-sm)?\) - 2 \* var\(--seg-inset\)\)|calc\(6 \* 1\.4em\))$/],
+  ["padding", /^(0|var\(--(sp-[1-4]|seg-inset)\))( (0|var\(--sp-[1-4]\)))*$/],
+  ["font-size", /^(inherit|var\(--fs-(sm|xs)\))$/],
+];
+
+/** Rules that give a control its own corner, height, padding or text size, and pills on what isn't round. */
+function controlDrift(files: [string, string][]): string[] {
+  return files.flatMap(([f, css]) =>
+    [...strip(css, false).matchAll(/([^{};]+)\{([^{}]*)\}/g)].flatMap(([, sels, body]) =>
+      sels.split(/,(?![^(]*\))/).flatMap((raw) => {
+        const sel = raw.trim().replace(/\s+/g, " ");
+        const last = sel.replace(/:(not|has|is|where)\((?:[^()]|\([^()]*\))*\)/g, "").split(/[\s>+~]+/).at(-1)!;
+        const control = (last.match(/\.[\w-]+/g) ?? []).some((c) => CONTROL.test(c)) && !last.includes("::");
+        const value = (name: string) => body.match(new RegExp(`(?:^|[;\\s])(?:min-)?${name}(?:-inline)?: ([^;]+)`))?.[1].trim();
+        const bad = control ? CONTROL_SIZE.filter(([name, ok]) => value(name) !== undefined && !ok.test(value(name)!)).map(([name]) => `${name}: ${value(name)}`) : [];
+        if (!control && value("border-radius") === "var(--r-pill)" && !ROUND.test(sel)) bad.push("a pill on what isn't round");
+        return bad.map((b) => `${f}: ${sel}: ${b}`);
+      }),
+    ),
+  );
 }
 
 describe("one design language", () => {
@@ -102,6 +130,18 @@ describe("one design language", () => {
 
   it("no square corners: whatever lights up on hover or when picked has a radius", () => {
     expect(squareHighlights()).toEqual([]);
+  });
+
+  it("one shape and one set of sizes for every control (DESIGN §5)", () => {
+    expect(controlDrift(Object.entries(styles))).toEqual([]);
+    // it catches what it is for
+    const drift = (css: string) => controlDrift([["x.css", css]]).length;
+    expect(drift(".foo .btn { border-radius: var(--r-pill); }")).toBe(1);
+    expect(drift(".foo > .input { height: 30px; }")).toBe(1);
+    expect(drift(".btn.foo { padding: 0 var(--sp-5); }")).toBe(1);
+    expect(drift(".menu-item { font-size: var(--fs-lg); }")).toBe(1);
+    expect(drift(".new-pill { border-radius: var(--r-pill); }")).toBe(1);
+    expect(drift(".foo .btn { padding: 0 var(--sp-3); height: var(--ctl-h-sm); }")).toBe(0);
   });
 
   it("a focus ring is never square: the global rule rounds any element with no radius of its own", () => {

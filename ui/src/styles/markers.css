@@ -44,6 +44,6 @@
 }
 .float-line > * { grid-column: 2; }
 .popover.song-bar {
-  position: static; width: auto; max-height: none; pointer-events: auto; display: flex; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-pill); white-space: nowrap;
+  position: static; width: auto; max-height: none; pointer-events: auto; display: flex; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-md); white-space: nowrap;
 }
 .song-bar .btn { min-height: var(--hit-min); font-size: var(--fs-sm); }

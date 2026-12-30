@@ -40,12 +40,12 @@
 .stage-cam-more { flex: none; min-height: 1lh; margin: 0; }
 
 .stage-over { grid-area: 1 / 1; position: relative; pointer-events: none; z-index: var(--z-2); }
-.stage-cap { position: absolute; left: var(--sp-3); bottom: var(--sp-3); max-width: calc(50% - 2 * var(--sp-3)); padding: var(--sp-1) var(--sp-3); font: var(--type-control); overflow-wrap: anywhere; background: var(--tile-cap-bg); border-radius: var(--r-lg); }
+.stage-cap { position: absolute; left: var(--sp-3); bottom: var(--sp-3); max-width: calc(50% - 2 * var(--sp-3)); padding: var(--sp-1) var(--sp-3); font: var(--type-control); overflow-wrap: anywhere; background: var(--tile-cap-bg); border-radius: var(--r-ctl); }
 .stage-cap > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* a very long name: two lines, all of it on its camera tile */
 .stage-cap.right { left: auto; right: var(--sp-3); }
 .stage-line { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--text); }
 .stage-pick { position: absolute; inset: 0; cursor: crosshair; pointer-events: auto; }
-.stage-pick-say { position: absolute; top: var(--sp-3); left: 50%; transform: translateX(-50%); padding: var(--sp-1) var(--sp-3); font: var(--type-control); white-space: nowrap; background: var(--tile-cap-bg); border-radius: var(--r-lg); }
+.stage-pick-say { position: absolute; top: var(--sp-3); left: 50%; transform: translateX(-50%); padding: var(--sp-1) var(--sp-3); font: var(--type-control); white-space: nowrap; background: var(--tile-cap-bg); border-radius: var(--r-ctl); }
 /* an area's shape on the picture: white with a dark edge, so it shows on any light */
 .area-layer { position: absolute; inset: 0; overflow: hidden; }
 .area-shape { position: absolute; overflow: visible; touch-action: none; }
@@ -76,7 +76,7 @@
 .look-file { overflow-wrap: anywhere; }
 .colour-who { display: flex; align-items: center; gap: var(--sp-2); margin: 0; min-height: var(--hit-min); overflow-wrap: anywhere; }
 .tool-actions { display: flex; gap: var(--sp-3); }
-.grade-rows { container-type: inline-size; }
+.grade-rows { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-2); }
 .colour-panel .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 
 .wheels { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
@@ -107,7 +107,7 @@
 .curve-point:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: var(--sp-2); padding: var(--sp-1); }
-.swatch { display: grid; place-items: center; aspect-ratio: 1; padding: 0; border: 0; border-radius: var(--r-md); cursor: pointer; background: oklch(0.65 0.17 var(--hue)); }
+.swatch { display: grid; place-items: center; aspect-ratio: 1; padding: 0; border: 0; border-radius: var(--r-ctl); cursor: pointer; background: oklch(0.65 0.17 var(--hue)); }
 .swatch[data-colour="red"] { background: var(--pick-red); }
 .swatch[data-colour="skin"] { background: var(--pick-skin); }
 .swatch[data-colour="yellow"] { background: var(--pick-yellow); }

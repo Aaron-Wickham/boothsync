@@ -13,15 +13,11 @@
 
 /* ---- one number per line: its name, the slider, the number typed, its unit; the name goes above it in a narrow panel ---- */
 .motion-numbers { container-type: inline-size; }
-.amount { display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-2); min-height: var(--row-h); }
+.amount { display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-2); min-height: var(--ctl-h-sm); }
 .amount.lead { grid-template-columns: auto calc(var(--label-w) - var(--sp-4)) minmax(0, 1fr) auto; }
 .amount > .t-label { min-width: 0; overflow-wrap: anywhere; }
 .amount > .slider { width: 100%; }
 .amount-value { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
-/* the slider beside it is the control, so the number is a quiet fill: its edge shows when it is pointed at or typed in */
-.amount-value > .number-box { background: var(--surface-3); }
-.amount-value > .number-box:not(:hover, :focus-within) { border-color: transparent; }
-.amount-value > .number-box:has(> input:disabled) { border-color: transparent; }
 .amount.off > .t-label, .choice-line.off > .t-label { opacity: var(--disabled-opacity); }
 @container (max-width: 270px) {
   .amount { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; padding-block: var(--sp-1); }
