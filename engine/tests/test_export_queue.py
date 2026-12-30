@@ -29,6 +29,7 @@ class Renders:
         self.began: list[tuple[str, object, object]] = []
         self.go = threading.Semaphore(0)
         self.fail: Exception | None = None
+        self.notes: list[str] = []
 
     def __call__(self, seq, dest, looks, spec=None, *, cancel=None, progress=None, tag="", **_kw):
         self.began.append((dest.name, seq, spec))
@@ -39,7 +40,7 @@ class Renders:
             exc, self.fail = self.fail, None
             raise exc
         dest.write_bytes(b"video")
-        return RenderResult(path=dest, encoder="libx264", seconds=1.0, frames=seq.duration)
+        return RenderResult(path=dest, encoder="libx264", seconds=1.0, frames=seq.duration, notes=list(self.notes))
 
 
 @pytest.fixture
@@ -438,3 +439,100 @@ def test_a_numbered_name_that_was_taken_meanwhile_gets_the_next_number(client, p
     renders.go.release(2)
     until(lambda: len(names(client, "done")) == 2)
     assert sorted(names(client, "done")) == ["set (3).mp4", "set.mp4"] and (exports / "set (2).mp4").read_bytes() == b"someone else's"
+
+
+# ------------------------------------------------------------------ several in one go
+
+
+def batch(client, pid, **body):
+    return client.post(url(pid, "/render/batch"), json=body)
+
+
+@pytest.fixture
+def two(client, pid):
+    """Two clips that can be saved."""
+    for a in (10.0, 30.0):
+        assert client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "add_span", "start": a, "end": a + 16.0}]}).status_code == 200
+    return [c["id"] for c in client.get(f"/api/projects/{pid}/clips").json()["clips"] if c["in_range"]]
+
+
+def test_a_batch_saves_the_clips_first_and_the_full_set_last(client, pid, two, renders):
+    r = batch(client, pid, full_set=True, clip_ids=two)
+    assert r.status_code == 200, r.text
+    got = r.json()
+    items = line(client)["items"]
+    assert [i["clip_id"] for i in items] == [*two, None] and [i["id"] for i in items] == got["ids"]
+    assert {i["batch"] for i in items} == {got["batch"]}
+    renders.go.release(3)
+    assert until(lambda: [i["status"] for i in line(client)["items"]] == ["done"] * 3)
+
+
+def test_a_saved_one_keeps_what_there_is_to_know_about_it(client, pid, renders):
+    renders.notes = ["The sound is a little quieter than asked."]
+    assert save(client, pid).status_code == 200
+    assert line(client)["items"][0]["notes"] == []
+    renders.go.release(1)
+    assert until(lambda: line(client)["items"][0]["status"] == "done")
+    assert "The sound is a little quieter than asked." in line(client)["items"][0]["notes"]
+
+
+def test_a_batch_asks_about_a_taken_name_before_anything_is_in_line(client, pid, two, renders):
+    out = client.app.state.store.project_dir(pid) / "exports"
+    out.mkdir(exist_ok=True)
+    (out / "Gig.mp4").write_bytes(b"mine")
+    r = batch(client, pid, full_set=True, clip_ids=two, exists="ask")
+    assert (r.status_code, r.json()["error"]) == (409, "file_exists")
+    assert line(client)["items"] == []
+    assert batch(client, pid, full_set=True, clip_ids=two, exists="both").status_code == 200
+    assert line(client)["items"][-1]["file"] == "Gig (2).mp4"
+
+
+def test_a_batch_needs_room_for_the_lot(client, pid, two, renders, monkeypatch):
+    each = batch(client, pid, clip_ids=two)
+    assert each.status_code == 200
+    size = sum(i["bytes"] for i in line(client)["items"])
+    for i in reversed(line(client)["items"]):
+        client.delete(f"/api/exports/{i['id']}")
+    assert until(lambda: not line(client)["items"])
+    usage = shutil.disk_usage("/")
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: usage._replace(free=size))
+    assert batch(client, pid, clip_ids=two).json()["error"] == "no_room"
+    assert line(client)["items"] == []
+
+
+def test_a_batch_that_cannot_be_added_whole_adds_nothing(client, pid, two, renders, monkeypatch):
+    real, n = export_queue.copy_project, []
+
+    def second_fails(*a):
+        n.append(1)
+        if len(n) == 2:
+            raise OSError(28, "No space left on device")
+        real(*a)
+
+    monkeypatch.setattr(export_queue, "copy_project", second_fails)
+    assert batch(client, pid, clip_ids=two).json()["error"] == "cannot_queue"
+    assert until(lambda: not line(client)["items"])
+
+
+@pytest.mark.parametrize("body", [{}, {"full_set": False, "clip_ids": []}, {"clip_ids": "a"}, {"full_set": 1}, {"clip_ids": [1]}, {"full_set": True, "more": 1}])
+def test_a_batch_that_says_nothing_is_refused(client, pid, body):
+    assert batch(client, pid, **body).status_code == 400
+
+
+def test_a_batch_with_a_clip_that_is_gone_adds_nothing(client, pid, two, renders):
+    assert batch(client, pid, full_set=True, clip_ids=[*two, "gone"]).status_code == 404
+    assert line(client)["items"] == []
+
+
+def test_every_saved_one_of_the_last_batch_stays_on_the_list(client):
+    q = client.app.state.export_queue
+
+    def done(n, batch):
+        return [export_queue.Item(project_id="p", project_name="P", dest=f"/x/{batch}{i}.mp4", status="done", batch=batch) for i in range(n)]
+
+    q.past = [*done(12, "old"), *done(14, "new")]
+    q._forget_old()
+    assert [i.batch for i in q.past] == ["new"] * 14
+    q.past = [*done(14, "new"), *done(3, None)]
+    q._forget_old()
+    assert len(q.past) == export_queue.KEEP_DONE

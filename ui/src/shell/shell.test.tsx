@@ -145,7 +145,7 @@ describe("step nav", () => {
     renderAt();
     const nav = await screen.findByRole("navigation", { name: "Project steps" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((l) => l.textContent?.replace(/[✓\d]/g, ""))).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Color", "Export", "Clips"]);
+    expect(links.map((l) => l.textContent?.replace(/[✓\d]/g, ""))).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Color", "Clips", "Export"]);
     expect(links.map((l) => l.getAttribute("href"))).toEqual([
       "/p/p1/import",
       "/p/p1/sync",
@@ -153,8 +153,8 @@ describe("step nav", () => {
       "/p/p1/cuts",
       "/p/p1/motion",
       "/p/p1/colour",
-      "/p/p1/export",
       "/p/p1/clips",
+      "/p/p1/export",
     ]);
   });
 
@@ -167,7 +167,7 @@ describe("step nav", () => {
     await quiet();
   });
 
-  it("⌥3–8 go to Drops, Cuts, Motion, Color, Export and Clips", async () => {
+  it("⌥3–8 go to Drops, Cuts, Motion, Color, Clips and Export", async () => {
     renderAt();
     await screen.findByText("#012 Warehouse");
     await userEvent.keyboard("{Alt>}4{/Alt}");
@@ -181,10 +181,10 @@ describe("step nav", () => {
     await userEvent.keyboard("{Alt>}6{/Alt}");
     expect(where()).toBe("/p/p1/colour");
     await userEvent.keyboard("{Alt>}7{/Alt}");
+    expect(where()).toBe("/p/p1/clips");
+    await userEvent.keyboard("{Alt>}8{/Alt}");
     expect(where()).toBe("/p/p1/export");
     expect(screen.getByRole("link", { name: "Export" })).toHaveAttribute("aria-current", "page");
-    await userEvent.keyboard("{Alt>}8{/Alt}");
-    expect(where()).toBe("/p/p1/clips");
     await userEvent.keyboard("{Alt>}1{/Alt}");
     expect(where()).toBe("/p/p1/import");
   });
@@ -696,8 +696,8 @@ describe("help menu", () => {
     expect(within(sheet).getByText("Go to Clips")).toBeInTheDocument();
     expect(within(sheet).getByText("Go to Export")).toBeInTheDocument();
     const rows = within(sheet).getAllByRole("row").map((r) => r.textContent);
-    expect(rows).toContain("⌥7Go to Export");
-    expect(rows).toContain("⌥8Go to Clips");
+    expect(rows).toContain("⌥7Go to Clips");
+    expect(rows).toContain("⌥8Go to Export");
     expect(within(sheet).getByText("⇧J")).toBeInTheDocument();
   });
 
@@ -1076,7 +1076,7 @@ describe("keyboard, title and announcements", () => {
   it("uses the screen name when idle: each Timeline step by its own name", async () => {
     renderAt("/p/p1/drops");
     await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · BoothSync"));
-    for (const [n, name] of [["4", "Cuts"], ["5", "Motion"], ["6", "Color"], ["7", "Export"], ["8", "Clips"]]) {
+    for (const [n, name] of [["4", "Cuts"], ["5", "Motion"], ["6", "Color"], ["7", "Clips"], ["8", "Export"]]) {
       await userEvent.keyboard(`{Alt>}${n}{/Alt}`);
       await waitFor(() => expect(document.title).toBe(`${name} · #012 Warehouse · BoothSync`));
     }

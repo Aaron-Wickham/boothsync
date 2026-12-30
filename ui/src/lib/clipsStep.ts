@@ -161,7 +161,7 @@ export function clipsExportErrorText(e: unknown): ErrorWords {
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: e.detail ? `${e.code}: ${e.detail}` : e.code };
 }
 
-/** Why Save all clips is off. */
+/** Why clips can't be saved now. */
 export const NOTHING_TO_SAVE = "No clip can be saved yet: each card says why.";
 
 export const NO_DROPS_YET = "No drops yet. Find drops first.";
@@ -184,3 +184,10 @@ export function addEveryDropError(e: ApiError | null): string {
   if (e?.code === "invalid_op" && e.detail) return e.detail; // the engine's plain reason (the bank is full)
   return "Couldn't add the clips. Try again.";
 }
+
+/** The lengths several clips can be given at once (s): a clip is 15 to 60 seconds. */
+export const CLIP_LENGTHS = [15, 30, 45, 60];
+/** a clip this much under one of them has it: it ends on the last bar line before (a bar of slow music is about 3 s) */
+const UNDER_S = 3.5;
+/** The length they all have, if they have one. */
+export const lengthOf = (clips: Clip[]): number | null => CLIP_LENGTHS.find((v) => clips.length > 0 && clips.every((c) => c.seconds <= v + 0.01 && c.seconds > v - UNDER_S)) ?? null;

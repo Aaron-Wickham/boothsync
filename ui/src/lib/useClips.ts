@@ -38,6 +38,8 @@ export interface ClipsHook {
   addEveryDrop: () => Promise<boolean>;
   /** 0 to 4 s in steps of 0.5; drawn at once. */
   setFadeOut: (id: string, seconds: number) => Promise<boolean>;
+  /** several clips at once: one step to undo */
+  setFadeOutMany: (ids: string[], seconds: number) => Promise<boolean>;
   /** the frame that is the clip's poster (master s); null = back to the app's own pick */
   setPoster: (id: string, t: number | null) => Promise<boolean>;
   /** id of the clip the last add made, else null (also null after addEveryDrop: see `lastOutcome().added`) */
@@ -291,6 +293,10 @@ export function useClips(projectId: string): ClipsHook {
     (cid: string, seconds: number) => change([{ op: "set_fade_out", id: cid, seconds }], FADE_OUT_LABEL),
     [change],
   );
+  const setFadeOutMany = useCallback(
+    (ids: string[], seconds: number) => change(ids.map((id) => ({ op: "set_fade_out", id, seconds })), FADE_OUT_LABEL),
+    [change],
+  );
   const setPoster = useCallback((cid: string, t: number | null) => change([{ op: "set_poster", id: cid, t }], POSTER_LABEL), [change]);
 
   const step = useCallback(
@@ -408,6 +414,7 @@ export function useClips(projectId: string): ClipsHook {
       removeMany,
       addEveryDrop,
       setFadeOut,
+      setFadeOutMany,
       setPoster,
       lastAdded: last.added,
       lastExisting: last.existing,
@@ -426,6 +433,6 @@ export function useClips(projectId: string): ClipsHook {
       crowd,
       setCrowd,
     }),
-    [clips, error, status, lastOutcome, pending, add, rename, remove, removeMany, addEveryDrop, setFadeOut, setPoster, last, undo, redo, topUndo, topRedo, refetch, clearRedo, crowd, setCrowd],
+    [clips, error, status, lastOutcome, pending, add, rename, remove, removeMany, addEveryDrop, setFadeOut, setFadeOutMany, setPoster, last, undo, redo, topUndo, topRedo, refetch, clearRedo, crowd, setCrowd],
   );
 }

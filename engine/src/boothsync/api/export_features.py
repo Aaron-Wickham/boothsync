@@ -20,6 +20,7 @@ import dataclasses
 import logging
 import os
 import threading
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -323,6 +324,68 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         except ValueError as exc:
             raise ex._too_short(exc) from None
         return submit_render(svc, project_id, "audio", _sound(project_id, es, audio, exists)).model_dump(mode="json")
+    item, seconds, spec = _item(project_id, clip_id, exists, es, queue, c, folder)
+    ex.room_for(room_bytes(spec, seconds) + queue.owed(folder), folder)
+    item.now = not later
+    with es.project_lock(project_id):
+        item, job = queue.add(item, pdir)
+    return job.model_dump(mode="json") if job is not None else {"id": item.id}
+
+
+MAX_BATCH = 500
+
+
+@router.post("/render/batch")
+def start_batch(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit),
+                svc: Services = Depends(get_services), queue: ExportQueue = Depends(get_queue)) -> dict:
+    """Body {full_set, clip_ids, exists}: several videos in one go, the clips first and the full set last. All of them are
+    looked at before any is put in line (names, lengths, and room for the lot), and one that can't be added takes the
+    others out again. Answers {batch, ids}; how they get on is the export queue's to say."""
+    pdir = svc.store.project_dir(project_id)
+    exists = saving.exists_of(body)
+    asked = {k: v for k, v in body.items() if k != "exists"} if isinstance(body, dict) else {}
+    full, ids = asked.get("full_set", False), asked.get("clip_ids", [])
+    if (not set(asked) <= {"full_set", "clip_ids"} or not isinstance(full, bool) or not isinstance(ids, list)
+            or not all(isinstance(i, str) for i in ids) or not (full or ids) or len(ids) > MAX_BATCH):
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send {full_set: true, clip_ids: [...]}, with at least one of them."})
+    ids = list(dict.fromkeys(ids))
+    c = es.context(project_id)
+    es.require_ready(c)
+    ex._master_path(c.project)
+    if set(ids) - {x.id for x in c.project.clips}:
+        raise ApiError(404, {"error": "unknown_clip", "detail": "One of those clips is no longer there."})
+    if full:
+        es.current(project_id)
+    folder = saving.save_folder(c.project, pdir)
+    batch = uuid.uuid4().hex[:12]
+    made = []
+    # the full set is looked at first: a name that is taken is asked about before any clip gets its first cuts
+    for clip_id in [*([None] if full else []), *ids]:
+        item, seconds, spec = _item(project_id, clip_id, exists, es, queue, c, folder)
+        item.now, item.batch = True, batch
+        made.append((item, room_bytes(spec, seconds)))
+    # each is whole on the disk when it is done; only the one being saved takes its working room on top
+    ex.room_for(sum(i.bytes for i, _ in made) + max(most - i.bytes for i, most in made) + queue.owed(folder), folder)
+    if full:
+        made.append(made.pop(0))
+    added = []
+    try:
+        with es.project_lock(project_id):
+            for item, _ in made:
+                added.append(queue.add(item, pdir)[0].id)
+    except ApiError:
+        for item_id in reversed(added):  # the last first, so none of them starts in between
+            try:
+                queue.remove(item_id)
+            except ApiError:  # it ended meanwhile
+                pass
+        raise
+    return {"batch": batch, "ids": added}
+
+
+def _item(project_id: str, clip_id: str | None, exists: str, es: EditService, queue: ExportQueue, c, folder: Path) -> tuple[Item, float, Any]:
+    """What is put in line to save the full set (`clip_id` None) or a clip: (the item, its length, what it is made as).
+    Refuses what can't be saved, and asks about a name that is taken."""
     which = "set" if clip_id is None else "clip"
     can_make(c.project, which)
     if clip_id is None:
@@ -361,13 +424,9 @@ def start_render(project_id: str, body: Any = Body(None), es: EditService = Depe
         what = ex._fit(f"· {ex._safe_name(label)}")
         asked_name = folder / f"{ex._fit(ex._safe_name(c.project.name))} {what} {ex.now():%Y-%m-%d %H%M}{spec.suffix}"
         dest = queue.free(asked_name)
-    ex.room_for(room_bytes(spec, seconds) + queue.owed(folder), folder)
-    item = Item(project_id=project_id, project_name=c.project.name, clip_id=clip_id, label=label, preset=preset_name(c.project, which, export_presets.mine()),
+    return Item(project_id=project_id, project_name=c.project.name, clip_id=clip_id, label=label, preset=preset_name(c.project, which, export_presets.mine()),
                 made=made_of(spec, rate_of(c.project, which)), dest=str(dest), asked=str(asked_name), exists="replace" if clip_id is None and exists == "replace" else "both",
-                bytes=round(spec.bytes(seconds)), now=not later)
-    with es.project_lock(project_id):
-        item, job = queue.add(item, pdir)
-    return job.model_dump(mode="json") if job is not None else {"id": item.id}
+                bytes=round(spec.bytes(seconds))), seconds, spec
 
 
 def _sound(project_id: str, es: EditService, audio: str, exists: str) -> Callable[[Any], dict]:

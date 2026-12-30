@@ -314,10 +314,9 @@ describe("the list's export (carried review fixes)", () => {
     a.getClips.mockResolvedValue({ clips: two });
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    const go = await l.findByRole("button", { name: "Save all clips" });
+    const add = await l.findByRole("button", { name: "Add a clip" });
     loseEngine();
-    await waitFor(() => expect(go).toBeDisabled());
-    expect(l.getByRole("button", { name: "Add a clip" })).toBeDisabled();
+    await waitFor(() => expect(add).toBeDisabled());
     expect(l.getByRole("button", { name: "More for your clips" })).toBeDisabled();
     expect(l.getByText("Reconnecting…")).toBeVisible();
   });
@@ -420,25 +419,6 @@ describe("Clips: MP4 renders and written files", () => {
     fireEvent.click(within(p.getByRole("group", { name: "Video" })).getByRole("button", { name: "Play" }));
     expect(p.getByLabelText("Saved SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4").getAttribute("src"))
       .toBe(`/api/projects/p1/export/renders/${encodeURIComponent("SET 012 · Song 1 · Drop 1 2026-11-22 1600.mp4")}`);
-  });
-
-  it("Save starts one render per clip that can go, and follows them in one bar", async () => {
-    a.getClips.mockResolvedValue({ clips: [clip(), clip({ id: "d", name: "Song 2 · Drop 1", start: 600, end: 640 }), tooLong] });
-    vi.mocked(renderResult).mockResolvedValue({ path: "/x/exports/c.mp4", seconds: 40, encoder: "h264", frames: 1200, notes: [] });
-    vi.mocked(startRender).mockImplementation(async (_p, what) => job({ id: `j-${"clip_id" in what ? what.clip_id : "set"}`, target: "clip_id" in what ? what.clip_id : "full_set" }));
-    renderAt("/p/p1/clips");
-    const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "Save 2 clips" }));
-    await waitFor(() => expect(vi.mocked(startRender).mock.calls.map(([, w]) => w)).toEqual([{ clip_id: "c" }, { clip_id: "d" }]));
-    act(() => emit({ type: "job", job: job({ id: "j-c", status: "done", progress: 1 }) }));
-    act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "running", progress: 0.5 }) }));
-    expect(await l.findByRole("progressbar", { name: "Saving clips" })).toHaveAttribute("aria-valuenow", "75");
-    expect(l.getByText("Saving 2 of 2")).toBeInTheDocument();
-    // the last file is still being finished: not 100% until it is saved
-    act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "running", progress: 1 }) }));
-    await waitFor(() => expect(l.getByRole("progressbar", { name: "Saving clips" })).toHaveAttribute("aria-valuenow", "99"));
-    act(() => emit({ type: "job", job: job({ id: "j-d", target: "d", status: "done", progress: 1 }) }));
-    expect(await l.findByText("2 clips saved")).toBeInTheDocument();
   });
 
   it("a clip export lists its poster frames and keeps the crowd folder line only with the crowd on", async () => {

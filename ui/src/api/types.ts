@@ -388,6 +388,8 @@ export interface ExportItem {
   project_id: string;
   project_name: string;
   clip_id: string | null;
+  /** The ones asked for in one go on Export have the same word here. */
+  batch?: string | null;
   /** A clip's name; null for the full set. */
   label: string | null;
   /** The preset's name, when nothing in it was changed. */
@@ -400,8 +402,16 @@ export interface ExportItem {
   error: string | null;
   error_code: JobErrorCode | null;
   path: string | null;
+  /** What to know about the saved file (it came out bigger than planned). */
+  notes?: string[];
   /** null while the line waits for Continue, and once it is over. */
   job: Job | null;
+}
+
+/** Several videos put in line at once (POST /export/render/batch). */
+export interface ExportBatch {
+  batch: string;
+  ids: string[];
 }
 
 export interface ExportQueue {
@@ -2231,6 +2241,8 @@ export interface ExportSaves {
   missing: boolean;
   name: string;
   default_name: string;
+  /** bytes free on that folder's disk; null when it can't be asked */
+  free?: number | null;
 }
 
 export interface ExportRates {

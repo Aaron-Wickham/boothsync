@@ -1,0 +1,69 @@
+/* ---- Export: the last step, a screen of its own (components/ExportScreen.tsx) ---- */
+
+.export-page { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.export-cols { flex: 1 1 0; min-height: 0; display: grid; gap: var(--sp-4); grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1.6fr) minmax(312px, 1fr); }
+.export-cols[data-cols="both"] { grid-template-columns: minmax(0, 1.35fr) minmax(312px, 1fr) minmax(312px, 1fr); }
+.export-cols[data-cols="saving"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.export-cols[data-cols="alone"] { grid-template-columns: minmax(0, 560px); justify-content: center; }
+.export-cols > .panel { min-height: 0; }
+.export-skeleton { height: 100%; border-radius: var(--r-lg); }
+.export-nothing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); text-align: center; }
+
+/* a column's foot shows only while it has something to say */
+.export-page .panel-foot:not(:has(.export-foot-info > *)), .export-bar-note:not(:has(.export-foot-info > *)):not(.field-error) { display: none; }
+.export-clips .panel-count { font: var(--type-label); color: var(--text-muted); }
+.export-picks > .panel-body { display: flex; flex-direction: column; gap: var(--sp-5); }
+.export-picks > .panel-body > * { flex: none; }
+.export-page :is(.export-bar, .export-one, .export-over, .export-nothing) p { margin: 0; }
+
+/* what to save: a tile each, ticked or not */
+.save-tile { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-width: 0; min-height: 76px; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1); border: 0; border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font: inherit; text-align: left; }
+button.save-tile { cursor: pointer; }
+button.save-tile:hover:not(:disabled) { background: var(--surface-3); }
+.save-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.save-tile:disabled { cursor: default; }
+.save-tile.full { padding: var(--sp-3); }
+.save-tile .clip-thumb { flex: none; width: 36px; height: 64px; border-radius: var(--r-sm); overflow: hidden; }
+.save-tile .set-still { flex: none; width: 176px; }
+.save-tile[aria-checked="false"] :is(.clip-thumb, .set-still) { opacity: 0.45; }
+.save-tile-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.save-tile-name { font: var(--type-control); overflow-wrap: anywhere; }
+.save-tile.full .save-tile-name { font: var(--type-title); }
+.save-clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); gap: var(--sp-2); }
+.save-clips-head { margin-bottom: var(--sp-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.export-picks ul.plain { list-style: none; margin: 0; padding: 0; }
+.pick-tick-box { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--control-edge); border-radius: var(--r-sm); color: transparent; }
+[aria-checked="true"] > .pick-tick-box { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.set-still, .set-screen .set-still { display: block; aspect-ratio: 16 / 9; background: var(--bg); border-radius: var(--r-sm); overflow: hidden; }
+.set-still img { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+/* the set's picture inside a row, and the stretch of music at each end */
+.set-picture { display: flex; flex-direction: column; gap: var(--sp-2); }
+.set-screen { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-md); overflow: hidden; background: var(--bg); }
+.set-move { display: flex; align-items: center; gap: var(--sp-2); }
+.set-wave, .ends-wave { position: relative; overflow: hidden; border-radius: var(--r-sm); background: var(--bg); touch-action: none; }
+.set-wave { flex: 1; min-width: 0; height: var(--pick-set-h); cursor: pointer; }
+.set-wave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.set-line { position: absolute; top: 0; bottom: 0; width: var(--playhead-w); margin-left: calc(var(--playhead-w) / -2); background: var(--text); pointer-events: none; }
+.ends-wave { height: 72px; }
+.ends-wave .master-wave, .set-wave .master-wave { height: 100%; }
+
+/* the foot of the screen: what it comes to, where it goes, and the save */
+.export-bar { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--surface); }
+.export-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); min-height: var(--btn-h-lg); }
+.export-comes-to { min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
+.export-folder { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+
+/* while it saves */
+.save-state { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
+.save-state.ok svg { color: var(--st-ok); }
+.export-one { display: flex; flex-direction: column; gap: var(--sp-4); }
+.export-one.clip { flex-direction: row; align-items: center; }
+.export-one-words { flex: 1; min-width: 0; }
+.export-one-picture { display: grid; place-items: center; }
+.export-one-picture .set-still { width: 100%; }
+.export-one.clip .clip-thumb { width: auto; height: min(600px, 46vh); aspect-ratio: 9 / 16; border-radius: var(--r-md); overflow: hidden; }
+.export-one-left { display: flex; justify-content: space-between; gap: var(--sp-2); }
+.export-bar-row > .save-state { flex: 1; }
+.export-over { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-4); }
+.export-over .set-screen { width: 100%; }

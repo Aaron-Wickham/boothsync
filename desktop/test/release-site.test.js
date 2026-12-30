@@ -192,7 +192,7 @@ test("what the page says of the demo set in words matches shots/set.json", () =>
 
 test("without scripts all eight steps are there to read, in order", () => {
   const steps = [...html.matchAll(/<li class="step" id="step-\w+">\s*<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
-  assert.deepEqual(steps, ["Import", "Sync", "Drops", "Cuts", "Motion", "Color", "Export", "Clips"]);
+  assert.deepEqual(steps, ["Import", "Sync", "Drops", "Cuts", "Motion", "Color", "Clips", "Export"]);
   assert.match(html, /id="step-tabs" role="tablist"[^>]* hidden>/, "the row of step names needs the script");
 });
 

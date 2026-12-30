@@ -1070,12 +1070,13 @@ describe("Cuts step words and the one-camera menu", () => {
     expect((await shotButtons())[2]).not.toHaveAttribute("title");
   });
 
-  it("a cut picked here is let go on arriving at Export, whose panel it would halve", async () => {
+  it("a cut picked here is let go on arriving at Export, and is not picked on the way back", async () => {
     renderScreen();
     await press(550);
     await waitFor(async () => expect((await shotButtons()).filter((s) => s.getAttribute("aria-current"))).toHaveLength(1));
     fireEvent.click(screen.getByRole("link", { name: /^Export/ }));
     await waitFor(() => expect(screen.getByRole("link", { name: /^Export/ })).toHaveAttribute("aria-current", "page"));
+    fireEvent.click(screen.getByRole("link", { name: /^Cuts/ }));
     await waitFor(async () => expect((await shotButtons()).filter((s) => s.getAttribute("aria-current"))).toHaveLength(0));
   });
 

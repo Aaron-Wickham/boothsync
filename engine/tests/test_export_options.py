@@ -74,6 +74,7 @@ def test_a_picked_folder_and_name_are_where_everything_goes(client, rig3, tmp_pa
     out = tmp_path / "Finals"
     out.mkdir()
     v = client.get(url(pid)).json()
+    assert v["saves"].pop("free") > 0
     assert v["saves"] == {"folder": str(client.app.state.store.project_dir(pid) / "exports"), "source": "project",
                           "missing": False, "name": "Gig", "default_name": "Gig"}
     v = _set(client, pid, folder=str(out), file_name=" My: set.MP4 ")

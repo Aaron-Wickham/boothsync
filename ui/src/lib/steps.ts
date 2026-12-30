@@ -12,8 +12,8 @@ const STEPS = [
   { id: "cuts", label: "Cuts", path: "cuts" },
   { id: "motion", label: "Motion", path: "motion" },
   { id: "colour", label: "Color", path: "colour" },
-  { id: "export", label: "Export", path: "export" },
   { id: "clips", label: "Clips", path: "clips" },
+  { id: "export", label: "Export", path: "export" },
 ] as const;
 
 /** Each step's path under /p/:id/, in order: ⌥1–8 go to them. */

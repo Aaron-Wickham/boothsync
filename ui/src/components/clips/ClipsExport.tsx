@@ -17,7 +17,7 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { ProgressBar } from "../JobProgress";
-import { ErrorLine, useRevealExport } from "../ExportPanel";
+import { ErrorLine, useRevealExport } from "../ExportRows";
 import { ExportWarnings, SavedFiles } from "../ExportPanelOut";
 import { SavedLine } from "../SavedLine";
 

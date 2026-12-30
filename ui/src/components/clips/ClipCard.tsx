@@ -21,7 +21,7 @@ import { RenameField } from "./RenameField";
 export const HOVER_PLAY_MS = 250;
 
 /** The clip's first cut; the camera's colour while there is no picture or it fails to load. */
-function Poster({ projectId, clip, color }: { projectId: string; clip: Clip; color: string }) {
+export function ClipThumb({ projectId, clip, color }: { projectId: string; clip: Clip; color: string }) {
   const key = clip.thumb_key ?? null;
   const [failed, setFailed] = useState<string | null>(null); // the key that failed: a new key tries again
   return (
@@ -106,7 +106,7 @@ export function ClipCard(p: ClipCardProps) {
           selected={p.picked ?? undefined}
           picture={
             <>
-              <Poster projectId={p.project.id} clip={clip} color={p.color} />
+              <ClipThumb projectId={p.project.id} clip={clip} color={p.color} />
               {playing && p.cuts && (
                 <span className={shown ? "clip-playing shown" : "clip-playing"}>
                   <ClipPreview project={p.project} clip={clip} cuts={p.cuts} onShown={() => setShown(true)} onFail={() => p.onPlay(false)} />

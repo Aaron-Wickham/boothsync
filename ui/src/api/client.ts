@@ -628,9 +628,11 @@ export const savePoster = (id: string, exists: Exists, clipId?: string) => reque
 export const saveDescription = (id: string, exists: Exists) => request<{ path: string }>("POST", `${base(id)}/export/description`, { exists }, LONG);
 
 /** Start a render (a job, kind "render"): one clip or the full set as MP4, or the full set's sound. */
-import type { ExportQueue } from "./types";
+import type { ExportBatch, ExportQueue } from "./types";
 /** `later`: at the end of the line. With the line paused, one added to it has no job yet. */
 export const startRender = (id: string, what: { clip_id: string; later?: true } | { full_set: true; exists?: Exists; later?: true } | { graded: true } | { audio: SoundFile; exists?: Exists }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
+/** Several videos in one go: the clips first, the full set last. All are looked at before any is put in line. */
+export const startBatch = (id: string, what: { full_set: boolean; clip_ids: string[]; exists?: Exists }) => request<ExportBatch>("POST", `${base(id)}/export/render/batch`, what, LONG);
 /** The videos in line, from every project. Each change answers the list after it. */
 export const exportsApi = {
   list: () => request<ExportQueue>("GET", "/api/exports"),

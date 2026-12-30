@@ -7,6 +7,7 @@ import { ready } from "../test/analysisFixtures";
 import { quiet } from "../test/quiet";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
+vi.mock("../lib/exportPicks", async (orig) => ({ ...(await orig<typeof import("../lib/exportPicks")>()), pickClips: vi.fn() }));
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
   return {
@@ -24,6 +25,7 @@ vi.mock("../api/client", async (orig) => {
   };
 });
 
+import { pickClips } from "../lib/exportPicks";
 import { api, ApiError, renderResult, startRender, subscribe } from "../api/client";
 import App from "../App";
 import { resetFxPreview } from "../lib/useProgramEffects";
@@ -130,23 +132,14 @@ const ALL = [
 ];
 
 describe("the Clips page", () => {
-  it("no camera in time with the music: nothing to save, and Save says why", async () => {
-    a.getClips.mockResolvedValue({ clips: [clip("a", 150)] });
-    a.getProject.mockResolvedValue({ ...set012(), sync: {} });
-    renderAt("/p/p1/clips");
-    const save = await (await panel()).findByRole("button", { name: "Save all clips" });
-    expect(save).toBeDisabled();
-    expect(save).toHaveAttribute("title", "No camera is in time yet. Sync one, then export.");
-  });
-
-  it("is cards alone: no timeline, no picture, no Next pill, and one accent button", async () => {
+  it("is cards alone: no timeline, no picture; Next: Export is the one accent button", async () => {
     a.getClips.mockResolvedValue({ clips: ALL });
     renderAt("/p/p1/clips");
     const p = await panel();
     await p.findByText("Clip a");
     expect(screen.queryByTestId("tracks")).toBeNull();
     expect(screen.queryByRole("region", { name: "Program" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Next: / })).toBeNull();
+    expect(screen.getByRole("button", { name: "Next: Export" })).toHaveClass("primary");
     expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page");
     expect(primaries()).toHaveLength(1);
   });
@@ -251,12 +244,12 @@ describe("the Clips page", () => {
 });
 
 describe("Clips page: saving", () => {
-  it("saves the clips that can go and aren't saved yet; each card shows its own progress", async () => {
+  it("each card shows its own progress, also of a save started on Export", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c", 600), clip("h", 700), clip("d", 800, { stale: true }), clip("g", 1200, savedVideo)] });
     renderAt("/p/p1/clips");
     const p = await panel();
-    fireEvent.click(await p.findByRole("button", { name: "Save 2 clips" }));
-    await waitFor(() => expect(vi.mocked(startRender).mock.calls.map(([, w]) => w)).toEqual([{ clip_id: "c" }, { clip_id: "h" }]));
+    await p.findByText("Clip c");
+    act(() => emit({ type: "job", job: job("h", { status: "queued" }) } as EngineEvent));
     act(() => emit({ type: "job", job: job("c", { status: "running", progress: 0.4 }) } as EngineEvent));
     expect(await within(row("Clip c")).findByText("Saving 40%")).toBeInTheDocument();
     expect(within(row("Clip h")).getByText("Waiting to save")).toBeInTheDocument();
@@ -269,18 +262,6 @@ describe("Clips page: saving", () => {
     await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { clip_id: "h" }));
   });
 
-  it("with none that can go, Save is off", async () => {
-    a.getClips.mockResolvedValue({ clips: [ALL[5]] });
-    renderAt("/p/p1/clips");
-    expect(await (await panel()).findByRole("button", { name: "Save all clips" })).toBeDisabled();
-  });
-
-  it("every clip saved: Save all again is there, and not the accent", async () => {
-    a.getClips.mockResolvedValue({ clips: [clip("g", 1200, savedVideo)] });
-    renderAt("/p/p1/clips");
-    expect(await (await panel()).findByRole("button", { name: "Save all again" })).not.toHaveClass("primary");
-  });
-
   it("a refused Premiere export says why in plain words", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c", 600)] });
     a.exportClips.mockRejectedValue(new ApiError(409, "master_offline", ""));
@@ -290,15 +271,6 @@ describe("Clips page: saving", () => {
     fireEvent.click(p.getByRole("button", { name: "More for your clips" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Export all to Premiere" }));
     expect(await p.findByText("The music is offline. Reconnect it, then export.")).toBeInTheDocument();
-  });
-});
-
-describe("Clips page: Video settings", () => {
-  it("shows a clip that can be drawn, not the first one when it needs a re-cut", async () => {
-    a.getClips.mockResolvedValue({ clips: [clip("c", 600, { stale: true }), clip("d", 800)] });
-    renderAt("/p/p1/clips");
-    fireEvent.click(await screen.findByRole("button", { name: "Video settings" }));
-    await waitFor(() => expect(document.querySelector(".all-stage img")?.getAttribute("src")).toContain("clip_id=d"));
   });
 });
 
@@ -396,7 +368,7 @@ describe("Clips page: adding", () => {
 describe("Clips page: choosing several, and deleting", () => {
   const three = [clip("a", 150), clip("b", 450), clip("c", 600)];
 
-  it("Select ticks cards, and saves only those", async () => {
+  it("Select ticks cards, and takes only those to Export", async () => {
     a.getClips.mockResolvedValue({ clips: three });
     renderAt("/p/p1/clips");
     const p = await panel();
@@ -405,9 +377,10 @@ describe("Clips page: choosing several, and deleting", () => {
     fireEvent.click(p.getByRole("button", { name: /^Select Clip a/ }));
     fireEvent.click(p.getByRole("button", { name: /^Select Clip c/ }));
     expect(p.getByText("2 clips selected")).toBeInTheDocument();
-    expect(primaries()).toHaveLength(1);
-    fireEvent.click(p.getByRole("button", { name: "Save 2 clips" }));
-    await waitFor(() => expect(vi.mocked(startRender).mock.calls.map(([, w]) => w)).toEqual([{ clip_id: "a" }, { clip_id: "c" }]));
+    fireEvent.click(p.getByRole("button", { name: "Export 2 clips" }));
+    expect(pickClips).toHaveBeenCalledWith("p1", ["a", "c"]); // ticked there: ExportScreen.test
+    await waitFor(() => expect(screen.getByRole("link", { name: "Export" })).toHaveAttribute("aria-current", "page"));
+    expect(startRender).not.toHaveBeenCalled();
   });
 
   it("Length makes the chosen clips one length in one request, and says what was left as before", async () => {

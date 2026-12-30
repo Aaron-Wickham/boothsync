@@ -9,9 +9,9 @@ const { Menu, app } = require("electron");
 
 const STEPS = [
   ["import", "Import", "Alt+1"], ["sync", "Sync", "Alt+2"], ["drops", "Drops", "Alt+3"], ["cuts", "Cuts", "Alt+4"],
-  ["motion", "Motion", "Alt+5"], ["colour", "Color", "Alt+6"], ["export", "Export", "Alt+7"], ["clips", "Clips", "Alt+8"],
+  ["motion", "Motion", "Alt+5"], ["colour", "Color", "Alt+6"], ["clips", "Clips", "Alt+7"], ["export", "Export", "Alt+8"],
 ];
-const TIMELINE = new Set(["drops", "cuts", "motion", "colour", "export", "clips"]);
+const TIMELINE = new Set(["drops", "cuts", "motion", "colour", "clips", "export"]);
 // the steps whose tour opens as soon as you are there: the Clips tour is an open clip's, not the list's
 const TOURS = STEPS.filter(([id]) => id !== "clips");
 
@@ -49,7 +49,8 @@ function buildMenu(o) {
   const project = !!s.projectId;
   const list = project && o.clips === "list"; // the clips' cards: nothing to play, zoom or step through
   const clip = project && o.clips === "clip"; // one clip: its own edit, apart from the full set's
-  const timeline = project && TIMELINE.has(s.screen) && !list;
+  const page = project && s.screen === "export"; // Export has no timeline: only Play / Pause
+  const timeline = project && TIMELINE.has(s.screen) && !list && !page;
   const edit = timeline && !!s.hasEdit;
   // the full set's own: with a clip open, [ and ] move the clip's start and end instead of going to a drop, and
   // the drops, the songs, a camera and Re-cut All would leave the clip and change the full set
@@ -157,7 +158,7 @@ function buildMenu(o) {
     {
       label: "Playback",
       submenu: [
-        item("Play / Pause", "play.toggle", { ...key("Space"), enabled: timeline }),
+        item("Play / Pause", "play.toggle", { ...key("Space"), enabled: timeline || page }),
         item("Play from 2 Bars Before", "play.preroll", { ...key("A"), enabled: timeline && !!sel }),
         item("Back 5 Seconds", "play.back5", { ...key("J"), enabled: timeline }),
         item("Back 1 Frame", "play.frameBack", { ...key("Left"), enabled: timeline }),

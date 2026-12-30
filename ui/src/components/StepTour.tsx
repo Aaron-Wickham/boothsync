@@ -1,4 +1,4 @@
-/** The Cuts, Motion, Colour, Export and Clips tours: each opens once on a first visit to its step and sits in the Help menu. */
+/** The Cuts, Motion, Colour, Clips and Export tours: each opens once on a first visit to its step and sits in the Help menu. */
 import { useHelpTour } from "../lib/help";
 import { CLIPS_TOUR } from "../screens/clipsTour";
 import { Tour, useTour, type TourStep } from "../ui/Tour";
@@ -32,9 +32,9 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
   export: {
     name: "Export",
     steps: [
-      { target: ".export-tour-mark", title: "Start and end", body: "Drag the handles, or pick a length." },
-      { target: ".export-panel .ui-rows", title: "Every setting", body: "Each line says what it is set to. Click one to change it." },
-      { target: ".export-go", title: "Save MP4", body: "Your finished video, ready to upload." },
+      { target: ".export-picks .save-tile", title: "What to save", body: "Tick the full video, clips, or both." },
+      { target: ".export-picks + .edit-panel .ui-rows", title: "Every setting", body: "Each line says what it is set to. Click one to change it." },
+      { target: ".export-go", title: "Save", body: "Everything you ticked, one after the other." },
     ],
   },
   clips: { name: "Clips", steps: CLIPS_TOUR },
