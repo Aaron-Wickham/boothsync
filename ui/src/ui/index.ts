@@ -25,6 +25,7 @@ export { EmptyState } from "./EmptyState";
 export { KeyHint } from "./KeyHint";
 export { Panel, Disclosure } from "./Panel";
 export { Section } from "./Section";
+export { Rows } from "./Rows";
 export { Row } from "./Row";
 export { Tile, TileGrid } from "./Tile";
 export type { TileProps, TileChoice } from "./Tile";

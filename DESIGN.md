@@ -210,6 +210,7 @@ Geist (`--font-ui`) for words, Geist Mono (`--font-mono`) for numbers; three wei
 | `--label-w` | 88px | The label column of a panel's rows (`Row aligned`), so controls start on one line |
 | `--dot` | 6px | A status dot |
 | `--row-h` | 32px | List and table rows |
+| `--sum-h` | 36px | A panel's summary row (`Rows`) |
 | `--hit-min` | 24px | Smallest click target (disclosures, timeline marks) |
 | `--icon-hit` | 28px | Icon buttons (`.icon-btn`): above the 24px floor |
 | `--appbar-h` | 48px | App bar |
@@ -342,7 +343,15 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - `aligned` puts the label in the `--label-w` column. `onClick` makes the whole row one button with a chevron at the far right and `--surface-2` under the pointer; `action` is a control of its own on it (Reset). `dot` marks a changed setting and says "Changed" to a screen reader.
 
 ### Section (`ui/Section.tsx`)
-- A `.t-heading` title, 8px, its content; 24px to the next section, no rule. `action` sits at the title's right. `collapsible` folds it, remembered under `storageKey`.
+- A `.t-heading` title, 8px, its content; 24px to the next section, no rule. `action` sits at the title's right. `collapsible` folds it, remembered under `storageKey`. Inside `Rows` it is a summary row.
+
+### Rows (`ui/Rows.tsx`)
+- **Purpose**: how every side panel shows its settings. One line per setting: its name at the left, what it is set to at the right in `--text-muted` ("Loudness  YouTube", "Watermark  Off"), a chevron. The closed panel is a summary of itself, and fits a 1440 × 900 window without scrolling.
+- Its children are `Section`s, each with a `value`. A press anywhere on the line opens its controls in place; **one row is open at a time**. The panel's main decision comes first and starts open (`first`). `storageKey` remembers the open row where the rows come and go with what is selected (Cuts, Motion, Color).
+- `--sum-h` (36px) at least, a 1px `--border` line between rows, `--surface-2` under the pointer. Name in `--text` 13 / 500. A long value wraps to a second line; neither is ever cut. The line pressed stays under the pointer when a taller row above it closes, then the panel scrolls until the opened controls show.
+- `action` (Hear, Copy) shows while the row is open. `reset` shows open and closed, only when there is something to take back. `lead` holds a camera's number. `hold` keeps a row open while it needs an answer. `lazy` makes the controls only while open (a tool that draws on the picture).
+- Something wrong inside a closed row is said in its value ("Can't be saved like this"), and what is running or was saved is said in the panel's foot: a closed row never hides a problem.
+- Each row is an h3 with a real button: named by its title, described by its value, `aria-expanded`, `aria-controls`. Inside an open row a `Section` is a plain titled part; a row never holds rows.
 
 ### Tiles in the panels (`CameraTiles`, clip tiles, cut camera tiles)
 - **Purpose**: a choice or a place to go whose label is a name or needs a picture. Two across, never a pill row.
@@ -433,7 +442,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Panel and Disclosure
 - **Panel** (`ui/Panel.tsx`): `--surface`, `--r-lg`, no edge, a named `section`. A 48px header (`.panel-head`, which the layout drags by): icon, `.t-title`, an optional count, one ⋯ or icon button. A rule. A body that scrolls, padded 16; on the edit steps its first line is a `StepNote`, a region named "Status": one quiet line of what is true now, with its links. An optional `foot`: a rule, 16, the primary `lg` at full width, the others in equal columns under it. No panel has header CSS of its own. The drag holds the pointer from the first press, so a quick pull moves it too; Escape puts it back.
-- **Disclosure**: a collapsible row for rare or detailed controls (Export's fade "Lengths", which says "Changed" when it is, the shortcuts sheet's "Other steps · Everywhere", an error's Details). Its summary fits on one line. `.disclosure-btn` at `--hit-min`, title, optional muted summary, the chevron at the right; `aria-expanded` and `aria-controls`.
+- **Disclosure**: a fold outside a panel's settings, for detail ("Also saved" under an export, the shortcuts sheet's "Other steps · Everywhere", an error's Details). Its summary fits on one line. `.disclosure-btn` at `--hit-min`, title, optional muted summary, the chevron at the right; `aria-expanded` and `aria-controls`.
 
 ### Transport (`Transport`, `TransportExtras`)
 - **One bar, three groups**, the same on every step: play and the timecode · Program / Cameras · the two zooms. 28px controls, 8 inside a group, 24 between. Undo and Redo sit at its left, **View** at its right. It fits one line at 1100px; `--transport-h` 40px is a minimum and it wraps only when the panel is dragged very wide.
@@ -529,7 +538,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Precedence and sources**: a setting can live at the whole set, a song, a kind of section, one section, a range or one cut. Most specific wins: cut › section › kind › song › whole set. Every value shows where it comes from, and Reset on a level falls back to the next one.
 - **No silent overwrites**: changing a broader level while a narrower one has its own setting asks a literal question inline ("2 sections have their own setting." with the buttons "Change them too" and "Keep theirs"). "Keep theirs" changes only the broader level; "Change them too" clears the narrower ones. Either is one undo step.
 - **Hand edits lock**: changing a cut's length, camera, split or merge locks it. Re-cutting (everything, a range or a section) never changes a locked cut and says how many stay.
-- **Rare controls fold or move to ⋯**: a Disclosure holds a detail you sometimes adjust (Export's fade lengths); a ⋯ menu holds a rare action. The panel shows the main decision first.
+- **Every side panel reads the same way** (`Rows`, §8): where things stand, then one line per setting saying what it is set to, then the foot with one white button. A line opens in place, one at a time; the panel's main decision is first and open. A ⋯ menu holds the rare actions.
 
 ### Steps over one mounted timeline
 - Drops, Cuts, Motion, Color, Export and Clips are routes under one layout route (`TimelineLayout`). The timeline stays mounted when you change step, so the playhead, zoom, selection and playing audio carry over (a picked cut is let go on arriving at Export: its panel would take half of Export's). A step changes the lit rows, the side panel and the Next pill, nothing else.

@@ -2,8 +2,9 @@ import { useRef, useState, type ReactNode } from "react";
 import tokensCss from "../styles/tokens.css?raw";
 import {
   Badge, Button, ChoiceTiles, ContextMenu, Dialog, Disclosure, EmptyState, Field, Icon, IconButton, InfoTip, KeyHint, Ladder, Logo,
-  MenuButton, NextStepStrip, Notice, PageHeader, Panel, Popover, Progress, Row, Section, Segmented, Skeleton, Slider, StatusDot, StepTrail, Switch,
+  MenuButton, NextStepStrip, Notice, PageHeader, Panel, Popover, Progress, Row, Rows, Section, Segmented, Skeleton, Slider, StatusDot, StepTrail, Switch,
   Tile, TileGrid, Tour, useToast, type BadgeTone, type MenuItem,
+
 } from "../ui";
 
 /** name/value pairs read from tokens.css at build time, so the table cannot drift from the file. */
@@ -249,6 +250,16 @@ export default function DesignShowcase() {
             </Section>
             <Section title="Folded section" collapsible defaultOpen={false}><p>Folded content.</p></Section>
           </Panel>
+        </div>
+      </Part>
+
+      <Part title="Rows">
+        <div style={{ width: 320 }}>
+          <Rows first="Shape">
+            <Section title="Shape" value="Wide"><Segmented label="Shape" value={seg} onChange={setSeg} options={[{ value: "a", label: "Wide" }, { value: "b", label: "Tall" }]} /></Section>
+            <Section title="Light" value="Brighter" reset={<IconButton label="Reset light"><Icon name="reset" /></IconButton>}><p>Its controls.</p></Section>
+            <Section title="A setting with a long value" value="GOPRO HERO 13 BLACK on the left side of the booth"><p>Its controls.</p></Section>
+          </Rows>
         </div>
       </Part>
 
