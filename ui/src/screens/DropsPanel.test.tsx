@@ -91,9 +91,9 @@ const primaries = () => document.querySelectorAll(".btn.primary");
 const key = (k: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key: k, ...init });
 const list = () => within(panel()).getByRole("list", { name: "Drops" });
 const loaded = async () => {
-  // the drop list, or (every drop checked) its folded row or the suggestions
+  // the drop list, or (every drop checked) its rows; or the line that says there are none
   const p = await screen.findByRole("region", { name: "Drops" });
-  await waitFor(() => expect(p.querySelector('.drops-cards, .drops-fold')).not.toBeNull());
+  await waitFor(() => expect(p.querySelector('.drops-cards, .ui-sum') ?? /No drops yet/.exec(p.textContent)).not.toBeNull());
 };
 const btn = (name: string | RegExp) => within(panel()).getByRole("button", { name });
 const cards = () => within(list()).getAllByRole("button", { name: /^Drop at / });
@@ -322,7 +322,10 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     renderScreen();
     await loaded();
     expect(within(panel()).queryByRole("list", { name: "Drops" })).toBeNull();
-    expect(btn("Show the drops")).toBeInTheDocument();
+    expect(btn("All drops")).toHaveAttribute("aria-expanded", "false");
+    expect(btn("All drops")).toHaveAccessibleDescription("3");
+    expect(btn("Anything missed?")).toHaveAttribute("aria-expanded", "true");
+    expect(btn("Anything missed?")).toHaveAccessibleDescription("4 possible");
     expect(sugCards().map((c) => c.getAttribute("aria-label")?.split(",")[0])).toEqual([
       "Possible drop at 20:00", "Possible drop at 21:40", "Possible drop at 10:00", "Possible drop at 12:02",
     ]);
@@ -428,14 +431,14 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     expect(a.patchOverrides).toHaveBeenCalledTimes(1);
   });
 
-  it("Skip the rest folds them to one line; Show brings them back", async () => {
+  it("Skip the rest closes the row and leaves its count; opening it brings them back", async () => {
     a.getAnalysis.mockResolvedValue(checked());
     renderScreen();
     await loaded();
     fireEvent.click(btn("Skip the rest"));
     expect(suggestions()).toBeNull();
-    expect(panel()).toHaveTextContent("1 possible drop left");
-    fireEvent.click(btn("Show"));
+    expect(btn("Anything missed?")).toHaveAccessibleDescription("1 possible");
+    fireEvent.click(btn("Anything missed?"));
     expect(suggestions()).not.toBeNull();
   });
 
@@ -443,9 +446,10 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     a.getAnalysis.mockResolvedValue(checked());
     renderScreen();
     await loaded();
-    fireEvent.click(btn("Show the drops"));
+    fireEvent.click(btn("All drops"));
     expect(cards()).toHaveLength(3);
-    fireEvent.click(btn("Hide the drops"));
+    expect(suggestions()).toBeNull(); // one row open at a time
+    fireEvent.click(btn("All drops"));
     expect(within(panel()).queryByRole("list", { name: "Drops" })).toBeNull();
   });
 
@@ -503,7 +507,7 @@ describe("Drops panel: Play through and Mark drop", () => {
     }));
     renderScreen();
     await loaded();
-    fireEvent.click(btn("Show the drops"));
+    fireEvent.click(btn("All drops"));
     fireEvent.click(card("28:30"));
     fireEvent.click(btn("Play through"));
     fireEvent.click(noBtn());

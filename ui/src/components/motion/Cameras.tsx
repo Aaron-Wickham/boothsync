@@ -72,8 +72,11 @@ export function EachCamera({ project, cameras, sharp, disabled, describedBy, say
       setPending((p) => (p[id] === v ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== id)) : p));
     }
   };
+  const taken = project.cameras.map((c) => pending[c.id] ?? cameraMotion(c));
+  const lo = Math.min(...taken);
+  const hi = Math.max(...taken);
   return (
-    <Section title="Each camera" tip="How much of the Motion each camera takes">
+    <Section title="Each camera" value={lo === hi ? `${hi}%` : `${lo} – ${hi}%`} tip="How much of the Motion each camera takes">
       {project.cameras.map((cam, n) => {
         const most = cameras.find((c) => c.id === cam.id)?.sharp_zoom_pct ?? null;
         return (

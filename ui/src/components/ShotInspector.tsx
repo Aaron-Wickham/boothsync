@@ -22,6 +22,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Panel } from "../ui/Panel";
 import { Row } from "../ui/Row";
+import { Rows } from "../ui/Rows";
 import { Section } from "../ui/Section";
 import { Note } from "./Note";
 
@@ -95,13 +96,15 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
           <p className="t-label">{[beats !== null ? plural(beats, "beat") : null, `${locked} locked`].filter(Boolean).join(" · ")}</p>
         </div>
         {shares.length > 0 && (
-          <Section title="Cameras">
-            {shares.map(({ c, share }) => (
-              <Row key={c.id} label={c.label} lead={<Chip project={project} id={c.id} />}>
-                <span className="t-data">{Math.round(share * 100)}%</span>
-              </Row>
-            ))}
-          </Section>
+          <Rows first="Cameras">
+            <Section title="Cameras" value={shares.length}>
+              {shares.map(({ c, share }) => (
+                <Row key={c.id} label={c.label} lead={<Chip project={project} id={c.id} />}>
+                  <span className="t-data">{Math.round(share * 100)}%</span>
+                </Row>
+              ))}
+            </Section>
+          </Rows>
         )}
         <div className="group">
           <div className="btn-row">
@@ -170,10 +173,12 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
           {only && <Note as="li">{`${l.label || "This camera"} is set to 0% but is the only camera with footage here.`}</Note>}
         </ul>
       )}
-      <Section title="Camera">
-        <CutCameraTiles project={project} shot={s} blocks={blocks} label="Camera for this shot" disabled={!!blocked} describedBy={bid} recLine={recLine} onPick={(id) => actions.setCamera(s, id)} />
-        <span className="sr-only">Choosing a camera locks the cut.</span>
-      </Section>
+      <Rows first="Camera">
+        <Section title="Camera" value={l.label || "None"}>
+          <CutCameraTiles project={project} shot={s} blocks={blocks} label="Camera for this shot" disabled={!!blocked} describedBy={bid} recLine={recLine} onPick={(id) => actions.setCamera(s, id)} />
+          <span className="sr-only">Choosing a camera locks the cut.</span>
+        </Section>
+      </Rows>
       <div className="btn-row">
         <Button aria-pressed={s.locked} disabled={!!blocked} aria-describedby={bid} onClick={() => actions.toggleLock(range)}>
           <Icon name={s.locked ? "unlock" : "lock"} />

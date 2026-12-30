@@ -2,7 +2,7 @@
 
 BoothSync turns a DJ set filmed on several cameras into one finished video, plus vertical clips. You work through eight steps, left to right along the top of the window: **Import, Sync, Drops, Cuts, Motion, Color, Export, Clips**. The **Next** button at the top right takes you on.
 
-Most of the work is done for you. The shortest route is: add your files, check the sync, answer the drops, press **Save as MP4**.
+Most of the work is done for you. The shortest route is: add your files, check the sync, answer the drops, press **Save MP4**.
 
 ## Before you start
 
@@ -69,7 +69,7 @@ The first cut makes itself. Then pick a **Look**:
 
 Rest the pointer on a Look to preview it on your own footage.
 
-**Fine-tune** holds the detail: energy, shot plan, camera mix and how often it cuts in each type of section. If you like what you made, **Save as my Look** keeps it for every project.
+The lines under it hold the detail: energy, shot plan, camera mix, how often it cuts in each type of section, and style. Each says what it is set to; click one to change it. If you like what you made, **Save as my Look** keeps it for every project.
 
 Under the cuts, each camera has a row: its color shows where the video uses it. Zoom in, rest the pointer on another cut in that row and press **Use** with the camera's name to switch that cut to it. Stripes mean the camera wasn't filming.
 
@@ -85,7 +85,7 @@ A cut you change by hand is locked, so it stays when you re-cut the rest. Click 
 
 Motion is the zooms and hits. Pick a preset: Still, Subtle, Cinematic, Club, Bounce, Hype, Handheld or Strobe.
 
-**Fine-tune** has every number, and **Save as my preset** keeps your own. Click a song, section or cut on the timeline to give it its own motion.
+The lines under it have every number, and **Save as my preset** keeps your own. Click a song, section or cut on the timeline to give it its own motion.
 
 **Keep the picture sharp** is on by default. It stops a camera zooming past its own detail, so a camera with no spare detail stays still.
 
@@ -93,13 +93,13 @@ Motion is the zooms and hits. Pick a preset: Still, Subtle, Cinematic, Club, Bou
 
 Color is where every camera gets its look. Nothing here changes your original files.
 
-**Auto grade** is the quickest way. One press makes one camera look good and matches the others to it, on its own for each part of the set if the room's light changes. It takes about half a minute the first time. Changes you made yourself are kept. **Details** lets you pick the camera the others match, and **Remove** takes it all off. If it asks how a camera was filmed, answer that first.
+**Auto grade** is the quickest way. One press makes one camera look good and matches the others to it, on its own for each part of the set if the room's light changes. It takes about half a minute the first time. Changes you made yourself are kept. Open **Cameras matched** to pick the camera the others match, or to **Remove** it all. If it asks how a camera was filmed, answer that first.
 
 What it sets are ordinary settings, so you can change any of them by hand. To grade by hand, pick what you are grading in the panel: the whole set, one camera, a section or one cut. Then pick a tool:
 
 | Tool | What it does |
 |---|---|
-| Look | A ready-made style, your own LUTs, and grades you saved as presets |
+| Look | A ready-made style, and your own LUTs |
 | Light | Brightness, contrast, warmth and how strong the color is. **Pick white** fixes a color cast from one click |
 | Wheels | Tints the dark, middle and bright parts |
 | Curves | Light and color drawn by hand, and curves for one color at a time |
@@ -115,30 +115,30 @@ What it sets are ordinary settings, so you can change any of them by hand. To gr
 
 **Scopes** beside the picture show its brightness and color as you change it: Wave, RGB or Vector.
 
-**Save as a LUT…** in the panel's menu saves your grade as a file other apps can use.
+**Presets** in the panel's ⋯ menu holds the grades you saved. **Save as a LUT…** there saves your grade as a file other apps can use.
 
 ## 7. Export
 
-Pick where the video is going, such as **YouTube 4K**, and press **Save as MP4**. That is all most sets need.
+Pick where the video is going, such as **YouTube 4K**, and press **Save MP4**. That is all most sets need.
 
-Settings worth knowing, in the panel above the button:
+Every line in the panel says what it is set to. Click one to change it:
 
 | Setting | What it does |
 |---|---|
 | Start and end | How much of the room to keep before and after the music |
-| Room sound | Which microphone you hear before and after the music |
-| Crowd under the music | Keeps a little of the room under the whole set. Off by default |
+| Sound | Which microphone you hear before and after the music, and how much of the crowd stays under the whole set. The crowd is off by default |
 | Fades | How the start and end fade. Play each one to check |
 | Loudness | Off keeps your music's own level. YouTube sets it for YouTube |
-| YouTube chapters, YouTube description | Text ready to copy |
+| YouTube text | The chapters and the description, ready to copy |
 | Poster | Saves the picture at the playhead as a thumbnail |
-| Preset | Sets the size, quality and format for where the video is going. ProRes is for more editing, and takes a lot of space |
-| Shape | The full set as filmed, or 9:16, 4:5 or 1:1. The cuts stay the same |
-| Sound only | Saves a WAV, M4A or MP3 of the same mix. Works without a camera |
+| Video | The shape, and where the video is going. **YouTube Shorts**, **Instagram Reels** and **TikTok** turn it upright. ProRes is for more editing, and takes a lot of space |
+| Watermark | Your logo on the picture. Off by default |
+| File | The name, the folder, and the sound on its own as a WAV, M4A or MP3 |
+| Editor's files | The frame rate of the file for your editor, and what goes with it |
 
 **All settings** opens every setting beside a real frame of your video: format, size, frame rate, bitrate or file size, sound and more. Save what you made as your own preset. **Test 10 seconds** saves a short piece from the moment on screen, so you can judge the quality before you save the whole set.
 
-**Watermark** is in there too. Add an image, then drag it on the picture, drag a corner to size it, or type its size, place and opacity. A 1080p overlay on a 4K video fills the picture at 200%.
+**Size and place** under Watermark opens the same window. Add an image, then drag it on the picture, drag a corner to size it, or type its size, place and opacity. A 1080p overlay on a 4K video fills the picture at 200%.
 
 **Another shape.** When you save the full set as 9:16, 4:5 or 1:1, open **Check framing** to see what each camera shows in every song. Let it follow the DJ, or choose **Fixed** and drag it. **Fit** keeps the whole picture, with black around it. Clips use the same framing.
 
@@ -150,9 +150,9 @@ A graded 4K video of a 43-minute set takes about 20 minutes to save on an M5 Mac
 
 Keep the drives with your recordings connected while a video is being saved. If one goes away, the save stops and says which file is missing.
 
-To keep editing somewhere else, use **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them.
+To keep editing somewhere else, open **More** and choose **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them.
 
-Your color goes along as color files beside the export, one for each color your clips have. To skip adding them, turn on **Graded clips** in Extras: BoothSync makes ProRes copies with the color done, and the project opens on those. They take a lot of space, so the panel says how much first.
+Your color goes along as color files beside the export, one for each color your clips have. To skip adding them, turn on **Graded clips** in Editor's files: BoothSync makes ProRes copies with the color done, and the project opens on those. They take a lot of space, so the panel says how much first.
 
 Areas, and color that changes over a cut, can't go in a color file. Your editor gets them only with **Graded clips** on.
 

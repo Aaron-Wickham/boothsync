@@ -16,6 +16,9 @@ export const CROWD_OPTIONS: RadioOption<CrowdLevel>[] = [
   { value: "high", label: "High" },
 ];
 
+/** The level in a word, for its row. */
+export const crowdWord = (level: CrowdLevel) => CROWD_OPTIONS.find((o) => o.value === level)?.label ?? "Custom";
+
 /** The level's dB under the music (custom: the slider's), null when off. */
 export function crowdDb(level: CrowdLevel, customDb: number): number | null {
   if (level === "off") return null;

@@ -1,5 +1,5 @@
 /**
- * The clips export, shared by the Clips page (Export all to Premiere) and one clip open (Export to Premiere):
+ * The clips export, shared by the Clips page (Export all to Premiere) and one clip open (Premiere file):
  * running it, and what it saved as on the Export step ("Saved {file}", Show in Finder),
  * the clips it left out, the engine's warnings, or a failure with Details.
  */

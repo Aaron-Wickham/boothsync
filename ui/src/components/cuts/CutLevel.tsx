@@ -16,11 +16,12 @@ import { roleLabel } from "../Lane";
 import { IconButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { Row } from "../../ui/Row";
+import { Rows } from "../../ui/Rows";
 import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
 import { Tile, TileGrid } from "../../ui/Tile";
 import { Note } from "../Note";
-import { ReasonButton, Refused } from "./controls";
+import { ReasonButton, Refused, rowsKey, useLadderScope } from "./controls";
 import { ShuffleButton } from "./Shuffle";
 import type { LevelCtx } from "./levels";
 
@@ -69,6 +70,9 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
   const rec = l.camera?.recordings.find((r) => r.id === s.recording_id);
   const fx = effectLabels(s);
   const fail = a.opFail;
+  // a length the engine refused is said where it was asked for, so its row stays open
+  const refusedLength = fail && (fail.op === "set_length" || fail.op === "move_edge") ? fail.reason : null;
+  const scope = useLadderScope();
   // changed by hand (length, split, merge, a moved edge, a camera), not just locked: an edge it placed, or one done this session
   const byHand = a.handCuts.some((t) => Math.abs(t - s.start) < 1e-6) || s.cut === "hand" || shots[i + 1]?.cut === "hand";
   const why = whyText(s, c.data);
@@ -108,30 +112,31 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
         </ul>
       )}
 
-      {beats !== null && (
-        <Section title="Length" tip="Changing the length locks the cut. You can also drag its edges on the timeline; they snap to the beat.">
-          <div className="seg-unit">
-            <Segmented
-              label="Cut length in beats"
-              options={[...new Set([...CUT_LENGTHS, beats])].sort((x, y) => x - y).map((n) => ({ value: n, label: String(n), title: plural(n, "beat") }))}
-              value={beats}
-              onChange={(n) => {
-                if (n !== beats) a.setLength(s, n);
-              }}
-              disabled={!!blockedId}
-              describedBy={blockedId}
-            />
-            <span className="t-label">beats</span>
-          </div>
-          <Refused reason={fail && (fail.op === "set_length" || fail.op === "move_edge") ? fail.reason : null} />
+      <Rows first="Camera" storageKey={rowsKey("cuts", false, scope)}>
+        <Section title="Camera" value={l.label || "None"}>
+          <CutCameraTiles project={project} shot={s} blocks={blocks} label="Camera" disabled={!!blockedId} describedBy={blockedId} recLine={recLine} onPick={(id) => a.setCamera(s, id)} />
+          <span className="sr-only">Choosing a camera locks the cut.</span>
+          {recLine && <span className="sr-only">{recLine}</span>}
         </Section>
-      )}
-
-      <Section title="Camera">
-        <CutCameraTiles project={project} shot={s} blocks={blocks} label="Camera" disabled={!!blockedId} describedBy={blockedId} recLine={recLine} onPick={(id) => a.setCamera(s, id)} />
-        <span className="sr-only">Choosing a camera locks the cut.</span>
-        {recLine && <span className="sr-only">{recLine}</span>}
-      </Section>
+        {beats !== null && (
+          <Section title="Length" value={plural(beats, "beat")} hold={refusedLength != null} tip="Changing the length locks the cut. You can also drag its edges on the timeline; they snap to the beat.">
+            <div className="seg-unit">
+              <Segmented
+                label="Cut length in beats"
+                options={[...new Set([...CUT_LENGTHS, beats])].sort((x, y) => x - y).map((n) => ({ value: n, label: String(n), title: plural(n, "beat") }))}
+                value={beats}
+                onChange={(n) => {
+                  if (n !== beats) a.setLength(s, n);
+                }}
+                disabled={!!blockedId}
+                describedBy={blockedId}
+              />
+              <span className="t-label">beats</span>
+            </div>
+            <Refused reason={refusedLength} />
+          </Section>
+        )}
+      </Rows>
 
       <div className="group">
         <div className="btn-row" data-tour="reroll">

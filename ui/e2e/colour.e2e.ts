@@ -61,7 +61,10 @@ async function set(page: Page, name: string, value: number) {
   await box.press("Enter");
   expect((await saved).ok(), `${name} is saved`).toBe(true);
 }
-const tool = (page: Page, name: string) => page.getByRole("radiogroup", { name: "Tool" }).getByRole("radio", { name }).click();
+const tool = async (page: Page, name: string) => {
+  const row = page.locator(".colour-panel").getByRole("button", { name, exact: true });
+  if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
+};
 
 /** The picture once it has stopped changing: the saved grade's table has taken the place of the quick one. */
 async function still(page: Page, studio: Studio, from: number[][]) {

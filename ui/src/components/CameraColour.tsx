@@ -169,6 +169,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
           {filmedText(state)}
         </p>
       )}
+      {ask}
       {byHand && view && <LogChoice name={label} profiles={logs} value={state.profile as LogProfileId} disabled={off} onChange={(p) => void set(p)} />}
       {log && profile && (
         <Row label={state.name ?? "Log"} aligned>
@@ -184,7 +185,6 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
           {state.own_file ? "Stop using your color file" : who ? `Choose ${who}'s color file…` : "Choose a color file…"}
         </Button>
       )}
-      {ask}
     </div>
   );
 }

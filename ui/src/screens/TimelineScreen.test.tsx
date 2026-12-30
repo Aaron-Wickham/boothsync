@@ -1586,26 +1586,26 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "Scope" })).toBeNull());
   });
 
-  it("Export: the panel beside the video with Save as MP4 as the one accent; the strip says what to do", async () => {
+  it("Export: the panel beside the video with Save MP4 as the one accent; the strip says what to do", async () => {
     withEdit();
     await openScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
-    const go = await within(panel).findByRole("button", { name: "Save as MP4" });
+    const go = await within(panel).findByRole("button", { name: "Save MP4" });
     expect(go).toHaveClass("primary");
     expect(strip()).toHaveTextContent("Set the start, end and room sound, then save");
     expect(strip()).toHaveTextContent("The picture fades up from black and the room sound rises, then hands over to your music.");
-    // the next step, plain (audit U20): the panel's Save as MP4 stays the one accent
+    // the next step, plain (audit U20): the panel's Save MP4 stays the one accent
     expect(next()).toHaveTextContent("Next: Clips");
     expect(next()).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
   });
 
-  it("Export: with the song map out of date beside it, Save as MP4 stays the one accent; Re-run analysis is plain", async () => {
+  it("Export: with the song map out of date beside it, Save MP4 stays the one accent; Re-run analysis is plain", async () => {
     withEdit();
     a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale" });
     await openScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
-    expect(await within(panel).findByRole("button", { name: "Save as MP4" })).toHaveClass("primary");
+    expect(await within(panel).findByRole("button", { name: "Save MP4" })).toHaveClass("primary");
     const reruns = await screen.findAllByRole("button", { name: "Re-run analysis" });
     for (const b of reruns) expect(b).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
@@ -1706,6 +1706,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     await openScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "YouTube text" }));
     const field = await within(panel).findByRole("textbox", { name: "Chapter at 16:30 name" });
     await waitFor(() => expect(field).toBeEnabled());
     fireEvent.change(field, { target: { value: "Closer" } });
@@ -1825,6 +1826,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     await openScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Fades" }));
     fireEvent.click(await within(panel).findByRole("button", { name: "Play the intro" }));
     expect(start.mock.lastCall![0].masterUrl).toContain("/export/preview?which=intro");
     expect(within(panel).getByRole("button", { name: "Stop" })).toBeInTheDocument();
@@ -1854,6 +1856,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     await openScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Fades" }));
     fireEvent.click(await within(panel).findByRole("button", { name: "Play the intro" }));
     const first = start.mock.lastCall![0].masterUrl;
     fireEvent.click(within(panel).getByRole("button", { name: "Stop" }));
@@ -1868,6 +1871,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     await openScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Fades" }));
     fireEvent.click(await within(panel).findByRole("button", { name: "Play the outro" }));
     fireEvent.click(within(panel).getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalled();
@@ -1891,9 +1895,12 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     await openScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Fades" }));
     fireEvent.click(await within(panel).findByRole("button", { name: "Play the intro" }));
     expect(within(panel).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Sound" }));
     fireEvent.click(within(panel).getByRole("button", { name: "Hear it" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Fades" }));
     expect(within(panel).getByRole("button", { name: "Play the intro" })).toBeInTheDocument();
   });
 
@@ -1948,6 +1955,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     await openScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Fades" }));
     fireEvent.click(await within(panel).findByRole("button", { name: "Play the intro" }));
     await act(async () => {});
     flush();
@@ -2128,7 +2136,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   for (const [id, path, name, first, rest] of [
     ["cuts", "cuts", "Cuts", "The Cuts row", ["Looks", "A cut"]],
     ["motion", "motion", "Motion", "The Motion row", ["Pick a style"]],
-    ["export", "export", "Export", "Start and end", ["Room sound", "Save as MP4"]],
+    ["export", "export", "Export", "Start and end", ["Every setting", "Save MP4"]],
   ] as const) {
     it(`the ${name} tour opens once on a first visit and is in Help as Show the ${name} tour`, async () => {
       localStorage.removeItem(`boothsync:tour:${id}`);

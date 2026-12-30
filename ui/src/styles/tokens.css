@@ -102,6 +102,7 @@
   --sp-6: 40px;
 
   --row-h: 32px;
+  --sum-h: 36px; /* a summary row: a setting and what it is set to */
   --ctl-h: 32px;
   --ctl-h-sm: 28px; /* small buttons and segmented, the ? help button, the folded-panel rails */
   --btn-h-lg: 40px;

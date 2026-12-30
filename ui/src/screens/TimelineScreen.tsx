@@ -628,7 +628,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the shot inspector beside the timeline (not on Cuts or Motion: a cut is a level of the panel there)
   const shotSide = !!editSel && hasEdit && step !== "cuts" && step !== "motion" && !onColour;
   // off Drops the panel's Make it a drop is a plain button: only its Re-run analysis can be accent there
-  // the step panel's own accent (Generate / Update edit on Cuts, Save as MP4 on Export) wins: the song map
+  // the step panel's own accent (Generate / Update edit on Cuts, Save MP4 on Export) wins: the song map
   // panel's Re-run analysis then shows as a plain button, so a screen never has two
   const stepPanelShown = master !== "unset" && lanes.length > 0;
   const stepOwnsAmber = stepPanelShown && ((step === "cuts" && !!editView && (!editView.edit || editView.status === "stale")) || step === "export");
@@ -771,7 +771,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
     />
   );
-  // ---- the Export step: the panel has the one accent (Save as MP4); the strip says what to do, plainly ----
+  // ---- the Export step: the panel has the one accent (Save MP4); the strip says what to do, plainly ----
   const onExport = step === "export";
   const exportView = exportHook.view;
   const exportOn = onExport && master !== "unset" && lanes.length > 0;

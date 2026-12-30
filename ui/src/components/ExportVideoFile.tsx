@@ -9,7 +9,6 @@ import { Button } from "../ui/Button";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
-import { RenderStatus } from "./ExportPanelOut";
 
 /** "Same" is as the cameras film. A rate no camera films is more frames than there are: off, unless it is the one set. */
 export function FrameRate({ rate, value, disabled, onChange }: { rate: ExportRates; value: ExportRate; disabled?: boolean; onChange: (v: ExportRate) => void }) {
@@ -17,10 +16,6 @@ export function FrameRate({ rate, value, disabled, onChange }: { rate: ExportRat
     <Section
       title="Editor's frame rate"
       tip="For your Premiere, Resolve or Final Cut file. The video has its own, in All settings."
-      collapsible
-      defaultOpen={false}
-      storageKey="boothsync:export-rate"
-      hold={rate.mixed || value !== "source"}
       action={<span className="t-data" title="Frames a second">{rate.value}</span>}
     >
       <Segmented<ExportRate>
@@ -68,52 +63,44 @@ function Artist({ value, disabled, onSave }: { value: string; disabled?: boolean
   );
 }
 
-export function ExportSoundFile({ projectId, rate, fps, mp3, artist, onChange, onSound, renders, onReveal, disabled }: {
-  projectId: string;
-  /** left out where there is no picture to export */
-  rate?: ExportRates;
-  fps: ExportRate;
+/** The set's sound as one file. Its progress and its file show with the video's, in the panel's foot. */
+export function ExportSoundFile({ mp3, artist, onChange, onSound, renders, disabled }: {
   mp3: Mp3Quality;
   artist: string;
-  onChange: (p: Pick<Partial<ExportSettings>, "fps" | "mp3_quality" | "artist">) => void;
+  onChange: (p: Pick<Partial<ExportSettings>, "mp3_quality" | "artist">) => void;
   onSound: (kind: SoundFile) => void;
   renders: Renders;
-  onReveal: (path: string) => void;
   disabled?: boolean;
 }) {
   const sound = renders.active(SOUND) || renders.state(SOUND).starting;
   return (
-    <>
-      {rate && <FrameRate rate={rate} value={fps} disabled={disabled} onChange={(v) => onChange({ fps: v })} />}
-      <Section title="Sound only" tip="The set's sound as one file, for SoundCloud or Mixcloud: the same mix as the video.">
-        <div className="btn-row">
-          <Button disabled={disabled || sound} title="Full quality, a big file" onClick={() => onSound("wav")}>
-            Save WAV
-          </Button>
-          <Button disabled={disabled || sound} title="Smaller, 320 kbit/s" onClick={() => onSound("m4a")}>
-            Save M4A
-          </Button>
-          <Button disabled={disabled || sound} title="Plays everywhere, with the tracklist as chapters" onClick={() => onSound("mp3")}>
-            Save MP3
-          </Button>
-        </div>
-        <Row label="MP3 quality" aligned>
-          <Segmented<Mp3Quality>
-            label="MP3 quality"
-            value={mp3}
-            disabled={disabled}
-            options={[
-              { value: "standard", label: "Standard", title: "A smaller file" },
-              { value: "high", label: "High", title: "The best an MP3 gets" },
-            ]}
-            onChange={(v) => v !== mp3 && onChange({ mp3_quality: v })}
-          />
-        </Row>
-        <Row label="Artist" aligned>
-          <Artist value={artist} disabled={disabled} onSave={(v) => onChange({ artist: v })} />
-        </Row>
-        <RenderStatus projectId={projectId} state={renders.state(SOUND)} onCancel={() => renders.cancel(SOUND)} onReveal={onReveal} label="Saving the sound" what="sound" />
-      </Section>
-    </>
+    <Section title="Sound only" tip="The set's sound as one file, for SoundCloud or Mixcloud: the same mix as the video.">
+      <div className="btn-row">
+        <Button disabled={disabled || sound} title="Full quality, a big file" onClick={() => onSound("wav")}>
+          Save WAV
+        </Button>
+        <Button disabled={disabled || sound} title="Smaller, 320 kbit/s" onClick={() => onSound("m4a")}>
+          Save M4A
+        </Button>
+        <Button disabled={disabled || sound} title="Plays everywhere, with the tracklist as chapters" onClick={() => onSound("mp3")}>
+          Save MP3
+        </Button>
+      </div>
+      <Row label="MP3 quality" aligned>
+        <Segmented<Mp3Quality>
+          label="MP3 quality"
+          value={mp3}
+          disabled={disabled}
+          options={[
+            { value: "standard", label: "Standard", title: "A smaller file" },
+            { value: "high", label: "High", title: "The best an MP3 gets" },
+          ]}
+          onChange={(v) => v !== mp3 && onChange({ mp3_quality: v })}
+        />
+      </Row>
+      <Row label="Artist" aligned>
+        <Artist value={artist} disabled={disabled} onSave={(v) => onChange({ artist: v })} />
+      </Row>
+    </Section>
   );
 }

@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { within } from "../test/rows";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EffectSettings, EngineEvent, Shot, ShotEffect } from "../api/types";
@@ -70,8 +71,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
-    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
-    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }

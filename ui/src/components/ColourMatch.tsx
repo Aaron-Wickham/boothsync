@@ -52,6 +52,7 @@ export function ColourMatchSection({ project: full, view, onChange, disabled }: 
     <Section
       title="Match color"
       tip={HELP}
+      value={measuring ? "Measuring…" : c.on ? "On" : !sending && c.suggest && project.cameras.length >= 2 ? "Off · cameras differ" : "Off"}
       action={
         c.on && !measuring ? (
           <span className="tool-actions">

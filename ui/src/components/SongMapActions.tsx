@@ -477,7 +477,7 @@ function PartActions({ p, c, focus }: { p: EffectivePart; c: EditCtx; focus: Nam
     <>
       <NameField key={`part:${p.start}`} name={p.name} placeholder={kindWord(p.kind)} focus={focus} onEscape={toStripItem} onSave={(v) => c.onEdit(edits.renamePart(p, v))} />
       {/* what kind of section it is: tiles in view, one click, in the order the kinds come in a song */}
-      <Section title="Type">
+      <Section title="Type" value={kindWord(p.kind)}>
         <ChoiceTiles<PartKind> label="Section type" columns={3} value={p.kind} options={KINDS.map((k) => ({ value: k, label: kindWord(k) }))} onChange={(k) => k !== p.kind && c.onEdit(edits.setPartKind(p, k))} />
       </Section>
       <MoveBeat label="Move beat 1 in this section" range={[p.start, p.end]} c={c} />

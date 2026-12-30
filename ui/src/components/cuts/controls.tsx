@@ -60,12 +60,26 @@ export function Source({ text: raw, note, onReset, disabled, describedBy, quiet 
   );
 }
 
+/** A summary row's way back to the level above: there only while the level has a setting of its own (`text` as `Source` takes it). */
+export const RowReset = ({ name, text, onReset, disabled, describedBy }: { name: string; text: string; onReset: () => void; disabled?: boolean; describedBy?: string }) =>
+  text.endsWith(RESET) ? (
+    <IconButton label={`Reset ${name}`} title="Same as the level above again" disabled={disabled} aria-describedby={describedBy} onClick={onReset}>
+      <Icon name="reset" />
+    </IconButton>
+  ) : null;
+
+/** Which row was open, kept per panel: the whole set's rows, and those of the levels under it. */
+export const rowsKey = (panel: "cuts" | "motion", set: boolean, scope: LadderScope) => `boothsync:${scope === "clip" ? "clip-" : ""}${panel}:${set ? "set-row" : "row"}`;
+
+/** "Every 8 beats" as a row's value: "8 beats", "16 to 2 beats", "Mixed". */
+export const beatsValue = (r: { beats: unknown; ramp?: [number, number] | null }) => (typeof r.beats === "number" ? `${r.beats} beats` : r.beats === "ramp" && r.ramp ? `${r.ramp[0]} to ${r.ramp[1]} beats` : "Mixed");
+
 /** What the rate means since the pace varies: shots run half to twice it, about it on average. */
 export const RATE_HELP = "Shots run ½× to 2× this, about this on average.";
 
 /** A level's rate under its title, "Cut about every" (the setting's name stays "Cut every" for screen readers). */
-export const RateSection = ({ children }: { children: ReactNode }) => (
-  <Section title="Cut about every" tip={RATE_HELP}>
+export const RateSection = ({ value, reset, hold, children }: { value: string; reset?: ReactNode; hold?: boolean; children: ReactNode }) => (
+  <Section title="Cut about every" tip={RATE_HELP} value={value} reset={reset} hold={hold}>
     {children}
   </Section>
 );
@@ -93,7 +107,7 @@ export function RateRow({ label = "Cut every", auto, value, onPick, disabled, de
   );
 }
 
-/** "Cameras": Set mix / Own mix, and the own mix's bar. */
+/** "Camera mix": Set mix / Own mix, and the own mix's bar. */
 export function MixChoice({
   custom,
   values,
@@ -107,6 +121,9 @@ export function MixChoice({
   scope,
   getScope,
   source,
+  reset,
+  hold,
+  asked = (x) => x,
 }: {
   /** true / false, or null when the sections differ */
   custom: boolean | null;
@@ -121,25 +138,35 @@ export function MixChoice({
   scope: string;
   getScope: () => string;
   source?: ReactNode;
+  /** the row's way back to the level above */
+  reset?: ReactNode;
+  /** a question about it waits for an answer */
+  hold?: boolean;
+  /** wraps the controls with their question (cuts/Ask) */
+  asked?: (controls: ReactNode) => ReactNode;
 }) {
   const uid = useId();
   const one = `${uid}-onecam`;
   return (
-    <Section title="Cameras">
-      <Segmented<boolean | null>
-        label="Camera mix"
-        options={[
-          { value: false, label: "Set mix", title: "The camera mix of the level above" },
-          { value: true, label: "Own mix" },
-        ]}
-        value={custom}
-        onChange={(v) => (v ? onCustom() : onProject())}
-        disabled={disabled || oneCam}
-        describedBy={oneCam ? one : describedBy}
-      />
-      {oneCam && <Why id={one}>Needs two cameras with footage.</Why>}
-      {custom && cams.length > 0 && <MixEditor label="" idBase={uid} cams={cams} values={values} equal={false} disabled={disabled} describedBy={describedBy} scope={scope} getScope={getScope} onCommit={onCommit} />}
-      {source}
+    <Section title="Camera mix" value={custom === null ? "Mixed" : custom ? "Own mix" : "Set mix"} reset={reset} hold={hold}>
+      {asked(
+        <>
+          <Segmented<boolean | null>
+            label="Camera mix"
+            options={[
+              { value: false, label: "Set mix", title: "The camera mix of the level above" },
+              { value: true, label: "Own mix" },
+            ]}
+            value={custom}
+            onChange={(v) => (v ? onCustom() : onProject())}
+            disabled={disabled || oneCam}
+            describedBy={oneCam ? one : describedBy}
+          />
+          {oneCam && <Why id={one}>Needs two cameras with footage.</Why>}
+          {custom && cams.length > 0 && <MixEditor label="" idBase={uid} cams={cams} values={values} equal={false} disabled={disabled} describedBy={describedBy} scope={scope} getScope={getScope} onCommit={onCommit} />}
+          {source}
+        </>,
+      )}
     </Section>
   );
 }
@@ -155,9 +182,9 @@ export interface KindRow {
   own: boolean;
 }
 
-export function KindRows({ title, rows, onOpen, onReset, disabled }: { title: string; rows: KindRow[]; onOpen: (k: PartKind) => void; onReset?: (k: PartKind) => void; disabled?: boolean }) {
+export function KindRows({ title, value, rows, onOpen, onReset, disabled }: { title: string; value?: string; rows: KindRow[]; onOpen: (k: PartKind) => void; onReset?: (k: PartKind) => void; disabled?: boolean }) {
   return (
-    <Section title={title}>
+    <Section title={title} value={value}>
       <ul className="row-list" aria-label={title}>
         {rows.map((t) => (
           <li key={t.kind}>

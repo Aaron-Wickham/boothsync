@@ -11,6 +11,7 @@ import { useSettingSteps } from "../../lib/settingSteps";
 import { Button } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
 import { Row } from "../../ui/Row";
+import { Section, WarnValue } from "../../ui/Section";
 import CamChip from "../CamChip";
 import { CameraTiles } from "../CameraTiles";
 import type { StageCamera } from "./Stage";
@@ -29,7 +30,6 @@ export function AutoGrade({ project, colour, cameras, blocked }: { project: Proj
   const steps = useSettingSteps();
   const { auto: doing, setAuto: setDoing } = colour;
   const [failed, setFailed] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
   const auto = colour.view?.auto;
   if (!auto) return null;
   const { done, available } = auto;
@@ -49,10 +49,24 @@ export function AutoGrade({ project, colour, cameras, blocked }: { project: Proj
   const kept = done?.cameras.reduce((n, c) => n + c.kept, 0) ?? 0;
   const dark = done?.cameras.filter((c) => c.held_dark).map((c) => of(c.camera_id)?.camera.label).filter(Boolean) ?? [];
 
+  const looks = done?.cameras.filter((c) => c.state === "needs_look" && of(c.camera_id)).length ?? 0;
+
   return (
-    <section className="group auto-grade" aria-label="Auto grade">
+    <section className="auto-grade" aria-label="Auto grade">
       {done ? (
-        <>
+        <Section
+          title={done.cameras.length > 1 ? "Cameras matched" : "Auto grade"}
+          id="auto"
+          lazy
+          value={looks ? <WarnValue>{`${looks} to check`}</WarnValue> : undefined}
+          reset={
+            available && (
+              <Button size="sm" disabled={off || !!unsure} busy={doing === "grade"} busyLabel="Grading…" onClick={() => void grade()}>
+                Grade again
+              </Button>
+            )
+          }
+        >
           <ul className="plain" aria-label="Each camera's grade">
             {done.cameras.map((c) => {
               const cam = of(c.camera_id);
@@ -78,7 +92,7 @@ export function AutoGrade({ project, colour, cameras, blocked }: { project: Proj
               )}
             </div>
           )}
-          {open && available && (
+          {available && done.cameras.length > 1 && (
             <>
               <p className="t-label">Match to</p>
               <CameraTiles
@@ -94,22 +108,10 @@ export function AutoGrade({ project, colour, cameras, blocked }: { project: Proj
               />
             </>
           )}
-          <div className="tool-actions auto-actions">
-            {available && (
-              <Button size="sm" disabled={off || !!unsure} busy={doing === "grade"} busyLabel="Grading…" onClick={() => void grade()}>
-                Grade again
-              </Button>
-            )}
-            <Button size="sm" disabled={off} onClick={() => void change("remove", "Remove auto grade", colourApi.removeAuto)}>
-              Remove
-            </Button>
-            {available && done.cameras.length > 1 && (
-              <Button size="sm" variant="ghost" aria-expanded={open} aria-label="Auto grade details" onClick={() => setOpen(!open)}>
-                {open ? "Hide details" : "Details"}
-              </Button>
-            )}
-          </div>
-        </>
+          <Button size="sm" className="auto-remove" disabled={off} title="Take auto grade off every camera" onClick={() => void change("remove", "Remove auto grade", colourApi.removeAuto)}>
+            Remove
+          </Button>
+        </Section>
       ) : (
         <Button variant="primary" size="lg" title={HELP} disabled={off || !!unsure} busy={doing === "grade"} busyLabel="Grading…" onClick={() => void grade()}>
           Auto grade

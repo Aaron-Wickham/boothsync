@@ -1,4 +1,5 @@
-import { act, cleanup as cleanupRender, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup as cleanupRender, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { within } from "../test/rows";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clip, Edit, EditNote, EditSettings, EditView, Shot, ShotOp } from "../api/types";
@@ -128,7 +129,7 @@ describe("one clip open", () => {
     renderAt();
     const p = await panel();
     expect(await screen.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
-    expect(await p.findByText("0:42")).toBeInTheDocument();
+    expect(await p.findByText("21 bars · 0:42")).toBeInTheDocument();
     expect(p.getByText("Changes here never touch your full set.")).toBeInTheDocument();
     expect(a.clipEdit).toHaveBeenCalledWith("p1", "c");
     await cutsRow();
@@ -136,6 +137,20 @@ describe("one clip open", () => {
     expect(await screen.findByText("End · 0:42 · 21 bars")).toBeInTheDocument();
     // the clip panel's one accent is Save clip
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["Save clip"]);
+  });
+
+  it("reads as one line a setting, one open at a time, the watermark included", async () => {
+    renderAt();
+    const p = await panel();
+    await cutsRow();
+    const row = (name: string) => p.getByRole("button", { name, expanded: name === "Framing" });
+    for (const [name, value] of [["Cuts", /^Every \d+ beats$/], ["Length", "21 bars · 0:42"], ["Crowd sound", "Off"], ["Fade out", "2 s"], ["Watermark", "Off"]] as const) {
+      expect(row(name)).toHaveAccessibleDescription(value);
+    }
+    fireEvent.click(row("Watermark"));
+    expect(p.getByRole("button", { name: "Watermark", expanded: true })).toBeInTheDocument();
+    expect(p.getByRole("button", { name: "Framing", expanded: false })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { expanded: true }).filter((b) => b.classList.contains("ui-sum-hit"))).toHaveLength(1);
   });
 
   it("has a timeline of just this clip: 0:00 at its start, no songs or sections rows, and only a little of the set around it", async () => {
@@ -241,7 +256,7 @@ describe("one clip open", () => {
     expect(p.queryByRole("button", { name: /(bar|beat) (earlier|later)/i })).toBeNull();
     fireEvent.click(g.getByRole("radio", { name: "24" }));
     await waitFor(() => expect(spanOps()[0]).toEqual([{ op: "set_span", start: 406, end: 454 }]));
-    expect(await p.findByText("0:48")).toBeInTheDocument();
+    expect(await p.findByText("24 bars · 0:48")).toBeInTheDocument();
   });
 
   it("[ and ] move the start and end handle a beat, ⇧ a bar", async () => {
@@ -272,13 +287,13 @@ describe("one clip open", () => {
     const p = await panel();
     await cutsRow();
     key("BracketRight", { key: "}", shiftKey: true }); // ⇧] : the end a bar later
-    expect(await p.findByText("0:44")).toBeInTheDocument();
+    expect(await p.findByText("22 bars · 0:44")).toBeInTheDocument();
     key("KeyZ", { key: "z", metaKey: true });
     await waitFor(() => expect(spanOps()).toHaveLength(2));
     const [restore] = spanOps()[1];
     expect(restore.op).toBe("restore");
     expect(restore.op === "restore" && restore.edit.shots).toEqual(SHOTS);
-    expect(await p.findByText("0:42")).toBeInTheDocument();
+    expect(await p.findByText("21 bars · 0:42")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Undid: Change the clip's length."));
   });
 
@@ -287,7 +302,7 @@ describe("one clip open", () => {
     const p = await panel();
     await cutsRow();
     key("BracketRight", { key: "}", shiftKey: true }); // ⇧] : the end a bar later
-    expect(await p.findByText("0:44")).toBeInTheDocument();
+    expect(await p.findByText("22 bars · 0:44")).toBeInTheDocument();
     c.getEdit.mockReturnValue(c.patchShots.mock.results[0].value); // the clip's edit as the change left it
     key("Escape");
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
@@ -304,14 +319,14 @@ describe("one clip open", () => {
     const p = await panel();
     await cutsRow();
     key("BracketRight", { key: "}", shiftKey: true }); // ⇧] : the end a bar later
-    expect(await p.findByText("0:44")).toBeInTheDocument();
+    expect(await p.findByText("22 bars · 0:44")).toBeInTheDocument();
     c.getEdit.mockReturnValue(c.patchShots.mock.results[0].value);
     key("Escape");
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
     fireEvent.click(await screen.findByRole("button", { name: /^Open Song 1 · Drop 1, / }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips\/c$/));
     const back = await panel();
-    expect(await back.findByText("0:44")).toBeInTheDocument();
+    expect(await back.findByText("22 bars · 0:44")).toBeInTheDocument();
     key("KeyZ", { key: "z", metaKey: true });
     await waitFor(() => expect(spanOps()).toHaveLength(2));
     expect(spanOps()[1][0].op).toBe("restore");

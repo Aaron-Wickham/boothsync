@@ -8,7 +8,7 @@ Updated 2026-12-29. Read this first in any new session; update it when something
   - A project whose files moved can be pointed at them (Locate). Settings has a default Look. More than six cameras fit on Color and in the camera menu. Sound can be saved without a camera. Long names show whole. A button that is off says why. Open Recent shows at once.
   - An editors' export waiting on graded clips finishes on any screen. Export opens at once on a new project. An engine that is stuck or won't start says so and can be restarted.
 - **In review (2026-12-29)**: #144 (typing in a field no longer sets off menu shortcuts on a Mac, arrows always move the playhead after a click on a control, an off "Next" button says why on one line; the typing fix is unit-tested only, not yet tried in the packaged app) #145, the clips pull request: a clip's cut takes the color of the set's cut it sits in also when the clip starts late in that cut or was re-cut to another camera (`apply_cuts` and `placeColours` agree), and Clips › Select has Length (`POST /clips/length`, `add_drop` / `add_every_drop` take `seconds`). A bulk length change is undone from its toast, not with ⌘Z.
-- **Next, in Aaron's order**: (1) the Pocket 3 against the GoPros on #014, see "Still open"; (2) mockups for clearer Export and Color side panels, for approval before building; (3) the AI hookup: a design for an MCP server shipped in the app behind an opt-in "Connect an AI" setting, for approval before building.
+- **Next, in Aaron's order**: (1) the Pocket 3 against the GoPros on #014, see "Still open"; (2) the side panels, built and in review on `feat/panels-one-pattern`: one line per setting in every panel; (3) the AI hookup: a design for an MCP server shipped in the app behind an opt-in "Connect an AI" setting, for approval before building.
 - **The release scripts were rewritten in #115 and #127** and 1.0.52 was their first run: every step passed. A release now runs the real-model tests on the weights that ship, before the app is built (the stem model is kept in `~/.boothsync-release/model-tests`).
 - **New checks**: `cd ui && npm run e2e` drives the real app in Chrome against the real engine on a made-up set (sync offsets, shaders, preview against export, a saved video). `cd engine && uv run ruff check`. A React "act" warning or an unanswered request now fails a UI test. CI runs all of them (the Browser job is not a required check yet).
 - **v1.0.59 is out** (2026-12-29, #135 to #142; numbers 1.0.53 to 1.0.58 went out together as it): drop detection finds 20 of 23 on #013 and 18 of 20 on #014 from analysis alone, up from 15 and 8 (`ANALYSIS_VERSION` 4.2, projects re-analyze once on open); librosa 1.0 and 27 smaller library updates, so the engine downloads again once; the LICENSE; the release signs in with its own token. Checked after: installer, engine pack, feed under both names, website and notes all right.
@@ -49,12 +49,13 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 **Screens**
 - The edit screens fill the window and never scroll the page. One side panel, left or right. No bottom dock: it shrinks everything.
-- One white button per screen. On Export it is Save as MP4, with Premiere and Resolve / Final Cut beside it (decided 2026-12-25).
+- One white button per screen. On Export it is Save MP4, with Add to queue under it and Premiere and Resolve / Final Cut under More.
+- Every side panel is one line per setting, opened in place, one at a time (`ui/Rows.tsx`, DESIGN.md §8).
 - Drops stay red (`--rec`). Rows fold and resize. A row per camera shows on Cuts and in an open clip only; the other steps have one Cameras row, and only when something is wrong (decided 2026-12-27).
 - `ui/src/styles/language.test.ts` fails on a typed icon or a raw font size.
 
 **Cuts**
-- The first cut makes itself. Four Looks (Smooth, Club, Hype, DJ focus), your own beside them, the detail under Fine-tune.
+- The first cut makes itself. Four Looks (Smooth, Club, Hype, DJ focus), your own beside them, a line under it for each thing a Look is made of.
 - `GENERATOR_VERSION` is 5 (4 until the December audit), so a full-set edit made by an older version is made again on open. The seed and locked cuts are kept.
 - Drops cut every 4 beats at Normal. `RATE["drop"]` in `engine/src/boothsync/edit/cadence.py` and `KIND_RATE.drop` in `ui/src/lib/editPanel.ts` change together.
 - Undo gives the same cuts back: earlier cuts are kept in memory, 8 per project, and lost on restart.
