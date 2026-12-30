@@ -1,5 +1,6 @@
 /** Sync check's keys, while no field, menu or dialog has them. */
 import { useEffect, useRef } from "react";
+import { usePlayKey } from "./playKey";
 import { isTyping } from "./shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { cycleZoom, jumpPoint, nextOutlier } from "./syncReview";
@@ -11,17 +12,6 @@ import type { SyncView } from "./useSyncView";
 export const MS10 = 0.01;
 /** PageUp/PageDown and [ ] step on the time bar (no check points): one engine window step. */
 export const TIMEBAR_STEP_S = 30;
-
-/**
- * Where Space means "audition": nothing focused, the table, the check-point strip, the waveform, and
- * the controls marked `data-space="audition"` (nudge, zoom, mark and step buttons, Audition, Loop).
- * Everywhere else (Try again, Undo, Sync again, Continue, dialogs, text fields) Space keeps its own meaning.
- */
-const spaceAuditions = (t: EventTarget | null) => {
-  if (!(t instanceof Element) || t === document.body || t === document.documentElement) return true;
-  if (t.closest("input, textarea, select, summary, .sync-table button")) return false;
-  return !!t.closest('.sync-table, .inspector .side-title, [role="listbox"], .waveform, [data-space="audition"]');
-};
 
 interface Inputs {
   needsOffset: boolean;
@@ -36,13 +26,12 @@ interface Inputs {
 
 export function useSyncKeys({ needsOffset, frame, sectionRef, view, audition, decisions }: Inputs) {
   const { lineUpShown, mode, openManual, pickMode, pointIdx, selectPoint, setLineUp, setMasterT, setZoom, silentCamera, wavesShown, windows } = view;
-  const { toggleAudition } = audition;
+  usePlayKey(audition.canAudition ? audition.toggleAudition : null);
   const { looksRight, nudge, resetNudge, say } = decisions;
   // ---- keys ------------------------------------------------------------------
-  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, looksRight, toggleAudition, openManual, pointIdx, windows, lineUpShown, leaveLineUp: needsOffset ? null : () => setLineUp(false), wavesShown, canListen: !silentCamera && !needsOffset, say });
-  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, looksRight, toggleAudition, openManual, pointIdx, windows, lineUpShown, leaveLineUp: needsOffset ? null : () => setLineUp(false), wavesShown, canListen: !silentCamera && !needsOffset, say };
+  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, looksRight, openManual, pointIdx, windows, lineUpShown, leaveLineUp: needsOffset ? null : () => setLineUp(false), wavesShown, canListen: !silentCamera && !needsOffset, say });
+  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, looksRight, openManual, pointIdx, windows, lineUpShown, leaveLineUp: needsOffset ? null : () => setLineUp(false), wavesShown, canListen: !silentCamera && !needsOffset, say };
   useEffect(() => {
-    let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
       // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
       if (topLayerOpen() || isTyping(e.target)) return;
@@ -91,11 +80,6 @@ export function useSyncKeys({ needsOffset, frame, sectionRef, view, audition, de
           if (k.lineUpShown) k.say(k.canListen ? "Go back first, then press Looks right." : "Press These line up when both are on the same moment.");
           else k.looksRight();
         }
-      } else if (e.key === " " && spaceAuditions(e.target)) {
-        // also on a just-clicked nudge button or the strip: Space means listen, never "press again"
-        e.preventDefault();
-        swallowSpaceUp = true;
-        k.toggleAudition();
       } else if (e.code === "KeyZ" && k.wavesShown) {
         e.preventDefault();
         setZoom((z) => cycleZoom(z, e.shiftKey ? -1 : 1));
@@ -107,17 +91,7 @@ export function useSyncKeys({ needsOffset, frame, sectionRef, view, audition, de
         k.openManual();
       }
     };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === " " && swallowSpaceUp) {
-        swallowSpaceUp = false;
-        e.preventDefault(); // a focused button would otherwise activate on keyup
-      }
-    };
     window.addEventListener("keydown", onKey);
-    window.addEventListener("keyup", onKeyUp, true);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("keyup", onKeyUp, true);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [frame, setMasterT, setZoom, sectionRef]);
 }

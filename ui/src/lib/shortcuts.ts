@@ -209,6 +209,12 @@ export function isTyping(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
 }
 
+/** True in a field that takes words or numbers: Space types there. A slider or a tick box is not one. */
+export function textField(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target.tagName === "TEXTAREA" || (target instanceof HTMLInputElement && !NOT_TEXT.has(target.type));
+}
+
 /** The control a press of the pointer put the focus on, if the focus is still there. */
 let clicked: EventTarget | null = null;
 if (typeof window !== "undefined") {
@@ -243,7 +249,7 @@ const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", 
 
 /**
  * True when the focused control keeps this key press. A text field keeps them all. A slider or a tick box keeps only
- * the keys that move it, so ⌘Z still undoes a slider that was just dragged, and Space still plays.
+ * the keys that move it, so ⌘Z still undoes a slider that was just dragged. Space is lib/playKey's.
  */
 export function controlKeeps(e: KeyboardEvent): boolean {
   if (!isTyping(e.target)) return false;

@@ -23,14 +23,15 @@ export function FlatLight({ projectId, colour, cameras, seekTo }: { projectId: s
       here = false;
     };
   }, [projectId, view, auto]);
-  return found.map((f) => {
+  const lines = found.flatMap((f) => {
     const cam = cameras.find((c) => c.camera.id === f.camera_id);
-    return (
-      cam && (
-        <Notice key={f.camera_id} tone="warning" action={{ label: "Show", onClick: () => seekTo(f.t) }}>
-          {`${cam.camera.label} loses detail in strong ${f.color} light around ${clock(f.t)}.`}
-        </Notice>
-      )
-    );
+    return cam
+      ? [
+          <Notice key={f.camera_id} tone="warning" action={{ label: "Show", onClick: () => seekTo(f.t) }}>
+            {`${cam.camera.label} loses detail in strong ${f.color} light around ${clock(f.t)}.`}
+          </Notice>,
+        ]
+      : [];
   });
+  return lines.length > 0 ? <div className="flat-light">{lines}</div> : null;
 }

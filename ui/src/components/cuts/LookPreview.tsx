@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project, Shot } from "../../api/types";
 import { lookPreview, useLookPreview, type LookAsk } from "../../lib/lookPreview";
 import { api } from "../../api/client";
+import { usePlayKey } from "../../lib/playKey";
 import { lookFootage, type LookFootage } from "../../lib/lookFootage";
 import { previewSpan } from "../../lib/looks";
 import type { PlayheadStore } from "../../lib/playhead";
@@ -82,6 +83,7 @@ export function LookPreview({ project, shots, drops, playhead, end, playing, onP
 function Playing({ project, ask, span, cuts, footage, music, motion }: Pick<Props, "project" | "music" | "motion"> & { ask: LookAsk; span: { start: number; end: number }; cuts: PreviewCuts; footage: LookFootage }) {
   const [shown, setShown] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
+  usePlayKey(ask.pressed ? () => lookPreview.stop(ask.id) : null);
   /** the music keeps the time while it plays; the picture waits on its first frame until it does */
   const sound = useRef<"waiting" | "on" | "off">(music ? "waiting" : "off");
   const whole = useMemo(() => ({ motion }), [motion]);

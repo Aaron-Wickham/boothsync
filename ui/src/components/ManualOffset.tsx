@@ -194,7 +194,7 @@ export default function LineUpByHand(props: Props) {
           </div>
           {room && (
             <div className="row wrap">
-              <button type="button" className="btn" data-space="audition" aria-pressed={room.playing} disabled={!room.canPlay} aria-label={room.playing ? "Stop the room sound" : "Play the room sound from here"} onClick={room.onPlay}>
+              <button type="button" className="btn" aria-pressed={room.playing} disabled={!room.canPlay} aria-label={room.playing ? "Stop the room sound" : "Play the room sound from here"} onClick={room.onPlay}>
                 <Icon name={room.playing ? "stop" : "play"} /> {room.playing ? "Stop" : "Play from here"}
               </button>
               <span className="t-caption nowrap">{`Room ${plainTime(camT)}`}</span>
@@ -212,7 +212,7 @@ export default function LineUpByHand(props: Props) {
           <TimeBar value={masterT} durationS={props.masterDurationS} label="Music time" step={frame} bigStep={BIG_STEP_S} valueText={plainTime(masterT)} disabled={disabled} onPick={props.onMasterT} />
           {/* the timecode never breaks in two: when the half is narrow it drops whole under the button */}
           <div className="row wrap">
-            <button type="button" className="btn" data-space="audition" aria-pressed={props.playing} title="Space" disabled={!props.canPlay} onClick={props.onPlay}>
+            <button type="button" className="btn" aria-pressed={props.playing} title="Space" disabled={!props.canPlay} onClick={props.onPlay}>
               <Icon name={props.playing ? "stop" : "play"} /> {props.playing ? "Stop" : "Play from here"}
             </button>
             <span className="t-caption nowrap" title={`Timecode ${formatTimecode(Math.max(0, masterT), fps)}`}>{`Music ${plainTime(masterT)}`}</span>

@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { desktop } from "./lib/desktop";
+import { watchFocusRing } from "./lib/focusRing";
 import { logErrors } from "./lib/logErrors";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
@@ -22,6 +23,7 @@ import "./styles/music.css";
 if (desktop()) document.documentElement.classList.add("is-app");
 
 logErrors();
+watchFocusRing();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

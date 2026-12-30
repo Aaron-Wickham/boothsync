@@ -555,18 +555,13 @@ describe("Timeline: transport and seeking", () => {
     expect(v1.currentTime).toBeCloseTo(540);
   });
 
-  it("Space does not toggle playback while the jobs popover is open", async () => {
+  it("Space plays while the jobs popover is open, and leaves it open", async () => {
     await openScreen();
     await loaded();
     fireEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
-    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: " ", code: "Space" });
-    expect(play).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
-    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    fireEvent.keyDown(screen.getByRole("dialog", { name: /Jobs/ }), { key: " ", code: "Space" });
     expect(play).toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
   });
 
   it("Space plays, K pauses", async () => {

@@ -35,12 +35,11 @@ describe("Segmented", () => {
     window.removeEventListener("keydown", seen);
   });
 
-  it("passes a tooltip, a key hint and the Space-audition marker to each radio", () => {
-    render(<Segmented label="Pick" value="a" onChange={() => {}} dataSpace="audition" options={[{ value: "a", label: "A", title: "A (B)", keyShortcuts: "B" }]} />);
+  it("passes a tooltip and a key hint to each radio", () => {
+    render(<Segmented label="Pick" value="a" onChange={() => {}} options={[{ value: "a", label: "A", title: "A (B)", keyShortcuts: "B" }]} />);
     const a = screen.getByRole("radio", { name: "A" });
     expect(a).toHaveAttribute("title", "A (B)");
     expect(a).toHaveAttribute("aria-keyshortcuts", "B");
-    expect(a).toHaveAttribute("data-space", "audition");
   });
 
   const three = (value: string, onChange = vi.fn()) => {

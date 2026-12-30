@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { shotAt } from "./edit";
 import { NO_SELECTION_SAY, shotsIn } from "./useEditActions";
 import { cutTarget, extendBy, shotSelection, type EditSelection } from "./editSelection";
+import { usePlayKey } from "./playKey";
 import { clickedControl, controlKeeps, isTyping } from "./shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { nextEdge, signedTimecode } from "./timeline";
@@ -67,10 +68,11 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
   /** the Drops panel's keys (Y, N, D on Maybe and Missed one?): set while it is shown, asked before the song map's */
   const dropsKey = useRef<((e: KeyboardEvent) => boolean) | null>(null);
   const mapSelected = !!map.selection;
-  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, preview, mapSelected, ...editKeys });
-  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, preview, mapSelected, ...editKeys };
+  const keys = useRef({ play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, preview, mapSelected, ...editKeys });
+  keys.current = { play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, preview, mapSelected, ...editKeys };
+  // the Clips page stops the set and plays its cards (ClipsGallery)
+  usePlayKey(editKeys.galleryOn ? null : toggle);
   useEffect(() => {
-    let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent, own = false) => {
       if (e.key === "Escape") {
         if (topLayerOpen()) return;
@@ -89,7 +91,7 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
         return;
       }
       // nothing acts behind an open menu, popover, dialog or tour: a menu keeps arrows, Enter and
-      // letters to itself, but ⌘Z, ⌫, ⌥ arrows and Space would otherwise act behind it
+      // letters to itself, but ⌘Z, ⌫ and ⌥ arrows would otherwise act behind it (Space plays: lib/playKey)
       if (topLayerOpen() || (!own && controlKeeps(e))) return;
       const k = keys.current;
       // ⌘Z / ⇧⌘Z: one history, the song map's and the edit's, newest first
@@ -190,9 +192,6 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
       // e.code first for the punctuation keys: their e.key varies with the keyboard layout
       const key = e.code === "Backslash" ? "\\" : e.code === "Equal" ? "=" : e.code === "Minus" ? "-" : e.key;
       switch (key) {
-        case " ":
-          swallowSpaceUp = true; // a focused button would otherwise activate on keyup
-          return act(() => !e.repeat && k.toggle());
         case "ArrowLeft":
           return act(() => k.seekTo(now - (e.shiftKey ? 5 : 1) * fr));
         case "ArrowRight":
@@ -237,19 +236,11 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
       onKey(e, true);
     };
     const heard = (e: KeyboardEvent) => onKey(e);
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === " " && swallowSpaceUp) {
-        swallowSpaceUp = false;
-        e.preventDefault();
-      }
-    };
     window.addEventListener("keydown", onArrow, true);
     window.addEventListener("keydown", heard);
-    window.addEventListener("keyup", onKeyUp, true);
     return () => {
       window.removeEventListener("keydown", onArrow, true);
       window.removeEventListener("keydown", heard);
-      window.removeEventListener("keyup", onKeyUp, true);
     };
   }, [fps, speak, playhead, live, stopPreview, setMaximised]);
   return dropsKey;

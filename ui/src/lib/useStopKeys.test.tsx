@@ -13,9 +13,10 @@ it("Space stops it, and only Space's own key-up is swallowed", () => {
   expect(fireEvent.keyUp(window, { key: " " })).toBe(true); // once
 });
 
-it("nothing is swallowed after it has gone", () => {
+it("the key-up of the Space that stopped it is swallowed after it has gone too, once", () => {
   const h = renderHook(() => useStopKeys(true, vi.fn()));
   fireEvent.keyDown(window, { key: " ", code: "Space" });
   h.unmount();
+  expect(fireEvent.keyUp(window, { key: " " })).toBe(false);
   expect(fireEvent.keyUp(window, { key: " " })).toBe(true);
 });

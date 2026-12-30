@@ -14,6 +14,7 @@ import type { MapPhase } from "../../lib/songMap";
 import { readStored, writeNow } from "../../lib/storage";
 import { isPlaced } from "../../lib/timeline";
 import type { ClipsHook } from "../../lib/useClips";
+import { usePlayKey } from "../../lib/playKey";
 import { usePreviewCuts } from "../../lib/usePreviewCuts";
 import { useRecut } from "../../lib/useRecut";
 import { useExportVideo } from "../../lib/useExportVideo";
@@ -118,6 +119,17 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
 
   const playingClip = clips.find((c) => c.id === playing) ?? null;
   const cuts = usePreviewCuts(project, playingClip, setShots);
+  // Space: the card that plays stops, else the focused one plays, the one under the pointer, or the first in view
+  usePlayKey(
+    clips.length
+      ? () => {
+          if (playing) return setPlaying(null);
+          const cards = [...(root.current?.querySelectorAll<HTMLElement>("[data-clip-id]") ?? [])];
+          const card = cards.find((c) => c.contains(document.activeElement)) ?? cards.find((c) => c.matches(":hover")) ?? cards.find((c) => c.getBoundingClientRect().bottom > (root.current?.getBoundingClientRect().top ?? 0)) ?? cards[0];
+          if (card) setPlaying(card.dataset.clipId!);
+        }
+      : null,
+  );
 
   // ---- focus ----
   const focusCard = (id: string) => root.current?.querySelector<HTMLElement>(`[data-clip-id="${CSS.escape(id)}"] .clip-main`)?.focus();

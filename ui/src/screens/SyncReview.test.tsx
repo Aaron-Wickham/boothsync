@@ -1432,18 +1432,20 @@ describe("Sync review: review fixes, round 2", () => {
     expect(screen.getByText("0:10:00.000 – 0:10:04.000 (music)")).toBeInTheDocument();
   });
 
-  it("Space on Try again or Continue keeps its own meaning", async () => {
+  it("Space on Try again or Next plays, and Enter presses them", async () => {
     a.getEnvelope.mockRejectedValue(new ApiError(422, "envelope_failed", "boom"));
     renderScreen("/p/p1/sync?rec=r1");
     await ready();
     const retry = await within(inspector()).findByRole("button", { name: "Try again" });
     retry.focus();
     await userEvent.keyboard(" ");
-    expect(screen.getByRole("button", { name: PLAY })).toHaveAttribute("aria-pressed", "false");
-    expect(player.prime).not.toHaveBeenCalled();
-    screen.getByRole("button", { name: "Next: Drops" }).focus();
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveAttribute("aria-pressed", "true");
+    const next = screen.getByRole("button", { name: "Next: Drops" });
+    next.focus();
     await userEvent.keyboard(" ");
     expect(screen.getByRole("button", { name: PLAY })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("dialog", { name: /still needs? you$/ })).toBeNull();
+    await userEvent.keyboard("{Enter}");
     expect(screen.getByRole("dialog", { name: /still needs? you$/ })).toBeInTheDocument();
   });
 
