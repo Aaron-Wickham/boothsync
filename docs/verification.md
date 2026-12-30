@@ -208,3 +208,13 @@ Measured 2026-12-28 on the same M5.
 **AV1 without the chip's decoder**: the app's own ffmpeg, with dav1d 1.6.0 in it, read all 180 frames of a 4K 10-bit AV1 file on this M5. No M1 or M2 was at hand.
 
 - **Not verified:** the pack's real download from GitHub before the release. HDR seen on an HDR screen. An HDR camera's real clip.
+
+**Timeline speed** (2026-12-30, Apple M5, a copy of set #014: three cameras, 960-wide previews, in Chrome):
+
+| | Before | After |
+|---|---|---|
+| Pictures a second while dragging, whole set in view | 9 | about 21 |
+| The same, 43 s or 11 s in view | 21 | 56 |
+| Frames dropped in playback | 8% | none |
+
+The picture stays within about 20 ms of the music. A click shows its picture in 65 to 70 ms with the whole set in view, about 30 zoomed in. Not measured in the packaged app or on a slower Mac.

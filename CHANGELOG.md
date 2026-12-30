@@ -2,6 +2,144 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.79 (2026-12-30)
+
+**New**
+
+- Export is now the last step, after Clips, and has a page of its own. Tick the full video, the clips you want, or both, then save them all with one button.
+- Before you save, Export shows how much space everything will take, about how long it will take, and how much space is free. While videos are saving it shows how each one is getting on, and lets you try a failed one again.
+- All your clips share one set of export settings: shape, preset, length, watermark, sound and file names.
+- Everything BoothSync isn't sure about is in one list. A yellow flag at the top shows how many things to check, and flags on the timeline show where they are. Press one to fix it there, or say "It's fine".
+- Snap: drag along the timeline and it lands on drops, song starts, bars and beats. Turn it on or off with the Snap button or the G key.
+
+**Better**
+
+- Dragging along the timeline shows many more pictures, and close up it is smooth. Playback no longer skips frames.
+- The space bar plays and pauses wherever you last clicked. It only types a space when you're in a text field.
+- The timeline's times are easier to read, and each song is its own block.
+- Buttons, fields, menus and choices share one shape and one set of sizes on every screen, and numbers sit in one box with their unit.
+- Clips says once how many changed since they were saved, and Export shows only the presets that fit the video's shape.
+
+**Fixed**
+
+- When Export can't save, the reason is written next to the Save button.
+- Buttons and tabs no longer keep a white outline after you click them. Moving with Tab still shows where you are.
+- On a small open clip, a long camera name no longer covers the DJ.
+- Color's bar stays on one line in a small window. "Warn on clipping" moved to the View menu.
+
+## 1.0.67 (2026-12-30)
+
+- Sync now opens on all your cameras at once. Press Play to check and watch every camera against the music, from the start, middle or end of the set. Each camera says how sure the match is.
+- When every camera is in time, Import's button goes straight to Drops.
+- BoothSync tells you when a camera maker's color file flattens strong colored light, and one button goes back to BoothSync's own conversion. The Color screen says where a camera loses detail in strong light.
+- A connected AI can now do far more: fix song names, sections and drops, set the pace of cuts, motion, detail, color files, every export option, the watermark and each clip.
+- Drops open on the DJ camera more reliably, and your cuts are made again once. Locked cuts stay.
+- Zooms keep the DJ's head in the frame, and a 4K camera in a 4K video now moves a little with Keep sharp on.
+- Sections with the bass in full are no longer called Breakdown or Build.
+- Fixed: the top bar on Import stays in place when you scroll down a long page.
+- Fixed: the watermark starts in the top right on upright videos, and says which videos it is on. Export says why a fade of 0 s can't be picked.
+- Fixed: an upload copy of your mix is no longer added as room sound, and track files get cleaner names.
+
+## 1.0.66 (2026-12-30)
+
+- Connect an AI: Claude, ChatGPT's Mac app, Cursor or Gemini CLI can now work in BoothSync for you. It can set up a project, bring in the files, make the cuts, grade the color, add clips and save the videos. Turn it on in Settings; it is off until you do.
+- What an AI changes on the timeline can be undone with ⌘Z, like your own changes.
+- The side panels are easier to read. Each setting is one line that says what it is set to; click the line to change it.
+- Export has one-press choices for YouTube Shorts, Instagram and TikTok.
+- On Color, each tool says what it changes, and has its own reset.
+- You can turn the watermark on or off from a clip's own panel.
+- Auto grade now judges faces by the people nearest the camera. People standing in the dark at the back no longer make it lift and flatten the whole picture.
+- Auto grade now matches your cameras as they are shown when only some of them have a look (Punchy on one camera, say). Press Grade again on Color to get both.
+- On Clips, choose Select, tick the clips you want, and pick a Length (15, 30, 45 or 60 seconds) to make them all that long at once. Each clip keeps its start, and Undo is in the message that follows.
+- A clip's color now always follows the full set's, also where the clip starts partway through a cut or was re-cut to another camera.
+- Typing in a text box (the artist name, a file name) no longer sets off keyboard shortcuts.
+- The arrow keys always move the playhead, also right after you click a setting in a side panel.
+- When the Next button at the top is off, it now says why on one line ("Waiting for sync") in place of the two cramped lines.
+
+## 1.0.59 (2026-12-29)
+
+- BoothSync finds many more drops by itself, including ones after short breakdowns or a quick breath before the beat.
+- Drops with unsure timing are now shown for you to check instead of being hidden.
+- Your music is analyzed again once when you open a project. Your own drops and locked cuts stay.
+- This update downloads BoothSync's engine again, once (about 335 MB).
+- The Licenses page now says plainly what the stem model's author allows for its weights.
+
+## 1.0.52 (2026-12-29)
+
+- Open Recent shows your projects as soon as BoothSync starts.
+- If BoothSync's engine gets stuck or won't start, the app says so and lets you restart it.
+- The first download picks up where it stopped, shows when it has stalled or the disk is short, and can be canceled.
+- BoothSync checks for a new version every six hours while it is open.
+- Save your set's sound as WAV, M4A or MP3 without adding a camera.
+- Stopping or replacing a camera's color file can be undone.
+- Fixed: changing how a camera was filmed on the Color step did nothing, and later changes got stuck.
+- Export opens right away on a new project.
+- Finding the beat in a long set uses far less memory.
+- Exports no longer fill your export folder with temporary files while they save.
+- Camera lengths in Premiere, Resolve and Final Cut files now match the picture exactly.
+- Long project and camera names now show in full.
+- When Next or another button is off, the reason is written right under it.
+- With many cameras, the Cuts and Motion rows stay in view on every step.
+- You can undo changes to how a camera was filmed, its color file and its color match.
+- An export for Premiere, Resolve or Final Cut that waits on graded clips now finishes on any screen.
+- Projects always open on their next step.
+- Advanced video settings use plain words, with the technical term beside each.
+- Steps that need a camera say so and take you to Import.
+- Motion's "Try again" now sends your change again.
+- Motion follows the DJ you picked.
+- BoothSync tells you when your cuts are out of date because it has since found the people in your cameras.
+- A camera that only filmed before or after the music no longer ends up in your cuts.
+- Going to Sync and back keeps your place in the set.
+- You get a notification when a video is saved for a project you don't have open.
+- You can undo a song name taken from the online lookup.
+- Clearer messages when a disk is full, the music analysis failed, or no camera is in time yet.
+- Moved or renamed your footage or music? Press Locate and pick the folder, and BoothSync finds it again. Your files are never changed.
+- BoothSync now says when a file was moved or deleted, and no longer asks you to connect a drive that is already connected.
+- Settings has the same Looks as Cuts, including your own, and new projects start with the one you pick.
+- The shot plan "Club" is now called "Standard", so it isn't confused with the Club Look.
+- Undo works on Sync: Command-Z takes back a move.
+- When Look up online can't look up a song, it says why.
+- Fixed a drop losing its selection if you picked it while a change was saving.
+- A hung drive or video tool no longer blocks a job forever.
+- Every export says what it left out, and a drive lost mid-export no longer leaves a cut-short file behind.
+- Odd characters in names no longer break Premiere, Final Cut, subtitle, tracklist or chapter files.
+- MP4 fades now match the fades Premiere and Resolve get.
+- Times past an hour show as h:mm:ss.
+- A recording that isn't from the set is no longer given a guessed place.
+- This update downloads the engine again once.
+- On Color, every camera stays in view at any window size. The tiles shrink to fit, so no camera is hidden off the bottom.
+- The Camera menu lists every camera by name, and keys 1–9 pick cameras. It used to stop at 6.
+- Camera, room and project names can all be up to 120 characters.
+- Sets that change tempo a lot now get cuts all the way through.
+- Drops open on the DJ's camera more often, and verses and hooks each have their own rhythm. Your cuts are made again once; locked cuts stay.
+- Locking a cut no longer changes songs further on.
+- "Add a clip for every drop" no longer makes near-copies or clips that are too short.
+- The Licenses page now lists the PyInstaller bootloader, bzip2 and FFTPACK.
+- Menus, pop-ups and timeline marks work better with the keyboard and with VoiceOver, and faint text is easier to read.
+- Saving clips, an export and a sync no longer show 100% before they finish.
+- If a drive drops out for a moment, your screen and undo history are still there when it comes back.
+- Undo now covers project size, frame rate and how a camera was filmed.
+- Buttons use one name per action, and messages say what went wrong once.
+- "Try again" after a failed re-cut now repeats exactly what failed, instead of re-cutting the whole set.
+- A problem on one clip no longer shows up on the next clip you open.
+- Esc now cancels any drag, and switching away from BoothSync mid-drag no longer saves it.
+- A cut's edge stops at the shortest cut BoothSync allows, so a drag is no longer lost.
+- Holding a camera number key, Space, P or T no longer repeats the action, and quick presses on a cut's edge all count.
+- Show in Finder no longer says it failed when it worked.
+- Clicking the choice that is already picked under Music or Room sound no longer flips it.
+- Export now says when the music analysis failed, with a way to try again, instead of waiting forever.
+- You get a Mac notification when a video, sound file or graded clips finish saving.
+- The color preview says when it can't be shown, and a song map change that won't save can be discarded.
+- Times past an hour read 1:01:05, dates read Jan 5, 2026, and several counts and labels read right.
+- A project or look in a folder with an apostrophe in its name now exports with its color.
+- A fade no longer dips to black partway when it crosses a cut.
+- Saving sound only no longer writes silence when a file is missing, and a video with no picture is refused instead of saved black.
+- A camera file that was only half copied is called out beside the saved video.
+- Tidying the cuts no longer removes or changes cuts you locked or made by hand.
+- Short recordings that match everywhere they can now pass the sync check.
+- One damaged project no longer empties the Projects list, and each project keeps a backup of its last good save.
+- A full disk now says the disk is full instead of "offline", and a set with silent music can be exported.
+
 ## 1.0.31 (2026-12-28)
 
 **Fixed**
