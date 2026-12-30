@@ -464,6 +464,44 @@ describe("review fixes", () => {
     expect(c.generateEdit.mock.calls[1][0]).toEqual({});
   });
 
+  it("a failed Re-cut is said once: in the panel, not on the Cuts row too", async () => {
+    c.getEdit.mockResolvedValue(clipView(SHOTS, { status: "stale" }));
+    c.generateEdit.mockRejectedValueOnce(new ApiError(500, "boom"));
+    renderAt();
+    const p = await panel();
+    fireEvent.click(await p.findByRole("button", { name: "Re-cut this clip" }));
+    expect(await p.findByText("Couldn't re-cut this clip.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    expect(screen.getByTestId("edit-head")).not.toHaveTextContent("Not saved");
+  });
+
+  it("with the panel collapsed a failed Re-cut is said on the Cuts row, and its Try again re-cuts", async () => {
+    c.getEdit.mockResolvedValue(clipView(SHOTS, { status: "stale" }));
+    c.generateEdit.mockRejectedValueOnce(new ApiError(500, "boom")).mockResolvedValue(clipView());
+    renderAt();
+    const p = await panel();
+    fireEvent.click(await p.findByRole("button", { name: "Re-cut this clip" }));
+    await p.findByText("Couldn't re-cut this clip.");
+    fireEvent.click(document.querySelector<HTMLElement>(".ws-side-slot .ws-collapse")!);
+    const head = screen.getByTestId("edit-head");
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't make the cuts. Try again"));
+    fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(c.generateEdit).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(head).not.toHaveTextContent("Try again"));
+  });
+
+  it("a change that fails after a failed Re-cut still says Not saved on the Cuts row", async () => {
+    c.getEdit.mockResolvedValue(clipView(SHOTS, { status: "stale" }));
+    c.generateEdit.mockRejectedValueOnce(new ApiError(500, "boom"));
+    c.patchShots.mockRejectedValue(new ApiError(500, "boom", "x"));
+    renderAt();
+    const p = await panel();
+    fireEvent.click(await p.findByRole("button", { name: "Re-cut this clip" }));
+    await p.findByText("Couldn't re-cut this clip.");
+    key("BracketRight", { key: "]" });
+    await waitFor(() => expect(screen.getByTestId("edit-head")).toHaveTextContent("Not saved. Try again"));
+  });
+
   it("the engine's reason for refusing a span is shown and said", async () => {
     c.patchShots.mockRejectedValue(new ApiError(400, "invalid_op", "", "There's no beat there."));
     renderAt();

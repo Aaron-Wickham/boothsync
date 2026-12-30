@@ -597,12 +597,15 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     () => (cutsHere && mapData && !actions.blocked ? { grid: mapData.grid, onMove: dropCutEdge, onStep: stepCutEdge, held: heldEdges, busy: actions.busy === "Updating…" } : null),
     [cutsHere, mapData, actions.blocked, dropCutEdge, stepCutEdge, heldEdges, actions.busy],
   );
+  // an open clip's own copy or re-cut: its panel says it, so the Cuts row does only while the panel is collapsed
+  const clipFailed = clipOpen && !!clipStep.failError;
+  const genShown = !ws.layout.sideCollapsed && (clipOpen ? clipFailed : step === "cuts" && !checks.shown);
   const showEditLane = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   const editSlot = showEditLane
     ? {
         chips,
         onRetryMotion: motionFailed ? actions.retrySave : undefined,
-        head: <EditLaneHead view={editView} error={motionFailed ? null : edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} genShown={step === "cuts" && !clipOpen && !ws.layout.sideCollapsed && !checks.shown} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
+        head: <EditLaneHead view={editView} error={motionFailed ? null : edit.error} errorKind={edit.errorKind} genFailed={clipFailed || !!actions.genFail} genShown={genShown} onRetryGenerate={clipFailed ? clipStep.retry : actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -734,7 +737,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       onRecut={clipStep.recut}
       recutting={clipStep.recutting}
       failed={clipStep.failed}
-      failDetail={clipStep.failed ? (clipEdit.error?.detail || null) : null}
+      failDetail={clipStep.failError?.detail || null}
       onRetry={clipStep.retry}
       level={cuts.level}
       data={mapData ?? null}
