@@ -133,6 +133,8 @@
   --icon-hit: 28px; /* icon buttons: above the 24px WCAG floor */
   --seg-inset: 2px; /* between a segmented row's track and the lit segment */
   --head-h: 48px; /* a panel's header, the page header row */
+  --number-w: 56px; /* a number typed beside a slider: "-100", "100%" */
+  --number-wide-w: 96px; /* one with a word for its unit, or up to five digits: "0.25 a sec", "1920 px" */
   --label-w: 88px; /* the label column of a panel's rows, so their controls start on one line */
   --dot: 6px; /* a status dot */
   --selected-bg: color-mix(in oklab, var(--accent) 14%, var(--surface));

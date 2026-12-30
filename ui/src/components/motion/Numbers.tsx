@@ -11,6 +11,7 @@ import { kindWord } from "../../lib/songMap";
 import { Button, IconButton } from "../../ui/Button";
 import { ChoiceTiles } from "../../ui/ChoiceTiles";
 import { Icon } from "../../ui/Icon";
+import { NumberBox } from "../../ui/NumberBox";
 import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
 import { Slider } from "../../ui/Slider";
@@ -74,6 +75,7 @@ export function AmountRow({ label, name = label, title, lead, field, unit, value
   const [typed, setTyped] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ from: number; v: number } | null>(null);
   const no = disabled || off;
+  const shownUnit = rest === undefined ? unit : ""; // a grade's numbers stand bare, in one line
   const send = (v: number) => {
     setMoving(null);
     if (v !== value || mixed) onCommit(v);
@@ -102,10 +104,9 @@ export function AmountRow({ label, name = label, title, lead, field, unit, value
       </span>
       <Slider label={name} fill={rest === undefined} value={value} min={field.min} max={field.max ?? 100} step={field.step} text={mixed ? "Mixed" : withUnit(value, unit)} disabled={no} describedBy={describedBy} onChange={onDrag && ((v) => (setMoving({ from: value, v }), onDrag(v)))} onCommit={send} />
       <span className="amount-value">
-        <input
-          className="input"
-          inputMode="decimal"
-          autoComplete="off"
+        <NumberBox
+          unit={mixed ? "mixed" : shownUnit}
+          wide={mixed || (shownUnit !== "" && shownUnit !== "%")}
           aria-label={`${name}, number`}
           aria-describedby={describedBy}
           value={typed ?? (mixed ? "" : String(moving?.v ?? value))}
@@ -115,7 +116,6 @@ export function AmountRow({ label, name = label, title, lead, field, unit, value
           onKeyDown={onKeyDown}
           onBlur={done}
         />
-        {rest === undefined && <span className={unit === "%" && !mixed ? "amount-unit" : "amount-unit word"}>{mixed ? "mixed" : unit}</span>}
         {onReset && <ResetButton name={name} onClick={onReset} disabled={disabled} describedBy={describedBy} />}
       </span>
     </div>

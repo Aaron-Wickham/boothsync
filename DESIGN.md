@@ -301,6 +301,13 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - Every symbol is `<Icon name>`: 16px (20px in the app bar), 1.5px stroke, `currentColor`. Never a typed character, in JSX or in CSS `content`.
 - A fold's chevron sits at the right, points right when closed and turns down when open (`.disclosure-glyph`).
 
+### NumberBox
+- **Purpose**: every number to type: beside a slider (`AmountRow`) and on a row of its own (`NumberInput`: All settings, Watermark). Nothing else draws one (`ui/src/ui/NumberBox.tsx`).
+- **Look**: 28px high, `--r-sm`. The number (`--type-data`) and its unit (muted caption) stand together in the middle of the box, so the space around them is even; the unit is never outside it. `--number-w` 56px, or `--number-wide-w` 96px for a unit that is a word and for long numbers. Its right edge is the panel's.
+- **Edge**: on a row of its own it wears `--control-edge`, like every input. Beside a slider it is a `--surface-3` fill, with the edge on hover and `--accent` while typed in: the slider does the same job and has the 3:1.
+- **Color's rows** stand without a unit, so their sliders are one length.
+- A press anywhere in the box is a press on the number, which is picked whole.
+
 ### Field (with Input)
 - **Purpose**: a label above its control, a hint and an error below.
 - **Look**: label `--fs-sm` muted; `.input` 32px, `--surface-2` fill, `--control-edge` edge, `--r-md`, `--accent` border on focus; `.field-hint` muted; `.field-error` in `--danger`.
@@ -329,7 +336,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Slider (`ui/Slider.tsx`)
 - **Purpose**: a continuous amount, in five places only: the timeline's zoom (Transport), Motion's amounts (zoom, punch, shake and the rest, each inside its row), how strong the camera match and the look are, the Color step's controls, and the moment shown in All settings. Never a choice of a few (Segmented), and never the only way in: Motion's presets come first.
-- **Look**: a 4px track in `--control-edge` (3:1 on the panel) and a 12px `--text` thumb. `fill` lights the track up to the thumb in `--text`: an amount, where 0 is none. In a panel it always has its number beside it in a field (`AmountRow` in `components/motion/Numbers.tsx`): label column, slider, number, unit; the label and number go above the slider when the panel is narrow.
+- **Look**: a 4px track in `--control-edge` (3:1 on the panel) and a 12px `--text` thumb. `fill` lights the track up to the thumb in `--text`: an amount, where 0 is none. In a panel it always has its number beside it in a field (`AmountRow` in `components/motion/Numbers.tsx`): label column, slider, `NumberBox`; the label and number go above the slider when the panel is narrow.
 - **When it saves**: `onChange` is every step of a drag (the timeline's zoom). `onCommit` is once, when it is let go, or 0.4s after the last arrow key: one save and one undo step.
 - **Keyboard / ARIA**: a native range input. It keeps ← → ↑ ↓, Home and End while focused; a drag gives the focus back. `aria-valuetext` has the unit. ⌘Z and Space keep working after a drag.
 
