@@ -25,7 +25,7 @@ General video editors treat a DJ set like any long recording. BoothSync is built
 - **The mixer is the clock.** Every camera is synced to the mixer recording, drift included, even GoPros that overheated, restarted or split their files. On the test sets every check point landed within one frame.
 - **The drops are the moments.** The music is analyzed (beats, bars, songs, stems) and the drops are found where the bass and kick come back. You hear each one and keep it or not.
 - **Cuts land on the beat.** The edit cuts on beats and kicks, never on a beat it isn't sure of. The first cut makes itself; pick a Look (Smooth, Club, Hype or DJ focus) to change how it feels. Zooms build into each drop and release on it.
-- **The finish is a video, ready to upload.** Pick a preset for YouTube, Facebook, X or Vimeo, add your watermark, and save the whole set wide, vertical or square. To keep editing, export one Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched color, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
+- **The finish is a video, ready to upload.** Pick a preset for YouTube, Shorts, Instagram, TikTok, Facebook, X or Vimeo, add your watermark, and save the whole set wide, vertical or square. To keep editing, export one Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched color, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
 
 ## Download
 
