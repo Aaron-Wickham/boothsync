@@ -4,6 +4,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Panel } from "../ui/Panel";
 import { Row } from "../ui/Row";
+import { Rows } from "../ui/Rows";
 import { Section } from "../ui/Section";
 import { StatusDot } from "../ui/StatusDot";
 import { minutesText } from "../lib/timeLeft";
@@ -93,7 +94,7 @@ function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null
     head.current?.focus();
   };
   return (
-    <Section title="Possible new songs" tip={MAYBE_HELP} titleRef={head}>
+    <Section title="Possible new songs" value={list.length} tip={MAYBE_HELP} titleRef={head}>
       <p className="sr-only">{MAYBE_HELP}</p>
       <ul className="row-list song-maybes" aria-label="Possible new songs">
         {list.map((t) => (
@@ -324,11 +325,11 @@ function Summary({ a, onSelect, onCheckNext, editsAction, songMaybe }: { a: Anal
   return (
     <>
       <div className="group">
-      <p title={`${a.drops.length - visible} possible drops`}>
-        {`${plural(a.songs.length, "song")} · ${plural(visible, "drop")}`}
-        <span className="sr-only">{` · ${a.drops.length - visible} possible`}</span>
-      </p>
-      {bpm && <p className="t-label">{bpm}</p>}
+        <p title={`${a.drops.length - visible} possible drops`}>
+          {`${plural(a.songs.length, "song")} · ${plural(visible, "drop")}`}
+          <span className="sr-only">{` · ${a.drops.length - visible} possible`}</span>
+        </p>
+        {bpm && <p className="t-label">{bpm}</p>}
       </div>
       {visible === 0 && (
         <p className="t-label" title={COPY.noDropsLong}>
@@ -343,27 +344,29 @@ function Summary({ a, onSelect, onCheckNext, editsAction, songMaybe }: { a: Anal
         </p>
       )}
       {a.tracklist_note && <Note>{a.tracklist_note}</Note>}
-      <SongMaybes a={a} act={songMaybe} />
-      {items.length > 0 && (
-        <Section title="To check">
-          <ul className="row-list check-rows" aria-label="To check">
-            {items.slice(0, CHECK_ROWS).map((c) => (
-              <li key={`${c.kind}${c.t}`}>
-                <button type="button" className="check-row" onClick={() => go(c)}>
-                  <StatusDot kind="review" />
-                  <span className="clamp">{c.label}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {onCheckNext && (
-            <>
-              {items.length > CHECK_ROWS && <p className="t-caption">{`${items.length - CHECK_ROWS} more after these`}</p>}
-              <Button onClick={onCheckNext}>Check next</Button>
-            </>
-          )}
-        </Section>
-      )}
+      <Rows first={a.song_maybes?.length ? "Possible new songs" : "To check"}>
+        <SongMaybes a={a} act={songMaybe} />
+        {items.length > 0 && (
+          <Section title="To check" value={items.length}>
+            <ul className="row-list check-rows" aria-label="To check">
+              {items.slice(0, CHECK_ROWS).map((c) => (
+                <li key={`${c.kind}${c.t}`}>
+                  <button type="button" className="check-row" onClick={() => go(c)}>
+                    <StatusDot kind="review" />
+                    <span className="clamp">{c.label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {onCheckNext && (
+              <>
+                {items.length > CHECK_ROWS && <p className="t-caption">{`${items.length - CHECK_ROWS} more after these`}</p>}
+                <Button onClick={onCheckNext}>Check next</Button>
+              </>
+            )}
+          </Section>
+        )}
+      </Rows>
       {unsure && (
         <p className="reason info">
           <span className="hatch-swatch" aria-hidden="true" />
@@ -492,8 +495,14 @@ function TimelineSide(props: Props) {
     body = (
       <>
         <ItemBody a={a} sel={sel} />
-        {renderActions && <div className="sections">{renderActions(sel)}</div>}
-        {sel.kind === "part" && partExtras?.(sel.part)}
+        {sel.kind === "part" ? (
+          <Rows first="Type" storageKey="boothsync:section:row">
+            {renderActions?.(sel)}
+            {partExtras?.(sel.part)}
+          </Rows>
+        ) : (
+          renderActions && <div className="sections">{renderActions(sel)}</div>
+        )}
       </>
     );
   else if (a) body = <Summary a={a} onSelect={onSelect} onCheckNext={state.dim ? null : onCheckNext} editsAction={editsAction} songMaybe={state.dim || state.readOnly ? null : songMaybe} />;

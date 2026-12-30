@@ -193,7 +193,7 @@ export function LoudnessControl({ mode, custom, onChange, disabled, measured, on
   const id = useId();
   const presets = [...new Set([...LUFS_PRESETS, custom])].sort((a, b) => a - b);
   return (
-    <Section title="Loudness" tip="Turn the whole mix up or down to reach a loudness, without distorting.">
+    <Section title="Loudness" value={mode === "off" ? "Off" : mode === "youtube" ? "YouTube" : `${num(custom)} LUFS`} tip="Turn the whole mix up or down to reach a loudness, without distorting.">
       <Segmented<LoudnessMode>
         label="Loudness"
         value={mode}

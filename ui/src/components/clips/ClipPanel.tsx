@@ -1,7 +1,7 @@
 /**
- * One clip's own panel (/p/:id/clips/:clipId), beside its picture and its timeline: Framing, its Cuts and its Motion
- * (each a line that opens), Length, Fade out and Crowd sound, then the white Save clip (its upright video) and a
- * plain Export to Premiere. What stops a save is said above the button. Its name and the way back are in ClipHead.
+ * One clip's own panel (/p/:id/clips/:clipId), beside its picture and its timeline, a summary row per setting:
+ * Framing (open), its Cuts and its Motion (each its own ladder), Length, Video, Crowd sound, Loudness, Fade out,
+ * Poster and Watermark; then the white Save clip (its upright video), with Add to queue and a Premiere file under it. What stops a save is said above the button. Its name and the way back are in ClipHead.
  */
 import { presetName } from "../../lib/motionPresets";
 import { useMotionPreset } from "../../lib/useMotionCatalogue";
@@ -18,8 +18,9 @@ import { effectiveMotion, effectiveRate, inScope, type Level } from "../../lib/l
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
-import { Disclosure, Panel } from "../../ui/Panel";
-import { Section } from "../../ui/Section";
+import { Panel } from "../../ui/Panel";
+import { Rows } from "../../ui/Rows";
+import { Section, WarnValue } from "../../ui/Section";
 import { Segmented, type RadioOption } from "../../ui/Segmented";
 import { Why } from "../EditControls";
 import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
@@ -27,6 +28,7 @@ import { useExportVideo } from "../../lib/useExportVideo";
 import { queuedText, useRefetchWhenSaved, useRenders } from "../../lib/useRenders";
 import { AllSettings } from "../AllSettings";
 import { VideoSection } from "../VideoPresets";
+import { WatermarkSection } from "../WatermarkSettings";
 import { RenderStatus } from "../ExportPanelOut";
 import { useRevealExport } from "../ExportPanel";
 import { ClipCrowdSection } from "./ClipCrowd";
@@ -129,7 +131,7 @@ function FadeOut({ clip, hook, blockedId, off }: { clip: Clip; hook: ClipsHook; 
   const values = [...new Set([...FADE_OUT_PRESETS, fade])].sort((x, y) => x - y);
   const options: RadioOption<number>[] = values.map((v) => (v === 0 ? { value: 0, label: "Off", title: FADE_OUT_FLOOR } : { value: v, label: secs(v) }));
   return (
-    <Section title="Fade out" tip="At the end of the clip">
+    <Section title="Fade out" value={failed ? <WarnValue>Not changed</WarnValue> : fade ? secs(fade) : "Off"} tip="At the end of the clip">
         <Segmented
           label="Fade out length"
           options={options}
@@ -176,7 +178,6 @@ function ClipPoster({ projectId, clip, span, hook, view, now, off }: { projectId
 
 export function ClipPanel(p: Props) {
   const uid = useId();
-  const [open, setOpen] = useState<"cuts" | "motion" | null>(null);
   const exp = useClipsExport(p.projectId, p.hook);
   const toast = useToast();
   const renders = useRenders(p.projectId);
@@ -217,11 +218,6 @@ export function ClipPanel(p: Props) {
     const waitWhy = edit || p.blocked ? null : p.making ? `${uid}-making` : p.loadFailed ? `${uid}-loadfail` : p.failed ? `${uid}-failed` : `${uid}-loading`;
     const thisIds = [thisWhy ? `${uid}-this` : null, reason && !thisWhy ? `${uid}-stale` : null, waitWhy, blockedId].filter(Boolean).join(" ") || undefined;
     const bars = p.bars ?? clip.bars ?? null;
-    const section = (which: "cuts" | "motion", title: string, line: string, ladder: ReactNode) => (
-      <Disclosure title={title} summary={line} open={open === which} onOpenChange={(o) => setOpen(o ? which : null)}>
-        {open === which && ladder}
-      </Disclosure>
-    );
     body = (
       <>
         {p.blocked && <Why id={blockedId!}>{p.blocked}</Why>}
@@ -266,42 +262,49 @@ export function ClipPanel(p: Props) {
             {n.text}
           </Notice>
         ))}
-        {edit && p.framing}
-        {view && edit && p.data && (
-          <div className="clip-ladders">
-            {section("cuts", "Cuts", cutsLine(view, p.level, p.data), p.cuts)}
-            {section("motion", "Motion", motionLine(view, p.level, p.data, motionPreset?.name), p.motion)}
-          </div>
-        )}
-        <Section title="Length" tip="Or drag the clip's ends on the timeline; [ and ] move them a bar" action={<span className="t-data">{mmss(span.end - span.start)}</span>}>
-          {bars !== null ? (
-            <div className="seg-unit">
-              <Segmented
-                label="Length in bars"
-                value={bars}
-                disabled={off}
-                describedBy={blockedId}
-                options={p.lengths.map((n) => ({ value: n, label: String(n), title: `${n} bars` }))}
-                onChange={(n) => p.onLength("end", beatsTo(n, bars))}
-              />
-              <span className="t-label">bars</span>
-            </div>
-          ) : (
-            <p className="t-data">{`${tenths(span.start)} – ${tenths(span.end)}`}</p>
+        <Rows first="Framing" storageKey="boothsync:clip:row">
+          {edit && p.framing}
+          {view && edit && p.data && (
+            <>
+              <Section title="Cuts" value={cutsLine(view, p.level, p.data)} lazy>
+                {p.cuts}
+              </Section>
+              <Section title="Motion" value={motionLine(view, p.level, p.data, motionPreset?.name)} lazy>
+                {p.motion}
+              </Section>
+            </>
           )}
-          {p.stopNote && (
-            <p className="t-caption" role="status">
-              {p.stopNote}
-            </p>
+          <Section title="Length" tip="Or drag the clip's ends on the timeline; [ and ] move them a bar" value={[bars !== null && `${bars} bars`, mmss(span.end - span.start)].filter(Boolean).join(" · ")}>
+            {bars !== null ? (
+              <div className="seg-unit">
+                <Segmented
+                  label="Length in bars"
+                  value={bars}
+                  disabled={off}
+                  describedBy={blockedId}
+                  options={p.lengths.map((n) => ({ value: n, label: String(n), title: `${n} bars` }))}
+                  onChange={(n) => p.onLength("end", beatsTo(n, bars))}
+                />
+                <span className="t-label">bars</span>
+              </div>
+            ) : (
+              <p className="t-data">{`${tenths(span.start)} – ${tenths(span.end)}`}</p>
+            )}
+            {p.stopNote && (
+              <p className="t-caption" role="status">
+                {p.stopNote}
+              </p>
+            )}
+          </Section>
+          <VideoSection projectId={p.projectId} video={video} onAll={() => setAll(true)} tip="All your clips are saved this way." length={span.end - span.start} disabled={!!p.blocked} />
+          {p.cameras && (
+            <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} rooms={p.rooms} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} setPlays={p.setPlays} onHear={p.onHear} soundVersion={p.soundVersion} />
           )}
-        </Section>
-        <VideoSection projectId={p.projectId} video={video} onAll={() => setAll(true)} tip="All your clips are saved this way." length={span.end - span.start} disabled={!!p.blocked} />
+          <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
+          {view && edit && !stale && p.now && <ClipPoster projectId={p.projectId} clip={clip} span={span} hook={p.hook} view={view} now={p.now} off={!!p.blocked} />}
+          <WatermarkSection video={video} onAll={() => setAll(true)} disabled={!!p.blocked} />
+        </Rows>
         {all && <AllSettings projectId={p.projectId} which="clip" name="All your clips" clipId={clip.id} length={span.end - span.start} start={p.now ? p.now() - span.start : undefined} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!p.blocked} />}
-        <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
-        {view && edit && !stale && p.now && <ClipPoster projectId={p.projectId} clip={clip} span={span} hook={p.hook} view={view} now={p.now} off={!!p.blocked} />}
-        {p.cameras && (
-          <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} rooms={p.rooms} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} setPlays={p.setPlays} onHear={p.onHear} soundVersion={p.soundVersion} />
-        )}
       </>
     );
     foot = (
@@ -312,8 +315,8 @@ export function ClipPanel(p: Props) {
           {thisWhy && <Why id={`${uid}-this`}>{thisWhy}</Why>}
           {waitWhy === `${uid}-loading` && <Why id={waitWhy}>Loading this clip's cuts…</Why>}
         </div>
-        <div className="btn-row export-save">
         <Button
+          className="export-go"
           variant={p.quiet ? "secondary" : "primary"}
           size="lg"
           busy={renders.state(clip.id).starting || renders.active(clip.id)}
@@ -325,20 +328,21 @@ export function ClipPanel(p: Props) {
         >
           Save clip
         </Button>
-        <Button size="lg" busy={renders.state(clip.id).adding} busyLabel="Adding…" disabled={!!reason || !edit || !!p.blocked} aria-describedby={thisIds} title="Saves the clip as it is now, after the videos already in line" onClick={() => void addToQueue(clip.id)}>
-          Add to queue
-        </Button>
+        <div className="btn-row">
+          <Button busy={renders.state(clip.id).adding} busyLabel="Adding…" disabled={!!reason || !edit || !!p.blocked} aria-describedby={thisIds} title="Saves the clip as it is now, after the videos already in line" onClick={() => void addToQueue(clip.id)}>
+            Add to queue
+          </Button>
+          <Button
+            busy={exp.exporting === "some"}
+            busyLabel="Exporting…"
+            disabled={!!reason || !edit || !!p.blocked || !!exp.exporting}
+            aria-describedby={thisIds}
+            title="This clip as a Premiere file"
+            onClick={() => void exp.run([clip.id])}
+          >
+            Premiere file
+          </Button>
         </div>
-        <Button
-          busy={exp.exporting === "some"}
-          busyLabel="Exporting…"
-          disabled={!!reason || !edit || !!p.blocked || !!exp.exporting}
-          aria-describedby={thisIds}
-          title="This clip as a Premiere file"
-          onClick={() => void exp.run([clip.id])}
-        >
-          Export to Premiere
-        </Button>
       </>
     );
   }

@@ -88,6 +88,24 @@ export function withShape(r: Recipe, shape: VideoShape, view: VideoView): Recipe
   return to ? asPicked(to, next) : next;
 }
 
+/** An upright platform's (Shorts, Reels, TikTok): not made for the shape the set was filmed in, nor for every shape. */
+const upright = (p: VideoPreset) => !p.mine && p.shapes[0] === "9:16";
+
+/**
+ * The presets the panel shows: the ones for the shape in use. A set in the shape it was filmed in shows the upright
+ * platforms' too, so Shorts, Reels and TikTok are one press away; picking one turns the video to 9:16.
+ */
+export const panelPresets = (view: VideoView, r: Recipe | null): VideoPreset[] =>
+  view.presets.filter((p) => p.mine || !r || p.shapes.includes(r.shape) || (view.for === "set" && r.shape === "own" && upright(p)));
+
+/** What the video is set to, in a few words: "YouTube 4K", "TikTok · 9:16", "Vimeo, changed". */
+export function videoValue(view: VideoView, r: Recipe | null, changed = false): string {
+  const p = view.presets.find((x) => x.id === r?.preset);
+  if (!r || !p) return madeOf(view.made).split(" · ")[0];
+  const shape = view.for === "set" && r.shape !== "own" ? view.shapes.find((s) => s.id === r.shape)?.label : null;
+  return `${p.name}${changed ? ", changed" : ""}${shape ? ` · ${shape}` : ""}`;
+}
+
 /** As kept in a preset, for any project: a shape by its name, for "own" is another one in the clips than in the set. */
 export function toKeep(r: Recipe, view: VideoView): Recipe {
   const own = view.shapes.find((s) => s.id === "own")?.label;

@@ -1,37 +1,59 @@
 /** The look: the built-in ones and the user's own colour files as tiles on the picture, and how strong it is. */
-import { useMemo } from "react";
+import type { ReactNode } from "react";
 import { lookFrameUrl } from "../api/client";
 import type { ColourLook } from "../api/types";
 import { isLog, type ColourHook } from "../lib/colour";
 import { useColourFiles } from "../lib/colourFiles";
-import { levelOf, savedOf, targetKey } from "../lib/colourLevel";
-import { shortHash } from "../lib/hash";
+import { levelOf } from "../lib/colourLevel";
+import { useLookVersion } from "../lib/lookVersion";
 import type { Grading } from "../lib/useGrading";
-import { Button } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
-import { Section } from "../ui/Section";
+import { Section, WarnValue } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
 import { TileGrid } from "../ui/Tile";
 import { LogChoice } from "./LogChoice";
 import { LookPicture } from "./LookPicture";
-import { GradePresets } from "./colour/Presets";
 import { AmountRow } from "./motion/Numbers";
 
 const STRENGTH = { min: 0, max: 100, step: 1 };
 const FILE = "file:";
 
+/** The Look row: what is on at this level, and the way back to none of its own. */
+export function LookRow({ colour, grading, disabled, unavailable, children }: { colour: ColourHook; grading: Grading; disabled: boolean; unavailable: string | null; children: ReactNode }) {
+  const { look, target, ownLook } = grading;
+  const { view } = colour;
+  const around = target.kind === "set" ? null : target.kind === "cut" ? "section" : "set";
+  const file = look.name === "file" ? view?.files?.find((f) => f.id === look.file) : null;
+  const name = look.name === "file" ? (file?.name ?? "Your file") : (view?.looks.find((l) => l.name === look.name)?.label ?? "Natural");
+  const says = around && !ownLook ? `Same as the ${around}` : look.name !== "natural" && look.strength < 100 ? `${name} · ${look.strength}%` : name;
+  const back = around ? `Same as the ${around}` : "Back to Natural";
+  return (
+    <Section
+      title="Look"
+      id="look"
+      lazy
+      unavailable={unavailable}
+      value={file?.missing ? <WarnValue>File gone</WarnValue> : says}
+      reset={
+        ownLook && (around || look.name !== "natural") && (
+          <IconButton label={back} disabled={disabled} onClick={() => grading.saveLook(back, around ? null : { name: "natural", strength: 100, file: null })}>
+            <Icon name="reset" />
+          </IconButton>
+        )
+      }
+    >
+      {children}
+    </Section>
+  );
+}
+
 export function ColourLooks({ projectId, colour, grading, disabled }: { projectId: string; colour: ColourHook; grading: Grading; disabled: boolean }) {
   const { view } = colour;
   const files = useColourFiles(colour);
-  const { look, target, ownLook } = grading;
-  const key = targetKey(target);
-  // the tiles' picture changes with everything but the look
-  const version = useMemo(
-    () => view && shortHash([view.cameras.map((c) => [c.profile, c.own_file, c.stale]), view.match, view.grade?.all, target.kind === "set" ? null : [view.grade?.cameras, savedOf(view, target).grade, target.kind === "cut" && view.grade?.sections?.map((s) => [s.start, s.grade])], view.files]),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- by its key: the same cut is a new object each time
-    [view, key],
-  );
+  const { look, target } = grading;
+  const version = useLookVersion(view, target);
   if (!view || version === null) return null;
   const value = look.name === "file" ? `${FILE}${look.file}` : look.name;
   const file = look.name === "file" ? (view.files?.find((f) => f.id === look.file) ?? null) : null;
@@ -42,33 +64,24 @@ export function ColourLooks({ projectId, colour, grading, disabled }: { projectI
   const known = view.profiles.find((p) => p.id === log)?.id ?? "log";
   return (
     <>
-      <Section
-        title="Look"
-        action={target.kind !== "set" && ownLook && (
-          <Button variant="ghost" size="sm" disabled={disabled} onClick={() => grading.saveLook(`Same look as the ${target.kind === "cut" ? "section" : "set"}`, null)}>
-            {target.kind === "cut" ? "Same as the section" : "Same as the set"}
-          </Button>
-        )}
-      >
-        <TileGrid<string>
-          label="Look"
-          min={84}
-          disabled={disabled}
-          options={[
-            ...view.looks.map((l) => ({ value: l.name as string, name: l.label, picture: pic({ name: l.name }) })),
-            ...(view.files ?? []).map((f) => ({ value: `${FILE}${f.id}`, name: <span className="look-file">{f.name}</span>, title: f.name, caption: f.missing ? "File gone" : undefined, picture: pic({ name: "file", file: f.id }) })),
-          ]}
-          value={value}
-          onChange={choose}
-        />
-        <Button size="sm" className="look-add" disabled={disabled} title="A .cube, .3dl, .csp, .clf, .look or .png file, or a folder of them" onClick={() => void files.add(target)}>
-          <Icon name="add" />
-          Add a LUT
-        </Button>
-        {look.name !== "natural" && (
-          <AmountRow label="Strength" name="Look strength" field={STRENGTH} unit="%" value={look.strength} disabled={disabled} onDrag={(strength) => grading.dragLook({ ...look, strength })} onCommit={(strength) => grading.saveLook("Look strength", { ...look, strength })} />
-        )}
-      </Section>
+      <TileGrid<string>
+        label="Look"
+        min={84}
+        disabled={disabled}
+        options={[
+          ...view.looks.map((l) => ({ value: l.name as string, name: l.label, picture: pic({ name: l.name }) })),
+          ...(view.files ?? []).map((f) => ({ value: `${FILE}${f.id}`, name: <span className="look-file">{f.name}</span>, title: f.name, caption: f.missing ? "File gone" : undefined, picture: pic({ name: "file", file: f.id }) })),
+        ]}
+        value={value}
+        onChange={choose}
+      />
+      <Button size="sm" className="look-add" disabled={disabled} title="A .cube, .3dl, .csp, .clf, .look or .png file, or a folder of them" onClick={() => void files.add(target)}>
+        <Icon name="add" />
+        Add a LUT
+      </Button>
+      {look.name !== "natural" && (
+        <AmountRow label="Strength" name="Look strength" field={STRENGTH} unit="%" value={look.strength} disabled={disabled} onDrag={(strength) => grading.dragLook({ ...look, strength })} onCommit={(strength) => grading.saveLook("Look strength", { ...look, strength })} />
+      )}
       {file && (
         <Section
           title={file.name}
@@ -94,7 +107,6 @@ export function ColourLooks({ projectId, colour, grading, disabled }: { projectI
           {file.made_for && <LogChoice name={file.name} profiles={view.profiles} value={file.made_for} disabled={disabled} onChange={(p) => void files.madeFor(file, p)} />}
         </Section>
       )}
-      <GradePresets projectId={projectId} colour={colour} grading={grading} disabled={disabled} version={version} />
     </>
   );
 }

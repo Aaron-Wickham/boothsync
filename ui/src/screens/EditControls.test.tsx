@@ -1,6 +1,7 @@
 import { FX } from "../lib/fxFixture";
 import { clockWords } from "../lib/editPanel";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { within } from "../test/rows";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraShare, Edit, EditSettings, EditView, Project, Shot, SyncResult } from "../api/types";
@@ -101,8 +102,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
-    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
-    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }
@@ -363,6 +362,7 @@ describe("Edit panel: Energy and the camera mix", () => {
     a.getEdit.mockResolvedValue(mkView({ settings: { ...settings, ratios: { c1: 20, c2: 30 } }, edit: mkEdit(SHOTS, { settings: st, stats: { alive: 64, shots: 5, median_shot_beats: 8, shares } }) }));
     renderScreen();
     const p = within(await panel());
+    p.getByRole("slider", { name: "Cam 1 Wide target" }); // opens Camera mix
     expect(slider("Cam 1 Wide target")).toHaveValue("40");
     expect(slider("Cam 1 Wide target")).toHaveAttribute("aria-valuetext", "40 percent, actual 30 percent");
     expect(p.getByText("Cam 1 in the cut now: 30%")).toBeInTheDocument();
@@ -381,7 +381,7 @@ describe("Edit panel: Energy and the camera mix", () => {
   it("an arrow-key change commits 400 ms after the last key", async () => {
     a.patchEditSettings.mockResolvedValue(mkView());
     renderScreen();
-    await panel();
+    within(await panel()).getByRole("slider", { name: "Cam 1 Wide target" }); // opens Camera mix
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const s1 = slider("Cam 1 Wide target");
     fireEvent.change(s1, { target: { value: "55" } });

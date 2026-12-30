@@ -1,5 +1,4 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { plural } from "../lib/editPanel";
 import { Icon } from "../ui/Icon";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
 import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY, openSuggestions, readWalk, saveWalk, type DropsProgress } from "../lib/dropsWalk";
@@ -9,6 +8,7 @@ import { edits, stepDownbeat, type Edit } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { Notice } from "../ui/Notice";
 import { Panel } from "../ui/Panel";
+import { Rows } from "../ui/Rows";
 import { Section } from "../ui/Section";
 import { KeyHint } from "../ui/KeyHint";
 import { MenuButton, type MenuItem } from "../ui/Menu";
@@ -332,7 +332,49 @@ function DropsPanel(props: Props) {
   const answeredRows = answered.filter((x) => !allSuggestions.some((sg) => Math.abs(sg.t - x.t) < EPS));
   const total = answeredRows.length + suggestions.length;
   const hiddenUnlikely = showUnlikely ? 0 : unlikelyCount;
-  const showDrops = !progress.done || dropsOpen || selIndex >= 0 || suggestions.length + answeredRows.length === 0;
+  // every drop checked and more to look at: the drops and "Anything missed?" are rows, one open at a time
+  const twoRows = progress.done && total + hiddenUnlikely > 0;
+  const shownRow = dropsOpen || selIndex >= 0 ? "All drops" : skipped ? null : total > 0 || !items.length ? "Anything missed?" : "All drops";
+  const openRow = (row: string | null) => {
+    if (selIndex >= 0 && row !== "All drops") clearSelection();
+    setDropsOpen(row === "All drops");
+    setSkipped(row === null);
+    // only unlikely ones are left: opening the row shows them
+    if (row === "Anything missed?" && !suggestions.length && !answeredRows.length) setShowUnlikely(true);
+  };
+  const cards = (
+    <ul ref={listRef} className="drops-cards" aria-label="Drops">
+      {items.map((d, i) => {
+        const on = i === ci;
+        const song = songOf(d.t);
+        return (
+          <li key={d.t} className={`drop-card${on ? " on" : ""}`}>
+            <button
+              type="button"
+              className="drop-card-main"
+              aria-current={on ? "true" : undefined}
+              aria-label={`Drop at ${fmtShort(d.t)}${song ? `, ${song}` : ""}${strength ? feelText(d, strength.get(d.t)) : ""}, ${d.confirmed ? "checked" : "not checked yet"}`}
+              onClick={() => {
+                pick(d);
+                playFrom(d.t);
+              }}
+            >
+              <DropFrame projectId={projectId} t={d.t} />
+              <CardText t={d.t} name={song || "Drop"} line={strength && <DropFeel d={d} strength={strength.get(d.t)} found={items.length} />} />
+              {d.confirmed && (
+                <span className="drop-card-mark ok-text" title="Checked">
+                  <Icon name="check" />
+                </span>
+              )}
+            </button>
+            {on && (
+              <DropQuestion d={d} snap={snap} cantKeep={cantKeep} locked={locked} yes={yes} no={no} move={move} />
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
   const pct = progress.found ? Math.round((progress.confirmed / progress.found) * 100) : 100;
 
   return (
@@ -380,105 +422,62 @@ function DropsPanel(props: Props) {
         </div>
       )}
       {!items.length && <p className="t-label">{COPY.noDrops}</p>}
-      {items.length > 0 && progress.done && total > 0 && (
-        <Button className="drops-fold" aria-expanded={showDrops} onClick={() => {
-            setDropsOpen(!showDrops);
-            if (showDrops && selIndex >= 0) clearSelection();
-          }}>
-          {showDrops ? "Hide the drops" : "Show the drops"}
-        </Button>
-      )}
-      {showDrops && (
-        <ul ref={listRef} className="drops-cards" aria-label="Drops">
-          {items.map((d, i) => {
-            const on = i === ci;
-            const song = songOf(d.t);
-            return (
-              <li key={d.t} className={`drop-card${on ? " on" : ""}`}>
-                <button
-                  type="button"
-                  className="drop-card-main"
-                  aria-current={on ? "true" : undefined}
-                  aria-label={`Drop at ${fmtShort(d.t)}${song ? `, ${song}` : ""}${strength ? feelText(d, strength.get(d.t)) : ""}, ${d.confirmed ? "checked" : "not checked yet"}`}
-                  onClick={() => {
-                    pick(d);
-                    playFrom(d.t);
-                  }}
-                >
-                  <DropFrame projectId={projectId} t={d.t} />
-                  <CardText t={d.t} name={song || "Drop"} line={strength && <DropFeel d={d} strength={strength.get(d.t)} found={items.length} />} />
-                  {d.confirmed && (
-                    <span className="drop-card-mark ok-text" title="Checked">
-                      <Icon name="check" />
-                    </span>
-                  )}
-                </button>
-                {on && (
-                  <DropQuestion d={d} snap={snap} cantKeep={cantKeep} locked={locked} yes={yes} no={no} move={move} />
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {progress.done && total > 0 && skipped && (
-        <Section
-          title="Anything missed?"
-          action={
-            suggestions.length > 0 && (
-              <Button variant="ghost" size="sm" onClick={() => setSkipped(false)}>
-                Show
-              </Button>
-            )
-          }
-        >
-          <p className="t-caption">{suggestions.length ? plural(suggestions.length, "possible drop") + " left" : "No possible drops left"}</p>
-        </Section>
-      )}
-      {progress.done && total + hiddenUnlikely > 0 && !skipped && (
-        <Section
-          className="drops-suggest"
-          title="Anything missed?"
-          action={
-            suggestions.length > 0 && (
-              <Button variant="ghost" size="sm" onClick={() => setSkipped(true)}>
-                Skip the rest
-              </Button>
-            )
-          }
-        >
-          {total > 0 && <p className="t-caption">{suggestions.length ? `${answeredRows.length + 1} of ${total}` : `${total} of ${total}`}</p>}
-          <ul className="drops-cards" aria-label="Anything missed?">
-            {answeredRows.map((x) => (
-              <li key={`a-${x.t}`} className="drop-card answered">
-                <span className="drop-card-main" aria-label={`${fmtShort(x.t)}: ${x.label}`}>
-                  <DropFrame projectId={projectId} t={x.t} />
-                  <CardText t={x.t} name={songOf(x.t) || "Possible drop"} line={<span className="drops-answer">{x.label}</span>} />
-                </span>
-              </li>
-            ))}
-            {suggestions.map((sg) => {
-              const on = sg === openSug && !dropsOpen && selIndex < 0;
-              return (
-                <li key={`s-${sg.t}`} className={`drop-card${on ? " on" : ""}`}>
-                  <button type="button" className="drop-card-main" aria-current={on ? "true" : undefined} aria-label={`Possible drop at ${fmtShort(sg.t)}${songOf(sg.t) ? `, ${songOf(sg.t)}` : ""}, ${sg.what}`} onClick={() => openSuggestion(sg)}>
-                    <DropFrame projectId={projectId} t={sg.t} />
-                    <CardText t={sg.t} name={songOf(sg.t) || "Possible drop"} line={<span title={whyOf(sg)}>{sg.what}</span>} />
-                  </button>
-                  {on && (
-                    <SuggestionQuestion sg={sg} locked={locked} playFrom={playFrom} add={add} notOne={notOne} />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {suggestions.length === 0 && !hiddenUnlikely && <p className="t-caption">No more possible drops.</p>}
-          {unlikelyCount > 0 && (
-            <Button className="drops-unlikely" aria-expanded={showUnlikely} onClick={() => setShowUnlikely((v) => !v)}>
-              {showUnlikely ? "Hide the unlikely" : `Show ${unlikelyCount} unlikely`}
-            </Button>
+      {twoRows ? (
+        <Rows open={shownRow} onOpen={openRow}>
+          {items.length > 0 && (
+            <Section title="All drops" value={progress.found}>
+              {cards}
+            </Section>
           )}
-        </Section>
+          <Section
+            className="drops-suggest"
+            title="Anything missed?"
+            value={suggestions.length ? `${suggestions.length} possible` : hiddenUnlikely ? `${hiddenUnlikely} unlikely` : "All answered"}
+          >
+            {total > 0 && (
+              <div className="drops-left">
+                <p className="t-caption">{suggestions.length ? `${answeredRows.length + 1} of ${total}` : `${total} of ${total}`}</p>
+                {suggestions.length > 0 && (
+                  <Button variant="ghost" size="sm" onClick={() => openRow(null)}>
+                    Skip the rest
+                  </Button>
+                )}
+              </div>
+            )}
+            <ul className="drops-cards" aria-label="Anything missed?">
+              {answeredRows.map((x) => (
+                <li key={`a-${x.t}`} className="drop-card answered">
+                  <span className="drop-card-main" aria-label={`${fmtShort(x.t)}: ${x.label}`}>
+                    <DropFrame projectId={projectId} t={x.t} />
+                    <CardText t={x.t} name={songOf(x.t) || "Possible drop"} line={<span className="drops-answer">{x.label}</span>} />
+                  </span>
+                </li>
+              ))}
+              {suggestions.map((sg) => {
+                const on = sg === openSug && !dropsOpen && selIndex < 0;
+                return (
+                  <li key={`s-${sg.t}`} className={`drop-card${on ? " on" : ""}`}>
+                    <button type="button" className="drop-card-main" aria-current={on ? "true" : undefined} aria-label={`Possible drop at ${fmtShort(sg.t)}${songOf(sg.t) ? `, ${songOf(sg.t)}` : ""}, ${sg.what}`} onClick={() => openSuggestion(sg)}>
+                      <DropFrame projectId={projectId} t={sg.t} />
+                      <CardText t={sg.t} name={songOf(sg.t) || "Possible drop"} line={<span title={whyOf(sg)}>{sg.what}</span>} />
+                    </button>
+                    {on && (
+                      <SuggestionQuestion sg={sg} locked={locked} playFrom={playFrom} add={add} notOne={notOne} />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {suggestions.length === 0 && !hiddenUnlikely && <p className="t-caption">No more possible drops.</p>}
+            {unlikelyCount > 0 && (
+              <Button className="drops-unlikely" aria-expanded={showUnlikely} onClick={() => setShowUnlikely((v) => !v)}>
+                {showUnlikely ? "Hide the unlikely" : `Show ${unlikelyCount} unlikely`}
+              </Button>
+            )}
+          </Section>
+        </Rows>
+      ) : (
+        items.length > 0 && cards
       )}
       {locked && <p className="t-caption disabled-reason">{DROPS_ENGINE_WAIT}</p>}
     </Panel>

@@ -19,7 +19,7 @@ const open = () =>
 
 const SECTIONS = [
   "Logo", "Button", "IconButton", "Field", "Segmented", "Switch", "ChoiceTiles", "Labels fit", "MenuButton", "ContextMenu", "Popover",
-  "Dialog", "Toast", "Notice", "Type", "Badge", "Progress", "Skeleton", "EmptyState", "KeyHint", "Panel", "Tile", "StatusDot", "Disclosure",
+  "Dialog", "Toast", "Notice", "Type", "Badge", "Progress", "Skeleton", "EmptyState", "KeyHint", "Panel", "Rows", "Tile", "StatusDot", "Disclosure",
   "PageHeader", "NextStepStrip", "Ladder", "StepTrail", "InfoTip", "Tour", "Tokens",
 ];
 

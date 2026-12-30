@@ -1,5 +1,5 @@
 /**
- * Fine-tune's rows: one number of Motion per line, built from the engine's own list (GET /api/motion `fields`: its
+ * The numbers' rows: one number of Motion per line, built from the engine's own list (GET /api/motion `fields`: its
  * range, steps and options). An amount is a slider with the number beside it to type; a choice is a segmented row, or
  * tiles where a small picture says it better. A row that does nothing yet is off, with the reason once under it.
  */
@@ -226,6 +226,21 @@ export function NumberRow({ p, name, whyId }: { p: NumbersProps; name: NumberKey
   return <ChoiceLine {...row} field={field} value={mixed ? null : (first as NumberValue)} kinds={p.kinds} onCommit={(v) => p.onChange(name, v, `${label}: ${words(v)}`)} />;
 }
 
+/** What a group of numbers does now, as its row's value: "Punch, flash", "Off", "Mixed" when the places picked differ. */
+function says(p: NumbersProps, title: string): string {
+  const one = (n: MotionNumbers): string => {
+    const on = {
+      "On the drop": [n.punch_pct > 0 && "Punch", n.drop_in !== "cut" && n.drop_in, n.light !== "off" && (n.light === "flash" ? "light flash" : n.light)],
+      "On the beat": [n.pulse_pct > 0 && `Pulse ${n.pulse_pct}%`],
+      "Camera feel": [n.shake > 0 && "Handheld", n.pan_pct > 0 && "slow pan"],
+      "Color split": [n.split_pct > 0 && `${n.split_pct}%`],
+    }[title]!.filter(Boolean).join(", ");
+    return on ? on[0].toUpperCase() + on.slice(1) : "Off";
+  };
+  const all = new Set(p.numbers.map(one));
+  return all.size > 1 ? "Mixed" : [...all][0];
+}
+
 /** On the drop, On the beat, Camera feel, Colour split. */
 export function NumberGroups(p: NumbersProps) {
   const uid = useId();
@@ -236,7 +251,7 @@ export function NumberGroups(p: NumbersProps) {
         const keys = g.keys.filter((k) => p.fields.some((f) => f.key === k) && !(p.single && k === "pulse_kinds"));
         if (!keys.length || (atDrop && !p.drop)) return null;
         return (
-          <Section key={g.title} title={g.title}>
+          <Section key={g.title} title={g.title} value={says(p, g.title)}>
             {keys.map((k, i) => {
               const f = p.fields.find((x) => x.key === k)!;
               const whyId = `${uid}-${f.needs}`;

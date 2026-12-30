@@ -9,7 +9,7 @@ import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
 import { Switch } from "../../ui/Switch";
 import { AmountRow } from "../motion/Numbers";
-import { LightRows, ToolActions, type ToolProps } from "./Tools";
+import { LightRows, type ToolProps } from "./Tools";
 
 const NAMES: Record<AreaShape, string> = { oval: "Oval", rectangle: "Rectangle", gradient: "Gradient" };
 const DRAWN: Record<AreaShape, React.ReactNode> = {
@@ -54,21 +54,19 @@ export function AreasTool({ project, grading, disabled: locked, stage }: ToolPro
   const full = areas.length >= AREAS_MOST;
   return (
     <>
-      <Section title="Areas" action={<ToolActions tool="areas" name="Areas" grading={grading} disabled={locked} />}>
-        <div className="area-add" role="group" aria-label="Add an area">
-          {SHAPES.map((k) => (
-            <Button key={k} size="sm" aria-label={`Add: ${NAMES[k]}`} title={full ? `${AREAS_MOST} areas is the most` : "Give a part of the picture its own light"} disabled={disabled || full} onClick={() => add(k)}>
-              <Shape of={k} />
-              {NAMES[k]}
-            </Button>
-          ))}
+      <div className="area-add" role="group" aria-label="Add an area">
+        {SHAPES.map((k) => (
+          <Button key={k} size="sm" aria-label={`Add: ${NAMES[k]}`} title={full ? `${AREAS_MOST} areas is the most` : "Give a part of the picture its own light"} disabled={disabled || full} onClick={() => add(k)}>
+            <Shape of={k} />
+            {NAMES[k]}
+          </Button>
+        ))}
+      </div>
+      {areas.length > 1 && (
+        <div className="area-list">
+          <Segmented<number> label="Area" options={areas.map((_, i) => ({ value: i, label: nameOf(areas, i) }))} value={at} onChange={setPicked} />
         </div>
-        {areas.length > 1 && (
-          <div className="area-list">
-            <Segmented<number> label="Area" options={areas.map((_, i) => ({ value: i, label: nameOf(areas, i) }))} value={at} onChange={setPicked} />
-          </div>
-        )}
-      </Section>
+      )}
       {area && (
         <div key={at}>
           <Section

@@ -1,6 +1,6 @@
 /**
- * The Export step's panel (spec §5): Start and end, Room sound (with Hear it), Check the fades (Play the intro /
- * outro and the Fade lengths fold), then Save as MP4, the one white button, with the editors' files plain under it. It sits beside
+ * The Export step's panel (spec §5): a line per setting, saying what it is set to and opening in place (ui/Rows),
+ * Video first. Then Save MP4, the one white button, Add to queue, and the editors' files under More. It sits beside
  * the video like the Cuts and Motion panels. What was saved stands over them (RenderStatus, ExportHandoff). Every change goes through `useExport`, which waits for the engine's
  * answer (it clamps the numbers) and records the undo step.
  */
@@ -50,8 +50,9 @@ import { SlowNote } from "../ui/SlowNote";
 import { useExportSteps } from "../lib/exportSteps";
 import { colourSummary } from "../lib/grading";
 import { AllSettings } from "./AllSettings";
-import { ExportSoundFile } from "./ExportVideoFile";
+import { ExportSoundFile, FrameRate } from "./ExportVideoFile";
 import { VideoSection } from "./VideoPresets";
+import { WatermarkSection } from "./WatermarkSettings";
 import { useEngineLost } from "../lib/engine";
 import { ENGINE_WAIT } from "../lib/useEditActions";
 import { ExportFile, NameTaken, type Taken } from "./ExportFile";
@@ -63,14 +64,15 @@ import { MenuButton, type MenuItem } from "../ui/Menu";
 import { Notice } from "../ui/Notice";
 import { SavedLine } from "./SavedLine";
 import { Segmented, type RadioOption } from "../ui/Segmented";
-import { Disclosure, Panel } from "../ui/Panel";
+import { Panel } from "../ui/Panel";
 import { Row } from "../ui/Row";
+import { Rows } from "../ui/Rows";
 import { Section } from "../ui/Section";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import { ExportChapters, useChaptersCopy } from "./ExportChapters";
 import { EditorHandoff, ExportHandoff } from "./ExportHandoff";
-import { CrowdLevelControl, crowdNote } from "./CrowdLevel";
+import { CROWD_OPTIONS, CrowdLevelControl, crowdNote } from "./CrowdLevel";
 import type { FadePreview } from "../lib/exportFades";
 
 export type { FadePreview };
@@ -284,7 +286,7 @@ function EndRow({ view, edge, patch }: { view: ExportView; edge: "start" | "end"
 
 function Ends({ view, patch, music }: { view: ExportView; patch: ExportHook["patch"]; music?: MusicEdges }) {
   return (
-    <Section title="Start and end" tip="How much of the room before and after the music. You can also drag the handles on the timeline.">
+    <Section title="Start and end" value={`${fmtClock(view.effective!.start)} – ${fmtClock(view.effective!.end)}`} tip="How much of the room before and after the music. You can also drag the handles on the timeline.">
       {music && <MusicLine view={view} music={music} />}
       <EndRow view={view} edge="start" patch={patch} />
       <EndRow view={view} edge="end" patch={patch} />
@@ -369,8 +371,11 @@ function RoomSound({ project, view, patch, player, soundVersion, previewing, onH
   const noSound = !view.cameras.some((c) => c.has_sound);
   const noListen = noSound ? noneHasSound : room && !listen ? `${room.label} has no sound before the music.` : null;
 
+  // what is heard of the room, in the row's few words: the mic, then the crowd under the music
+  const crowdWord = crowd === "off" ? "no crowd" : `${(CROWD_OPTIONS.find((o) => o.value === crowd)?.label as string | undefined)?.toLowerCase() ?? "custom"} crowd`;
+  const mic = chosenId ? (view.cameras.find((c) => c.camera_id === chosenId)?.label ?? "Auto") : "Auto";
   return (
-    <>
+    <Section title="Sound" tip="The room before and after the music, and a little of the crowd under it" value={noSound ? "Only your music" : `${mic} · ${crowdWord}`}>
       <Section
         title="Room sound"
         tip="The room you hear before the music starts and after it ends. During the music you hear only the music."
@@ -452,7 +457,7 @@ function RoomSound({ project, view, patch, player, soundVersion, previewing, onH
           </Note>
         )}
       </Section>
-    </>
+    </Section>
   );
 }
 
@@ -465,13 +470,13 @@ const FADES: { key: keyof typeof FADE_DEFAULTS; label: string; term: string }[] 
   { key: "crossfade_s", label: "Crossfade", term: "Crossfade" },
 ];
 
+const fadesChanged = (s: ExportSettings) => FADES.some((f) => s[f.key] !== FADE_DEFAULTS[f.key]);
+
 function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }) {
   const s = view.settings;
-  const changed = FADES.some((f) => s[f.key] !== FADE_DEFAULTS[f.key]);
+  const changed = fadesChanged(s);
   return (
-    <div className="export-fade-lengths" title={`Picture fade ${secs(s.picture_fade_s)} · room fade ${secs(s.room_fade_s)} · crossfade ${secs(s.crossfade_s)}`}>
-    <Disclosure title="Lengths" summary={changed ? "Changed" : undefined}>
-      <div className="group">
+    <div className="group" role="group" aria-label="Fade lengths">
         {FADES.map((f) => {
           const v = s[f.key];
           const max = fadeMax(view, f.key);
@@ -494,8 +499,6 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
             Reset lengths
           </Button>
         )}
-      </div>
-    </Disclosure>
     </div>
   );
 }
@@ -548,8 +551,15 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const reveal = useRevealExport(project.id);
   const [premiere, setPremiere] = usePremiere();
   const copier = useChaptersCopy(exp.view?.chapters?.text ?? "");
+  // the one open row; a refused Copy (from the hand-off too) opens the text to copy by hand
+  const [row, setRow] = useState<string | null>("Video");
+  const [refusals, setRefusals] = useState(0);
+  if (refusals !== copier.refusals) {
+    setRefusals(copier.refusals);
+    setRow("YouTube text");
+  }
   const [exporting, setExporting] = useState(false);
-    const [lowering, setLowering] = useState(false);
+  const [lowering, setLowering] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
   const [failed, setFailed] = useState<ErrorWords | null>(null);
   const [fcp, setFcp] = useState<{ busy: boolean; result: FcpxmlResult | null; failed: ErrorWords | null }>({ busy: false, result: null, failed: null });
@@ -727,10 +737,10 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   const writingF = fcp.busy || editors.writing === "fcp";
 
   /** the set's sound on its own: with no camera in time with the music it is all there is to save */
-  const soundFile = (v: ExportView, rate?: ExportView["rate"]) => {
-    const { fps, mp3 } = soundSettings(v.settings);
-    return <ExportSoundFile projectId={project.id} rate={rate} fps={fps} mp3={mp3} artist={v.artist} onSound={(kind) => void startRender(SOUND, kind)} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />;
-  };
+  const soundFile = (v: ExportView) => (
+    <ExportSoundFile mp3={soundSettings(v.settings).mp3} artist={v.artist} onSound={(kind) => void startRender(SOUND, kind)} onChange={(p) => void patch(p)} renders={renders} disabled={exp.saving || lost} />
+  );
+  const soundStatus = <RenderStatus projectId={project.id} state={renders.state(SOUND)} onCancel={() => renders.cancel(SOUND)} onReveal={reveal} label="Saving the sound" what="sound" />;
   const refused = exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />;
   const lostLine = lost && (
     <p id={lostId} className="t-caption" role="status">
@@ -776,6 +786,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {!none && b.body}
         </EmptyState>
         {soundFile(view)}
+        {soundStatus}
         {refused}
       </>
     );
@@ -801,7 +812,11 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
         >
           {b.body}
         </EmptyState>
-        {view.blocked_reason === "music_too_short" && <Fades view={view} patch={patch} />}
+        {view.blocked_reason === "music_too_short" && (
+          <Section title="Fade lengths">
+            <Fades view={view} patch={patch} />
+          </Section>
+        )}
       </>
     );
   } else {
@@ -819,55 +834,65 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
     const sound = soundSettings(view.settings);
     const crowdOn = view.settings.crowd_level !== "off";
     const files = mine ? savedFiles(mine.files) : [];
+    /** what an editor's file is waiting for or doing now; the menu it was started from is closed by then */
+    const editorBusy = making && forWhich ? "Making clips…" : writingP ? (progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…") : writingF ? "Exporting…" : null;
     body = (
       <>
-        <ExportFile saves={view.saves} patch={patch} disabled={lost} />
-        <Ends view={view} patch={patch} music={music} />
-        <RoomSound project={project} view={view} patch={patch} player={player} soundVersion={soundVersion} previewing={playing !== null || setPlays} onHear={onHear} onMicSaved={() => void exp.refetch()} onChannels={channelsPicked} />
-        <Section title="Fades" className="export-check" tip="Check the fades: play the start and the end as the video will.">
-          <div className="btn-row">
-            <Button aria-label={playing === "intro" ? "Stop" : "Play the intro"} onClick={() => onPlay("intro")}>
-              <Icon name={playing === "intro" ? "stop" : "play"} />
-              {playing === "intro" ? "Stop" : "Intro"}
-            </Button>
-            <Button aria-label={playing === "outro" ? "Stop" : "Play the outro"} onClick={() => onPlay("outro")}>
-              <Icon name={playing === "outro" ? "stop" : "play"} />
-              {playing === "outro" ? "Stop" : "Outro"}
-            </Button>
-          </div>
-          <Fades view={view} patch={patch} />
-        </Section>
-        <LoudnessControl
-          mode={sound.loudness}
-          custom={sound.customLufs}
-          onChange={(p) => void patch({ ...(p.mode && { loudness: p.mode }), ...(p.custom !== undefined && { loudness_custom_lufs: p.custom }) })}
-          measured={measured}
-          onMeasure={measureNow}
-          measuring={measure.busy}
-          measureFailed={measure.failed && measure.key === mixKey}
-        />
-        <ColourLine project={project} colour={colour.view} matched={view.colour.on} />
-        {colour.failed && (
-          <Notice tone="error" role="alert" action={{ label: "Try again", onClick: colour.refetch }}>
-            Couldn't load the color.
-          </Notice>
-        )}
-        {view.chapters && <ExportChapters videoTitle={project.name} chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
-        {view.description && <ExportDescription description={view.description} onNote={(description_note) => void patch({ description_note })} onSave={() => void saveSide("description")} saving={side === "description"} disabled={lost} />}
-        <PosterSection
-          projectId={project.id}
-          t={view.settings.poster_t ?? null}
-          span={view.effective}
-          now={now}
-          onPick={(poster_t) => patch({ poster_t })}
-          onSave={() => void saveSide("poster")}
-          saving={side === "poster"}
-          disabled={lost}
-          from={pictureKey}
-        />
-        <ExportExtras graded={sound.graded} toMake={view.graded} songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
-        <VideoSection projectId={project.id} video={setVideo} onAll={() => setAll(true)} tip="The whole set as one video, ready to upload." disabled={lost} />
-        {soundFile(view, view.rate)}
+        <Rows open={row} onOpen={setRow}>
+          <VideoSection projectId={project.id} video={setVideo} onAll={() => setAll(true)} tip="The whole set as one video, ready to upload." disabled={lost} />
+          <Ends view={view} patch={patch} music={music} />
+          <RoomSound project={project} view={view} patch={patch} player={player} soundVersion={soundVersion} previewing={playing !== null || setPlays || row !== "Sound"} onHear={onHear} onMicSaved={() => void exp.refetch()} onChannels={channelsPicked} />
+          <Section title="Fades" value={fadesChanged(view.settings) ? "Changed" : "Standard"} tip={`Picture fade ${secs(view.settings.picture_fade_s)} · room fade ${secs(view.settings.room_fade_s)} · crossfade ${secs(view.settings.crossfade_s)}`}>
+            <div className="btn-row">
+              <Button aria-label={playing === "intro" ? "Stop" : "Play the intro"} onClick={() => onPlay("intro")}>
+                <Icon name={playing === "intro" ? "stop" : "play"} />
+                {playing === "intro" ? "Stop" : "Intro"}
+              </Button>
+              <Button aria-label={playing === "outro" ? "Stop" : "Play the outro"} onClick={() => onPlay("outro")}>
+                <Icon name={playing === "outro" ? "stop" : "play"} />
+                {playing === "outro" ? "Stop" : "Outro"}
+              </Button>
+            </div>
+            <Fades view={view} patch={patch} />
+          </Section>
+          <LoudnessControl
+            mode={sound.loudness}
+            custom={sound.customLufs}
+            onChange={(p) => void patch({ ...(p.mode && { loudness: p.mode }), ...(p.custom !== undefined && { loudness_custom_lufs: p.custom }) })}
+            measured={measured}
+            onMeasure={measureNow}
+            measuring={measure.busy}
+            measureFailed={measure.failed && measure.key === mixKey}
+          />
+          <ColourLine project={project} colour={colour.view} matched={view.colour.on} failed={colour.failed} onRetry={colour.refetch} />
+          {(view.chapters || view.description) && (
+            <Section title="YouTube text" value={view.chapters ? chapterCount(view.chapters.lines.length) : "Description"} tip="The chapters and the description, ready to paste">
+              {view.chapters && <ExportChapters videoTitle={project.name} chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
+              {view.description && <ExportDescription description={view.description} onNote={(description_note) => void patch({ description_note })} onSave={() => void saveSide("description")} saving={side === "description"} disabled={lost} />}
+            </Section>
+          )}
+          <PosterSection
+            projectId={project.id}
+            t={view.settings.poster_t ?? null}
+            span={view.effective}
+            now={now}
+            onPick={(poster_t) => patch({ poster_t })}
+            onSave={() => void saveSide("poster")}
+            saving={side === "poster"}
+            disabled={lost}
+            from={pictureKey}
+          />
+          <WatermarkSection video={setVideo} onAll={() => setAll(true)} disabled={lost} />
+          <ExportFile saves={view.saves} patch={patch} disabled={lost}>
+            {soundFile(view)}
+          </ExportFile>
+          <Section title="Editor's files" value={editorValue(view, sound)} tip="What goes in your Premiere, Resolve or Final Cut file">
+            {view.rate && <FrameRate rate={view.rate} value={sound.fps} disabled={exp.saving || lost} onChange={(fps) => void patch({ fps })} />}
+            <Section title="Also make">
+              <ExportExtras graded={sound.graded} toMake={view.graded} songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
+            </Section>
+          </Section>
+        </Rows>
         {refused}
       </>
     );
@@ -878,6 +903,7 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           {/* what is being made now comes first: the box is short in a short window */}
           {sound?.graded && clipsEnd !== "done" && <RenderStatus projectId={project.id} state={clips} onCancel={() => renders.cancel(GRADED)} onReveal={reveal} label="Making graded clips" what="graded clips" />}
           <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} primary={videoShown} />
+          {soundStatus}
           {editor && <EditorHandoff path={editor.path} onReveal={() => reveal(editor.path)} />}
           {last && (
             <ExportHandoff
@@ -913,12 +939,16 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           )}
           {sideDone?.path && <SavedLine name={fileName(sideDone.path)} onReveal={() => reveal(sideDone.path!)} />}
           {sideDone?.failed && <ErrorLine className="notice error" words={sideDone.failed} />}
+          {editorBusy && (
+            <p className="t-label" role="status">
+              {editorBusy}
+            </p>
+          )}
           {writingP && progress && <Progress label="Export" value={runningPct(progress.progress) / 100} />}
         </div>
         {lostLine}
         {question}
         {/* the finished video first: white until it is saved, then its Show in Finder is, until something changes */}
-        <div className="btn-row export-save">
         <Button
           className="export-go"
           variant={videoShown ? "secondary" : "primary"}
@@ -930,25 +960,24 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
           title="The whole set as one finished video, from your original files"
           onClick={() => void startRender(FULL_SET)}
         >
-          {`${video ? "Save" : "Save as"} ${setVideo.recipe ? videoWord(setVideo.recipe) : "MP4"}${video ? " again" : ""}`}
+          {`Save ${setVideo.recipe ? videoWord(setVideo.recipe) : "MP4"}${video ? " again" : ""}`}
         </Button>
-        <Button size="lg" busy={render.adding} busyLabel="Adding…" disabled={exp.saving || lost} aria-describedby={lost ? lostId : undefined} title="Saves the set as it is now, after the videos already in line" onClick={() => void addToQueue()}>
-          Add to queue
-        </Button>
+        <div className="btn-row">
+          <Button busy={render.adding} busyLabel="Adding…" disabled={exp.saving || lost} aria-describedby={lost ? lostId : undefined} title="Saves the set as it is now, after the videos already in line" onClick={() => void addToQueue()}>
+            Add to queue
+          </Button>
+          <MenuButton
+            label="More"
+            triggerTitle="Files for an editor"
+            className="foot-menu"
+            disabled={exp.saving || lost}
+            describedBy={lost ? lostId : undefined}
+            items={[
+              { label: "Export to Premiere", hint: editorBusy ?? "Every cut stays changeable", disabled: !!editorBusy, onSelect: () => void run() },
+              { label: "Resolve / Final Cut", hint: editorBusy ? undefined : "A file for DaVinci Resolve or Final Cut Pro", disabled: !!editorBusy, onSelect: () => void writeFcp() },
+            ]}
+          />
         </div>
-        <Button
-          busy={writingP || (making && forWhich !== "fcp")}
-          busyLabel={making ? "Making clips…" : progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…"}
-          disabled={exp.saving || lost}
-          aria-describedby={lost ? lostId : undefined}
-          title="For an editor: every cut stays changeable in Premiere"
-          onClick={() => void run()}
-        >
-          Export to Premiere
-        </Button>
-        <Button busy={writingF || (making && forWhich === "fcp")} busyLabel={making ? "Making clips…" : "Exporting…"} disabled={exp.saving || writingP || making || lost} aria-describedby={lost ? lostId : undefined} title="For an editor: a file for DaVinci Resolve or Final Cut Pro" onClick={() => void writeFcp()}>
-          Resolve / Final Cut
-        </Button>
       </>
     );
   }
@@ -986,11 +1015,26 @@ export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay
   );
 }
 
+const chapterCount = (n: number) => `${n} ${n === 1 ? "chapter" : "chapters"}`;
+
+/** The editors' files in a few words: their frame rate, and what is made beside them. */
+function editorValue(view: ExportView, s: ReturnType<typeof soundSettings>): string {
+  const more = [s.graded && "graded clips", s.songSequences && "songs", s.multicam && "multicam", s.posters && "posters"].filter(Boolean);
+  return [view.rate && `${view.rate.value} fps`, view.rate?.mixed && "cameras differ", ...more].filter(Boolean).join(" · ") || "Standard";
+}
+
 /** Where the colour stands, in one line, and the way to change it. */
-function ColourLine({ project, colour, matched }: { project: Project; colour: ColourSettings | null; matched: boolean }) {
+function ColourLine({ project, colour, matched, failed, onRetry }: { project: Project; colour: ColourSettings | null; matched: boolean; failed: boolean; onRetry: () => void }) {
   return (
-    <Section title="Color" action={<Link className="next-step-link" to={`/p/${project.id}/colour`}>Go to Color</Link>}>
-      <p className="t-label">{colourSummary(colour, matched, project)}</p>
+    <Section title="Color" value={failed ? "Couldn't load" : colourSummary(colour, matched, project)}>
+      {failed && (
+        <Notice tone="error" role="alert" action={{ label: "Try again", onClick: onRetry }}>
+          Couldn't load the color.
+        </Notice>
+      )}
+      <Link className="btn" to={`/p/${project.id}/colour`}>
+        Go to Color
+      </Link>
     </Section>
   );
 }

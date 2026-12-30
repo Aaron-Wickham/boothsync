@@ -10,7 +10,7 @@ import type { FramingProblem, FramingTarget } from "../../lib/useVerticalMonitor
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { Row } from "../../ui/Row";
-import { Section } from "../../ui/Section";
+import { Section, WarnValue } from "../../ui/Section";
 import { Segmented, type RadioOption } from "../../ui/Segmented";
 import CamChip from "../CamChip";
 import type { CamChipInfo } from "../Lane";
@@ -77,7 +77,7 @@ export function FramingSection({ target, chip, note, blocked, onMode, onBack, on
   }
 
   return (
-    <Section title="Framing" tip={note} className="framing-section">
+    <Section title="Framing" tip={note} className="framing-section" value={problem ? <WarnValue>Needs a look</WarnValue> : target.fallback ? "Fixed for now" : target.framing.mode === "follow" ? "Follow the DJ" : "Fixed"}>
       <Row label={label} lead={chip ? <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} /> : undefined}>
         {target.cut && !target.cut.own ? "This cut follows it" : undefined}
       </Row>

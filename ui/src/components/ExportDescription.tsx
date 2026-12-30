@@ -1,6 +1,6 @@
 /**
  * A YouTube description ready to paste: the set's name, the tracklist with its times and the user's own lines
- * (kept for the next set too). Copy stays in view when the section is folded.
+ * (kept for the next set too).
  */
 import { useEffect, useId, useRef, useState } from "react";
 import type { ExportDescription as Description } from "../api/types";
@@ -53,10 +53,6 @@ export function ExportDescription({ description, onNote, onSave, saving, disable
     <Section
       title="YouTube description"
       tip="The set's name, the tracklist with its times, and your own lines"
-      collapsible
-      defaultOpen={false}
-      storageKey="boothsync:export-description"
-      hold={byHand}
       action={
         <Button variant="ghost" size="sm" aria-label="Copy the description" onClick={copy}>
           <Icon name="copy" />

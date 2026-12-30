@@ -35,6 +35,24 @@ export function withColour(g: Grade, name: ColourName, v: OneColour): Grade {
   return { ...g, colours: v.shade || v.saturation || v.brightness ? { ...rest, [name]: v } : rest };
 }
 
+/** What a tool changes here, in a few words: "Exposure, contrast", "4 changes", "2 areas". "Not changed" when it does nothing. */
+export function toolSays(g: Grade, tool: GradeTool): string {
+  if (!used(g, tool)) return "Not changed";
+  if (g.off.includes(tool)) return "Off";
+  if (tool === "areas") return g.areas.length === 1 ? "1 area" : `${g.areas.length} areas`;
+  const names =
+    tool === "light"
+      ? (Object.keys(NEW_LIGHT) as (keyof GradeLight)[]).filter((k) => g[k] !== NEW_LIGHT[k])
+      : tool === "detail"
+        ? (Object.keys(NEW_DETAIL) as (keyof GradeDetail)[]).filter((k) => g.detail[k] !== NEW_DETAIL[k])
+        : tool === "curves"
+          ? [...Object.keys(g.curves), ...Object.keys(g.hues).map((k) => `${k} by color`)]
+          : Object.keys(tool === "wheels" ? g.wheels : g.colours);
+  if (names.length > 2) return `${names.length} ${tool === "wheels" || tool === "curves" ? tool : tool === "colours" ? "colors" : "changes"}`;
+  const say = names.map((n) => (n === "noise" ? "less noise" : n)).join(", ");
+  return say[0].toUpperCase() + say.slice(1);
+}
+
 /** Export's one line about the colour. A camera that has to be asked about comes first. */
 export function colourSummary(v: ColourSettings | null, matched: boolean, project: Pick<Project, "cameras">): string {
   const ask = v?.cameras.find((c) => c.ask || c.found);

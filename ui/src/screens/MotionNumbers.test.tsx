@@ -3,7 +3,8 @@
  * the sharp limit, and settings of their own below the whole set. The presets, fields and numbers are the engine's
  * own (test/motionEngine.json). The levels, the questions and the timeline's Motion row: MotionPanel.test.tsx.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { within } from "../test/rows";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EffectSetting, EffectSettings, EngineEvent, MotionCatalogue, MotionInfo, MotionPreset, Project, Shot, ShotOp, SyncResult } from "../api/types";
@@ -105,8 +106,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
-    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
-    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }
@@ -438,7 +437,8 @@ describe("below the whole set", () => {
     const p = await panel();
     await ready_(p);
     const own = within(p.getByRole("region", { name: "Own Motion" }));
-    expect(own.getByText("2")).toBeInTheDocument();
+    expect(own.getByRole("button", { name: "Own Motion" })).toHaveAccessibleDescription("2");
+    fireEvent.click(own.getByRole("button", { name: "Own Motion" }));
     expect(own.getByText("Hype")).toBeInTheDocument();
     fireEvent.click(own.getByRole("button", { name: "Clear all" }));
     await waitFor(() => expect(lastPatch()).toMatchObject({ kinds: {} }));
@@ -451,7 +451,7 @@ describe("below the whole set", () => {
     const p = await panel();
     await ready_(p);
     fireEvent.keyDown(window, { code: "Period", key: "." });
-    expect(await p.findByText("Motion on this cut")).toBeInTheDocument();
+    await waitFor(() => expect(p.getByRole("navigation", { name: "Editing level" })).toHaveTextContent(/Cut 2$/));
     fireEvent.click(tile(await ready_(p), "Bounce"));
     await waitFor(() => expect(a.patchShots.mock.calls.at(-1)![1]).toMatchObject([{ op: "set_motion", motion: byId("bounce").setting }]));
     fireEvent.click(await p.findByRole("button", { name: "Use the section's Motion" }));

@@ -45,7 +45,7 @@ export function PosterSection({ projectId, clipId, t, span, now, onPick, onSave,
     if (!(await onPick(Math.round(at * 1000) / 1000))) toast("Couldn't use this frame. Try again.");
   };
   return (
-    <Section title="Poster" className="poster" tip={clipId ? "The clip's cover, saved beside its video" : "The picture for YouTube's thumbnail, saved beside the export"}>
+    <Section title="Poster" className="poster" value={t === null ? "None" : `At ${clock(t)}`} tip={clipId ? "The clip's cover, saved beside its video" : "The picture for YouTube's thumbnail, saved beside the export"}>
       {src &&
         (failed === src ? (
           <p className="t-caption" role="status">

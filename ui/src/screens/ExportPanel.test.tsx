@@ -1,6 +1,6 @@
 /**
- * The Export step's panel (Premiere export, Task 7): Start and end, Room sound with Hear it, Check the fades,
- * Fade lengths, and the one accent Export button with its result. The engine is a small fake: the settings live
+ * The Export step's panel (Premiere export, Task 7): a row per setting that opens in place, the one accent Save
+ * button, and the editors' files under More with their result. The engine is a small fake: the settings live
  * in `state`, and each answer clamps them the way the engine does (limits from the picture and the room camera).
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -129,6 +129,18 @@ async function mount(s: Partial<ExportSettings> = {}) {
 }
 
 const panel = () => screen.getByRole("region", { name: "Export" });
+/** opens a setting's row, if it isn't the open one */
+const row = (name: string) => {
+  const b = within(panel()).getByRole("button", { name });
+  if (b.getAttribute("aria-expanded") !== "true") fireEvent.click(b);
+  return b;
+};
+/** a file for an editor: in the foot's More menu */
+const more = () => within(panel()).getByRole("button", { name: "More" });
+const editorFile = (name: string) => {
+  fireEvent.click(more());
+  fireEvent.click(within(panel()).getByRole("menuitem", { name: new RegExp(`^${name}`) }));
+};
 const group = (name: string) => within(panel()).getByRole("group", { name });
 const radio = (end: string, name: string) => within(group(end)).getByRole("radio", { name });
 const chosen = (end: string) => within(group(end)).getAllByRole("radio").find((r) => r.getAttribute("aria-checked") === "true");
@@ -157,9 +169,57 @@ beforeEach(() => {
   a.waveform.mockResolvedValue({ peaks: [] } as never);
 });
 
+describe("Export panel: a row per setting", () => {
+  it("each says what it is set to; Video starts open, and one is open at a time", async () => {
+    chapters = { lines: [], text: "", ok: true, notes: [] };
+    extra = {
+      saves: { folder: "/x", source: "project", missing: false, name: "SET 012", default_name: "SET 012" },
+      rate: { source: "29.97", value: "29.97", cameras: ["29.97"], mixed: false, uneven: false, choices: [] },
+    };
+    try {
+      await mount({ crowd_level: "low", posters: false });
+      const said = [...panel().querySelectorAll<HTMLElement>(".ui-sum")].map((s) => `${s.querySelector(".ui-sum-title")!.textContent}: ${s.querySelector(".ui-sum-value")?.textContent}`);
+      expect(said).toEqual([
+        "Video: YouTube 4K", "Start and end: 1:25 – 31:52", "Sound: Auto · low crowd", "Fades: Standard", "Loudness: Off", "Color: As it was filmed",
+        "YouTube text: 0 chapters", "Poster: None", "Watermark: Off", "File: SET 012", "Editor's files: 29.97 fps",
+      ]);
+      const open = () => within(panel()).getAllByRole("button").filter((b) => b.className === "ui-sum-hit" && b.getAttribute("aria-expanded") === "true").map((b) => b.textContent);
+      expect(open()).toEqual(["VideoYouTube 4K"]);
+      row("Loudness");
+      expect(open()).toEqual(["LoudnessOff"]);
+    } finally {
+      extra = {};
+    }
+  });
+
+  it("Shorts, Reels and TikTok are a press away in a wide set, and turn it upright", async () => {
+    await mount();
+    fireEvent.click(await within(panel()).findByRole("radio", { name: "TikTok" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { video: { ...SET_PRESETS[3].recipe, shape: "9:16" } }));
+    await waitFor(() => expect(row("Video")).toHaveAccessibleDescription("TikTok · 9:16"));
+  });
+
+  it("a video this Mac can't make says so with its row closed", async () => {
+    vi.mocked(videoApi.get).mockImplementation(async () => videoView({}, { off: "4K needs HEVC or ProRes on this Mac" }));
+    await mount();
+    row("Fades");
+    expect(within(panel()).getByRole("button", { name: "Video" })).toHaveAccessibleDescription("Can't be saved like this");
+  });
+
+  it("the watermark goes on from its row, with the way to its size and place", async () => {
+    vi.mocked(videoApi.get).mockImplementation(async () => videoView(state.video ?? {}, { last_watermark: { file: "m.png", name: "logo.png", width: 100, height: 100, on: false, opacity: 100, places: {} } as never }));
+    await mount();
+    row("Watermark");
+    fireEvent.click(within(panel()).getByRole("switch", { name: "Watermark" }));
+    await waitFor(() => expect(within(panel()).getByRole("button", { name: "Watermark" })).toHaveAccessibleDescription("On"));
+    expect(within(panel()).getByRole("button", { name: "Size and place" })).toBeInTheDocument();
+  });
+});
+
 describe("Export panel: start and end", () => {
   it("shows the title, and each end as a row of presets in whole seconds from the music", async () => {
     await mount({ tail_s: 10 });
+    row("Start and end");
     expect(panel()).not.toHaveTextContent("drag the handles"); // the heading's tip says it
     expect(chosen("Before")).toHaveTextContent("15 s");
     expect(chosen("After")).toHaveTextContent("10 s");
@@ -169,6 +229,7 @@ describe("Export panel: start and end", () => {
 
   it("a preset sends whole seconds; one past the limits is disabled and says why in its tooltip", async () => {
     await mount({ lead_s: 19, tail_s: 2, picture_fade_s: 1.5 });
+    row("Start and end");
     const start = group("Before");
     // 19 s isn't a preset: it shows as a choice of its own
     expect(chosen("Before")).toHaveTextContent("19 s");
@@ -185,6 +246,7 @@ describe("Export panel: start and end", () => {
 
   it("says when an end stopped early because the room camera's sound starts later", async () => {
     await mount({ room_camera_id: "c2" });
+    row("Start and end");
     expect(chosen("Before")).toHaveTextContent("9 s");
     expect(within(group("Before")).getByText("GOPRO 2's sound starts later: the start moved to 9 s before the music.")).toBeInTheDocument();
     expect(radio("Before", "10 s")).toBeDisabled();
@@ -194,6 +256,7 @@ describe("Export panel: start and end", () => {
   it("when the start can't move either way, each ruled-out preset says why for its own direction", async () => {
     // a 9 s picture fade needs 9 s before the music; GOPRO 2's sound reaches only 9 s back
     await mount({ room_camera_id: "c2", picture_fade_s: 9 });
+    row("Start and end");
     expect(chosen("Before")).toHaveTextContent("9 s");
     expect(radio("Before", "5 s")).toBeDisabled();
     expect(radio("Before", "5 s")).toHaveAttribute("title", "The fades need at least 9 s.");
@@ -205,6 +268,7 @@ describe("Export panel: start and end", () => {
 describe("Export panel: room sound", () => {
   it("each camera is a choice that says how far its sound reaches; a camera with no sound is disabled with the reason", async () => {
     await mount();
+    row("Sound");
     const room = within(panel()).getByRole("radiogroup", { name: "Room mic" });
     expect(within(room).getByRole("radio", { name: "GOPRO 1" })).toHaveAttribute("title", "sound from 20 s before to 12 s after the music");
     // nothing chosen: Auto, which says the camera it picks
@@ -220,6 +284,7 @@ describe("Export panel: room sound", () => {
 
   it("Hear it plays the room camera's own sound for the 10 s before the music", async () => {
     await mount();
+    row("Sound");
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
     expect(player.prime).toHaveBeenCalled();
     // GOPRO 1's recording starts at master 50 s: master 90–100 s is its 40–50 s
@@ -232,6 +297,7 @@ describe("Export panel: room sound", () => {
 
   it("Hear it and the intro / outro never play at once: each stops the other", async () => {
     const r = await mount();
+    row("Sound");
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
     expect(onHear).toHaveBeenCalledTimes(1); // the screen stops a playing intro / outro
     await within(panel()).findByRole("button", { name: "Stop" });
@@ -244,6 +310,7 @@ describe("Export panel: room sound", () => {
 
   it.each([[" ", "Space"], ["k", "KeyK"], ["Escape", "Escape"]])("%s stops Hear it, and the set does not start over it", async (key, code) => {
     await mount();
+    row("Sound");
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
     await within(panel()).findByRole("button", { name: "Stop" });
     const set = vi.fn();
@@ -260,6 +327,7 @@ describe("Export panel: room sound", () => {
   it("with no camera that has sound, Hear it is disabled and says why", async () => {
     CAMS = ALL_CAMS.map((c) => ({ ...c, has_sound: false, lead_max_s: 0, tail_max_s: 0 }));
     await mount();
+    row("Sound");
     const hear = within(panel()).getByRole("button", { name: "Hear it" });
     await waitFor(() => expect(hear).toHaveAccessibleDescription("No camera has sound."));
     expect(hear).toBeDisabled();
@@ -271,6 +339,7 @@ describe("Export panel: room sound", () => {
   it("Hear it says so when the sound can't be played", async () => {
     player.start.mockRejectedValue(new Error("clip 404"));
     await mount();
+    row("Sound");
     fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
     expect(await within(panel()).findByText("Couldn't play this. Check that its drive is connected, then try again.")).toBeInTheDocument();
     expect(within(panel()).getByRole("button", { name: "Hear it" })).toBeInTheDocument();
@@ -292,6 +361,7 @@ describe("Export panel: a recorder in the room", () => {
 
   it("is the first tile after Auto, before the cameras, with no camera number", async () => {
     await mount();
+    row("Sound");
     const names = tiles().getAllByRole("radio").map((r) => r.textContent ?? "");
     expect(names[1]).toContain("H5 crowd");
     expect(names[2]).toContain("GOPRO 1");
@@ -302,6 +372,7 @@ describe("Export panel: a recorder in the room", () => {
 
   it("chosen, it offers its mics and its distance, saved to the room sound", async () => {
     await mount({ room_camera_id: "h5" });
+    row("Sound");
     fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Channels of H5 crowd" })).getByRole("radio", { name: "Mics 3–4" }));
     await waitFor(() => expect(a.patchRoom).toHaveBeenCalledWith("p1", "h5", { audio_pair: 2 }));
     fireEvent.click(within(panel()).getByRole("radio", { name: "10 m" }));
@@ -312,6 +383,7 @@ describe("Export panel: a recorder in the room", () => {
 
   it("a camera chosen instead has no channels to pick", async () => {
     await mount({ room_camera_id: "c1" });
+    row("Sound");
     expect(within(panel()).queryByRole("radiogroup", { name: /Channels of/ })).toBeNull();
   });
 });
@@ -319,18 +391,18 @@ describe("Export panel: a recorder in the room", () => {
 describe("Export panel: check the fades", () => {
   it("Play the intro and Play the outro hand over to the screen", async () => {
     await mount();
+    row("Fades");
     fireEvent.click(within(panel()).getByRole("button", { name: "Play the intro" }));
     fireEvent.click(within(panel()).getByRole("button", { name: "Play the outro" }));
     expect(onPlay.mock.calls).toEqual([["intro"], ["outro"]]);
   });
 
-  it("Fade lengths unfolds; preset lengths; a picture or room fade can't be longer than the start or end", async () => {
+  it("preset lengths; a picture or room fade can't be longer than the start or end", async () => {
     await mount({ lead_s: 2, crossfade_s: 9.5 });
-    const fold = within(panel()).getByRole("button", { name: /Lengths/ });
-    expect(fold).toHaveTextContent("Changed");
-    expect(fold.closest(".export-fade-lengths")).toHaveAttribute("title", "Picture fade 1 s · room fade 1 s · crossfade 9.5 s");
-    expect(fold).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(fold);
+    row("Fades");
+    const fades = row("Fades");
+    expect(fades).toHaveAccessibleDescription("Changed");
+    expect(fades.closest("h3")).toHaveAttribute("title", "Picture fade 1 s · room fade 1 s · crossfade 9.5 s");
     const fade = (name: string) => within(panel()).getByRole("radiogroup", { name });
     expect(within(fade("Picture fade")).getByRole("radio", { name: "1 s" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(within(fade("Picture fade")).getByRole("radio", { name: "2 s" }));
@@ -353,13 +425,15 @@ describe("Export panel: check the fades", () => {
 });
 
 describe("Export panel: export", () => {
-  it("Save as MP4 is the panel's one accent button; the editors' files are plain under it", async () => {
+  it("Save MP4 is the panel's one accent button; the queue is beside it, the editors' files under More", async () => {
     await mount();
     const accent = panel().querySelectorAll(".btn.primary");
     expect(accent).toHaveLength(1);
-    expect(accent[0]).toHaveTextContent("Save as MP4");
-    const foot = [...panel().querySelectorAll<HTMLElement>(".export-save .btn, .export-save ~ .btn")].map((b) => b.textContent);
-    expect(foot).toEqual(["Save as MP4", "Add to queue", "Export to Premiere", "Resolve / Final Cut"]);
+    expect(accent[0]).toHaveTextContent("Save MP4");
+    const foot = [...panel().querySelectorAll<HTMLElement>(".panel-foot .btn")].map((b) => b.textContent);
+    expect(foot).toEqual(["Save MP4", "Add to queue", "More"]);
+    fireEvent.click(more());
+    expect(within(panel()).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([expect.stringMatching(/^Export to Premiere/), expect.stringMatching(/^Resolve \/ Final Cut/)]);
   });
 
   const ANSWER = {
@@ -374,7 +448,7 @@ describe("Export panel: export", () => {
       return ANSWER;
     });
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     return within(panel()).findByRole("group", { name: "Export result" });
   };
   /** the facts list as "label: value" lines */
@@ -396,7 +470,7 @@ describe("Export panel: export", () => {
     // the panel's one accent is still the video
     const accent = panel().querySelectorAll(".btn.primary");
     expect(accent).toHaveLength(1);
-    expect(accent[0]).toHaveTextContent("Save as MP4");
+    expect(accent[0]).toHaveTextContent("Save MP4");
   });
 
   it("Open in Premiere asks the engine to open the file; Show in Finder reveals it", async () => {
@@ -428,7 +502,7 @@ describe("Export panel: export", () => {
     expect(box.querySelector(".ui-row")).toBeNull();
     const accent = panel().querySelectorAll(".btn.primary");
     expect(accent).toHaveLength(1);
-    expect(accent[0]).toHaveTextContent("Save as MP4");
+    expect(accent[0]).toHaveTextContent("Save MP4");
     fireEvent.click(finder);
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
   });
@@ -452,26 +526,25 @@ describe("Export panel: export", () => {
         }),
     );
     await mount();
+    row("Start and end");
     fireEvent.click(radio("Before", "10 s"));
-    const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
-    await waitFor(() => expect(go).toBeDisabled());
-    fireEvent.click(go);
+    await waitFor(() => expect(more()).toBeDisabled());
     expect(a.exportPremiere).not.toHaveBeenCalled();
     await act(async () => answer());
-    await waitFor(() => expect(within(panel()).getByRole("button", { name: "Export to Premiere" })).toBeEnabled());
+    await waitFor(() => expect(more()).toBeEnabled());
   });
 
   it("a refused export says what to do, in plain words", async () => {
     a.exportPremiere.mockRejectedValue(new ApiError(409, "edit_stale", "edit is stale"));
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     expect(await within(panel()).findByText("Your cut is out of date. Update it on Cuts, then export.")).toBeInTheDocument();
   });
 
   it("an export that fails for another reason says so plainly, with the engine's words under Details", async () => {
     a.exportPremiere.mockRejectedValue(new ApiError(500, "write_failed", "No space left on device"));
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     const line = await within(panel()).findByText("Couldn't export. Try again.");
     const box = line.closest(".notice") as HTMLElement;
     expect(within(box).getByText("Details")).toBeInTheDocument();
@@ -481,13 +554,14 @@ describe("Export panel: export", () => {
   it("an export that can't reach the engine says so, with no Details", async () => {
     a.exportPremiere.mockRejectedValue(new ApiError(0, "network", "Failed to fetch"));
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     const line = await within(panel()).findByText("BoothSync isn't responding. Try again in a moment.");
     expect(line.closest(".notice")!.querySelector("details")).toBeNull();
   });
 
   it("a refused change says so plainly, with the engine's words under Details; no_sound is the engine's own sentence", async () => {
     await mount();
+    row("Start and end");
     a.patchExport.mockRejectedValueOnce(new ApiError(400, "invalid_body", "lead_s: Input should be less than or equal to 600"));
     fireEvent.click(radio("Before", "10 s"));
     const line = await within(panel()).findByText("Couldn't save that change. Try again.");
@@ -504,7 +578,7 @@ describe("Export panel: export", () => {
     await mount();
     expect(await within(panel()).findByRole("heading", { name: "Make your cut first" })).toBeInTheDocument();
     expect(within(panel()).getByRole("link", { name: "Go to Cuts" })).toHaveAttribute("href", "/p/p1/cuts");
-    expect(within(panel()).queryByRole("button", { name: "Export to Premiere" })).toBeNull();
+    expect(within(panel()).queryByRole("button", { name: "More" })).toBeNull();
     expect(panel().querySelectorAll(".btn.primary")).toHaveLength(0);
   });
 
@@ -583,7 +657,7 @@ describe("Export panel: export", () => {
     expect(box).toHaveTextContent("SET 012 full set 2026-11-18 2140.xml");
     expect(within(box).getByRole("button", { name: "Open in Premiere" })).toBeInTheDocument();
     expect(box.querySelector(".ui-row")).toBeNull();
-    expect(within(panel()).getByRole("button", { name: "Export to Premiere" })).not.toHaveClass("primary");
+    expect(more()).not.toHaveClass("primary");
     expect(panel().querySelectorAll(".btn.primary")).toHaveLength(1);
   });
 });
@@ -614,6 +688,7 @@ describe("Export panel: YouTube chapters", () => {
       </MemoryRouter>,
     );
     await settingsHere();
+    row("YouTube text");
     return screen.findByRole("list", { name: "YouTube chapters" });
   }
   const section = () => panel().querySelector(".export-chapters") as HTMLElement;
@@ -637,10 +712,10 @@ describe("Export panel: YouTube chapters", () => {
     expect(unnamed).toHaveValue("");
     expect(unnamed).toHaveAttribute("placeholder", "Song 2");
     expect(within(list).getByRole("textbox", { name: "Chapter at 11:40 name" })).toHaveValue("Last One");
-    // after Check the fades, before the export button
-    const check = panel().querySelector(".export-check")!;
+    // after the fades, before the buttons
+    const check = within(panel()).getByRole("button", { name: "Fades" });
     expect(check.compareDocumentPosition(section()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
+    const go = more();
     expect(section().compareDocumentPosition(go) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -747,7 +822,7 @@ describe("Export panel: YouTube chapters", () => {
       return { path: FILE, warnings: [], chapters_path: FILE.replace(".xml", " YouTube chapters.txt"), markers: { songs: 3, drops: 1 } };
     });
     await mountChapters();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     const box = await within(panel()).findByRole("group", { name: "Export result" });
     expect(box).toHaveTextContent("Markers3 songs, 1 drop");
     expect(box).toHaveTextContent("YouTube chapters");
@@ -763,9 +838,12 @@ describe("Export panel: YouTube chapters", () => {
     writeText.mockRejectedValue(new Error("NotAllowedError"));
     exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
     await mountChapters();
+    row("Poster");
     const box = await within(panel()).findByRole("group", { name: "Export result" });
     fireEvent.click(within(box).getByRole("button", { name: "Copy YouTube chapters" }));
     expect(await within(section()).findByRole("textbox", { name: "YouTube chapters text" })).toHaveValue(TEXT);
+    expect(within(section()).getByRole("textbox", { name: "YouTube chapters text" })).toHaveFocus();
+    expect(row("YouTube text")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("without chapters the hand-off has no YouTube row", async () => {
@@ -782,13 +860,14 @@ describe("Export panel: YouTube chapters", () => {
     expect(within(section()).getByRole("button", { name: "Copy" })).not.toHaveClass("primary");
     const accent = panel().querySelectorAll(".btn.primary");
     expect(accent).toHaveLength(1);
-    expect(accent[0]).toHaveTextContent("Save as MP4");
+    expect(accent[0]).toHaveTextContent("Save MP4");
   });
 });
 
 describe("Export panel: crowd under the music", () => {
   it("is Off by default; a level is sent as crowd_level and Hear the crowd plays the engine's mix at the first drop", async () => {
     await mount();
+    row("Sound");
     const levels = within(panel()).getByRole("radiogroup", { name: "Crowd under the music" });
     expect(within(levels).getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
     const hear = within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" });
@@ -806,6 +885,7 @@ describe("Export panel: crowd under the music", () => {
 it("Hear asks for the mix as it is now, not the one heard before a change", async () => {
   soundVersion = "low";
   const r = await mount({ crowd_level: "low" });
+  row("Sound");
   const hear = () => fireEvent.click(within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" }));
   hear();
   fireEvent.click(await within(panel()).findByRole("button", { name: "Stop" }));
@@ -819,6 +899,7 @@ describe("Export panel: color", () => {
   it("is one line and the way to the Color step", async () => {
     colour = { on: true, reference_id: "c2", cameras: [] };
     await mount();
+    row("Color");
     expect(within(panel()).getByText("Cameras matched")).toBeInTheDocument();
     expect(within(panel()).getByRole("link", { name: "Go to Color" })).toHaveAttribute("href", "/p/p1/colour");
     expect(within(panel()).queryByRole("switch", { name: "Match camera color" })).toBeNull();
@@ -828,11 +909,13 @@ describe("Export panel: color", () => {
 describe("Export panel: the crowd's level", () => {
   it("Off / Low / Medium / High with no slider; a level saved earlier shows as its own option, checked", async () => {
     await mount({ crowd_level: "medium" });
+    row("Sound");
     expect(within(panel()).queryByRole("slider")).toBeNull();
     const levels = () => within(panel()).getByRole("radiogroup", { name: "Crowd under the music" });
     expect(within(levels()).getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
     cleanup();
     await mount({ crowd_level: "custom", crowd_custom_db: -21 });
+    row("Sound");
     expect(within(levels()).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
     expect(within(panel()).getByText("Custom · 21 dB under the music.")).toHaveClass("sr-only");
   });
@@ -853,6 +936,7 @@ describe("Export panel: where the music starts and ends", () => {
       </MemoryRouter>,
     );
     await settingsHere();
+    row("Start and end");
     const start = await screen.findByRole("button", { name: "Start at playhead" });
     expect(start).toBeDisabled();
     expect(start).toHaveAccessibleDescription("The song map isn't ready");
@@ -881,6 +965,7 @@ describe("Export panel: where the music starts and ends", () => {
       </MemoryRouter>,
     );
     await settingsHere();
+    row("Start and end");
     expect(within(panel()).getByText("1:40 – 31:40")).toBeInTheDocument();
     expect(within(panel()).queryByRole("button", { name: "Change" })).toBeNull();
     fireEvent.click(within(panel()).getByRole("button", { name: "Start at playhead" }));
@@ -902,6 +987,7 @@ describe("Export panel: where the music starts and ends", () => {
       </MemoryRouter>,
     );
     await settingsHere();
+    row("Start and end");
     expect(within(panel()).getByText("1:40 – 31:40")).toHaveAttribute("title", "Set by you");
     fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Back to what BoothSync found/ }));
@@ -924,6 +1010,7 @@ describe("Export panel: room mic", () => {
       return { ...viewOf(state), room_mics: [mic("c2", "GOPRO 2", 0.9, [], true), mic("c1", "GOPRO 1", 0.6, ["Wind or handling rumble"])] };
     });
     await mount({ room_camera_id: "c1" });
+    row("Sound");
     const room = within(panel()).getByRole("radiogroup", { name: "Room mic" });
     expect(within(room).getAllByRole("radio").map((r) => r.querySelector(".ui-tile-name")?.textContent)).toEqual(["Auto", "GOPRO 1", "GOPRO 2", "Phone"]);
     expect(within(room).getByRole("radio", { name: "Auto" })).toHaveAccessibleDescription(/^Picks GOPRO 2/);
@@ -939,6 +1026,7 @@ describe("Export panel: room mic", () => {
     vi.mocked(getMicDelay).mockResolvedValue({ camera_id: "c1", delay_ms: 41, distance_m: 14.2, windows: [], reason: null });
     vi.mocked(patchCameraMic).mockResolvedValue(PROJECT.cameras[0]);
     await mount();
+    row("Sound");
     const dist = within(panel()).getByRole("radiogroup", { name: "GOPRO 1's mic distance" });
     expect(within(dist).getAllByRole("radio").map((r) => r.textContent)).toEqual(["0 m", "5 m", "10 m", "20 m"]);
     expect(within(dist).getByRole("radio", { name: "0 m" })).toHaveAttribute("aria-checked", "true");
@@ -954,6 +1042,7 @@ describe("Export panel: room mic", () => {
   it("a mic distance that didn't save goes back and says so", async () => {
     vi.mocked(patchCameraMic).mockRejectedValue(new ApiError(400, "invalid_body", "bad"));
     await mount();
+    row("Sound");
     const dist = within(panel()).getByRole("radiogroup", { name: "GOPRO 1's mic distance" });
     fireEvent.click(within(dist).getByRole("radio", { name: "5 m" }));
     expect(await within(panel()).findByText("Couldn't save the mic distance. Try again.")).toBeInTheDocument();
@@ -964,6 +1053,7 @@ describe("Export panel: room mic", () => {
 describe("Export panel: crowd shaping and loudness", () => {
   it("Remove the PA and Ride the music show only while the crowd is on; Subtract / Filter only while removing", async () => {
     await mount();
+    row("Sound");
     expect(within(panel()).queryByRole("switch", { name: "Remove the PA" })).toBeNull();
     expect(within(panel()).queryByRole("switch", { name: "Ride the music" })).toBeNull();
     fireEvent.click(within(panel()).getByRole("radio", { name: "Low" }));
@@ -982,6 +1072,7 @@ describe("Export panel: crowd shaping and loudness", () => {
 
   it("Loudness is Off / YouTube / Custom; Custom's value is presets, never a stepper", async () => {
     await mount();
+    row("Loudness");
     const loud = within(panel()).getByRole("radiogroup", { name: "Loudness" });
     expect(within(loud).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "YouTube", "Custom"]);
     fireEvent.click(within(loud).getByRole("radio", { name: "Custom" }));
@@ -996,6 +1087,7 @@ describe("Export panel: crowd shaping and loudness", () => {
   it("Measure the mix says how loud it is in words, the figures in its tooltip", async () => {
     vi.mocked(getLoudness).mockResolvedValue({ target: -14, measured_lufs: -18.24, measured_true_peak_db: -0.8, trim_db: 4.2, lufs: -14, true_peak_db: -1, peak_limited: false });
     await mount();
+    row("Loudness");
     fireEvent.click(within(panel()).getByRole("button", { name: "Measure the mix" }));
     const line = await within(panel()).findByText("Now quieter than YouTube");
     expect(line.closest("p")).toHaveAttribute("title", "Now −18.2 LUFS, loudest moment −0.8 dB.");
@@ -1005,16 +1097,16 @@ describe("Export panel: crowd shaping and loudness", () => {
 describe("Export panel: progress and the clipping fix", () => {
   const PEAK_WARN = "The master and the crowd together can peak at about +2.0 dB. Lower the mix by 3.0 dB in Premiere (or pick a lower crowd level) so it doesn't clip.";
 
-  it("while an export runs, the button says the step and a bar shows how far it is", async () => {
+  it("while an export runs, the foot says the step and a bar shows how far it is", async () => {
     let finish: (r: ExportResult) => void = () => {};
     a.exportPremiere.mockImplementation(() => new Promise((res) => (finish = res)));
     vi.mocked(getExportProgress).mockResolvedValue({ running: true, step: "Crowd sound", progress: 0.42 });
     await mount({ crowd_level: "medium" });
-    const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
-    fireEvent.click(go);
+    editorFile("Export to Premiere");
     const bar = await within(panel()).findByRole("progressbar", { name: "Export" });
     expect(bar).toHaveAttribute("aria-valuenow", "42");
-    expect(go).toHaveTextContent("Crowd sound…");
+    expect(within(panel()).getByText("Crowd sound…")).toHaveAttribute("role", "status");
+    expect(more()).toBeDisabled();
     exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
     finish({ path: FILE, warnings: [] } as unknown as ExportResult);
     await waitFor(() => expect(within(panel()).queryByRole("progressbar", { name: "Export" })).toBeNull());
@@ -1027,7 +1119,7 @@ describe("Export panel: progress and the clipping fix", () => {
     });
     vi.mocked(getLoudness).mockResolvedValue({ target: -14, measured_lufs: -10.4, measured_true_peak_db: 1.8, trim_db: -3.6, lufs: -14, true_peak_db: -1.8, peak_limited: false });
     await mount({ crowd_level: "high" });
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     const warns = await within(panel()).findByRole("list", { name: "Warnings" });
     expect(within(warns).getByText("The music and crowd are too loud together")).toBeInTheDocument();
     fireEvent.click(within(warns).getByRole("button", { name: "Lower the mix" }));
@@ -1042,7 +1134,7 @@ describe("Export panel: progress and the clipping fix", () => {
 describe("Export panel: extras and other outputs", () => {
   it("Sequence per song, Multicam sequence and Poster frames are switches", async () => {
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Extras" }));
+    row("Editor's files");
     expect(within(panel()).getByRole("switch", { name: "Poster frames" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(within(panel()).getByRole("switch", { name: "Sequence per song" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { song_sequences: true }));
@@ -1053,18 +1145,18 @@ describe("Export panel: extras and other outputs", () => {
   it("the video is a preset, with what it comes to; the button says what it saves; one changed can go back", async () => {
     await mount();
     const presets = await within(panel()).findByRole("radiogroup", { name: "Video preset" });
-    expect(within(presets).getAllByRole("radio").map((r) => r.textContent)).toEqual(["YouTube 4K4K · H.264", "YouTube 1080p1080p · H.264", "ProRes masterFull size · 422 HQ"]);
+    expect(within(presets).getAllByRole("radio").map((r) => r.textContent)).toEqual(["YouTube 4K4K · H.264", "YouTube 1080p1080p · H.264", "ProRes masterFull size · 422 HQ", "TikTok9:16 · 1080p"]);
     expect(within(presets).getByRole("radio", { name: "YouTube 4K" })).toBeChecked();
     expect(within(panel()).getByText("About 15 GB, 25 min to save")).toBeInTheDocument();
     expect(within(panel()).getByText("3840 × 2160 · 29.97 · H.264 · 45 Mbps · MP4")).toBeInTheDocument();
     fireEvent.click(within(presets).getByRole("radio", { name: "ProRes master" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { video: SET_PRESETS[2].recipe }));
-    expect(await within(panel()).findByRole("button", { name: "Save as ProRes" })).toBeInTheDocument();
+    expect(await within(panel()).findByRole("button", { name: "Save ProRes" })).toBeInTheDocument();
     cleanup();
     await mount({ video: { ...RECIPE, fps: "24" } });
     expect(await within(panel()).findByText("YouTube 4K, changed")).toBeInTheDocument();
     expect(within(within(panel()).getByRole("radiogroup", { name: "Video preset" })).queryByRole("radio", { checked: true })).toBeNull();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Reset" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Back to YouTube 4K" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { video: RECIPE }));
   });
 
@@ -1087,12 +1179,13 @@ describe("Export panel: extras and other outputs", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Keep both" }));
     expect(await screen.findByText("Added to the queue. It's in Jobs.")).toBeInTheDocument();
     expect(startRender).toHaveBeenLastCalledWith("p1", { full_set: true, exists: "both", later: true });
-    expect(within(panel()).getByRole("button", { name: "Save as MP4" })).toBeEnabled();
+    expect(within(panel()).getByRole("button", { name: "Save MP4" })).toBeEnabled();
   });
 
   it("the sound on its own", async () => {
     vi.mocked(startRender).mockResolvedValue({ id: "s1", kind: "render", project_id: "p1", target: "audio", status: "queued", progress: 0, message: "", error: null } as Job);
     await mount();
+    row("File");
     fireEvent.click(within(panel()).getByRole("button", { name: "Save M4A" }));
     await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { audio: "m4a", exists: "ask" }));
   });
@@ -1111,9 +1204,8 @@ describe("Export panel: extras and other outputs", () => {
       };
     });
     await mount({ crowd_level: "low" });
-    const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
-    fireEvent.click(go);
-    expect(go).toHaveTextContent("Making the crowd sound…");
+    editorFile("Export to Premiere");
+    expect(within(panel()).getByText("Making the crowd sound…")).toHaveAttribute("role", "status");
     const fold = await within(panel()).findByRole("button", { name: /Also saved/ });
     expect(fold).toHaveTextContent("4 files · 2 posters");
     fireEvent.click(fold);
@@ -1136,8 +1228,7 @@ describe("Export panel: extras and other outputs", () => {
       return { path: FILE, warnings: [], files: { tracklist: "/x/t.txt" } };
     });
     await mount();
-    expect(within(panel()).getByRole("button", { name: "Export to Premiere" })).toBeInTheDocument();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     await within(panel()).findByRole("button", { name: /Also saved/ });
     expect(within(panel()).queryByText("Keep the crowd folder with this file.")).toBeNull();
   });
@@ -1148,7 +1239,7 @@ describe("Export panel: extras and other outputs", () => {
       return { path: "/x/SET full set 2026-11-22 1530.fcpxml", sequences: ["SET full set"], warnings: [] };
     });
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Resolve / Final Cut" }));
+    editorFile("Resolve / Final Cut");
     expect(exportFcpxml).toHaveBeenCalledWith("p1", undefined, "ask");
     const box = await within(panel()).findByRole("group", { name: "Export result" });
     expect(box).toHaveTextContent("ExportedSET full set 2026-11-22 1530.fcpxml");
@@ -1172,34 +1263,35 @@ describe("Export panel: extras and other outputs", () => {
     });
     await mount();
     const card = () => within(panel()).getByRole("group", { name: "Export result" });
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     await waitFor(() => expect(card()).toHaveTextContent("SET 012.xml"));
-    fireEvent.click(within(panel()).getByRole("button", { name: "Resolve / Final Cut" }));
+    editorFile("Resolve / Final Cut");
     await waitFor(() => expect(card()).toHaveTextContent("SET 012.fcpxml"));
     expect(within(panel()).queryByRole("button", { name: "Open in Premiere" })).toBeNull();
     expect(within(panel()).queryByText("Only in Premiere.")).toBeNull();
     expect(within(panel()).getByText("Only in Resolve.")).toBeInTheDocument();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     await waitFor(() => expect(card()).toHaveTextContent("SET 012.xml"));
     expect(within(panel()).queryByText("Only in Resolve.")).toBeNull();
     extra = {};
   });
 
   it.each([
-    ["Save as MP4", () => vi.mocked(startRender), "SET 012.mp4"],
+    ["Save MP4", () => vi.mocked(startRender), "SET 012.mp4"],
     ["Resolve / Final Cut", () => vi.mocked(exportFcpxml), "SET 012.fcpxml"],
   ])("%s: a file with that name asks first, and the answer goes with the same export", async (name, call, file) => {
     call().mockReset();
     call().mockRejectedValue(new ApiError(409, "file_exists", "", undefined, { name: file, original: false }));
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name }));
+    const go = () => (name === "Save MP4" ? fireEvent.click(within(panel()).getByRole("button", { name })) : editorFile(name));
+    go();
     const box = await within(panel()).findByRole("alert");
     expect(box).toHaveTextContent(file);
     fireEvent.click(within(box).getByRole("button", { name: "Cancel" }));
     expect(within(panel()).queryByRole("alert")).toBeNull();
     expect(call()).toHaveBeenCalledTimes(1);
     for (const [answer, exists] of [["Keep both", "both"], ["Replace it", "replace"]]) {
-      fireEvent.click(within(panel()).getByRole("button", { name }));
+      go();
       fireEvent.click(within(await within(panel()).findByRole("alert")).getByRole("button", { name: answer }));
       await waitFor(() => expect(call().mock.lastCall!.includes(exists as never) || JSON.stringify(call().mock.lastCall).includes(exists)).toBe(true));
       const again = within(panel()).queryByRole("alert");
@@ -1225,6 +1317,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
 
   it("the name and the folder are kept with the project; a long folder keeps both its ends", async () => {
     await mount();
+    row("File");
     await act(async () => {}); // the field's own effects first
     const name = within(panel()).getByRole("textbox", { name: "Name" });
     fireEvent.change(name, { target: { value: "Winter set" } });
@@ -1241,6 +1334,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
 
   it("without a folder picker the path can be pasted; closing the picker changes nothing", async () => {
     await mount();
+    row("File");
     a.pick.mockResolvedValue({ paths: [] });
     fireEvent.click(within(panel()).getByRole("button", { name: "Change the folder" }));
     await waitFor(() => expect(within(panel()).getByRole("button", { name: "Change the folder" })).toBeEnabled());
@@ -1255,7 +1349,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
   it("a name that is taken is asked about: nothing is replaced on its own", async () => {
     a.exportPremiere.mockRejectedValueOnce(taken()).mockResolvedValue({ path: "/x/SET 012.xml", warnings: [] });
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     const ask = await within(panel()).findByRole("alert");
     expect(ask).toHaveTextContent("A file with this name is already there.");
     expect(ask).toHaveTextContent("SET 012.xml");
@@ -1271,7 +1365,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
     vi.mocked(startRender).mockReset();
     vi.mocked(startRender).mockRejectedValueOnce(taken(true)).mockResolvedValue({ id: "j", kind: "render", project_id: "p1", target: "full_set", status: "queued", progress: 0, message: "", error: null } as Job);
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Save as MP4" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save MP4" }));
     const ask = await within(panel()).findByRole("alert");
     expect(within(ask).queryByRole("button", { name: "Replace it" })).toBeNull();
     fireEvent.click(within(ask).getByRole("button", { name: "Keep both" }));
@@ -1282,6 +1376,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
     let t = 5000;
     now = () => t;
     await mount();
+    row("Poster");
     const use = within(panel()).getByRole("button", { name: "Use this frame" });
     fireEvent.click(use);
     expect(await screen.findByText("Move the playhead into the video first.")).toBeInTheDocument();
@@ -1303,9 +1398,9 @@ describe("Export panel: the file, the poster, the description, the frame rate an
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     await mount();
+    row("YouTube text");
     fireEvent.click(within(panel()).getByRole("button", { name: "Copy the description" }));
     expect(writeText).toHaveBeenCalledWith("SET 012\n\n0:00 Intro\n\n@me");
-    fireEvent.click(within(panel()).getByRole("button", { name: /^YouTube description/ }));
     const note = within(panel()).getByRole("textbox", { name: "Your links and credits" });
     fireEvent.change(note, { target: { value: "@me and @you" } });
     fireEvent.blur(note);
@@ -1319,6 +1414,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
   it("frame rates the cameras can't fill are off; mixed cameras are said", async () => {
     extra.rate = { ...extra.rate!, mixed: true, cameras: ["29.97", "59.94"] };
     await mount();
+    row("Editor's files");
     const group = within(panel()).getByRole("radiogroup", { name: "Editor's frame rate" });
     expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Same", "24", "25", "30", "50", "60"]);
     expect(within(group).getByRole("radio", { name: "Same" })).toBeChecked();
@@ -1333,12 +1429,16 @@ describe("Export panel: the file, the poster, the description, the frame rate an
     try {
       await mount();
       const reason = within(panel()).getByText("Reconnecting…");
-      for (const name of ["Export to Premiere", "Resolve / Final Cut", "Save as MP4"]) {
+      for (const name of ["More", "Add to queue", "Save MP4"]) {
         const b = within(panel()).getByRole("button", { name });
         expect(b).toBeDisabled();
         expect(b).toHaveAttribute("aria-describedby", reason.id);
       }
-      for (const name of ["Save WAV", "Save M4A", "Save MP3", "Use this frame", "Change the folder"]) expect(within(panel()).getByRole("button", { name })).toBeDisabled();
+      row("File");
+      for (const name of ["Save WAV", "Save M4A", "Save MP3", "Change the folder"]) expect(within(panel()).getByRole("button", { name })).toBeDisabled();
+      row("Poster");
+      expect(within(panel()).getByRole("button", { name: "Use this frame" })).toBeDisabled();
+      row("YouTube text");
       expect(within(panel()).getByRole("button", { name: "Copy the description" })).toBeEnabled();
     } finally {
       engine.lost = false;
@@ -1348,6 +1448,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
   it("an MP3 with its quality and artist", async () => {
     vi.mocked(startRender).mockResolvedValue({ id: "s2", kind: "render", project_id: "p1", target: "audio", status: "queued", progress: 0, message: "", error: null } as Job);
     await mount();
+    row("File");
     fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP3 quality" })).getByRole("radio", { name: "Standard" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { mp3_quality: "standard" }));
     const artist = within(panel()).getByRole("textbox", { name: "Artist" });
@@ -1360,7 +1461,7 @@ describe("Export panel: the file, the poster, the description, the frame rate an
   });
 });
 
-describe("Export panel: Save as MP4", () => {
+describe("Export panel: Save MP4", () => {
   const job = (over: Partial<Job>): Job => ({ id: "j1", kind: "render", project_id: "p1", target: "full_set", status: "queued", progress: 0, message: "", error: null, ...over });
   let jobs: Job[];
   const jobsTree = () => (
@@ -1398,7 +1499,7 @@ describe("Export panel: Save as MP4", () => {
     state = { ...DEFAULTS };
     const r = render(jobsTree());
     await settingsHere();
-    const go = within(panel()).getByRole("button", { name: "Save as MP4" });
+    const go = within(panel()).getByRole("button", { name: "Save MP4" });
     fireEvent.click(go);
     await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { full_set: true, exists: "ask" }));
     jobs = [job({ status: "running", progress: 0.4, message: "Rendering 40%" })];
@@ -1422,7 +1523,7 @@ describe("Export panel: Save as MP4", () => {
     expect(within(box).getByRole("button", { name: "Play" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(box).getByRole("button", { name: "Play" }));
     expect(within(box).queryByLabelText("Saved SET full set 2026-11-22 1600.mp4")).toBeNull();
-    expect(within(panel()).getByRole("button", { name: "Save as MP4" })).toBeEnabled();
+    expect(within(panel()).getByRole("button", { name: "Save MP4" })).toBeEnabled();
   });
 
   it("what the engine has to say about a saved video stands under it", async () => {
@@ -1436,7 +1537,7 @@ describe("Export panel: Save as MP4", () => {
     expect(within(box).getByText("set.mp4")).toBeInTheDocument();
   });
 
-  it("once saved its Show in Finder is the one accent, also after the app was opened again; a change makes Save as MP4 it again", async () => {
+  it("once saved its Show in Finder is the one accent, also after the app was opened again; a change makes Save MP4 it again", async () => {
     jobs = [];
     const done = { last_video: { path: "/x/SET.mp4", at: "2026-11-22T16:00:00", fingerprint: "f" }, video_done: true };
     a.getExport.mockImplementation(async () => ({ ...viewOf(state), ...done }));
@@ -1449,8 +1550,9 @@ describe("Export panel: Save as MP4", () => {
     const white = () => [...panel().querySelectorAll(".btn.primary")].map((b) => b.textContent);
     expect(white()).toEqual(["Show in Finder"]);
     expect(within(panel()).getByRole("button", { name: "Save MP4 again" })).toBeEnabled();
+    row("Start and end");
     fireEvent.click(radio("Before", "10 s"));
-    await waitFor(() => expect(white()).toEqual(["Save as MP4"]));
+    await waitFor(() => expect(white()).toEqual(["Save MP4"]));
   });
 
   it("a failed render says so with the engine's words under Details; a stopped one says it stopped", async () => {
@@ -1473,7 +1575,7 @@ describe("Export panel: Save as MP4", () => {
     state = { ...DEFAULTS };
     render(jobsTree());
     await settingsHere();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Save as MP4" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save MP4" }));
     expect(await within(panel()).findByRole("alert")).toHaveTextContent(/Update it on Cuts|out of date/);
   });
 });
@@ -1515,13 +1617,12 @@ describe("Export panel: graded clips", () => {
 
   it("says what they take, makes them, then exports by itself", async () => {
     const r = await open({ clips: 320, seconds: 2900, bytes: 78e9, render_s: 840 });
-    const extras = within(panel()).getByRole("button", { name: "Extras" }); // open or closed is remembered
-    if (extras.getAttribute("aria-expanded") !== "true") fireEvent.click(extras);
+    row("Editor's files");
     expect(within(panel()).getByRole("switch", { name: "Graded clips" })).toHaveAttribute("aria-checked", "true");
     expect(within(panel()).getByText("About 78 GB, 14 min to make")).toBeInTheDocument();
     a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
     a.exportPremiere.mockResolvedValue({ path: FILE, warnings: ["Keep the graded clips folder with this file."], files: [] } as never);
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { graded: true }));
     await waiting();
     now(r, { status: "running", progress: 0.4 });
@@ -1537,7 +1638,7 @@ describe("Export panel: graded clips", () => {
   it("asked for a second time it says so instead of going round", async () => {
     const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
     a.exportPremiere.mockRejectedValue(new ApiError(409, "graded_first", ""));
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     await waiting();
     now(r, { status: "done", progress: 1 });
     expect(await within(panel()).findByText("Your edit changed while its clips were made. Export again.")).toBeInTheDocument();
@@ -1548,7 +1649,7 @@ describe("Export panel: graded clips", () => {
     const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
     vi.mocked(exportFcpxml).mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
     vi.mocked(exportFcpxml).mockResolvedValue({ path: "/x/Set.fcpxml", warnings: [] } as never);
-    fireEvent.click(within(panel()).getByRole("button", { name: "Resolve / Final Cut" }));
+    editorFile("Resolve / Final Cut");
     await waiting();
     onStep = false;
     now(r, { status: "done", progress: 1 });
@@ -1561,7 +1662,7 @@ describe("Export panel: graded clips", () => {
     const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
     a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "graded_first", ""));
     a.exportPremiere.mockRejectedValueOnce(new ApiError(409, "file_exists", "", undefined, { name: "Set.xml" }));
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     await waiting();
     onStep = false;
     now(r, { status: "done", progress: 1 });
@@ -1579,21 +1680,20 @@ describe("Export panel: graded clips", () => {
 
   it("says when footage isn't connected", async () => {
     await open({ clips: 3, away: 3, seconds: 9, bytes: 1e8, render_s: 2 });
-    const extras = within(panel()).getByRole("button", { name: "Extras" });
-    if (extras.getAttribute("aria-expanded") !== "true") fireEvent.click(extras);
+    row("Editor's files");
     expect(within(panel()).getByText("Some footage isn't connected")).toBeInTheDocument();
   });
 
   it("stopped, nothing is exported; no room says so in the engine's words", async () => {
     const r = await open({ clips: 1, seconds: 3, bytes: 1e8, render_s: 2 });
     a.exportPremiere.mockRejectedValue(new ApiError(409, "graded_first", ""));
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     await waiting();
     now(r, { status: "cancelled" });
     expect(await within(panel()).findByText("Stopped")).toBeInTheDocument();
     expect(a.exportPremiere).toHaveBeenCalledTimes(1);
     vi.mocked(startRender).mockRejectedValueOnce(new ApiError(409, "no_room", "This needs about 78 GB free while it saves, and that disk has 9.0 GB."));
-    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    editorFile("Export to Premiere");
     expect(await within(panel()).findByText(/that disk has 9.0 GB/)).toBeInTheDocument();
   });
 });

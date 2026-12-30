@@ -1,7 +1,7 @@
 /**
  * The Motion panel on an engine that has Motion's numbers: the same three parts at every level of the ladder.
- * First the presets; then Fine-tune, every number of them; then, at the whole set, what has Motion of its own below
- * it. A section, a song or one cut shows the same controls for just that, each number following the level above until
+ * First the presets, open; then a row for each group of their numbers; then, at the whole set, what has Motion of its
+ * own below it. A section, a song or one cut shows the same controls for just that, each number following the level above until
  * it is changed here. Only a preset can sit over settings of their own below, so only a preset asks first (cuts/Ask).
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -10,7 +10,7 @@ import type { EditRange, EffectSetting, MotionPreset, PartKind, Shot, ZoomKind, 
 import { plural } from "../../lib/editPanel";
 import { cutCount, effectiveMotion, kindName, kindPlural, motionBeneath, motionChain, rangeTargets, type Level, type MotionBeneath } from "../../lib/ladder";
 import { motionQuestion } from "../../lib/motionEdit";
-import { differs, presetOf, savedSetting, unitNumbers, withNumber, withoutNumber, withZoom, type MotionUnit } from "../../lib/motionNumbers";
+import { differs, presetOf, savedSetting, unitNumbers, withNumber, withoutNumber, withZoom, type MotionNumbers, type MotionUnit } from "../../lib/motionNumbers";
 import { presetName } from "../../lib/motionPresets";
 import { fmtRange, kindWord, partSong } from "../../lib/songMap";
 import { shotsIn } from "../../lib/useEditActions";
@@ -20,12 +20,13 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { Notice } from "../../ui/Notice";
 import { Row } from "../../ui/Row";
+import { Rows } from "../../ui/Rows";
 import { Section } from "../../ui/Section";
 import { Skeleton } from "../../ui/Skeleton";
 import { Note } from "../Note";
 import { Asked } from "../cuts/Ask";
-import { Refused, Source, useLadderScope } from "../cuts/controls";
-import { FineTune, LevelFacts } from "../cuts/levels";
+import { Refused, RowReset, rowsKey, Source, useLadderScope } from "../cuts/controls";
+import { LevelFacts } from "../cuts/levels";
 import { EachCamera, KeepSharp, StillCameras } from "./Cameras";
 import type { MotionCtx } from "./levels";
 import { AmountRow, NumberGroups, NumberRow, type NumbersProps } from "./Numbers";
@@ -54,12 +55,13 @@ interface PlaceProps {
   /** the section types this covers: a zoom each; one place in one section has just "Zoom" */
   zooms: ZoomKind[];
   drop: boolean;
-  title?: string;
-  /** under the tiles: where the value comes from, with Reset */
+  /** under the tiles: where the value comes from */
   source?: ReactNode;
+  /** the way back to the level above, on the Motion row */
+  reset?: ReactNode;
   /** the camera on air, for one cut */
   camera?: string | null;
-  /** more rows of Fine-tune, after the zoom and at its end */
+  /** more rows, after the zoom and at the end */
   afterZoom?: ReactNode;
   last?: ReactNode;
 }
@@ -67,8 +69,9 @@ interface PlaceProps {
 /** The section types the song map has here, in the order they come in a song. */
 const kindsIn = (parts: { kind: PartKind }[]) => PART_KINDS.filter((k) => parts.some((p) => p.kind === k));
 
-function Place({ c, level, places, write, writePreset, zooms, drop, title = "Motion", source, camera, afterZoom, last }: PlaceProps) {
+function Place({ c, level, places, write, writePreset, zooms, drop, source, reset, camera, afterZoom, last }: PlaceProps) {
   const cat = useMotionCatalogue();
+  const scope = useLadderScope();
   const { actions: a, fx } = c;
   // what was just sent shows until the engine answers, and the next change starts from it: two quick ones both stay
   const [sent, setSent] = useState<Record<number, EffectSetting | null>>({});
@@ -141,8 +144,8 @@ function Place({ c, level, places, write, writePreset, zooms, drop, title = "Mot
   };
 
   return (
-    <>
-      <Section title={title} action={custom || mixed ? <span className="t-caption">{mixed ? "Mixed" : "Custom"}</span> : undefined}>
+    <Rows className="motion-numbers" first="Preset" storageKey={rowsKey("motion", level.kind === "set", scope)}>
+      <Section title="Preset" value={cat.data && (mixed ? "Mixed" : (found[0]?.name ?? "Custom"))} reset={reset} hold={c.asker.pending?.id === ASK_ID}>
         {cat.data ? (
           <Asked id={ASK_ID} asker={c.asker}>
             <PresetTiles cat={cat} value={shown} onPick={pick} say={a.say} disabled={c.disabled} describedBy={c.describedBy} />
@@ -165,21 +168,27 @@ function Place({ c, level, places, write, writePreset, zooms, drop, title = "Mot
         ))}
       </Section>
       {cat.data && zoomField && (
-        <FineTune on name="motion">
-          <div className="sections motion-numbers">
-            <Section title="Zoom">
-              {top.kind ? zoomRow(top.kind, "Zoom", "Zoom") : zooms.map((k) => <ZoomOf key={k} k={k} c={c} row={zoomRow} />)}
-              <NumberRow p={props} name="direction" />
-              <NumberRow p={props} name="ease" />
-            </Section>
-            {afterZoom}
-            <NumberGroups {...props} />
-            {last}
-          </div>
-        </FineTune>
+        <>
+          <Section title="Zoom" value={zoomSays(numbers, units, zooms)}>
+            {top.kind ? zoomRow(top.kind, "Zoom", "Zoom") : zooms.map((k) => <ZoomOf key={k} k={k} c={c} row={zoomRow} />)}
+            <NumberRow p={props} name="direction" />
+            <NumberRow p={props} name="ease" />
+          </Section>
+          {afterZoom}
+          <NumberGroups {...props} />
+        </>
       )}
-    </>
+      {last}
+    </Rows>
   );
+}
+
+/** The zooms of a level as its row says them: "5%", "2 – 8%", "Off". */
+function zoomSays(numbers: MotionNumbers[], units: MotionUnit[], zooms: ZoomKind[]): string {
+  const all = numbers.flatMap((n, i) => (units[i].kind ? [n.zoom[units[i].kind!]] : zooms.map((k) => n.zoom[k])));
+  const lo = Math.min(...all);
+  const hi = Math.max(...all);
+  return !all.length || hi <= 0 ? "Off" : lo === hi ? `${hi}%` : `${lo} – ${hi}%`;
 }
 
 /** One section type's zoom among the whole set's; a type with a setting of its own opens that instead (this slider would not reach it). */
@@ -210,6 +219,7 @@ export function SetPlace({ c, defaults, noEdit }: { c: MotionCtx; defaults?: Sav
   const stale = c.view.status === "stale" && !!c.edit && !clip;
   const cameras = c.view.motion?.cameras ?? [];
   const row = { disabled: c.disabled, describedBy: c.disabled ? c.describedBy : undefined };
+  const ownKinds = kinds.filter((k) => fx.kinds[k]).length;
   return (
     <>
       {noEdit}
@@ -226,7 +236,7 @@ export function SetPlace({ c, defaults, noEdit }: { c: MotionCtx; defaults?: Sav
           !clip &&
           c.edit &&
           kinds.length > 0 && (
-            <Section title="One section type" tip="Its own Motion, everywhere it comes up in the set">
+            <Section title="One section type" value={ownKinds ? `${ownKinds} changed` : "Same as the set"} tip="Its own Motion, everywhere it comes up in the set">
               <div className="kind-chips">
                 {kinds.map((k) => (
                   <Button key={k} size="sm" title={fx.kinds[k] ? `Its own: ${presetName(fx.kinds[k])}` : "Same as the set"} onClick={() => c.onLevel({ kind: "kind", part: k })}>
@@ -240,11 +250,13 @@ export function SetPlace({ c, defaults, noEdit }: { c: MotionCtx; defaults?: Sav
         last={
           <>
             {!clip && c.project && <EachCamera project={c.project} cameras={cameras} sharp={fx.keep_sharp ?? true} disabled={!!c.readOnly} say={a.say} />}
-            <KeepSharp on={fx.keep_sharp ?? true} actions={a} {...row} />
+            <Section title="Keep sharp" value={(fx.keep_sharp ?? true) ? "On" : "Off"} tip="Never zooms a camera past its own pixels">
+              <KeepSharp on={fx.keep_sharp ?? true} actions={a} {...row} />
+            </Section>
+            {c.edit && <OwnSettings c={c} />}
           </>
         }
       />
-      {c.edit && <OwnSettings c={c} />}
       {/* the ⋯ menu's "Use these settings for new projects" failed: say so where it can be tried again */}
       {!clip && defaults?.state === "failed" && (
         <p className="save-state danger-text">
@@ -277,16 +289,14 @@ function OwnSettings({ c }: { c: MotionCtx }) {
   return (
     <Section
       title="Own Motion"
+      value={all.length || "None"}
       tip="Songs, sections and cuts that don't follow the whole set"
       action={
         all.length > 0 && (
-          <>
-            <span className="t-caption">{all.length}</span>
-            <Button variant="ghost" size="sm" disabled={c.disabled} aria-describedby={c.disabled ? c.describedBy : undefined} onClick={c.actions.motionClear}>
-              <Icon name="reset" />
-              Clear all
-            </Button>
-          </>
+          <Button variant="ghost" size="sm" disabled={c.disabled} aria-describedby={c.disabled ? c.describedBy : undefined} onClick={c.actions.motionClear}>
+            <Icon name="reset" />
+            Clear all
+          </Button>
         )
       }
     >
@@ -339,7 +349,8 @@ export function KindPlace({ c, kind }: { c: MotionCtx; kind: PartKind }) {
         write={(next, cover, what) => c.actions.motionKind(kind, next(0), cover, what)}
         zooms={[kind]}
         drop={c.data.drops.some((d) => parts.some((p) => inside(d.t, p)))}
-        source={<Source text={r.text} note={r.note} onReset={() => c.actions.motionKind(kind, null)} disabled={c.disabled} describedBy={c.describedBy} />}
+        source={<Source text={r.text} note={r.note} />}
+        reset={<RowReset name="Preset" text={r.text} onReset={() => c.actions.motionKind(kind, null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
     </>
   );
@@ -362,7 +373,8 @@ export function SongPlace({ c, songId }: { c: MotionCtx; songId: string }) {
         write={(next, cover, what) => c.actions.motionSong(songId, next(0), cover, what)}
         zooms={kinds.length ? kinds : ["other"]}
         drop={c.data.drops.some((d) => inside(d.t, song))}
-        source={<Source text={r.text} onReset={() => c.actions.motionSong(songId, null)} disabled={c.disabled} describedBy={c.describedBy} />}
+        source={<Source text={r.text} />}
+        reset={<RowReset name="Preset" text={r.text} onReset={() => c.actions.motionSong(songId, null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
     </>
   );
@@ -381,7 +393,8 @@ export function SectionPlace({ c, partId }: { c: MotionCtx; partId: string }) {
       write={(next, cover, what) => c.actions.motionSections([span(p)], () => next(0), cover, what)}
       zooms={[p.kind]}
       drop={c.data.drops.some((d) => inside(d.t, p))}
-      source={<Source text={r.text} onReset={() => c.actions.motionSections([span(p)], () => null)} disabled={c.disabled} describedBy={c.describedBy} />}
+      source={<Source text={r.text} />}
+        reset={<RowReset name="Preset" text={r.text} onReset={() => c.actions.motionSections([span(p)], () => null)} disabled={c.disabled} describedBy={c.describedBy} />}
     />
   );
 }
@@ -418,12 +431,11 @@ export function RangePlace({ c, range }: { c: MotionCtx; range: EditRange }) {
   );
 }
 
-function CutsPlace({ c, cuts, level, title, source, camera }: { c: MotionCtx; cuts: Shot[]; level: Level; title?: string; source?: ReactNode; camera?: string | null }) {
+function CutsPlace({ c, cuts, level, source, camera }: { c: MotionCtx; cuts: Shot[]; level: Level; source?: ReactNode; camera?: string | null }) {
   return (
     <Place
       c={c}
       level={level}
-      title={title}
       places={cuts.map((s) => motionChain({ kind: "cut", t: mid(s) }, c.fx, c.data, c.edit))}
       write={(next, _cover, what) => c.actions.motionCuts(cuts, (s) => next(cuts.findIndex((x) => x.start === s.start)), what)}
       zooms={[]}
@@ -448,7 +460,7 @@ export function CutPlace({ c, shot: s }: { c: MotionCtx; shot: Shot }) {
           <Icon name={s.locked ? "lock" : "unlock"} />
         </span>
       </div>
-      <CutsPlace c={c} cuts={[s]} level={level} title="Motion on this cut" camera={s.camera_id} source={<Source text={r.text} />} />
+      <CutsPlace c={c} cuts={[s]} level={level} camera={s.camera_id} source={<Source text={r.text} />} />
       {own && (
         <div className="btn-row">
           <Button disabled={c.disabled} aria-describedby={c.describedBy} onClick={() => c.actions.motionCuts([s], () => null)}>
