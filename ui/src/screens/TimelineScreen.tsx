@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { api, colourApi } from "../api/client";
 import { EditPanel, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
+import { CheckLane, CheckLaneHead, ChecksButton, ChecksPanel, type CheckAct } from "../components/Checks";
 import LightLane, { LightLaneHead } from "../components/LightLane";
 import MotionLane from "../components/MotionLane";
 import ShotInspector from "../components/ShotInspector";
@@ -34,6 +35,11 @@ import { LookPreview } from "../components/cuts/LookPreview";
 import { useFraming } from "../lib/useFraming";
 import { changeAuto } from "../lib/autoGrade";
 import { useAiSteps } from "../lib/useAiSteps";
+import { useChecks } from "../lib/useChecks";
+import { useFlatColour } from "../lib/useFlatColour";
+import { dropOwnFile } from "../lib/ownFile";
+import { shotSelection } from "../lib/editSelection";
+import type { Check } from "../lib/checks";
 import { couldnt, SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
 import { FramingSection } from "../components/clips/FramingSection";
 import { useVerticalMonitor } from "../lib/useVerticalMonitor";
@@ -48,7 +54,7 @@ import { sidePrimary } from "../components/TimelineSide";
 import { DropsTour } from "../components/DropsPanel";
 import { foundList } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
-import { edits, PAUSED } from "../lib/songMapEdit";
+import { edits, PAUSED, type Edit } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { NextStepButton } from "../shell/NextStep";
@@ -61,7 +67,7 @@ import { useRoomRow } from "../lib/useRoomSound";
 import { ResetRows, ShowSwitches } from "../components/TransportExtras";
 import { LayoutChoices, VideoRail } from "../components/Workspace";
 import { EdgeDragContext } from "../lib/edgeDrag";
-import { cameraGroup, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleToSlider, sliderToScale } from "../lib/laneSizes";
+import { cameraGroup, CHECK_PX, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleToSlider, sliderToScale } from "../lib/laneSizes";
 import { useWorkspaceLayout } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import { ColourPanel } from "../components/colour/ColourPanel";
@@ -70,7 +76,7 @@ import { ColourClockContext, LiveColourContext } from "../lib/liveColour";
 import { failedSyncTargets } from "../lib/attention";
 import { cameraColor, shotAt } from "../lib/edit";
 import { coverageFraction, footageIn, placedBlocks } from "../lib/editPanel";
-import type { Clip, EditRange, Shot } from "../api/types";
+import type { Clip, EditRange, LogProfileId, Shot } from "../api/types";
 import { useEditActions } from "../lib/useEditActions";
 import { type EditSelection } from "../lib/editSelection";
 import { ENGINE_DOWN, specFor } from "../lib/clipBank";
@@ -238,7 +244,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   });
 
   // ---- song map: analysis, state, selection, edits and their keys (lib/useSongMapEditing) ----
+  const nextCheck = useRef<() => boolean>(() => false);
   const map = useSongMapEditing({
+    nextCheck: () => step !== "drops" && nextCheck.current(),
     project, engineLost: readOnly, masterSet: master !== "unset", seekTo, play, now: playhead.get, playing: () => live.current.playing, playhead,
   });
 
@@ -323,6 +331,18 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { save: saveSetting, change: changeSetting } = settings;
   const settingSteps = useMemo(() => ({ save: saveSetting, change: changeSetting }), [saveSetting, changeSetting]);
   useAiSteps(project.id, changeSetting);
+  // ---- everything the app is unsure about, in one list (lib/checks) ----
+  const flat = useFlatColour(project.id, colour);
+  const ownFiles = useMemo(() => new Set(colour.view?.cameras.filter((c) => c.own_file).map((c) => c.camera_id)), [colour.view]);
+  const checks = useChecks({
+    project, on: master !== "unset" && lanes.length > 0, data: ms.dim ? null : (mapData ?? null), edit: setEdit.view, flat, ownFiles, lanes, steps: settingSteps, playhead, seekTo, editMap: map.edit, speak,
+  });
+  const { setShown: showChecks, pick: pickCheck } = checks;
+  nextCheck.current = checks.next;
+  // a song, a drop or a cut picked: its own panel takes the place of the list
+  useEffect(() => {
+    if (map.selection || editSel) showChecks(false);
+  }, [map.selection, editSel, showChecks]);
   const { setAuto: setGrading } = colour;
   const moveLight = async (start: number, to: number | null) => {
     setGrading("light");
@@ -848,12 +868,98 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         : null,
     [fading, exportPlan],
   );
+  // ---- the To check list: where it shows, and what settles each line ----
+  /** the list has a place beside the timeline: not on the Clips page, in a clip or on Export */
+  const checksHere = !onClips && !onExport;
+  const checksShown = checks.shown && checksHere && stepPanelShown;
+  const openChecks = useCallback(() => {
+    selectShots(null);
+    setSelection(null);
+    showChecks(true);
+    ws.setSideCollapsed(false);
+    if (!checksHere) navigate(`/p/${project.id}/cuts`);
+  }, [selectShots, setSelection, showChecks, ws, checksHere, navigate, project.id]);
+  const pickFlag = useCallback(
+    (c: Check) => {
+      openChecks();
+      pickCheck(c);
+    },
+    [openChecks, pickCheck],
+  );
+  /** what settles a line, in the words of its button */
+  const checkActs = (c: Check): CheckAct[] => {
+    const a = ms.data;
+    const mapOff = ms.readOnly ? PAUSED : null;
+    const save = (e: Edit | null) => e && map.edit({ ...e, select: undefined });
+    const leave = (run: () => void) => () => {
+      showChecks(false);
+      run();
+    };
+    if (c.kind === "drop") {
+      if (!a) return [];
+      const yes = c.drop.off_downbeat ? edits.snapConfirm(a, c.drop) : edits.confirmDrop(a, c.drop);
+      return [...(yes ? [{ label: "It is a drop", off: mapOff, run: () => save(yes) }] : []), { label: "Remove it", off: mapOff, run: () => save(edits.removeDrop(a, c.drop)) }];
+    }
+    if (c.kind === "song") {
+      if (!a) return [];
+      return [
+        ...(c.into !== null ? [{ label: `Join it to song ${c.into + 1}`, off: mapOff, run: () => save(edits.deleteSong(a, c.index)) }] : []),
+        { label: "Name it", off: mapOff, leaves: true, run: () => map.rename({ kind: "song", t: c.t }) },
+      ];
+    }
+    if (c.kind === "colour") {
+      const profile = colour.view?.cameras.find((x) => x.camera_id === c.cameraId)?.profile as LogProfileId | undefined;
+      if (c.ownFile && profile)
+        return [
+          {
+            label: "Use BoothSync's conversion",
+            off: colour.busy ? "Saving…" : null,
+            run: () => void dropOwnFile(settingSteps, colour.run, profile).then((ok) => !ok && speak("Couldn't change the color file. Try again.")),
+          },
+        ];
+      return [
+        {
+          label: onColour ? "Show its color" : "Open Color",
+          leaves: true,
+          run: leave(() => {
+            colourStage.pickCamera(c.cameraId);
+            if (!onColour) navigate(`/p/${project.id}/colour`);
+          }),
+        },
+      ];
+    }
+    if (c.kind === "cut")
+      return [
+        {
+          label: "Open this cut",
+          leaves: true,
+          run: leave(() => {
+            if (!onCutsStep) navigate(`/p/${project.id}/cuts`);
+            selectShots(shotSelection(c.shot, setShots));
+          }),
+        },
+      ];
+    if (c.kind === "sync") return [{ label: "Line it up", leaves: true, run: () => navigate(`/p/${project.id}/sync?rec=${encodeURIComponent(c.recId)}`) }];
+    return [{ label: "Zoom out", off: setActions.blocked, run: () => setActions.setMotionStyle({ keep_sharp: true }, "Keep the picture sharp on.", "Keep sharp on") }];
+  };
+  const checkRow = useMemo(
+    () => (checks.open.length ? { head: <CheckLaneHead n={checks.open.length} />, lane: <CheckLane items={checks.open} picked={checksShown ? checks.picked : null} view={view} widthPx={widthPx} onPick={pickFlag} /> } : null),
+    [checks.open, checks.picked, checksShown, view, widthPx, pickFlag],
+  );
   /** the View menu: what the rows and the picture show, how tall the lanes are, how the screen is laid out */
   const viewMenu = (
     <>
       <ShowSwitches t={shows} />
       {room && <Switch label="Hear the room" title={`${room.label}, under the music`} checked={hearRoom} disabled={!roomSounds.length} onChange={() => setHearRoom(!hearRoom)} />}
       {clipOpen && <Switch label="Phone buttons" title="Phone buttons (F)" checked={phoneGuide} onChange={() => setPhoneGuide(!phoneGuide)} />}
+      {checksHere && checks.open.length === 0 && checks.checked.length > 0 && (
+        <div className="view-row">
+          <Button size="sm" onClick={openChecks}>
+            <Icon name="marker" />
+            {`Show ${checks.checked.length} checked`}
+          </Button>
+        </div>
+      )}
       <ResetRows onReset={laneSizes.resetRows} />
       {lanes.length > 0 && <LayoutChoices ws={ws} />}
     </>
@@ -924,7 +1030,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     const el = workRef.current?.querySelector<HTMLElement>(".timeline");
     if (!el) return;
     const ids = lanes.map((l) => l.camera.id);
-    laneSizes.fit(rowsShown(laneSizes.sizes, ids, !!editSlot, !!editSlot?.motion, !clipOpen, !!room), el.clientHeight - RULER_PX - (cameraGroup(ids) ? FOLDED_PX : 0));
+    laneSizes.fit(rowsShown(laneSizes.sizes, ids, !!editSlot, !!editSlot?.motion, !clipOpen, !!room), el.clientHeight - RULER_PX - (checkRow && !clipOpen ? CHECK_PX : 0) - (cameraGroup(ids) ? FOLDED_PX : 0));
   };
 
   // ---- the workspace: which panels show where, folded or not, on which side ----
@@ -978,6 +1084,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           edit={editSlot}
           rows={rows}
           light={lightRow}
+          checks={clipOpen ? null : checkRow}
           cameraUse={cameraUse}
           musicSpan={musicSpan}
           onBackground={step === "cuts" || step === "motion" || clipOpen ? onBackground : undefined}
@@ -993,8 +1100,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
                 saveState={mapUi.saveNote}
                 menuItems={mapUi.headMenu.items}
                 onMenuOpen={mapUi.headMenu.onOpen}
-                onCheckNext={map.checkNext}
-                countShown={!onDrops}
               />
             ),
             strip: (
@@ -1026,6 +1131,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const bottom: { name: string; el: ReactNode } | null =
     master === "unset"
       ? null
+      : checksShown
+        ? { name: "To check", el: <ChecksPanel checks={checks} acts={checkActs} off={readOnly ? ENGINE_DOWN : null} onClose={() => showChecks(false)} /> }
       : shotSide && editSel && editView
         ? { name: "Cut", el: (<ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} onClose={closeCut} />) }
         : !shotSide && onDrops && !showSongMapSide
@@ -1075,7 +1182,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         />) }
             : null;
   const hasPicture = lanes.length > 0;
-  const { screenRef, workRef, videoBox, screenStyle, rowsFor, bodySide, sideStack, stackName, cells } = useWorkspaceCells({ ws, hasPicture, topShown, topName, topNote: wantsCamera ? null : panelNote, stepPanel, bottom });
+  const { screenRef, workRef, videoBox, screenStyle, rowsFor, bodySide, sideStack, stackName, cells } = useWorkspaceCells({ ws, hasPicture, topShown: topShown && !checksShown, topName, topNote: wantsCamera ? null : panelNote, stepPanel, bottom });
 
   // the main column: the picture, the transport and the timeline; keyed, so a panel coming, going or moving never remounts it
   const picture = (
@@ -1173,6 +1280,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     <EdgeDragContext.Provider value={onEdgeDrag}>
     <div ref={screenRef} className="tl-screen" data-page={galleryOn ? "clips" : clipOpen ? "clip" : exportPage ? "export" : undefined} data-span={clipOpen ? "" : undefined} style={screenStyle} data-side={L.side} data-panels={L.sideCollapsed ? "folded" : "open"} data-video={L.videoCollapsed ? "folded" : "open"}>
       <h1 className="sr-only">{galleryOn ? "Clips" : clipOpen ? "Clip" : exportPage ? "Export" : "Timeline"}</h1>
+      <ChecksButton n={checks.open.length} open={checksShown} onClick={() => (checksShown ? showChecks(false) : openChecks())} />
       {nextButton}
       <span className="sr-only" aria-live="polite" data-testid="tl-live">
         {spoken}

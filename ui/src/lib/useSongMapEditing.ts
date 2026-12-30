@@ -39,6 +39,8 @@ interface Options {
   playing?: () => boolean;
   /** the playhead (Split here reads the song under it, re-rendering only when that song changes) */
   playhead: PlayheadStore;
+  /** ⇧N outside Drops: the next line of the "To check" list; false when it has none, and the song map's own is next */
+  nextCheck?: () => boolean;
 }
 
 export interface SongMapEditing {
@@ -266,7 +268,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
           else k.say(noDropThatWay(dir, e.altKey ? "possible drop" : "drop"));
         });
       if (e.altKey) return false;
-      if (e.shiftKey && e.code === "KeyN") return handled(k.checkNext);
+      if (e.shiftKey && e.code === "KeyN") return handled(() => void (opts.current.nextCheck?.() || k.checkNext()));
       if (!e.shiftKey && e.code === "KeyA" && sel) return handled(() => k.playFrom(selectionTime(sel)));
       // B / ⇧B: move beat 1 one beat later / earlier in the selected section, range or stretch
       if (e.code === "KeyB") {

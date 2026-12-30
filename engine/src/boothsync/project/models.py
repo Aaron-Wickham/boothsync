@@ -999,6 +999,8 @@ class Project(BaseModel):
     tracklist: Tracklist | None = None
     # sound recorded in the room with its own recorder (none in projects from before it could be added)
     room_sounds: list[RoomSound] = Field(default_factory=list, exclude_if=lambda v: not v)
+    # warnings the user said are fine, by the key the app gives each (ui/src/lib/checks.ts); a drop's yes is in the overrides
+    checked: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
 
     @model_validator(mode="before")
     @classmethod

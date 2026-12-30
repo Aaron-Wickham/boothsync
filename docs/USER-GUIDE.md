@@ -58,6 +58,12 @@ BoothSync finds the drops in the music. Each one has a card that asks **Is this 
 
 You don't have to check them all before you go on. The cuts already follow the drops BoothSync is sure of.
 
+### Things to check
+
+A yellow flag with a number at the top right means BoothSync isn't sure about something: a drop that may not be one, a very short song with no name, a camera that loses detail in strong light, a cut held too long, a file that isn't synced, or a picture zoomed in too far. Press it for the list. The same flags sit on the timeline where each thing is.
+
+Press a line and the video goes there. Under it are the buttons that fix it. **It's fine** leaves it as it is. Everything you answered is under **Checked**, and **Put it back** asks you again. **⇧N** goes to the next one.
+
 ## 4. Cuts
 
 The first cut makes itself. Then pick a **Look**:

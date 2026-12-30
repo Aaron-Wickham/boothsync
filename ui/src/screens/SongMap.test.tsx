@@ -97,12 +97,12 @@ describe("Song map: layout and drawing", () => {
     expect(within(strip()).getByRole("button", { name: "Song boundary between Song 1 and Song 2, bar 496." })).toBeInTheDocument();
   });
 
-  it("puts the heads beside the strip: Songs, Sections, and a count of what is left to check", async () => {
+  it("puts the heads beside the strip: Songs, Sections, and how many drops", async () => {
     renderScreen();
     await loaded();
     expect(head()).toHaveTextContent("Songs2");
     expect(head()).toHaveTextContent("Sections");
-    expect(within(head()).getByRole("button", { name: "3 to check" })).toHaveTextContent(/^3$/);
+    expect(head()).toHaveTextContent(/\d+ drops/);
   });
 
   it("no songs, no sections: each row says so in one line", async () => {
@@ -119,16 +119,6 @@ describe("Song map: layout and drawing", () => {
     await loaded();
     expect(head()).toHaveTextContent("1 drop");
     expect(head()).not.toHaveTextContent("to check");
-  });
-
-  it("'to check' is a button that says what's waiting and goes to the next one, like ⇧N", async () => {
-    renderScreen();
-    await loaded();
-    const next = within(head()).getByRole("button", { name: "3 to check" });
-    // the same count as the Drops tab: the drops waiting for a yes or no
-    expect(next.getAttribute("title")).toMatch(/^3 drops waiting for a yes or no\. Go to the next one/);
-    fireEvent.click(next);
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1"));
   });
 
   it("draws parts with their kind words and an accessible name per part", async () => {
@@ -336,6 +326,25 @@ describe("Song map: summary and keys", () => {
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "split_song", t: 1500 }]));
     fireEvent.click(within(list).getByRole("button", { name: "No new song at 25:00" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "dismiss_song_maybe", t: 1500 }]));
+  });
+
+  it("the To check list: the count opens it, a line goes to its spot, its buttons settle it, and a song picked closes it", async () => {
+    a.getProject.mockResolvedValue(withMaster({ cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: sync("ok") } }));
+    a.getAnalysis.mockResolvedValue(ready({ drops: [drop(410, { confidence: "low" })] }));
+    a.patchOverrides.mockResolvedValue(ready({ drops: [drop(410, { confidence: "low", confirmed: true })] }));
+    renderScreen();
+    await loaded();
+    fireEvent.click(await screen.findByRole("button", { name: "1 to check" }));
+    const list = screen.getByRole("region", { name: "To check" });
+    fireEvent.click(within(list).getByRole("button", { name: /^Drop 1 may not be a drop/ }));
+    expect(playheadAt()).toBe(410);
+    expect(within(list).queryByRole("button", { name: "It's fine" })).toBeNull();
+    fireEvent.click(within(list).getByRole("button", { name: "It is a drop" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [expect.objectContaining({ op: "confirm_drop" })]));
+    expect(await within(list).findByText("You went through all 1.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "1 to check" })).toBeNull();
+    fireEvent.click(within(strip()).getByRole("button", { name: /^Song 2/ }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "To check" })).toBeNull());
   });
 
   it("a To check row selects and seeks (Drops summary); on Cuts ⇧N walks the list and opens the song map's panel", async () => {
@@ -791,7 +800,7 @@ describe("Song map: fix round 1", () => {
     // the dialog path: the error shows once, in the dialog
     view({ ...ready() });
     act(() => emit({ type: "reconnected" }));
-    await within(head()).findByRole("button", { name: "3 to check" });
+    await waitFor(() => expect(head()).toHaveTextContent(/\d+ drops/));
     fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Re-run analysis…" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Re-run analysis" }));

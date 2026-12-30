@@ -274,6 +274,8 @@ export interface Project {
   analysis_overrides?: OverridesSnapshot;
   /** What was played, in order: sets the song count and names the songs (engine boothsync/tracklist.py). */
   tracklist?: Tracklist | null;
+  /** warnings the user said are fine, by key (lib/checks.ts); absent when there are none */
+  checked?: string[];
 }
 
 export interface Track {

@@ -95,6 +95,8 @@ export const camerasPx = (s: LaneSizes, cameraIds: readonly string[]) =>
 export const PROBLEM_PX = CAMERA_PX;
 /** The Light row (tokens.css --light-lane-h): the Colour step takes it from the Music row. */
 export const LIGHT_PX = 24;
+/** The To check row (tokens.css --check-lane-h): there only while something is left to check. */
+export const CHECK_PX = 24;
 
 /** The timeline's height with every row at the design's size: what it gets until the picture's divider is dragged. */
 export const defaultHeight = (cameraIds: readonly string[], cuts: boolean, motion: boolean, songs = true, room = false, floor?: LaneSizes["floor"]) => {

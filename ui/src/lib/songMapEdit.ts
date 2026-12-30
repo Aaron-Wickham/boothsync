@@ -309,6 +309,18 @@ export const edits = {
     select: { kind: "drop", t: d.t },
     target: d.t,
   }),
+  /** To check › "Put it back": a drop's yes is taken back, and it waits for one again. */
+  unconfirmDrop: (a: AnalysisData, d: EffectiveDrop): Edit => {
+    const tol = MATCH_BEATS * beatPeriod(a.grid) + EPS;
+    const all = snapshot(a.overrides);
+    const yes = (all.drops_confirmed ?? []) as { t: number }[];
+    return {
+      ops: [{ op: "restore", overrides: { ...all, drops_confirmed: yes.filter((x) => Math.abs(x.t - d.t) > tol && (d.anchor_t === null || Math.abs(x.t - d.anchor_t) > tol)) } as OverridesSnapshot }],
+      label: `Put ${dropLabel(a, d)} back to check`,
+      done: `${dropLabel(a, d)} is back to check.`,
+      target: d.t,
+    };
+  },
   splitSong: (a: AnalysisData, t: number): Edit | null => {
     const b = snapDownbeat(a.grid, t);
     if (!b) return null;
