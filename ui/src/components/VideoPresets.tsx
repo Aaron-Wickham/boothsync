@@ -9,7 +9,7 @@ import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { MenuButton } from "../ui/Menu";
 import { Notice } from "../ui/Notice";
-import { Section } from "../ui/Section";
+import { Section, WarnValue } from "../ui/Section";
 import { Skeleton } from "../ui/Skeleton";
 import { TileGrid, type TileChoice } from "../ui/Tile";
 import { useToast } from "../ui/Toast";
@@ -99,10 +99,7 @@ export function VideoSection({ projectId, video, length, onAll, tip, disabled }:
       tip={tip}
       value={
         view && (view.off || view.warnings.length > 0 || video.error) ? (
-          <span className="value-warn">
-            <Icon name="warning" />
-            {view.off || video.error ? "Can't be saved like this" : videoValue(view, recipe, !!from)}
-          </span>
+          <WarnValue>{view.off || video.error ? "Can't be saved like this" : videoValue(view, recipe, !!from)}</WarnValue>
         ) : view ? (
           videoValue(view, recipe, !!from)
         ) : undefined

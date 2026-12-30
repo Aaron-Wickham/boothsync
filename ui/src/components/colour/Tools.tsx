@@ -2,10 +2,11 @@
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { ColourName, CurveName, Grade, GradeDetail, GradeLight, GradeTool, HueCurveName, OneColour, WheelName } from "../../api/types";
 import { colourApi } from "../../api/client";
-import { HUES, NEW_WHEEL, oneColour, resetTool, switchTool, used, withColour, withWheel } from "../../lib/grading";
+import { HUES, NEW_WHEEL, oneColour, resetTool, switchTool, toolSays, used, withColour, withWheel } from "../../lib/grading";
 import type { ColourStage } from "../../lib/useColourStage";
 import type { Grading } from "../../lib/useGrading";
-import { Button } from "../../ui/Button";
+import { Button, IconButton } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
 import { Switch } from "../../ui/Switch";
@@ -19,20 +20,35 @@ export interface ToolProps {
   disabled: boolean;
 }
 
-/** Turn it off to compare, or start it again; there once it does something. */
-export function ToolActions({ tool, name, grading, disabled }: ToolProps & { tool: GradeTool; name: string }) {
+/** One tool's row in the panel: what it changes here, its reset, and its controls (made while it is open). Once it does something it can be turned off to compare. */
+export function ToolRow({ tool, name, grading, disabled, unavailable, children }: ToolProps & { tool: GradeTool; name: string; unavailable?: string | null; children: ReactNode }) {
   const { grade, save } = grading;
-  if (!used(grade, tool)) return null;
+  const does = used(grade, tool);
   const off = grade.off.includes(tool);
   return (
-    <span className="tool-actions">
-      <Button variant="ghost" size="sm" aria-label={`Turn ${name} ${off ? "on" : "off"}`} disabled={disabled} onClick={() => save(`${name} ${off ? "on" : "off"}`, switchTool(grade, tool, off))}>
-        {off ? "Turn on" : "Turn off"}
-      </Button>
-      <Button variant="ghost" size="sm" aria-label={`Reset ${name}`} disabled={disabled} onClick={() => save(`Reset ${name}`, resetTool(grade, tool))}>
-        Reset
-      </Button>
-    </span>
+    <Section
+      title={name}
+      id={tool}
+      lazy
+      unavailable={unavailable}
+      value={toolSays(grade, tool)}
+      action={
+        does && (
+          <Button variant="ghost" size="sm" aria-label={`Turn ${name} ${off ? "on" : "off"}`} disabled={disabled} onClick={() => save(`${name} ${off ? "on" : "off"}`, switchTool(grade, tool, off))}>
+            {off ? "Turn on" : "Turn off"}
+          </Button>
+        )
+      }
+      reset={
+        does && (
+          <IconButton label={`Reset ${name}`} disabled={disabled} onClick={() => save(`Reset ${name}`, resetTool(grade, tool))}>
+            <Icon name="reset" />
+          </IconButton>
+        )
+      }
+    >
+      {children}
+    </Section>
   );
 }
 
@@ -86,9 +102,7 @@ export function LightTool({ grading, disabled: locked, stage, projectId }: ToolP
     );
   return (
     <>
-      <Section title="Light" action={<ToolActions tool="light" name="Light" grading={grading} disabled={locked} />}>
-        <LightRows of="light" value={grade} disabled={disabled} onDrag={drag} onCommit={save} />
-      </Section>
+      <LightRows of="light" value={grade} disabled={disabled} onDrag={drag} onCommit={save} />
       <Section
         title="Color"
         action={
@@ -116,13 +130,11 @@ export function DetailTool({ grading, disabled }: ToolProps) {
   const { grade, drag, save } = grading;
   const set = (key: keyof GradeDetail, v: number) => ({ ...grade, detail: { ...grade.detail, [key]: v } });
   return (
-    <Section title="Detail" action={<ToolActions tool="detail" name="Detail" grading={grading} disabled={disabled} />}>
-      <div className="grade-rows">
-        {DETAIL.map(([key, label, field]) => (
-          <AmountRow key={key} label={label} field={field} unit="" rest={0} value={grade.detail[key]} disabled={disabled || grade.off.includes("detail")} onDrag={(v) => drag(set(key, v))} onCommit={(v) => save(label, set(key, v))} />
-        ))}
-      </div>
-    </Section>
+    <div className="grade-rows">
+      {DETAIL.map(([key, label, field]) => (
+        <AmountRow key={key} label={label} field={field} unit="" rest={0} value={grade.detail[key]} disabled={disabled || grade.off.includes("detail")} onDrag={(v) => drag(set(key, v))} onCommit={(v) => save(label, set(key, v))} />
+      ))}
+    </div>
   );
 }
 
@@ -136,13 +148,11 @@ const WHEELS: [WheelName, string][] = [
 export function WheelsTool({ grading, disabled }: ToolProps) {
   const { grade, drag, save } = grading;
   return (
-    <Section title="Wheels" action={<ToolActions tool="wheels" name="Wheels" grading={grading} disabled={disabled} />}>
-      <div className="wheels">
-        {WHEELS.map(([name, label]) => (
-          <Wheel key={name} label={label} value={grade.wheels[name] ?? NEW_WHEEL} disabled={disabled || grade.off.includes("wheels")} onDrag={(v) => drag(withWheel(grade, name, v))} onCommit={(v) => save(`${label} wheel`, withWheel(grade, name, v))} />
-        ))}
-      </div>
-    </Section>
+    <div className="wheels">
+      {WHEELS.map(([name, label]) => (
+        <Wheel key={name} label={label} value={grade.wheels[name] ?? NEW_WHEEL} disabled={disabled || grade.off.includes("wheels")} onDrag={(v) => drag(withWheel(grade, name, v))} onCommit={(v) => save(`${label} wheel`, withWheel(grade, name, v))} />
+      ))}
+    </div>
   );
 }
 
@@ -167,18 +177,16 @@ export function CurvesTool({ grading, disabled }: ToolProps) {
   const label = CURVES.find((c) => c.value === which)!.label;
   return (
     <>
-      <Section title="Curves" action={<ToolActions tool="curves" name="Curves" grading={grading} disabled={disabled} />}>
-        <Segmented<CurveName> label="Curve" options={CURVES} value={which} onChange={setWhich} />
-        <CurveBox
-          key={which}
-          name={which}
-          label={label}
-          value={grade.curves[which]}
-          disabled={disabled || grade.off.includes("curves")}
-          onDrag={(v) => drag({ ...grade, curves: { ...grade.curves, [which]: v } })}
-          onCommit={(v) => save(`${label} curve`, { ...grade, curves: { ...grade.curves, [which]: v } })}
-        />
-      </Section>
+      <Segmented<CurveName> label="Curve" options={CURVES} value={which} onChange={setWhich} />
+      <CurveBox
+        key={which}
+        name={which}
+        label={label}
+        value={grade.curves[which]}
+        disabled={disabled || grade.off.includes("curves")}
+        onDrag={(v) => drag({ ...grade, curves: { ...grade.curves, [which]: v } })}
+        onCommit={(v) => save(`${label} curve`, { ...grade, curves: { ...grade.curves, [which]: v } })}
+      />
       <Section title="Curves by color">
         <Segmented<HueCurveName> label="Curve by color" options={HUE_CURVES} value={hue} onChange={setHue} />
         <CurveBox
@@ -257,7 +265,7 @@ export function ColoursTool({ grading, disabled: locked, stage, projectId, state
     </button>
   );
   return (
-    <Section title="Pick a color" action={<ToolActions tool="colours" name="Colors" grading={grading} disabled={locked} />}>
+    <>
       <div className="swatches" role="group" aria-label="Color">
         {SWATCHES.map(([name, label]) => swatch(name, label))}
         {hasPicked && swatch("picked", "Picked", { "--hue": (grade.colours.picked ?? state.kept.picked)!.hue } as React.CSSProperties)}
@@ -272,6 +280,6 @@ export function ColoursTool({ grading, disabled: locked, stage, projectId, state
         <AmountRow label="Range" field={{ min: 0, max: 100, step: 1 }} unit="" rest={40} value={c.range} disabled={disabled} onDrag={(v) => drag(withColour(grade, state.name, { ...c, range: v }))} onCommit={(v) => commit("Range of a color", { ...c, range: v })} />
       </div>
       <Switch label="Show only this color" title="The rest of the picture goes gray, to see what is picked" checked={state.alone} disabled={disabled} onChange={() => setState({ ...state, alone: !state.alone })} />
-    </Section>
+    </>
   );
 }

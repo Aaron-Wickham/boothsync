@@ -3,7 +3,7 @@
 //                  [--tours first|off] [--only cuts,clips] [--sizes 1440x900,1100x700] [--narrow off|log]
 //                  [--compare <name>]
 // --tours off (the default) marks every first-visit tour as seen; "first" shows what a new user sees.
-// --narrow off skips the pass with the side panel at its narrowest (240px, every fold open); "log" lists its rows.
+// --narrow off skips the pass with the side panel at its narrowest (240px, every row and fold open); "log" lists its rows.
 // --compare <name> also reports which pictures differ from an earlier run with that --name (bytes, not pixels).
 // Uses the Google Chrome on this Mac (Playwright's own Chromium can't play the H.264 proxies).
 import { chromium } from "playwright";
@@ -91,7 +91,8 @@ for (const [w, h] of sizes) {
   await context.close();
 }
 
-// the side panel dragged to its narrowest (240px), every fold open, each row that opens something opened in turn:
+// the side panel dragged to its narrowest (240px): each summary row opened in turn (one is open at a time) with every
+// fold in it open, then each row that opens something:
 // nothing in it may run past its edge or be cut. No pictures; what it finds goes in the same list
 const NARROW = 240;
 const past = () => {
@@ -103,11 +104,11 @@ const past = () => {
       const box = el.getBoundingClientRect();
       if (box.width < 9 || box.height < 9 || el.closest(".sr-only, svg")) return false;
       const cut = el.children.length === 0 && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== "visible";
-      return cut || (box.right > right - 8 && el.matches("button, input, label, span, p, [role=slider]") && !el.matches(".ui-row-hit"));
+      return cut || (box.right > right - 8 && el.matches("button, input, label, span, p, [role=slider]") && !el.matches(".ui-row-hit, .ui-sum-hit"));
     })
     .map((el) => (el.textContent || el.getAttribute("aria-label") || el.className).trim());
 };
-for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) => ["drops", "cuts", "motion", "export", "clip-open"].includes(n))) {
+for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) => ["drops", "cuts", "motion", "color", "export", "clip-open"].includes(n))) {
   const context = await browser.newContext({ viewport: { width: 1100, height: 700 }, colorScheme: "dark" });
   await context.addInitScript(
     ([ids, sideW]) => {
@@ -125,7 +126,7 @@ for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) 
   };
   const unfold = async () => {
     for (let k = 0; k < 12; k++) {
-      const fold = page.locator('.side-panel [aria-expanded="false"]:not([aria-haspopup]):not(:disabled)').first();
+      const fold = page.locator('.side-panel [aria-expanded="false"]:not([aria-haspopup]):not(:disabled):not(.ui-sum-hit)').first();
       if (!(await fold.count())) break;
       await fold.click();
     }
@@ -145,6 +146,16 @@ for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) 
   const w = await page.evaluate(() => Math.round(document.querySelector(".side-panel").getBoundingClientRect().width));
   if (w !== NARROW) problems.push(`${screen}: the panel is ${w}px, not ${NARROW}`);
   await look("");
+  const settings = page.locator(".side-panel .ui-sum-hit");
+  for (let k = 0; k < (await settings.count()); k++) {
+    const row = settings.nth(k);
+    const label = ((await row.locator(".ui-sum-title").textContent()) || "").trim();
+    if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
+    await unfold();
+    await look(` > ${label}`);
+    if (args.narrow === "log") console.log(screen, label);
+    narrowed++;
+  }
   const rows = await page.locator(".side-panel .ui-row-hit").count();
   for (let k = 0; k < rows; k++) {
     if (k) await open();

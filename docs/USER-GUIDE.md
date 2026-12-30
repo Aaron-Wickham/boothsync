@@ -99,7 +99,7 @@ What it sets are ordinary settings, so you can change any of them by hand. To gr
 
 | Tool | What it does |
 |---|---|
-| Look | A ready-made style, your own LUTs, and grades you saved as presets |
+| Look | A ready-made style, and your own LUTs |
 | Light | Brightness, contrast, warmth and how strong the color is. **Pick white** fixes a color cast from one click |
 | Wheels | Tints the dark, middle and bright parts |
 | Curves | Light and color drawn by hand, and curves for one color at a time |
@@ -115,7 +115,7 @@ What it sets are ordinary settings, so you can change any of them by hand. To gr
 
 **Scopes** beside the picture show its brightness and color as you change it: Wave, RGB or Vector.
 
-**Save as a LUT…** in the panel's menu saves your grade as a file other apps can use.
+**Presets** in the panel's ⋯ menu holds the grades you saved. **Save as a LUT…** there saves your grade as a file other apps can use.
 
 ## 7. Export
 

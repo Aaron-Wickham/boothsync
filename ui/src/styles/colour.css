@@ -62,8 +62,9 @@
 .stage-bar .switch { white-space: nowrap; }
 
 /* ---- the panel ---- */
-.auto-grade { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); background: var(--surface-2); border-radius: var(--r-lg); }
-.auto-actions { flex-wrap: wrap; gap: var(--sp-2); }
+.auto-grade { display: flex; flex-direction: column; gap: var(--sp-2); }
+.auto-remove { align-self: flex-start; }
+.colour-level { margin-block: var(--sp-3) var(--sp-2); }
 .auto-kept { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .auto-look { color: var(--text); }
 .colour-panel .ui-tile-picture > img { width: 100%; height: 100%; object-fit: cover; }
@@ -113,9 +114,6 @@
 .colour-panel .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 .swatch:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .swatch-dot { width: var(--dot); height: var(--dot); background: var(--text); border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
-/* seven tools in two rows, so none is cut short when they all have a dot */
-.edit-panel .tool-tabs .segmented { display: grid; grid-template-columns: repeat(4, 1fr); }
-.edit-panel .tool-tabs .segmented .btn { padding-inline: var(--sp-1); }
 .area-add { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
 .area-add .btn { padding-inline: 0; gap: var(--sp-1); justify-content: center; }
 .edit-panel .area-list .segmented { display: grid; grid-template-columns: 1fr 1fr; }

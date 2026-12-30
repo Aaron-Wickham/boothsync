@@ -1,14 +1,14 @@
 /**
  * The Colour step's panel: Auto grade (or Match colour), then a level (the whole set, a camera, or the section or cut under the
- * playhead) and one tool at a time. Each level's grade is added to the one before it. Everything here is one step of the undo history (lib/useGrading.ts, lib/exportSteps.ts).
+ * playhead), a row per tool that says what it changes there, and a row per camera for how it was filmed. Each level's grade is added to the one before it. Everything here is one step of the undo history (lib/useGrading.ts, lib/exportSteps.ts).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { gradeFileUrl } from "../../api/client";
-import type { AnalysisData, Grade, GradeTool, Project, Shot } from "../../api/types";
-import type { ColourHook } from "../../lib/colour";
+import type { AnalysisData, Grade, Project, Shot } from "../../api/types";
+import { filmedValue, type ColourHook } from "../../lib/colour";
 import { cutAt, endOf, levelOf, plainAround, sectionAt, SET, targetKey, type Level, type Target } from "../../lib/colourLevel";
 import { useExportSteps } from "../../lib/exportSteps";
-import { copiedGrade, copyGrade, NEW_GRADE, plainGrade, used } from "../../lib/grading";
+import { copiedGrade, copyGrade, NEW_GRADE, plainGrade } from "../../lib/grading";
 import { canShowColour } from "../../lib/liveColour";
 import { usePlayheadSelect, type PlayheadStore } from "../../lib/playhead";
 import type { ColourStage } from "../../lib/useColourStage";
@@ -16,31 +16,23 @@ import type { ExportHook } from "../../lib/useExport";
 import { useGrading, type Ground } from "../../lib/useGrading";
 import { Notice } from "../../ui/Notice";
 import { Panel } from "../../ui/Panel";
-import { Section } from "../../ui/Section";
+import { RowGroup, Rows } from "../../ui/Rows";
+import { Section, WarnValue } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
 import { Switch } from "../../ui/Switch";
 import { Skeleton } from "../../ui/Skeleton";
 import { useToast } from "../../ui/Toast";
 import { CameraColourSetting } from "../CameraColour";
 import CamChip from "../CamChip";
-import { ColourLooks } from "../ColourLooks";
+import { ColourLooks, LookRow } from "../ColourLooks";
 import { ColourMatchSection } from "../ColourMatch";
 import { PanelMenu, type MenuItem } from "../SongMapActions";
 import { AutoGrade } from "./AutoGrade";
+import { GradePresets } from "./Presets";
 import type { StageCamera } from "./Stage";
 import { AreasTool } from "./AreasTool";
-import { ColoursTool, currentColour, CurvesTool, DetailTool, FIRST_COLOUR, LightTool, WheelsTool, type ColourPickState } from "./Tools";
+import { ColoursTool, currentColour, CurvesTool, DetailTool, FIRST_COLOUR, LightTool, ToolRow, WheelsTool, type ColourPickState } from "./Tools";
 
-type Tab = "look" | GradeTool;
-const TABS: { value: Tab; label: string }[] = [
-  { value: "look", label: "Look" },
-  { value: "light", label: "Light" },
-  { value: "wheels", label: "Wheels" },
-  { value: "curves", label: "Curves" },
-  { value: "colours", label: "Colors" },
-  { value: "areas", label: "Areas" },
-  { value: "detail", label: "Detail" },
-];
 /** The last frame of a cut, and not the first of the next. */
 const LAST = 0.05;
 /** Something is set there. */
@@ -62,14 +54,17 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
   /** why nothing can be changed now */
   blocked: string | null;
 }) {
-  const [picked, setTab] = useState<Tab>("look");
+  // the open row; undefined until one is pressed: a camera that needs an answer, else Look
+  const [row, setRow] = useState<string | null>();
+  const [presets, setPresets] = useState(false);
+  const presetsHead = useRef<HTMLHeadingElement>(null);
   const [pick, setPick] = useState<ColourPickState>(FIRST_COLOUR);
   const [drawable] = useState(canShowColour);
   const toast = useToast();
   const { matchColour } = useExportSteps(project, exp);
   const { view } = colour;
   const g = view?.grade;
-  const only = picked === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
+  const only = row === "colours" && pick.alone && stage.showing !== "before" ? (at: Grade) => (at.off.includes("colours") ? null : currentColour(at, pick)) : null;
   const { level, camera } = stage;
   const [atEnd, setAtEnd] = useState(false);
   const [turning, setTurning] = useState<number | null>(null); // the start of a cut that is about to change on its way: its end is graded from the press on
@@ -109,9 +104,14 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
     a.download = `${project.name}${name ? ` ${name}` : cam ? ` ${cam.camera.label}` : ""}.cube`.replace(/[/:]/g, "-");
     a.click();
   };
+  // asked for from the menu: the row is there from now on, and takes focus
+  useEffect(() => {
+    if (presets) presetsHead.current?.querySelector("button")?.focus();
+  }, [presets]);
   const plain = plainGrade(grade);
   const nothing = plain && grading.look.name === "natural" && plainAround(view, grading.target);
   const menu: MenuItem[] = [
+    { label: "Presets", run: () => (setPresets(true), setOpen("presets")) },
     { label: "Copy grade", disabled: plain, hint: "Nothing is changed here yet", run: () => {
         copyGrade(grade);
         toast("Grade copied");
@@ -127,8 +127,12 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
     { value: "cut" as const, label: "This cut", title: shots.length ? "The cut under the playhead. Its color locks it." : "There are no cuts yet", disabled: !shots.length, icon: g?.cuts?.length ? <Dot /> : undefined },
   ];
   const ending = on?.kind === "cut" && !!on.atEnd;
-  const tab = ending && (picked === "look" || picked === "detail") ? "light" : picked; // those two are the start's
-  const tabs = TABS.map((t) => ({ ...t, icon: (t.value === "look" ? grading.ownLook && grading.look.name !== "natural" : used(grade, t.value)) ? <Dot /> : undefined, ...(ending && (t.value === "look" || t.value === "detail") && { disabled: true, title: "The same all through a cut: set it at the start" }) }));
+  const asks = view?.cameras.find((c) => (c.ask || c.found) && project.cameras.find((x) => x.id === c.camera_id)?.recordings.length);
+  const wanted = row === undefined ? (asks ? asks.camera_id : "look") : row;
+  const open = ending && (wanted === "look" || wanted === "detail") ? "light" : wanted; // those two are the start's
+  const setOpen = (next: string | null) => (stage.setPicking(null), setRow(next));
+  const same = ending ? "The same all through a cut: set it at the start" : null;
+  const level1 = targetKey(grading.target);
   const props = { grading, disabled: off || !on };
   const end = endOf(view, on) ?? (on?.kind === "cut" && turning === on.start ? grade : null);
   /** The start or the end of the cut is graded, with the playhead there to see it. */
@@ -158,7 +162,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
       {!view && !colour.failed && <Skeleton height={240} />}
       {view && !drawable && <Notice tone="warning">This Mac can't show the color here. The video you save still has it.</Notice>}
       {view && (
-        <>
+        <Rows open={open} onOpen={setOpen}>
           {(view.auto?.available || view.auto?.done) && <AutoGrade project={project} colour={colour} cameras={cameras} blocked={blocked} />}
           {exp.view && oldMatch && <ColourMatchSection project={project} view={exp.view} onChange={matchColour} disabled={!!blocked || busy} />}
           <div className="group colour-level">
@@ -173,37 +177,53 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
             {!on && level !== "camera" && <p className="t-caption" role="status">{level === "section" ? "No section here. Move the playhead into one." : "No cut here. Move the playhead onto one."}</p>}
             {on?.kind === "cut" && <Switch label="Change over the cut" title="Its color goes from one grade to another, from its start to its end" checked={!!end} disabled={off} onChange={changes} />}
             {on?.kind === "cut" && end && <Segmented<boolean> label="Which end to grade" options={[{ value: false, label: "Start" }, { value: true, label: "End" }]} value={!!on.atEnd} onChange={goTo} />}
-            <div className="tool-tabs">
-              <Segmented<Tab> label="Tool" options={tabs} value={tab} onChange={(t) => (stage.setPicking(null), setTab(t))} />
-            </div>
           </div>
-          {/* keyed by level: a value half typed on one camera is never saved on another */}
-          <div className="group colour-tool" key={targetKey(grading.target)}>
-            {tab === "look" && <ColourLooks projectId={project.id} colour={colour} {...props} />}
-            {tab === "light" && <LightTool projectId={project.id} stage={stage} {...props} />}
-            {tab === "wheels" && <WheelsTool {...props} />}
-            {tab === "curves" && <CurvesTool {...props} />}
-            {tab === "colours" && <ColoursTool projectId={project.id} stage={stage} state={pick} setState={setPick} {...props} />}
-            {tab === "areas" && <AreasTool project={project} stage={stage} {...props} />}
-            {tab === "detail" && <DetailTool {...props} />}
-          </div>
-          <Filmed project={project} colour={colour} readOnly={!!blocked || busy} />
-        </>
+          {presets && <GradePresets projectId={project.id} colour={colour} titleRef={presetsHead} {...props} />}
+            {/* its content is keyed by level: a value half typed on one camera is never saved on another */}
+            <LookRow colour={colour} unavailable={same} {...props}>
+              <ColourLooks key={level1} projectId={project.id} colour={colour} {...props} />
+            </LookRow>
+            <ToolRow tool="light" name="Light" {...props}>
+              <LightTool key={level1} projectId={project.id} stage={stage} {...props} />
+            </ToolRow>
+            <ToolRow tool="wheels" name="Wheels" {...props}>
+              <WheelsTool key={level1} {...props} />
+            </ToolRow>
+            <ToolRow tool="curves" name="Curves" {...props}>
+              <CurvesTool key={level1} {...props} />
+            </ToolRow>
+            <ToolRow tool="colours" name="Colors" {...props}>
+              <ColoursTool key={level1} projectId={project.id} stage={stage} state={pick} setState={setPick} {...props} />
+            </ToolRow>
+            <ToolRow tool="areas" name="Areas" {...props}>
+              <AreasTool key={level1} project={project} stage={stage} {...props} />
+            </ToolRow>
+            <ToolRow tool="detail" name="Detail" unavailable={same} {...props}>
+              <DetailTool key={level1} {...props} />
+            </ToolRow>
+          <Filmed project={project} cameras={cameras} colour={colour} readOnly={!!blocked || busy} />
+        </Rows>
       )}
     </Panel>
   );
 }
 
-/** How each camera was filmed: open while one of them asks. */
-function Filmed({ project, colour, readOnly }: { project: Project; colour: ColourHook; readOnly: boolean }) {
+/** How each camera was filmed: a row each, with the choice inside. One that needs an answer says so. */
+function Filmed({ project, cameras, colour, readOnly }: { project: Project; cameras: StageCamera[]; colour: ColourHook; readOnly: boolean }) {
   const cams = colour.view?.cameras.filter((c) => project.cameras.find((x) => x.id === c.camera_id)?.recordings.length) ?? [];
   if (!cams.length) return null;
   return (
-    <Section title="How it was filmed" tip="Flat (log) footage gets its normal color back in the app, the MP4 and the clips. Your editor gets it as color files beside the export." collapsible defaultOpen={false} hold={cams.some((c) => c.found || c.stale || c.ask)}>
+    <RowGroup title="How it was filmed" tip="Flat (log) footage gets its normal color back in the app, the MP4 and the clips. Your editor gets it as color files beside the export.">
       {cams.map((c) => {
         const cam = project.cameras.find((x) => x.id === c.camera_id)!;
-        return <CameraColourSetting key={c.camera_id} projectId={project.id} state={c} label={cam.label} heading={cam.label} colour={colour} readOnly={readOnly} recs={cam.recordings} />;
+        const shown = cameras.find((x) => x.camera.id === c.camera_id);
+        const { say, ask } = filmedValue(c);
+        return (
+          <Section key={c.camera_id} id={c.camera_id} title={cam.label} lead={shown && <CamChip n={shown.n} color={shown.color} reuse={shown.reuse} />} value={ask ? <WarnValue>{say}</WarnValue> : say} lazy>
+            <CameraColourSetting projectId={project.id} state={c} label={cam.label} colour={colour} readOnly={readOnly} recs={cam.recordings} />
+          </Section>
+        );
       })}
-    </Section>
+    </RowGroup>
   );
 }

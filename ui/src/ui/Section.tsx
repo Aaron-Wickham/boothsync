@@ -24,6 +24,8 @@ interface SectionProps {
   storageKey?: string;
   /** Shown whatever the fold says, while something inside needs an answer. */
   hold?: boolean;
+  /** As a summary row: why it can't be opened now. It stays in its place, closed. */
+  unavailable?: string | null;
   /** The title's tooltip: more than a line of the panel should say. */
   tip?: string;
   /** The name a tour finds it by (`data-tour`). */
@@ -43,17 +45,26 @@ export function Section(props: SectionProps) {
   return rows ? <SummaryRow {...props} rows={rows} /> : <PlainSection {...props} />;
 }
 
-function SummaryRow({ title, value, id: named, lead, reset, lazy = false, action, hold = false, tip, tour, titleRef, children, className, rows }: SectionProps & { rows: RowsState }) {
+/** A row's value that needs a look. */
+export const WarnValue = ({ children }: { children: ReactNode }) => (
+  <span className="value-warn">
+    <Icon name="warning" />
+    {children}
+  </span>
+);
+
+function SummaryRow({ title, value, id: named, lead, reset, lazy = false, action, hold = false, unavailable, tip, tour, titleRef, children, className, rows }: SectionProps & { rows: RowsState }) {
   const id = useId();
   const me = named ?? title;
-  const open = hold || rows.open === me;
+  const open = !unavailable && (hold || rows.open === me);
   return (
     <section className={["ui-sum", className].filter(Boolean).join(" ")} data-open={open || undefined} aria-labelledby={`${id}-title`} data-tour={tour}>
       <div className="ui-sum-head">
-        <h3 ref={titleRef} title={tip} tabIndex={titleRef ? -1 : undefined}>
+        <h3 ref={titleRef} title={unavailable ?? tip} tabIndex={titleRef ? -1 : undefined}>
           <button
             type="button"
             className="ui-sum-hit"
+            disabled={!!unavailable}
             aria-expanded={open}
             aria-controls={`${id}-body`}
             aria-labelledby={`${id}-title`}

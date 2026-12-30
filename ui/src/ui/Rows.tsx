@@ -1,4 +1,4 @@
-import { createContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { readStored, writeNow } from "../lib/storage";
 
 export interface RowsState {
@@ -67,5 +67,18 @@ export function Rows({ first = null, storageKey, open: openProp, onOpen, classNa
     <div className={className ? `ui-rows ${className}` : "ui-rows"}>
       <RowsContext.Provider value={state}>{children}</RowsContext.Provider>
     </div>
+  );
+}
+
+/** Rows that belong together, under a heading of their own (a camera each, say). They stay rows of the panel: one open among all of them. */
+export function RowGroup({ title, tip, children }: { title: string; tip?: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className="ui-row-group" aria-labelledby={id}>
+      <h3 id={id} className="t-heading" title={tip}>
+        {title}
+      </h3>
+      {children}
+    </section>
   );
 }

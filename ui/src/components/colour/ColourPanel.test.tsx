@@ -100,15 +100,28 @@ const show = (blocked: string | null = null) =>
     </MemoryRouter>,
   );
 const panel = () => screen.getAllByRole("region", { name: "Color" })[0]; // the Light tool has a section called Colour too
-const tool = async (name: string) => fireEvent.click(await screen.findByRole("radio", { name }));
-const match = async () => (show(), await screen.findByRole("switch", { name: "Match camera color" }));
+const choose = async (name: string) => fireEvent.click(await screen.findByRole("radio", { name }));
+/** a row's button; `tool` opens it, if it isn't the open one */
+const row = (name: string) => within(document.querySelector<HTMLElement>(".colour-panel")!).getByRole("button", { name });
+const tool = async (name: string) => {
+  await screen.findByRole("radiogroup", { name: "What to grade" });
+  if (row(name).getAttribute("aria-expanded") !== "true") fireEvent.click(row(name));
+};
+const match = async () => (show(), await tool("Match color"), await screen.findByRole("switch", { name: "Match camera color" }));
+/** the ⋯ menu's Presets row */
+const presets = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: "Grade actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Presets" }));
+};
 
 describe("the Color panel: how a camera was filmed", () => {
-  it("a change is sent, and is one step to take back", async () => {
+  it("one that has to be asked about starts open; a change is sent, and is one step to take back", async () => {
     view = settings({ cameras: [{ ...filmed("c1"), ask: "standard" }, filmed("c2"), filmed("c3")] });
     const set = vi.spyOn(colourApi, "setCamera").mockImplementation(async () => view);
     show();
     fireEvent.click((await within(await screen.findByRole("region", { name: "How it was filmed" })).findAllByRole("radio", { name: "Graded" }))[0]);
+    expect(row("GOPRO 1")).toHaveAccessibleDescription("Needs an answer");
+    expect(row("GOPRO 2")).toHaveAccessibleDescription("Normal");
     await waitFor(() => expect(set).toHaveBeenCalledWith("p1", "c1", "graded"));
     await waitFor(() => expect(steps.undoLabel).toBe("Change how GOPRO 1 was filmed"));
     await act(async () => void (await steps.undo()));
@@ -190,6 +203,7 @@ describe("the Color panel: matching", () => {
 
   it("with the engine gone the switch is off, and nothing says it is measuring", async () => {
     show("BoothSync isn't responding");
+    await tool("Match color");
     expect(await screen.findByRole("switch", { name: "Match camera color" })).toBeDisabled();
     expect(screen.queryByText("Measuring each camera…")).toBeNull();
   });
@@ -200,8 +214,8 @@ describe("the Color panel: Auto grade in Match color's place", () => {
     view = settings({ auto, match: { on, curves: {} } });
     colour = { on, reference_id: "c1", cameras: [] };
     show();
-    await screen.findByRole("radio", { name: "Light" });
-    return [!!screen.queryByRole("region", { name: "Auto grade" }), !!screen.queryByRole("switch", { name: "Match camera color" })];
+    await screen.findByRole("radiogroup", { name: "What to grade" });
+    return [!!screen.queryByRole("region", { name: "Auto grade" }), !!screen.queryByRole("button", { name: "Match color" })];
   };
   it("is Match color alone until this version has Auto grade", async () => expect(await has({ available: false, done: null })).toEqual([false, true]));
   it("is Auto grade alone once it has", async () => expect(await has({ available: true, done: null })).toEqual([true, false]));
@@ -291,6 +305,31 @@ describe("the Color panel: grading", () => {
     await tool("Light");
     await light("Exposure", "9");
     await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, expect.objectContaining({ exposure: 3 })));
+  });
+
+  it("a row per tool says what it changes, at every level, and one is open at a time", async () => {
+    const changed: Grade = { ...NEW_GRADE, exposure: 1, contrast: 20, wheels: { shadows: { x: 0.1, y: 0, level: 0 } }, colours: { blue: { hue: 267.8, shade: 0, saturation: -30, brightness: 0, range: 40 }, skin: { hue: 53.9, shade: 5, saturation: 0, brightness: 0, range: 40 } }, areas: [newArea("oval")], detail: { ...NEW_GRADE.detail, noise: 30 }, off: ["wheels"] };
+    view = settings({ look: { name: "mono", strength: 80 }, grade: { all: changed, cameras: {}, looks: {} } });
+    show();
+    await screen.findByRole("radiogroup", { name: "What to grade" });
+    const says = () => ["Look", "Light", "Wheels", "Curves", "Colors", "Areas", "Detail"].map((n) => document.getElementById(row(n).getAttribute("aria-describedby")!)!.textContent);
+    expect(says()).toEqual(["Black and white · 80%", "Exposure, contrast", "Off", "Not changed", "Blue, skin", "1 area", "Less noise"]);
+    const open = () => screen.getAllByRole("button", { expanded: true }).map((b) => b.querySelector(".ui-sum-title")?.textContent).filter(Boolean);
+    expect(open()).toEqual(["Look"]);
+    await tool("Curves");
+    expect(open()).toEqual(["Curves"]);
+    // a camera has none of its own yet
+    await choose("Camera");
+    expect(says()).toEqual(["Same as the set", ...Array(6).fill("Not changed")]);
+    expect(open()).toEqual(["Curves"]);
+  });
+
+  it("a closed tool can be reset from its row", async () => {
+    view = settings({ grade: { all: { ...NEW_GRADE, exposure: 1 }, cameras: {}, looks: {} } });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Reset Light" }));
+    await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { camera_id: null }, NEW_GRADE));
+    expect(row("Light")).toHaveAttribute("aria-expanded", "false");
   });
 
   it("a tool in use can be turned off to compare, and reset", async () => {
@@ -447,18 +486,19 @@ describe("the Color panel: grading", () => {
 
   it("a cut's color can change on its way: each end is graded with the playhead there", async () => {
     show();
-    await tool("This cut");
+    await choose("This cut");
     fireEvent.click(await screen.findByRole("switch", { name: "Change over the cut" }));
     await waitFor(() => expect(setGrade).toHaveBeenLastCalledWith("p1", { cut_t: 20, end: true }, NEW_GRADE));
     expect(await screen.findByRole("radio", { name: "End" })).toHaveAttribute("aria-checked", "true");
     expect(playhead.get()).toBeCloseTo(29.95);
-    expect(screen.getByRole("radio", { name: "Look" })).toBeDisabled(); // the same all through
+    expect(row("Look")).toBeDisabled(); // the same all through
+    expect(row("Detail")).toBeDisabled();
     await tool("Light");
     await light("Contrast", "30");
     await waitFor(() => expect(setGrade.mock.calls.at(-1)!.slice(1, 3)).toMatchObject([{ cut_t: 20, end: true }, { contrast: 30 }]));
-    await tool("Start");
+    await choose("Start");
     expect(playhead.get()).toBeCloseTo(10.01);
-    await waitFor(() => expect(screen.getByRole("radio", { name: "Look" })).toBeEnabled()); // once the end's change is saved
+    await waitFor(() => expect(row("Look")).toBeEnabled()); // once the end's change is saved
     fireEvent.click(screen.getByRole("switch", { name: "Change over the cut" }));
     await waitFor(() => expect(setGrade.mock.calls.at(-1)!.slice(1, 3)).toEqual([{ cut_t: 20, end: true }, null]));
     await waitFor(() => expect(screen.queryByRole("radio", { name: "End" })).toBeNull());
@@ -469,8 +509,8 @@ describe("the Color panel: grading", () => {
   it("at a cut's end Look and Detail aren't open, however it was reached", async () => {
     view.grade!.cuts = [{ start: 10, end: 30, locked: true, grade: NEW_GRADE, grade_to: { ...NEW_GRADE, contrast: 20 }, look: null, recs: {} }];
     show();
-    await tool("This cut");
-    await tool("End");
+    await choose("This cut");
+    await choose("End");
     act(() => playhead.set(35)); // a cut with one colour
     await tool("Detail");
     expect(screen.getByRole("textbox", { name: "Grain, number" })).toBeInTheDocument();
@@ -481,7 +521,7 @@ describe("the Color panel: grading", () => {
 
   it("what is changed right after the press is the end's, though the press isn't saved yet", async () => {
     show();
-    await tool("This cut");
+    await choose("This cut");
     await tool("Light");
     let go = () => {};
     const quick = setGrade.getMockImplementation()!;
@@ -543,10 +583,12 @@ describe("the Color panel: Detail and presets", () => {
     vi.spyOn(colourApi, "presets").mockResolvedValue({ presets: [] });
     const save = vi.spyOn(colourApi, "savePreset").mockResolvedValue(night);
     show();
+    await presets();
     expect(await screen.findByRole("button", { name: "Save as a preset" })).toBeDisabled();
     view = settings({ grade: { all: night.grade, cameras: {}, looks: {} }, look: night.look! });
     cleanup();
     show();
+    await presets();
     fireEvent.click(await screen.findByRole("button", { name: "Save as a preset" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "Night" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -558,6 +600,7 @@ describe("the Color panel: Detail and presets", () => {
   it("presets that can't be read say so, with Try again", async () => {
     vi.spyOn(colourApi, "presets").mockRejectedValueOnce(new ApiError(500, "internal", "boom")).mockResolvedValue({ presets: [night] });
     show();
+    await presets();
     const say = await screen.findByText("Couldn't load your presets.");
     fireEvent.click(within(say.closest<HTMLElement>(".notice")!).getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("radio", { name: "Night" })).toBeInTheDocument();
@@ -570,6 +613,7 @@ describe("the Color panel: Detail and presets", () => {
     const back = vi.spyOn(colourApi, "setGradeAndLook").mockImplementation(async () => (view = settings()));
     const gone = vi.spyOn(colourApi, "removeFile").mockImplementation(async () => (view = settings()));
     show();
+    await presets();
     fireEvent.click(await screen.findByRole("radio", { name: "Night" }));
     await waitFor(() => expect(use).toHaveBeenCalledWith("p1", { camera_id: null }, "g1"));
     await waitFor(() => expect(screen.getByRole("radio", { name: "Night" })).toBeChecked());
@@ -583,6 +627,7 @@ describe("the Color panel: Detail and presets", () => {
     vi.spyOn(colourApi, "presets").mockResolvedValue({ presets: [night] });
     const gone = vi.spyOn(colourApi, "removePreset").mockResolvedValue({ ok: true });
     show();
+    await presets();
     fireEvent.click(await screen.findByRole("button", { name: "Actions for Night" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
     expect(gone).not.toHaveBeenCalled();

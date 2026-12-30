@@ -242,7 +242,11 @@
 /* ---- Rows: a panel's settings, one line each: the setting, then what it is set to. The open one shows its controls
    under its line; one is open at a time ---- */
 .ui-sum { min-width: 0; border-top: 1px solid var(--border); }
-.ui-rows > .ui-sum:first-child { border-top: 0; }
+.ui-rows > .ui-sum:first-child, .auto-grade > .ui-sum, .ui-rows > :not(.ui-sum) + .ui-sum, .ui-row-group > .t-heading + .ui-sum { border-top: 0; }
+.ui-row-group { margin-top: var(--sp-5); }
+.ui-row-group > .t-heading { margin: 0 0 var(--sp-1); }
+.ui-sum-hit:disabled { cursor: default; }
+.ui-sum-hit:disabled > * { opacity: var(--disabled-opacity); }
 .ui-sum-head { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--sum-h); margin-inline: calc(-1 * var(--sp-2)); padding-inline: var(--sp-2); border-radius: var(--r-sm); transition: background var(--t-fast); }
 .ui-sum-head:hover { background: var(--surface-2); }
 .ui-sum-head > h3 { flex: 1; min-width: 0; margin: 0; font: var(--type-label); }
@@ -260,11 +264,11 @@
 .ui-sum > .ui-section-body { margin-top: 0; padding: var(--sp-1) 0 var(--sp-5); }
 .ui-sum > .ui-section-body[hidden] { display: none; }
 /* titled parts inside an open row stand closer than a panel's own, and quieter than the row's title */
-.ui-sum > .ui-section-body > .ui-section + .ui-section, .ui-sum > .ui-section-body > :not(.ui-section) + .ui-section { margin-top: var(--sp-3); }
+.ui-sum .ui-section:not(:first-child) { margin-top: var(--sp-3); }
 .ui-sum .ui-section-head { min-height: var(--hit-min); }
 .ui-sum .ui-section .t-heading { font: var(--type-label); color: var(--text-muted); }
 /* a value that needs a look carries its mark */
-.value-warn { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); color: var(--text); }
+.value-warn { display: inline-flex; vertical-align: bottom; align-items: center; justify-content: flex-end; gap: var(--sp-1); color: var(--text); }
 .value-warn > .icon { flex: none; color: var(--st-review); }
 
 /* ---- Row: a label at the left, its value or control at the right. `aligned` gives the label the panel's one label

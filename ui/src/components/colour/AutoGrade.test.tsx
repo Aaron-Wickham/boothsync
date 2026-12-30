@@ -82,7 +82,6 @@ describe("Auto grade", () => {
   it("another camera can be the one the others match", async () => {
     view = settings(DONE);
     const block = await show();
-    fireEvent.click(within(block).getByRole("button", { name: "Auto grade details" }));
     fireEvent.click(within(within(block).getByRole("radiogroup", { name: "Camera the others match" })).getByRole("radio", { name: "GOPRO 2" }));
     await waitFor(() => expect(ask).toHaveBeenCalledWith("p1", { reference_id: "c2" }));
   });

@@ -1,5 +1,5 @@
 /** Saved grades: a level's grade and look kept under a name, for any project. Using one is one step of the undo history. */
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { colourApi, presetFrameUrl } from "../../api/client";
 import type { ColourSettings, GradePreset } from "../../api/types";
 import type { ColourHook } from "../../lib/colour";
@@ -8,19 +8,20 @@ import { describeError } from "../../lib/errors";
 import { plainGrade, sameGrade } from "../../lib/grading";
 import { useGradePresets } from "../../lib/gradePresets";
 import { shortHash } from "../../lib/hash";
+import { useLookVersion } from "../../lib/lookVersion";
 import { useSettingSteps } from "../../lib/settingSteps";
 import type { Grading } from "../../lib/useGrading";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { MenuButton } from "../../ui/Menu";
-import { Section } from "../../ui/Section";
+import { Section, WarnValue } from "../../ui/Section";
 import { TileGrid } from "../../ui/Tile";
 import { Notice } from "../../ui/Notice";
 import { useToast } from "../../ui/Toast";
 import { LookPicture } from "../LookPicture";
 import { NameForm } from "../NameForm";
 
-export function GradePresets({ projectId, colour, grading, disabled, version }: { projectId: string; colour: ColourHook; grading: Grading; disabled: boolean; version: string }) {
+export function GradePresets({ projectId, colour, grading, disabled, titleRef }: { projectId: string; colour: ColourHook; grading: Grading; disabled: boolean; titleRef: Ref<HTMLHeadingElement> }) {
   const lib = useGradePresets();
   const steps = useSettingSteps();
   const toast = useToast();
@@ -28,9 +29,10 @@ export function GradePresets({ projectId, colour, grading, disabled, version }: 
   const { view, run } = colour;
   const { grade, look, ownLook, target } = grading;
   const level = levelOf(target);
+  const version = useLookVersion(view, target);
   if (lib.failed && !lib.data)
     return (
-      <Section title="Presets">
+      <Section title="Presets" id="presets" titleRef={titleRef} value={<WarnValue>Not loaded</WarnValue>}>
         <Notice tone="error" action={{ label: "Try again", onClick: lib.again }}>
           Couldn't load your presets.
         </Notice>
@@ -83,7 +85,7 @@ export function GradePresets({ projectId, colour, grading, disabled, version }: 
   const chosen = open && open.what !== "save" ? presets.find((p) => p.id === open.id) : undefined;
 
   return (
-    <Section title="Presets" key={targetKey(target)}>
+    <Section title="Presets" id="presets" key={targetKey(target)} titleRef={titleRef} value={on?.name ?? (presets.length ? `${presets.length} saved` : "None yet")}>
       {presets.length > 0 && (
         <TileGrid<string>
           label="Preset"

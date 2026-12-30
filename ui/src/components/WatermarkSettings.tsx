@@ -7,7 +7,7 @@ import type { ExportVideo } from "../lib/useExportVideo";
 import { added, atSpot, boxOf, filled, percentOf, replaced, sized, sizeRange, SPOTS, spotOf, withBox, type Box, type Spot } from "../lib/watermark";
 import { Button } from "../ui/Button";
 import { Row } from "../ui/Row";
-import { Section } from "../ui/Section";
+import { Section, WarnValue } from "../ui/Section";
 import { Switch } from "../ui/Switch";
 import { TileGrid } from "../ui/Tile";
 import { NumberInput } from "./NumberInput";
@@ -100,8 +100,9 @@ export function WatermarkSwitch({ video, disabled }: { video: ExportVideo; disab
 export function WatermarkSection({ video, onAll, disabled }: { video: ExportVideo; onAll: () => void; disabled?: boolean }) {
   if (!video.view) return null;
   const on = !!video.recipe?.watermark?.on;
+  const gone = on && /watermark's image/i.test(video.view.off ?? "");
   return (
-    <Section title="Watermark" tip={TIP} value={on ? "On" : "Off"}>
+    <Section title="Watermark" tip={TIP} value={gone ? <WarnValue>Image not found</WarnValue> : on ? "On" : "Off"}>
       <WatermarkSwitch video={video} disabled={disabled} />
       {on && (
         <Button size="sm" disabled={disabled} title="In All settings, on the picture itself" onClick={onAll}>
