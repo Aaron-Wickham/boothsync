@@ -188,13 +188,12 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 ## Still open
 - **Auto grade and cameras that don't match (#014)**. Measured 2026-12-30 on a copy, on the same spots of the wall behind the DJ in GOPRO 1 and the Pocket 3 (both see it, neither moves). The Pocket 3 was filmed in D-Log M, not in its standard profile as this said before.
   - Room light: fixed. The Pocket 3 shows the white wall as cream, `grey_walls` asked for a grey one, so it found none and the warmth was never set. It now also takes one warm near-white over most of the lit picture (`_warm_white`). Gap on the wall 18.0 before, 4.9 after (delta E 76); club light and #013 come out the same.
+  - Match color has the same fix, as match version 3 (`white_wall` in `colour_match.py`, used by both): room light 6.4 to 4.8 against GOPRO 1, club light 23.0 to 22.5. A project already matched keeps its match until it is turned on again.
   - Club light: 15.3 after Auto grade, 32.5 without. What is left goes by the color of the light, not by time.
   - Tried and not built: one fixed color mix for the Pocket 3 (linear light, 3 by 3), fitted on #014 and tried on #015 (same room and cameras) through the whole of Auto grade. With GOPRO 2 leading, the wall went 24.4 to 12.8 on #015 but 15.5 to 16.8 on #014, faces got no closer, and red and pink light turned orange, which the GoPros show as red and pink. A mix fitted on club light alone also tints a room in ordinary light. Another try has to keep reds, so it needs more than one mix, and a color chart filmed by both cameras under each light would say more than a wall does.
   - Ruled out: judging by the same surface in place of the whole frame (16.6), and the cameras' auto white balance as the reason the gap moves (all three were on it, but their logs explain almost nothing of that). It may still set how big the gap is: in both sets most of the club gap is one color balance, and room light doesn't need it. Filming with the white balance locked would tell.
 - **Website extras**: each release also saves a 30-second finished vertical clip (`result.mp4`) and one clean still per camera (`cam-N.jpg`), adds the normal color to log footage in the demo copy (the copy has its own preview files, cloned, so the source project is never written), and hides the job badge in pictures. `npm run downloads` (in `desktop/`) prints installer downloads per release; `npm run og` re-renders the link preview card `site/og.jpg`. The page's buttons use the `boothsync-releases` address; the update feed keeps `multicut-releases` on purpose (older copies accept only that).
 - **Website demo set**: the pictures come from a copy of a three-camera set shown as "Friday Night Set" (`desktop/scripts/make-demo.py`, installed in `~/.boothsync-release/demo`). The source project must stay on this Mac: a release refuses to take pictures when any file is offline. A venue's "BPM614" banners are readable in the footage; swap the demo set if that matters. The page's camera-grid and phone crops are pixel positions in `site/site.css` (`.crop`): re-measure them if the Clips or Cameras screens move. The hero headline is the brand's one loud line, set in Anton (`site/fonts/Anton-Regular.woff2`, a Latin subset from Google Fonts, SIL OFL); everything else is Geist.
-- With two cameras, the song after a locked one can still swap its camera order.
-- A color file from an earlier session can be undone only until the app restarts.
 - #013's section labels: Aaron to listen (the listening page in `.scratch` is gone; make it again first).
 - Resolve and Final Cut aren't installed: that export has never been opened in either.
 - Follow the DJ: a dive close to the camera in flashing light and one very fast bend are still a guess (GOPRO 1 on #014 at 2:30, 25:23 and 25:30 of the recording).
@@ -213,7 +212,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - [ ] Check #014's drops by ear, then make its video.
 - [ ] Short log clips from any other camera (Canon, Nikon, Panasonic, Sony, Insta360, newer DJI), to check their color by eye.
 - [ ] Listen to #013's section labels.
-- [ ] A short D-Log M clip from the Pocket 3.
+- [ ] A color chart filmed by every camera in club light with the white balance locked, to correct the Pocket 3 there.
 - [ ] Open a Resolve / Final Cut export in one of those apps, if you can get one.
 - [ ] Bluetooth clap test, so audio-delay compensation can be turned on.
 
@@ -226,6 +225,8 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Detection was tuned on #013 and #014: score the next finished set with `cd engine && uv run python -m boothsync.score "<project folder>"`.
 
 ## Skipped on purpose
+- With two cameras, the song after a locked one can swap its camera order. The two only take turns, so it falls back in after one longer shot. Another rule would make everyone's cuts again.
+- A color file can be undone until the app restarts, as every other undo.
 - From the audit, tried and left: cameras split evenly (the best trial took time from the DJ camera for almost no gain); sound-only M4A and MP3 encoded up to 4 times (each try is a different file); `TimelineScreen.tsx` stops at about 1,200 lines; the big test files and DESIGN.md are not split.
 - Faster stem separation (cost a drop on #013).
 - Mixed-tempo sets (no test set yet).
