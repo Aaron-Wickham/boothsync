@@ -25,6 +25,8 @@ const RULES: [RegExp, IconName][] = [
   [/^make it a drop$/i, "drops"],
   [/^move beat 1 one beat (earlier|later)$/i, "next"],
   [/^set mix$/i, "tune"],
+  [/^presets$/i, "bookmark"],
+  [/^save as a LUT…$/i, "export"],
   [/^(edit…|project format…|use these settings for (it|new projects))$/i, "settings"],
   [/^keyboard shortcuts$/i, "keys"],
   [/^show (cameras|program|in clips|in full set|the \w+ tour)$/i, "look"],

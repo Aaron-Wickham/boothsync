@@ -47,6 +47,12 @@ describe("Menu", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it("names start on one line when only some items have an icon, and a note stands under its name", async () => {
+    const { menu } = await openMenu([{ label: "Copy grade", disabled: true, hint: "Nothing is changed here yet" }, { label: "Something else" }]);
+    expect(screen.getByRole("menuitem", { name: "Something else" }).querySelector(".menu-slot")).not.toBeNull();
+    expect(menu.querySelector(".menu-note")).toHaveClass("under-name");
+  });
+
   it("type-ahead jumps to the first item starting with the letter", async () => {
     await openMenu();
     const spy = vi.fn();

@@ -104,7 +104,7 @@ export function cutsLine(view: EditView, level: Level, data: Data): string {
   const l = inScope(level, "clip");
   const r = effectiveRate(l, view.settings, data);
   const median = view.edit ? Math.round(view.edit.stats.median_shot_beats) : null;
-  if (l.kind === "set" && median) return `Every ${median} beats`;
+  if (l.kind === "set" && median) return `Every ${median === 1 ? "beat" : `${median} beats`}`;
   if (typeof r.beats === "number") return `Every ${r.beats} beats`;
   return r.beats === "ramp" && r.ramp ? `${r.ramp[0]} to ${r.ramp[1]} beats` : "Mixed";
 }

@@ -933,10 +933,10 @@ describe("Import screen", () => {
       a.resync.mockResolvedValue([]);
       renderScreen();
       const choose = (await masterCard()).getByRole("button", { name: "Choose music…" });
-      // the strip owns the one primary; the card's own button is secondary
-      expect(choose).not.toHaveClass("primary");
-      expect(strip().getByRole("button", { name: "Choose music…" })).toHaveClass("primary");
-      expect(strip().getByText("Add your music.")).toBeInTheDocument();
+      // one button for it, on its card
+      expect(choose).toHaveClass("primary");
+      expect(screen.getAllByRole("button", { name: "Choose music…" })).toHaveLength(1);
+      expect(strip().getByText("Add your music")).toBeInTheDocument();
       await userEvent.click(choose);
       expect(a.pick).toHaveBeenCalledWith("audio");
       await waitFor(() => expect(a.setMaster).toHaveBeenCalledWith("p1", "/Volumes/T7/#012/#012 Master.wav"));
@@ -1680,14 +1680,14 @@ describe("Import screen", () => {
       set012({ cameras: [cam("Cam 1", [rec("r1", { proxy_path: null, files: ["/x/GX010001.MP4"] }), rec("r2", { proxy_path: null, files: ["/x/GX010002.MP4"] })], "c1")], sync: {} });
     const waiting = () => set012({ cameras: [cam("Cam 1", [rec("r1", { proxy_path: null }), rec("r2")], "c1")], sync: { r2: sync("ok") } });
 
-    it("master: the strip's Choose music… opens the picker through the master card", async () => {
+    it("master: the strip says what is missing, the Music card's button is the one accent", async () => {
       a.getProject.mockResolvedValue(noMaster());
       a.pick.mockResolvedValue({ paths: [] });
       renderScreen();
       await screen.findByRole("region", { name: "Music" });
-      expect(strip().getByText("Add your music.")).toBeInTheDocument();
+      expect(strip().getByText("Add your music")).toBeInTheDocument();
       onePrimary();
-      await userEvent.click(strip().getByRole("button", { name: "Choose music…" }));
+      await userEvent.click(screen.getByRole("button", { name: "Choose music…" }));
       expect(a.pick).toHaveBeenCalledWith("audio");
     });
 
@@ -1696,7 +1696,7 @@ describe("Import screen", () => {
       a.addCamera.mockResolvedValue(cam("Cam 1", [], "c9"));
       renderScreen();
       await screen.findByText("No cameras yet");
-      expect(strip().getByText("Add a camera's footage.")).toBeInTheDocument();
+      expect(strip().getByText("Add a camera's footage")).toBeInTheDocument();
       onePrimary();
       await userEvent.click(strip().getByRole("button", { name: "Add camera" }));
       expect(a.addCamera).toHaveBeenCalledWith("p1");
@@ -1707,7 +1707,7 @@ describe("Import screen", () => {
       a.processRecording.mockResolvedValue([]);
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
-      expect(strip().getByText("2 recordings aren't being processed.")).toBeInTheDocument();
+      expect(strip().getByText("2 recordings aren't being processed")).toBeInTheDocument();
       onePrimary();
       const btn = strip().getByRole("button", { name: "Start them" });
       expect(btn).toHaveClass("primary");
@@ -1723,7 +1723,7 @@ describe("Import screen", () => {
       a.getProject.mockResolvedValue({ ...stuck(), master_offline: true, master_drive_away: true });
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
-      expect(strip().getByText("Connect the drive with your music.")).toBeInTheDocument();
+      expect(strip().getByText("Connect the drive with your music")).toBeInTheDocument();
       expect(strip().getByText("Syncing waits until BoothSync can read the music.")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Next: Sync" })).toBeDisabled();
       expect(screen.getByText("The music is offline")).toBeInTheDocument();

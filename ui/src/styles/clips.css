@@ -52,6 +52,8 @@
   border-radius: var(--r-sm); background: var(--tile-cap-bg); box-shadow: inset 0 0 0 2px var(--text-muted); pointer-events: none;
 }
 .clip-card.picked .clip-tick { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.clip-changed { display: inline-flex; vertical-align: middle; margin-left: var(--sp-2); }
+.clip-status:empty { display: none; }
 .clip-status { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--ctl-h-sm); }
 .clip-state { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; }
 
@@ -113,6 +115,9 @@
 .video-grid.program[data-crop="on"] .vw-window { border-color: transparent; }
 /* the camera's name, in the corner of what shows */
 .tl-screen[data-page="clip"] .program-overlay .tile-cap { left: calc(var(--l) * 100% + var(--sp-3)); right: auto; max-width: calc(var(--w) * 100% - 2 * var(--sp-3)); }
+/* a small upright picture has no room for a name: its number says which camera, the name is in Framing and on its row */
+.tl-screen[data-page="clip"] .program-overlay { container-type: inline-size; }
+@container (max-width: 760px) { .tl-screen[data-page="clip"] .program-overlay .tile-cap-name { display: none; } .tl-screen[data-page="clip"] .program-overlay .tile-cap { padding-inline: var(--sp-1); } }
 /* words in place of the picture fit the upright part of it */
 .tl-screen[data-page="clip"] .video-grid.program .slate { padding: 0 calc((1 - var(--l) - var(--w)) * 100% + var(--sp-3)) 0 calc(var(--l) * 100% + var(--sp-3)); }
 .tl-screen[data-page="clip"] .video-grid.program[data-crop="drag"] { clip-path: none; }

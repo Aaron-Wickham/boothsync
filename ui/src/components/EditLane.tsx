@@ -192,7 +192,7 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
     const who = l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera";
     // a "continue" piece is no cut: the camera before carrying on into its next file, part of that cut
     const cont = s.cut === "continue";
-    const name = `Cut ${cutNumber(shots, i)}${cont ? " continued" : ""}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
+    const name = `Cut ${cutNumber(shots, i)}${cont ? " continued" : ""}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${plural(beats, "beat")}` : ""}, ${words.join(", ")}.`;
     const cls = ["shot", s.locked && "locked", noFootage && "no-footage", s.flags.includes("held_unsure") && "held-unsure", s.flags.includes("held_frame") && "held-frame", l.reuse && "reuse", !l.camera && "no-camera", cont && "continue", shots[i + 1]?.cut === "continue" && "continued"].filter(Boolean).join(" ");
     return { shot: s, index: i, l, gaps, held, name, cls };
   });

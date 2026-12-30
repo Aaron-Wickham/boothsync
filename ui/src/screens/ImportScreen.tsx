@@ -259,11 +259,7 @@ export default function ImportScreen() {
   function stripAction(s: NextStep) {
     switch (s.action) {
       case "master":
-        return (
-          <button type="button" className={`btn${fresh ? "" : " primary"}`} disabled={readOnly} onClick={() => master.current?.choose()}>
-            Choose music…
-          </button>
-        );
+        return null; // the Music card has the button
       case "camera":
         return (
           <button type="button" className="btn primary" disabled={adding || readOnly} onClick={() => void addCamera()}>
@@ -314,7 +310,7 @@ export default function ImportScreen() {
         {said}
       </p>
       {/* white once it can be pressed; while the set-folder list is open its Start import is */}
-      <NextStepButton name={allIn && syncSettled ? "Drops" : "Sync"} primary={!planShown} disabled={!allIn} reason={step.action === "continue" ? step.reason : step.title} onClick={goSync} />
+      <NextStepButton name={allIn && syncSettled ? "Drops" : "Sync"} primary={!planShown} disabled={!allIn} reason={step.action === "continue" ? step.reason : step.action === "master" ? "Add the music first" : step.action === "camera" ? "Add a camera first" : step.title} onClick={goSync} />
       <PageHeader
         className="import-header"
         status={planShown ? "Check the list, then Start import" : allIn ? readyText : <LiveText of={(s) => nextStep(project, jobs, s.importMin).title} />}
@@ -358,7 +354,7 @@ export default function ImportScreen() {
           onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
           onDrop={onDrop}
         >
-          <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
+          <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={!fresh} />
           {noCameras && rooms.length === 0 ? (
             <div className="panel panel-body empty import-empty">
               <p>No cameras yet</p>

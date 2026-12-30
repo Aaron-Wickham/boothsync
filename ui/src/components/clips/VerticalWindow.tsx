@@ -177,6 +177,10 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
       >
         <div className="vw-dim" style={{ left: 0, width: pct(Math.max(0, w.left)) }} />
         <div className="vw-dim" style={{ left: pct(w.left + w.width), right: 0 }} />
+        {/* before the window, so its words lie over the dashes */}
+        {followed && (
+          <div className="vw-followed" data-testid="vw-followed" style={{ left: pct(followed.left), top: pct(followed.top), width: pct(followed.width), height: pct(followed.height) }} />
+        )}
         <div className="vw-window" data-testid="vw-window" style={{ left: pct(w.left), width: pct(w.width) }}>
           {phone && view.shape === "9:16" && (
             <>
@@ -187,9 +191,6 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
           {followed && <span className="vw-chip vw-following">Following the DJ</span>}
           {holding && <span className="vw-chip vw-following">{NOBODY_TEXT}</span>}
         </div>
-        {followed && (
-          <div className="vw-followed" data-testid="vw-followed" style={{ left: pct(followed.left), top: pct(followed.top), width: pct(followed.width), height: pct(followed.height) }} />
-        )}
         {dragging && <span className="vw-chip vw-tip">{`Drag ${view.dragTip}`}</span>}
       </div>
       {/* said out loud from out here: what is inside a slider is never read; always there, so the words arriving are the news */}

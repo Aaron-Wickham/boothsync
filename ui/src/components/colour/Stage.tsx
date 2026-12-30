@@ -256,12 +256,16 @@ const COMPARE = [
   { value: "split" as const, label: "Split", title: "Before on the left, after on the right" },
 ];
 
+/** In the View menu, on Color. */
+export const ClippingSwitch = ({ stage }: { stage: ColourStage }) => (
+  <Switch label="Warn on clipping" title="Stripes over parts that are pure white or pure black" checked={stage.warn} onChange={() => stage.setWarn(!stage.warn)} />
+);
+
 /** In the bar under the picture. */
 export function StageBar({ stage }: { stage: ColourStage }) {
   return (
     <div className="stage-bar">
       <Segmented<Compare> label="Compare" size="sm" options={COMPARE} value={stage.showing} onChange={stage.setCompare} />
-      <Switch label="Warn on clipping" title="Stripes over parts that are pure white or pure black" checked={stage.warn} onChange={() => stage.setWarn(!stage.warn)} />
     </div>
   );
 }

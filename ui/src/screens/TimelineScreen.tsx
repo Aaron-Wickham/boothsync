@@ -53,7 +53,6 @@ import Timeline, { type MasterState } from "../components/Timeline";
 import { sidePrimary } from "../components/TimelineSide";
 import { DropsTour } from "../components/DropsPanel";
 import { foundList } from "../lib/dropsWalk";
-import { plural } from "../lib/editPanel";
 import { edits, PAUSED, type Edit } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -71,7 +70,7 @@ import { cameraGroup, CHECK_PX, FOLDED_PX, isFolded, RULER_PX, rowsShown, scaleT
 import { useWorkspaceLayout } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import { ColourPanel } from "../components/colour/ColourPanel";
-import { StageBar, StageCameras, StageOver, StageScopes } from "../components/colour/Stage";
+import { ClippingSwitch, StageBar, StageCameras, StageOver, StageScopes } from "../components/colour/Stage";
 import { ColourClockContext, LiveColourContext } from "../lib/liveColour";
 import { failedSyncTargets } from "../lib/attention";
 import { cameraColor, shotAt } from "../lib/edit";
@@ -671,15 +670,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const stepOwnsAmber = stepPanelShown && ((step === "cuts" && !!editView && (!editView.edit || editView.status === "stale")) || step === "export");
   const sideAmber =
     master !== "unset" && !shotSide && showSongMapSide && !stepOwnsAmber && sidePrimary(ms, map.analysisJob, onDrops ? map.resolved : null);
-  const dropsFirst =
-    (step === "cuts" || step === "motion") && progress && !progress.done
-      ? `${plural(progress.found - progress.confirmed, "drop")} to check`
-      : null;
-  const goDrops = dropsFirst ? (
-    <Link className="next-step-link" to={`/p/${project.id}/drops`}>
-      {dropsFirst}
-    </Link>
-  ) : null;
   // the panel's own accent: Generate edit with no edit, Update edit on a stale one
   const panelAmber = !!editView && (!editView.edit || editView.status === "stale");
   const cutsNote =
@@ -688,13 +678,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         <StepNote
           status={!editView.edit ? (actions.generating ? "Making your cut…" : "No cuts yet") : "Your cut is ready"}
           links={
-            (goDrops || (editView.waiting_sync ?? 0) > 0) && (
-              <>
-                {/* unchecked drops are a quiet link: the cut is already made, checking them only sharpens it */}
-                {goDrops}
-                <WaitingSync projectId={project.id} n={editView.waiting_sync ?? 0} />
-              </>
-            )
+            (editView.waiting_sync ?? 0) > 0 && <WaitingSync projectId={project.id} n={editView.waiting_sync ?? 0} />
           }
         />
         {hasEdit && !panelAmber && !sideAmber && watchDrop && (
@@ -710,15 +694,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       <StepNote
         status={!editView.edit ? "No cuts yet" : motionStatus(motionPreset)}
         links={
-          (goDrops || panelAmber) && (
-            <>
-              {goDrops}
-              {panelAmber && (
-                <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
-                  {editView?.edit ? "Update on Cuts" : "Go to Cuts"}
-                </Link>
-              )}
-            </>
+          panelAmber && (
+            <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
+              {editView?.edit ? "Update on Cuts" : "Go to Cuts"}
+            </Link>
           )
         }
       />
@@ -950,6 +929,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const viewMenu = (
     <>
       <ShowSwitches t={shows} />
+      {onColour && lanes.length > 0 && <ClippingSwitch stage={colourStage} />}
       {room && <Switch label="Hear the room" title={`${room.label}, under the music`} checked={hearRoom} disabled={!roomSounds.length} onChange={() => setHearRoom(!hearRoom)} />}
       {clipOpen && <Switch label="Phone buttons" title="Phone buttons (F)" checked={phoneGuide} onChange={() => setPhoneGuide(!phoneGuide)} />}
       {checksHere && checks.open.length === 0 && checks.checked.length > 0 && (

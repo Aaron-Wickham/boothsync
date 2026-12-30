@@ -197,8 +197,11 @@ describe("Export panel: a row per setting", () => {
     }
   });
 
-  it("Shorts, Reels and TikTok are a press away in a wide set, and turn it upright", async () => {
+  it("only the presets made for the shape show: Shorts, Reels and TikTok come with 9:16", async () => {
     await mount();
+    await within(panel()).findByRole("radio", { name: "YouTube 4K" });
+    expect(within(panel()).queryByRole("radio", { name: "TikTok" })).toBeNull();
+    fireEvent.click(within(panel()).getByRole("radio", { name: "9:16" }));
     fireEvent.click(await within(panel()).findByRole("radio", { name: "TikTok" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { video: { ...SET_PRESETS[3].recipe, shape: "9:16" } }));
     await waitFor(() => expect(row("Video")).toHaveAccessibleDescription("TikTok · 9:16"));
@@ -1151,7 +1154,7 @@ describe("Export panel: extras and other outputs", () => {
   it("the video is a preset, with what it comes to; one changed can go back", async () => {
     await mount();
     const presets = await within(panel()).findByRole("radiogroup", { name: "Video preset" });
-    expect(within(presets).getAllByRole("radio").map((r) => r.textContent)).toEqual(["YouTube 4K4K · H.264", "YouTube 1080p1080p · H.264", "ProRes masterFull size · 422 HQ", "TikTok9:16 · 1080p"]);
+    expect(within(presets).getAllByRole("radio").map((r) => r.textContent)).toEqual(["YouTube 4K4K · H.264", "YouTube 1080p1080p · H.264", "ProRes masterFull size · 422 HQ"]);
     expect(within(presets).getByRole("radio", { name: "YouTube 4K" })).toBeChecked();
     expect(within(panel()).getByText("About 15 GB, 25 min to save")).toBeInTheDocument();
     expect(within(panel()).getByText("3840 × 2160 · 29.97 · H.264 · 45 Mbps · MP4")).toBeInTheDocument();
@@ -1543,6 +1546,7 @@ describe("Export: what to save", () => {
     vi.mocked(videoApi.get).mockImplementation(async (_p, which) => videoView({}, which === "set" ? { off: "4K needs HEVC or ProRes on this Mac" } : {}));
     await open();
     expect(save()).toBeDisabled();
+    expect(save()).toHaveAccessibleDescription("Full video: 4K needs HEVC or ProRes on this Mac");
     fireEvent.click(tick("Full video"));
     expect(save()).toBeEnabled();
     await quiet();

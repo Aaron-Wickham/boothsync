@@ -13,7 +13,7 @@ describe("footage that plays from its own files", () => {
 
   it("goes on to Sync while its preview is made", () => {
     expect(readiness(one("ok"), making)).toMatchObject({ ready: true, proxyDone: 0, proxyTotal: 1 });
-    expect(nextStep(one("ok"), making, 16)).toMatchObject({ enabled: true, title: "Ready: continue to Sync.", body: "Previews are still being made. Until then your original files play." });
+    expect(nextStep(one("ok"), making, 16)).toMatchObject({ enabled: true, title: "Ready: continue to Sync", body: "Previews are still being made. Until then your original files play." });
   });
 
   it("still waits for its sync, without the previews' time", () => {
@@ -128,7 +128,7 @@ describe("nextStep", () => {
 
   it("no master", () => {
     expect(nextStep(project({ master_audio: null, cameras: rs(rec("r1")) }), [], null)).toEqual({
-      title: "Add your music.",
+      title: "Add your music",
       body: "The full-set recording from the mixer or XDJ: WAV, AIFF, FLAC or MP3. Every camera syncs to it.",
       action: "master", secondary: null, enabled: true, reason: "Add the music to start syncing",
     });
@@ -137,7 +137,7 @@ describe("nextStep", () => {
   it("no cameras: camera, not master, once master is set", () => {
     for (const p of [project(), project({ cameras: [cam("Cam 1", [])] })]) {
       expect(nextStep(p, [], null)).toMatchObject({
-        title: "Add a camera's footage.",
+        title: "Add a camera's footage",
         body: "One per camera you filmed with. Then add its files or its folder.",
         action: "camera", enabled: true,
       });
@@ -146,7 +146,7 @@ describe("nextStep", () => {
 
   it("all offline", () => {
     expect(nextStep(project({ cameras: rs(rec("r1", { offline: true })) }), [], null)).toMatchObject({
-      title: "Connect your footage drive.", body: "All recordings are offline.", action: "continue", enabled: false,
+      title: "Connect your footage drive", body: "All recordings are offline.", action: "continue", enabled: false,
       reason: "All recordings are offline. Connect the drive.",
     });
   });
@@ -154,7 +154,7 @@ describe("nextStep", () => {
   it("every online recording failed", () => {
     const p = project({ cameras: rs(rec("r1", { proxy_path: null })) });
     expect(nextStep(p, [job("j", { kind: "proxy", target: "r1", status: "failed" })], null)).toMatchObject({
-      title: "Every recording failed.", body: "Try them again from the jobs list, or remove them.", action: "continue",
+      title: "Every recording failed", body: "Try them again from the jobs list, or remove them.", action: "continue",
       secondary: { kind: "jobs" }, enabled: false, reason: "Every recording failed",
     });
   });
@@ -162,11 +162,11 @@ describe("nextStep", () => {
   it("stuck, with plurals", () => {
     const one = project({ cameras: rs(rec("r1", { proxy_path: null })) });
     expect(nextStep(one, [], null)).toMatchObject({
-      title: "1 recording isn't being processed.", body: "Nothing is running for them, so they won't move on their own.",
+      title: "1 recording isn't being processed", body: "Nothing is running for them, so they won't move on their own.",
       action: "restart", secondary: { kind: "jobs" },
     });
     const two = project({ cameras: rs(rec("r1", { proxy_path: null }), rec("r2", { proxy_path: null })) });
-    expect(nextStep(two, [], null).title).toBe("2 recordings aren't being processed.");
+    expect(nextStep(two, [], null).title).toBe("2 recordings aren't being processed");
   });
 
   it("a stuck recording that later gets a live job is no longer stuck", () => {
@@ -192,7 +192,7 @@ describe("nextStep", () => {
   it("master offline: says to connect its drive before stuck or waiting", () => {
     const p = project({ master_offline: true, master_drive_away: true, cameras: rs(rec("r1"), rec("r2", { proxy_path: null })) });
     const expected = {
-      title: "Connect the drive with your music.", body: "Syncing waits until BoothSync can read the music.",
+      title: "Connect the drive with your music", body: "Syncing waits until BoothSync can read the music.",
       action: "continue", secondary: null, enabled: false, reason: "The music is offline",
     };
     expect(nextStep(p, [], null)).toEqual(expected);
@@ -205,11 +205,11 @@ describe("nextStep", () => {
   it("files gone from a drive that is there: locate them, not connect a drive", () => {
     const gone = { offline: true, missing: ["/x/a.MP4"] };
     const all = project({ cameras: rs(rec("r1", gone)), sync: { r1: sync("ok") } });
-    expect(nextStep(all, [], null)).toMatchObject({ title: "Locate your footage.", body: "All recordings were moved or deleted.", enabled: false });
+    expect(nextStep(all, [], null)).toMatchObject({ title: "Locate your footage", body: "All recordings were moved or deleted.", enabled: false });
     expect(readiness(all, []).reason.text).toBe("All recordings were moved or deleted.");
     // one of them is on a drive that is away: connecting it helps
-    expect(nextStep(project({ cameras: rs(rec("r1", gone), rec("r2", { offline: true, missing: ["/y/b.MP4"], drive_away: true })) }), [], null).title).toBe("Connect your footage drive.");
-    expect(nextStep(project({ master_offline: true, cameras: rs(rec("r1")) }), [], null)).toMatchObject({ title: "Locate your music.", reason: "The music was moved or deleted" });
+    expect(nextStep(project({ cameras: rs(rec("r1", gone), rec("r2", { offline: true, missing: ["/y/b.MP4"], drive_away: true })) }), [], null).title).toBe("Connect your footage drive");
+    expect(nextStep(project({ master_offline: true, cameras: rs(rec("r1")) }), [], null)).toMatchObject({ title: "Locate your music", reason: "The music was moved or deleted" });
   });
 
   it("ignores a failed job of a removed recording", () => {
@@ -246,14 +246,14 @@ describe("nextStep", () => {
   it("ready, with and without skipped failures", () => {
     const p = project({ cameras: rs(rec("r1"), rec("r2")), sync: { r1: sync("ok"), r2: sync("ok") } });
     expect(nextStep(p, [], null)).toEqual({
-      title: "Ready: continue to Sync.", body: "Every recording has a preview and a sync. Next, listen to anything that needs it.",
+      title: "Ready: continue to Sync", body: "Every recording has a preview and a sync. Next, listen to anything that needs it.",
       action: "continue", secondary: null, enabled: true, reason: "",
     });
     const f = (id: string) => job(`f${id}`, { kind: "sync", target: id, status: "failed" });
     expect(nextStep(p, [f("r2")], null)).toMatchObject({
       body: "1 failed recording will be skipped. Try it again or remove it, below.", secondary: { kind: "jobs" }, enabled: true,
     });
-    expect(nextStep(p, [f("r1"), f("r2")], null).title).toBe("Every recording failed.");
+    expect(nextStep(p, [f("r1"), f("r2")], null).title).toBe("Every recording failed");
     const p3 = project({ cameras: rs(rec("r1"), rec("r2"), rec("r3")), sync: { r1: sync("ok"), r2: sync("ok"), r3: sync("ok") } });
     expect(nextStep(p3, [f("r2"), f("r3")], null).body).toBe("2 failed recordings will be skipped. Try them again or remove them, below.");
   });

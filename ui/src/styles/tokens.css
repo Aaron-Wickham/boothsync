@@ -148,7 +148,7 @@
   --room-lane-h: var(--row-folded-h); /* folded until opened, then 40px (lib/laneSizes.ts) */
   --motion-lane-h: 24px;
   --light-lane-h: 24px;
-  --check-lane-h: 24px;
+  --check-lane-h: 26px;
   /* a dimmed row's content graphics (never its text: dimmed head text turns --text-muted instead) */
   --row-dim-opacity: 0.6;
   --status-edge: 3px;
