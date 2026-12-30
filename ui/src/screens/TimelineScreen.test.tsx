@@ -558,6 +558,7 @@ describe("Timeline: transport and seeking", () => {
   describe("Snap", () => {
     const snapButton = () => screen.getByRole("button", { name: "Snap" });
     const said = () => document.querySelector(".tl-snap-label")?.textContent ?? null;
+    const headAt = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
     /** 2000 s over 1000 px: a pixel is 2 s, a bar; a drop at 410 s pulls from 7 px */
     async function openWithBeats() {
       a.getAnalysis.mockResolvedValue(ready());
@@ -572,7 +573,7 @@ describe("Timeline: transport and seeking", () => {
       fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 100, pointerId: 1 });
       expect(said()).toBeNull(); // a press on a row goes to its exact point
       fireEvent.pointerMove(window, { clientX: 208, pointerId: 1 });
-      expect(masterAudio().currentTime).toBeCloseTo(410);
+      expect(headAt()).toBeCloseTo(410, 0); // the music waits until it is let go
       expect(said()).toBe("Drop 1");
       fireEvent.pointerUp(window, { clientX: 208, pointerId: 1 });
       expect(masterAudio().currentTime).toBeCloseTo(410);
@@ -601,8 +602,9 @@ describe("Timeline: transport and seeking", () => {
       fireEvent.keyDown(window, { key: "\\", code: "Backslash" });
       fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 100, pointerId: 1 });
       fireEvent.pointerMove(window, { clientX: 208, pointerId: 1 });
-      expect(masterAudio().currentTime).toBeCloseTo(416);
+      expect(headAt()).toBeCloseTo(416, 0); // the music waits until it is let go
       fireEvent.pointerUp(window, { clientX: 208, pointerId: 1 });
+      expect(masterAudio().currentTime).toBeCloseTo(416);
       fireEvent.click(snapButton());
       expect(snapButton()).toHaveAttribute("aria-pressed", "true");
       fireEvent.keyDown(window, { key: "g", code: "KeyG", metaKey: true });

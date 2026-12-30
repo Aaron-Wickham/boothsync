@@ -3,13 +3,13 @@ import type { AudioLike } from "./clock";
 import type { FollowerVideo } from "./playback";
 
 // One adapter per element: the controller compares followers by element identity.
-const adapters = new WeakMap<HTMLMediaElement, FollowerVideo>();
+const adapters = new WeakMap<HTMLVideoElement, FollowerVideo>();
 
 /**
  * A follower <video> as the controller sees it. play() is fire-and-forget: a play interrupted by a
  * pause or a seek rejects, and the next tick simply asks again.
  */
-export function mediaAdapter(el: HTMLMediaElement): FollowerVideo {
+export function mediaAdapter(el: HTMLVideoElement): FollowerVideo {
   let a = adapters.get(el);
   if (!a) {
     a = {
@@ -33,6 +33,8 @@ export function mediaAdapter(el: HTMLMediaElement): FollowerVideo {
       },
       play: () => void el.play()?.catch(() => {}),
       pause: () => el.pause(),
+      // its own files' players have none: a landed seek counts there
+      ...(typeof el.requestVideoFrameCallback === "function" && { nextPicture: (done: () => void) => void el.requestVideoFrameCallback(() => done()) }),
     };
     adapters.set(el, a);
   }

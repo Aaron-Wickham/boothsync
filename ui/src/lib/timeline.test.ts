@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 import type { SyncResult } from "../api/types";
 import { toMaster } from "./syncMap";
@@ -23,7 +23,6 @@ import {
   parseAspect,
   sliderToSpan,
   spanToSlider,
-  throttle,
   tickLabel,
   smallTicks,
   tickStep,
@@ -297,25 +296,6 @@ describe("crop guide", () => {
   });
   it("no guide for a picture as wide as the output", () => {
     expect(cropGuide(16 / 9, 16 / 9)).toBeNull();
-  });
-});
-
-describe("throttle", () => {
-  afterEach(() => vi.useRealTimers());
-  it("calls at once, then at most every 100 ms with the latest value", () => {
-    vi.useFakeTimers();
-    const fn = vi.fn();
-    const t = throttle(fn, 100);
-    t.call(1);
-    t.call(2);
-    t.call(3);
-    expect(fn.mock.calls).toEqual([[1]]);
-    vi.advanceTimersByTime(100);
-    expect(fn.mock.calls).toEqual([[1], [3]]);
-    t.call(4);
-    t.cancel();
-    vi.advanceTimersByTime(200);
-    expect(fn.mock.calls).toEqual([[1], [3]]);
   });
 });
 

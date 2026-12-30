@@ -292,36 +292,6 @@ export function followView(v: View, t: number, extent: View): View | null {
   return clampView({ start: t, end: t + (v.end - v.start) }, extent);
 }
 
-// ---- throttle ----------------------------------------------------------------------------------------
-
-/** Leading call at once, then at most one per `ms` carrying the latest arguments. */
-export function throttle<A extends unknown[]>(fn: (...args: A) => void, ms: number) {
-  let last = -Infinity;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let pending: A | null = null;
-  const fire = () => {
-    timer = null;
-    if (!pending) return;
-    const args = pending;
-    pending = null;
-    last = Date.now();
-    fn(...args);
-  };
-  return {
-    call(...args: A) {
-      pending = args;
-      const wait = last + ms - Date.now();
-      if (wait <= 0 && !timer) fire();
-      else if (!timer) timer = setTimeout(fire, Math.max(0, wait));
-    },
-    cancel() {
-      if (timer) clearTimeout(timer);
-      timer = null;
-      pending = null;
-    },
-  };
-}
-
 // ---- frame ticks -------------------------------------------------------------------------------------
 
 /** Frame gridlines appear below this much visible time. */

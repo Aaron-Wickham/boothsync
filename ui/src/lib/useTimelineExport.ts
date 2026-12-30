@@ -28,7 +28,7 @@ interface Inputs {
 }
 
 export function useTimelineExport({ project, step, shots, setShots, setStatus, playback }: Inputs) {
-  const { clock, applyT, applyView, live, pause, playhead, scrubThrottle, seekTo, stopPreview } = playback;
+  const { clock, applyT, applyView, live, pause, playhead, scrubPictures, seekTo, stopPreview } = playback;
   // Export is done when the engine says the written project still matches the edit; the view is read
   // on load (for the ✓), on entering the step, and on changes only while on it or while the ✓ shows
   const exportHook = useExport(project.id, step === "export" || step === "colour");
@@ -62,12 +62,12 @@ export function useTimelineExport({ project, step, shots, setShots, setStatus, p
     version: exportVersion,
     // the picture's opacity follows from the playhead (below), so only the playhead moves here
     onFrame: (x) => {
-      clock.currentTime = x;
+      clock.dragTo(x);
       applyT(clock.currentTime);
-      scrubThrottle.call(clock.currentTime);
+      scrubPictures.to(clock.currentTime);
     },
     onStop: () => {
-      scrubThrottle.cancel();
+      scrubPictures.cancel();
       seekTo(playhead.get()); // the cameras land on the exact frame
     },
     onError: (which) => {

@@ -17,16 +17,10 @@ import { useEdit } from "./useEdit";
 import { useProgramFx } from "./useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "./playback";
 import { useOpenClipId, type TimelineStep } from "./timelineStep";
-import { clampView, followView, minSpan, panBy, throttle, zoomAt, type LaneInfo, type View } from "./timeline";
+import { clampView, followView, minSpan, panBy, zoomAt, type LaneInfo, type View } from "./timeline";
 import { musicOfflineText } from "./missing";
 import { audioAdapter, mediaAdapter, release } from "./mediaAdapters";
 import type { Fps, Project } from "../api/types";
-
-/**
- * Followers seek at most this often while he drags the playhead. Measured on #014 with every camera showing: 50 gives
- * 20 to 25 pictures a second (100 gave 14); under it no more are shown, only more seeks dropped half way.
- */
-const SCRUB_THROTTLE_MS = 50;
 
 interface Inputs {
   project: Project;
@@ -242,8 +236,20 @@ export function useTimelinePlayback({ project, step, lanes, extent, master, mast
     },
     [controller, clock, applyT, applyView],
   );
-  const scrubThrottle = useMemo(() => throttle((x: number) => controller.seekFollowers(x), SCRUB_THROTTLE_MS), [controller]);
-  useEffect(() => () => scrubThrottle.cancel(), [scrubThrottle]);
+  /** the pictures along with a drag (the clock is already there); a seek ends it */
+  const scrubPictures = useMemo(
+    () => ({
+      to: (x: number) => {
+        controller.setFocus(focus(x));
+        controller.scrub(x);
+      },
+      cancel: () => controller.endScrub(),
+    }),
+    // focus only reads the screen's ref: the first one stays right
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [controller],
+  );
+  useEffect(() => () => scrubPictures.cancel(), [scrubPictures]);
 
   // ---- play / pause; the rAF loop runs only while playing ----
   const raf = useRef(0);
@@ -324,17 +330,17 @@ export function useTimelinePlayback({ project, step, lanes, extent, master, mast
         if (live.current.playing) pause(false);
         seekTo(x);
       } else if (phase === "move") {
-        clock.currentTime = x;
+        clock.dragTo(x);
         applyT(clock.currentTime);
-        scrubThrottle.call(clock.currentTime);
+        scrubPictures.to(clock.currentTime);
       } else {
-        scrubThrottle.cancel();
+        scrubPictures.cancel();
         seekTo(x);
         if (resumeAfterScrub.current) play();
         resumeAfterScrub.current = false;
       }
     },
-    [seekTo, clock, applyT, scrubThrottle, pause, play],
+    [seekTo, clock, applyT, scrubPictures, pause, play],
   );
 
   // an edge drag moves the playhead with it (the picture shows the frame at the edge) and draws a guide line
@@ -351,7 +357,7 @@ export function useTimelinePlayback({ project, step, lanes, extent, master, mast
         edgeDragAt.current = null;
         setDragGuide(null);
         if (last === null) return;
-        scrubThrottle.cancel();
+        scrubPictures.cancel();
         seekTo(cancelled ? edgeDragFrom.current : last);
         if (resumeAfterScrub.current) play();
         resumeAfterScrub.current = false;
@@ -365,11 +371,11 @@ export function useTimelinePlayback({ project, step, lanes, extent, master, mast
       }
       edgeDragAt.current = x;
       setDragGuide(x);
-      clock.currentTime = x;
+      clock.dragTo(x);
       applyT(clock.currentTime);
-      scrubThrottle.call(clock.currentTime);
+      scrubPictures.to(clock.currentTime);
     },
-    [seekTo, clock, applyT, scrubThrottle, pause, play, playhead],
+    [seekTo, clock, applyT, scrubPictures, pause, play, playhead],
   );
 
   useEffect(() => {
@@ -419,6 +425,6 @@ export function useTimelinePlayback({ project, step, lanes, extent, master, mast
     clock, playhead, playing, playBlocked, loadError, playError, masterBuffering, spoken, speak, pausedText, audioRef, events, fx,
     clipOpen, openClipId, setEdit, clipEdit, clipsHook, clipGone, openStart, openEnd, range, clockFrom, clipPlay, phoneGuide, setPhoneGuide,
     widthPx, setWidthPx, view, minS, live, following, applyView, setFollow, zoomAround, zoomAtPlayhead, pan, fit, followNow,
-    applyT, setGain, stopPreview, seekTo, scrubThrottle, play, pause, toggle, onScrub, dragGuide, laneSizes, onEdgeDrag, retryLoad,
+    applyT, setGain, stopPreview, seekTo, scrubPictures, play, pause, toggle, onScrub, dragGuide, laneSizes, onEdgeDrag, retryLoad,
   };
 }
