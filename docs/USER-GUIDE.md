@@ -194,6 +194,7 @@ Then ask in your own words: "Set up a project from this folder, then stop so I c
 - **It can't** delete a project or change your recordings. It can take a clip off the list, which you can undo.
 - **To stop it**, turn the switch off. **New key…** shuts out every app you connected before. The key is kept in the AI app's own settings file, so don't share that file.
 - **What it sees.** Names, times, settings and still pictures from your set go to the company that makes the AI.
+- **Folders.** To import, it can look in any folder you can open, by its path, and see the names of the video and sound files there.
 
 ## Which cameras work
 

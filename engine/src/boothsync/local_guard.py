@@ -36,7 +36,7 @@ TOKEN_COOKIE = "boothsync_token"
 TOKEN_HEADER = b"x-boothsync-token"
 _OPEN_PATHS = {"/api/health"}  # the app checks the engine is up before its window has the key
 AI_PATH = "/mcp"
-_AI_LET_IN = "boothsync.ai_let_in"  # in the request's scope, set by AiGuard alone: headers can't reach it
+AI_LET_IN = "boothsync.ai_let_in"  # in the request's scope, set by AiGuard alone: headers can't reach it
 
 
 def engine_port() -> int:
@@ -121,7 +121,7 @@ class TokenGuard:
         self.token = token
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] in ("http", "websocket") and scope.get("path") not in _OPEN_PATHS and not scope.get(_AI_LET_IN):
+        if scope["type"] in ("http", "websocket") and scope.get("path") not in _OPEN_PATHS and not scope.get(AI_LET_IN):
             if not has_token(scope["headers"], self.token):
                 await OriginGuard._deny(scope, send, "forbidden_token")
                 return
@@ -155,4 +155,4 @@ class AiGuard:
             await OriginGuard._deny(scope, send, "wrong_key", 401)
             return
         self.state.ai_used_at = time.time()
-        await self.app({**scope, _AI_LET_IN: True}, receive, send)
+        await self.app({**scope, AI_LET_IN: True}, receive, send)

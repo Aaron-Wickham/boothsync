@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.concurrency import run_in_threadpool
 
 from boothsync.ai import tools
-from boothsync.local_guard import AI_PATH
+from boothsync.local_guard import AI_LET_IN, AI_PATH
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -82,6 +82,8 @@ def answer(app: Any, msg: Any) -> dict | None:
 
 @router.post(AI_PATH, include_in_schema=False)
 async def mcp(request: Request) -> Response:
+    if not request.scope.get(AI_LET_IN):  # the guard let nobody in: an app built without it answers no one
+        return JSONResponse({"error": "forbidden_origin"}, status_code=403)
     raw = b""
     async for chunk in request.stream():
         raw += chunk
