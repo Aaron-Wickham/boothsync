@@ -5,6 +5,7 @@ What changed for people using BoothSync, newest first. The same notes are on eac
 ## 1.0.85 (2026-12-30)
 
 - Fixed: when re-cutting a clip fails, BoothSync says so once, and Try again always re-cuts the clip.
+- On a phone, the website shows the app's pictures whole, inside the page.
 
 ## 1.0.84 (2026-12-30)
 

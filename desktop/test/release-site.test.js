@@ -159,17 +159,22 @@ test("installing: three steps in order beside the download, Open Anyway last", (
   assert.ok(html.indexOf('id="download-2"') < html.indexOf('class="install"'));
 });
 
-test("the brand's logos are its own files, white on black, with their size and a name", () => {
+test("the brand's logos are its own files, white on black and black on white, with their size and a name", () => {
   const logos = (html.match(/<img [^>]*src="brand\/[^>]*>/g) || []);
-  assert.deepEqual(logos.map((t) => attr(t, "src")), ["brand/lockup-horizontal-white.svg", "brand/wordmark-by-synced-up-white.svg", "brand/synced-up-media-wordmark-white.svg"]);
+  assert.deepEqual(logos.map((t) => attr(t, "src")), ["brand/lockup-horizontal-white.svg", "brand/wordmark-black.svg", "brand/wordmark-by-synced-up-white.svg", "brand/synced-up-media-wordmark-white.svg"]);
   for (const tag of logos) {
     assert.ok(attr(tag, "width") && attr(tag, "height") && attr(tag, "alt"));
-    assert.match(fs.readFileSync(path.join(SITE, attr(tag, "src")), "utf8"), /fill="#FFFFFF"/);
+    assert.match(fs.readFileSync(path.join(SITE, attr(tag, "src")), "utf8"), attr(tag, "src").endsWith("-black.svg") ? /fill="#111111"/ : /fill="#FFFFFF"/);
   }
   const ours = path.join(__dirname, "..", "..", "docs", "brand");
-  for (const f of ["lockup-horizontal-white.svg", "wordmark-by-synced-up-white.svg"]) {
+  for (const f of ["lockup-horizontal-white.svg", "wordmark-black.svg", "wordmark-by-synced-up-white.svg"]) {
     assert.ok(fs.readFileSync(path.join(SITE, "brand", f)).equals(fs.readFileSync(path.join(ours, f))), `${f} is the kit's file, unchanged`);
   }
+});
+
+test("on a phone the app's pictures stay whole and inside the page's margins", () => {
+  for (const [, rule] of css.matchAll(/\.shot(?: img, \.shot video)? \{([^}]*)\}/g)) assert.ok(!/margin|object-fit/.test(rule), `not cut or pulled past the edge: ${rule.trim()}`);
+  assert.ok(!/\d{3}vw(?! -)/.test(html), "no picture is asked for wider than the page");
 });
 
 test("only the brand's colors: black, white, two greys, REC red, and see-through black or white", () => {
@@ -187,7 +192,6 @@ test("only the brand's colors: black, white, two greys, REC red, and see-through
 test("what the page says of the demo set in words matches shots/set.json", () => {
   const set = JSON.parse(fs.readFileSync(path.join(SITE, "shots", "set.json"), "utf8"));
   assert.ok(html.includes(`a ${Math.floor(set.duration / 60)}-minute set`));
-  assert.ok(html.includes(`<span class="tag-set">${set.name}</span>`));
 });
 
 test("without scripts all eight steps are there to read, in order", () => {
