@@ -320,6 +320,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Labels stay short** (a word or a number): a label that needs a name or a picture is a tile instead (see Tiles).
 - **Look**: `.segmented`, a `--surface-2` pill track with no edge; the checked option is a `--surface-3` pill in `--text`, the others muted.
 - **One highlighted state per row**: the fill is for a value chosen here. A value the row only follows (`inherited`: a section following the whole set's Motion, a camera's zoom following its mount) is marked quietly, a 2px `--text-muted` underline in the same weight, never a second fill or bold; it is still the checked option for screen readers. `.segmented.sm` is 28px. One look everywhere. Option labels never wrap or truncate (`white-space: nowrap`); an option may carry a `title` with the longer words.
+- **Something changed there** (`dot`: Color's levels): a 5px dot at the label's top right corner, outside the label's box, with "Changed" in the tooltip. It never moves a label, so the four levels share the width with even room.
 - **Keyboard**: arrows move and choose (wrapping); one tab stop (roving tabindex).
 - **ARIA**: `role="radiogroup"` with a label; each option `role="radio"` and `aria-checked`.
 
